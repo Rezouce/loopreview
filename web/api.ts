@@ -1,0 +1,75 @@
+import type { Actor, CommentAction, Kind, ReviewSummary, ReviewView, Round, Side, Thread, Verdict } from "../src/core/model.ts";
+
+async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method,
+    headers: { "x-localreview": "1", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? res.statusText);
+  return data as T;
+}
+
+export interface ProjectInfo {
+  id: string;
+  name: string;
+  path: string;
+  addedAt: string;
+  missing: boolean;
+  branch: string | null;
+  open: number;
+  needsHuman: number;
+  ready: number;
+}
+
+export interface DirListing {
+  path: string;
+  parent: string | null;
+  repo: boolean;
+  dirs: { name: string; path: string; repo: boolean }[];
+  roots: string[];
+}
+
+export interface BranchList {
+  branches: { name: string; sha: string; date: string }[];
+  current: string | null;
+  defaultBase: string | null;
+}
+
+export const projectsApi = {
+  list: () => call<ProjectInfo[]>("GET", "/api/projects"),
+  add: (path: string) => call<{ project: ProjectInfo; existing: boolean }>("POST", "/api/projects", { path }),
+  remove: (id: string) => call("DELETE", `/api/projects/${id}`),
+  browse: (path?: string) => call<DirListing>("GET", `/api/fs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+};
+
+/** Les appels d'un projet : tout passe par /api/p/<id>. */
+export function projectApi(pid: string) {
+  const P = `/api/p/${pid}`;
+  return {
+    me: () => call<{ me: Actor; project: ProjectInfo }>("GET", `${P}/me`),
+    branches: () => call<BranchList>("GET", `${P}/branches`),
+    list: () => call<ReviewSummary[]>("GET", `${P}/reviews`),
+    create: (b: { base: string; head: string; title?: string; description?: string; maxRounds?: number }) =>
+      call<{ id: number; existing: boolean }>("POST", `${P}/reviews`, b),
+    view: (id: number) => call<ReviewView>("GET", `${P}/reviews/${id}`),
+    patch: (id: number, b: { title?: string; description?: string; maxRounds?: number; state?: "open" | "closed" }) =>
+      call("PATCH", `${P}/reviews/${id}`, b),
+    file: (id: number, path: string, side: Side) =>
+      call<{ lines: string[] }>("GET", `${P}/reviews/${id}/file?path=${encodeURIComponent(path)}&side=${side}`),
+    addThread: (id: number, b: { path: string; side: Side; start: number; end: number; kind: Kind; body: string; suggestion?: string; quote?: string }) =>
+      call<Thread>("POST", `${P}/reviews/${id}/threads`, b),
+    editThread: (id: number, tid: number, b: { body?: string; kind?: Kind; suggestion?: string | null }) =>
+      call<Thread>("PATCH", `${P}/reviews/${id}/threads/${tid}`, b),
+    deleteThread: (id: number, tid: number) => call("DELETE", `${P}/reviews/${id}/threads/${tid}`),
+    reply: (id: number, tid: number, b: { body?: string; action?: CommentAction }) => call("POST", `${P}/reviews/${id}/threads/${tid}/comments`, b),
+    deleteComment: (id: number, tid: number, cid: number) => call("DELETE", `${P}/reviews/${id}/threads/${tid}/comments/${cid}`),
+    viewed: (id: number, path: string, blob: string | null) => call("POST", `${P}/reviews/${id}/viewed`, { path, blob }),
+    preview: (id: number, verdict: Verdict | undefined, body: string) => call<{ markdown: string }>("POST", `${P}/reviews/${id}/preview`, { verdict, body }),
+    submit: (id: number, verdict: Verdict | undefined, body: string) => call<Round>("POST", `${P}/reviews/${id}/submit`, { verdict, body }),
+    feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
+  };
+}
+
+export type ProjectApi = ReturnType<typeof projectApi>;

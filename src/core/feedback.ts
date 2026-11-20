@@ -1,0 +1,126 @@
+import type { Actor, Comment, CommentAction, Kind, Review, Round, Thread, Verdict } from "./model.ts";
+
+export const KIND_LABEL: Record<Kind, string> = {
+  fix: "À corriger",
+  suggest: "Suggestion",
+  question: "Question",
+  nit: "Détail",
+  praise: "Bien vu",
+};
+export const VERDICT_LABEL: Record<Verdict, string> = {
+  comment: "Commentaires",
+  approve: "Approuvé",
+  changes: "Changements demandés",
+};
+export const ACTION_LABEL: Record<CommentAction, string> = {
+  fixed: "Marqué corrigé",
+  dispute: "Contesté",
+  resolve: "Résolu",
+  reopen: "Rouvert",
+};
+
+const LANG: Record<string, string> = {
+  ts: "ts", tsx: "tsx", js: "js", jsx: "jsx", mjs: "js", cjs: "js", json: "json", py: "python", rb: "ruby",
+  go: "go", rs: "rust", java: "java", kt: "kotlin", cs: "csharp", php: "php", c: "c", h: "c", cpp: "cpp",
+  hpp: "cpp", swift: "swift", css: "css", scss: "scss", html: "html", vue: "vue", svelte: "svelte",
+  sh: "bash", ps1: "powershell", yml: "yaml", yaml: "yaml", toml: "toml", sql: "sql", md: "markdown",
+};
+export const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
+
+export const lineLabel = (t: Pick<Thread, "start" | "end" | "side">) =>
+  (t.start === t.end ? `L${t.start}` : `L${t.start}-${t.end}`) + (t.side === "old" ? " (ancienne version)" : "");
+
+const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
+
+export interface FeedbackInput {
+  review: Pick<Review, "id" | "title" | "base" | "head">;
+  author: Actor;
+  role: Round["role"];
+  verdict: Verdict;
+  body: string;
+  revision: number;
+  threads: Thread[];
+  replies: { thread: Thread; comment: Comment }[];
+}
+
+/** Le message Markdown qu'un agent reçoit pour une revue envoyée (ou à envoyer). */
+export function renderFeedback(i: FeedbackInput): string {
+  const out: string[] = [];
+  const id = i.review.id;
+  out.push(`# Revue locale #${id} : ${i.review.title}`);
+  out.push(
+    `${i.review.head} → ${i.review.base} · révision ${i.revision} · ${i.author.name}${i.author.agent ? " (agent)" : ""} · ` +
+      (i.role === "author" ? "réponse de l'auteur" : VERDICT_LABEL[i.verdict]),
+  );
+  if (i.body.trim()) out.push("", i.body.trim());
+
+  type Item = { path: string; line: number; text: string };
+  const items: Item[] = [];
+  for (const t of i.threads) {
+    const first = t.comments[0];
+    const lang = langOf(t.path);
+    const parts = [`### T${t.id} · ${lineLabel(t)} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (bloquant)" : ""}`];
+    if (t.snippet.length) {
+      const code = t.snippet.map((s) => s.text).join("\n");
+      parts.push(`${fence(code)}${lang}`, code, fence(code));
+    }
+    if (t.quote) parts.push(`> « ${t.quote} »`, "");
+    if (first?.body) parts.push(first.body);
+    if (first?.suggestion !== undefined) {
+      parts.push("", `Modification proposée (remplace ${lineLabel(t)}) :`, `${fence(first.suggestion)}${lang}`, first.suggestion, fence(first.suggestion));
+    }
+    items.push({ path: t.path, line: t.start, text: parts.join("\n") });
+  }
+  for (const { thread: t, comment: c } of i.replies) {
+    const title = c.action ? ACTION_LABEL[c.action] : "Réponse";
+    const parts = [`### T${t.id} · ${lineLabel(t)} · ${title} (fil de ${t.author.name})`];
+    const root = t.comments[0]?.body.split("\n")[0];
+    if (root) parts.push(`> ${root}`, "");
+    if (c.body) parts.push(c.body);
+    if (c.fixedIn) parts.push(`Corrigé dans ${c.fixedIn.slice(0, 10)}.`);
+    if (c.suggestion !== undefined) parts.push("", `${fence(c.suggestion)}${langOf(t.path)}`, c.suggestion, fence(c.suggestion));
+    items.push({ path: t.path, line: t.start, text: parts.join("\n") });
+  }
+  const paths = [...new Set(items.map((x) => x.path))].sort();
+  for (const p of paths) {
+    out.push("", `## ${p}`);
+    for (const it of items.filter((x) => x.path === p).sort((a, b) => a.line - b.line)) out.push("", it.text);
+  }
+  if (!items.length && !i.body.trim()) out.push("", "_Aucun commentaire._");
+
+  out.push("", "---");
+  if (i.role === "reviewer") {
+    out.push(
+      `Pour répondre (auteur) : corrigez et committez, puis pour chaque fil \`lr reply ${id} T<n> --fixed\`, ` +
+        `\`lr reply ${id} T<n> --dispute --body "pourquoi"\` ou \`lr reply ${id} T<n> --body "…"\`. Terminez par \`lr submit ${id}\`.`,
+    );
+  } else {
+    out.push(
+      `Pour vérifier (relecteur) : \`lr diff ${id} --since-review\`, puis \`lr resolve ${id} T<n>\` ou ` +
+        `\`lr reopen ${id} T<n> --body "…"\`. Terminez par \`lr submit ${id} --verdict approve|changes\`.`,
+    );
+  }
+  return out.join("\n") + "\n";
+}
+
+/** Rejoue un round publié à partir de l'état de la revue. */
+export function feedbackForRound(review: Review, round: Round): string {
+  const threads = review.threads.filter((t) => round.threadIds.includes(t.id));
+  const replies = round.commentRefs
+    .map(([tid, cid]) => {
+      const thread = review.threads.find((t) => t.id === tid);
+      const comment = thread?.comments.find((c) => c.id === cid);
+      return thread && comment ? { thread, comment } : null;
+    })
+    .filter((x): x is { thread: Thread; comment: Comment } => !!x);
+  return renderFeedback({
+    review,
+    author: round.author,
+    role: round.role,
+    verdict: round.verdict,
+    body: round.body,
+    revision: round.revision,
+    threads,
+    replies,
+  });
+}

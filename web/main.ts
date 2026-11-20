@@ -1,0 +1,353 @@
+import type { ReviewSummary } from "../src/core/model.ts";
+import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo } from "./api.ts";
+import { mountReview, type Tab } from "./review.ts";
+import { toast, who } from "./ui.ts";
+import { ago, esc, plural } from "./util.ts";
+
+const root = document.getElementById("app")!;
+let current: { pid: string; id: number; view: ReturnType<typeof mountReview> } | null = null;
+/** Page affichée hors revue : accueil ou projet. Sert à rafraîchir en direct. */
+let page: { kind: "home" } | { kind: "project"; pid: string } | null = null;
+let cleanup: (() => void) | null = null;
+let projects: ProjectInfo[] = [];
+
+function navigate(hash: string) {
+  if (location.hash !== hash) location.hash = hash;
+}
+
+async function loadProjects() {
+  projects = await projectsApi.list();
+  return projects;
+}
+
+async function route() {
+  const h = location.hash || "#/";
+  const r = /^#\/p\/([0-9a-f]+)\/r\/(\d+)(\/activity)?$/.exec(h);
+  if (r) {
+    const pid = r[1]!;
+    const id = Number(r[2]);
+    const tab: Tab = r[3] ? "activity" : "files";
+    if (current?.pid === pid && current.id === id) {
+      current.view.setTab(tab);
+      return;
+    }
+    teardown();
+    if (!projects.some((p) => p.id === pid)) await loadProjects().catch(() => []);
+    const project = projects.find((p) => p.id === pid);
+    current = { pid, id, view: mountReview(root, { pid, projectName: project?.name ?? "projet", api: projectApi(pid) }, id, tab, navigate) };
+    document.title = `#${id} · ${project?.name ?? ""} · LocalReview`;
+    return;
+  }
+  teardown();
+  const p = /^#\/p\/([0-9a-f]+)$/.exec(h);
+  if (p) return renderProject(p[1]!);
+  // Anciennes adresses (#/r/1) : une seule revue possible si un seul projet.
+  const legacy = /^#\/r\/(\d+)/.exec(h);
+  if (legacy) {
+    const list = await loadProjects().catch(() => []);
+    if (list.length === 1) return navigate(`#/p/${list[0]!.id}/r/${legacy[1]}`);
+  }
+  return renderHome();
+}
+
+function teardown() {
+  current?.view.destroy();
+  current = null;
+  cleanup?.();
+  cleanup = null;
+  page = null;
+}
+
+function bind(handler: (b: HTMLElement, e: MouseEvent) => void) {
+  const onClick = (e: MouseEvent) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-l]");
+    if (b && root.contains(b)) handler(b, e);
+  };
+  root.addEventListener("click", onClick);
+  cleanup = () => root.removeEventListener("click", onClick);
+}
+
+/* ---------- accueil : les projets ---------- */
+
+async function renderHome() {
+  page = { kind: "home" };
+  document.title = "LocalReview";
+  let list: ProjectInfo[];
+  try {
+    list = await loadProjects();
+  } catch (e) {
+    if (page?.kind !== "home") return;
+    root.innerHTML = `<div class="page"><div class="empty"><h3>Serveur injoignable</h3>${esc((e as Error).message)}</div></div>`;
+    return;
+  }
+  if (page?.kind !== "home") return;
+  const sorted = [...list].sort((a, b) => b.needsHuman - a.needsHuman || b.open - a.open || a.name.localeCompare(b.name));
+  root.innerHTML = `<div class="page">
+    <div class="phead"><span class="logo">L</span><h1>Projets</h1><span class="sp"></span>
+      <button class="btn pri" data-l="add">Ajouter un projet</button></div>
+    ${
+      sorted.length
+        ? `<div class="pgrid">${sorted.map(projectCard).join("")}</div>`
+        : `<div class="rlist"><div class="empty"><h3>Aucun projet</h3>Ajoutez un dépôt git pour relire ses branches.<p><button class="btn pri" data-l="add">Ajouter un projet</button></p></div></div>`
+    }
+    <div class="hint-box">Un dépôt s'ajoute aussi tout seul quand on lance <span class="mono">lr serve</span> ou <span class="mono">lr open</span> à l'intérieur.
+      Retirer un projet ne supprime pas ses revues : elles restent dans son dossier <span class="mono">.git</span>.</div>
+  </div>`;
+  if (cleanup) cleanup();
+  bind(async (b, e) => {
+    if (b.dataset.l === "add") return openAddProject();
+    if (b.dataset.l === "remove") {
+      e.preventDefault();
+      e.stopPropagation();
+      const p = projects.find((x) => x.id === b.dataset.pid);
+      if (!p || !confirm(`Retirer « ${p.name} » de la liste ?\nSes revues restent dans le dépôt.`)) return;
+      try {
+        await projectsApi.remove(p.id);
+        toast(`${p.name} retiré`);
+        void renderHome();
+      } catch (err) {
+        toast((err as Error).message, true);
+      }
+    }
+  });
+}
+
+function projectCard(p: ProjectInfo) {
+  const stats = p.missing
+    ? '<span class="minus">Dossier introuvable</span>'
+    : [
+        `<span>${plural(p.open, "revue ouverte", "revues ouvertes")}</span>`,
+        p.needsHuman ? `<span class="pill k-warn">${plural(p.needsHuman, "arbitrage")}</span>` : "",
+        p.ready ? `<span class="pill k-ok">${plural(p.ready, "prête", "prêtes")} pour la PR</span>` : "",
+      ].join("");
+  return `<a class="pcard${p.missing ? " missing" : ""}" href="${p.missing ? "#/" : `#/p/${p.id}`}">
+    <div class="pc1"><span class="pname">${esc(p.name)}</span>${p.branch ? `<span class="br">${esc(p.branch)}</span>` : ""}
+      <span class="sp"></span><button class="x" data-l="remove" data-pid="${p.id}" title="Retirer de la liste" aria-label="Retirer ${esc(p.name)}">✕</button></div>
+    <div class="ppath mono" title="${esc(p.path)}">${esc(p.path)}</div>
+    <div class="pstats">${stats}</div></a>`;
+}
+
+/** Fenêtre d'ajout : chemin à taper ou dossier à choisir dans le navigateur. */
+async function openAddProject() {
+  const layer = document.createElement("div");
+  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Ajouter un projet" style="width:min(680px,100%)">
+    <div class="mh"><h3>Ajouter un projet</h3><button class="x" data-x aria-label="Fermer">✕</button></div>
+    <form id="addf" style="margin-top:12px">
+      <label class="field">Dossier du dépôt git
+        <div class="pathrow"><input name="path" id="ppath" autocomplete="off" spellcheck="false" placeholder="C:\\chemin\\vers\\mon-projet ou ~/code/projet">
+        <button class="btn pri" type="submit" id="padd">Ajouter</button></div></label>
+      <div class="pstate" id="pstate"></div>
+      <div class="browser" id="browser"><div class="pempty">Chargement…</div></div>
+    </form></div></div>`;
+  document.body.appendChild(layer);
+  const input = layer.querySelector<HTMLInputElement>("#ppath")!;
+  const browser = layer.querySelector<HTMLElement>("#browser")!;
+  const state = layer.querySelector<HTMLElement>("#pstate")!;
+  let listing: DirListing | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const close = () => {
+    layer.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+  document.addEventListener("keydown", onKey);
+
+  const show = async (path?: string, fill = true) => {
+    try {
+      listing = await projectsApi.browse(path);
+    } catch (e) {
+      state.innerHTML = `<span class="minus">${esc((e as Error).message)}</span>`;
+      return;
+    }
+    if (fill) input.value = listing.path;
+    const known = new Set(projects.map((p) => p.path.toLowerCase()));
+    state.innerHTML = listing.repo
+      ? known.has(listing.path.toLowerCase())
+        ? '<span class="pill k-info">déjà dans la liste</span>'
+        : '<span class="pill k-ok">dépôt git</span> <span class="mut">Prêt à être ajouté.</span>'
+      : '<span class="mut">Choisissez un dossier qui contient un dépôt git (marqué <span class="pill k-ok">git</span>).</span>';
+    browser.innerHTML = `<div class="broots">${listing.parent ? `<button type="button" class="btn sm" data-go="${esc(listing.parent)}">↑ Dossier parent</button>` : ""}
+        ${listing.roots.map((r) => `<button type="button" class="btn sm" data-go="${esc(r)}">${esc(r)}</button>`).join("")}</div>
+      <div class="blist">${
+        listing.dirs.length
+          ? listing.dirs
+              .map(
+                (d) => `<button type="button" class="bdir${d.repo ? " repo" : ""}" data-go="${esc(d.path)}" title="${esc(d.path)}">
+              <span class="bicon">${d.repo ? "◆" : "▸"}</span><span class="bname">${esc(d.name)}</span>${d.repo ? '<span class="pill k-ok">git</span>' : ""}</button>`,
+              )
+              .join("")
+          : '<div class="pempty">Aucun sous-dossier.</div>'
+      }</div>`;
+  };
+
+  layer.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest("[data-x]") || t.classList.contains("overlay")) return close();
+    const go = t.closest<HTMLElement>("[data-go]");
+    if (go) void show(go.dataset.go);
+  });
+  layer.addEventListener("dblclick", (e) => {
+    const go = (e.target as HTMLElement).closest<HTMLElement>(".bdir.repo");
+    if (go) void add(go.dataset.go!);
+  });
+  input.addEventListener("input", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (input.value.trim()) void show(input.value, false);
+    }, 300);
+  });
+  const add = async (path: string) => {
+    try {
+      const { project, existing } = await projectsApi.add(path);
+      close();
+      await loadProjects();
+      toast(existing ? `${project.name} est déjà dans la liste` : `${project.name} ajouté`);
+      navigate(`#/p/${project.id}`);
+    } catch (err) {
+      state.innerHTML = `<span class="minus">${esc((err as Error).message)}</span>`;
+    }
+  };
+  layer.querySelector<HTMLFormElement>("#addf")!.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void add(input.value);
+  });
+  input.focus();
+  await show();
+}
+
+/* ---------- un projet : ses revues ---------- */
+
+let showClosed = false;
+
+async function renderProject(pid: string) {
+  page = { kind: "project", pid };
+  const A = projectApi(pid);
+  let info: { project: ProjectInfo };
+  let list: ReviewSummary[];
+  try {
+    [info, list] = await Promise.all([A.me(), A.list(), loadProjects()]).then(([m, l]) => [m, l] as const);
+  } catch (e) {
+    // Un chargement en retard ne doit pas écraser la page affichée entre-temps.
+    if (page?.kind !== "project" || page.pid !== pid) return;
+    root.innerHTML = `<div class="page"><div class="phead"><a class="logo" href="#/">L</a><a class="crumb" href="#/">Projets</a></div>
+      <div class="rlist"><div class="empty"><h3>Projet indisponible</h3>${esc((e as Error).message)}<p><a href="#/">Retour aux projets</a></p></div></div></div>`;
+    return;
+  }
+  if (page?.kind !== "project" || page.pid !== pid) return;
+  const p = info.project;
+  document.title = `${p.name} · LocalReview`;
+  const shown = list.filter((s) => showClosed || s.state === "open");
+  const closed = list.filter((s) => s.state !== "open").length;
+  root.innerHTML = `<div class="page">
+    <div class="phead"><a class="logo" href="#/" title="Projets">L</a><a class="crumb" href="#/">Projets</a><span class="mut">/</span>
+      <select class="pswitch" id="pswitch" aria-label="Changer de projet">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Masquer" : "Afficher"} les fermées (${closed})</button>` : ""}
+      <button class="btn pri" data-l="new">Nouvelle revue</button></div>
+    <div class="ppath mono" style="margin:-8px 0 14px">${esc(p.path)}</div>
+    ${
+      shown.length
+        ? `<div class="rlist">${shown.map((s) => itemHTML(pid, s)).join("")}</div>`
+        : `<div class="rlist"><div class="empty"><h3>Aucune revue ${showClosed ? "" : "ouverte"}</h3>Comparez deux branches avant d'ouvrir la vraie pull request.<p><button class="btn pri" data-l="new">Nouvelle revue</button></p></div></div>`
+    }
+    <div class="hint-box">Les agents travaillent depuis le dépôt : <span class="mono">cd ${esc(p.path)}</span> puis <span class="mono">lr open --as codex</span>,
+      <span class="mono">lr comment</span>, <span class="mono">lr submit</span>, <span class="mono">lr wait</span>. Mode d'emploi : <span class="mono">lr guide</span>.</div>
+  </div>`;
+  root.querySelector<HTMLSelectElement>("#pswitch")!.addEventListener("change", (e) => navigate(`#/p/${(e.target as HTMLSelectElement).value}`));
+  bind((b) => {
+    if (b.dataset.l === "new") void openNew(pid);
+    if (b.dataset.l === "closed") {
+      showClosed = !showClosed;
+      void renderProject(pid);
+    }
+  });
+}
+
+function itemHTML(pid: string, s: ReviewSummary) {
+  const todo = s.counts.open + s.counts.fixed + s.counts.disputed;
+  const badges = [
+    s.state === "closed" ? '<span class="pill">fermée</span>' : "",
+    s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
+    s.readyForPr ? '<span class="pill k-ok">prête pour la PR</span>' : "",
+    !s.readyForPr && s.approvedBy.length ? '<span class="pill k-info">approuvée</span>' : "",
+  ].join("");
+  return `<a class="ritem" href="#/p/${pid}/r/${s.id}">
+    <div class="t"><span>${esc(s.title)}</span><span class="mut" style="font-weight:400">#${s.id}</span>${badges}</div>
+    <div class="m"><span class="br">${esc(s.base)}</span>←<span class="br">${esc(s.head)}</span>${who(s.author, true)}
+      <span>round ${s.round}/${s.maxRounds}</span><span>${plural(todo, "fil à traiter", "fils à traiter")}</span>${s.blocking ? `<span class="minus">${plural(s.blocking, "bloquant")}</span>` : ""}</div>
+    <div class="r"><span>${ago(s.updatedAt)}</span>${s.lastActivity ? `<span>${esc(s.lastActivity)}</span>` : ""}</div></a>`;
+}
+
+async function openNew(pid: string) {
+  const A = projectApi(pid);
+  let b: BranchList;
+  try {
+    b = await A.branches();
+  } catch (e) {
+    return toast((e as Error).message, true);
+  }
+  const names = b.branches.map((x) => x.name);
+  if (names.length < 2) return toast("Il faut au moins deux branches pour ouvrir une revue.", true);
+  const base = b.defaultBase ?? names[0] ?? "";
+  const head = b.current && b.current !== base ? b.current : (names.find((n) => n !== base) ?? "");
+  const opts = (sel: string) => names.map((n) => `<option${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
+  const layer = document.createElement("div");
+  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Nouvelle revue">
+    <div class="mh"><h3>Nouvelle revue</h3><button class="x" data-x aria-label="Fermer">✕</button></div>
+    <form id="newf">
+      <div class="row2"><label class="field">Branche à relire<select name="head">${opts(head)}</select></label>
+        <label class="field">Base<select name="base">${opts(base)}</select></label></div>
+      <label class="field">Titre<input name="title" placeholder="Par défaut : le premier commit de la branche"></label>
+      <label class="field">Description<textarea name="description" placeholder="Contexte, points d'attention…"></textarea></label>
+      <label class="field" style="max-width:220px">Rounds maximum entre agents<input name="maxRounds" type="number" min="1" value="5"></label>
+      <div class="mf"><span class="sp"></span><button type="button" class="btn" data-x>Annuler</button><button class="btn pri" type="submit">Créer la revue</button></div>
+    </form></div></div>`;
+  document.body.appendChild(layer);
+  const close = () => {
+    layer.remove();
+    document.removeEventListener("keydown", onKey);
+  };
+  const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+  document.addEventListener("keydown", onKey);
+  layer.addEventListener("click", (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest("[data-x]") || t.classList.contains("overlay")) close();
+  });
+  layer.querySelector<HTMLFormElement>("#newf")!.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target as HTMLFormElement);
+    try {
+      const r = await A.create({
+        head: String(fd.get("head")),
+        base: String(fd.get("base")),
+        title: String(fd.get("title") ?? ""),
+        description: String(fd.get("description") ?? ""),
+        maxRounds: Number(fd.get("maxRounds")) || 5,
+      });
+      close();
+      if (r.existing) toast(`Une revue est déjà ouverte pour ces branches (#${r.id}).`);
+      navigate(`#/p/${pid}/r/${r.id}`);
+    } catch (err) {
+      toast((err as Error).message, true);
+    }
+  });
+  layer.querySelector<HTMLSelectElement>("select")?.focus();
+}
+
+/* ---------- mises à jour en direct ---------- */
+
+function connect() {
+  const es = new EventSource("/api/events");
+  es.addEventListener("change", (ev) => {
+    const { project, id } = JSON.parse((ev as MessageEvent).data) as { project: string | null; id: number | null };
+    if (document.querySelector("body > div > .overlay")) return;
+    if (current) {
+      if (project === current.pid && (id === null || id === current.id)) current.view.onRemoteChange();
+    } else if (page?.kind === "home") void renderHome();
+    else if (page?.kind === "project" && (project === null || project === page.pid)) void renderProject(page.pid);
+  });
+}
+
+window.addEventListener("hashchange", () => void route());
+void route();
+connect();

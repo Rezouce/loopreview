@@ -1,0 +1,421 @@
+import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import http from "node:http";
+import { extname, join, normalize, sep } from "node:path";
+import * as g from "../core/git.ts";
+import type { Actor, CommentAction, Kind, Side, Verdict } from "../core/model.ts";
+import { browse, type Project, type Projects } from "../core/projects.ts";
+import { ReviewError, Reviews, summarize } from "../core/reviews.ts";
+
+export interface ServerOptions {
+  projects: Projects;
+  /** Identité imposée (lr serve --as). Sinon : user.name de git, projet par projet. */
+  me?: Actor;
+  /** Dossier de l'interface compilée (dist/web). */
+  webDir: string | null;
+  /** Intervalle de détection des nouveaux commits, en ms (0 pour désactiver). */
+  pollMs?: number;
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".map": "application/json",
+};
+
+const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
+
+/** Un projet chargé : ses revues, l'identité de l'utilisateur et la surveillance de son stockage. */
+interface Entry {
+  project: Project;
+  reviews: Reviews;
+  me: Actor;
+  watcher: FSWatcher | null;
+}
+
+type Handler = (m: RegExpExecArray, body: any, url: URL) => unknown;
+type ProjectHandler = (e: Entry, m: RegExpExecArray, body: any, url: URL) => unknown;
+type Route<H> = { method: string; pattern: RegExp; handle: H };
+
+export interface LocalServer {
+  server: http.Server;
+  /** Diffuse un changement aux pages ouvertes. */
+  notify: (project: string | null, id: number | null) => void;
+  close: () => Promise<void>;
+}
+
+export function createServer(opts: ServerOptions): LocalServer {
+  const { projects } = opts;
+  const clients = new Set<http.ServerResponse>();
+  const entries = new Map<string, Entry>();
+  const num = (s: string | undefined) => Number(s);
+
+  const notify = (project: string | null, id: number | null) => {
+    const msg = `event: change\ndata: ${JSON.stringify({ project, id })}\n\n`;
+    for (const c of clients) c.write(msg);
+  };
+
+  /* Les agents écrivent via la CLI : on surveille le stockage de chaque projet ouvert. */
+  const pending = new Map<string, Set<number>>();
+  let timer: NodeJS.Timeout | null = null;
+  const flush = () => {
+    timer = null;
+    for (const [pid, ids] of pending) for (const id of ids) notify(pid, id);
+    pending.clear();
+  };
+
+  function entry(pid: string): Entry {
+    const cached = entries.get(pid);
+    if (cached) return cached;
+    const project = projects.require(pid);
+    if (!existsSync(project.path)) throw new HttpError(410, `Le dossier ${project.path} n'existe plus.`);
+    const reviews = new Reviews(project.path);
+    const me = opts.me ?? { name: g.userName(project.path), agent: false };
+    let watcher: FSWatcher | null = null;
+    try {
+      watcher = watch(reviews.store.reviewsDir, (_ev, file) => {
+        const id = Number(/^(\d+)\.json$/.exec(String(file ?? ""))?.[1]);
+        if (!id) return;
+        const set = pending.get(pid) ?? new Set<number>();
+        set.add(id);
+        pending.set(pid, set);
+        timer ??= setTimeout(flush, 120);
+      });
+    } catch {}
+    const e: Entry = { project, reviews, me, watcher };
+    entries.set(pid, e);
+    return e;
+  }
+
+  function projectInfo(p: Project) {
+    const empty = { ...p, missing: true, branch: null as string | null, open: 0, needsHuman: 0, ready: 0 };
+    if (!existsSync(p.path)) return empty;
+    try {
+      const list = new Reviews(p.path).list().filter((r) => r.state === "open").map(summarize);
+      return {
+        ...p,
+        missing: false,
+        branch: g.currentBranch(p.path),
+        open: list.length,
+        needsHuman: list.filter((s) => s.needsHuman).length,
+        ready: list.filter((s) => s.readyForPr).length,
+      };
+    } catch {
+      return empty;
+    }
+  }
+
+  const global: Route<Handler>[] = [
+    { method: "GET", pattern: /^\/api\/projects$/, handle: () => projects.list().map(projectInfo) },
+    {
+      method: "POST",
+      pattern: /^\/api\/projects$/,
+      handle: (_m, b) => {
+        const { project, existing } = projects.add(req(b.path, "path"));
+        return { project: projectInfo(project), existing };
+      },
+    },
+    {
+      method: "DELETE",
+      pattern: /^\/api\/projects\/([0-9a-f]+)$/,
+      handle: (m) => {
+        projects.remove(m[1]!);
+        entries.get(m[1]!)?.watcher?.close();
+        entries.delete(m[1]!);
+        return { ok: true };
+      },
+    },
+    { method: "GET", pattern: /^\/api\/fs$/, handle: (_m, _b, url) => browse(url.searchParams.get("path") ?? undefined) },
+  ];
+
+  const scoped: Route<ProjectHandler>[] = [
+    { method: "GET", pattern: /^\/me$/, handle: (e) => ({ me: e.me, project: projectInfo(e.project) }) },
+    {
+      method: "GET",
+      pattern: /^\/branches$/,
+      handle: (e) => ({ branches: g.branches(e.project.path), current: g.currentBranch(e.project.path), defaultBase: g.defaultBase(e.project.path) }),
+    },
+    { method: "GET", pattern: /^\/reviews$/, handle: (e) => e.reviews.summaries() },
+    {
+      method: "POST",
+      pattern: /^\/reviews$/,
+      handle: (e, _m, b) => {
+        const { review, existing } = e.reviews.open({
+          base: str(b.base),
+          head: str(b.head),
+          title: str(b.title),
+          description: str(b.description),
+          maxRounds: b.maxRounds === undefined ? undefined : Number(b.maxRounds),
+          author: e.me,
+        });
+        return { id: review.id, existing };
+      },
+    },
+    { method: "GET", pattern: /^\/reviews\/(\d+)$/, handle: (e, m) => e.reviews.view(num(m[1]), e.me) },
+    {
+      method: "PATCH",
+      pattern: /^\/reviews\/(\d+)$/,
+      handle: (e, m, b) => {
+        const id = num(m[1]);
+        if (b.state === "open" || b.state === "closed") e.reviews.setState(id, b.state);
+        e.reviews.update(id, {
+          title: str(b.title),
+          description: str(b.description),
+          maxRounds: b.maxRounds === undefined ? undefined : Number(b.maxRounds),
+        });
+        return { ok: true };
+      },
+    },
+    {
+      method: "GET",
+      pattern: /^\/reviews\/(\d+)\/file$/,
+      handle: (e, m, _b, url) => {
+        const path = url.searchParams.get("path");
+        if (!path) throw new HttpError(400, "Paramètre path manquant.");
+        const side = (url.searchParams.get("side") ?? "new") as Side;
+        return { lines: e.reviews.fileLines(num(m[1]), path, side) };
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/threads$/,
+      handle: (e, m, b) =>
+        e.reviews.addThread(num(m[1]), e.me, {
+          path: req(b.path, "path"),
+          side: b.side as Side | undefined,
+          start: Number(b.start),
+          end: b.end === undefined ? undefined : Number(b.end),
+          kind: b.kind as Kind | undefined,
+          body: str(b.body) ?? "",
+          suggestion: str(b.suggestion),
+          quote: str(b.quote),
+        }),
+    },
+    {
+      method: "PATCH",
+      pattern: /^\/reviews\/(\d+)\/threads\/(\d+)$/,
+      handle: (e, m, b) =>
+        e.reviews.editThread(num(m[1]), num(m[2]), e.me, {
+          body: str(b.body),
+          kind: b.kind as Kind | undefined,
+          suggestion: b.suggestion === null ? null : str(b.suggestion),
+        }),
+    },
+    {
+      method: "DELETE",
+      pattern: /^\/reviews\/(\d+)\/threads\/(\d+)$/,
+      handle: (e, m) => (e.reviews.deleteThread(num(m[1]), num(m[2]), e.me), { ok: true }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/threads\/(\d+)\/comments$/,
+      handle: (e, m, b) =>
+        e.reviews.reply(num(m[1]), num(m[2]), e.me, {
+          body: str(b.body),
+          action: b.action as CommentAction | undefined,
+          suggestion: str(b.suggestion),
+        }),
+    },
+    {
+      method: "DELETE",
+      pattern: /^\/reviews\/(\d+)\/threads\/(\d+)\/comments\/(\d+)$/,
+      handle: (e, m) => (e.reviews.deleteComment(num(m[1]), num(m[2]), num(m[3]), e.me), { ok: true }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/viewed$/,
+      handle: (e, m, b) => (e.reviews.setViewed(num(m[1]), e.me, req(b.path, "path"), b.blob ? String(b.blob) : null), { ok: true }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/preview$/,
+      handle: (e, m, b) => ({ markdown: e.reviews.preview(num(m[1]), e.me, b.verdict as Verdict | undefined, str(b.body) ?? "") }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/submit$/,
+      handle: (e, m, b) => e.reviews.submit(num(m[1]), e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body) }),
+    },
+    {
+      method: "GET",
+      pattern: /^\/reviews\/(\d+)\/rounds\/(\d+)\/feedback$/,
+      handle: (e, m) => ({ markdown: e.reviews.roundFeedback(num(m[1]), num(m[2])) }),
+    },
+  ];
+
+  const server = http.createServer(async (rq, rs) => {
+    try {
+      const host = rq.headers.host ?? "";
+      if (!/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) throw new HttpError(403, "Hôte refusé.");
+      const url = new URL(rq.url ?? "/", `http://${host}`);
+      const method = rq.method ?? "GET";
+
+      if (url.pathname === "/api/events") {
+        rs.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+        rs.write(": ok\n\n");
+        clients.add(rs);
+        rq.on("close", () => clients.delete(rs));
+        return;
+      }
+
+      if (url.pathname.startsWith("/api/")) {
+        if (method !== "GET" && rq.headers["x-localreview"] !== "1") throw new HttpError(403, "En-tête x-localreview manquant.");
+        const body = method === "GET" || method === "DELETE" ? {} : await readJson(rq);
+        const pm = /^\/api\/p\/([0-9a-f]+)(\/.*)$/.exec(url.pathname);
+        let result: unknown;
+        let changed: [string | null, number | null] = [null, null];
+        if (pm) {
+          const rest = pm[2]!;
+          const route = scoped.find((r) => r.method === method && r.pattern.test(rest));
+          if (!route) throw new HttpError(404, "Route inconnue.");
+          result = route.handle(entry(pm[1]!), route.pattern.exec(rest)!, body, url);
+          changed = [pm[1]!, Number(/^\/reviews\/(\d+)/.exec(rest)?.[1]) || null];
+        } else {
+          const route = global.find((r) => r.method === method && r.pattern.test(url.pathname));
+          if (!route) throw new HttpError(404, "Route inconnue.");
+          result = route.handle(route.pattern.exec(url.pathname)!, body, url);
+        }
+        send(rs, 200, result);
+        if (method !== "GET") notify(...changed);
+        return;
+      }
+
+      if (method !== "GET" && method !== "HEAD") throw new HttpError(405, "Méthode refusée.");
+      serveStatic(opts.webDir, url.pathname, rs);
+    } catch (e) {
+      const status = e instanceof HttpError ? e.status : e instanceof ReviewError ? e.status : e instanceof g.GitError ? 400 : 500;
+      if (status === 500) console.error(e);
+      if (!rs.headersSent) send(rs, status, { error: (e as Error).message });
+      else rs.end();
+    }
+  });
+
+  /* Nouveaux commits : on compare les têtes de branches des projets ouverts. */
+  const seen = new Map<string, string>();
+  const poll =
+    opts.pollMs === 0
+      ? null
+      : setInterval(() => {
+          if (!clients.size) return;
+          for (const [pid, e] of entries) {
+            try {
+              const heads = g.branchHeads(e.project.path);
+              for (const r of e.reviews.list()) {
+                if (r.state !== "open") continue;
+                const head = heads.get(r.head);
+                const key = `${pid}:${r.id}`;
+                const known = seen.get(key) ?? r.revisions.at(-1)!.head;
+                if (head) seen.set(key, head);
+                if (head && head !== known) notify(pid, r.id);
+              }
+            } catch {}
+          }
+        }, opts.pollMs ?? 2500);
+  const beat = setInterval(() => {
+    for (const c of clients) c.write(": ping\n\n");
+  }, 25_000);
+
+  return {
+    server,
+    notify,
+    close: () =>
+      new Promise((resolve) => {
+        for (const e of entries.values()) e.watcher?.close();
+        if (poll) clearInterval(poll);
+        clearInterval(beat);
+        if (timer) clearTimeout(timer);
+        for (const c of clients) c.end();
+        clients.clear();
+        server.close(() => resolve());
+        server.closeAllConnections?.();
+      }),
+  };
+}
+
+function str(v: unknown): string | undefined {
+  return v === undefined || v === null ? undefined : String(v);
+}
+
+function req(v: unknown, name: string): string {
+  if (v === undefined || v === null || v === "") throw new HttpError(400, `Champ ${name} manquant.`);
+  return String(v);
+}
+
+function send(rs: http.ServerResponse, status: number, data: unknown) {
+  const body = JSON.stringify(data ?? null);
+  rs.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
+  rs.end(body);
+}
+
+function readJson(rq: http.IncomingMessage): Promise<any> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    rq.on("data", (c: Buffer) => {
+      size += c.length;
+      if (size > 4 * 1024 * 1024) {
+        reject(new HttpError(413, "Requête trop volumineuse."));
+        rq.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    rq.on("end", () => {
+      if (!chunks.length) return resolve({});
+      try {
+        const v = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        resolve(v && typeof v === "object" ? v : {});
+      } catch {
+        reject(new HttpError(400, "JSON invalide."));
+      }
+    });
+    rq.on("error", reject);
+  });
+}
+
+function serveStatic(webDir: string | null, pathname: string, rs: http.ServerResponse) {
+  if (!webDir || !existsSync(webDir)) throw new HttpError(404, "Interface non compilée : lancez « npm run build ».");
+  const rel = pathname === "/" ? "index.html" : decodeURIComponent(pathname.slice(1));
+  const file = normalize(join(webDir, rel));
+  if (!file.startsWith(normalize(webDir) + sep) || !existsSync(file)) throw new HttpError(404, "Introuvable.");
+  const type = MIME[extname(file)] ?? "application/octet-stream";
+  rs.writeHead(200, {
+    "content-type": type,
+    "x-content-type-options": "nosniff",
+    "cache-control": "no-cache",
+    ...(type.startsWith("text/html") ? { "content-security-policy": CSP, "referrer-policy": "no-referrer" } : {}),
+  });
+  rs.end(readFileSync(file));
+}
+
+/** Écoute sur 127.0.0.1, en essayant les ports suivants si celui demandé est pris. */
+export function listen(server: http.Server, port: number, tries = 20): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const attempt = (p: number, left: number) => {
+      const onError = (e: NodeJS.ErrnoException) => {
+        server.off("listening", onListening);
+        if (e.code === "EADDRINUSE" && left > 0 && port !== 0) attempt(p + 1, left - 1);
+        else reject(e);
+      };
+      const onListening = () => {
+        server.off("error", onError);
+        const addr = server.address();
+        resolve(typeof addr === "object" && addr ? addr.port : p);
+      };
+      server.once("error", onError);
+      server.once("listening", onListening);
+      server.listen(p, "127.0.0.1");
+    };
+    attempt(port, tries);
+  });
+}

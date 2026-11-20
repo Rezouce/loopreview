@@ -1,0 +1,158 @@
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import http from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Projects } from "../src/core/projects.ts";
+import { Reviews } from "../src/core/reviews.ts";
+import { createServer, listen, type LocalServer } from "../src/server/server.ts";
+import { lines, makeRepo, type Repo } from "./helpers.ts";
+
+let repo: Repo;
+let local: LocalServer;
+let base: string;
+let reviews: Reviews;
+let projects: Projects;
+let configDir: string;
+let pid: string;
+let P: string;
+
+beforeEach(async () => {
+  repo = makeRepo();
+  repo.write("a.ts", lines(10));
+  repo.commit("init");
+  repo.git("checkout", "-q", "-b", "feat");
+  repo.write("a.ts", lines(10).replace("line 3\n", "line 3!\n"));
+  repo.commit("feat");
+  reviews = new Reviews(repo.dir);
+  configDir = mkdtempSync(join(tmpdir(), "lr-config-"));
+  projects = new Projects(configDir);
+  pid = projects.add(repo.dir).project.id;
+  P = `/api/p/${pid}`;
+  local = createServer({ projects, webDir: null, pollMs: 0 });
+  const port = await listen(local.server, 0);
+  base = `http://127.0.0.1:${port}`;
+});
+afterEach(async () => {
+  await local.close();
+  repo.cleanup();
+  rmSync(configDir, { recursive: true, force: true });
+});
+
+const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = { "x-localreview": "1" }) =>
+  fetch(base + path, {
+    method,
+    headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+describe("API des revues", () => {
+  it("crée une revue, commente, prévisualise et envoie", async () => {
+    const created = await (await call("POST", `${P}/reviews`, { base: "main", head: "feat" })).json();
+    expect(created).toEqual({ id: 1, existing: false });
+
+    const view = await (await call("GET", `${P}/reviews/1`)).json();
+    expect(view.files[0]).toMatchObject({ path: "a.ts", additions: 1, deletions: 1, lineCount: 10 });
+    expect(view.me.name).toBe("Humain Test");
+
+    const t = await (await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 3, kind: "question", body: "Pourquoi ?" })).json();
+    expect(t.id).toBe(1);
+    const prev = await (await call("POST", `${P}/reviews/1/preview`, { verdict: "comment" })).json();
+    expect(prev.markdown).toContain("Pourquoi ?");
+
+    const round = await (await call("POST", `${P}/reviews/1/submit`, { verdict: "comment" })).json();
+    expect(round.threadIds).toEqual([1]);
+    const fb = await (await call("GET", `${P}/reviews/1/rounds/${round.id}/feedback`)).json();
+    expect(fb.markdown).toContain("Question");
+
+    const file = await (await call("GET", `${P}/reviews/1/file?path=a.ts&side=old`)).json();
+    expect(file.lines[2]).toBe("line 3");
+  });
+
+  it("refuse les écritures sans en-tête et les hôtes inconnus", async () => {
+    const r = await call("POST", `${P}/reviews`, { base: "main", head: "feat" }, {});
+    expect(r.status).toBe(403);
+    const status = await new Promise<number>((resolve, reject) => {
+      const u = new URL(base);
+      http
+        .get({ hostname: u.hostname, port: u.port, path: "/api/projects", headers: { host: "evil.example" } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        })
+        .on("error", reject);
+    });
+    expect(status).toBe(403);
+  });
+
+  it("renvoie des erreurs lisibles", async () => {
+    const r = await call("GET", `${P}/reviews/42`);
+    expect(r.status).toBe(404);
+    expect((await r.json()).error).toContain("#42");
+    await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
+    const bad = await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 50, body: "x" });
+    expect(bad.status).toBe(400);
+    expect((await call("GET", "/api/p/0123456789/reviews")).status).toBe(404);
+  });
+
+  it("prévient les pages ouvertes quand un agent écrit", async () => {
+    await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
+    const ctrl = new AbortController();
+    const res = await fetch(base + "/api/events", { signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    await reader.read();
+    reviews.addThread(1, { name: "claude", agent: true }, { path: "a.ts", start: 1, body: "via CLI" });
+    let text = "";
+    const deadline = Date.now() + 3000;
+    while (!text.includes("event: change") && Date.now() < deadline) {
+      const { value } = await reader.read();
+      text += new TextDecoder().decode(value);
+    }
+    ctrl.abort();
+    expect(text).toContain(`"project":"${pid}"`);
+    expect(text).toContain('"id":1');
+  });
+});
+
+describe("API des projets", () => {
+  it("liste les projets avec leurs compteurs", async () => {
+    await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
+    const list = await (await call("GET", "/api/projects")).json();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ id: pid, missing: false, branch: "feat", open: 1, needsHuman: 0, ready: 0 });
+  });
+
+  it("ajoute un dépôt depuis un sous-dossier, sans doublon, et refuse le reste", async () => {
+    const other = makeRepo();
+    try {
+      other.write("x.txt", "x\n");
+      other.commit("init");
+      mkdirSync(join(other.dir, "sub"));
+      const added = await (await call("POST", "/api/projects", { path: join(other.dir, "sub") })).json();
+      expect(added.existing).toBe(false);
+      expect(added.project.name).toBe(other.dir.split(/[\\/]/).pop());
+      const again = await (await call("POST", "/api/projects", { path: other.dir })).json();
+      expect(again).toMatchObject({ existing: true, project: { id: added.project.id } });
+
+      const notRepo = await call("POST", "/api/projects", { path: tmpdir() });
+      expect(notRepo.status).toBe(400);
+      expect((await notRepo.json()).error).toContain("n'est pas un dépôt git");
+      expect((await call("POST", "/api/projects", { path: join(tmpdir(), "nope-lr-404") })).status).toBe(404);
+
+      expect((await call("DELETE", `/api/projects/${added.project.id}`)).status).toBe(200);
+      expect(await (await call("GET", "/api/projects")).json()).toHaveLength(1);
+    } finally {
+      other.cleanup();
+    }
+  });
+
+  it("parcourt les dossiers et repère les dépôts", async () => {
+    const parent = join(repo.dir, "..");
+    const listing = await (await call("GET", `/api/fs?path=${encodeURIComponent(parent)}`)).json();
+    const me = listing.dirs.find((d: { path: string }) => d.path.toLowerCase() === repo.dir.toLowerCase());
+    expect(me).toMatchObject({ repo: true });
+    expect(listing.parent).toBeTruthy();
+    expect(listing.roots.length).toBeGreaterThan(0);
+    const inside = await (await call("GET", `/api/fs?path=${encodeURIComponent(repo.dir)}`)).json();
+    expect(inside.repo).toBe(true);
+  });
+});

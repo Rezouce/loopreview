@@ -1,0 +1,128 @@
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { commonDir } from "./git.ts";
+import type { Review } from "./model.ts";
+
+const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+export class StoreError extends Error {}
+
+/**
+ * Stockage des revues dans <git-common-dir>/localreview : jamais versionné, jamais poussé,
+ * partagé entre les worktrees. Chaque écriture se fait sous verrou (plusieurs agents peuvent
+ * écrire en même temps) puis par renommage atomique.
+ */
+export class Store {
+  readonly reviewsDir: string;
+
+  constructor(readonly dir: string) {
+    this.reviewsDir = join(dir, "reviews");
+    mkdirSync(this.reviewsDir, { recursive: true });
+  }
+
+  static forRepo(cwd: string): Store {
+    return new Store(join(commonDir(cwd), "localreview"));
+  }
+
+  private file(id: number) {
+    return join(this.reviewsDir, `${id}.json`);
+  }
+
+  list(): Review[] {
+    const ids = readdirSync(this.reviewsDir)
+      .map((f) => /^(\d+)\.json$/.exec(f)?.[1])
+      .filter((x): x is string => !!x)
+      .map(Number)
+      .sort((a, b) => b - a);
+    return ids.map((id) => this.get(id)).filter((r): r is Review => !!r);
+  }
+
+  get(id: number): Review | null {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return JSON.parse(readFileSync(this.file(id), "utf8")) as Review;
+      } catch (e) {
+        const code = (e as NodeJS.ErrnoException).code;
+        if (code === "ENOENT") return null;
+        if (attempt >= 5) throw e;
+        sleep(20);
+      }
+    }
+  }
+
+  require(id: number): Review {
+    const r = this.get(id);
+    if (!r) throw new StoreError(`Revue #${id} introuvable.`);
+    return r;
+  }
+
+  create(make: (id: number) => Review): Review {
+    return this.withLock(() => {
+      const metaFile = join(this.dir, "meta.json");
+      let next = 1;
+      try {
+        next = JSON.parse(readFileSync(metaFile, "utf8")).nextReviewId ?? 1;
+      } catch {}
+      const existing = this.list().map((r) => r.id);
+      if (existing.length) next = Math.max(next, Math.max(...existing) + 1);
+      const review = make(next);
+      this.write(metaFile, { nextReviewId: next + 1 });
+      this.write(this.file(next), review);
+      return review;
+    });
+  }
+
+  /** Lit, modifie et réécrit une revue sous verrou. */
+  update<T>(id: number, fn: (r: Review) => T): T {
+    return this.withLock(() => {
+      const r = this.require(id);
+      const res = fn(r);
+      r.updatedAt = new Date().toISOString();
+      this.write(this.file(id), r);
+      return res;
+    });
+  }
+
+  private write(file: string, data: unknown) {
+    const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmp, JSON.stringify(data, null, 1));
+    for (let attempt = 0; ; attempt++) {
+      try {
+        renameSync(tmp, file);
+        return;
+      } catch (e) {
+        if (attempt >= 20) {
+          rmSync(tmp, { force: true });
+          throw e;
+        }
+        sleep(25);
+      }
+    }
+  }
+
+  private withLock<T>(fn: () => T): T {
+    const lock = join(this.dir, ".lock");
+    const started = Date.now();
+    for (;;) {
+      try {
+        mkdirSync(lock);
+        break;
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+        try {
+          if (Date.now() - statSync(lock).mtimeMs > 15_000) {
+            rmSync(lock, { recursive: true, force: true });
+            continue;
+          }
+        } catch {}
+        if (Date.now() - started > 10_000) throw new StoreError(`Le stockage est verrouillé (${lock}).`);
+        sleep(15 + Math.random() * 20);
+      }
+    }
+    try {
+      return fn();
+    } finally {
+      rmSync(lock, { recursive: true, force: true });
+    }
+  }
+}
