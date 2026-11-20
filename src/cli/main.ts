@@ -491,7 +491,7 @@ const COMMANDS: Record<string, Handler> = {
     const resolved = s.counts.resolved;
     const body =
       (r.description ? r.description + "\n\n" : "") +
-      `---\nRelu localement avec LocalReview : ${s.round} round(s), ${resolved} fil(s) résolu(s)` +
+      `---\nRelu localement avec LoopReview : ${s.round} round(s), ${resolved} fil(s) résolu(s)` +
       (s.approvedBy.length ? `, approuvé par ${s.approvedBy.join(", ")}.` : ".");
     const cmd = ["pr", "create", "--base", r.base, "--head", r.head, "--title", r.title];
     if (values["dry-run"]) {

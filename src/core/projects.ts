@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import * as g from "./git.ts";
 import { ReviewError } from "./reviews.ts";
 
-/** Un dépôt git suivi par LocalReview. Les revues restent dans le dépôt ; ceci n'est qu'un index. */
+/** Un dépôt git suivi par LoopReview. Les revues restent dans le dépôt ; ceci n'est qu'un index. */
 export interface Project {
   id: string;
   name: string;
@@ -15,7 +15,7 @@ export interface Project {
 
 /** Dossier de configuration de l'utilisateur (LR_HOME pour le changer, notamment dans les tests). */
 export function configDir(env: Record<string, string | undefined> = process.env): string {
-  return env.LR_HOME || join(homedir(), ".localreview");
+  return env.LR_HOME || join(homedir(), ".loopreview");
 }
 
 const expand = (p: string) => resolve(p.trim().replace(/^~(?=$|[\\/])/, homedir()));

@@ -35,7 +35,7 @@ export function makeRepo(): Repo {
   return { dir, git, write, commit, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** Configuration isolée : les tests ne touchent jamais à ~/.localreview. */
+/** Configuration isolée : les tests ne touchent jamais à ~/.loopreview. */
 export const CONFIG_DIR = mkdtempSync(join(tmpdir(), "lr-config-"));
 
 export const lines = (n: number, prefix = "line") => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join("\n") + "\n";

@@ -37,10 +37,10 @@ Options communes
 Sans [id], la commande vise la revue ouverte sur la branche courante.
 `;
 
-export const GUIDE = `# LocalReview : mode d'emploi pour les agents
+export const GUIDE = `# LoopReview : mode d'emploi pour les agents
 
-LocalReview stocke des revues de code entre deux branches dans le dépôt git local
-(dossier .git/localreview, jamais poussé). Les humains utilisent l'interface web (lr serve),
+LoopReview stocke des revues de code entre deux branches dans le dépôt git local
+(dossier .git/loopreview, jamais poussé). Les humains utilisent l'interface web (lr serve),
 les agents la CLI. Tout le monde voit les mêmes fils de discussion.
 
 ## Identité

@@ -1,5 +1,5 @@
 {
-  "name": "localreview",
+  "name": "loopreview",
   "version": "0.1.0",
   "description": "Revues de code locales entre deux branches, pour les humains et les agents, avant la vraie pull request.",
   "type": "module",

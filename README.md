@@ -1,12 +1,12 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# LocalReview
+# LoopReview
 
 Des revues de code entre deux branches, en local, avant d'ouvrir la vraie pull request.
 Les humains relisent dans une interface web ; les agents passent par la CLI `lr`.
 Tout le monde partage les mêmes fils de discussion.
 
-Les revues sont stockées dans `.git/localreview/` (dossier git commun, donc partagé entre
+Les revues sont stockées dans `.git/loopreview/` (dossier git commun, donc partagé entre
 worktrees). Elles ne sont jamais versionnées ni poussées.
 
 ## Installation
@@ -28,7 +28,7 @@ lr serve          # ouvre http://127.0.0.1:4747
 - La page d'accueil liste vos projets (dépôts git). « Ajouter un projet » accepte un chemin
   ou permet de parcourir les dossiers ; les dépôts y sont marqués `git`. Un dépôt s'ajoute
   aussi tout seul quand on lance `lr serve` ou `lr open` à l'intérieur. La liste est rangée
-  dans `~/.localreview/projects.json` (variable `LR_HOME` pour la déplacer) ; retirer un
+  dans `~/.loopreview/projects.json` (variable `LR_HOME` pour la déplacer) ; retirer un
   projet ne touche pas à ses revues.
 - Cliquez un numéro de ligne pour commenter, ou glissez pour une plage. Vous pouvez aussi
   sélectionner du texte dans le code pour citer un passage.

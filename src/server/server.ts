@@ -273,7 +273,7 @@ export function createServer(opts: ServerOptions): LocalServer {
       }
 
       if (url.pathname.startsWith("/api/")) {
-        if (method !== "GET" && rq.headers["x-localreview"] !== "1") throw new HttpError(403, "En-tête x-localreview manquant.");
+        if (method !== "GET" && rq.headers["x-loopreview"] !== "1") throw new HttpError(403, "En-tête x-loopreview manquant.");
         const body = method === "GET" || method === "DELETE" ? {} : await readJson(rq);
         const pm = /^\/api\/p\/([0-9a-f]+)(\/.*)$/.exec(url.pathname);
         let result: unknown;

@@ -8,7 +8,7 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 export class StoreError extends Error {}
 
 /**
- * Stockage des revues dans <git-common-dir>/localreview : jamais versionné, jamais poussé,
+ * Stockage des revues dans <git-common-dir>/loopreview : jamais versionné, jamais poussé,
  * partagé entre les worktrees. Chaque écriture se fait sous verrou (plusieurs agents peuvent
  * écrire en même temps) puis par renommage atomique.
  */
@@ -21,7 +21,7 @@ export class Store {
   }
 
   static forRepo(cwd: string): Store {
-    return new Store(join(commonDir(cwd), "localreview"));
+    return new Store(join(commonDir(cwd), "loopreview"));
   }
 
   private file(id: number) {

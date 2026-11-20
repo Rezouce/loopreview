@@ -35,7 +35,7 @@ async function route() {
     if (!projects.some((p) => p.id === pid)) await loadProjects().catch(() => []);
     const project = projects.find((p) => p.id === pid);
     current = { pid, id, view: mountReview(root, { pid, projectName: project?.name ?? "projet", api: projectApi(pid) }, id, tab, navigate) };
-    document.title = `#${id} · ${project?.name ?? ""} · LocalReview`;
+    document.title = `#${id} · ${project?.name ?? ""} · LoopReview`;
     return;
   }
   teardown();
@@ -71,7 +71,7 @@ function bind(handler: (b: HTMLElement, e: MouseEvent) => void) {
 
 async function renderHome() {
   page = { kind: "home" };
-  document.title = "LocalReview";
+  document.title = "LoopReview";
   let list: ProjectInfo[];
   try {
     list = await loadProjects();
@@ -236,7 +236,7 @@ async function renderProject(pid: string) {
   }
   if (page?.kind !== "project" || page.pid !== pid) return;
   const p = info.project;
-  document.title = `${p.name} · LocalReview`;
+  document.title = `${p.name} · LoopReview`;
   const shown = list.filter((s) => showClosed || s.state === "open");
   const closed = list.filter((s) => s.state !== "open").length;
   root.innerHTML = `<div class="page">

@@ -3,7 +3,7 @@ import type { Actor, CommentAction, Kind, ReviewSummary, ReviewView, Round, Side
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
-    headers: { "x-localreview": "1", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    headers: { "x-loopreview": "1", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
