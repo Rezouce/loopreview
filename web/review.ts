@@ -1,7 +1,11 @@
-import type { CommentAction, DiffLine, FileView, Kind, ReviewView, Round, ThreadTarget, ThreadView, Verdict } from "../src/core/model.ts";
+import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView, Verdict } from "../src/core/model.ts";
 import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { ProjectApi } from "./api.ts";
-import { architectureHTML, archPanelHTML, componentFiles, diagramLayout, type ArchState } from "./architecture.ts";
+import { architectureHTML, archPanelHTML, componentPaths, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
+import {
+  codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
+  type CodeMode,
+} from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { overviewHTML } from "./overview.ts";
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
@@ -30,6 +34,8 @@ interface FileState {
   expanded: Set<number>;
   anchors: Map<number, ThreadView[]>;
   outside: ThreadView[];
+  /** Pastilles des symboles déclarés : ligne affichée -> indices dans manifest.symbols. */
+  syms: Map<number, number[]>;
 }
 
 interface Composer {
@@ -45,6 +51,8 @@ interface Composer {
   pos?: { side: "new" | "old"; start: number; end: number };
   /** Fil sur un bloc du manifeste : f, a et b valent alors -1. */
   target?: ThreadTarget;
+  /** Fil sur la plage d'un test déclaré, depuis le panneau d'un symbole : f, a et b valent alors -1. */
+  test?: { key: string; path: string; start: number; end: number };
   error?: string;
 }
 
@@ -77,6 +85,12 @@ export function mountReview(
     wrap: true,
     since: false,
     filter: "",
+    /** Regroupement choisi dans ce navigateur (null : par composant s'il y a des composants). */
+    mode: readCodeMode(),
+    /** Panneaux de symboles ouverts (indices dans manifest.symbols) et code des tests déplié (« k:j »). */
+    symOpen: new Set<number>(),
+    testOpen: new Set<string>(),
+    manifestN: 0,
     collapsed: new Set<string>(),
     known: new Set<string>(),
     sel: null as { f: number; a: number; b: number } | null,
@@ -145,6 +159,13 @@ export function mountReview(
     S.stale = false;
     if (S.tab === null) S.tab = defaultTab(!!S.data.manifest);
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
+    // Une nouvelle version du manifeste renumérote les symboles : les panneaux ouverts se referment.
+    const mn = S.data.manifest?.current.n ?? 0;
+    if (mn !== S.manifestN) {
+      S.manifestN = mn;
+      S.symOpen.clear();
+      S.testOpen.clear();
+    }
     const prev = new Map(S.files.map((fs) => [fs.f.path, fs]));
     S.files = S.data.files.map((f, idx) => {
       const old = prev.get(f.path);
@@ -164,6 +185,7 @@ export function mountReview(
         expanded: same ? old!.expanded : new Set(),
         anchors: new Map(),
         outside: [],
+        syms: new Map(),
       };
       build(fs);
       return fs;
@@ -173,7 +195,9 @@ export function mountReview(
       layout();
       S.panel = S.wide;
       S.view = app.clientWidth >= 1300 ? "split" : "unified";
-      const first = S.files.find((fs) => !S.collapsed.has(fs.f.path));
+      const vis = visibleFiles();
+      if (vis[0]) S.curFile = vis[0].idx;
+      const first = vis.find((fs) => !S.collapsed.has(fs.f.path));
       const i = first?.rows.findIndex((r) => r.t !== " ") ?? -1;
       if (first && i >= 0) S.cur = S.anchor = { f: first.idx, i };
     } else if (S.cur && !S.files[S.cur.f]?.rows[S.cur.i]) {
@@ -232,6 +256,25 @@ export function mountReview(
     fs.pair = pair;
     fs.wcache = new Map();
     placeThreads(fs);
+    placeSymbols(fs);
+  }
+
+  /** Pastille de chaque symbole déclaré du fichier : sur sa première ligne affichée (côté nouveau). */
+  function placeSymbols(fs: FileState) {
+    fs.syms = new Map();
+    const mv = S.data?.manifest ?? null;
+    if (!mv || fs.f.status === "deleted") return;
+    const rowOfLine = new Map<number, number>();
+    fs.rows.forEach((r, i) => {
+      if (r.t !== "-" && r.n !== null && !rowOfLine.has(r.n)) rowOfLine.set(r.n, i);
+    });
+    const shown = [...rowOfLine.keys()];
+    for (const k of symbolsIn(mv, fs.f.path)) {
+      const line = pillLine(mv.symbols[k]!, shown);
+      if (line === null) continue;
+      const i = rowOfLine.get(line)!;
+      fs.syms.set(i, [...(fs.syms.get(i) ?? []), k]);
+    }
   }
 
   function rowOf(fs: FileState, t: ThreadView): number {
@@ -311,9 +354,40 @@ export function mountReview(
     app.classList.toggle("narrow", w < 700);
   }
 
-  function visibleFiles() {
+  /** Regroupement affiché : par composant seulement si le manifeste a des composants. */
+  const mode = (): CodeMode => effectiveMode(S.mode, S.data?.codeGroups ?? null);
+
+  /** Sections de l'onglet Code dans l'ordre affiché (un groupe par composant, ou une seule par fichier). */
+  function sections(): { id: string | null | undefined; files: FileState[] }[] {
     const q = S.filter.toLowerCase();
-    return S.files.filter((fs) => (!S.since || fs.f.hasFresh) && (!q || fs.f.path.toLowerCase().includes(q)));
+    const vis = S.files.filter((fs) => (!S.since || fs.f.hasFresh) && (!q || fs.f.path.toLowerCase().includes(q)));
+    if (!S.data) return [{ id: undefined, files: vis }];
+    const byPath = new Map(vis.map((fs) => [fs.f.path, fs]));
+    return codeSections(S.data, mode(), [...byPath.keys()]).map((sec) => ({ id: sec.id, files: sec.paths.map((p) => byPath.get(p)!) }));
+  }
+
+  /** Fichiers affichés, dans l'ordre de l'écran : la navigation clavier le suit. */
+  function visibleFiles() {
+    return sections().flatMap((sec) => sec.files);
+  }
+
+  /** Le fichier est affiché dans le diff du mode courant (un test lu depuis ses symboles ne l'est pas par composant). */
+  const shownInDiff = (path: string) => S.files.some((fs) => fs.f.path === path) && (!S.data || fileShownIn(S.data, mode(), path));
+
+  /** Symboles dont la pastille est affichée (fichier visible dans ce mode, ligne présente). */
+  function placedSymbols() {
+    const out = new Set<number>();
+    for (const fs of S.files) if (shownInDiff(fs.f.path)) for (const ks of fs.syms.values()) ks.forEach((k) => out.add(k));
+    return out;
+  }
+
+  /**
+   * Fil affiché dans le panneau d'un test : sur la plage d'un test déclaré, quand le fichier de test
+   * n'est pas affiché dans le diff (masqué par composant, ou inchangé) et que la pastille du symbole l'est.
+   */
+  function panelSpot(t: ThreadView, placed = placedSymbols()) {
+    const at = testOfThread(S.data?.manifest ?? null, t);
+    return at && !shownInDiff(t.pos.path) && placed.has(at.sym) ? at : null;
   }
 
   /** Onglet affiché au dernier render() : on garde le défilement tant qu'il ne change pas. */
@@ -390,6 +464,11 @@ export function mountReview(
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "N'afficher que ce qui a changé depuis votre dernière revue" : "Disponible après votre première revue, quand de nouveaux commits arrivent"}"><i></i>Depuis ma revue${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
+      ${
+        d.codeGroups
+          ? `<div class="seg" role="group" aria-label="Regroupement des fichiers"><button data-act="code-mode" data-mode="components" class="${mode() === "components" ? "on" : ""}" title="Dans l'ordre des composants du manifeste">Par composant</button><button data-act="code-mode" data-mode="files" class="${mode() === "files" ? "on" : ""}" title="Tous les fichiers, dans l'ordre du diff">Par fichier</button></div>`
+          : ""
+      }
       <span class="sp"></span>
       <div class="seg"><button data-act="view" data-v="unified" class="${S.view === "unified" ? "on" : ""}">Unifié</button><button data-act="view" data-v="split" class="${S.view === "split" ? "on" : ""}">Côte à côte</button></div>
       <button class="ib${S.wrap ? " on" : ""}" data-act="wrap" title="Retour à la ligne (w)">↵</button>
@@ -407,37 +486,232 @@ export function mountReview(
     const tree = $("#tree");
     if (!tree) return;
     let h = "";
-    let last: string | null = null;
-    for (const fs of visibleFiles()) {
-      const f = fs.f;
-      const parts = f.path.split("/");
-      const name = parts.pop()!;
-      const dir = parts.join("/");
-      if (dir !== last) {
-        h += `<div class="tdir" title="${esc(dir || "racine")}">${esc(dir || "racine")}</div>`;
-        last = dir;
+    for (const sec of sections()) {
+      let last: string | null = null;
+      if (sec.id !== undefined) {
+        h += `<button class="tgrp" data-act="goto-grp" data-id="${esc(sec.id ?? "")}" title="Aller au groupe"><span class="tgn">${esc(groupName(sec.id))}</span><span class="mut">${sec.files.length}</span></button>`;
       }
-      const c = threadsOf(fs).filter((t) => t.status !== "resolved").length;
-      const stCls = f.status === "added" ? " st-a" : f.status === "deleted" ? " st-d" : "";
-      h += `<button class="tf${f.viewed ? " viewed" : ""}${S.curFile === fs.idx ? " on" : ""}" data-act="goto" data-f="${fs.idx}" title="${esc(f.path)}">
-        <span class="ck">${f.viewed ? "✓" : ""}</span><span class="tn${stCls}">${esc(name)}</span>
-        <span class="tm">${f.hasFresh ? '<span class="nd" title="Modifié depuis votre revue"></span>' : ""}${c ? `<span>${ICON_C}${c}</span>` : ""}</span></button>`;
+      for (const fs of sec.files) {
+        const f = fs.f;
+        const parts = f.path.split("/");
+        const name = parts.pop()!;
+        const dir = parts.join("/");
+        if (dir !== last) {
+          h += `<div class="tdir" title="${esc(dir || "racine")}">${esc(dir || "racine")}</div>`;
+          last = dir;
+        }
+        const c = threadsOf(fs).filter((t) => t.status !== "resolved").length;
+        const stCls = f.status === "added" ? " st-a" : f.status === "deleted" ? " st-d" : "";
+        h += `<button class="tf${f.viewed ? " viewed" : ""}${S.curFile === fs.idx ? " on" : ""}" data-act="goto" data-f="${fs.idx}" title="${esc(f.path)}">
+          <span class="ck">${f.viewed ? "✓" : ""}</span><span class="tn${stCls}">${esc(name)}</span>
+          <span class="tm">${f.hasFresh ? '<span class="nd" title="Modifié depuis votre revue"></span>' : ""}${c ? `<span>${ICON_C}${c}</span>` : ""}</span></button>`;
+      }
+    }
+    const hidden = mode() === "components" ? S.data!.hiddenTests : [];
+    if (hidden.length) {
+      h += `<div class="tgrp static" title="Toutes leurs lignes modifiées sont dans des tests déclarés : ouvrez les pastilles « n tests » des symboles"><span class="tgn">Tests lus depuis leurs symboles</span><span class="mut">${hidden.length}</span></div>`;
+      h += hidden
+        .map((p) => `<button class="tf thid" data-act="ref-file" data-path="${esc(p)}" title="${esc(p)} · ouvre l'affichage par fichier"><span class="ck"></span><span class="tn">${esc(p.split("/").pop()!)}</span></button>`)
+        .join("");
     }
     tree.innerHTML = h || '<div class="pempty">Aucun fichier</div>';
+  }
+
+  function groupName(id: string | null) {
+    if (id === null) return "Hors composants";
+    return S.data?.manifest?.current.data.components?.find((c) => c.id === id)?.name ?? id;
+  }
+
+  /** En-tête d'un groupe du mode Par composant. */
+  function groupHeadHTML(id: string | null, shown: number) {
+    const d = S.data!;
+    const total = id === null ? (d.codeGroups?.find((g) => g.id === null)?.files.length ?? shown) : groupPaths(d.codeGroups, id).length;
+    const count = `<span class="mut">${shown < total ? `${shown} / ${total} fichiers` : plural(total, "fichier")}</span>`;
+    if (id === null) {
+      return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Hors composants</b>${count}</div>
+        <div class="cgd">Fichiers qui ne correspondent à aucun composant (configuration, suppressions…) et tests dont des lignes modifiées ne sont dans aucun test déclaré.</div></div>`;
+    }
+    const comps = d.manifest?.current.data.components ?? [];
+    const k = comps.findIndex((c) => c.id === id);
+    const c = comps[k];
+    if (!c) return "";
+    const changed = d.manifest!.changedComponents.includes(id)
+      ? '<span class="pill k-warn" title="Un de ses fichiers a changé depuis l\'envoi du manifeste">modifié depuis la description</span>'
+      : "";
+    return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
+      <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="Voir le composant dans l'architecture">Architecture ↗</button></div></div>`;
   }
 
   function renderDiff() {
     if (!diffEl) return;
     diffEl.classList.toggle("wrap", S.wrap);
     let h = "";
-    for (const fs of visibleFiles()) h += fileHTML(fs);
+    for (const sec of sections()) {
+      if (sec.id !== undefined) h += groupHeadHTML(sec.id, sec.files.length);
+      for (const fs of sec.files) h += fileHTML(fs);
+    }
     if (!S.files.length) h = '<div class="empty"><h3>Aucune différence</h3>La branche relue ne change aucun fichier par rapport à la base.</div>';
     else if (!h) h = '<div class="empty">Aucun fichier ne correspond.</div>';
-    const missing = threads().filter((t) => !t.target && t.pos.missing);
+    const placed = placedSymbols();
+    const lined = threads().filter((t) => !t.target && !panelSpot(t, placed));
+    const hiddenThreads = lined.filter((t) => !t.pos.missing && !shownInDiff(t.pos.path));
+    const hidden = mode() === "components" ? S.data!.hiddenTests : [];
+    if (hidden.length) {
+      h += `<div class="hnote">${plural(hidden.length, "fichier de test masqué", "fichiers de test masqués")}, à lire depuis les pastilles « n tests » des symboles :
+        ${hidden.map((p) => `<button class="ref rf" data-act="ref-file" data-path="${esc(p)}" title="Ouvrir dans l'affichage par fichier">${esc(p)}</button>`).join("")}
+        <button class="lnk" data-act="code-mode" data-mode="files">Afficher par fichier</button></div>`;
+    }
+    if (hiddenThreads.length) {
+      h += `<div class="outside"><div class="olabel">Fils sur des tests lus depuis leurs symboles, hors des tests déclarés</div>${hiddenThreads.map((t) => threadHTML(t)).join("")}</div>`;
+    }
+    const missing = lined.filter((t) => t.pos.missing);
     if (missing.length) {
       h += `<div class="outside"><div class="olabel">Fils sur des fichiers qui ne font plus partie du diff</div>${missing.map((t) => threadHTML(t)).join("")}</div>`;
     }
     diffEl.innerHTML = h;
+  }
+
+  /* ---------- symboles et tests déclarés ---------- */
+
+  /** Code des fichiers de test, par tête de révision et chemin : null si le fichier est illisible. */
+  const testCode = new Map<string, string[] | null>();
+  const testKey = (path: string) => `${S.data!.review.revisions.at(-1)!.head}:${path}`;
+
+  async function loadTestCode(path: string) {
+    const key = testKey(path);
+    if (testCode.has(key)) return;
+    const fs = S.files.find((x) => x.f.path === path && x.f.status !== "deleted");
+    try {
+      if (fs) {
+        await loadFull(fs);
+        testCode.set(key, fs.full);
+      } else testCode.set(key, (await api.file(id, path, "new", shownRevision())).lines);
+    } catch {
+      testCode.set(key, null);
+    }
+  }
+
+  function pillsHTML(fs: FileState, i: number) {
+    const ks = fs.syms.get(i);
+    const mv = S.data?.manifest;
+    if (!ks || !mv) return "";
+    const placed = placedSymbols();
+    return ks
+      .map((k) => {
+        const s = mv.current.data.symbols![k]!;
+        const p = mv.symbols[k]!;
+        const n = threads().filter((t) => !t.target && t.status !== "resolved" && panelSpot(t, placed)?.sym === k).length;
+        const title = `${s.name} : résumé et tests${p.outdated ? " · le code du symbole a changé depuis la description" : ""}`;
+        return `<button class="sympill${s.tests.length ? "" : " none"}${p.outdated ? " old" : ""}${S.symOpen.has(k) ? " on" : ""}" data-act="sym" data-sym="${k}" title="${esc(title)}" aria-expanded="${S.symOpen.has(k)}">${p.outdated ? "≈ " : ""}${testsLabel(s.tests.length)}${n ? ` ${ICON_C}${n}` : ""}</button>`;
+      })
+      .join("");
+  }
+
+  function symPanelHTML(k: number) {
+    const mv = S.data!.manifest!;
+    const s = mv.current.data.symbols![k]!;
+    const p = mv.symbols[k]!;
+    const placed = placedSymbols();
+    const tests = s.tests.map((t, j) => {
+      const tp = p.tests[j]!;
+      const key = `${k}:${j}`;
+      const open = S.testOpen.has(key);
+      const inDiff = S.files.some((x) => x.f.path === tp.path && x.f.status !== "deleted");
+      const loc = inDiff
+        ? `<button class="ref rf" data-act="ref-file" data-path="${esc(tp.path)}" data-line="${tp.start}" title="Ouvrir dans le diff">${esc(placeOf(tp))}</button>`
+        : `<code class="ref" title="Fichier inchangé par cette revue">${esc(placeOf(tp))}</code>`;
+      const list = threads().filter((t) => {
+        const at = panelSpot(t, placed);
+        return at?.sym === k && at.test === j;
+      });
+      const c = S.composer;
+      const composing = !!c?.test && c.editId === undefined && c.test.key === key;
+      return `<div class="stest"><div class="sth"><button class="stname" data-act="test-code" data-key="${key}" aria-expanded="${open}" title="${open ? "Replier le code" : "Voir le code du test"}"><span class="chev">${open ? "▾" : "▸"}</span>${esc(t.name)}</button>
+          ${loc}${tp.outdated ? '<span class="pill" title="Le code du test a changé depuis la description">code modifié depuis</span>' : ""}
+          <span class="sp"></span><button class="btn sm" data-act="test-comment" data-key="${key}">${ICON_C} Commenter ce test</button></div>
+        ${t.explanation ? `<div class="desc">${md(t.explanation)}</div>` : ""}
+        ${open ? testCodeHTML(tp) : ""}${list.map(threadHTML).join("")}${composing ? composerHTML() : ""}</div>`;
+    });
+    return `<div class="sympanel" data-sympanel="${k}"><div class="sph"><b class="mono">${esc(s.name)}</b><span class="mut mono">${esc(placeOf(p))}</span>
+        ${p.outdated ? '<span class="pill" title="Le code du symbole a changé depuis l\'envoi du manifeste">code modifié depuis la description</span>' : ""}
+        <span class="sp"></span><button class="x" data-act="sym" data-sym="${k}" aria-label="Fermer">✕</button></div>
+      ${s.summary ? `<div class="desc ssum">${md(s.summary)}</div>` : ""}
+      <div class="stl">${testsLabel(s.tests.length)}</div>
+      ${tests.join("") || '<div class="stest mut">Le manifeste ne rattache aucun test à ce symbole.</div>'}</div>`;
+  }
+
+  /** Lignes start..end d'un test, colorées ; les lignes ajoutées par la revue sont marquées. */
+  function testCodeHTML(p: LinePosition) {
+    const lines = testCode.get(testKey(p.path));
+    if (lines === undefined) return '<div class="tcode tmsg">Chargement…</div>';
+    if (lines === null) return `<div class="tcode tmsg err">Impossible de lire ${esc(p.path)} dans la révision affichée.</div>`;
+    const fs = S.files.find((x) => x.f.path === p.path && x.f.status !== "deleted");
+    const added = new Set(fs ? fs.f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "+").map((l) => l.n!)) : []);
+    let h = "";
+    for (let n = p.start; n <= Math.min(p.end, lines.length); n++) {
+      h += `<div class="tl${added.has(n) ? " add" : ""}"><span class="ln">${n}</span><span class="code">${hl(lines[n - 1] ?? "", p.path, null)}</span></div>`;
+    }
+    return `<div class="tcode">${h || '<div class="tmsg">Plage vide.</div>'}</div>`;
+  }
+
+  async function toggleTestCode(key: string) {
+    if (S.testOpen.has(key)) {
+      S.testOpen.delete(key);
+      return renderDiff();
+    }
+    S.testOpen.add(key);
+    const [k, j] = key.split(":").map(Number) as [number, number];
+    const tp = S.data?.manifest?.symbols[k]?.tests[j];
+    if (!tp) return;
+    renderDiff();
+    await loadTestCode(tp.path);
+    renderDiff();
+  }
+
+  function openTestComposer(key: string) {
+    if (S.data?.review.state === "closed") return toast("La revue est fermée.", true);
+    const [k, j] = key.split(":").map(Number) as [number, number];
+    const tp = S.data?.manifest?.symbols[k]?.tests[j];
+    if (!tp) return;
+    S.symOpen.add(k);
+    S.composer = { f: -1, a: -1, b: -1, kind: S.lastKind, text: "", sugg: null, quote: "", test: { key, path: tp.path, start: tp.start, end: tp.end } };
+    S.sel = null;
+    S.reply = null;
+    renderDiff();
+    focusComposer(false);
+  }
+
+  function setMode(m: CodeMode) {
+    S.mode = m;
+    saveCodeMode(m);
+    const cur = S.cur ? S.files[S.cur.f] : undefined;
+    render();
+    // L'ordre change : on garde la ligne courante en vue si son fichier reste affiché.
+    if (cur && shownInDiff(cur.f.path)) scrollToEl(curEl(), 80, true);
+  }
+
+  /** « Lire le code » d'un composant : le mode Par composant, sur l'en-tête de son groupe. */
+  function gotoGroup(gid: string | null) {
+    const sec = sections().find((x) => x.id === gid);
+    const fs = sec?.files[0];
+    if (!fs || !diffEl) return;
+    gotoFile(fs.idx);
+    const head = [...diffEl.querySelectorAll<HTMLElement>(".cgroup")].find((x) => (x.dataset.grp || null) === gid);
+    if (head) diffEl.scrollTop = head.offsetTop;
+  }
+
+  function readComponent(cid: string) {
+    const d = S.data!;
+    const paths = componentPaths(d, cid);
+    if (!paths.length) return toast("Aucun fichier du diff ne correspond à ce composant.");
+    if (!d.codeGroups) return gotoCode(paths[0]!);
+    // Choix de la session, sans changer celui enregistré : le lien demande explicitement ce groupe.
+    S.mode = "components";
+    S.filter = "";
+    if (S.since && !paths.some((p) => S.files.find((x) => x.f.path === p)?.f.hasFresh)) S.since = false;
+    go("code");
+    render();
+    gotoGroup(cid);
   }
 
   function fileHTML(fs: FileState) {
@@ -500,13 +774,13 @@ export function mountReview(
   }
   function rowU(fs: FileState, i: number) {
     const r = fs.rows[i]!;
-    return `<div class="row ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${r.o ?? ""}</div><div class="g">${r.n ?? ""}</div><div class="sg">${r.t === "+" ? "+" : r.t === "-" ? "−" : ""}</div><div class="code"><span class="addc" title="Commenter · glisser pour une plage">+</span>${hl(r.text, fs.f.path, wr(fs, i))}</div></div>`;
+    return `<div class="row ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${r.o ?? ""}</div><div class="g">${r.n ?? ""}</div><div class="sg">${r.t === "+" ? "+" : r.t === "-" ? "−" : ""}</div><div class="code"><span class="addc" title="Commenter · glisser pour une plage">+</span>${hl(r.text, fs.f.path, wr(fs, i))}${pillsHTML(fs, i)}</div></div>`;
   }
   function side(fs: FileState, i: number | undefined, sd: "L" | "R") {
     if (i === undefined) return `<div class="side ${sd} blank"></div>`;
     const r = fs.rows[i]!;
     const num = sd === "L" ? r.o : r.n;
-    return `<div class="side ${sd} ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${num ?? ""}</div><div class="code"><span class="addc">+</span>${hl(r.text, fs.f.path, wr(fs, i))}</div></div>`;
+    return `<div class="side ${sd} ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${num ?? ""}</div><div class="code"><span class="addc">+</span>${hl(r.text, fs.f.path, wr(fs, i))}${sd === "R" ? pillsHTML(fs, i) : ""}</div></div>`;
   }
   function gapHTML(fs: FileState, g: Gap) {
     const n = g.newTo - g.newFrom + 1;
@@ -556,6 +830,7 @@ export function mountReview(
     let h = "";
     const c = S.composer;
     for (const i of idxs) {
+      for (const k of fs.syms.get(i) ?? []) if (S.symOpen.has(k)) h += symPanelHTML(k);
       for (const t of fs.anchors.get(i) ?? []) h += threadHTML(t);
       if (c && c.editId === undefined && c.f === fs.idx && c.b === i) h += composerHTML();
     }
@@ -578,6 +853,8 @@ export function mountReview(
   function composerHTML() {
     const c = S.composer!;
     if (c.target) return renderComposer(c, me(), targetShort(c.target, manifestData()), null);
+    // Test déclaré (ou fichier hors du diff) : pas de proposition de code, faute de lignes affichées à remplacer.
+    if (c.test) return renderComposer(c, me(), `${c.test.path.split("/").pop()!} · ${lineLabel({ ...c.test, side: "new" })}`, null);
     const fs = S.files[c.f]!;
     const pos = c.pos ?? selToInput(fs, c.a, c.b);
     return renderComposer(c, me(), `${fs.f.path.split("/").pop()!} · ${lineLabel(pos)}`, lineLabel(pos));
@@ -866,6 +1143,7 @@ export function mountReview(
         ["Commentaires"], ["clic n° de ligne", "commenter la ligne"], ["glisser", "commenter une plage"], ["⇧ + j / k", "étendre la sélection"], ["c", "commenter la sélection"],
         ["s", "proposer du code"], ["Alt + 1…5", "type de commentaire"], ["Ctrl + ↵", "ajouter / envoyer"],
         ["Vue"], ["v", "marquer vu (passe au suivant)"], ["u", "unifié / côte à côte"], ["w", "retour à la ligne"], ["Esc", "annuler / fermer"],
+        ["clic « n tests »", "résumé du symbole et ses tests"],
         ["Vue d'ensemble et architecture"], ["n / p", "fil suivant / précédent"], ["Esc", "fermer le panneau"],
       ];
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Raccourcis clavier</h3><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
@@ -1007,7 +1285,10 @@ export function mountReview(
     try {
       if (c.editId !== undefined) await api.editThread(id, c.editId, { body: c.text, kind: c.kind, ...(c.target ? {} : { suggestion: c.sugg }) });
       else if (c.target) await api.addThread(id, { target: c.target, kind: c.kind, body: c.text });
-      else {
+      else if (c.test) {
+        const { path, start, end } = c.test;
+        await api.addThread(id, { path, side: "new", start, end, kind: c.kind, body: c.text, revision: shownRevision() });
+      } else {
         const pos = selToInput(S.files[c.f]!, c.a, c.b);
         await api.addThread(id, {
           path: pos.side === "new" ? S.files[c.f]!.f.path : S.files[c.f]!.f.oldPath,
@@ -1216,6 +1497,11 @@ export function mountReview(
   async function gotoCode(path: string, line?: number) {
     const fs = S.files.find((x) => x.f.path === path);
     if (!fs) return toast(`${path} ne fait pas partie du diff.`, true);
+    if (!shownInDiff(path)) {
+      // Test lu depuis ses symboles : on bascule sur l'affichage par fichier, qui le montre.
+      S.mode = "files";
+      toast("Fichier de test lu depuis ses symboles : affichage par fichier.");
+    }
     S.filter = "";
     if (S.since && !fs.f.hasFresh) S.since = false;
     S.collapsed.delete(path);
@@ -1274,7 +1560,18 @@ export function mountReview(
     if (t.target) return jumpToTarget(t as ThreadView & { target: ThreadTarget });
     if (S.tab !== "code") go("code");
     S.filter = "";
-    const fs = S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath));
+    const spot = panelSpot(t);
+    if (spot) {
+      // Fil sur un test lu depuis son symbole : on ouvre le panneau du symbole et le code du test.
+      const mv = S.data!.manifest!;
+      S.symOpen.add(spot.sym);
+      S.testOpen.add(`${spot.sym}:${spot.test}`);
+      const sf = S.files.find((x) => x.f.path === mv.symbols[spot.sym]!.path);
+      if (sf) S.collapsed.delete(sf.f.path);
+      if (S.since && sf && !sf.f.hasFresh) S.since = false;
+      await loadTestCode(mv.symbols[spot.sym]!.tests[spot.test]!.path);
+    }
+    const fs = spot ? undefined : S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath));
     if (fs) {
       S.collapsed.delete(fs.f.path);
       if (S.since && !fs.f.hasFresh) S.since = false;
@@ -1435,9 +1732,11 @@ export function mountReview(
           const fs = S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath));
           const i = fs ? rowOf(fs, t) : -1;
           S.composer = {
-            f: fs?.idx ?? 0,
+            f: fs?.idx ?? -1,
             a: i,
             b: i,
+            // Fil sur un test hors du diff (panneau d'un symbole) : le libellé vient de sa position.
+            ...(fs ? {} : { test: { key: "", path: t.pos.path, start: t.pos.start, end: t.pos.end } }),
             kind: t.kind,
             text: t.comments[0]?.body ?? "",
             sugg: t.comments[0]?.suggestion ?? null,
@@ -1566,12 +1865,28 @@ export function mountReview(
       case "ref-file":
         await gotoCode(a.dataset.path!, a.dataset.line ? Number(a.dataset.line) : undefined);
         break;
-      case "read-code": {
-        const files = componentFiles(S.data!.manifest?.current.data.components, S.data!.files, a.dataset.id!);
-        if (files[0]) await gotoCode(files[0].path);
-        else toast("Aucun fichier du diff ne correspond à ce composant.");
+      case "read-code":
+        await readComponent(a.dataset.id!);
+        break;
+      case "goto-grp":
+        gotoGroup(a.dataset.id || null);
+        break;
+      case "code-mode":
+        setMode(a.dataset.mode as CodeMode);
+        break;
+      case "sym": {
+        const k = Number(a.dataset.sym);
+        if (S.symOpen.has(k)) S.symOpen.delete(k);
+        else S.symOpen.add(k);
+        renderDiff();
         break;
       }
+      case "test-code":
+        await toggleTestCode(a.dataset.key!);
+        break;
+      case "test-comment":
+        openTestComposer(a.dataset.key!);
+        break;
       case "comp":
         dropIdleComposer();
         S.arch.sel = { type: "component", id: a.dataset.id! };

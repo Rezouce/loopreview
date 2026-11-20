@@ -139,6 +139,13 @@ Règles :
 En cas d'erreur, `lr describe` les liste toutes, avec leur chemin JSON (`components[2].files`),
 et n'enregistre rien.
 
+Dans l'onglet Code de l'interface, les fichiers sont groupés par composant, dans l'ordre du
+manifeste ; ceux qui ne correspondent à aucun motif vont dans « Hors composants ». Un fichier
+de test dont toutes les lignes modifiées sont dans des tests déclarés n'y apparaît pas : les
+relecteurs le lisent depuis la pastille « n tests » de chaque symbole. Un test ajouté ou
+modifié mais non déclaré envoie son fichier dans « Hors composants » : déclarez chaque test
+touché, avec une plage qui couvre tout son code.
+
 ## Commenter le manifeste
 
 Un fil peut viser un bloc du manifeste au lieu de lignes de code, avec les mêmes options

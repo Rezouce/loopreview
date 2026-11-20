@@ -354,6 +354,14 @@ export interface ManifestView {
   changedComponents: string[];
 }
 
+/** Un groupe de l'onglet Code en mode « Par composant ». */
+export interface CodeGroup {
+  /** Composant du manifeste, ou null pour « Hors composants » (toujours en dernier). */
+  id: string | null;
+  /** Chemins (côté nouveau, ancien pour un fichier supprimé), dans l'ordre du diff. */
+  files: string[];
+}
+
 export interface ReviewView {
   me: Actor;
   review: Omit<Review, "threads" | "viewed" | "nextId" | "manifests">;
@@ -365,4 +373,11 @@ export interface ReviewView {
   drafts: number;
   /** Manifeste courant et ce qui en découle pour la révision courante ; null sans manifeste. */
   manifest: ManifestView | null;
+  /**
+   * Fichiers du diff rangés par composant, dans l'ordre de lecture du manifeste, puis
+   * « Hors composants ». Null sans manifeste ou sans composant (affichage par fichier seulement).
+   */
+  codeGroups: CodeGroup[] | null;
+  /** Fichiers de test dont toutes les lignes modifiées sont dans des tests déclarés : masqués par composant. */
+  hiddenTests: string[];
 }
