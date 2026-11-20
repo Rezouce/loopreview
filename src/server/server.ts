@@ -176,7 +176,7 @@ export function createServer(opts: ServerOptions): LocalServer {
           updated: (pulled?.updated.length ?? 0) + pushed.results.filter((x) => x.merged).length,
           pushed: pushed.results.filter((x) => x.pushed).length,
           saved: pushed.results.filter((x) => x.written).length,
-          errors: pulled?.errors ?? [],
+          errors: [...(pulled?.errors ?? []), ...pushed.errors.map((x) => ({ uid: x.uid, message: `#${x.id} non poussée : ${x.message}` }))],
         };
       },
     },

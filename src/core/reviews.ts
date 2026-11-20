@@ -290,7 +290,13 @@ export class Reviews {
     if (r.state !== "open") return r;
     let headSha = g.revParse(this.root, r.head);
     if (!headSha) {
-      const found = g.branchesContaining(this.root, lastRev(r).head).filter((b) => b !== r.base);
+      const lastHead = lastRev(r).head;
+      // Déjà fusionnée dans la base : toute branche créée depuis la base contient ce commit, ce n'est
+      // pas un renommage. Une branche déjà suivie par une autre revue ouverte n'est pas candidate non plus.
+      const baseSha = g.revParse(this.root, r.base);
+      if (baseSha && g.isAncestor(this.root, lastHead, baseSha)) return r;
+      const taken = new Set(this.list().filter((x) => x.id !== r.id && x.state === "open").map((x) => x.head));
+      const found = g.branchesContaining(this.root, lastHead).filter((b) => b !== r.base && !taken.has(b));
       if (found.length !== 1) return r;
       const branch = found[0]!;
       r = this.store.update(id, (rr) => {

@@ -608,8 +608,9 @@ const COMMANDS: Record<string, Handler> = {
     if (values.remote !== undefined && values["no-remote"]) throw new UsageError("--remote et --no-remote s'excluent.");
     const ids = values.all ? ctx.reviews.list().map((r) => r.id).sort((a, b) => a - b) : [reviewIdOf(positionals[0], ctx)];
     const report = new Share(ctx.reviews).push(ids, { remote: values.remote, noRemote: values["no-remote"] });
-    if (values.json) return json(ctx, report);
-    printPush(ctx, report, !values["no-remote"]);
+    if (values.json) json(ctx, report);
+    else printPush(ctx, report, !values["no-remote"]);
+    return report.errors.length ? 1 : 0;
   },
 
   pull(args, ctx) {
@@ -730,13 +731,16 @@ function printPush(ctx: Ctx, report: PushReport, wantedRemote: boolean) {
     ].filter(Boolean);
     ctx.io.out(`#${x.id} (${x.uid}) : ${what.join(", ")} · refs/loopreview/${x.uid} = ${short(x.commit)}\n`);
   }
+  for (const e of report.errors) ctx.io.err(`lr : #${e.id} non poussée : ${e.message}\n`);
 }
 
 /** git config loopreview.autopush true : lr submit pousse la revue. Un échec n'annule pas l'envoi. */
 function autopush(ctx: Ctx, id: number): { remote: string | null } | { error: string } | null {
   if (!g.configBool(ctx.reviews.root, "loopreview.autopush")) return null;
   try {
-    return { remote: new Share(ctx.reviews).push([id]).remote };
+    const pushed = new Share(ctx.reviews).push([id]);
+    if (pushed.errors.length) return { error: pushed.errors[0]!.message };
+    return { remote: pushed.remote };
   } catch (e) {
     ctx.io.err(`lr : attention, envoi fait mais push automatique impossible : ${(e as Error).message}\n`);
     return { error: (e as Error).message };

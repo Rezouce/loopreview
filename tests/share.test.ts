@@ -200,9 +200,43 @@ describe("lr push / lr pull entre deux clones", () => {
     expect(text.out).toContain("snapshot inchangé");
     expect((await lr(a.dir, "pull")).err).toContain("Aucun remote origin");
   }, 30_000);
+
+  it("pousse les autres revues quand le snapshot distant de l'une est illisible", async () => {
+    await reviewOnA();
+    a.git("checkout", "-q", "-b", "feat2", "main");
+    a.write("b.ts", "x\n");
+    a.commit("feat2");
+    await ok(a.dir, "open", "--base", "main", "--head", "feat2", "--as", "codex");
+    const [first, second] = reviewsOf(a).list().sort((x, y) => x.id - y.id);
+    // Snapshot distant de la première revue, écrit par une version inconnue : illisible ici.
+    const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: bare, input: "{}", encoding: "utf8" }).trim();
+    const tree = execFileSync("git", ["mktree"], { cwd: bare, input: `100644 blob ${blob}\treview.json\n`, encoding: "utf8" }).trim();
+    const commit = execFileSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit-tree", tree, "-m", "futur"], { cwd: bare, encoding: "utf8" }).trim();
+    gitIn(bare, "update-ref", `refs/loopreview/${first!.uid}`, commit);
+    const res = await lr(a.dir, "push", "--all");
+    expect(res.code).toBe(1);
+    expect(res.err).toContain(`#${first!.id} non poussée`);
+    expect(res.out).toContain(`#${second!.id} (${second!.uid}) : poussée vers origin`);
+    expect(gitIn(bare, "for-each-ref", `refs/loopreview/${second!.uid}`).trim()).not.toBe("");
+  }, 30_000);
 });
 
 describe("lien revue-branche", () => {
+  it("ne rattache pas une revue fusionnée à la prochaine branche créée depuis la base", async () => {
+    const id = await reviewOnA();
+    a.git("checkout", "-q", "main");
+    a.git("merge", "-q", "--no-ff", "-m", "merge feat", "feat");
+    a.git("branch", "-D", "feat");
+    a.git("checkout", "-q", "-b", "feat-b");
+    a.write("c.ts", "y\n");
+    a.commit("feat-b");
+    expect((await ok(a.dir, "list", "--json")).json()[0]).toMatchObject({ head: "feat", branchMissing: true });
+    expect(reviewsOf(a).get(Number(id)).revisions).toHaveLength(1);
+    const opened = (await ok(a.dir, "open", "--base", "main", "--head", "feat-b", "--as", "codex", "--json")).json();
+    expect(opened).toMatchObject({ existing: false });
+    expect(opened.id).not.toBe(Number(id));
+  }, 30_000);
+
   it("suit une branche renommée, signale une branche introuvable et se rattache avec lr link", async () => {
     const id = await reviewOnA();
     a.git("branch", "-m", "feat", "feat-csv");

@@ -32,6 +32,8 @@ export interface PushResult {
 export interface PushReport {
   remote: string | null;
   results: PushResult[];
+  /** Revues qui n'ont pas pu être poussées (snapshot distant illisible, refus du remote…) : les autres le sont quand même. */
+  errors: { id: number; uid: string; message: string }[];
 }
 
 export interface PullReport {
@@ -221,7 +223,17 @@ export class Share {
   push(ids: number[], opts: RemoteOptions & { fetched?: boolean } = {}): PushReport {
     const remote = this.remote(opts);
     if (remote && !opts.fetched) this.fetch(remote);
-    return { remote, results: ids.map((id) => this.pushOne(id, remote)) };
+    const results: PushResult[] = [];
+    const errors: PushReport["errors"] = [];
+    for (const id of ids) {
+      try {
+        results.push(this.pushOne(id, remote));
+      } catch (e) {
+        if (!(e instanceof Error)) throw e;
+        errors.push({ id, uid: this.reviews.store.get(id)?.uid ?? "", message: e.message });
+      }
+    }
+    return { remote, results, errors };
   }
 
   private pushOne(id: number, remote: string | null): PushResult {
