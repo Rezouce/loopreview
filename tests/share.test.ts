@@ -222,6 +222,17 @@ describe("lr push / lr pull entre deux clones", () => {
 });
 
 describe("lien revue-branche", () => {
+  it("ne rattache pas une revue à une branche déjà suivie par une autre revue ouverte (PR empilées)", async () => {
+    const id = await reviewOnA();
+    a.git("checkout", "-q", "-b", "feat-b", "feat");
+    a.write("c.ts", "y\n");
+    a.commit("feat-b");
+    await ok(a.dir, "open", "--base", "main", "--head", "feat-b", "--as", "codex");
+    a.git("branch", "-D", "feat");
+    const first = (await ok(a.dir, "list", "--json")).json().find((x: { id: number }) => x.id === Number(id));
+    expect(first).toMatchObject({ head: "feat", branchMissing: true });
+  }, 30_000);
+
   it("ne rattache pas une revue fusionnée à la prochaine branche créée depuis la base", async () => {
     const id = await reviewOnA();
     a.git("checkout", "-q", "main");
@@ -347,6 +358,15 @@ describe("autopush et identifiants", () => {
     expect(failed.err).toContain("push automatique impossible");
     expect(failed.json().push.error).toBeTruthy();
     expect(only(a).rounds).toHaveLength(3);
+
+    // Remote joignable qui refuse le push (hook) : même avertissement.
+    a.git("remote", "set-url", "origin", bare);
+    writeFileSync(join(bare, "hooks", "pre-receive"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    await ok(a.dir, "comment", id, "src/csv.ts:8", "--body", "w", "--as", "claude");
+    const refused = await lr(a.dir, "submit", id, "--as", "claude");
+    expect(refused.code).toBe(0);
+    expect(refused.err).toContain("push automatique impossible");
+    expect(only(a).rounds).toHaveLength(4);
   }, 30_000);
 
   it("donne un uid stable aux revues anciennes et accepte uid ou préfixe dans la CLI", async () => {

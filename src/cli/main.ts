@@ -737,12 +737,16 @@ function printPush(ctx: Ctx, report: PushReport, wantedRemote: boolean) {
 /** git config loopreview.autopush true : lr submit pousse la revue. Un échec n'annule pas l'envoi. */
 function autopush(ctx: Ctx, id: number): { remote: string | null } | { error: string } | null {
   if (!g.configBool(ctx.reviews.root, "loopreview.autopush")) return null;
+  const fail = (message: string) => {
+    ctx.io.err(`lr : attention, envoi fait mais push automatique impossible : ${message}\n`);
+    return { error: message };
+  };
   try {
+    // Un refus du remote revient dans `errors` (push() isole chaque revue), pas en exception.
     const pushed = new Share(ctx.reviews).push([id]);
-    if (pushed.errors.length) return { error: pushed.errors[0]!.message };
+    if (pushed.errors.length) return fail(pushed.errors[0]!.message);
     return { remote: pushed.remote };
   } catch (e) {
-    ctx.io.err(`lr : attention, envoi fait mais push automatique impossible : ${(e as Error).message}\n`);
-    return { error: (e as Error).message };
+    return fail((e as Error).message);
   }
 }
