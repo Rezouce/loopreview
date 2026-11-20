@@ -78,10 +78,22 @@ export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
   if (f.binary || !f.hunks.length) return false;
   const inRange = (n: number) => ranges.some((r) => n >= r.start && n <= r.end);
   // Lignes de structure, imports sur plusieurs lignes compris, côté ajouté et côté supprimé.
-  const added = f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "+"));
-  const removed = f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "-"));
-  const structAdded = new Set(structureMask(added.map((l) => l.text)).flatMap((s, i) => (s ? [added[i]!.n!] : [])));
-  const structRemoved = new Set(structureMask(removed.map((l) => l.text)).flatMap((s, i) => (s ? [removed[i]!.o!] : [])));
+  // Le masque se calcule hunk par hunk, sur la suite de lignes d'un côté (contexte compris) : un
+  // import ouvert dans un hunk ne se ferme pas sur une parenthèse d'un autre hunk, et un nom ajouté
+  // à un import existant (ouverture et fermeture en contexte) est bien reconnu.
+  const structAdded = new Set<number>();
+  const structRemoved = new Set<number>();
+  for (const h of f.hunks) {
+    const side = (t: "+" | "-", set: Set<number>) => {
+      const seq = h.lines.filter((l) => l.t === " " || l.t === t);
+      structureMask(seq.map((l) => l.text)).forEach((s, i) => {
+        const l = seq[i]!;
+        if (s && l.t === t) set.add(t === "+" ? l.n! : l.o!);
+      });
+    };
+    side("+", structAdded);
+    side("-", structRemoved);
+  }
   let changes = 0;
   for (const h of f.hunks) {
     // Dernière ligne côté nouveau vue avant la position courante (0 : début du fichier).

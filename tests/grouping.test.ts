@@ -169,6 +169,18 @@ describe("lignes modifiées couvertes par des tests", () => {
     expect(changesCovered(file("t.ts", [ctx(1, 1), del(2, 'import { x } from "x";'), ctx(3, 2)]), [{ start: 10, end: 20 }])).toBe(true);
   });
 
+  it("calcule les imports sur plusieurs lignes hunk par hunk, contexte compris", () => {
+    const c = (o: number, n: number, text: string): DiffLine => ({ t: " ", o, n, text });
+    // Un nom ajouté à un import existant : ouverture et fermeture sont en contexte.
+    const name = file("t.ts", [c(1, 1, "import {"), c(2, 2, "  a,"), add(3, "  b,"), c(3, 4, '} from "x";')]);
+    expect(changesCovered(name, [{ start: 10, end: 20 }])).toBe(true);
+    // L'ouverture changée dans un hunk ne se ferme pas sur une parenthèse d'un autre hunk.
+    const h1 = { oldStart: 1, oldCount: 2, newStart: 1, newCount: 2, header: "", lines: [del(1, "from app.models import ("), add(1, "from app.db.models import ("), c(2, 2, "    Comment,")] };
+    const h2 = { oldStart: 30, oldCount: 0, newStart: 30, newCount: 3, header: "", lines: [add(30, "    db = make_db("), add(31, "        url,"), add(32, ")")] };
+    const split: FileDiff = { ...file("t.py", []), hunks: [h1, h2], additions: 4, deletions: 1 };
+    expect(changesCovered(split, [{ start: 50, end: 60 }])).toBe(false);
+  });
+
   it("reconnaît le corps d'un import sur plusieurs lignes", () => {
     expect(structureMask(["import {", "  a,", "  b as c,", '} from "x";', "  a,"])).toEqual([true, true, true, true, false]);
     expect(structureMask(["from pkg.mod import (", "    a,", ")"])).toEqual([true, true, true]);
