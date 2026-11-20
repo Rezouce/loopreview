@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesCovered, groupFiles, isStructureLine } from "../src/core/grouping.ts";
+import { changesCovered, groupFiles, isStructureLine, structureMask } from "../src/core/grouping.ts";
 import type { DiffLine, FileDiff, Manifest, ManifestComponent, SymbolPosition } from "../src/core/model.ts";
 
 const add = (n: number, text = "x"): DiffLine => ({ t: "+", o: null, n, text });
@@ -71,9 +71,9 @@ describe("regroupement du code par composant", () => {
 
   it("envoie hors composants un fichier de test dont une ligne modifiée n'est dans aucun test déclaré, même couvert par un motif", () => {
     const t = file("tests/comments.test.ts", [add(1, "const fixture = makeComment();"), add(2), add(3)]);
-    const g = groupFiles(manifest(), [sym("src/c.ts", [test("tests/comments.test.ts", 2, 3)])], [t])!;
+    const g = groupFiles(manifest(), [sym("src/c.ts", [test("tests/comments.test.ts", 2, 3)])], [file("src/c.ts", [add(2)]), t])!;
     expect(g.hiddenTests).toEqual([]);
-    expect(g.groups).toEqual([{ id: null, files: ["tests/comments.test.ts"] }]);
+    expect(g.groups).toEqual([{ id: "all", files: ["src/c.ts"] }, { id: null, files: ["tests/comments.test.ts"] }]);
   });
 
   it("masque un nouveau fichier de test dont seuls les imports et la structure sont hors des tests déclarés", () => {
@@ -84,8 +84,28 @@ describe("regroupement du code par composant", () => {
       ...[4, 5, 6].map((n) => add(n)),
       add(7, "});"),
     ], { status: "added" });
-    const g = groupFiles(manifest(), [sym("src/c.ts", [test("tests/new.test.ts", 4, 6)])], [t])!;
+    const g = groupFiles(manifest(), [sym("src/c.ts", [test("tests/new.test.ts", 4, 6)])], [file("src/c.ts", [add(2)]), t])!;
     expect(g.hiddenTests).toEqual(["tests/new.test.ts"]);
+  });
+
+  it("masque un nouveau fichier de test dont l'import tient sur plusieurs lignes", () => {
+    const t = file("tests/new.test.ts", [
+      add(1, "import {"),
+      add(2, "  describe,"),
+      add(3, "  it,"),
+      add(4, '} from "vitest";'),
+      ...[5, 6].map((n) => add(n)),
+    ], { status: "added" });
+    const g = groupFiles(manifest(), [sym("src/c.ts", [test("tests/new.test.ts", 5, 6)])], [file("src/c.ts", [add(2)]), t])!;
+    expect(g.hiddenTests).toEqual(["tests/new.test.ts"]);
+  });
+
+  it("ne masque pas un fichier de test dont le symbole n'a pas de pastille (hors des parties affichées du diff)", () => {
+    const t = file("tests/a.test.ts", [add(4), add(5)]);
+    const far: SymbolPosition = { path: "src/c.ts", start: 40, end: 45, outdated: false, tests: [test("tests/a.test.ts", 4, 5)] };
+    const g = groupFiles(manifest(), [far], [file("src/c.ts", [add(2)]), t])!;
+    expect(g.hiddenTests).toEqual([]);
+    expect(g.groups.flatMap((x) => x.files)).toContain("tests/a.test.ts");
   });
 
   it("garde visible un fichier de test entièrement supprimé, renommé ou binaire", () => {
@@ -129,6 +149,19 @@ describe("lignes de structure d'un fichier de test", () => {
 });
 
 describe("lignes modifiées couvertes par des tests", () => {
+  it("ne masque pas la suppression d'un helper déplacé, même remplacé par un import", () => {
+    const moved = file("t.ts", [ctx(1, 1), del(2, "function makeComment() {"), del(3, "  return {};"), del(4, "}"), add(2, 'import { makeComment } from "./helpers";'), ctx(5, 3)]);
+    expect(changesCovered(moved, [{ start: 10, end: 20 }])).toBe(false);
+    // Retirer un import inutile reste toléré.
+    expect(changesCovered(file("t.ts", [ctx(1, 1), del(2, 'import { x } from "x";'), ctx(3, 2)]), [{ start: 10, end: 20 }])).toBe(true);
+  });
+
+  it("reconnaît le corps d'un import sur plusieurs lignes", () => {
+    expect(structureMask(["import {", "  a,", "  b as c,", '} from "x";', "  a,"])).toEqual([true, true, true, true, false]);
+    expect(structureMask(["from pkg.mod import (", "    a,", ")"])).toEqual([true, true, true]);
+    expect(structureMask(["import {", "  a,"])).toEqual([false, false]);
+  });
+
   const ranges = [{ start: 5, end: 9 }];
   it("vérifie chaque ligne ajoutée non vide", () => {
     expect(changesCovered(file("t.ts", [ctx(4, 4), add(5), add(6), ctx(5, 7)]), ranges)).toBe(true);

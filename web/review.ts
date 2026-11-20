@@ -3,7 +3,7 @@ import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { ProjectApi } from "./api.ts";
 import { architectureHTML, archPanelHTML, componentPaths, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
-  codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
+  codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel, withFreshTests,
   type CodeMode,
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
@@ -357,13 +357,16 @@ export function mountReview(
   /** Regroupement affiché : par composant seulement si le manifeste a des composants. */
   const mode = (): CodeMode => effectiveMode(S.mode, S.data?.codeGroups ?? null);
 
+  /** Regroupement en vigueur : celui de la vue, plus les tests masqués modifiés depuis ma revue en mode « Depuis ma revue ». */
+  const grouping = () => withFreshTests(S.data!, S.since ? new Set(S.files.filter((fs) => fs.f.hasFresh).map((fs) => fs.f.path)) : null);
+
   /** Sections de l'onglet Code dans l'ordre affiché (un groupe par composant, ou une seule par fichier). */
   function sections(): { id: string | null | undefined; files: FileState[] }[] {
     const q = S.filter.toLowerCase();
     const vis = S.files.filter((fs) => (!S.since || fs.f.hasFresh) && (!q || fs.f.path.toLowerCase().includes(q)));
     if (!S.data) return [{ id: undefined, files: vis }];
     const byPath = new Map(vis.map((fs) => [fs.f.path, fs]));
-    return codeSections(S.data, mode(), [...byPath.keys()]).map((sec) => ({ id: sec.id, files: sec.paths.map((p) => byPath.get(p)!) }));
+    return codeSections(grouping(), mode(), [...byPath.keys()]).map((sec) => ({ id: sec.id, files: sec.paths.map((p) => byPath.get(p)!) }));
   }
 
   /** Fichiers affichés, dans l'ordre de l'écran : la navigation clavier le suit. */
@@ -372,7 +375,7 @@ export function mountReview(
   }
 
   /** Le fichier est affiché dans le diff du mode courant (un test lu depuis ses symboles ne l'est pas par composant). */
-  const shownInDiff = (path: string) => S.files.some((fs) => fs.f.path === path) && (!S.data || fileShownIn(S.data, mode(), path));
+  const shownInDiff = (path: string) => S.files.some((fs) => fs.f.path === path) && (!S.data || fileShownIn(grouping(), mode(), path));
 
   /** Symboles dont la pastille est affichée (fichier visible dans ce mode, ligne présente). */
   function placedSymbols() {
@@ -507,7 +510,7 @@ export function mountReview(
           <span class="tm">${f.hasFresh ? '<span class="nd" title="Modifié depuis votre revue"></span>' : ""}${c ? `<span>${ICON_C}${c}</span>` : ""}</span></button>`;
       }
     }
-    const hidden = mode() === "components" ? S.data!.hiddenTests : [];
+    const hidden = mode() === "components" ? grouping().hiddenTests : [];
     if (hidden.length) {
       h += `<div class="tgrp static" title="Toutes leurs lignes modifiées sont dans des tests déclarés : ouvrez les pastilles « n tests » des symboles"><span class="tgn">Tests lus depuis leurs symboles</span><span class="mut">${hidden.length}</span></div>`;
       h += hidden
@@ -555,7 +558,7 @@ export function mountReview(
     const placed = placedSymbols();
     const lined = threads().filter((t) => !t.target && !panelSpot(t, placed));
     const hiddenThreads = lined.filter((t) => !t.pos.missing && !shownInDiff(t.pos.path));
-    const hidden = mode() === "components" ? S.data!.hiddenTests : [];
+    const hidden = mode() === "components" ? grouping().hiddenTests : [];
     if (hidden.length) {
       h += `<div class="hnote">${plural(hidden.length, "fichier de test masqué", "fichiers de test masqués")}, à lire depuis les pastilles « n tests » des symboles :
         ${hidden.map((p) => `<button class="ref rf" data-act="ref-file" data-path="${esc(p)}" title="Ouvrir dans l'affichage par fichier">${esc(p)}</button>`).join("")}

@@ -44,6 +44,29 @@ const STRUCTURE = [
 ];
 export const isStructureLine = (text: string) => STRUCTURE.some((re) => re.test(text));
 
+/** Imports sur plusieurs lignes : `import {` … `} from "x";` (JS/TS) et `from x import (` … `)` (Python). */
+const MULTI_IMPORTS: [RegExp, RegExp][] = [
+  [/^\s*(import|export)\s+(type\s+)?\{[^}]*$/, /^\s*\}\s*from\s+["'][^"']+["'];?\s*$/],
+  [/^\s*from\s+[\w.]+\s+import\s*\(\s*$/, /^\s*\)\s*$/],
+];
+
+/**
+ * Pour une suite de lignes consécutives (dans l'ordre du fichier), lesquelles sont de la structure :
+ * lignes reconnues une à une, plus tout le corps d'un import sur plusieurs lignes.
+ */
+export function structureMask(lines: string[]): boolean[] {
+  const mask = lines.map(isStructureLine);
+  for (let i = 0; i < lines.length; i++) {
+    const pair = MULTI_IMPORTS.find(([open]) => open.test(lines[i]!));
+    if (!pair) continue;
+    const end = lines.findIndex((l, j) => j > i && j <= i + 200 && pair[1].test(l));
+    if (end < 0) continue;
+    for (let j = i; j <= end; j++) mask[j] = true;
+    i = end;
+  }
+  return mask;
+}
+
 /**
  * Toutes les modifications du fichier tombent-elles dans les plages données (côté nouveau) ?
  * Un bloc qui ajoute des lignes est couvert si chacune de ses lignes ajoutées est dans une plage
@@ -54,6 +77,11 @@ export const isStructureLine = (text: string) => STRUCTURE.some((re) => re.test(
 export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
   if (f.binary || !f.hunks.length) return false;
   const inRange = (n: number) => ranges.some((r) => n >= r.start && n <= r.end);
+  // Lignes de structure, imports sur plusieurs lignes compris, côté ajouté et côté supprimé.
+  const added = f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "+"));
+  const removed = f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "-"));
+  const structAdded = new Set(structureMask(added.map((l) => l.text)).flatMap((s, i) => (s ? [added[i]!.n!] : [])));
+  const structRemoved = new Set(structureMask(removed.map((l) => l.text)).flatMap((s, i) => (s ? [removed[i]!.o!] : [])));
   let changes = 0;
   for (const h of f.hunks) {
     // Dernière ligne côté nouveau vue avant la position courante (0 : début du fichier).
@@ -70,14 +98,23 @@ export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
       const block: typeof h.lines = [];
       while (k < h.lines.length && h.lines[k]!.t !== " ") block.push(h.lines[k++]!);
       changes++;
-      const added = block.filter((x) => x.t === "+");
-      if (added.length) {
-        for (const x of added) if (!inRange(x.n!) && !isStructureLine(x.text)) return false;
-        lastNew = added.at(-1)!.n!;
-      } else if (!ranges.some((r) => lastNew >= r.start && lastNew + 1 <= r.end)) return false;
+      const plus = block.filter((x) => x.t === "+");
+      for (const x of plus) if (!inRange(x.n!) && !structAdded.has(x.n!)) return false;
+      // Du code supprimé (pas seulement de la structure) doit l'être dans un test déclaré : une ligne
+      // ajoutée du bloc dans un test, ou une suppression entourée par le même test. Sinon, déplacer
+      // un helper en ajoutant un import masquerait la suppression du helper.
+      const removesCode = block.some((x) => x.t === "-" && !structRemoved.has(x.o!));
+      if (removesCode && !plus.some((x) => inRange(x.n!)) && !ranges.some((r) => lastNew >= r.start && lastNew + 1 <= r.end)) return false;
+      if (plus.length) lastNew = plus.at(-1)!.n!;
     }
   }
   return changes > 0;
+}
+
+/** La plage du symbole recoupe-t-elle une partie affichée du diff (hunks, contexte compris) ? */
+function pillVisible(f: FileDiff | undefined, s: Range): boolean {
+  if (!f || f.status === "deleted" || f.binary) return false;
+  return f.hunks.some((h) => h.newCount > 0 && h.newStart <= s.end && h.newStart + h.newCount - 1 >= s.start);
 }
 
 /**
@@ -89,7 +126,11 @@ export function groupFiles(m: Manifest | null | undefined, symbols: SymbolPositi
   const components = m?.components ?? [];
   if (!components.length) return null;
   const testRanges = new Map<string, Range[]>();
+  const byPath = new Map(files.map((f) => [f.path, f]));
   for (const s of symbols) {
+    // Seuls comptent les tests d'un symbole dont la pastille peut s'afficher (sa plage touche une
+    // partie affichée du diff) : sinon le fichier de test serait masqué sans aucun moyen d'y accéder.
+    if (!pillVisible(byPath.get(s.path), s)) continue;
     for (const t of s.tests) {
       const list = testRanges.get(t.path) ?? [];
       list.push({ start: t.start, end: t.end });

@@ -368,7 +368,9 @@ describe("Manifeste", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     expect(reviews.view(review.id, claude)).toMatchObject({ codeGroups: null, hiddenTests: [] });
     // src/new.ts (une ligne ajoutée) est entièrement dans le test déclaré de « main » : lu depuis ce symbole.
-    reviews.describe(review.id, codex, manifestOf(), dir);
+    // « main » est sur les lignes modifiées de src/app.ts, sinon sa pastille ne s'afficherait pas.
+    const symbols = [{ path: "src/app.ts", name: "main", line: 10, endLine: 12, tests: [{ path: "src/new.ts", name: "x vaut 1", line: 1 }] }];
+    reviews.describe(review.id, codex, manifestOf({ symbols }), dir);
     let v = reviews.view(review.id, claude);
     expect(v.codeGroups).toEqual([{ id: "app", files: ["src/app.ts"] }]);
     expect(v.hiddenTests).toEqual(["src/new.ts"]);

@@ -47,6 +47,23 @@ export function codeSections(view: Pick<ReviewView, "codeGroups">, mode: CodeMod
   return view.codeGroups.map((g) => ({ id: g.id, paths: g.files.filter((p) => keep.has(p)) })).filter((s) => s.paths.length);
 }
 
+type Grouping = Pick<ReviewView, "codeGroups" | "hiddenTests">;
+
+/**
+ * En « Depuis ma revue », un test masqué modifié depuis la revue redevient visible, dans « Hors
+ * composants » : sinon sa correction passerait inaperçue quand le fichier de son symbole n'a pas
+ * bougé (le filtre retire alors le symbole et sa pastille). `fresh` : null hors de ce mode.
+ */
+export function withFreshTests(view: Grouping, fresh: Set<string> | null): Grouping {
+  const back = fresh && view.codeGroups ? view.hiddenTests.filter((p) => fresh.has(p)) : [];
+  if (!back.length) return view;
+  const groups = view.codeGroups!.map((g) => ({ ...g, files: [...g.files] }));
+  let outside = groups.find((g) => g.id === null);
+  if (!outside) groups.push((outside = { id: null, files: [] }));
+  outside.files.push(...back);
+  return { codeGroups: groups, hiddenTests: view.hiddenTests.filter((p) => !back.includes(p)) };
+}
+
 /** Le fichier est-il affiché dans ce mode (hors filtres) ? */
 export const fileShownIn = (view: Pick<ReviewView, "codeGroups" | "hiddenTests">, mode: CodeMode, path: string) =>
   mode === "files" || !view.codeGroups || !view.hiddenTests.includes(path);

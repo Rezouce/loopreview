@@ -3,6 +3,7 @@ import type { FileView, ManifestView, ReviewView, ThreadView } from "../src/core
 import { componentPaths } from "../web/architecture.ts";
 import {
   CODE_MODE_KEY, codeSections, effectiveMode, fileShownIn, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
+  withFreshTests,
 } from "../web/code.ts";
 
 const groups = [
@@ -37,6 +38,18 @@ function memory(fail = false): Storage {
 }
 
 describe("interface : onglet Code", () => {
+  it("en « Depuis ma revue », remet dans Hors composants un test masqué modifié depuis la revue", () => {
+    const view = { codeGroups: [{ id: "a", files: ["src/a.ts"] }], hiddenTests: ["tests/a.test.ts", "tests/b.test.ts"] };
+    expect(withFreshTests(view, null)).toBe(view);
+    expect(withFreshTests(view, new Set(["src/a.ts"]))).toBe(view);
+    expect(withFreshTests(view, new Set(["tests/b.test.ts"]))).toEqual({
+      codeGroups: [{ id: "a", files: ["src/a.ts"] }, { id: null, files: ["tests/b.test.ts"] }],
+      hiddenTests: ["tests/a.test.ts"],
+    });
+    // La vue d'origine n'est pas modifiée.
+    expect(view.codeGroups).toEqual([{ id: "a", files: ["src/a.ts"] }]);
+  });
+
   it("retient le mode choisi dans le navigateur et survit à un stockage inaccessible", () => {
     const s = memory();
     expect(readCodeMode(() => s)).toBeNull();
