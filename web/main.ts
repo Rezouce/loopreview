@@ -1,6 +1,7 @@
 import type { ReviewSummary } from "../src/core/model.ts";
 import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo } from "./api.ts";
-import { mountReview, type Tab } from "./review.ts";
+import { mountReview } from "./review.ts";
+import { parseReviewHash } from "./route.ts";
 import { toast, who } from "./ui.ts";
 import { ago, esc, plural } from "./util.ts";
 
@@ -22,11 +23,9 @@ async function loadProjects() {
 
 async function route() {
   const h = location.hash || "#/";
-  const r = /^#\/p\/([0-9a-f]+)\/r\/(\d+)(\/activity)?$/.exec(h);
+  const r = parseReviewHash(h);
   if (r) {
-    const pid = r[1]!;
-    const id = Number(r[2]);
-    const tab: Tab = r[3] ? "activity" : "files";
+    const { pid, id, tab } = r;
     if (current?.pid === pid && current.id === id) {
       current.view.setTab(tab);
       return;

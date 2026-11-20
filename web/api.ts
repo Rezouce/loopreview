@@ -1,4 +1,4 @@
-import type { Actor, CommentAction, Kind, ReviewSummary, ReviewView, Round, Side, Thread, Verdict } from "../src/core/model.ts";
+import type { Actor, CommentAction, Kind, ReviewSummary, ReviewView, Round, RoundScope, Side, Thread, ThreadTarget, Verdict } from "../src/core/model.ts";
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -58,16 +58,24 @@ export function projectApi(pid: string) {
       call("PATCH", `${P}/reviews/${id}`, b),
     file: (id: number, path: string, side: Side, rev?: number) =>
       call<{ lines: string[] }>("GET", `${P}/reviews/${id}/file?path=${encodeURIComponent(path)}&side=${side}${rev ? `&rev=${rev}` : ""}`),
-    addThread: (id: number, b: { path: string; side: Side; start: number; end: number; kind: Kind; body: string; suggestion?: string; quote?: string; revision?: number }) =>
-      call<Thread>("POST", `${P}/reviews/${id}/threads`, b),
+    addThread: (
+      id: number,
+      b:
+        | { path: string; side: Side; start: number; end: number; kind: Kind; body: string; suggestion?: string; quote?: string; revision?: number }
+        | { target: ThreadTarget; kind: Kind; body: string },
+    ) => call<Thread>("POST", `${P}/reviews/${id}/threads`, b),
     editThread: (id: number, tid: number, b: { body?: string; kind?: Kind; suggestion?: string | null }) =>
       call<Thread>("PATCH", `${P}/reviews/${id}/threads/${tid}`, b),
     deleteThread: (id: number, tid: number) => call("DELETE", `${P}/reviews/${id}/threads/${tid}`),
     reply: (id: number, tid: number, b: { body?: string; action?: CommentAction }) => call("POST", `${P}/reviews/${id}/threads/${tid}/comments`, b),
     deleteComment: (id: number, tid: number, cid: number) => call("DELETE", `${P}/reviews/${id}/threads/${tid}/comments/${cid}`),
     viewed: (id: number, path: string, blob: string | null) => call("POST", `${P}/reviews/${id}/viewed`, { path, blob }),
-    preview: (id: number, verdict: Verdict | undefined, body: string) => call<{ markdown: string }>("POST", `${P}/reviews/${id}/preview`, { verdict, body }),
-    submit: (id: number, verdict: Verdict | undefined, body: string) => call<Round>("POST", `${P}/reviews/${id}/submit`, { verdict, body }),
+    preview: (id: number, verdict: Verdict | undefined, body: string, scope?: RoundScope) =>
+      call<{ markdown: string }>("POST", `${P}/reviews/${id}/preview`, { verdict, body, ...(scope ? { scope } : {}) }),
+    submit: (id: number, verdict: Verdict | undefined, body: string, scope?: RoundScope) =>
+      call<Round>("POST", `${P}/reviews/${id}/submit`, { verdict, body, ...(scope ? { scope } : {}) }),
+    /** Adresse d'un média du manifeste (images et vidéos, lecture partielle acceptée). */
+    mediaUrl: (id: number, mediaId: string) => `${P}/reviews/${id}/media/${encodeURIComponent(mediaId)}`,
     feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
   };
 }
