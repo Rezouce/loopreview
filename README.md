@@ -7,7 +7,8 @@ Les humains relisent dans une interface web ; les agents passent par la CLI `lr`
 Tout le monde partage les mêmes fils de discussion.
 
 Les revues sont stockées dans `.git/loopreview/` (dossier git commun, donc partagé entre
-worktrees). Elles ne sont jamais versionnées ni poussées.
+worktrees). Elles ne sont jamais versionnées sur une branche de code. Pour les partager entre
+machines, `lr push` et `lr pull` passent par des refs git à part (`refs/loopreview/<uid>`).
 
 ## Installation
 
@@ -49,6 +50,29 @@ lr serve          # ouvre http://127.0.0.1:4747
 
 L'interface tourne sur 127.0.0.1 uniquement, avec l'identité `user.name` de git
 (`lr serve --as nom` pour la changer).
+
+### Partager les revues entre machines
+
+Chaque revue a un numéro local (`#3`, qui peut être `#7` sur une autre machine) et un uid
+global (`k3x9q2m7wa`). `lr push` écrit la revue publiée dans `refs/loopreview/<uid>` et la
+pousse sur `origin` ; `lr pull` récupère celles des autres. Les brouillons, les fichiers
+marqués « vu » et le suivi des agents restent sur votre machine.
+
+```sh
+lr push                        # la revue de la branche courante (ou : lr push 3, lr push --all)
+lr pull                        # importe ou met à jour les revues partagées sur origin
+lr push --remote autre         # un autre remote ; --no-remote pour rester local
+git config loopreview.autopush true   # lr submit pousse la revue (désactivé par défaut)
+```
+
+Sur la page d'un projet, « Synchroniser » fait un pull puis un push de toutes les revues.
+Deux machines peuvent commenter en même temps : les fils, réponses et rounds s'additionnent,
+le statut des fils est recalculé dans l'ordre des dates, et pour le titre, la description,
+l'état et la limite de rounds, la modification la plus récente gagne.
+
+Une revue importée a besoin des commits de sa branche (`git fetch origin <branche>`). Si la
+branche relue est renommée, la revue suit la seule branche locale qui contient sa dernière
+tête ; sinon la liste affiche « branche introuvable » et `lr link 3 <branche>` la rattache.
 
 ## Pour les agents
 
@@ -98,7 +122,11 @@ défaut) arrête la boucle jusqu'à ce qu'un humain arbitre. `lr show --json` in
 GitHub avec `gh` (la branche doit être poussée).
 
 Toutes les commandes acceptent `--json`. Sans numéro de revue, elles visent la revue
-ouverte sur la branche courante. `lr help` liste les options.
+ouverte sur la branche courante. Un uid ou un préfixe d'uid (4 caractères au moins) remplace
+le numéro, qui n'est valable que sur la machine. `lr help` liste les options.
+
+Pour qu'un agent sur une autre machine voie la revue : `lr push` d'un côté, `lr pull` de
+l'autre (ou `git config loopreview.autopush true` pour pousser à chaque `lr submit`).
 
 ## Développement
 
@@ -107,7 +135,8 @@ npm run dev       # build en continu
 npm run check     # types, tests, build
 ```
 
-- `src/core` : git, lecture des diffs, report des lignes entre révisions, stockage, règles des revues.
+- `src/core` : git, lecture des diffs, report des lignes entre révisions, stockage, règles des revues,
+  partage entre machines (`sync.ts` pour la fusion, `share.ts` pour les refs git).
 - `src/cli` : la commande `lr`.
 - `src/server` : API JSON et événements temps réel pour l'interface.
 - `web` : l'interface (TypeScript sans framework).

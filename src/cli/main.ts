@@ -10,6 +10,7 @@ import type { Actor, ArchitectureState, Kind, Manifest, Review, Round, RoundScop
 import { THREAD_STATUSES } from "../core/model.ts";
 import { configDir, Projects } from "../core/projects.ts";
 import { ReviewError, Reviews, summarize } from "../core/reviews.ts";
+import { Share, type PushReport } from "../core/share.ts";
 import { GUIDE, USAGE } from "./guide.ts";
 
 export interface Io {
@@ -119,11 +120,11 @@ function actorOf(values: { as?: string; human?: boolean }, ctx: Ctx): Actor {
   return { name: g.userName(ctx.reviews.root), agent: false };
 }
 
+/** Numéro de revue, uid ou préfixe d'uid (4 caractères au moins) ; sans argument, la revue de la branche courante. */
 function reviewIdOf(arg: string | undefined, ctx: Ctx): number {
   if (arg !== undefined) {
-    const m = /^#?(\d+)$/.exec(arg);
-    if (!m) throw new UsageError(`Numéro de revue invalide : ${arg}`);
-    return Number(m[1]);
+    if (!/^#?\d+$/.test(arg) && !/^[a-z2-7]{4,10}$/i.test(arg)) throw new UsageError(`Revue invalide : ${arg} (attendu : un numéro ou un uid).`);
+    return ctx.reviews.resolveId(arg);
   }
   const r = ctx.reviews.findForBranch(g.currentBranch(ctx.reviews.root));
   if (!r) throw new UsageError("Aucune revue ouverte sur la branche courante : précisez son numéro.");
@@ -260,9 +261,14 @@ const COMMANDS: Record<string, Handler> = {
     if (values.json) return json(ctx, list);
     if (!list.length) return ctx.io.out("Aucune revue. Créez-en une avec « lr open ».\n");
     for (const s of list) {
-      const flags = [s.readyForPr ? "prête pour la PR" : "", s.needsHuman ? `arbitrage : ${s.needsHuman}` : "", s.state === "closed" ? "fermée" : ""].filter(Boolean);
+      const flags = [
+        s.readyForPr ? "prête pour la PR" : "",
+        s.needsHuman ? `arbitrage : ${s.needsHuman}` : "",
+        s.branchMissing ? `branche ${s.head} introuvable (lr link ${s.id} <branche>)` : "",
+        s.state === "closed" ? "fermée" : "",
+      ].filter(Boolean);
       ctx.io.out(
-        `#${s.id}  ${s.title}\n     ${s.head} → ${s.base} · ${s.author.name} · round ${s.round}/${s.maxRounds} · ` +
+        `#${s.id}  ${s.title}  (${s.uid})\n     ${s.head} → ${s.base} · ${s.author.name} · round ${s.round}/${s.maxRounds} · ` +
           `${s.counts.open + s.counts.fixed + s.counts.disputed} fil(s) à traiter${flags.length ? " · " + flags.join(" · ") : ""}\n`,
       );
     }
@@ -272,13 +278,14 @@ const COMMANDS: Record<string, Handler> = {
     const { values, positionals } = parse(args, {});
     const r = ctx.reviews.get(reviewIdOf(positionals[0], ctx));
     const me = actorOf(values, ctx);
-    const s = summarize(r);
+    const s = ctx.reviews.summary(r);
     const inbox = ctx.reviews.inbox(r, me);
     const d = ctx.reviews.drafts(r, me);
     const mv = ctx.reviews.manifestView(r, r.revisions.at(-1)!);
     if (values.json) {
       return json(ctx, {
         summary: s,
+        uid: r.uid,
         description: r.description,
         revisions: r.revisions,
         rounds: r.rounds.map(({ commentRefs, ...x }) => ({ ...x, replies: commentRefs.length })),
@@ -297,8 +304,11 @@ const COMMANDS: Record<string, Handler> = {
       });
     }
     const o: string[] = [];
-    o.push(`#${r.id} ${r.title}  [${r.state === "open" ? "ouverte" : "fermée"}]`);
+    o.push(`#${r.id} ${r.title}  [${r.state === "open" ? "ouverte" : "fermée"}] · uid ${r.uid}`);
     o.push(`${r.head} → ${r.base} · auteur ${r.author.name}${r.author.agent ? " (agent)" : ""} · révision ${s.revision} (${short(r.revisions.at(-1)!.head)}) · round ${s.round}/${s.maxRounds}`);
+    if (s.branchMissing) o.push(`Branche ${r.head} introuvable ici : lr link ${r.id} <branche>`);
+    const missing = ctx.reviews.missingCommits(r);
+    if (missing) o.push(missing);
     if (r.description) o.push("", r.description);
     o.push(
       "",
@@ -459,8 +469,10 @@ const COMMANDS: Record<string, Handler> = {
       scope: values.scope as RoundScope | undefined,
     });
     const s = summarize(ctx.reviews.get(id));
-    if (values.json) return json(ctx, { round, summary: s });
+    const pushed = autopush(ctx, id);
+    if (values.json) return json(ctx, { round, summary: s, ...(pushed ? { push: pushed } : {}) });
     ctx.io.out(`Envoyé : ${roundLine(round)}.\n`);
+    if (pushed && "remote" in pushed) ctx.io.out(pushed.remote ? `Revue poussée vers ${pushed.remote}.\n` : "Snapshot local enregistré (aucun remote origin).\n");
     if (round.scope === "architecture") ctx.io.out(`Revue d'architecture : ${archLine(s.architecture)}.\n`);
     if (s.needsHuman) ctx.io.out(`Arbitrage humain nécessaire : ${s.needsHuman}.\n`);
     if (s.readyForPr) ctx.io.out(`Revue prête pour la PR : lr pr ${id}\n`);
@@ -589,6 +601,41 @@ const COMMANDS: Record<string, Handler> = {
     ctx.io.out(`Revue #${id} ${values.undo ? "rouverte" : "fermée"}.\n`);
   },
 
+  push(args, ctx) {
+    const { values, positionals } = parse(args, { all: { type: "boolean" }, remote: { type: "string" }, "no-remote": { type: "boolean" } });
+    if (values.all && positionals.length) throw new UsageError("Attendu : [id] ou --all, pas les deux.");
+    if (positionals.length > 1) throw new UsageError("Attendu : lr push [id | --all] [--remote <nom>] [--no-remote].");
+    if (values.remote !== undefined && values["no-remote"]) throw new UsageError("--remote et --no-remote s'excluent.");
+    const ids = values.all ? ctx.reviews.list().map((r) => r.id).sort((a, b) => a - b) : [reviewIdOf(positionals[0], ctx)];
+    const report = new Share(ctx.reviews).push(ids, { remote: values.remote, noRemote: values["no-remote"] });
+    if (values.json) return json(ctx, report);
+    printPush(ctx, report, !values["no-remote"]);
+  },
+
+  pull(args, ctx) {
+    const { values, positionals } = parse(args, { remote: { type: "string" } });
+    if (positionals.length) throw new UsageError("Attendu : lr pull [--remote <nom>].");
+    const report = new Share(ctx.reviews).pull({ remote: values.remote });
+    if (values.json) return json(ctx, report);
+    const ids = (l: { id: number }[]) => (l.length ? ` (${l.map((x) => `#${x.id}`).join(", ")})` : "");
+    ctx.io.out(
+      `${report.remote} : ${plural(report.imported.length, "revue importée", "revues importées")}${ids(report.imported)}, ` +
+        `${plural(report.updated.length, "mise à jour", "mises à jour")}${ids(report.updated)}, ${plural(report.unchanged, "inchangée", "inchangées")}.\n`,
+    );
+    for (const e of report.errors) ctx.io.err(`lr : ${e.uid} ignorée : ${e.message}\n`);
+    if (report.errors.length) return 1;
+  },
+
+  link(args, ctx) {
+    const { values, positionals } = parse(args, {});
+    if (positionals.length < 1 || positionals.length > 2) throw new UsageError("Attendu : lr link [id] <branche>.");
+    const branch = positionals[positionals.length - 1]!;
+    const id = reviewIdOf(positionals.length === 2 ? positionals[0] : undefined, ctx);
+    const r = ctx.reviews.link(id, branch);
+    if (values.json) return json(ctx, ctx.reviews.summary(r));
+    ctx.io.out(`Revue #${r.id} rattachée à ${r.head} (révision ${r.revisions.at(-1)!.n}).\n`);
+  },
+
   pr(args, ctx) {
     const { values, positionals } = parse(args, { "dry-run": { type: "boolean" }, force: { type: "boolean" } });
     const id = reviewIdOf(positionals[0], ctx);
@@ -672,4 +719,26 @@ function report(ctx: Ctx, asJson: boolean | undefined, data: unknown, text: stri
   if (asJson) json(ctx, data);
   else ctx.io.out(text);
   return 0;
+}
+
+function printPush(ctx: Ctx, report: PushReport, wantedRemote: boolean) {
+  if (!report.remote && wantedRemote) ctx.io.out("Aucun remote origin : snapshots enregistrés localement seulement (--remote <nom> pour en choisir un).\n");
+  for (const x of report.results) {
+    const what = [
+      x.merged ? `fusionnée avec ${report.remote}` : "",
+      x.pushed ? `poussée vers ${report.remote}` : report.remote ? "déjà à jour sur " + report.remote : x.written ? "snapshot enregistré" : "snapshot inchangé",
+    ].filter(Boolean);
+    ctx.io.out(`#${x.id} (${x.uid}) : ${what.join(", ")} · refs/loopreview/${x.uid} = ${short(x.commit)}\n`);
+  }
+}
+
+/** git config loopreview.autopush true : lr submit pousse la revue. Un échec n'annule pas l'envoi. */
+function autopush(ctx: Ctx, id: number): { remote: string | null } | { error: string } | null {
+  if (!g.configBool(ctx.reviews.root, "loopreview.autopush")) return null;
+  try {
+    return { remote: new Share(ctx.reviews).push([id]).remote };
+  } catch (e) {
+    ctx.io.err(`lr : attention, envoi fait mais push automatique impossible : ${(e as Error).message}\n`);
+    return { error: (e as Error).message };
+  }
 }

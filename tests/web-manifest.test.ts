@@ -26,6 +26,7 @@ const diagram: ManifestDiagram = {
 const manifest: ManifestView = {
   current: {
     n: 2,
+    uid: "mmmmmmmmmm",
     revision: 1,
     at: "2026-11-20T10:00:00Z",
     author: { name: "codex", agent: true },

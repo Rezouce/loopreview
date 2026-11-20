@@ -29,8 +29,12 @@ export interface Revision {
   at: string;
 }
 
+/** Identifiant global (10 caractères base32) : le même sur toutes les machines, contrairement aux numéros locaux. */
+export type Uid = string;
+
 export interface Comment {
   id: number;
+  uid: Uid;
   author: Actor;
   body: string;
   at: string;
@@ -65,6 +69,7 @@ export const TARGET_TYPES: ThreadTargetType[] = ["summary", "attention", "media"
 
 export interface Thread {
   id: number;
+  uid: Uid;
   /** Vide pour un fil ciblé (`target`), comme `sha` et `snippet` ; `start` et `end` valent alors 0. */
   path: string;
   side: Side;
@@ -94,6 +99,7 @@ export const ROUND_SCOPES: RoundScope[] = ["architecture"];
 /** Une revue envoyée (un « round ») : publie d'un coup les brouillons de son auteur. */
 export interface Round {
   id: number;
+  uid: Uid;
   author: Actor;
   /** "author" quand l'auteur de la branche répond, "reviewer" sinon. */
   role: "author" | "reviewer";
@@ -200,6 +206,7 @@ export interface Manifest {
 /** Une version du manifeste : on n'en modifie jamais une, `lr describe` en ajoute une. */
 export interface ManifestVersion {
   n: number;
+  uid: Uid;
   /** Révision de la revue au moment de l'envoi : les lignes des symboles valent pour sa tête. */
   revision: number;
   at: string;
@@ -208,7 +215,10 @@ export interface ManifestVersion {
 }
 
 export interface Review {
+  /** Numéro local : la même revue peut être #3 ici et #7 ailleurs. */
   id: number;
+  /** Identifiant global, celui de refs/loopreview/<uid>. */
+  uid: Uid;
   title: string;
   description: string;
   /** Référence de base telle que saisie (ex. main). */
@@ -220,6 +230,16 @@ export interface Review {
   maxRounds: number;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Dernière modification du titre, de la description, de l'état ou de maxRounds : à la fusion de
+   * deux machines, la plus récente gagne. Absent des revues anciennes : vaut createdAt.
+   */
+  metaAt?: string;
+  /**
+   * Branches telles que nommées à la création, partagées dans le snapshot. `head` et `base` restent
+   * locaux : ils suivent un renommage de branche ou `lr link` sur cette machine seulement.
+   */
+  shared?: { head: string; base: string };
   revisions: Revision[];
   threads: Thread[];
   rounds: Round[];
@@ -246,6 +266,7 @@ export interface ArchitectureState {
 
 export interface ReviewSummary {
   id: number;
+  uid: Uid;
   title: string;
   base: string;
   head: string;
@@ -264,6 +285,8 @@ export interface ReviewSummary {
   architecture: ArchitectureState;
   updatedAt: string;
   lastActivity: string | null;
+  /** La branche relue n'existe plus ici et aucune branche locale unique ne contient sa dernière tête. */
+  branchMissing: boolean;
 }
 
 export interface DiffLine {

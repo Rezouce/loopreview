@@ -152,7 +152,10 @@ export function mountReview(
     try {
       S.data = await api.view(id);
     } catch (e) {
-      $("#body")!.innerHTML = `<div class="empty"><h3>Revue introuvable</h3>${esc((e as Error).message)}<p><a href="${base}">Retour à la liste</a></p></div>`;
+      const msg = (e as Error).message;
+      // Revue importée d'une autre machine : ses commits n'ont pas encore été récupérés.
+      const title = msg.startsWith("Les commits de cette revue sont absents") ? "Commits absents" : "Revue introuvable";
+      $("#body")!.innerHTML = `<div class="empty"><h3>${title}</h3>${esc(msg)}<p><a href="${base}">Retour à la liste</a></p></div>`;
       $("#top")!.innerHTML = "";
       return;
     }
