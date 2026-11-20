@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changesCovered, groupFiles } from "../src/core/grouping.ts";
+import { changesCovered, groupFiles, isStructureLine } from "../src/core/grouping.ts";
 import type { DiffLine, FileDiff, Manifest, ManifestComponent, SymbolPosition } from "../src/core/model.ts";
 
 const add = (n: number, text = "x"): DiffLine => ({ t: "+", o: null, n, text });
@@ -70,10 +70,22 @@ describe("regroupement du code par composant", () => {
   });
 
   it("envoie hors composants un fichier de test dont une ligne modifiée n'est dans aucun test déclaré, même couvert par un motif", () => {
-    const t = file("tests/comments.test.ts", [add(1, "import x"), add(2), add(3)]);
+    const t = file("tests/comments.test.ts", [add(1, "const fixture = makeComment();"), add(2), add(3)]);
     const g = groupFiles(manifest(), [sym("src/c.ts", [test("tests/comments.test.ts", 2, 3)])], [t])!;
     expect(g.hiddenTests).toEqual([]);
     expect(g.groups).toEqual([{ id: null, files: ["tests/comments.test.ts"] }]);
+  });
+
+  it("masque un nouveau fichier de test dont seuls les imports et la structure sont hors des tests déclarés", () => {
+    const t = file("tests/new.test.ts", [
+      add(1, 'import { describe, expect, it } from "vitest";'),
+      add(2, ""),
+      add(3, 'describe("CommentService", () => {'),
+      ...[4, 5, 6].map((n) => add(n)),
+      add(7, "});"),
+    ], { status: "added" });
+    const g = groupFiles(manifest(), [sym("src/c.ts", [test("tests/new.test.ts", 4, 6)])], [t])!;
+    expect(g.hiddenTests).toEqual(["tests/new.test.ts"]);
   });
 
   it("garde visible un fichier de test entièrement supprimé, renommé ou binaire", () => {
@@ -99,6 +111,20 @@ describe("regroupement du code par composant", () => {
     expect(groupFiles(null, [], files)).toBeNull();
     expect(groupFiles(manifest({ components: [] }), [], files)).toBeNull();
     expect(groupFiles({ version: 1, summary: "Résumé" }, [sym("src/x.ts", [test("t.ts", 1, 1)])], files)).toBeNull();
+  });
+});
+
+describe("lignes de structure d'un fichier de test", () => {
+  it("reconnaît imports, ouverture de groupe et ponctuation fermante", () => {
+    for (const l of ['import { a } from "./a.ts";', "import './setup';", "const x = require('x');", "from a.b import c", "use App\Models\Comment;", 'describe("x", () => {', "describe.each('x', function () {", "});", "  ]);", ""]) {
+      expect(isStructureLine(l), l).toBe(true);
+    }
+  });
+
+  it("ne tolère pas le code de préparation ni les assertions", () => {
+    for (const l of ["beforeEach(() => {", "const comment = makeComment();", "expect(x).toBe(1);", "function helper() {"]) {
+      expect(isStructureLine(l), l).toBe(false);
+    }
   });
 });
 

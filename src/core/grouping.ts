@@ -27,8 +27,27 @@ interface Range {
 }
 
 /**
+ * Lignes de structure d'un fichier de test, hors de tout test : imports, ouverture d'un groupe
+ * (`describe(`…), ponctuation fermante. Sans cette tolérance, un nouveau fichier de test (ses imports
+ * sont hors des tests déclarés) ne serait jamais masqué. Le code de préparation (`beforeEach`,
+ * helpers, fixtures) n'en fait pas partie : il reste visible dans « Hors composants ».
+ */
+const STRUCTURE = [
+  /^\s*$/,
+  /^\s*(import|export)\s.*\bfrom\s+["'][^"']+["'];?\s*$/,
+  /^\s*import\s+["'][^"']+["'];?\s*$/,
+  /^\s*(const|let|var)\s+[\w${}\s,:]+=\s*require\(["'][^"']+["']\);?\s*$/,
+  /^\s*(from\s+[\w.]+\s+)?import\s+[\w.*,\s()]+$/,
+  /^\s*use\s+[\w\\:]+(\s+as\s+\w+)?;\s*$/,
+  /^\s*(describe|context|suite)(\.\w+)?\(\s*["'`].*["'`],\s*(async\s*)?(\(\)\s*=>|function\s*\(\))\s*\{\s*$/,
+  /^\s*[}\])]+[\s;,)]*$/,
+];
+export const isStructureLine = (text: string) => STRUCTURE.some((re) => re.test(text));
+
+/**
  * Toutes les modifications du fichier tombent-elles dans les plages données (côté nouveau) ?
- * Un bloc qui ajoute des lignes est couvert si chacune de ses lignes ajoutées non vides l'est.
+ * Un bloc qui ajoute des lignes est couvert si chacune de ses lignes ajoutées est dans une plage
+ * ou est une ligne de structure (`isStructureLine`).
  * Un bloc qui ne fait que supprimer est couvert si les lignes de part et d'autre de la
  * suppression sont dans la même plage. Un fichier sans ligne modifiée n'est pas « couvert ».
  */
@@ -53,7 +72,7 @@ export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
       changes++;
       const added = block.filter((x) => x.t === "+");
       if (added.length) {
-        for (const x of added) if (x.text.trim() && !inRange(x.n!)) return false;
+        for (const x of added) if (!inRange(x.n!) && !isStructureLine(x.text)) return false;
         lastNew = added.at(-1)!.n!;
       } else if (!ranges.some((r) => lastNew >= r.start && lastNew + 1 <= r.end)) return false;
     }
