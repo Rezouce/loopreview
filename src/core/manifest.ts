@@ -1,6 +1,6 @@
 import { mapRange } from "./linemap.ts";
 import type {
-  FileDiff, LinePosition, Manifest, ManifestComponent, SymbolPosition, ThreadTarget,
+  FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, SymbolPosition, ThreadTarget,
 } from "./model.ts";
 import { ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES } from "./model.ts";
 
@@ -125,12 +125,15 @@ export interface ValidationResult {
 }
 
 /** Valide le format du manifeste (pas son contenu) et liste toutes les erreurs d'un coup. */
-export function validateManifest(input: unknown, env: ValidateEnv = {}): ValidationResult {
+export function validateManifest(raw: unknown, env: ValidateEnv = {}): ValidationResult {
   const c = new Check();
-  if (!isObj(input)) {
+  if (!isObj(raw)) {
     c.add("", "le manifeste doit être un objet JSON");
     return { manifest: null, errors: c.errors };
   }
+  // Chemins nettoyés avant les vérifications : git ne trouve pas « src\a.ts », et « ./a.ts#f » doit
+  // être reconnu comme doublon de « a.ts#f ».
+  const input = cleanInputPaths(raw);
   c.keys(input, "", ["version", "summary", "attention", "media", "components", "diagrams", "symbols"]);
   if (input.version !== 1) c.add("version", `version attendue : 1 (reçu : ${show(input.version)})`);
   c.text(input, "summary", "", false);
@@ -237,17 +240,30 @@ export function validateManifest(input: unknown, env: ValidateEnv = {}): Validat
 function normalize(input: Manifest): Manifest {
   const m = structuredClone(input);
   for (const d of m.diagrams ?? []) for (const e of d.edges ?? []) e.status ??= "unchanged";
-  for (const a of m.attention ?? []) if (a.refs) a.refs = a.refs.map(cleanPath);
   for (const s of m.symbols ?? []) {
-    s.path = cleanPath(s.path);
     s.endLine ??= s.line;
     s.tests ??= [];
-    for (const t of s.tests) {
-      t.path = cleanPath(t.path);
-      t.endLine ??= t.line;
-    }
+    for (const t of s.tests) t.endLine ??= t.line;
   }
   return m;
+}
+
+/** Copie de l'entrée brute avec les chemins nettoyés, sans présumer de sa forme (elle n'est pas encore validée). */
+function cleanInputPaths(input: Record<string, unknown>): Record<string, unknown> {
+  const out = structuredClone(input);
+  const fix = (o: unknown) => {
+    if (isObj(o) && typeof o.path === "string") o.path = cleanPath(o.path);
+  };
+  if (Array.isArray(out.symbols)) {
+    for (const s of out.symbols) {
+      fix(s);
+      if (isObj(s) && Array.isArray(s.tests)) s.tests.forEach(fix);
+    }
+  }
+  if (Array.isArray(out.attention)) {
+    for (const a of out.attention) if (isObj(a) && Array.isArray(a.refs)) a.refs = a.refs.map((r) => (typeof r === "string" ? cleanPath(r) : r));
+  }
+  return out;
 }
 
 /** Chemin tel que git l'écrit dans un diff (« ./a\b » devient « a/b ») : sinon le report des lignes et les liens ne le retrouvent pas. */
@@ -391,8 +407,9 @@ export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): st
     case "summary":
       return "Résumé" + (targetExists(m, t) ? "" : absent);
     case "attention": {
-      const a = m?.attention?.[t.index];
-      return a ? `Point d'attention ${t.index} (${ATTENTION_LABEL[a.level]}) : ${clip(a.text)}` : `Point d'attention ${t.index}${absent}`;
+      const a = resolveTarget(m, t) as ManifestAttention | null;
+      if (a) return `Point d'attention ${t.index} (${ATTENTION_LABEL[a.level]}) : ${clip(a.text)}`;
+      return `Point d'attention ${t.index}${t.text !== undefined ? ` : ${clip(t.text)}` : ""}${absent}`;
     }
     case "media": {
       const x = m?.media?.find((y) => y.id === t.id);

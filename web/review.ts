@@ -587,7 +587,9 @@ export function mountReview(
 
   /** Fils d'un bloc du manifeste, suivis du formulaire s'il est ouvert sur ce bloc. */
   function blockHTML(target: ThreadTarget) {
-    const list = threadsOn(threads(), target);
+    // Un fil dont la cible a disparu (point d'attention supprimé ou déplacé) va dans la section des
+    // blocs disparus, pas sous le bloc qui occupe maintenant le même indice.
+    const list = threadsOn(threads(), target).filter((t) => !t.pos.missing);
     const c = S.composer;
     const composing = !!c?.target && c.editId === undefined && sameTarget(c.target, target);
     if (!list.length && !composing) return "";

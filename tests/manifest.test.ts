@@ -239,11 +239,21 @@ describe("cibles des fils", () => {
         attention: [{ level: "risk", text: "x", refs: ["./src/a.ts#f", "comments"] }],
         symbols: [{ path: "./src/a.ts", name: "f", line: 1, tests: [{ path: ".\\tests\\a.test.ts", name: "t", line: 1 }] }],
       },
-      { lineCount: () => 10 },
+      { lineCount: (p) => (p === "src/a.ts" || p === "tests/a.test.ts" ? 10 : null) },
     );
     expect(manifest!.symbols![0]!.path).toBe("src/a.ts");
     expect(manifest!.symbols![0]!.tests[0]!.path).toBe("tests/a.test.ts");
     expect(manifest!.attention![0]!.refs).toEqual(["src/a.ts#f", "comments"]);
+    const dup = validateManifest(
+      { version: 1, symbols: [{ path: "./src/a.ts", name: "f", line: 1 }, { path: "src/a.ts", name: "f", line: 2 }] },
+      { lineCount: () => 10 },
+    );
+    expect(dup.errors.map((e) => e.message)).toEqual(["symbole en double : src/a.ts#f"]);
+  });
+
+  it("titre d'un fil sur un point d'attention disparu : le texte enregistré, marqué absent", () => {
+    const label = targetLabel({ type: "attention", index: 0, text: "Ancien point" }, m);
+    expect(label).toBe("Point d'attention 0 : Ancien point (absent du manifeste courant)");
   });
 });
 
