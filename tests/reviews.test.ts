@@ -211,6 +211,35 @@ describe("Reviews", () => {
     expect(md2).not.toContain("## src/app.ts");
   });
 
+  it("garde dans la boîte de réception une revue arrivée pendant que l'auteur travaillait", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 10, body: "À revoir" });
+    reviews.submit(review.id, claude);
+    // L'agent auteur reçoit la revue de claude…
+    const first = reviews.inbox(reviews.get(review.id), codex).rounds;
+    expect(first.map((x) => x.author.name)).toEqual(["claude"]);
+    reviews.markDelivered(review.id, codex, first);
+    // …pendant qu'il corrige, un humain envoie une autre revue.
+    reviews.addThread(review.id, human, { path: "src/app.ts", start: 20, kind: "fix", body: "Bloquant" });
+    reviews.submit(review.id, human);
+    reviews.reply(review.id, t.id, codex, { body: "Corrigé" });
+    reviews.submit(review.id, codex);
+    const left = reviews.inbox(reviews.get(review.id), codex).rounds;
+    expect(left.map((x) => x.author.name)).toEqual(["Humain Test"]);
+  });
+
+  it("ne retire pas une approbation quand le relecteur envoie ensuite un simple commentaire", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const t = reviews.addThread(review.id, codex, { path: "src/app.ts", start: 1, kind: "question", body: "OK pour toi ?" });
+    reviews.submit(review.id, claude, { verdict: "approve" });
+    reviews.submit(review.id, codex);
+    reviews.reply(review.id, t.id, claude, { body: "Oui" });
+    reviews.submit(review.id, claude);
+    const s = summarize(reviews.get(review.id));
+    expect(s.approvedBy).toEqual(["claude"]);
+    expect(s.readyForPr).toBe(true);
+  });
+
   it("suit un fil quand le fichier est renommé", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: "Ici" });

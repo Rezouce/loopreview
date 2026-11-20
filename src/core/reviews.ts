@@ -31,6 +31,13 @@ function revisionOf(r: Review, n: number | undefined): Revision {
 const same = (a: Actor, b: Actor) => a.name === b.name;
 const MAX_SNIPPET = 60;
 
+/** Dernier round traité par `actor`. Sans suivi (humain dans l'interface, ancienne revue) : tout ce qui précède son dernier envoi. */
+function handledCursor(r: Review, actor: Actor): number {
+  const c = r.cursors?.[actor.name];
+  if (c) return c.handled;
+  return r.rounds.filter((x) => same(x.author, actor)).at(-1)?.id ?? 0;
+}
+
 function assertOpen(r: Review) {
   if (r.state !== "open") throw new ReviewError(`La revue #${r.id} est fermée.`, 409);
 }
@@ -43,7 +50,8 @@ export function summarize(r: Review): ReviewSummary {
   const reviewerRounds = r.rounds.filter((x) => x.role === "reviewer");
   const rev = lastRev(r).n;
   const latest = new Map<string, Round>();
-  for (const x of reviewerRounds) latest.set(x.author.name, x);
+  // Comme sur GitHub, une revue « Commentaires » ne retire pas une approbation ni une demande de changements.
+  for (const x of reviewerRounds) if (x.verdict !== "comment") latest.set(x.author.name, x);
   const approvedBy = [...latest.values()].filter((x) => x.verdict === "approve" && x.revision === rev).map((x) => x.author.name);
   let needsHuman: string | null = null;
   if (counts.disputed) needsHuman = `${counts.disputed} fil${counts.disputed > 1 ? "s" : ""} contesté${counts.disputed > 1 ? "s" : ""} à arbitrer`;
@@ -424,6 +432,9 @@ export class Reviews {
         commentRefs: d.replies.map(({ thread, comment }) => [thread.id, comment.id]),
       };
       r.rounds.push(round);
+      // Seuls les rounds remis avant cet envoi sont traités ; ceux arrivés entre-temps restent à lire.
+      const c = r.cursors?.[actor.name];
+      if (c) c.handled = Math.max(c.handled, c.delivered);
       return round;
     });
   }
@@ -447,15 +458,24 @@ export class Reviews {
     return (t) => this.position(t, rev, [], cache);
   }
 
-  /** Rounds des autres et révision arrivés depuis la dernière revue envoyée par `actor`. */
+  /** Rounds des autres que `actor` n'a pas encore traités, et révision arrivée depuis sa dernière revue. */
   inbox(r: Review, actor: Actor): Inbox {
     const mine = r.rounds.filter((x) => same(x.author, actor));
     const myLast = mine[mine.length - 1];
-    const since = myLast?.at ?? (same(r.author, actor) ? r.createdAt : "");
-    const rounds = r.rounds.filter((x) => !same(x.author, actor) && x.at > since);
+    const handled = handledCursor(r, actor);
+    const rounds = r.rounds.filter((x) => !same(x.author, actor) && x.id > handled);
     const seenRev = myLast?.revision ?? (same(r.author, actor) ? lastRev(r).n : 1);
     const rev = lastRev(r);
     return { rounds, revision: rev.n > seenRev ? rev : null };
+  }
+
+  /** Note les rounds remis à `actor` (lr wait, lr feedback) : son prochain envoi les marquera traités. */
+  markDelivered(id: number, actor: Actor, rounds: Round[]): void {
+    if (!rounds.length) return;
+    this.store.update(id, (r) => {
+      const c = ((r.cursors ??= {})[actor.name] ??= { delivered: 0, handled: handledCursor(r, actor) });
+      c.delivered = Math.max(c.delivered, ...rounds.map((x) => x.id));
+    });
   }
 
   setViewed(id: number, actor: Actor, path: string, blob: string | null): void {

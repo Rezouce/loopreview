@@ -425,6 +425,7 @@ const COMMANDS: Record<string, Handler> = {
       if (!rd) throw new UsageError(`Round ${values.round} introuvable.`);
       rounds = [rd];
     } else rounds = values.all ? r.rounds : ctx.reviews.inbox(r, me).rounds;
+    ctx.reviews.markDelivered(r.id, me, rounds.filter((x) => x.author.name !== me.name));
     const items = rounds.map((x) => ({ round: x.id, author: x.author.name, verdict: x.verdict, role: x.role, markdown: ctx.reviews.feedback(r, x) }));
     if (values.json) return json(ctx, items);
     if (!items.length) return ctx.io.out("Aucune revue en attente de réponse de votre part.\n");
@@ -447,6 +448,7 @@ const COMMANDS: Record<string, Handler> = {
       const rounds = mode !== "revision" ? inbox.rounds : [];
       const revision = mode !== "round" ? inbox.revision : null;
       if (rounds.length || revision) {
+        ctx.reviews.markDelivered(r.id, me, rounds);
         const s = summarize(r);
         const md = rounds.map((x) => ctx.reviews.feedback(r, x)).join("\n");
         const data = {

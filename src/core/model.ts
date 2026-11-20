@@ -102,6 +102,12 @@ export interface Review {
   rounds: Round[];
   /** viewed[nom][chemin] = blob vu ; « vu » expire quand le fichier change. */
   viewed: Record<string, Record<string, string>>;
+  /**
+   * Par participant, le dernier round des autres qu'il a reçu (lr wait, lr feedback) et le
+   * dernier qu'il a traité (reçu avant son envoi). Un round arrivé pendant qu'il travaillait
+   * reste donc dans sa boîte de réception après son envoi.
+   */
+  cursors?: Record<string, { delivered: number; handled: number }>;
   nextId: number;
 }
 
