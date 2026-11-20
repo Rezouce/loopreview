@@ -111,6 +111,25 @@ describe("API des revues", () => {
     expect(text).toContain(`"project":"${pid}"`);
     expect(text).toContain('"id":1');
   });
+  it("ne signale aucun changement pour un aperçu, qui n'écrit rien", async () => {
+    await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
+    const ctrl = new AbortController();
+    const res = await fetch(base + "/api/events", { signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    await reader.read();
+    await call("POST", `${P}/reviews/1/preview`, { verdict: "comment" });
+    await call("POST", "/api/projects", { path: repo.dir });
+    let text = "";
+    const deadline = Date.now() + 3000;
+    while (!text.includes("event: change") && Date.now() < deadline) {
+      const { value } = await reader.read();
+      text += new TextDecoder().decode(value);
+    }
+    ctrl.abort();
+    // Le premier événement vient de l'ajout de projet, pas de l'aperçu.
+    expect(text).toContain('data: {"project":null,"id":null}');
+    expect(text).not.toContain('"id":1');
+  });
 });
 
 describe("API des projets", () => {

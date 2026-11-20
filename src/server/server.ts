@@ -45,7 +45,8 @@ interface Entry {
 
 type Handler = (m: RegExpExecArray, body: any, url: URL) => unknown;
 type ProjectHandler = (e: Entry, m: RegExpExecArray, body: any, url: URL) => unknown;
-type Route<H> = { method: string; pattern: RegExp; handle: H };
+/** `readOnly` : un POST qui n'écrit rien (ex. aperçu) ne doit pas signaler de changement. */
+type Route<H> = { method: string; pattern: RegExp; handle: H; readOnly?: boolean };
 
 export interface LocalServer {
   server: http.Server;
@@ -239,6 +240,7 @@ export function createServer(opts: ServerOptions): LocalServer {
     {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/preview$/,
+      readOnly: true,
       handle: (e, m, b) => ({ markdown: e.reviews.preview(num(m[1]), e.me, b.verdict as Verdict | undefined, str(b.body) ?? "") }),
     },
     {
@@ -274,19 +276,22 @@ export function createServer(opts: ServerOptions): LocalServer {
         const pm = /^\/api\/p\/([0-9a-f]+)(\/.*)$/.exec(url.pathname);
         let result: unknown;
         let changed: [string | null, number | null] = [null, null];
+        let readOnly = method === "GET";
         if (pm) {
           const rest = pm[2]!;
           const route = scoped.find((r) => r.method === method && r.pattern.test(rest));
           if (!route) throw new HttpError(404, "Route inconnue.");
           result = route.handle(entry(pm[1]!), route.pattern.exec(rest)!, body, url);
           changed = [pm[1]!, Number(/^\/reviews\/(\d+)/.exec(rest)?.[1]) || null];
+          readOnly ||= !!route.readOnly;
         } else {
           const route = global.find((r) => r.method === method && r.pattern.test(url.pathname));
           if (!route) throw new HttpError(404, "Route inconnue.");
           result = route.handle(route.pattern.exec(url.pathname)!, body, url);
+          readOnly ||= !!route.readOnly;
         }
         send(rs, 200, result);
-        if (method !== "GET") notify(...changed);
+        if (!readOnly) notify(...changed);
         return;
       }
 
