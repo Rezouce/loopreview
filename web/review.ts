@@ -528,7 +528,9 @@ export function mountReview(
   /** En-tête d'un groupe du mode Par composant. */
   function groupHeadHTML(id: string | null, shown: number) {
     const d = S.data!;
-    const total = id === null ? (d.codeGroups?.find((g) => g.id === null)?.files.length ?? shown) : groupPaths(d.codeGroups, id).length;
+    // Regroupement en vigueur : en « Depuis ma revue », les tests remis dans Hors composants comptent aussi.
+    const groups = grouping().codeGroups;
+    const total = id === null ? (groups?.find((g) => g.id === null)?.files.length ?? shown) : groupPaths(groups, id).length;
     const count = `<span class="mut">${shown < total ? `${shown} / ${total} fichiers` : plural(total, "fichier")}</span>`;
     if (id === null) {
       return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Hors composants</b>${count}</div>

@@ -103,8 +103,12 @@ export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
       // Du code supprimé (pas seulement de la structure) doit l'être dans un test déclaré : une ligne
       // ajoutée du bloc dans un test, ou une suppression entourée par le même test. Sinon, déplacer
       // un helper en ajoutant un import masquerait la suppression du helper.
-      const removesCode = block.some((x) => x.t === "-" && !structRemoved.has(x.o!));
-      if (removesCode && !plus.some((x) => inRange(x.n!)) && !ranges.some((r) => lastNew >= r.start && lastNew + 1 <= r.end)) return false;
+      // Sans test autour de la suppression, chaque ligne de code supprimée doit avoir en face une
+      // ligne ajoutée dans un test (remplacement) : un seul test renommé ne couvre pas un
+      // `beforeEach` supprimé juste au-dessus.
+      const removedCode = block.filter((x) => x.t === "-" && !structRemoved.has(x.o!)).length;
+      const replacedInTests = plus.filter((x) => inRange(x.n!)).length;
+      if (removedCode > replacedInTests && !ranges.some((r) => lastNew >= r.start && lastNew + 1 <= r.end)) return false;
       if (plus.length) lastNew = plus.at(-1)!.n!;
     }
   }

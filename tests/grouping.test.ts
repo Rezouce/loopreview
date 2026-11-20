@@ -152,6 +152,19 @@ describe("lignes modifiées couvertes par des tests", () => {
   it("ne masque pas la suppression d'un helper déplacé, même remplacé par un import", () => {
     const moved = file("t.ts", [ctx(1, 1), del(2, "function makeComment() {"), del(3, "  return {};"), del(4, "}"), add(2, 'import { makeComment } from "./helpers";'), ctx(5, 3)]);
     expect(changesCovered(moved, [{ start: 10, end: 20 }])).toBe(false);
+    // Un test renommé juste en dessous ne couvre pas le beforeEach supprimé au-dessus de lui.
+    const setup = file("t.ts", [
+      ctx(9, 9),
+      del(10, "beforeEach(() => {"),
+      del(11, "  db.reset();"),
+      del(12, "});"),
+      del(13, 'it("ancien nom", () => {'),
+      add(10, 'it("nouveau nom", () => {'),
+      ctx(14, 11),
+    ]);
+    expect(changesCovered(setup, [{ start: 10, end: 13 }])).toBe(false);
+    // Un remplacement ligne pour ligne dans un test reste couvert.
+    expect(changesCovered(file("t.ts", [ctx(9, 9), del(10, "expect(a).toBe(1);"), add(10, "expect(a).toBe(2);"), ctx(11, 11)]), [{ start: 9, end: 12 }])).toBe(true);
     // Retirer un import inutile reste toléré.
     expect(changesCovered(file("t.ts", [ctx(1, 1), del(2, 'import { x } from "x";'), ctx(3, 2)]), [{ start: 10, end: 20 }])).toBe(true);
   });
