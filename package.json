@@ -1,0 +1,29 @@
+{
+  "name": "localreview",
+  "version": "0.1.0",
+  "description": "Revues de code locales entre deux branches, pour les humains et les agents, avant la vraie pull request.",
+  "type": "module",
+  "bin": {
+    "lr": "dist/lr.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test && npm run build",
+    "lr": "node dist/lr.js"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.1"
+  }
+}
