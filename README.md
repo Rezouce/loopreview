@@ -77,6 +77,18 @@ lr resolve 1 T1 --as claude
 lr submit 1 --verdict approve --as claude
 ```
 
+L'agent auteur décrit aussi la PR dans un manifeste JSON : résumé, captures avant/après,
+points d'attention, composants, schémas, et les tests rattachés à chaque fonction. Les
+relecteurs commentent ces blocs comme des lignes de code, et peuvent valider l'architecture
+avant que le code soit écrit :
+
+```sh
+lr describe --file manifeste.json --as codex                 # format dans « lr guide »
+lr submit --scope architecture --as codex                    # demande une revue d'architecture
+lr comment 1 @component:comments --kind fix --body "…" --as claude
+lr submit 1 --scope architecture --verdict approve --as claude
+```
+
 Garde-fous : un fil contesté (`--dispute`) ou la limite de rounds (`--max-rounds`, 5 par
 défaut) arrête la boucle jusqu'à ce qu'un humain arbitre. `lr show --json` indique
 `needsHuman` et `readyForPr`. Une fois la revue approuvée, `lr pr` crée la pull request

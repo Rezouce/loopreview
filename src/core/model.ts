@@ -48,8 +48,22 @@ export interface SnippetLine {
   text: string;
 }
 
+/**
+ * Cible d'un fil hors lignes : un bloc du manifeste plutôt qu'une plage de code.
+ * `attention.index` est l'indice (à partir de 0) dans `manifest.attention`.
+ */
+export type ThreadTarget =
+  | { type: "summary" }
+  | { type: "attention"; index: number }
+  | { type: "media"; id: string }
+  | { type: "component"; id: string }
+  | { type: "node"; diagram: string; id: string };
+export type ThreadTargetType = ThreadTarget["type"];
+export const TARGET_TYPES: ThreadTargetType[] = ["summary", "attention", "media", "component", "node"];
+
 export interface Thread {
   id: number;
+  /** Vide pour un fil ciblé (`target`), comme `sha` et `snippet` ; `start` et `end` valent alors 0. */
   path: string;
   side: Side;
   start: number;
@@ -64,10 +78,16 @@ export interface Thread {
   draft: boolean;
   author: Actor;
   quote?: string;
+  /** Fil sur un bloc du manifeste (résumé, média, composant…) au lieu de lignes de code. */
+  target?: ThreadTarget;
   /** Le premier commentaire porte le texte du fil. */
   comments: Comment[];
   createdAt: string;
 }
+
+/** Portée d'un round : absente pour une revue du code, "architecture" pour une revue anticipée du manifeste. */
+export type RoundScope = "architecture";
+export const ROUND_SCOPES: RoundScope[] = ["architecture"];
 
 /** Une revue envoyée (un « round ») : publie d'un coup les brouillons de son auteur. */
 export interface Round {
@@ -82,6 +102,107 @@ export interface Round {
   threadIds: number[];
   /** Réponses et actions publiées : [threadId, commentId]. */
   commentRefs: [number, number][];
+  /** Côté auteur : demande de revue d'architecture. Côté relecteur : verdict sur l'architecture. */
+  scope?: RoundScope;
+}
+
+/* ---------- Manifeste (lr describe) ---------- */
+
+export type AttentionLevel = "risk" | "unsure" | "breaking";
+export const ATTENTION_LEVELS: AttentionLevel[] = ["risk", "unsure", "breaking"];
+export type ChangeStatus = "added" | "modified" | "removed";
+export const CHANGE_STATUSES: ChangeStatus[] = ["added", "modified", "removed"];
+export type DiagramStatus = ChangeStatus | "unchanged";
+export const DIAGRAM_STATUSES: DiagramStatus[] = ["added", "modified", "removed", "unchanged"];
+
+export interface ManifestAttention {
+  level: AttentionLevel;
+  text: string;
+  /** Identifiants de composants, chemins de fichiers ou `chemin#Symbole`. */
+  refs?: string[];
+}
+
+export interface ManifestMedia {
+  id: string;
+  title: string;
+  caption?: string;
+  /** Identifiant de média (`<sha256-12>.<ext>`) une fois enregistré ; l'un des deux au moins. */
+  before?: string;
+  after?: string;
+}
+
+export interface ManifestComponent {
+  id: string;
+  name: string;
+  status: ChangeStatus;
+  description?: string;
+  /** Motifs glob (`*`, `**`, `?`) relatifs à la racine du dépôt. */
+  files?: string[];
+  /** Composants du manifeste ou noms libres. */
+  dependsOn?: string[];
+}
+
+export interface DiagramNode {
+  id: string;
+  label?: string;
+  status: DiagramStatus;
+  component?: string;
+  note?: string;
+}
+
+export interface DiagramEdge {
+  from: string;
+  to: string;
+  label?: string;
+  /** "unchanged" par défaut (rempli à l'enregistrement). */
+  status: DiagramStatus;
+}
+
+export interface ManifestDiagram {
+  id: string;
+  title: string;
+  description?: string;
+  nodes: DiagramNode[];
+  edges?: DiagramEdge[];
+}
+
+export interface ManifestTest {
+  path: string;
+  name: string;
+  line: number;
+  /** Vaut `line` par défaut (rempli à l'enregistrement). */
+  endLine: number;
+  explanation?: string;
+}
+
+export interface ManifestSymbol {
+  path: string;
+  name: string;
+  line: number;
+  endLine: number;
+  summary?: string;
+  /** Vide si le symbole n'a aucun test (rempli à l'enregistrement). */
+  tests: ManifestTest[];
+}
+
+export interface Manifest {
+  version: 1;
+  summary?: string;
+  attention?: ManifestAttention[];
+  media?: ManifestMedia[];
+  components?: ManifestComponent[];
+  diagrams?: ManifestDiagram[];
+  symbols?: ManifestSymbol[];
+}
+
+/** Une version du manifeste : on n'en modifie jamais une, `lr describe` en ajoute une. */
+export interface ManifestVersion {
+  n: number;
+  /** Révision de la revue au moment de l'envoi : les lignes des symboles valent pour sa tête. */
+  revision: number;
+  at: string;
+  author: Actor;
+  data: Manifest;
 }
 
 export interface Review {
@@ -100,6 +221,8 @@ export interface Review {
   revisions: Revision[];
   threads: Thread[];
   rounds: Round[];
+  /** Versions du manifeste, la dernière est la courante (absent des revues anciennes : lu comme []). */
+  manifests: ManifestVersion[];
   /** viewed[nom][chemin] = blob vu ; « vu » expire quand le fichier change. */
   viewed: Record<string, Record<string, string>>;
   /**
@@ -112,6 +235,12 @@ export interface Review {
 }
 
 /* ---------- Vues calculées ---------- */
+
+export interface ArchitectureState {
+  state: "none" | "requested" | "approved" | "changes";
+  /** Relecteurs qui ont approuvé (state=approved) ou demandé des changements (state=changes). */
+  by: string[];
+}
 
 export interface ReviewSummary {
   id: number;
@@ -129,6 +258,8 @@ export interface ReviewSummary {
   approvedBy: string[];
   needsHuman: string | null;
   readyForPr: boolean;
+  /** Revue d'architecture : dernière demande de l'auteur, puis verdicts des relecteurs après elle. */
+  architecture: ArchitectureState;
   updatedAt: string;
   lastActivity: string | null;
 }
@@ -194,13 +325,42 @@ export interface CommitInfo {
   at: string;
 }
 
+/** Plage d'un symbole ou d'un test du manifeste, reportée dans la révision courante. */
+export interface LinePosition {
+  path: string;
+  start: number;
+  end: number;
+  /** Le code de la plage a changé depuis l'envoi du manifeste. */
+  outdated: boolean;
+}
+
+export interface SymbolPosition extends LinePosition {
+  /** Dans l'ordre de `symbols[i].tests`. */
+  tests: LinePosition[];
+}
+
+export interface ManifestView {
+  /** Version courante (la dernière). */
+  current: ManifestVersion;
+  /** Nombre de versions envoyées. */
+  versions: number;
+  /** Commits entre la tête de la révision décrite et la tête courante. */
+  behind: number;
+  /** Positions courantes, dans l'ordre de `current.data.symbols`. */
+  symbols: SymbolPosition[];
+  /** Composants dont un fichier a changé depuis la révision décrite. */
+  changedComponents: string[];
+}
+
 export interface ReviewView {
   me: Actor;
-  review: Omit<Review, "threads" | "viewed" | "nextId">;
+  review: Omit<Review, "threads" | "viewed" | "nextId" | "manifests">;
   summary: ReviewSummary;
   files: FileView[];
   threads: ThreadView[];
   commits: CommitInfo[];
   since: { revision: number; commits: number } | null;
   drafts: number;
+  /** Manifeste courant et ce qui en découle pour la révision courante ; null sans manifeste. */
+  manifest: ManifestView | null;
 }

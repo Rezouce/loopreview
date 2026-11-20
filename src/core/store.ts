@@ -28,6 +28,11 @@ export class Store {
     return join(this.reviewsDir, `${id}.json`);
   }
 
+  /** Médias du manifeste d'une revue, nommés par identifiant de média. */
+  mediaDir(id: number) {
+    return join(this.dir, "media", String(id));
+  }
+
   list(): Review[] {
     const ids = readdirSync(this.reviewsDir)
       .map((f) => /^(\d+)\.json$/.exec(f)?.[1])
@@ -40,7 +45,10 @@ export class Store {
   get(id: number): Review | null {
     for (let attempt = 0; ; attempt++) {
       try {
-        return JSON.parse(readFileSync(this.file(id), "utf8")) as Review;
+        const r = JSON.parse(readFileSync(this.file(id), "utf8")) as Review;
+        // Revues enregistrées avant le manifeste.
+        r.manifests ??= [];
+        return r;
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;
         if (code === "ENOENT") return null;

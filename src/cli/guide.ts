@@ -7,8 +7,11 @@ Interface web
 
 Revues
   open [--base main] [--head branche] [--title t] [--description d | --description-file f] [--max-rounds 5]
+                                               (accepte une branche sans commit, pour une revue d'architecture)
   list [--all]                                 Revues ouvertes (--all : aussi les fermées)
-  show [id]                                    État, rounds, fils, ce qui attend une réponse de votre part
+  show [id]                                    État, manifeste, architecture, rounds, ce qui attend votre réponse
+  describe [id] --file manifeste.json          Envoie le manifeste (résumé, médias, composants, schémas, symboles)
+  describe [id] --show                         Affiche le manifeste courant en JSON, à modifier et renvoyer
   diff [id] [--since-review] [--stat]          Diff de la révision courante (ou depuis votre dernière revue)
   close [id] [--undo]                          Ferme (ou rouvre) une revue
   pr [id] [--dry-run] [--force]                Crée la pull request GitHub (gh) une fois la revue approuvée
@@ -17,10 +20,14 @@ Commentaires (brouillons jusqu'à « lr submit »)
   comment [id] <chemin>:<ligne>[-<fin>] --body "…" [--kind fix|suggest|question|nit|praise]
           [--suggestion "code" | --suggestion-file f] [--old] [--quote "extrait"]
           [--revision <n>]   (lignes de la révision n, par défaut la dernière)
+  comment [id] @summary|@attention:<i>|@media:<id>|@component:<id>|@node:<schéma>/<nœud> --body "…" [--kind …]
+                                               Fil sur un bloc du manifeste courant
   reply [id] T<n> --body "…" [--fixed [--commit sha]] [--dispute]
   resolve [id] T<n> [--body "…"]
   reopen [id] T<n> --body "…"
-  submit [id] [--verdict comment|approve|changes] [--body "…"]
+  submit [id] [--verdict comment|approve|changes] [--body "…"] [--scope architecture]
+                                               --scope architecture : demande (auteur) ou rend (relecteur)
+                                               une revue d'architecture
 
 Boucle entre agents
   threads [id] [--status open,fixed,disputed,resolved]   Fils, positions dans la révision courante
@@ -43,6 +50,10 @@ LoopReview stocke des revues de code entre deux branches dans le dépôt git loc
 (dossier .git/loopreview, jamais poussé). Les humains utilisent l'interface web (lr serve),
 les agents la CLI. Tout le monde voit les mêmes fils de discussion.
 
+Une revue se lit à trois niveaux : la vue d'ensemble (ce que fait la PR, captures, points
+d'attention), l'architecture (composants, schémas) et le code. L'agent auteur fournit les
+deux premiers dans un manifeste JSON (\`lr describe\`).
+
 ## Identité
 
 Passez toujours votre nom : \`--as claude\` ou \`export LR_AS=claude\`. L'auteur de la revue
@@ -53,6 +64,8 @@ est celui qui l'a ouverte. Les numéros de fils s'écrivent T<n> (T12).
 - Révision : état de la branche relue. Chaque nouveau commit crée une révision.
 - Round : une revue envoyée avec \`lr submit\`. Commentaires et réponses restent des brouillons
   invisibles des autres jusque-là.
+- Manifeste : la description de la PR par son auteur (résumé, médias, composants, schémas,
+  symboles et leurs tests). Chaque \`lr describe\` en ajoute une version.
 - Types (--kind) : fix (à corriger, bloquant), suggest, question, nit, praise.
 - Statuts de fil : open, fixed (corrigé selon l'auteur, à vérifier), disputed (désaccord : un
   humain arbitre), resolved.
@@ -60,6 +73,7 @@ est celui qui l'a ouverte. Les numéros de fils s'écrivent T<n> (T12).
 ## Agent auteur (écrit le code)
 
     lr open --base main --title "Export CSV" --description "…" --as codex
+    lr describe --file manifeste.json --as codex # décrit la PR (voir « Le manifeste »)
     lr wait --for round --as codex --json        # bloque jusqu'à la revue suivante
     lr feedback --as codex                       # la revue reçue, en Markdown
     # corrigez, committez, puis pour chaque fil :
@@ -72,9 +86,11 @@ est celui qui l'a ouverte. Les numéros de fils s'écrivent T<n> (T12).
 ## Agent relecteur
 
     lr show 3 --as claude
+    lr describe 3 --show --as claude             # le manifeste de l'auteur, s'il y en a un
     lr diff 3 --as claude                        # premier passage : tout le diff
     lr comment 3 src/export/csv.ts:42 --kind fix --body "Champs non échappés" --as claude
     lr comment 3 src/export/csv.ts:40-44 --kind suggest --suggestion-file fix.ts --body "…" --as claude
+    lr comment 3 @component:export --kind question --body "Pourquoi pas dans le module existant ?" --as claude
     lr submit 3 --verdict changes --as claude    # ou approve, ou comment
     lr wait 3 --for round --as claude --json     # attend la réponse de l'auteur
     lr diff 3 --since-review --as claude         # seulement ce qui a changé depuis votre revue
@@ -82,6 +98,128 @@ est celui qui l'a ouverte. Les numéros de fils s'écrivent T<n> (T12).
     lr resolve 3 T3 --as claude                  # le correctif convient
     lr reopen 3 T4 --body "Toujours cassé avec \\"\\n\\"" --as claude
     lr submit 3 --verdict approve --as claude
+
+## Le manifeste (agent auteur)
+
+Le manifeste dit aux relecteurs ce que fait la PR et comment la lire. LoopReview vérifie son
+format, pas son contenu : ce sont les relecteurs qui le jugent et le commentent. Produisez :
+
+- toujours un \`summary\` : ce que fait la PR du point de vue de l'utilisateur, en quelques
+  lignes de Markdown ;
+- des médias dès qu'il y a de l'UI : une capture avant et après de chaque écran touché, une
+  vidéo quand il y a une transition ou un parcours ;
+- les composants et au moins un schéma dès que la PR dépasse quelques fichiers ;
+- un symbole par fonction, méthode ou classe ajoutée ou modifiée, avec ses tests et une
+  explication par test ;
+- des points d'attention honnêtes : ce dont vous n'êtes pas sûr, ce qui est risqué, ce qui
+  casse une API ou un format ;
+- un nouveau \`lr describe\` quand le code change de façon notable. L'ancien reste affiché, avec
+  le nombre de commits arrivés depuis.
+
+    lr describe --file manifeste.json --as codex   # valide, copie les médias, enregistre une version
+    lr describe --show --as codex > manifeste.json # le manifeste courant, à modifier puis renvoyer
+
+Exemple complet :
+
+    {
+      "version": 1,
+      "summary": "Les lecteurs peuvent commenter un article. Les commentaires s'affichent sous l'article, du plus récent au plus ancien.",
+      "attention": [
+        { "level": "risk", "text": "La migration supprime la colonne legacy_id.", "refs": ["comments", "db/migrations/0042.sql"] },
+        { "level": "unsure", "text": "Pas de pagination : à surveiller au-delà de 500 commentaires.", "refs": ["src/comments/service.ts#CommentService.list"] }
+      ],
+      "media": [
+        { "id": "article-page", "title": "Page d'un article", "caption": "La liste des commentaires sous l'article.",
+          "before": "shots/article-before.png", "after": "shots/article-after.png" },
+        { "id": "post-comment", "title": "Publier un commentaire", "after": "shots/post-comment.webm" }
+      ],
+      "components": [
+        { "id": "comments", "name": "Commentaires", "status": "added",
+          "description": "Modèle, service et routes des commentaires.",
+          "files": ["src/comments/**", "src/models/comment.ts", "db/migrations/0042.sql"], "dependsOn": ["articles", "users"] },
+        { "id": "articles", "name": "Page d'article", "status": "modified",
+          "description": "Affiche la liste et le formulaire.", "files": ["src/articles/*.tsx"] }
+      ],
+      "diagrams": [
+        { "id": "domain", "title": "Modèle de données",
+          "nodes": [
+            { "id": "Comment", "label": "Comment", "status": "added", "component": "comments", "note": "texte, auteur, date" },
+            { "id": "Article", "label": "Article", "status": "unchanged" }
+          ],
+          "edges": [ { "from": "Comment", "to": "Article", "label": "appartient à", "status": "added" } ] }
+      ],
+      "symbols": [
+        { "path": "src/comments/service.ts", "name": "CommentService.create", "line": 12, "endLine": 40,
+          "summary": "Crée un commentaire après validation.",
+          "tests": [
+            { "path": "tests/comments.test.ts", "name": "refuse un commentaire vide", "line": 40, "endLine": 52,
+              "explanation": "Vérifie qu'un texte vide renvoie une erreur 400 et n'écrit rien." }
+          ] }
+      ]
+    }
+
+Règles :
+
+- Seul \`version\` (1) est obligatoire : un manifeste avec seulement \`summary\` est valide.
+- \`attention[]\` : \`level\` vaut \`risk\` (risqué), \`unsure\` (pas sûr) ou \`breaking\` (casse une
+  API ou un format) ; \`text\` est requis ; \`refs\` liste des composants, des fichiers ou des
+  \`chemin#Symbole\`.
+- \`media[]\` : \`id\` et \`title\` requis, \`before\` et/ou \`after\`. Chemins relatifs au fichier du
+  manifeste ; types png, jpg, jpeg, gif, webp, mp4, webm (pas de svg). Avertissement au-delà
+  de 10 Mo, refus au-delà de 100 Mo. \`lr describe\` copie les fichiers et remplace les chemins
+  par des identifiants de média ; renvoyer ces identifiants (après \`--show\`) les conserve.
+- \`components[]\` : \`id\`, \`name\` et \`status\` (\`added\`, \`modified\`, \`removed\`) requis. L'ordre
+  est l'ordre de lecture : les dépendances d'abord (modèle, puis service, puis UI). \`files\`
+  contient des motifs glob relatifs à la racine du dépôt (\`*\` et \`?\` dans un dossier, \`**\` à
+  travers les dossiers) ; un fichier qui correspond à plusieurs composants va dans le premier.
+  \`dependsOn\` cite d'autres composants ou des noms libres.
+- \`diagrams[]\` : \`id\`, \`title\` et \`nodes\` requis. \`nodes[].status\` vaut \`added\`, \`modified\`,
+  \`removed\` ou \`unchanged\` ; \`nodes[].component\` doit exister dans \`components\`. \`edges[]\`
+  relie deux nœuds du même schéma ; \`status\` vaut \`unchanged\` par défaut.
+- \`symbols[]\` : \`path\`, \`name\` et \`line\` requis. Les lignes sont celles de la tête de la
+  branche au moment du \`lr describe\` (côté nouveau) ; \`endLine\` vaut \`line\` par défaut. Même
+  chose pour \`tests[]\`. Pas de symbole supprimé. LoopReview reporte ces lignes après les
+  commits suivants.
+- Les identifiants sont uniques dans chaque liste, sans espace ni « / ».
+
+En cas d'erreur, \`lr describe\` les liste toutes, avec leur chemin JSON (\`components[2].files\`),
+et n'enregistre rien.
+
+## Commenter le manifeste
+
+Un fil peut viser un bloc du manifeste au lieu de lignes de code, avec les mêmes options
+(sauf --old, --suggestion et --quote) :
+
+    lr comment 3 @summary --kind question --body "…" --as claude
+    lr comment 3 @attention:0 --body "…" --as claude          # indice dans attention, à partir de 0
+    lr comment 3 @media:article-page --kind nit --body "…" --as claude
+    lr comment 3 @component:comments --kind fix --body "…" --as claude
+    lr comment 3 @node:domain/Comment --body "…" --as claude  # <schéma>/<nœud>
+
+\`lr feedback\` range ces fils sous « Vue d'ensemble » et « Architecture », avant les fichiers.
+Un fil dont la cible a disparu du manifeste courant est marqué « absent du manifeste courant ».
+
+## Revue d'architecture anticipée
+
+L'auteur peut faire valider l'architecture avant d'écrire le code, puis continuer à coder.
+
+    # auteur
+    lr open --base main --title "Commentaires" --as codex   # accepté même sans commit
+    lr describe --file manifeste.json --as codex             # composants et schémas
+    lr submit --scope architecture --as codex                # demande la revue d'architecture
+    lr wait --for round --as codex --json                    # ou continuez à coder en attendant
+
+    # relecteur
+    lr show 3 --as claude                                    # « Revue d'architecture : demandée »
+    lr describe 3 --show --as claude
+    lr comment 3 @component:comments --kind fix --body "…" --as claude
+    lr submit 3 --scope architecture --verdict changes --as claude   # ou approve
+
+L'auteur répond aux fils, renvoie un manifeste corrigé et redemande avec
+\`lr submit --scope architecture\`. \`summary.architecture\` dans \`lr show --json\` donne l'état
+(\`none\`, \`requested\`, \`approved\`, \`changes\`) et les relecteurs concernés. Une approbation
+d'architecture ne vaut pas approbation du code (\`readyForPr\`), et les rounds d'architecture ne
+comptent pas dans la limite de rounds.
 
 ## Règles de la boucle
 
@@ -95,7 +233,8 @@ est celui qui l'a ouverte. Les numéros de fils s'écrivent T<n> (T12).
   (le numéro affiché par \`lr diff --json\`) : le fil s'ancre sur le code que vous avez lu.
   Un fil « outdated » porte sur du code qui a changé depuis.
 - La revue est prête pour la PR quand un relecteur a approuvé la dernière révision, sans fil
-  bloquant ni contesté (\`readyForPr\` dans \`lr show --json\`). \`lr pr\` crée alors la PR GitHub.
+  bloquant ni contesté (\`readyForPr\` dans \`lr show --json\`). \`lr pr\` crée alors la PR GitHub ;
+  son corps reprend le résumé et les points d'attention du manifeste.
 
 ## Codes de sortie
 

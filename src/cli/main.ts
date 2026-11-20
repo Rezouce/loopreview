@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { ACTION_LABEL, KIND_LABEL, VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
-import type { Actor, Kind, Review, Round, ThreadStatus, Verdict } from "../core/model.ts";
+import { ATTENTION_LABEL, parseTarget, targetLabel } from "../core/manifest.ts";
+import type { Actor, ArchitectureState, Kind, Manifest, Review, Round, RoundScope, ThreadStatus, Verdict } from "../core/model.ts";
 import { THREAD_STATUSES } from "../core/model.ts";
 import { configDir, Projects } from "../core/projects.ts";
 import { ReviewError, Reviews, summarize } from "../core/reviews.ts";
@@ -165,8 +166,49 @@ function json(ctx: Ctx, data: unknown) {
   ctx.io.out(JSON.stringify(data, null, 2) + "\n");
 }
 
+const ARCH_LABEL: Record<ArchitectureState["state"], string> = {
+  none: "aucune demande",
+  requested: "demandée, en attente des relecteurs",
+  approved: "approuvée",
+  changes: "changements demandés",
+};
+const archLine = (a: ArchitectureState) => ARCH_LABEL[a.state] + (a.by.length ? ` par ${a.by.join(", ")}` : "");
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n > 1 ? many : one}`;
+
+/** Ce que contient un manifeste, en une ligne. */
+function manifestContents(m: Manifest): string {
+  const parts = [
+    m.summary?.trim() ? "résumé" : "",
+    m.attention?.length ? plural(m.attention.length, "point d'attention", "points d'attention") : "",
+    m.media?.length ? plural(m.media.length, "média") : "",
+    m.components?.length ? plural(m.components.length, "composant") : "",
+    m.diagrams?.length ? plural(m.diagrams.length, "schéma") : "",
+    m.symbols?.length ? plural(m.symbols.length, "symbole") : "",
+  ].filter(Boolean);
+  return parts.join(", ") || "vide";
+}
+
+/** Le manifeste à reprendre dans le corps de la PR GitHub : résumé et points d'attention. */
+function prManifest(m: Manifest | undefined): string {
+  if (!m) return "";
+  const parts: string[] = [];
+  if (m.summary?.trim()) parts.push(m.summary.trim());
+  if (m.attention?.length) {
+    const items = m.attention.map(
+      (a) => `- **${cap(ATTENTION_LABEL[a.level])}** : ${a.text.trim()}${a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : ""}`,
+    );
+    parts.push(`### Points d'attention\n\n${items.join("\n")}`);
+  }
+  return parts.map((p) => p + "\n\n").join("");
+}
+
 function roundLine(r: Round) {
-  const what = r.role === "author" ? "réponse de l'auteur" : VERDICT_LABEL[r.verdict].toLowerCase();
+  const arch = r.scope === "architecture";
+  const what =
+    r.role === "author"
+      ? arch ? "demande de revue d'architecture" : "réponse de l'auteur"
+      : (arch ? "architecture : " : "") + VERDICT_LABEL[r.verdict].toLowerCase();
   const n = r.threadIds.length;
   const m = r.commentRefs.length;
   return `${r.author.name} : ${what} (révision ${r.revision}, ${n} fil${n > 1 ? "s" : ""}, ${m} réponse${m > 1 ? "s" : ""})`;
@@ -233,12 +275,23 @@ const COMMANDS: Record<string, Handler> = {
     const s = summarize(r);
     const inbox = ctx.reviews.inbox(r, me);
     const d = ctx.reviews.drafts(r, me);
+    const mv = ctx.reviews.manifestView(r, r.revisions.at(-1)!);
     if (values.json) {
       return json(ctx, {
         summary: s,
         description: r.description,
         revisions: r.revisions,
         rounds: r.rounds.map(({ commentRefs, ...x }) => ({ ...x, replies: commentRefs.length })),
+        manifest: mv
+          ? {
+              version: mv.current.n,
+              revision: mv.current.revision,
+              at: mv.current.at,
+              author: mv.current.author.name,
+              behind: mv.behind,
+              changedComponents: mv.changedComponents,
+            }
+          : null,
         you: { name: me.name, role: r.author.name === me.name ? "author" : "reviewer", drafts: d.threads.length + d.replies.length },
         inbox: { rounds: inbox.rounds.map((x) => x.id), revision: inbox.revision?.n ?? null },
       });
@@ -247,7 +300,17 @@ const COMMANDS: Record<string, Handler> = {
     o.push(`#${r.id} ${r.title}  [${r.state === "open" ? "ouverte" : "fermée"}]`);
     o.push(`${r.head} → ${r.base} · auteur ${r.author.name}${r.author.agent ? " (agent)" : ""} · révision ${s.revision} (${short(r.revisions.at(-1)!.head)}) · round ${s.round}/${s.maxRounds}`);
     if (r.description) o.push("", r.description);
-    o.push("", `Fils : ${THREAD_STATUSES.map((st) => `${s.counts[st]} ${STATUS_COUNT[st][s.counts[st] > 1 ? 1 : 0]}`).join(" · ")} · ${s.blocking} bloquant${s.blocking > 1 ? "s" : ""}`);
+    o.push(
+      "",
+      mv
+        ? `Manifeste : version ${mv.current.n}, révision ${mv.current.revision}` +
+            (mv.behind ? ` (${plural(mv.behind, "commit")} depuis)` : "") +
+            (mv.changedComponents.length ? ` · modifiés depuis : ${mv.changedComponents.join(", ")}` : "") +
+            ` · ${manifestContents(mv.current.data)}`
+        : `Manifeste : aucun (lr describe ${r.id} --file manifeste.json)`,
+    );
+    o.push(`Revue d'architecture : ${archLine(s.architecture)}`);
+    o.push(`Fils : ${THREAD_STATUSES.map((st) => `${s.counts[st]} ${STATUS_COUNT[st][s.counts[st] > 1 ? 1 : 0]}`).join(" · ")} · ${s.blocking} bloquant${s.blocking > 1 ? "s" : ""}`);
     if (s.approvedBy.length) o.push(`Approuvée par : ${s.approvedBy.join(", ")}`);
     if (s.needsHuman) o.push(`Arbitrage humain nécessaire : ${s.needsHuman}`);
     if (s.readyForPr) o.push(`Prête pour la PR : lr pr ${r.id}`);
@@ -284,6 +347,37 @@ const COMMANDS: Record<string, Handler> = {
     ctx.io.out(out || "Aucune différence.\n");
   },
 
+  describe(args, ctx) {
+    const { values, positionals } = parse(args, { file: { type: "string" }, show: { type: "boolean" } });
+    if (positionals.length > 1) throw new UsageError("Attendu : [id] --file <manifeste.json> ou [id] --show.");
+    if (values.show && values.file) throw new UsageError("--file et --show s'excluent.");
+    const id = reviewIdOf(positionals[0], ctx);
+    if (values.show) {
+      const v = ctx.reviews.manifest(id);
+      if (!v) throw new ReviewError(`La revue #${id} n'a pas encore de manifeste : lr describe ${id} --file manifeste.json`, 404);
+      return json(ctx, values.json ? v : v.data);
+    }
+    if (!values.file) throw new UsageError("Attendu : --file <manifeste.json> (« - » pour l'entrée standard) ou --show.");
+    const fromStdin = values.file === "-";
+    const file = fromStdin ? null : resolve(ctx.io.cwd, values.file);
+    const text = file ? readFileSync(file, "utf8") : (ctx.io.stdin?.() ?? readFileSync(0, "utf8"));
+    let data: unknown;
+    try {
+      data = JSON.parse(text.replace(/^﻿/, ""));
+    } catch (e) {
+      throw new ReviewError(`Manifeste invalide : JSON illisible (${(e as Error).message}).`);
+    }
+    // Les chemins des médias sont relatifs au fichier du manifeste.
+    const res = ctx.reviews.describe(id, actorOf(values, ctx), data, file ? dirname(file) : ctx.io.cwd);
+    for (const w of res.warnings) ctx.io.err(`lr : attention, ${w.path} : ${w.message}\n`);
+    if (values.json) return json(ctx, res);
+    const v = res.version;
+    ctx.io.out(
+      `Manifeste version ${v.n} enregistré pour la revue #${id} (révision ${v.revision}) : ${manifestContents(v.data)}.\n` +
+        `Pour demander une revue d'architecture : lr submit ${id} --scope architecture\n`,
+    );
+  },
+
   comment(args, ctx) {
     const { values, positionals } = parse(args, {
       body: { type: "string" },
@@ -295,8 +389,9 @@ const COMMANDS: Record<string, Handler> = {
       quote: { type: "string" },
       revision: { type: "string" },
     });
-    if (positionals.length < 1 || positionals.length > 2) throw new UsageError("Attendu : [id] <chemin>:<ligne>[-<fin>].");
+    if (positionals.length < 1 || positionals.length > 2) throw new UsageError("Attendu : [id] <chemin>:<ligne>[-<fin>] ou [id] @<cible>.");
     const loc = positionals[positionals.length - 1]!;
+    if (loc.startsWith("@")) return commentTarget(ctx, values, positionals.length === 2 ? positionals[0] : undefined, loc);
     const m = /^(.+):(\d+)(?:-(\d+))?$/.exec(loc);
     if (!m) throw new UsageError(`Emplacement invalide : ${loc} (attendu : chemin:ligne ou chemin:début-fin).`);
     const id = reviewIdOf(positionals.length === 2 ? positionals[0] : undefined, ctx);
@@ -351,15 +446,22 @@ const COMMANDS: Record<string, Handler> = {
   },
 
   submit(args, ctx) {
-    const { values, positionals } = parse(args, { verdict: { type: "string" }, body: { type: "string" }, "body-file": { type: "string" } });
+    const { values, positionals } = parse(args, {
+      verdict: { type: "string" },
+      body: { type: "string" },
+      "body-file": { type: "string" },
+      scope: { type: "string" },
+    });
     const id = reviewIdOf(positionals[0], ctx);
     const round = ctx.reviews.submit(id, actorOf(values, ctx), {
       verdict: values.verdict as Verdict | undefined,
       body: textOf(ctx, values.body, values["body-file"]),
+      scope: values.scope as RoundScope | undefined,
     });
     const s = summarize(ctx.reviews.get(id));
     if (values.json) return json(ctx, { round, summary: s });
     ctx.io.out(`Envoyé : ${roundLine(round)}.\n`);
+    if (round.scope === "architecture") ctx.io.out(`Revue d'architecture : ${archLine(s.architecture)}.\n`);
     if (s.needsHuman) ctx.io.out(`Arbitrage humain nécessaire : ${s.needsHuman}.\n`);
     if (s.readyForPr) ctx.io.out(`Revue prête pour la PR : lr pr ${id}\n`);
   },
@@ -372,11 +474,13 @@ const COMMANDS: Record<string, Handler> = {
     for (const w of wanted ?? []) if (!THREAD_STATUSES.includes(w)) throw new UsageError(`Statut inconnu : ${w}`);
     const view = ctx.reviews.view(id, me);
     const list = view.threads.filter((t) => !wanted || wanted.includes(t.status));
+    const manifest = view.manifest?.current.data;
     if (values.json) {
       return json(
         ctx,
         list.map((t) => ({
           id: `T${t.id}`,
+          ...(t.target ? { target: t.target, label: targetLabel(t.target, manifest) } : {}),
           path: t.pos.path,
           side: t.side,
           line: t.pos.start,
@@ -402,9 +506,17 @@ const COMMANDS: Record<string, Handler> = {
     }
     if (!list.length) return ctx.io.out("Aucun fil.\n");
     for (const t of list) {
-      const flags = [t.draft ? "brouillon" : "", t.pos.outdated ? "code modifié depuis" : "", t.pos.missing ? "hors du diff" : ""].filter(Boolean);
+      const flags = [
+        t.draft ? "brouillon" : "",
+        t.pos.outdated ? "code modifié depuis" : "",
+        // Le titre d'une cible absente du manifeste le signale déjà.
+        t.pos.missing && !t.target ? "hors du diff" : "",
+      ].filter(Boolean);
+      const where = t.target
+        ? targetLabel(t.target, manifest)
+        : `${t.pos.path}:${t.pos.start}${t.pos.end !== t.pos.start ? "-" + t.pos.end : ""}`;
       ctx.io.out(
-        `T${t.id}  ${STATUS_LABEL[t.status].padEnd(9)} ${KIND_LABEL[t.kind].padEnd(11)} ${t.pos.path}:${t.pos.start}${t.pos.end !== t.pos.start ? "-" + t.pos.end : ""}` +
+        `T${t.id}  ${STATUS_LABEL[t.status].padEnd(9)} ${KIND_LABEL[t.kind].padEnd(11)} ${where}` +
           `${flags.length ? "  (" + flags.join(", ") + ")" : ""}\n`,
       );
       for (const c of t.comments) {
@@ -491,6 +603,7 @@ const COMMANDS: Record<string, Handler> = {
     const resolved = s.counts.resolved;
     const body =
       (r.description ? r.description + "\n\n" : "") +
+      prManifest(r.manifests.at(-1)?.data) +
       `---\nRelu localement avec LoopReview : ${s.round} round(s), ${resolved} fil(s) résolu(s)` +
       (s.approvedBy.length ? `, approuvé par ${s.approvedBy.join(", ")}.` : ".");
     const cmd = ["pr", "create", "--base", r.base, "--head", r.head, "--title", r.title];
@@ -516,6 +629,39 @@ const COMMANDS: Record<string, Handler> = {
     }
   },
 };
+
+interface CommentValues {
+  as?: string;
+  human?: boolean;
+  json?: boolean;
+  body?: string;
+  "body-file"?: string;
+  kind?: string;
+  suggestion?: string;
+  "suggestion-file"?: string;
+  old?: boolean;
+  quote?: string;
+}
+
+/** lr comment [id] @<cible> : fil sur un bloc du manifeste courant. */
+function commentTarget(ctx: Ctx, values: CommentValues, idArg: string | undefined, loc: string) {
+  const target = parseTarget(loc);
+  if (!target) {
+    throw new UsageError(`Cible invalide : ${loc} (attendu : @summary, @attention:<i>, @media:<id>, @component:<id> ou @node:<schéma>/<nœud>).`);
+  }
+  for (const opt of ["old", "suggestion", "suggestion-file", "quote"] as const) {
+    if (values[opt] !== undefined) throw new UsageError(`--${opt} ne s'applique pas à un fil sur le manifeste.`);
+  }
+  const id = reviewIdOf(idArg, ctx);
+  const t = ctx.reviews.addThread(id, actorOf(values, ctx), {
+    target,
+    kind: values.kind as Kind | undefined,
+    body: textOf(ctx, values.body, values["body-file"]) ?? "",
+  });
+  if (values.json) return json(ctx, t);
+  const label = targetLabel(target, ctx.reviews.manifest(id)?.data);
+  ctx.io.out(`Brouillon T${t.id} ajouté (${KIND_LABEL[t.kind]}, ${label}). Envoyez avec « lr submit ${id} ».\n`);
+}
 
 function done(ctx: Ctx, asJson: boolean | undefined, res: { thread: { status: ThreadStatus }; comment: unknown }, id: number, tid: number) {
   if (asJson) return json(ctx, res);
