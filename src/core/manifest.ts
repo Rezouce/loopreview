@@ -237,12 +237,22 @@ export function validateManifest(input: unknown, env: ValidateEnv = {}): Validat
 function normalize(input: Manifest): Manifest {
   const m = structuredClone(input);
   for (const d of m.diagrams ?? []) for (const e of d.edges ?? []) e.status ??= "unchanged";
+  for (const a of m.attention ?? []) if (a.refs) a.refs = a.refs.map(cleanPath);
   for (const s of m.symbols ?? []) {
+    s.path = cleanPath(s.path);
     s.endLine ??= s.line;
     s.tests ??= [];
-    for (const t of s.tests) t.endLine ??= t.line;
+    for (const t of s.tests) {
+      t.path = cleanPath(t.path);
+      t.endLine ??= t.line;
+    }
   }
   return m;
+}
+
+/** Chemin tel que git l'écrit dans un diff (« ./a\b » devient « a/b ») : sinon le report des lignes et les liens ne le retrouvent pas. */
+function cleanPath(p: string): string {
+  return p.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
 }
 
 export const formatIssues = (errors: ManifestIssue[]) => errors.map((e) => `  - ${e.path || "(racine)"} : ${e.message}`).join("\n");
@@ -346,8 +356,10 @@ function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
   switch (t.type) {
     case "summary":
       return m.summary?.trim() ? { summary: m.summary } : null;
-    case "attention":
-      return m.attention?.[t.index] ?? null;
+    case "attention": {
+      const a = m.attention?.[t.index];
+      return a && (t.text === undefined || a.text === t.text) ? a : null;
+    }
     case "media":
       return m.media?.find((x) => x.id === t.id) ?? null;
     case "component":

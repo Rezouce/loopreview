@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
-import { componentFiles, nodeBadge } from "../web/architecture.ts";
+import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
 import { classifyRef } from "../web/overview.ts";
 import { defaultTab, parseReviewHash, reviewHash } from "../web/route.ts";
@@ -71,6 +71,15 @@ describe("interface : adresses de la revue", () => {
 });
 
 describe("interface : schémas", () => {
+  it("ne mélange pas les placements de deux revues qui ont un schéma de même id", () => {
+    const other: ManifestDiagram = { id: diagram.id, title: "Autre", nodes: [{ id: "Seul", status: "added" }], edges: [] };
+    const a = diagramLayout({ version: 1, diagrams: [diagram] }, 1, diagram.id, "changes")!;
+    const b = diagramLayout({ version: 1, diagrams: [other] }, 1, diagram.id, "changes")!;
+    expect(a).not.toBe(b);
+    expect(JSON.stringify(b)).toContain("Seul");
+    expect(JSON.stringify(b)).not.toContain("Comment");
+  });
+
   it("filtre les nœuds et les arêtes selon le mode", () => {
     const ids = (mode: "changes" | "before" | "after") => filterDiagram(diagram, mode).nodes.map((n) => n.id);
     expect(ids("changes")).toEqual(["Comment", "Article", "User", "Legacy"]);

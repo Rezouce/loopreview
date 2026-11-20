@@ -408,6 +408,7 @@ export class Reviews {
     const m = currentManifest(r);
     if (!m) throw new ReviewError(`La revue #${r.id} n'a pas de manifeste : rien à cibler (lr describe).`, 404);
     if (!targetExists(m.data, target)) throw new ReviewError(`Cible absente du manifeste courant (version ${m.n}) : ${JSON.stringify(target)}.`, 404);
+    if (target.type === "attention") target.text = m.data.attention![target.index]!.text;
     return { path: "", side: "new", start: 0, end: 0, revision: lastRev(r).n, sha: "", snippet: [], target };
   }
 

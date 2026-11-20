@@ -22,16 +22,21 @@ export function componentFiles(components: ManifestComponent[] | undefined, file
   return files.filter((f) => componentOf(components, f.path) === id);
 }
 
-const layouts = new Map<string, DiagramLayout>();
-/** Placement mis en cache par version du manifeste, schéma et mode. */
-export function diagramLayout(m: Manifest, version: number, diagramId: string, mode: DiagramMode): DiagramLayout | null {
+/**
+ * Placements mis en cache par objet manifeste (donc par revue et par chargement), puis par schéma et
+ * mode. Une clé sur la seule version mélangerait deux revues qui ont un schéma de même id.
+ */
+const layouts = new WeakMap<Manifest, Map<string, DiagramLayout>>();
+export function diagramLayout(m: Manifest, _version: number, diagramId: string, mode: DiagramMode): DiagramLayout | null {
   const d = m.diagrams?.find((x) => x.id === diagramId);
   if (!d) return null;
-  const key = `${version}\u0000${diagramId}\u0000${mode}`;
-  let L = layouts.get(key);
+  let byKey = layouts.get(m);
+  if (!byKey) layouts.set(m, (byKey = new Map()));
+  const key = `${diagramId}\u0000${mode}`;
+  let L = byKey.get(key);
   if (!L) {
     L = layoutDiagram(layoutInput(d, mode));
-    layouts.set(key, L);
+    byKey.set(key, L);
   }
   return L;
 }

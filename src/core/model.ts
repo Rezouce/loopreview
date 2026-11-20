@@ -50,11 +50,13 @@ export interface SnippetLine {
 
 /**
  * Cible d'un fil hors lignes : un bloc du manifeste plutôt qu'une plage de code.
- * `attention.index` est l'indice (à partir de 0) dans `manifest.attention`.
+ * `attention.index` est l'indice (à partir de 0) dans `manifest.attention` ; `attention.text` garde le
+ * texte du point au moment du fil, pour qu'un point supprimé ou déplacé rende le fil « absent »
+ * au lieu de le rattacher à un autre point.
  */
 export type ThreadTarget =
   | { type: "summary" }
-  | { type: "attention"; index: number }
+  | { type: "attention"; index: number; text?: string }
   | { type: "media"; id: string }
   | { type: "component"; id: string }
   | { type: "node"; diagram: string; id: string };

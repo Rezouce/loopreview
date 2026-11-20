@@ -224,6 +224,27 @@ describe("cibles des fils", () => {
     expect(targetLabel({ type: "attention", index: 0 }, m)).toContain("Point d'attention 0 (risqué) : La migration");
     expect(targetLabel({ type: "media", id: "gone" }, m)).toBe("Média gone (absent du manifeste courant)");
   });
+
+  it("rend absent un fil sur un point d'attention supprimé ou déplacé, au lieu de le rattacher au point suivant", () => {
+    const text = m.attention![0]!.text;
+    expect(targetExists(m, { type: "attention", index: 0, text })).toBe(true);
+    const moved = { ...m, attention: [{ level: "unsure" as const, text: "Un autre point" }, m.attention![0]!] };
+    expect(targetExists(moved, { type: "attention", index: 0, text })).toBe(false);
+  });
+
+  it("nettoie les chemins des symboles, des tests et des références", () => {
+    const { manifest } = validateManifest(
+      {
+        version: 1,
+        attention: [{ level: "risk", text: "x", refs: ["./src/a.ts#f", "comments"] }],
+        symbols: [{ path: "./src/a.ts", name: "f", line: 1, tests: [{ path: ".\\tests\\a.test.ts", name: "t", line: 1 }] }],
+      },
+      { lineCount: () => 10 },
+    );
+    expect(manifest!.symbols![0]!.path).toBe("src/a.ts");
+    expect(manifest!.symbols![0]!.tests[0]!.path).toBe("tests/a.test.ts");
+    expect(manifest!.attention![0]!.refs).toEqual(["src/a.ts#f", "comments"]);
+  });
 });
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
