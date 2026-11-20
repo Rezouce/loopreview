@@ -222,6 +222,22 @@ describe("lr push / lr pull entre deux clones", () => {
 });
 
 describe("lien revue-branche", () => {
+  it("ne rattache pas une revue dont la base a disparu (PR empilées fusionnées)", async () => {
+    await reviewOnA();
+    a.git("checkout", "-q", "-b", "feat-b", "feat");
+    a.write("c.ts", "y\n");
+    a.commit("feat-b");
+    const second = (await ok(a.dir, "open", "--base", "feat", "--head", "feat-b", "--as", "codex", "--json")).json().id;
+    a.git("checkout", "-q", "feat");
+    a.git("merge", "-q", "--no-ff", "-m", "merge feat-b", "feat-b");
+    a.git("checkout", "-q", "main");
+    a.git("merge", "-q", "--no-ff", "-m", "merge feat", "feat");
+    a.git("branch", "-D", "feat", "feat-b");
+    const list = (await ok(a.dir, "list", "--json")).json();
+    expect(list.find((x: { id: number }) => x.id === second)).toMatchObject({ head: "feat-b", branchMissing: true });
+    expect(reviewsOf(a).get(second).revisions).toHaveLength(1);
+  }, 30_000);
+
   it("ne rattache pas une revue à une branche déjà suivie par une autre revue ouverte (PR empilées)", async () => {
     const id = await reviewOnA();
     a.git("checkout", "-q", "-b", "feat-b", "feat");
