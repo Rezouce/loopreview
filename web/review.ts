@@ -701,7 +701,9 @@ export function mountReview(
     if (!st) return;
     if (S.tab === "overview" || S.tab === "architecture") {
       const t = S.tcur !== null ? threads().find((x) => x.id === S.tcur) : undefined;
-      const n = app.querySelectorAll("#body .thread[data-tid]").length;
+      // Compté sur les données : sur l'architecture, les fils ne sont dans le DOM que panneau ouvert.
+      const tab = S.tab;
+      const n = threads().filter((x) => x.target && targetTab(x.target) === tab).length;
       st.innerHTML = `<span><kbd>n</kbd><kbd>p</kbd> fil suivant / précédent</span>${S.tab === "architecture" ? "<span><kbd>Esc</kbd> fermer le panneau</span>" : ""}<span><kbd>?</kbd> aide</span>
         <span class="sp"></span><span>${t ? `T${t.id} · ${esc(placeLabel(t, manifestData()))}` : plural(n, "fil")}</span>`;
       return;
