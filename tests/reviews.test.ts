@@ -177,6 +177,40 @@ describe("Reviews", () => {
     expect(summarize(reviews.get(review.id)).needsHuman).toBeNull();
   });
 
+  it("rétablit le statut d'origine quand on supprime deux actions en brouillon, la plus ancienne d'abord", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 10, body: "À revoir" });
+    reviews.submit(review.id, claude);
+    const fixed = reviews.reply(review.id, t.id, codex, { action: "fixed" }).comment;
+    const disputed = reviews.reply(review.id, t.id, codex, { action: "dispute", body: "Finalement non" }).comment;
+    reviews.deleteComment(review.id, t.id, fixed.id, codex);
+    expect(reviews.get(review.id).threads[0]!.status).toBe("disputed");
+    reviews.deleteComment(review.id, t.id, disputed.id, codex);
+    expect(reviews.get(review.id).threads[0]!.status).toBe("open");
+  });
+
+  it("donne aux agents les lignes et le chemin de la révision du message", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    // Commentaire écrit sur la révision 1, envoyé alors que la révision 2 a décalé le code de 10 lignes.
+    repo.write("src/app.ts", lines(10, "head") + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
+    repo.commit("more");
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: "Ici", suggestion: "line 19!", revision: 1 });
+    expect(reviews.preview(review.id, claude)).toContain("### T1 · L30 · Suggestion");
+    const round = reviews.submit(review.id, claude);
+    const md = reviews.roundFeedback(review.id, round.id);
+    expect(md).toContain("### T1 · L30 · Suggestion");
+    expect(md).toContain("(remplace L30)");
+
+    // Après un renommage, la réponse de l'auteur est rangée sous le nouveau chemin.
+    repo.git("mv", "src/app.ts", "src/main.ts");
+    repo.commit("rename");
+    reviews.reply(review.id, t.id, codex, { body: "Vu" });
+    const answer = reviews.submit(review.id, codex);
+    const md2 = reviews.roundFeedback(review.id, answer.id);
+    expect(md2).toContain("## src/main.ts");
+    expect(md2).not.toContain("## src/app.ts");
+  });
+
   it("suit un fil quand le fichier est renommé", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: "Ici" });

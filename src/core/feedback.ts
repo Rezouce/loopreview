@@ -1,4 +1,8 @@
-import type { Actor, Comment, CommentAction, Kind, Review, Round, Thread, Verdict } from "./model.ts";
+import type { Actor, Comment, CommentAction, Kind, Review, Round, Thread, ThreadPosition, Verdict } from "./model.ts";
+
+/** Où se trouve un fil dans la révision du message (après commits et renommages). */
+export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
+const anchor: Placer = (t) => ({ path: t.path, start: t.start, end: t.end, side: t.side, outdated: false });
 
 export const KIND_LABEL: Record<Kind, string> = {
   fix: "À corriger",
@@ -41,6 +45,8 @@ export interface FeedbackInput {
   revision: number;
   threads: Thread[];
   replies: { thread: Thread; comment: Comment }[];
+  /** Par défaut, l'ancrage d'origine du fil. */
+  place?: Placer;
 }
 
 /** Le message Markdown qu'un agent reçoit pour une revue envoyée (ou à envoyer). */
@@ -56,10 +62,13 @@ export function renderFeedback(i: FeedbackInput): string {
 
   type Item = { path: string; line: number; text: string };
   const items: Item[] = [];
+  const place = i.place ?? anchor;
   for (const t of i.threads) {
+    const pos = place(t);
     const first = t.comments[0];
     const lang = langOf(t.path);
-    const parts = [`### T${t.id} · ${lineLabel(t)} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (bloquant)" : ""}`];
+    const parts = [`### T${t.id} · ${lineLabel(pos)} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (bloquant)" : ""}`];
+    if (pos.outdated) parts.push(`_Extrait de la révision ${t.revision} : ce code a changé depuis._`);
     if (t.snippet.length) {
       const code = t.snippet.map((s) => s.text).join("\n");
       parts.push(`${fence(code)}${lang}`, code, fence(code));
@@ -67,19 +76,20 @@ export function renderFeedback(i: FeedbackInput): string {
     if (t.quote) parts.push(`> « ${t.quote} »`, "");
     if (first?.body) parts.push(first.body);
     if (first?.suggestion !== undefined) {
-      parts.push("", `Modification proposée (remplace ${lineLabel(t)}) :`, `${fence(first.suggestion)}${lang}`, first.suggestion, fence(first.suggestion));
+      parts.push("", `Modification proposée (remplace ${lineLabel(pos)}) :`, `${fence(first.suggestion)}${lang}`, first.suggestion, fence(first.suggestion));
     }
-    items.push({ path: t.path, line: t.start, text: parts.join("\n") });
+    items.push({ path: pos.path, line: pos.start, text: parts.join("\n") });
   }
   for (const { thread: t, comment: c } of i.replies) {
+    const pos = place(t);
     const title = c.action ? ACTION_LABEL[c.action] : "Réponse";
-    const parts = [`### T${t.id} · ${lineLabel(t)} · ${title} (fil de ${t.author.name})`];
+    const parts = [`### T${t.id} · ${lineLabel(pos)} · ${title} (fil de ${t.author.name})`];
     const root = t.comments[0]?.body.split("\n")[0];
     if (root) parts.push(`> ${root}`, "");
     if (c.body) parts.push(c.body);
     if (c.fixedIn) parts.push(`Corrigé dans ${c.fixedIn.slice(0, 10)}.`);
     if (c.suggestion !== undefined) parts.push("", `${fence(c.suggestion)}${langOf(t.path)}`, c.suggestion, fence(c.suggestion));
-    items.push({ path: t.path, line: t.start, text: parts.join("\n") });
+    items.push({ path: pos.path, line: pos.start, text: parts.join("\n") });
   }
   const paths = [...new Set(items.map((x) => x.path))].sort();
   for (const p of paths) {
@@ -104,7 +114,7 @@ export function renderFeedback(i: FeedbackInput): string {
 }
 
 /** Rejoue un round publié à partir de l'état de la revue. */
-export function feedbackForRound(review: Review, round: Round): string {
+export function feedbackForRound(review: Review, round: Round, place?: Placer): string {
   const threads = review.threads.filter((t) => round.threadIds.includes(t.id));
   const replies = round.commentRefs
     .map(([tid, cid]) => {
@@ -122,5 +132,6 @@ export function feedbackForRound(review: Review, round: Round): string {
     revision: round.revision,
     threads,
     replies,
+    place,
   });
 }

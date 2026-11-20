@@ -1,5 +1,5 @@
 import { hunksByPath, parseDiff } from "./diff.ts";
-import { feedbackForRound, renderFeedback, VERDICT_LABEL } from "./feedback.ts";
+import { feedbackForRound, renderFeedback, VERDICT_LABEL, type Placer } from "./feedback.ts";
 import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
 import { mapRange } from "./linemap.ts";
@@ -346,8 +346,13 @@ export class Reviews {
       const c = t.comments[i];
       if (!c || i === 0) throw new ReviewError("Commentaire introuvable.", 404);
       if (!c.draft || !same(c.author, actor)) throw new ReviewError("Seuls vos brouillons peuvent être supprimés.", 403);
-      // Annule aussi le changement de statut, sauf si une action plus récente l'a remplacé.
-      if (c.action && c.prevStatus && !t.comments.slice(i + 1).some((x) => x.action)) t.status = c.prevStatus;
+      // Annule aussi le changement de statut. Si une action plus récente existe, c'est elle qui
+      // hérite du statut d'avant : la supprimer à son tour ramène bien au point de départ.
+      if (c.action && c.prevStatus) {
+        const next = t.comments.slice(i + 1).find((x) => x.action);
+        if (next) next.prevStatus = c.prevStatus;
+        else t.status = c.prevStatus;
+      }
       t.comments.splice(i, 1);
     });
   }
@@ -384,6 +389,7 @@ export class Reviews {
       revision: lastRev(r).n,
       threads: d.threads,
       replies: d.replies,
+      place: this.placer(r, lastRev(r).n),
     });
   }
 
@@ -426,7 +432,19 @@ export class Reviews {
     const r = this.get(id);
     const round = r.rounds.find((x) => x.id === roundId);
     if (!round) throw new ReviewError(`Round ${roundId} introuvable.`, 404);
-    return feedbackForRound(r, round);
+    return this.feedback(r, round);
+  }
+
+  /** Message d'un round, avec les lignes de la révision où il a été envoyé. */
+  feedback(r: Review, round: Round): string {
+    return feedbackForRound(r, round, this.placer(r, round.revision));
+  }
+
+  /** Positions des fils dans une révision donnée (pour les messages aux agents). */
+  private placer(r: Review, n: number): Placer {
+    const rev = revisionOf(r, n);
+    const cache = new Map<string, Map<string, FileDiff>>();
+    return (t) => this.position(t, rev, [], cache);
   }
 
   /** Rounds des autres et révision arrivés depuis la dernière revue envoyée par `actor`. */

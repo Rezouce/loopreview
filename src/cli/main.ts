@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { ACTION_LABEL, feedbackForRound, KIND_LABEL, VERDICT_LABEL } from "../core/feedback.ts";
+import { ACTION_LABEL, KIND_LABEL, VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
 import type { Actor, Kind, Review, Round, ThreadStatus, Verdict } from "../core/model.ts";
 import { THREAD_STATUSES } from "../core/model.ts";
@@ -135,7 +135,6 @@ function threadIdOf(arg: string | undefined): number {
   return Number(m[1]);
 }
 
-/** [id] T<n> : l'identifiant de revue est facultatif. */
 /** Durée en secondes, strictement positive (« 2s » ou « 10m » sont refusés plutôt que mal compris). */
 function seconds(v: string | undefined, def: number, name: string): number {
   const n = v === undefined ? def : Number(v);
@@ -149,6 +148,7 @@ function positiveInt(v: string, name: string): number {
   return n;
 }
 
+/** [id] T<n> : l'identifiant de revue est facultatif. */
 function idAndThread(pos: string[], ctx: Ctx): [number, number] {
   if (pos.length === 1) return [reviewIdOf(undefined, ctx), threadIdOf(pos[0])];
   if (pos.length === 2) return [reviewIdOf(pos[0], ctx), threadIdOf(pos[1])];
@@ -425,7 +425,7 @@ const COMMANDS: Record<string, Handler> = {
       if (!rd) throw new UsageError(`Round ${values.round} introuvable.`);
       rounds = [rd];
     } else rounds = values.all ? r.rounds : ctx.reviews.inbox(r, me).rounds;
-    const items = rounds.map((x) => ({ round: x.id, author: x.author.name, verdict: x.verdict, role: x.role, markdown: feedbackForRound(r, x) }));
+    const items = rounds.map((x) => ({ round: x.id, author: x.author.name, verdict: x.verdict, role: x.role, markdown: ctx.reviews.feedback(r, x) }));
     if (values.json) return json(ctx, items);
     if (!items.length) return ctx.io.out("Aucune revue en attente de réponse de votre part.\n");
     ctx.io.out(items.map((x) => x.markdown).join("\n"));
@@ -448,11 +448,11 @@ const COMMANDS: Record<string, Handler> = {
       const revision = mode !== "round" ? inbox.revision : null;
       if (rounds.length || revision) {
         const s = summarize(r);
-        const md = rounds.map((x) => feedbackForRound(r, x)).join("\n");
+        const md = rounds.map((x) => ctx.reviews.feedback(r, x)).join("\n");
         const data = {
           event: rounds.length ? "round" : "revision",
           review: r.id,
-          rounds: rounds.map((x) => ({ id: x.id, author: x.author.name, role: x.role, verdict: x.verdict, markdown: feedbackForRound(r, x) })),
+          rounds: rounds.map((x) => ({ id: x.id, author: x.author.name, role: x.role, verdict: x.verdict, markdown: ctx.reviews.feedback(r, x) })),
           revision: revision ? { n: revision.n, head: revision.head } : null,
           summary: s,
         };
