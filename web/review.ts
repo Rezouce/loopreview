@@ -220,7 +220,7 @@ export function mountReview(
   }
 
   function threadsOf(fs: FileState) {
-    return threads().filter((t) => !t.pos.missing && t.path === (t.side === "new" ? fs.f.path : fs.f.oldPath));
+    return threads().filter((t) => !t.pos.missing && t.pos.path === (t.side === "new" ? fs.f.path : fs.f.oldPath));
   }
 
   function placeThreads(fs: FileState) {
@@ -246,11 +246,16 @@ export function mountReview(
     return null;
   }
 
+  /** Révision affichée à l'écran (la page ne se recharge pas pendant une saisie). */
+  function shownRevision() {
+    return S.data!.review.revisions.at(-1)!.n;
+  }
+
   async function loadFull(fs: FileState) {
     if (fs.full) return;
     const key = `${fs.f.path}@${fs.f.newBlob}`;
     const cached = fullCache.get(key);
-    fs.full = cached ?? (await api.file(id, fs.f.path, "new")).lines;
+    fs.full = cached ?? (await api.file(id, fs.f.path, "new", shownRevision())).lines;
     fullCache.set(key, fs.full);
   }
 
@@ -601,10 +606,10 @@ export function mountReview(
     ];
     const list = tabs.find((x) => x[0] === S.panelTab)![2];
     let h = "";
-    const paths = [...new Set(list.map((t) => t.path))].sort();
+    const paths = [...new Set(list.map((t) => t.pos.path))].sort();
     for (const path of paths) {
       h += `<div class="pgroup">${esc(path)}</div>`;
-      for (const t of list.filter((x) => x.path === path).sort((a, b) => a.pos.start - b.pos.start)) {
+      for (const t of list.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start)) {
         const first = t.comments[0];
         h += `<button class="pitem${t.status === "resolved" ? " isres" : ""}" data-act="jump" data-tid="${t.id}"><div class="r1">${avatar(t.author, true)}<b>${esc(t.author.name)}</b>
           <span class="pill k-${t.kind}">${KIND_LABEL[t.kind]}</span><span class="mut mono">${lineLabel(t.pos)}</span>
@@ -695,7 +700,7 @@ export function mountReview(
         ${list
           .map(
             (t) => `<button class="bcard" data-act="jump" data-tid="${t.id}"><div class="r1">${avatar(t.author, true)}<span class="pill k-${t.kind}">${KIND_LABEL[t.kind]}</span><span class="mut">T${t.id}</span></div>
-          <div class="ex">${md(t.comments[0]?.body ?? "")}</div><div class="fl">${esc(t.path)}:${t.pos.start}</div></button>`,
+          <div class="ex">${md(t.comments[0]?.body ?? "")}</div><div class="fl">${esc(t.pos.path)}:${t.pos.start}</div></button>`,
           )
           .join("")}</div>`,
         )
@@ -882,6 +887,8 @@ export function mountReview(
           body: c.text,
           ...(c.sugg !== null ? { suggestion: c.sugg } : {}),
           ...(c.quote ? { quote: c.quote } : {}),
+          // Ancre le fil sur la révision affichée, même si un commit est arrivé pendant la saisie.
+          revision: shownRevision(),
         });
       }
       S.lastKind = c.kind;
@@ -1059,7 +1066,7 @@ export function mountReview(
       navigate(`${base}/r/${id}`);
     }
     S.filter = "";
-    const fs = S.files.find((x) => t.path === (t.side === "new" ? x.f.path : x.f.oldPath));
+    const fs = S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath));
     if (fs) {
       S.collapsed.delete(fs.f.path);
       if (S.since && !fs.f.hasFresh) S.since = false;
@@ -1202,7 +1209,7 @@ export function mountReview(
         break;
       case "edit":
         if (t) {
-          const fs = S.files.find((x) => t.path === (t.side === "new" ? x.f.path : x.f.oldPath));
+          const fs = S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath));
           const i = fs ? rowOf(fs, t) : -1;
           S.composer = {
             f: fs?.idx ?? 0,
@@ -1375,7 +1382,7 @@ export function mountReview(
     hoverT = tid;
     diffEl.querySelectorAll(".trng").forEach((x) => x.classList.remove("trng"));
     const t = tid !== null ? threads().find((x) => x.id === tid) : undefined;
-    const fs = t ? S.files.find((x) => t.path === (t.side === "new" ? x.f.path : x.f.oldPath)) : undefined;
+    const fs = t ? S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath)) : undefined;
     if (!t || !fs) return;
     diffEl.querySelectorAll<HTMLElement>(`[data-f="${fs.idx}"][data-i]`).forEach((el) => {
       const r = fs.rows[Number(el.dataset.i)];

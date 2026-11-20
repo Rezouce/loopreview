@@ -136,6 +136,19 @@ function threadIdOf(arg: string | undefined): number {
 }
 
 /** [id] T<n> : l'identifiant de revue est facultatif. */
+/** Durée en secondes, strictement positive (« 2s » ou « 10m » sont refusés plutôt que mal compris). */
+function seconds(v: string | undefined, def: number, name: string): number {
+  const n = v === undefined ? def : Number(v);
+  if (!Number.isFinite(n) || n <= 0) throw new UsageError(`${name} attend un nombre de secondes positif (reçu : ${v}).`);
+  return n;
+}
+
+function positiveInt(v: string, name: string): number {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < 1) throw new UsageError(`${name} attend un entier positif (reçu : ${v}).`);
+  return n;
+}
+
 function idAndThread(pos: string[], ctx: Ctx): [number, number] {
   if (pos.length === 1) return [reviewIdOf(undefined, ctx), threadIdOf(pos[0])];
   if (pos.length === 2) return [reviewIdOf(pos[0], ctx), threadIdOf(pos[1])];
@@ -280,6 +293,7 @@ const COMMANDS: Record<string, Handler> = {
       "suggestion-file": { type: "string" },
       old: { type: "boolean" },
       quote: { type: "string" },
+      revision: { type: "string" },
     });
     if (positionals.length < 1 || positionals.length > 2) throw new UsageError("Attendu : [id] <chemin>:<ligne>[-<fin>].");
     const loc = positionals[positionals.length - 1]!;
@@ -295,6 +309,7 @@ const COMMANDS: Record<string, Handler> = {
       body: textOf(ctx, values.body, values["body-file"]) ?? "",
       suggestion: textOf(ctx, values.suggestion, values["suggestion-file"]),
       quote: values.quote,
+      revision: values.revision === undefined ? undefined : positiveInt(values.revision, "--revision"),
     });
     if (values.json) return json(ctx, t);
     ctx.io.out(`Brouillon T${t.id} ajouté (${KIND_LABEL[t.kind]}, ${t.path}:${t.start}${t.end !== t.start ? "-" + t.end : ""}). Envoyez avec « lr submit ${id} ».\n`);
@@ -362,7 +377,7 @@ const COMMANDS: Record<string, Handler> = {
         ctx,
         list.map((t) => ({
           id: `T${t.id}`,
-          path: t.path,
+          path: t.pos.path,
           side: t.side,
           line: t.pos.start,
           end: t.pos.end,
@@ -389,7 +404,7 @@ const COMMANDS: Record<string, Handler> = {
     for (const t of list) {
       const flags = [t.draft ? "brouillon" : "", t.pos.outdated ? "code modifié depuis" : "", t.pos.missing ? "hors du diff" : ""].filter(Boolean);
       ctx.io.out(
-        `T${t.id}  ${STATUS_LABEL[t.status].padEnd(9)} ${KIND_LABEL[t.kind].padEnd(11)} ${t.path}:${t.pos.start}${t.pos.end !== t.pos.start ? "-" + t.pos.end : ""}` +
+        `T${t.id}  ${STATUS_LABEL[t.status].padEnd(9)} ${KIND_LABEL[t.kind].padEnd(11)} ${t.pos.path}:${t.pos.start}${t.pos.end !== t.pos.start ? "-" + t.pos.end : ""}` +
           `${flags.length ? "  (" + flags.join(", ") + ")" : ""}\n`,
       );
       for (const c of t.comments) {
@@ -422,8 +437,8 @@ const COMMANDS: Record<string, Handler> = {
     const me = actorOf(values, ctx);
     const mode = values.for ?? "any";
     if (!["any", "round", "revision"].includes(mode)) throw new UsageError(`--for attend any, round ou revision (reçu : ${mode}).`);
-    const timeout = Number(values.timeout ?? 1800) * 1000;
-    const interval = Number(values.interval ?? 2) * 1000;
+    const timeout = seconds(values.timeout, 1800, "--timeout") * 1000;
+    const interval = seconds(values.interval, 2, "--interval") * 1000;
     const started = Date.now();
     for (;;) {
       const r: Review = ctx.reviews.get(id);

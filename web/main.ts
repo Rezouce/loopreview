@@ -297,6 +297,9 @@ async function openNew(pid: string) {
     <form id="newf">
       <div class="row2"><label class="field">Branche à relire<select name="head">${opts(head)}</select></label>
         <label class="field">Base<select name="base">${opts(base)}</select></label></div>
+      <div class="row2"><label class="field">Branche écrite par<select name="who"><option value="agent" selected>Un agent</option><option value="me">Moi</option></select></label>
+        <label class="field" data-agent>Nom de l'agent<input name="agent" placeholder="codex, claude…" autocomplete="off"></label></div>
+      <p class="fnote" data-agent>Le même nom que son <code>--as</code> : l'agent est l'auteur, vous êtes le relecteur et pouvez approuver.</p>
       <label class="field">Titre<input name="title" placeholder="Par défaut : le premier commit de la branche"></label>
       <label class="field">Description<textarea name="description" placeholder="Contexte, points d'attention…"></textarea></label>
       <label class="field" style="max-width:220px">Rounds maximum entre agents<input name="maxRounds" type="number" min="1" value="5"></label>
@@ -313,9 +316,16 @@ async function openNew(pid: string) {
     const t = e.target as HTMLElement;
     if (t.closest("[data-x]") || t.classList.contains("overlay")) close();
   });
-  layer.querySelector<HTMLFormElement>("#newf")!.addEventListener("submit", async (e) => {
+  const form = layer.querySelector<HTMLFormElement>("#newf")!;
+  const whoSel = form.querySelector<HTMLSelectElement>('select[name="who"]')!;
+  const syncWho = () => form.querySelectorAll<HTMLElement>("[data-agent]").forEach((el) => (el.hidden = whoSel.value !== "agent"));
+  whoSel.addEventListener("change", syncWho);
+  syncWho();
+  form.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const fd = new FormData(e.target as HTMLFormElement);
+    const fd = new FormData(form);
+    const agent = String(fd.get("agent") ?? "").trim();
+    if (fd.get("who") === "agent" && !agent) return toast("Indiquez le nom de l'agent qui a écrit la branche.", true);
     try {
       const r = await A.create({
         head: String(fd.get("head")),
@@ -323,6 +333,7 @@ async function openNew(pid: string) {
         title: String(fd.get("title") ?? ""),
         description: String(fd.get("description") ?? ""),
         maxRounds: Number(fd.get("maxRounds")) || 5,
+        ...(fd.get("who") === "agent" ? { author: { name: agent, agent: true } } : {}),
       });
       close();
       if (r.existing) toast(`Une revue est déjà ouverte pour ces branches (#${r.id}).`);

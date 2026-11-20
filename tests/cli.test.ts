@@ -106,4 +106,15 @@ describe("CLI", () => {
     const w = await lr(repo.dir, "wait", "1", "--as", "codex", "--timeout", "0.3", "--interval", "0.1");
     expect(w.code).toBe(124);
   });
+
+  it("refuse les durées mal écrites pour lr wait et les révisions invalides", async () => {
+    await lr(repo.dir, "open", "--as", "codex");
+    const w = await lr(repo.dir, "wait", "1", "--as", "codex", "--interval", "2s");
+    expect(w.code).toBe(2);
+    expect(w.err).toContain("--interval");
+    expect((await lr(repo.dir, "wait", "1", "--as", "codex", "--timeout", "10m")).code).toBe(2);
+    expect((await lr(repo.dir, "comment", "src/csv.ts:1", "--body", "x", "--revision", "0", "--as", "claude")).code).toBe(2);
+    const ok = await lr(repo.dir, "comment", "src/csv.ts:1", "--body", "x", "--revision", "1", "--as", "claude", "--json");
+    expect(ok.json().revision).toBe(1);
+  });
 });

@@ -151,4 +151,39 @@ describe("Reviews", () => {
     expect(reviews.get(review.id).threads).toHaveLength(10);
     expect(new Set(reviews.get(review.id).threads.map((t) => t.id)).size).toBe(10);
   });
+
+  it("ancre un commentaire sur la révision affichée quand un commit arrive pendant la saisie", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    // L'auteur ajoute 10 lignes en tête pendant que le relecteur lit la révision 1.
+    repo.write("src/app.ts", lines(10, "head") + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
+    repo.commit("more");
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: "Cette ligne", revision: 1 });
+    expect(t.revision).toBe(1);
+    expect(t.snippet).toEqual([{ line: 20, text: "line 19" }]);
+    const pos = reviews.view(review.id, claude).threads[0]!.pos;
+    expect(pos).toMatchObject({ start: 30, outdated: false, missing: false });
+    expect(reviews.fileLines(review.id, "src/app.ts", "new", 1)[19]).toBe("line 19");
+    expect(() => reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, body: "x", revision: 9 })).toThrow(/Révision inconnue/);
+  });
+
+  it("annule le changement de statut quand on supprime la réponse en brouillon", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 10, body: "À revoir" });
+    reviews.submit(review.id, claude);
+    const { comment } = reviews.reply(review.id, t.id, codex, { action: "dispute", body: "Non" });
+    expect(reviews.get(review.id).threads[0]!.status).toBe("disputed");
+    reviews.deleteComment(review.id, t.id, comment.id, codex);
+    expect(reviews.get(review.id).threads[0]!.status).toBe("open");
+    expect(summarize(reviews.get(review.id)).needsHuman).toBeNull();
+  });
+
+  it("suit un fil quand le fichier est renommé", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: "Ici" });
+    reviews.submit(review.id, claude);
+    repo.git("mv", "src/app.ts", "src/main.ts");
+    repo.commit("rename");
+    const t = reviews.view(review.id, claude).threads[0]!;
+    expect(t.pos).toMatchObject({ path: "src/main.ts", start: 20, outdated: false, missing: false });
+  });
 });

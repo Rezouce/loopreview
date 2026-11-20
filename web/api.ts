@@ -51,14 +51,14 @@ export function projectApi(pid: string) {
     me: () => call<{ me: Actor; project: ProjectInfo }>("GET", `${P}/me`),
     branches: () => call<BranchList>("GET", `${P}/branches`),
     list: () => call<ReviewSummary[]>("GET", `${P}/reviews`),
-    create: (b: { base: string; head: string; title?: string; description?: string; maxRounds?: number }) =>
+    create: (b: { base: string; head: string; title?: string; description?: string; maxRounds?: number; author?: Actor }) =>
       call<{ id: number; existing: boolean }>("POST", `${P}/reviews`, b),
     view: (id: number) => call<ReviewView>("GET", `${P}/reviews/${id}`),
     patch: (id: number, b: { title?: string; description?: string; maxRounds?: number; state?: "open" | "closed" }) =>
       call("PATCH", `${P}/reviews/${id}`, b),
-    file: (id: number, path: string, side: Side) =>
-      call<{ lines: string[] }>("GET", `${P}/reviews/${id}/file?path=${encodeURIComponent(path)}&side=${side}`),
-    addThread: (id: number, b: { path: string; side: Side; start: number; end: number; kind: Kind; body: string; suggestion?: string; quote?: string }) =>
+    file: (id: number, path: string, side: Side, rev?: number) =>
+      call<{ lines: string[] }>("GET", `${P}/reviews/${id}/file?path=${encodeURIComponent(path)}&side=${side}${rev ? `&rev=${rev}` : ""}`),
+    addThread: (id: number, b: { path: string; side: Side; start: number; end: number; kind: Kind; body: string; suggestion?: string; quote?: string; revision?: number }) =>
       call<Thread>("POST", `${P}/reviews/${id}/threads`, b),
     editThread: (id: number, tid: number, b: { body?: string; kind?: Kind; suggestion?: string | null }) =>
       call<Thread>("PATCH", `${P}/reviews/${id}/threads/${tid}`, b),

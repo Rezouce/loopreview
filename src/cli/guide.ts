@@ -16,6 +16,7 @@ Revues
 Commentaires (brouillons jusqu'à « lr submit »)
   comment [id] <chemin>:<ligne>[-<fin>] --body "…" [--kind fix|suggest|question|nit|praise]
           [--suggestion "code" | --suggestion-file f] [--old] [--quote "extrait"]
+          [--revision <n>]   (lignes de la révision n, par défaut la dernière)
   reply [id] T<n> --body "…" [--fixed [--commit sha]] [--dispute]
   resolve [id] T<n> [--body "…"]
   reopen [id] T<n> --body "…"
@@ -90,6 +91,8 @@ est celui qui l'a ouverte. Les numéros de fils s'écrivent T<n> (T12).
 - La revue a un nombre maximum de rounds (5 par défaut, --max-rounds). Au-delà sans
   approbation, arrêtez-vous et laissez la main à un humain.
 - Les lignes sont celles de la révision courante (\`lr threads\` les recalcule après chaque commit).
+  Si un commit arrive entre votre \`lr diff\` et vos \`lr comment\`, passez \`--revision <n>\`
+  (le numéro affiché par \`lr diff --json\`) : le fil s'ancre sur le code que vous avez lu.
   Un fil « outdated » porte sur du code qui a changé depuis.
 - La revue est prête pour la PR quand un relecteur a approuvé la dernière révision, sans fil
   bloquant ni contesté (\`readyForPr\` dans \`lr show --json\`). \`lr pr\` crée alors la PR GitHub.

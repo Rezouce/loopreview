@@ -112,6 +112,9 @@ kbd { font-family: var(--font-mono); font-size: 10px; line-height: 14px; padding
 .field input, .field select, .field textarea, .ta { border: 1px solid var(--border); border-radius: 6px; background: var(--background); padding: 7px 8px; font-size: 13px; font-weight: 400; outline: none; }
 .field input:focus, .field select:focus, .field textarea:focus, .ta:focus { border-color: var(--brand); }
 .field textarea { min-height: 90px; resize: vertical; }
+.field[hidden], .fnote[hidden] { display: none; }
+.fnote { margin: -6px 0 0; font-size: 12px; color: var(--muted); }
+.fnote code { font-family: var(--font-mono); font-size: 11.5px; }
 .banner { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--kc) 40%, transparent); background: color-mix(in srgb, var(--kc) 10%, transparent); font-size: 12.5px; }
 .banner b { color: var(--kc); }
 .empty { padding: 48px 20px; text-align: center; color: var(--muted); }

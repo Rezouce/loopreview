@@ -157,7 +157,7 @@ export function createServer(opts: ServerOptions): LocalServer {
           title: str(b.title),
           description: str(b.description),
           maxRounds: b.maxRounds === undefined ? undefined : Number(b.maxRounds),
-          author: e.me,
+          author: b.author === undefined || b.author === null ? e.me : authorOf(b.author),
         });
         return { id: review.id, existing };
       },
@@ -184,7 +184,8 @@ export function createServer(opts: ServerOptions): LocalServer {
         const path = url.searchParams.get("path");
         if (!path) throw new HttpError(400, "Paramètre path manquant.");
         const side = (url.searchParams.get("side") ?? "new") as Side;
-        return { lines: e.reviews.fileLines(num(m[1]), path, side) };
+        const rev = url.searchParams.get("rev");
+        return { lines: e.reviews.fileLines(num(m[1]), path, side, rev ? Number(rev) : undefined) };
       },
     },
     {
@@ -200,6 +201,7 @@ export function createServer(opts: ServerOptions): LocalServer {
           body: str(b.body) ?? "",
           suggestion: str(b.suggestion),
           quote: str(b.quote),
+          revision: b.revision === undefined || b.revision === null ? undefined : Number(b.revision),
         }),
     },
     {
@@ -345,6 +347,14 @@ export function createServer(opts: ServerOptions): LocalServer {
         server.closeAllConnections?.();
       }),
   };
+}
+
+/** Auteur de la branche choisi dans l'interface (souvent un agent). */
+function authorOf(v: unknown): Actor {
+  const a = v as { name?: unknown; agent?: unknown };
+  const name = typeof a?.name === "string" ? a.name.trim() : "";
+  if (!name || name.length > 60) throw new HttpError(400, "Nom d'auteur invalide (1 à 60 caractères).");
+  return { name, agent: a.agent === true };
 }
 
 function str(v: unknown): string | undefined {

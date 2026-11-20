@@ -130,6 +130,15 @@ describe("API des revues", () => {
     expect(text).toContain('data: {"project":null,"id":null}');
     expect(text).not.toContain('"id":1');
   });
+
+  it("ouvre une revue au nom de l'agent qui a écrit la branche", async () => {
+    const created = await (await call("POST", `${P}/reviews`, { base: "main", head: "feat", author: { name: "codex", agent: true } })).json();
+    const view = await (await call("GET", `${P}/reviews/${created.id}`)).json();
+    expect(view.review.author).toEqual({ name: "codex", agent: true });
+    expect(view.me.name).toBe("Humain Test");
+    const bad = await call("POST", `${P}/reviews`, { base: "main", head: "feat", author: { name: " " } });
+    expect(bad.status).toBe(400);
+  });
 });
 
 describe("API des projets", () => {

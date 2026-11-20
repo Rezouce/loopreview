@@ -21,6 +21,13 @@ export class ReviewError extends Error {
 
 const iso = () => new Date().toISOString();
 const lastRev = (r: Review): Revision => r.revisions[r.revisions.length - 1]!;
+/** Une révision précise (celle qu'un relecteur avait sous les yeux), ou la dernière. */
+function revisionOf(r: Review, n: number | undefined): Revision {
+  if (n === undefined) return lastRev(r);
+  const rev = r.revisions.find((x) => x.n === n);
+  if (!rev) throw new ReviewError(`Révision inconnue : ${n} (la revue en a ${r.revisions.length}).`);
+  return rev;
+}
 const same = (a: Actor, b: Actor) => a.name === b.name;
 const MAX_SNIPPET = 60;
 
@@ -80,6 +87,8 @@ export interface ThreadInput {
   body: string;
   suggestion?: string;
   quote?: string;
+  /** Révision affichée quand le commentaire a été écrit (par défaut : la dernière). */
+  revision?: number;
 }
 
 export interface ReplyInput {
@@ -210,7 +219,7 @@ export class Reviews {
   addThread(id: number, actor: Actor, input: ThreadInput): Thread {
     const r = this.get(id);
     assertOpen(r);
-    const rev = lastRev(r);
+    const rev = revisionOf(r, input.revision);
     const side: Side = input.side ?? "new";
     if (side !== "new" && side !== "old") throw new ReviewError(`Côté inconnu : ${side}`);
     const kind: Kind = input.kind ?? (input.suggestion !== undefined ? "suggest" : "fix");
@@ -320,6 +329,7 @@ export class Reviews {
         ...(fixedIn ? { fixedIn } : {}),
         ...(input.suggestion !== undefined ? { suggestion: input.suggestion } : {}),
       };
+      if (input.action) comment.prevStatus = t.status;
       t.comments.push(comment);
       if (input.action === "fixed") t.status = "fixed";
       else if (input.action === "dispute") t.status = "disputed";
@@ -336,6 +346,8 @@ export class Reviews {
       const c = t.comments[i];
       if (!c || i === 0) throw new ReviewError("Commentaire introuvable.", 404);
       if (!c.draft || !same(c.author, actor)) throw new ReviewError("Seuls vos brouillons peuvent être supprimés.", 403);
+      // Annule aussi le changement de statut, sauf si une action plus récente l'a remplacé.
+      if (c.action && c.prevStatus && !t.comments.slice(i + 1).some((x) => x.action)) t.status = c.prevStatus;
       t.comments.splice(i, 1);
     });
   }
@@ -438,9 +450,9 @@ export class Reviews {
 
   /* ---------- vues ---------- */
 
-  fileLines(id: number, path: string, side: Side): string[] {
+  fileLines(id: number, path: string, side: Side, revision?: number): string[] {
     const r = this.get(id);
-    const rev = lastRev(r);
+    const rev = revisionOf(r, revision);
     const content = g.showFile(this.root, side === "new" ? rev.head : rev.base, path);
     if (content === null) throw new ReviewError(`${path} introuvable.`, 404);
     return g.fileLines(content);
@@ -485,7 +497,7 @@ export class Reviews {
       };
     });
 
-    const cache = new Map<string, Map<string, Hunk[]>>();
+    const cache = new Map<string, Map<string, FileDiff>>();
     const threads: ThreadView[] = r.threads
       .filter((t) => !t.draft || same(t.author, me))
       .map((t) => ({
@@ -509,19 +521,21 @@ export class Reviews {
   }
 
   /** Position d'un fil dans la révision courante. */
-  position(t: Thread, rev: Revision, files: FileDiff[], cache = new Map<string, Map<string, Hunk[]>>()): ThreadPosition {
+  position(t: Thread, rev: Revision, files: FileDiff[], cache = new Map<string, Map<string, FileDiff>>()): ThreadPosition {
     const target = t.side === "new" ? rev.head : rev.base;
-    const inDiff = files.some((f) =>
-      t.side === "new" ? f.path === t.path && f.status !== "deleted" : f.oldPath === t.path && f.status !== "added",
-    );
-    if (t.sha === target) return { side: t.side, start: t.start, end: t.end, outdated: false, missing: !inDiff };
+    const inDiff = (path: string) =>
+      files.some((f) => (t.side === "new" ? f.path === path && f.status !== "deleted" : f.oldPath === path && f.status !== "added"));
+    if (t.sha === target) return { side: t.side, path: t.path, start: t.start, end: t.end, outdated: false, missing: !inDiff(t.path) };
     const key = `${t.sha}..${target}`;
-    let byPath = cache.get(key);
-    if (!byPath) {
-      byPath = hunksByPath(g.diff(this.root, t.sha, target, { context: 0 }));
-      cache.set(key, byPath);
+    let changes = cache.get(key);
+    if (!changes) {
+      changes = new Map(parseDiff(g.diff(this.root, t.sha, target, { context: 0 })).map((f) => [f.oldPath, f]));
+      cache.set(key, changes);
     }
-    const m = mapRange(byPath.get(t.path) ?? [], t.start, t.end);
-    return { side: t.side, start: m.start, end: m.end, outdated: m.outdated, missing: !inDiff };
+    // Le fichier a pu être renommé entre l'ancrage du fil et la révision courante.
+    const change = changes.get(t.path);
+    const path = change && change.status !== "deleted" ? change.path : t.path;
+    const m = mapRange(change?.hunks ?? [], t.start, t.end);
+    return { side: t.side, path, start: m.start, end: m.end, outdated: m.outdated, missing: !inDiff(path) };
   }
 }

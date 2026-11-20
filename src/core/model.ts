@@ -39,6 +39,8 @@ export interface Comment {
   action?: CommentAction;
   fixedIn?: string;
   suggestion?: string;
+  /** Statut du fil avant l'action de ce commentaire : supprimer le brouillon le rétablit. */
+  prevStatus?: ThreadStatus;
 }
 
 export interface SnippetLine {
@@ -165,6 +167,8 @@ export interface FileView extends FileDiff {
 
 export interface ThreadPosition {
   side: Side;
+  /** Chemin du fichier dans la révision courante (différent de `path` après un renommage). */
+  path: string;
   start: number;
   end: number;
   /** Le code sous le fil a changé depuis son ancrage. */
