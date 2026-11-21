@@ -40,10 +40,49 @@ export function parseNotify(raw: string | undefined, role: ParticipantRole): Not
   if (s.startsWith("cmd:")) {
     const command = s.slice(4).trim();
     if (!command) throw new ReviewError("--notify cmd: attend une commande (marqueurs {message} et {file}).");
+    const refused = quotedMarker(command);
+    if (refused) throw new ReviewError(`--notify : ${refused}`);
     return { kind: "cmd", command };
   }
   if (s === "none") throw new ReviewError(`--notify none n'existe pas : un participant injoignable bloque la boucle sans que personne le sache. Attendu : ${forms}.`);
   throw new ReviewError(`Contact --notify invalide : ${s} (attendu : ${forms}).`);
+}
+
+/**
+ * Un marqueur `{message}` ou `{file}` placé dans une chaîne citée de la commande (`"Note: {message}"`,
+ * `'{file}'`) : la citation de lr s'y retrouverait imbriquée et le texte de la notification (titre de
+ * la revue, noms) pourrait lancer des commandes. Renvoie l'erreur à afficher, ou null.
+ *
+ * Deux lectures, et le refus si l'une voit le marqueur cité : celle de sh (apostrophes littérales,
+ * `\` échappe hors apostrophes) et celle de cmd.exe (seuls les guillemets comptent, sans échappement ;
+ * les apostrophes y sont aussi refusées par prudence).
+ */
+export function quotedMarker(command: string): string | null {
+  const markers = /\{(?:message|file)\}/y;
+  const inside = (shell: "sh" | "cmd"): string | null => {
+    let q: '"' | "'" | null = null;
+    for (let i = 0; i < command.length; i++) {
+      const c = command[i]!;
+      markers.lastIndex = i;
+      const m = markers.exec(command);
+      if (m && q) return m[0];
+      if (shell === "sh" && c === "\\" && q !== "'") {
+        i++;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        if (!q) q = c;
+        else if (q === c) q = null;
+      }
+    }
+    return null;
+  };
+  const m = inside("sh") ?? inside("cmd");
+  if (!m) return null;
+  return (
+    `${m} est dans une chaîne entre guillemets de la commande (${command.slice(0, 120)}) : lr le cite lui-même. ` +
+    `Mettez le marqueur nu, hors de tout guillemet, par exemple cmd:notify-send LoopReview ${m}`
+  );
 }
 
 export const notifyLabel = (n: Notify) => (n.kind === "url" ? `url:${n.url}` : n.kind === "cmd" ? `cmd:${n.command}` : "owner");

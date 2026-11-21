@@ -44,8 +44,8 @@ Votre contact :
   permission (voir `claude --help` : `--allowedTools`, `--permission-mode`).
 - **Codex** : `--notify "cmd:codex exec resume <id de votre session> {message}"`.
 - **Autre commande** : `cmd:<commande>`. `{message}` (une ligne, avec la commande à lancer) et
-  `{file}` (fichier Markdown de toute la notification, contexte compris) sont cités par `lr` : ne
-  les mettez pas entre guillemets.
+  `{file}` (fichier Markdown de toute la notification, contexte compris) sont cités par `lr` : laissez-les
+  nus, hors de tout guillemet (`"Note: {message}"` est refusé).
 
 Si votre contact échoue, vous êtes arrêté (« injoignable ») et l'owner est prévenu : choisissez un
 contact qui marche, ou `owner`.

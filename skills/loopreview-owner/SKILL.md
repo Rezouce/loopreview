@@ -59,7 +59,8 @@ Elle contient l'événement, la revue, un `message` d'une ligne avec la commande
   `codex exec resume --help`).
 - **Autre commande** : `cmd:<commande>`, lancée par le shell de la machine (sh, ou cmd.exe sous
   Windows). `{message}` devient le message d'une ligne et `{file}` le chemin d'un fichier Markdown
-  qui contient toute la notification ; `lr` les cite lui-même : ne les mettez pas entre guillemets.
+  qui contient toute la notification ; `lr` les cite lui-même : laissez-les nus, hors de tout
+  guillemet (`"Note: {message}"` est refusé).
   La commande réussit si elle tourne encore après 10 s ou sort avec le code 0.
 
 Un envoi raté ne fait pas échouer la commande : `lr` affiche le résultat de chaque envoi. Si vous

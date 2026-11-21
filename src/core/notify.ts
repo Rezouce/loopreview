@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { displayName, lastPublication, onLastPublication, ownerOf, publications, reviewersOf } from "./approval.ts";
 import { buildContext } from "./context.ts";
 import { VERDICT_LABEL } from "./feedback.ts";
-import { notifyLabel, type KeyRef } from "./keys.ts";
+import { notifyLabel, quotedMarker, type KeyRef } from "./keys.ts";
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Round, Uid } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 
@@ -80,10 +80,12 @@ export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS):
       rq.destroy();
     }, waitMs);
     rq.on("response", (rs) => {
-      rs.resume();
       const code = rs.statusCode ?? 0;
       finish(code >= 200 && code < 300 ? { ok: true } : { ok: false, error: `réponse HTTP ${code}` });
+      // Le code suffit : un corps sans fin (flux, long-polling) ne doit pas garder la socket, ni lr, en vie.
       rs.on("error", () => {});
+      rs.destroy();
+      rq.destroy();
     });
     rq.on("error", (e: NodeJS.ErrnoException) => finish({ ok: false, error: e.code ? `${e.code} (${u.host})` : e.message }));
     rq.end(data);
@@ -103,8 +105,8 @@ export const shQuote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
  *   ne contient donc aucun guillemet (remplacés par des apostrophes), seule façon d'empêcher d'en
  *   sortir, y compris quand la commande est un fichier .cmd qui relaie ses arguments (`%*`). Les
  *   barres obliques inverses finales sont doublées pour que le programme ne lise pas `\"`.
- * Des guillemets ou apostrophes autour d'un marqueur dans la commande sont retirés : sinon la
- * valeur se retrouverait hors citation.
+ * Un marqueur placé dans une chaîne citée de la commande est refusé (`quotedMarker`) : la citation
+ * de lr s'y retrouverait imbriquée et ne protégerait plus rien.
  */
 export function expandCommand(
   command: string,
@@ -118,7 +120,9 @@ export function expandCommand(
     if (win) return name === "message" ? '"%LR_MESSAGE%"' : '"%LR_FILE%"';
     return shQuote(name === "message" ? values.message : (values.file ?? ""));
   };
-  const out = command.replace(/(["']?)\{(message|file)\}\1/g, (_m, _q, name: "message" | "file") => quoted(name));
+  const refused = quotedMarker(command);
+  if (refused) throw new Error(refused);
+  const out = command.replace(/\{(message|file)\}/g, (_m, name: "message" | "file") => quoted(name));
   return { command: out, env };
 }
 
@@ -170,6 +174,9 @@ export function notificationMarkdown(n: Notification): string {
 export async function deliver(notify: DirectNotify, n: Notification, opts: DeliveryOptions = {}): Promise<DeliveryResult> {
   const waitMs = opts.waitMs ?? DELIVERY_WAIT_MS;
   if (notify.kind === "url") return postJson(notify.url, n, waitMs);
+  // Contact enregistré avant ce contrôle : refusé à l'envoi plutôt que lancé sans protection.
+  const refused = quotedMarker(notify.command);
+  if (refused) return { ok: false, error: refused };
   let file: string | null = null;
   if (notify.command.includes("{file}")) {
     // Fichier temporaire laissé en place : la commande peut le lire après notre retour. Ceux de plus d'un jour sont retirés.
@@ -316,7 +323,26 @@ export class Notifier {
   }
 
   /** Note le résultat d'un envoi sur une clé, et l'événement comme reçu. */
-  private record(key: string, res: DeliveryResult, id: string | null) {
+  /**
+   * Réserve un événement pour ses destinataires, sous le verrou et avant tout envoi : ceux qui l'ont
+   * déjà (envoyé, ou en cours d'envoi par un autre lr : deux sync en même temps) sont écartés, les
+   * autres le notent tout de suite. Au plus une fois, même si l'envoi échoue ensuite. Un destinataire
+   * sans clé ici reste (il sera affiché « autre machine »).
+   */
+  private reserve(wanted: Participant[], keys: Map<Uid, { key: string; local: LocalKey }>, id: string): Participant[] {
+    return this.store.updateLocal((d) =>
+      wanted.filter((p) => {
+        const key = keys.get(p.pid)?.key;
+        const k = key ? d.keys[key] : undefined;
+        if (!k) return true;
+        if ((k.notified ??= []).includes(id)) return false;
+        k.notified.push(id);
+        return true;
+      }),
+    );
+  }
+
+  private record(key: string, res: DeliveryResult) {
     const now = new Date().toISOString();
     this.store.updateLocal((d) => {
       const k = d.keys[key];
@@ -330,7 +356,6 @@ export class Notifier {
         k.delivery.lastError = res.error;
         k.delivery.lastErrorAt = now;
       }
-      if (id && !(k.notified ??= []).includes(id)) k.notified.push(id);
     });
   }
 
@@ -344,7 +369,8 @@ export class Notifier {
     const keys = this.localKeys(r);
     const id = eventId(e);
     const owner = ownerOf(r);
-    const targets = this.recipients(r, e).filter((p) => !(id && keys.get(p.pid)?.local.notified?.includes(id)));
+    const wanted = this.recipients(r, e);
+    const targets = id ? this.reserve(wanted, keys, id) : wanted;
     const ownerIsTarget = targets.some((p) => p.pid === owner?.pid);
     const head = `LoopReview #${r.id} « ${oneLine(r.title)} »`;
     const what = this.what(r, e);
@@ -367,10 +393,11 @@ export class Notifier {
         context: this.context(r, p, mine.key, mine.local),
       };
       const res = await deliver(mine.local.notify as DirectNotify, n, this.opts);
-      this.record(mine.key, res, id);
+      this.record(mine.key, res);
       const report: DeliveryReport = { event: e.event, recipient, via: notifyLabel(mine.local.notify), status: res.ok ? "sent" : "failed", error: res.ok ? null : res.error };
-      // Reviewer injoignable : il ne relit plus, et l'owner en sera prévenu.
-      if (!res.ok && p.role === "reviewer" && this.markUnreachable(r.id, p.pid)) {
+      // Reviewer injoignable sur une publication à relire : il ne relit plus, et l'owner en sera prévenu.
+      // Un accusé de fermeture raté n'est pas une faute : seul l'échec est noté.
+      if (!res.ok && p.role === "reviewer" && e.event === "publication" && this.markUnreachable(r.id, p.pid)) {
         unreachable.push({ pid: p.pid, error: res.error });
         return { ...report, stopped: true };
       }
@@ -402,8 +429,8 @@ export class Notifier {
       };
       const res = await deliver(theirs.local.notify as DirectNotify, n, this.opts);
       // Un relais raté est un owner injoignable : les reviewers, eux, n'y sont pour rien.
-      this.record(theirs.key, res, null);
-      for (const x of reviewers) this.record(x.key, res, id);
+      this.record(theirs.key, res);
+      for (const x of reviewers) this.record(x.key, res);
       const via = `owner (${notifyLabel(theirs.local.notify)})`;
       return relayed.map((p) => ({ event: e.event, recipient: who(p), via, status: res.ok ? "sent" : "failed", error: res.ok ? null : res.error }));
     };

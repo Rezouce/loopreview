@@ -357,9 +357,13 @@ de l'owner. Pas de relais quand l'owner reçoit déjà l'événement (fermeture)
   `"%LR_FILE%"`, la valeur passant par l'environnement (cmd.exe ne réinterprète pas le texte d'une
   variable développée ; entre guillemets, `& | < > ^` restent littéraux). Sous Windows, les
   guillemets du message deviennent des apostrophes : c'est la seule façon sûre d'empêcher d'en
-  sortir, même quand la commande est un fichier `.cmd` qui relaie `%*`. Des guillemets ou
-  apostrophes mis autour d'un marqueur dans la commande sont retirés. `LR_MESSAGE` et `LR_FILE`
-  sont aussi dans l'environnement de la commande sur toutes les plateformes.
+  sortir, même quand la commande est un fichier `.cmd` qui relaie `%*`. Un marqueur placé dans une
+  chaîne entre guillemets ou apostrophes de la commande (`"Note: {message}"`) est refusé par
+  `parseNotify`, et à l'envoi pour un contact déjà enregistré : la citation de `lr` s'y retrouverait
+  imbriquée et le titre de la revue ou un nom pourrait lancer des commandes. `LR_MESSAGE` et
+  `LR_FILE` sont aussi dans l'environnement de la commande sur toutes les plateformes.
+- `url` : dès que le code HTTP est connu, la réponse et la socket sont fermées (un corps sans fin ne
+  retient pas `lr`).
 - `{file}` : un fichier Markdown dans un dossier temporaire `lr-notify-*`, laissé en place (la
   commande peut le lire après le retour de `lr`) ; ceux de plus d'un jour sont retirés au prochain
   envoi.
@@ -367,14 +371,16 @@ de l'owner. Pas de relais quand l'owner reçoit déjà l'événement (fermeture)
   résultat de chacun et ne sort pas en erreur pour un envoi raté.
 - `delivery.lastOk` / `lastError` (et `lastErrorAt`) sont mis à jour dans `local.json` ; un succès
   efface l'erreur. `notified` y garde les événements déjà envoyés à ce participant (uid de round,
-  `stopped:<pid>`) : le même événement ne part jamais deux fois.
+  `stopped:<pid>`) : le même événement ne part jamais deux fois. Il est noté sous le verrou avant
+  l'envoi (deux `lr sync` en même temps n'envoient qu'une fois), même si l'envoi échoue ensuite.
 - Le serveur répond sans attendre les envois (jusqu'à 10 s) ; leur résultat arrive dans la vue.
 - Les envois d'un même événement partent en parallèle ; les notifications « injoignable » qui en
   découlent partent ensuite, l'une après l'autre.
 
 ### Échec
 
-- Reviewer : il passe à `stopped.reason = "unreachable"`, l'owner est notifié.
+- Reviewer : sur une publication à relire, il passe à `stopped.reason = "unreachable"`, l'owner est
+  notifié. Sur la fermeture, l'échec est seulement noté dans sa clé : il n'avait plus rien à relire.
 - Owner : l'échec est enregistré, l'interface affiche « l'owner n'a pas pu être prévenu »
   (`ReviewSummary.ownerUnreachable`, lu dans `local.json` : seulement sur la machine de l'owner) ;
   le prochain événement réessaie.

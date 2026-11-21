@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Agents, type CreateResult } from "../src/core/agents.ts";
 import type { Actor, Notify } from "../src/core/model.ts";
+import { parseNotify, quotedMarker } from "../src/core/keys.ts";
 import { deliver, expandCommand, Notifier, shQuote, type Notification } from "../src/core/notify.ts";
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
@@ -18,22 +19,31 @@ interface Hook {
   url: (path: string) => string;
   /** Corps reçus, par chemin. */
   got: (path: string) => Notification[];
-  /** Réponse de chaque chemin : un code HTTP, ou "hang" pour ne jamais répondre (200 par défaut). */
-  reply: Map<string, number | "hang">;
+  /** Réponse de chaque chemin : un code HTTP, "hang" pour ne jamais répondre, "stream" pour 200 sans fin de corps (200 par défaut). */
+  reply: Map<string, number | "hang" | "stream">;
+  /** Nombre de connexions fermées par chemin. */
+  closed: (path: string) => number;
   close: () => Promise<void>;
 }
 
 async function hookServer(): Promise<Hook> {
   const received: { path: string; body: Notification }[] = [];
-  const reply = new Map<string, number | "hang">();
+  const reply = new Map<string, number | "hang" | "stream">();
+  const closed = new Map<string, number>();
   const server = http.createServer((rq, rs) => {
     const chunks: Buffer[] = [];
+    const path = rq.url ?? "/";
+    rq.socket.once("close", () => closed.set(path, (closed.get(path) ?? 0) + 1));
     rq.on("data", (c: Buffer) => chunks.push(c));
     rq.on("end", () => {
-      const path = rq.url ?? "/";
       received.push({ path, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
       const r = reply.get(path) ?? 200;
       if (r === "hang") return;
+      if (r === "stream") {
+        rs.writeHead(200, { "content-type": "text/event-stream" });
+        rs.write("data: ok\n\n");
+        return;
+      }
       rs.writeHead(r);
       rs.end();
     });
@@ -43,6 +53,7 @@ async function hookServer(): Promise<Hook> {
     url: (path) => `http://127.0.0.1:${port}${path}`,
     got: (path) => received.filter((x) => x.path === path).map((x) => x.body),
     reply,
+    closed: (path) => closed.get(path) ?? 0,
     close: () =>
       new Promise((resolve) => {
         server.close(() => resolve());
@@ -112,6 +123,15 @@ describe("envoi par url", () => {
     const refused = await deliver({ kind: "url", url: "http://127.0.0.1:9/x" }, n, { waitMs: 3000 });
     expect(refused.ok).toBe(false);
   });
+
+  it("ferme la connexion dès le code reçu, même si le corps ne finit jamais", async () => {
+    hook.reply.set("/flux", "stream");
+    const t0 = Date.now();
+    expect(await deliver({ kind: "url", url: hook.url("/flux") }, notification("x"), { waitMs: 3000 })).toEqual({ ok: true });
+    expect(Date.now() - t0).toBeLessThan(2500);
+    // Plus rien n'est ouvert côté lr : le serveur voit la connexion se fermer, et la commande peut se terminer.
+    await vi.waitFor(() => expect(hook.closed("/flux")).toBe(1), { timeout: 3000 });
+  });
 });
 
 describe("envoi par commande", () => {
@@ -160,18 +180,59 @@ describe("envoi par commande", () => {
     for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`)).toBe(false);
   });
 
-  it("forme la commande de chaque plateforme, même avec des guillemets autour des marqueurs", () => {
+  it("forme la commande de chaque plateforme avec des marqueurs nus", () => {
     const values = { message: `it's "ok" $HOME %PATH% & x\\`, file: "/tmp/n.md" };
     expect(expandCommand("notify {message} --file {file}", values, "linux")).toEqual({
       command: `notify ${shQuote(values.message)} --file '/tmp/n.md'`,
       env: { LR_MESSAGE: values.message, LR_FILE: "/tmp/n.md" },
     });
     expect(shQuote(values.message)).toBe(`'it'\\''s "ok" $HOME %PATH% & x\\'`);
-    expect(expandCommand(`notify "{message}" '{file}'`, values, "darwin").command).toBe(`notify ${shQuote(values.message)} '/tmp/n.md'`);
-    expect(expandCommand(`notify "{message}" {file}`, values, "win32")).toEqual({
+    expect(expandCommand(`notify {message} {file}`, values, "win32")).toEqual({
       command: `notify "%LR_MESSAGE%" "%LR_FILE%"`,
       env: { LR_MESSAGE: `it's 'ok' $HOME %PATH% & x\\\\`, LR_FILE: "/tmp/n.md" },
     });
+  });
+
+  it("refuse un marqueur placé dans une chaîne entre guillemets, à l'enregistrement comme à l'envoi", async () => {
+    const quoted = [
+      `echo "Note: {message}"`,
+      `echo 'Note: {message}'`,
+      `echo "{message}"`,
+      `notify --file '{file}'`,
+      // sh : \" ne ferme pas la chaîne ; cmd.exe : l'apostrophe compte aussi.
+      `echo "a\\" {message} "`,
+      `echo it's {message}`,
+    ];
+    for (const c of quoted) {
+      expect(quotedMarker(c), c).toContain("est dans une chaîne entre guillemets");
+      expect(() => parseNotify(`cmd:${c}`, "owner"), c).toThrow(/lr le cite lui-même. Mettez le marqueur nu/);
+      expect(() => expandCommand(c, { message: "x", file: "/f" }, "linux"), c).toThrow(/entre guillemets/);
+      expect(() => expandCommand(c, { message: "x", file: "/f" }, "win32"), c).toThrow(/entre guillemets/);
+    }
+    for (const c of [`echo {message}`, `echo "Note :" {message} '{x}' {file}`, `"C:\\Program Files\\n.exe" {message}`]) expect(quotedMarker(c), c).toBeNull();
+    // Contact enregistré avant ce contrôle : l'envoi échoue au lieu de lancer la commande.
+    const out = join(scratch, "jamais.json");
+    const res = await deliver({ kind: "cmd", command: `"${process.execPath}" "${script}" ok "${out}" "Note: {message}"` }, notification("x"), { waitMs: 5000 });
+    expect(res).toEqual({ ok: false, error: expect.stringContaining("{message} est dans une chaîne entre guillemets") });
+    expect(existsSync(out)).toBe(false);
+  });
+
+  const hasSh = spawnSync("sh", ["-c", "exit 0"]).status === 0;
+  it.skipIf(!hasSh)("cite {message} et {file} pour sh, sans injection ($(…), backticks, &, %, guillemets)", () => {
+    const slash = (p: string) => p.replace(/\\/g, "/");
+    const out = slash(join(scratch, "sh.json"));
+    const pwned = slash(join(scratch, "pwned-sh"));
+    const message = `L'owner "x" $(touch ${pwned}1) \`touch ${pwned}2\` & touch ${pwned}3 ; touch ${pwned}4 %PATH% $HOME fin\\`;
+    // Pas de guillemet : interdit dans un nom de fichier sous Windows.
+    const file = slash(join(scratch, `n'ote $(touch ${pwned.split("/").pop()}5) & x.md`));
+    writeFileSync(file, "# Notification\n");
+    const template = `"${slash(process.execPath)}" "${slash(script)}" ok "${out}" {message} {file}`;
+    const { command, env } = expandCommand(template, { message, file }, "linux");
+    expect(spawnSync("sh", ["-c", command], { cwd: scratch, env: { ...process.env, ...env } }).status).toBe(0);
+    const got = JSON.parse(readFileSync(out, "utf8"));
+    expect(got.message).toBe(message);
+    expect(got.file).toBe("# Notification\n");
+    for (const i of [1, 2, 3, 4, 5]) expect(existsSync(`${pwned}${i}`)).toBe(false);
   });
 });
 
@@ -291,6 +352,79 @@ describe("événements de la revue", () => {
     expect(reviews.summary(reviews.get(c.review.id)).ownerUnreachable).toBeNull();
     expect(local(c.key).delivery).toMatchObject({ lastError: null, lastOk: expect.any(String) });
   });
+
+  it("n'arrête pas les reviewers relayés quand l'owner est injoignable, et note l'échec chez l'owner", async () => {
+    hook.reply.set("/e5/owner", 500);
+    const c = create("/e5/owner");
+    const r1 = agents.startReviewing(c.review.uid, { kind: "owner" });
+    const r2 = agents.startReviewing(c.review.uid, { kind: "owner" });
+    const { reports, res } = await republish(c);
+    expect(reports.map((x) => [x.recipient.name, x.status, x.error, x.stopped ?? false])).toEqual([
+      ["reviewer 1", "failed", "réponse HTTP 500", false],
+      ["reviewer 2", "failed", "réponse HTTP 500", false],
+    ]);
+    expect(hook.got("/e5/owner")).toHaveLength(1);
+    const s = reviews.summary(reviews.get(c.review.id));
+    expect(s.reviewers.map((x) => x.state)).toEqual(["active", "active"]);
+    expect(s.ownerUnreachable).toEqual({ at: expect.any(String), error: "réponse HTTP 500" });
+    for (const r of [r1, r2]) expect(local(r.key).notified).toEqual([res.round.uid]);
+  });
+
+  it("n'envoie qu'une fois un même événement envoyé deux fois en même temps", async () => {
+    hook.reply.set("/e6/reviewer", "hang");
+    const c = create("/e6/owner");
+    agents.startReviewing(c.review.uid, url("/e6/reviewer"));
+    repo.write("src/more.ts", "x\n");
+    repo.commit("more");
+    const res = agents.publish(agents.key(c.key), {}, scratch);
+    const both = await Promise.all([1, 2].map(() => new Notifier(reviews, { waitMs: 500 }).send(c.review.id, { event: "publication", round: res.round })));
+    expect(hook.got("/e6/reviewer")).toHaveLength(1);
+    // Le premier envoi échoue (pas de réponse) : il compte quand même, le second n'a rien envoyé.
+    expect(both.map((x) => x.filter((y) => y.event === "publication").length).sort()).toEqual([0, 1]);
+  });
+
+  it("n'arrête pas un reviewer injoignable à la fermeture ni à la réouverture, sans seconde notification à l'owner", async () => {
+    hook.reply.set("/e7/reviewer", 404);
+    const c = create("/e7/owner");
+    const r = agents.startReviewing(c.review.uid, url("/e7/reviewer"));
+    reviews.setState(c.review.id, "closed");
+    const closed = await notifier.send(c.review.id, { event: "closed", by: "Humain Test" });
+    expect(closed.map((x) => [x.event, x.recipient.role, x.status, x.stopped ?? false])).toEqual([
+      ["closed", "owner", "sent", false],
+      ["closed", "reviewer", "failed", false],
+    ]);
+    expect(local(r.key).delivery.lastError).toBe("réponse HTTP 404");
+    reviews.setState(c.review.id, "open");
+    expect((await notifier.send(c.review.id, { event: "reopened", by: "Humain Test" })).map((x) => x.recipient.role)).toEqual(["owner"]);
+    expect(hook.got("/e7/owner").map((n) => n.event)).toEqual(["closed", "reopened"]);
+    const s = reviews.summary(reviews.get(c.review.id));
+    expect(s.reviewers[0]!.state).toBe("active");
+    expect(s.needsHuman).toBeNull();
+  });
+
+  it("cite le titre de la revue et le nom du participant dans {message}, sans injection", async () => {
+    const pwned = join(scratch, "pwned-titre");
+    const title = `Export $(touch ${pwned}1) \`touch ${pwned}2\` & echo x > ${pwned}3 & rem %PATH% "q" 'a' ; touch ${pwned}4`;
+    const name = `R "x" & ver & $(id) %OS% 'y' ; ls`;
+    const ownerOut = join(scratch, "owner.json");
+    const reviewerOut = join(scratch, "reviewer.json");
+    const c = agents.create({ payload: { title, manifest }, baseDir: scratch, notify: { kind: "cmd", command: command("ok", ownerOut) } });
+    const r = agents.startReviewing(c.review.uid, { kind: "cmd", command: command("ok", reviewerOut) }, name);
+    const shown = (s: string) => (process.platform === "win32" ? s.replace(/"/g, "'") : s);
+
+    const { reports } = await republish(c);
+    expect(reports).toEqual([expect.objectContaining({ status: "sent" })]);
+    expect(JSON.parse(readFileSync(reviewerOut, "utf8")).message).toBe(
+      shown(`LoopReview #${c.review.id} « ${title} » : owner a publié la publication 2 (revue code), à relire. Reprenez avec : lr resume --key ${r.key}`),
+    );
+
+    const sent = agents.publish(agents.key(r.key), { publication: 2, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "question", body: "?" }] }, scratch);
+    expect(await notifier.send(c.review.id, { event: "review", round: sent.round })).toEqual([expect.objectContaining({ status: "sent" })]);
+    expect(JSON.parse(readFileSync(ownerOut, "utf8")).message).toBe(
+      shown(`LoopReview #${c.review.id} « ${title} » : ${name} a envoyé sa revue de la publication 2 : commentaires. Reprenez avec : lr resume --key ${c.key}`),
+    );
+    for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`)).toBe(false);
+  });
 });
 
 /* ---------- la CLI : sortie des commandes et lr sync entre deux machines ---------- */
@@ -384,6 +518,84 @@ describe("lr publish et lr sync", () => {
     expect(hook.got("/s/reviewer")[0]!.message).toContain("owner a publié la publication 2");
     expect((await json(b.dir, "sync")).notifications).toEqual([]);
     expect(hook.got("/s/reviewer")).toHaveLength(1);
+  }, 120_000);
+
+  /** Rattrape sur B la branche poussée par A (les commits publiés). */
+  const catchUp = () => {
+    a.git("push", "-q", "origin", "feat");
+    b.git("fetch", "-q", "origin");
+    b.git("branch", "-q", "-f", "feat", "origin/feat");
+  };
+  const publishOnA = async (key: string, n: number) => {
+    a.write("src/more.ts", `passe ${n}\n`);
+    a.commit(`passe ${n}`);
+    return json(a.dir, "publish", "--key", key, "--file", file({ message: `Passe ${n}.` }));
+  };
+
+  it("lr sync : plusieurs publications importées donnent une notification, et les arrêts importés préviennent l'owner", async () => {
+    hook.reply.set("/m/r2", 500);
+    const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/m/owner")}`);
+    await json(a.dir, "sync");
+    await json(b.dir, "sync");
+    const r1 = (await json(b.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/m/r1")}`)).you.key as string;
+    await json(b.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/m/r2")}`);
+    await json(b.dir, "sync");
+    await json(a.dir, "sync");
+
+    // Deux publications sur A : une seule notification sur B, pour la dernière.
+    const p2 = await publishOnA(owner.key, 2);
+    const p3 = await publishOnA(owner.key, 3);
+    expect([p2, p3].map((p) => p.notifications.map((x: { status: string }) => x.status))).toEqual([["remote", "remote"], ["remote", "remote"]]);
+    catchUp();
+    await json(a.dir, "sync");
+    const onB = await json(b.dir, "sync");
+    expect(onB.notifications.map((x: { event: string; recipient: { name: string }; status: string }) => [x.event, x.recipient.name, x.status])).toEqual([
+      ["publication", "reviewer 1", "sent"],
+      ["publication", "reviewer 2", "failed"],
+    ]);
+    expect(onB.notifications[1].stopped).toBe(true);
+    expect(hook.got("/m/r1").map((n) => n.message)).toEqual([expect.stringContaining("owner a publié la publication 3")]);
+    const localB = JSON.parse(readFileSync(join(b.dir, ".git", "loopreview", "local.json"), "utf8")).keys[r1];
+    expect(localB.notified).toEqual(expect.arrayContaining([p2.publication.uid, p3.publication.uid]));
+
+    // reviewer 1 arrête sur B ; reviewer 2 y est devenu injoignable. L'owner l'apprend au lr sync de A, une fois.
+    expect((await json(b.dir, "stop-reviewing", "--key", r1)).notifications).toEqual([expect.objectContaining({ event: "stopped", status: "remote" })]);
+    await json(b.dir, "sync");
+    expect(hook.got("/m/owner")).toEqual([]);
+    const onA = await json(a.dir, "sync");
+    expect(onA.notifications.map((x: { event: string; status: string }) => [x.event, x.status])).toEqual([
+      ["stopped", "sent"],
+      ["unreachable", "sent"],
+    ]);
+    expect(hook.got("/m/owner").map((n) => n.message)).toEqual([
+      expect.stringContaining("reviewer 1 ne relit plus, sans avoir approuvé la dernière publication"),
+      expect.stringContaining("reviewer 2 est injoignable et ne relit plus"),
+    ]);
+    expect((await json(a.dir, "sync")).notifications).toEqual([]);
+  }, 180_000);
+
+  it("le bouton « Synchroniser » (POST /sync) prévient l'owner des revues importées", async () => {
+    const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/btn/owner")}`);
+    await json(a.dir, "sync");
+    await json(b.dir, "sync");
+    const r = (await json(b.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/btn/r")}`)).you.key as string;
+    await json(b.dir, "publish", "--key", r, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Échapper." }] }));
+    await json(b.dir, "sync");
+
+    const configDir = mkdtempSync(join(tmpdir(), "lr-config-"));
+    const projects = new Projects(configDir);
+    const P = `/api/p/${projects.add(a.dir).project.id}`;
+    const local = createServer({ projects, webDir: null, pollMs: 0, delivery: TEST_DELIVERY });
+    const base = `http://127.0.0.1:${await listen(local.server, 0)}`;
+    try {
+      const res = await fetch(`${base}${P}/sync`, { method: "POST", headers: { "content-type": "application/json", "x-loopreview": "1" }, body: "{}" });
+      expect(res.status).toBe(200);
+      await local.deliveries();
+      expect(hook.got("/btn/owner").map((n) => n.event)).toEqual(["review"]);
+    } finally {
+      await local.close();
+      rmSync(configDir, { recursive: true, force: true });
+    }
   }, 120_000);
 });
 
