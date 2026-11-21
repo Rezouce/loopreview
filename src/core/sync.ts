@@ -172,6 +172,7 @@ const participant = (p: Participant): Participant => ({
   agent: true,
   joinedAt: p.joinedAt,
   ...(p.knownRelaunch ? { knownRelaunch: p.knownRelaunch } : {}),
+  ...(p.mission ? { mission: p.mission } : {}),
   ...(p.stopped ? { stopped: { at: p.stopped.at, reason: p.stopped.reason } } : {}),
 });
 const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) || cmp(a.pid, b.pid);
@@ -330,6 +331,8 @@ class Reader {
     const o = this.obj(v, "participant");
     const name = this.str(o, "name");
     if (!name.trim()) this.fail("empty participant name");
+    // An empty mission is no mission.
+    const mission = o.mission === undefined ? undefined : this.str(o, "mission").trim() || undefined;
     let stopped: Participant["stopped"];
     if (o.stopped !== undefined) {
       const s = this.obj(o.stopped, "stopped");
@@ -342,6 +345,7 @@ class Reader {
       agent: true,
       joinedAt: this.str(o, "joinedAt"),
       ...(o.knownRelaunch !== undefined ? { knownRelaunch: this.str(o, "knownRelaunch") } : {}),
+      ...(mission ? { mission } : {}),
       ...(stopped ? { stopped } : {}),
     };
   }
@@ -541,7 +545,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
   } else r.metaAt = mine;
   r.shared ??= { head: theirs.head, base: theirs.base };
 
-  // Participants: union by pid; a stop is never undone, the oldest one wins.
+  // Participants: union by pid; a stop is never undone, the oldest one wins. A mission is set once: any non-empty one is kept.
   const people = new Map((r.participants ??= []).map((p) => [p.pid, p]));
   for (const sp of theirs.participants) {
     const p = people.get(sp.pid);
@@ -549,7 +553,10 @@ export function mergeInto(r: Review, s: Snapshot): void {
       const copy = participant(sp);
       r.participants.push(copy);
       people.set(copy.pid, copy);
-    } else if (sp.stopped && (!p.stopped || sp.stopped.at < p.stopped.at || (sp.stopped.at === p.stopped.at && sp.stopped.reason < p.stopped.reason))) {
+      continue;
+    }
+    if (!p.mission?.trim() && sp.mission) p.mission = sp.mission;
+    if (sp.stopped && (!p.stopped || sp.stopped.at < p.stopped.at || (sp.stopped.at === p.stopped.at && sp.stopped.reason < p.stopped.reason))) {
       p.stopped = { at: sp.stopped.at, reason: sp.stopped.reason };
     }
   }

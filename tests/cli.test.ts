@@ -208,6 +208,34 @@ describe("CLI", () => {
     expect((await lr(repo.dir, "resume", "--key", owner.key, "--notify", "owner")).err).toContain("for reviewers only");
   });
 
+  it("gives a reviewer its --mission, keeps it across resumes and refuses an empty one", async () => {
+    const owner = await create();
+    const empty = await lr(repo.dir, "start-reviewing", owner.uid, "--notify", "owner", "--mission", "   ");
+    expect(empty.code).not.toBe(0);
+    expect(empty.err).toContain("--mission expects a text: what this reviewer should focus on (leave the option out to review the whole branch).");
+    expect((await lr(repo.dir, "start-reviewing", owner.uid, "--notify", "owner", "--mission")).code).toBe(2);
+
+    const start = await ok("start-reviewing", owner.uid, "--notify", "owner", "--name", "ui", "--mission", "Test the whole UI.");
+    expect(start.out).toContain("## Your mission\n\nTest the whole UI.\n");
+    const key = /reviewer key[^\n]*\n\s+(\S+)/.exec(start.out)![1]!;
+    const again = (await ok("resume", "--key", key, "--json")).json();
+    expect(again.you).toMatchObject({ name: "ui", mission: "Test the whole UI." });
+    expect(again.reviewers).toEqual([expect.objectContaining({ name: "ui", mission: "Test the whole UI.", relaunch: null })]);
+    // Without --mission: the default text, and null in the JSON.
+    const plain = (await ok("start-reviewing", owner.uid, "--notify", "owner", "--json")).json();
+    expect(plain.you.mission).toBeNull();
+    expect((await ok("resume", "--key", plain.you.key)).out).toContain("## Your mission\n\nNo mission given: review the whole branch");
+
+    // The owner: each reviewer with its mission and the command to relaunch it.
+    const ctx = await ok("resume", "--key", owner.key);
+    expect(ctx.out).toContain(`- **ui** · active · no verdict on the latest publication\n  Mission: Test the whole UI.\n  Relaunch: \`lr resume --key ${key}\``);
+    expect((await ok("resume", "--key", owner.key, "--json")).json().reviewers.map((x: { relaunch: string }) => x.relaunch)).toEqual([
+      `lr resume --key ${key}`,
+      `lr resume --key ${plain.you.key}`,
+    ]);
+    expect((await ok("help")).out).toContain("start-reviewing <id> --notify <contact> [--name n] [--mission <text>]");
+  });
+
   it("closes and reopens the review", async () => {
     const owner = await create();
     expect((await ok("close", "--key", owner.key)).out).toBe("Review #1 closed.\n");

@@ -53,6 +53,8 @@ lr serve          # opens http://127.0.0.1:4747
   moves it); removing a project does not touch its reviews.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
+- In the Overview tab, "Comment on the whole review" opens a general thread, for a finding
+  with no code line (a bug seen while testing the UI, a performance measure).
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches
   a change.
 - Comments stay drafts until you submit, in one click and with no dialog: with comments,
@@ -102,7 +104,8 @@ Agents use two skills, readable by Claude Code and Codex, that contain the full 
 `loopreview-owner` (the agent that writes the code) and `loopreview-reviewer`.
 `lr install-skills` installs them (`--for claude|codex`, or `--dir d`).
 
-LoopReview never launches agents: the owner launches its reviewers. Every command accepts
+LoopReview never launches agents: the owner launches its reviewers, each with an optional
+mission (`lr start-reviewing --mission`, e.g. "test the whole UI"). Every command accepts
 `--json`, and `lr help` lists the options.
 
 ## Development

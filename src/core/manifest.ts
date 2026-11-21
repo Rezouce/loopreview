@@ -338,6 +338,8 @@ export function toTarget(v: unknown): ThreadTarget | null {
   if (!isObj(v)) return null;
   const s = (x: unknown) => (typeof x === "string" && x.trim() ? x : null);
   switch (v.type) {
+    case "review":
+      return { type: "review" };
     case "summary":
       return { type: "summary" };
     case "attention":
@@ -352,12 +354,15 @@ export function toTarget(v: unknown): ThreadTarget | null {
   }
 }
 
-/** Reads a target written for the CLI: @summary, @attention:<i>, @media:<id>, @component:<id>, @node:<diagram>/<node>. */
+/** The targets an agent can write, for error messages. */
+export const TARGET_SYNTAX = "@review (the whole review), @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node>";
+
+/** Reads a target written for the CLI: @review, @summary, @attention:<i>, @media:<id>, @component:<id>, @node:<diagram>/<node>. */
 export function parseTarget(s: string): ThreadTarget | null {
-  const m = /^@(summary|attention|media|component|node)(?::(.+))?$/.exec(s.trim());
+  const m = /^@(review|summary|attention|media|component|node)(?::(.+))?$/.exec(s.trim());
   if (!m) return null;
   const [, type, arg] = m;
-  if (type === "summary") return arg === undefined ? { type: "summary" } : null;
+  if (type === "review" || type === "summary") return arg === undefined ? { type } : null;
   if (arg === undefined) return null;
   if (type === "attention") return /^\d+$/.test(arg) ? { type: "attention", index: Number(arg) } : null;
   if (type === "node") {
@@ -369,6 +374,8 @@ export function parseTarget(s: string): ThreadTarget | null {
 
 export function formatTarget(t: ThreadTarget): string {
   switch (t.type) {
+    case "review":
+      return "@review";
     case "summary":
       return "@summary";
     case "attention":
@@ -381,6 +388,8 @@ export function formatTarget(t: ThreadTarget): string {
 }
 
 function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
+  // The whole review does not depend on the manifest: it always exists.
+  if (t.type === "review") return { review: true };
   if (!m) return null;
   switch (t.type) {
     case "summary":
@@ -403,9 +412,11 @@ function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
 
 export const targetExists = (m: Manifest | null | undefined, t: ThreadTarget) => resolveTarget(m, t) !== null;
 
-/** Section of the Markdown message where a targeted thread goes. */
-export const targetSection = (t: ThreadTarget): "Overview" | "Architecture" =>
-  t.type === "component" || t.type === "node" ? "Architecture" : "Overview";
+/** Section of the Markdown message where a targeted thread goes ("General": the whole review). */
+export type TargetSection = "General" | "Overview" | "Architecture";
+export const TARGET_SECTIONS: TargetSection[] = ["General", "Overview", "Architecture"];
+export const targetSection = (t: ThreadTarget): TargetSection =>
+  t.type === "review" ? "General" : t.type === "component" || t.type === "node" ? "Architecture" : "Overview";
 
 export const ATTENTION_LABEL = { risk: "risky", unsure: "unsure", breaking: "breaking" } as const;
 const clip = (s: string, n = 80) => {
@@ -417,6 +428,8 @@ const clip = (s: string, n = 80) => {
 export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): string {
   const absent = " (missing from the current manifest)";
   switch (t.type) {
+    case "review":
+      return "Whole review";
     case "summary":
       return "Summary" + (targetExists(m, t) ? "" : absent);
     case "attention": {

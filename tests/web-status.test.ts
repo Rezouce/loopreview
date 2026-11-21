@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.ts";
 import type { ParticipantView, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
+  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
   type StatusView,
 } from "../web/status.ts";
 
@@ -49,6 +49,7 @@ const participant = (o: Partial<ParticipantView>): ParticipantView => ({
   stoppedAt: null,
   counted: true,
   verdict: null,
+  mission: null,
   here: true,
   relayed: false,
   lastError: null,
@@ -189,10 +190,13 @@ describe("UI: participants", () => {
           participant({ name: "reviewer 1", verdict: "approve" }),
           participant({ name: "reviewer 2", state: "relaunched", counted: false, stoppedAt: "2026-11-20T10:00:00.000Z" }),
           participant({ name: "reviewer 3", state: "unreachable", here: false }),
-          participant({ name: "reviewer 4", relayed: true, verdict: "changes" }),
+          participant({ name: "reviewer 4", relayed: true, verdict: "changes", mission: "Test the <b>UI</b>." }),
         ],
       }),
     );
+    expect(html).toMatch(/<b>reviewer 4<\/b>.*?<div class="pl2 pmis">Mission: Test the &lt;b&gt;UI&lt;\/b&gt;\.<\/div>/s);
+    expect(html.match(/Mission:/g)).toHaveLength(1);
+    expect(participantLine(participant({ mission: "Check\n regressions." }))).toBe("reviewer 1: reviewer, active, no verdict on the last publication, mission: Check regressions.");
     expect(html).toContain("verdicts on publication 1");
     expect(html).toMatch(/<b>owner<\/b>.*?unreachable.*?publication 1 \(code review\).*?contact unreachable: ECONNREFUSED/s);
     expect(html).toMatch(/<b>reviewer 1<\/b>.*?active.*?Approved/s);

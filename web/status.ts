@@ -43,6 +43,7 @@ export function participantLine(p: ParticipantView): string {
   if (p.role === "reviewer") bits.push(p.verdict ? VERDICT_LABEL[p.verdict].toLowerCase() : "no verdict on the last publication");
   if (p.role === "reviewer" && !p.counted && p.state !== "relaunched") bits.push("no longer counts");
   if (!p.here) bits.push("its key is on another machine");
+  if (p.mission) bits.push(`mission: ${p.mission.replace(/\s+/g, " ").trim()}`);
   return `${p.name}: ${bits.join(", ")}`;
 }
 
@@ -94,6 +95,7 @@ export function participantsHTML(v: StatusView): string {
           : '<span class="mut">no verdict on the last publication</span>';
     return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag">${p.role}</span>
       <span class="pill ${STATE_CLASS[shownState(p)]}">${STATE_LABEL[shownState(p)]}</span>${verdict}</div>
+      ${p.mission ? `<div class="pl2 pmis">Mission: ${esc(p.mission)}</div>` : ""}
       ${notes.length ? `<div class="pl2">${notes.join(" · ")}</div>` : ""}</div>`;
   });
   const n = v.publication?.n;

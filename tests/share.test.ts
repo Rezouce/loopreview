@@ -160,7 +160,7 @@ describe("sharing between two clones", () => {
     expect(readFileSync(join(reviewsOf(b).store.mediaDir(rb.id), media[0]!))).toEqual(PNG);
     expect(reviewsOf(b).summary(rb)).toMatchObject({ round: 2, owner: { name: "owner" }, reviewers: [{ name: "reviewer 1" }] });
     // The owner's key is worthless on B.
-    expect((await lr(b.dir, "resume", "--key", key)).err).toContain("Unknown key here: it was created on another machine or in another repository.");
+    expect((await lr(b.dir, "resume", "--key", key)).err).toContain("Unknown key here: it was created on another machine or in another repository (run lr from inside the repository of the review).");
     // B joins the review by its uid (or a prefix).
     expect((await ok(b.dir, "start-reviewing", rb.uid.slice(0, 5), "--notify", "owner", "--json")).json().you.name).toBe("reviewer 2");
     expect(share(b).push([rb.id]).results[0]).toMatchObject({ written: true, pushed: true });

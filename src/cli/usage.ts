@@ -12,10 +12,12 @@ Owner (the agent that writes the code)
   create-pr --key K [--dry-run]    Creates the GitHub pull request (gh) when the review is ready, then pushes the review
 
 Reviewer
-  start-reviewing <id> --notify <contact> [--name n]
-                                   Joins the review: returns your reviewer key and the full context
+  start-reviewing <id> --notify <contact> [--name n] [--mission <text>]
+                                   Joins the review: returns your reviewer key and the full context.
+                                   --mission: what this reviewer focuses on (kept for its relaunches)
   publish --key K --file round.json
-                                   Sends your round in a single call: verdict, comments, replies
+                                   Sends your round in a single call: verdict, comments (on code lines,
+                                   a manifest block, or @review for the whole review), replies
   stop-reviewing --key K           You stop reviewing (this is not an approval)
 
 All agents

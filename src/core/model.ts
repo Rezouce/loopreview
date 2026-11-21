@@ -42,6 +42,11 @@ export interface Participant {
    * It predates a relaunch if that relaunch is more recent than this one, without comparing clocks.
    */
   knownRelaunch?: string;
+  /**
+   * Reviewer: what the user asked this reviewer to focus on (`--mission`), set once at join. The
+   * owner gives it again to the subagent it relaunches. Absent: review the whole branch.
+   */
+  mission?: string;
   /** A stop is never undone: the key only accepts `lr resume` afterwards. */
   stopped?: { at: string; reason: StopReason };
 }
@@ -58,6 +63,12 @@ export interface LocalKey {
   delivery: { lastOk: string | null; lastError: string | null; lastErrorAt?: string | null };
   /** Events already notified to this participant (round uid, `stopped:<pid>`): never twice. */
   notified?: string[];
+  /**
+   * Reviewer: uid of the latest owner publication when its key last started a run
+   * (`start-reviewing` or `resume`). An ephemeral reviewer that already ran for the latest
+   * publication is not to be relaunched again.
+   */
+  ranFor?: Uid;
 }
 
 export interface LocalData {
@@ -98,19 +109,21 @@ export interface SnippetLine {
 }
 
 /**
- * Target of a thread not on code lines: a manifest block rather than a code range.
+ * Target of a thread not on code lines: the whole review (`review`, for a finding with no known
+ * code line, such as a UI bug or a performance measure; it always exists), or a manifest block.
  * `attention.index` is the index (from 0) in `manifest.attention`; `attention.text` keeps the text
  * of the point at the time of the thread, so that a deleted or moved point makes the thread
  * "missing" instead of attaching it to another point.
  */
 export type ThreadTarget =
+  | { type: "review" }
   | { type: "summary" }
   | { type: "attention"; index: number; text?: string }
   | { type: "media"; id: string }
   | { type: "component"; id: string }
   | { type: "node"; diagram: string; id: string };
 export type ThreadTargetType = ThreadTarget["type"];
-export const TARGET_TYPES: ThreadTargetType[] = ["summary", "attention", "media", "component", "node"];
+export const TARGET_TYPES: ThreadTargetType[] = ["review", "summary", "attention", "media", "component", "node"];
 
 export interface Thread {
   id: number;
@@ -130,7 +143,7 @@ export interface Thread {
   draft: boolean;
   author: Actor;
   quote?: string;
-  /** Thread on a manifest block (summary, media, component…) instead of code lines. */
+  /** Thread on the whole review or on a manifest block (summary, media, component…) instead of code lines. */
   target?: ThreadTarget;
   /** The first comment carries the thread's text. */
   comments: Comment[];
@@ -334,6 +347,8 @@ export interface ReviewerInfo {
   counted: boolean;
   /** Last verdict on the last publication (`comment` only if there are only comments). */
   verdict: Verdict | null;
+  /** `--mission` given at join (null: the whole branch). */
+  mission: string | null;
 }
 
 /**
@@ -351,6 +366,8 @@ export interface ParticipantView {
   counted: boolean;
   /** Reviewer: last verdict on the last publication (null for the owner). */
   verdict: Verdict | null;
+  /** Reviewer: `--mission` given at join (null: none, and always for the owner). */
+  mission: string | null;
   /** Its key is on this machine: it is notified from here. Otherwise, through lr sync on its own. */
   here: boolean;
   /** Reviewer with `--notify owner`: its notifications go through the owner. */

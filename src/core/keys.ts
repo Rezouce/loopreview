@@ -110,7 +110,7 @@ export function resolveKey(store: Store, key: string | undefined): Omit<KeyRef, 
   const m = KEY.exec(k);
   if (!m) throw new ReviewError(`Invalid key: ${k.slice(0, 60)} (expected: <review uid>.<pid>.<secret>, exactly as lr printed it).`);
   const local = store.readLocal().keys[k];
-  if (!local) throw new ReviewError("Unknown key here: it was created on another machine or in another repository.", 404);
+  if (!local) throw new ReviewError("Unknown key here: it was created on another machine or in another repository (run lr from inside the repository of the review).", 404);
   if (local.review !== m[1] || local.pid !== m[2]) throw new ReviewError("Inconsistent key: it does not match its entry in local.json. Use the key exactly as lr printed it.");
   const review = store.list().find((r) => r.uid === local.review);
   if (!review) throw new ReviewError(`The review ${local.review} of this key no longer exists here.`, 404);
@@ -128,11 +128,20 @@ export function saveKey(store: Store, review: Uid, pid: Uid, notify: Notify): st
   return key;
 }
 
+/** Notes that a reviewer's key started a run for this publication (see `LocalKey.ranFor`). */
+export function markRun(store: Store, key: string, publication: Uid | undefined): void {
+  if (!publication) return;
+  store.updateLocal((d) => {
+    const k = d.keys[key];
+    if (k) k.ranFor = publication;
+  });
+}
+
 /** Updates a key's contact (the agent changed session). */
 export function updateNotify(store: Store, key: string, notify: Notify): void {
   store.updateLocal((d) => {
     const k = d.keys[key];
-    if (!k) throw new ReviewError("Unknown key here: it was created on another machine or in another repository.", 404);
+    if (!k) throw new ReviewError("Unknown key here: it was created on another machine or in another repository (run lr from inside the repository of the review).", 404);
     k.notify = notify;
   });
 }
