@@ -3,5 +3,7 @@
 export default {
   test: {
     testTimeout: 30_000,
+    // Un dossier temporaire par exécution, supprimé à la fin (tests/global-setup.ts).
+    globalSetup: ["tests/global-setup.ts"],
   },
 };

@@ -27,6 +27,8 @@ Tous les agents
 Humains
   serve [--port 4747] [--no-open]  Interface web sur http://127.0.0.1:<port>
   sync [--remote origin]           Récupère puis pousse les revues partagées (refs/loopreview)
+  self-update [--force]            Met à jour LoopReview (npm install -g loopreview@latest), puis réinstalle
+                                   les skills ; --force réinstalle même si la version est déjà la dernière
 
   help, version
 
@@ -36,4 +38,7 @@ owner (reviewer seulement : l'owner relance le subagent).
 
 La clé vient de lr : elle désigne la revue et le participant. <id> est le numéro local (#3), l'uid
 de la revue ou un préfixe d'uid d'au moins 4 caractères. --json : même contenu, en JSON.
+
+lr serve vérifie une fois par jour si une nouvelle version est publiée sur npm (LR_NO_UPDATE_CHECK=1
+pour ne pas vérifier).
 `;

@@ -1,7 +1,9 @@
 import { build, context } from "esbuild";
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 
 const watch = process.argv.includes("--watch");
+// La version de lr (lr version, User-Agent de la vérification des mises à jour) vient de package.json.
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 
 rmSync("dist", { recursive: true, force: true });
 mkdirSync("dist/web", { recursive: true });
@@ -20,6 +22,7 @@ const cli = {
   format: "esm",
   target: "node22",
   banner: { js: "#!/usr/bin/env node" },
+  define: { __LR_VERSION__: JSON.stringify(version) },
   logLevel: "info",
 };
 

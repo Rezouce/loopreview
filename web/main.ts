@@ -1,9 +1,10 @@
 import type { ReviewSummary } from "../src/core/model.ts";
-import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo } from "./api.ts";
+import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
 import { mountReview } from "./review.ts";
 import { parseReviewHash } from "./route.ts";
 import { shownReady } from "./status.ts";
 import { toast, who } from "./ui.ts";
+import { dismissedVersion, dismissVersion, updateBannerHTML } from "./update.ts";
 import { ago, esc, plural } from "./util.ts";
 
 const root = document.getElementById("app")!;
@@ -12,6 +13,8 @@ let current: { pid: string; id: number; view: ReturnType<typeof mountReview> } |
 let page: { kind: "home" } | { kind: "project"; pid: string } | null = null;
 let cleanup: (() => void) | null = null;
 let projects: ProjectInfo[] = [];
+/** Dernière vérification des mises à jour de lr serve (bandeau de la liste des projets). */
+let update: UpdateStatus | null = null;
 
 function navigate(hash: string) {
   if (location.hash !== hash) location.hash = hash;
@@ -85,6 +88,7 @@ async function renderHome() {
   root.innerHTML = `<div class="page">
     <div class="phead"><span class="logo">L</span><h1>Projets</h1><span class="sp"></span>
       <button class="btn pri" data-l="add">Ajouter un projet</button></div>
+    ${updateSlot()}
     ${
       sorted.length
         ? `<div class="pgrid">${sorted.map(projectCard).join("")}</div>`
@@ -178,6 +182,10 @@ async function openAddProject() {
               )
               .join("")
           : '<div class="pempty">Aucun sous-dossier.</div>'
+      }${
+        listing.hidden
+          ? `<div class="pempty">${plural(listing.hidden, "autre dossier non affiché", "autres dossiers non affichés")} (les dépôts git sont listés en premier) : tapez le chemin pour y aller.</div>`
+          : ""
       }</div>`;
   };
 
@@ -246,6 +254,7 @@ async function renderProject(pid: string) {
       <button class="btn" data-l="sync" title="Récupère les revues partagées par git, puis partage les vôtres (lr sync)">Synchroniser</button>
       <button class="btn pri" data-l="new">Nouvelle revue</button></div>
     <div class="ppath mono" style="margin:-8px 0 14px">${esc(p.path)}</div>
+    ${updateSlot()}
     ${
       shown.length
         ? `<div class="rlist">${shown.map((s) => itemHTML(pid, s)).join("")}</div>`
@@ -369,10 +378,35 @@ async function openNew(pid: string) {
   layer.querySelector<HTMLSelectElement>("select")?.focus();
 }
 
+/* ---------- nouvelle version de LoopReview ---------- */
+
+function updateSlot() {
+  return `<div id="upd">${updateBannerHTML(update, dismissedVersion())}</div>`;
+}
+
+/** Relit l'état des mises à jour ; une erreur laisse le bandeau tel quel. */
+async function loadUpdate() {
+  try {
+    update = await projectsApi.update();
+  } catch {
+    return;
+  }
+  const slot = document.getElementById("upd");
+  if (slot) slot.innerHTML = updateBannerHTML(update, dismissedVersion());
+}
+
+document.addEventListener("click", (e) => {
+  const x = (e.target as HTMLElement).closest<HTMLElement>("[data-upd-x]");
+  if (!x) return;
+  dismissVersion(x.dataset.updX!);
+  document.getElementById("upd")?.replaceChildren();
+});
+
 /* ---------- mises à jour en direct ---------- */
 
 function connect() {
   const es = new EventSource("/api/events");
+  es.addEventListener("update", () => void loadUpdate());
   es.addEventListener("change", (ev) => {
     const { project, id } = JSON.parse((ev as MessageEvent).data) as { project: string | null; id: number | null };
     if (document.querySelector("body > div > .overlay")) return;
@@ -385,4 +419,5 @@ function connect() {
 
 window.addEventListener("hashchange", () => void route());
 void route();
+void loadUpdate();
 connect();

@@ -15,11 +15,30 @@ machines, `lr sync` passe par des refs git à part (`refs/loopreview/<uid>`).
 Node.js 22 ou plus récent.
 
 ```sh
+npm install -g loopreview
+lr install-skills # installe les skills des agents dans ~/.claude et/ou ~/.codex
+```
+
+Pour mettre à jour : `lr self-update`. La commande installe la dernière version publiée sur npm
+(`npm install -g loopreview@latest`), puis réinstalle les skills là où `lr install-skills` les a
+mis (`~/.loopreview/skills.json`). `lr serve` vérifie une fois par jour si une nouvelle version
+existe et l'annonce dans son terminal et dans l'interface. Les commandes des agents n'en parlent
+jamais. Cette vérification n'envoie que la requête `GET https://registry.npmjs.org/loopreview/latest`,
+sans autre donnée ; `LR_NO_UPDATE_CHECK=1` la désactive.
+
+### Depuis les sources (développement)
+
+```sh
+git clone https://github.com/Rezouce/loopreview.git
+cd loopreview
 npm install
 npm run build
 npm link          # rend la commande « lr » disponible partout
-lr install-skills # installe les skills des agents dans ~/.claude et/ou ~/.codex
+lr install-skills
 ```
+
+Une installation de ce type se met à jour avec `git pull`, `npm install` et `npm run build` ;
+`lr self-update` la refuse.
 
 ## Pour les humains
 
@@ -129,6 +148,10 @@ Toutes les commandes acceptent `--json`. `lr help` liste les options.
 npm run dev       # build en continu
 npm run check     # types, tests, build
 ```
+
+La version de `lr` (`lr version`) vient de `package.json`, lue au build. `npm publish` lance
+`npm run check` avant de publier (`prepublishOnly`) ; le paquet contient `dist`, `skills` et ce
+README.
 
 - `src/core` : git, lecture des diffs, report des lignes entre révisions, stockage, règles des revues,
   partage entre machines (`sync.ts` pour la fusion, `share.ts` pour les refs git).

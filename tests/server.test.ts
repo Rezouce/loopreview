@@ -1,9 +1,9 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Projects } from "../src/core/projects.ts";
+import { browse, Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen, type LocalServer } from "../src/server/server.ts";
 import { lines, makeRepo, type Repo } from "./helpers.ts";
@@ -251,13 +251,40 @@ describe("API des projets", () => {
   });
 
   it("parcourt les dossiers et repère les dépôts", async () => {
-    const parent = join(repo.dir, "..");
-    const listing = await (await call("GET", `/api/fs?path=${encodeURIComponent(parent)}`)).json();
-    const me = listing.dirs.find((d: { path: string }) => d.path.toLowerCase() === repo.dir.toLowerCase());
-    expect(me).toMatchObject({ repo: true });
-    expect(listing.parent).toBeTruthy();
-    expect(listing.roots.length).toBeGreaterThan(0);
-    const inside = await (await call("GET", `/api/fs?path=${encodeURIComponent(repo.dir)}`)).json();
-    expect(inside.repo).toBe(true);
+    // Un dossier à lui : le résultat ne dépend pas du contenu du dossier temporaire du système.
+    const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
+    // Les dossiers temporaires des tests vivent dans celui de l'exécution (tests/global-setup.ts).
+    expect(basename(tmpdir())).toMatch(/^lr-tests-/);
+    try {
+      for (const d of ["b-plain", "a-plain", "z-repo/.git", ".cache", "node_modules"]) mkdirSync(join(root, d), { recursive: true });
+      writeFileSync(join(root, "fichier.txt"), "x");
+      const listing = await (await call("GET", `/api/fs?path=${encodeURIComponent(root)}`)).json();
+      expect(listing.dirs.map((d: { name: string; repo: boolean }) => [d.name, d.repo])).toEqual([
+        ["z-repo", true],
+        ["a-plain", false],
+        ["b-plain", false],
+      ]);
+      expect(listing.hidden).toBe(0);
+      expect(listing.repo).toBe(false);
+      expect(listing.parent).toBeTruthy();
+      expect(listing.roots.length).toBeGreaterThan(0);
+      const inside = await (await call("GET", `/api/fs?path=${encodeURIComponent(repo.dir)}`)).json();
+      expect(inside.repo).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("trie avant de couper un gros dossier, et dit combien de dossiers manquent", () => {
+    const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
+    try {
+      for (const d of ["a", "b", "c", "d", "zz-repo/.git"]) mkdirSync(join(root, d), { recursive: true });
+      const listing = browse(root, 3);
+      // Le dépôt, dernier par ordre alphabétique, reste en tête malgré la coupe.
+      expect(listing.dirs.map((d) => d.name)).toEqual(["zz-repo", "a", "b"]);
+      expect(listing.hidden).toBe(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

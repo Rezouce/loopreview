@@ -32,7 +32,7 @@ qui décide d'en relancer.
 | `lr close --key K [--undo]` | owner | Abandonne la revue, ou la rouvre |
 | `lr create-pr --key K [--dry-run]` | owner | Crée la pull request GitHub et pousse la revue |
 | `lr install-skills [--for claude\|codex] [--dir d]` | tous | Installe les skills owner et reviewer |
-| `lr self-update` (PR D) | humain | Met à jour LoopReview depuis npm, puis réinstalle les skills |
+| `lr self-update [--force]` (PR D) | humain | Met à jour LoopReview depuis npm, puis réinstalle les skills |
 | `lr serve [--port 4747] [--no-open]` | humain | Interface web |
 | `lr sync [--remote origin]` | humain | Récupère puis pousse les revues partagées (refs/loopreview) |
 | `lr help`, `lr version` | tous | Aide, version |
@@ -425,14 +425,38 @@ les plus anciennes sont notées reçues. Le bouton « Synchroniser » fait de m�
 
 ## 12. Mises à jour (PR D)
 
-- Paquet npm `loopreview` : `files` = `dist`, `skills` ; version lue de `package.json` au build.
-- `lr self-update` : `npm install -g loopreview@latest`, puis réinstalle les skills des cibles de
-  `~/.loopreview/skills.json`. Installation de développement (`npm link`, dossier git) : refus avec la
-  marche à suivre (`git pull`, `npm install`, `npm run build`).
-- Vérification : `lr serve` interroge `https://registry.npmjs.org/loopreview/latest` au démarrage puis
-  toutes les 24 h, et garde le résultat dans `~/.loopreview/update.json` avec sa date. Le terminal de
-  `lr serve` et un bandeau de l'interface annoncent la version disponible et la commande. Les commandes
-  des agents n'en parlent pas. `LR_NO_UPDATE_CHECK=1` désactive la vérification.
+- Paquet npm `loopreview` : `files` = `dist`, `skills`, `README.md` ; version lue de `package.json` au
+  build (esbuild `define`, `lr version`). `prepublishOnly` lance `npm run check`.
+- `lr self-update [--force]` : `npm install -g loopreview@latest` (npm du PATH ; sous Windows
+  `npm.cmd` par le shell, avec des arguments fixes), puis réinstalle les skills des cibles de
+  `~/.loopreview/skills.json` en lançant le **nouveau** binaire (`node <npm root -g>/loopreview/dist/lr.js
+  install-skills --dir <cible>`), pas le code déjà en mémoire. Affiche la version avant → après.
+  - Mode d'installation, d'après le dossier du paquet qui tourne : un dossier git, ou une copie hors de
+    tout `node_modules` (`npm link` lance le clone), est une installation de développement : refus
+    avec la marche à suivre (`git pull`, `npm install`, `npm run build`). Un `node_modules` qui n'est
+    pas celui de `npm root -g` (dépendance d'un projet, cache de npx) : refus, `npm install -g` ne le
+    mettrait pas à jour.
+  - La dernière version vient de npm lui-même (`npm view loopreview@latest version`, même appel sûr
+    que l'installation) : même registre, proxy et authentification (`.npmrc`) que `npm install`.
+  - Déjà à jour (cette version n'est pas plus récente) : le dit, sans rien réinstaller. `--force`
+    réinstalle quand même, et passe outre un `npm view` en échec.
+  - Après l'installation, la version est relue avec le nouveau binaire (`--version`). Si elle n'a pas
+    changé alors que npm en annonçait une plus récente (miroir en retard, droits sur `npm root -g`,
+    autre Node) : erreur qui l'explique, skills non réinstallés.
+  - Une cible de skills dont le dossier parent n'existe plus (`~/.codex` supprimé) n'est pas recréée :
+    elle est retirée de `skills.json`, et la sortie le dit. Une cible en échec est signalée (sortie 1)
+    sans arrêter les autres.
+- Vérification : `lr serve` interroge `https://registry.npmjs.org/loopreview/latest` (délai 5 s,
+  `User-Agent: loopreview/<version>`, aucune autre donnée) au démarrage puis au plus une fois par 24 h
+  tant qu'il tourne (minuterie `unref`, consultée toutes les heures), et garde le résultat dans
+  `~/.loopreview/update.json` (`checkedAt`, `latest`, `error?`). Un échec est noté sans rien afficher,
+  garde la dernière version connue et attend lui aussi 24 h. Comparaison semver, pré-versions
+  comprises. Le terminal de `lr serve` annonce « Version X disponible : lr self-update » (une fois par
+  version) ; l'interface lit `GET /api/update` (`{ current, latest, available, checkedAt }` ou `null`)
+  et reçoit l'événement `update` quand l'état change : un bandeau discret sur la liste des projets et
+  la page d'un projet, refermable pour la session (il revient pour une version plus récente). Les
+  commandes des agents n'en parlent pas. `LR_NO_UPDATE_CHECK=1` désactive la vérification
+  (`lr self-update` reste possible). `LR_REGISTRY_URL` change le registre (tests, miroir).
 - La publication sur npm reste une action de l'humain.
 
 ## Tests attendus
@@ -454,4 +478,7 @@ les plus anciennes sont notées reçues. Le bouton « Synchroniser » fait de m�
 - Skills : seules des commandes existantes, installation dans `--dir`.
 - PR B : url (serveur http de test), cmd (script de test), `owner`, échec qui arrête un reviewer et
   prévient l'owner, `sync` qui notifie.
-- PR D : vérification de version avec un registre factice, cache de 24 h, `LR_NO_UPDATE_CHECK`.
+- PR D : vérification de version avec un registre factice (plus récente, identique, 500, délai
+  dépassé, JSON invalide), comparaison semver, cache de 24 h (horloge injectée), `LR_NO_UPDATE_CHECK`,
+  annonce de `lr serve`, `/api/update` et bandeau, `self-update` simulé (global, développement, déjà
+  à jour).

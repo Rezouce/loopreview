@@ -2,13 +2,33 @@
   "name": "loopreview",
   "version": "0.1.0",
   "description": "Revues de code locales entre deux branches, pour les humains et les agents, avant la vraie pull request.",
+  "keywords": [
+    "code-review",
+    "review",
+    "git",
+    "cli",
+    "agents",
+    "ai",
+    "claude-code",
+    "codex",
+    "pull-request"
+  ],
+  "homepage": "https://github.com/Rezouce/loopreview#readme",
+  "bugs": {
+    "url": "https://github.com/Rezouce/loopreview/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rezouce/loopreview.git"
+  },
   "type": "module",
   "bin": {
     "lr": "dist/lr.js"
   },
   "files": [
     "dist",
-    "skills"
+    "skills",
+    "README.md"
   ],
   "engines": {
     "node": ">=22"
@@ -19,6 +39,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check": "npm run typecheck && npm run test && npm run build",
+    "prepublishOnly": "npm run check",
     "lr": "node dist/lr.js"
   },
   "devDependencies": {

@@ -13,7 +13,10 @@ import { deliveryLines, Notifier, type DeliveryOptions, type DeliveryReport } fr
 import { createPr, planPr } from "../core/pr.ts";
 import { configDir, Projects } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
+import { installedBin, installMode, npm, npmFailure, npmLatest, runCommand, type Exec } from "../core/selfupdate.ts";
 import { Share, type SyncReport } from "../core/share.ts";
+import { isNewer, PACKAGE, parseVersion, updateCheckDisabled, UpdateWatcher, writeCache } from "../core/update.ts";
+import { packageRoot, VERSION } from "../core/version.ts";
 import { USAGE } from "./usage.ts";
 
 export interface Io {
@@ -24,10 +27,19 @@ export interface Io {
   stdin?: () => string;
   /** Dossier personnel (~), où vivent ~/.claude et ~/.codex : injecté par les tests. */
   home?: string;
-  /** Lance le serveur web (injecté pour ne pas charger le serveur dans les tests de la CLI). */
-  serve?: (opts: { projects: Projects; me: Actor | undefined; port: number; open: boolean; project: string | null }) => Promise<void>;
+  /**
+   * Lance le serveur web (injecté pour ne pas charger le serveur dans les tests de la CLI). Une fois
+   * le serveur à l'écoute, il appelle `updates.start()` (null : vérification désactivée).
+   */
+  serve?: (opts: { projects: Projects; me: Actor | undefined; port: number; open: boolean; project: string | null; updates: UpdateWatcher | null }) => Promise<void>;
   /** Délais des notifications (les tests les raccourcissent). */
   delivery?: DeliveryOptions;
+  /** Lance npm et le nouveau lr pour self-update (les tests le remplacent : aucune commande réelle). */
+  exec?: Exec;
+  /** Dossier du paquet installé, pour self-update (par défaut : celui qui contient ce code). */
+  installDir?: string;
+  /** Horloge (vérification des mises à jour). */
+  now?: () => number;
 }
 
 export class UsageError extends Error {}
@@ -48,6 +60,7 @@ export const COMMAND_OPTIONS = {
   close: { key: { type: "string" }, undo: { type: "boolean" } },
   "create-pr": { key: { type: "string" }, "dry-run": { type: "boolean" } },
   "install-skills": { for: { type: "string" }, dir: { type: "string" } },
+  "self-update": { force: { type: "boolean" } },
   serve: { port: { type: "string" }, "no-open": { type: "boolean" } },
   sync: { remote: { type: "string" } },
   help: {},
@@ -76,7 +89,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return 0;
     }
     if (cmd === "version" || cmd === "--version") {
-      io.out("0.1.0\n");
+      io.out(`${VERSION}\n`);
       return 0;
     }
     const handler = Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd] : undefined;
@@ -208,11 +221,20 @@ const COMMANDS: Record<string, Handler> = {
   async serve(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.serve);
     noPositionals(positionals, "lr serve [--port 4747] [--no-open]");
-    if (!ctx.io.serve) throw new Error("Serveur indisponible.");
+    const io = ctx.io;
+    if (!io.serve) throw new Error("Serveur indisponible.");
     const port = values.port ? Number(values.port) : 4747;
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Port invalide : ${values.port}`);
-    // Dans l'interface, c'est toujours un humain qui agit, avec l'identité user.name de git.
-    await ctx.io.serve({ projects: ctx.projects, me: undefined, port, open: !values["no-open"], project: registerCwd(ctx) });
+    // Seul lr serve vérifie les mises à jour : les commandes des agents n'en parlent jamais.
+    const updates = updateCheckDisabled(io.env)
+      ? null
+      : new UpdateWatcher({ env: io.env, current: VERSION, now: io.now, announce: (u) => io.out(`Version ${u.latest} disponible : lr self-update\n`) });
+    try {
+      // Dans l'interface, c'est toujours un humain qui agit, avec l'identité user.name de git.
+      await io.serve({ projects: ctx.projects, me: undefined, port, open: !values["no-open"], project: registerCwd(ctx), updates });
+    } finally {
+      updates?.stop();
+    }
   },
 
   async publish(args, ctx) {
@@ -394,19 +416,99 @@ const COMMANDS: Record<string, Handler> = {
     if (values.json) return json(ctx, { written });
     ctx.io.out(`Skills installés :\n${written.map((w) => `  ${w}\n`).join("")}`);
   },
+
+  async "self-update"(args, ctx) {
+    const { values, positionals } = parse(args, COMMAND_OPTIONS["self-update"]);
+    noPositionals(positionals, "lr self-update [--force]");
+    const io = ctx.io;
+    const exec = io.exec ?? runCommand;
+    const say = (s: string) => {
+      if (!values.json) io.out(s);
+    };
+    const root = io.installDir ?? packageRoot();
+    if (!root) throw new ReviewError("Installation de LoopReview introuvable (aucun package.json à côté de lr).");
+    const mode = installMode(root, exec, io.env);
+    if (mode.kind === "dev") {
+      throw new ReviewError(
+        `${mode.root} est une installation de développement (clone git ou npm link) : lr self-update ne met à jour que l'installation npm globale.\n` +
+          `Pour mettre à jour ce dossier :\n  cd ${mode.root}\n  git pull\n  npm install\n  npm run build\npuis lr install-skills pour réinstaller les skills.`,
+      );
+    }
+    if (mode.kind === "local") {
+      throw new ReviewError(
+        `lr tourne depuis ${mode.root}, pas depuis l'installation globale de npm (${mode.npmRoot}) : npm install -g ne le mettrait pas à jour.\n` +
+          `Installez LoopReview en global (npm install -g ${PACKAGE}), ou mettez à jour le projet qui le contient.`,
+      );
+    }
+    const before = VERSION;
+    // La version vient de npm lui-même : même registre, proxy et authentification que l'installation.
+    let latest: string | null = null;
+    try {
+      latest = npmLatest(exec, io.env);
+      writeCache(io.env, { checkedAt: new Date((io.now ?? Date.now)()).toISOString(), latest });
+    } catch (e) {
+      if (!values.force) throw new ReviewError(`Dernière version inconnue (${(e as Error).message}) : vérifiez la configuration de npm (registre, proxy), ou relancez avec --force.`);
+    }
+    if (latest && !values.force && !isNewer(latest, before)) {
+      if (values.json) return json(ctx, { updated: false, before, latest, after: before, skills: [] });
+      io.out(`LoopReview est à jour (version ${before}).\n`);
+      return;
+    }
+    say(`Mise à jour de LoopReview ${before} → ${latest ?? "latest"} : npm install -g ${PACKAGE}@latest\n`);
+    const res = npm(exec, ["install", "-g", `${PACKAGE}@latest`], io.env);
+    if (res.error || res.status !== 0) throw new ReviewError(`npm install -g ${PACKAGE}@latest a échoué : ${npmFailure(res)}`);
+    // Le nouveau binaire, lancé à part : le code en mémoire est celui de l'ancienne version.
+    const bin = installedBin(mode.npmRoot);
+    const v = exec(process.execPath, [bin, "--version"], { env: io.env });
+    const after = v.status === 0 && !v.error && parseVersion(v.stdout.trim()) ? v.stdout.trim() : null;
+    // npm a réussi, mais la version installée n'est pas celle annoncée : ne pas crier victoire.
+    if (latest && isNewer(latest, before) && (!after || !isNewer(after, before))) {
+      throw new ReviewError(
+        `npm install -g ${PACKAGE}@latest a réussi, mais ${bin} ${after ? `est toujours en version ${after}` : "ne donne pas sa version"} (npm annonçait ${latest}).\n` +
+          `Causes possibles : un registre ou un miroir en retard (npm config get registry), des droits insuffisants sur ${mode.npmRoot} ` +
+          `(terminal administrateur ou sudo), ou une installation de Node différente de celle du PATH. Rien d'autre n'a été changé.`,
+      );
+    }
+    say(after === before ? `LoopReview réinstallé (version ${before})\n` : `LoopReview ${before} → ${after ?? "version inconnue"}\n`);
+    // Une cible dont le dossier parent a disparu (~/.codex supprimé…) n'est pas recréée.
+    const known = skillTargets(io.env);
+    const gone = known.filter((dir) => !existsSync(dirname(dir)));
+    if (gone.length) saveSkillTargets(io.env, known.filter((dir) => !gone.includes(dir)));
+    const skills = known
+      .filter((dir) => !gone.includes(dir))
+      .map((dir) => {
+        const r = exec(process.execPath, [bin, "install-skills", "--dir", dir], { env: io.env });
+        const error = r.error ? r.error.message : r.status !== 0 ? r.stderr.trim() || `code ${r.status}` : null;
+        return { dir, ok: error === null, ...(error === null ? {} : { error }) };
+      });
+    if (values.json) json(ctx, { updated: after !== before, before, latest, after, skills, removed: gone });
+    else {
+      if (skills.length) io.out(`Skills réinstallés :\n${skills.map((s) => `  ${s.dir}${s.ok ? "" : ` : échec (${s.error})`}\n`).join("")}`);
+      else if (!gone.length) io.out("Aucun skill à réinstaller (lr install-skills pour les installer).\n");
+      if (gone.length) io.out(`Cibles ignorées et retirées de skills.json (dossier parent disparu) :\n${gone.map((d) => `  ${d}\n`).join("")}`);
+    }
+    return skills.every((s) => s.ok) ? 0 : 1;
+  },
 };
+
+/** Cibles des skills déjà installés (~/.loopreview/skills.json). */
+function skillTargets(env: Io["env"]): string[] {
+  try {
+    const d = JSON.parse(readFileSync(join(configDir(env), "skills.json"), "utf8"));
+    if (Array.isArray(d.targets)) return d.targets.filter((x: unknown) => typeof x === "string");
+  } catch {}
+  return [];
+}
+
+function saveSkillTargets(env: Io["env"], targets: string[]) {
+  const dir = configDir(env);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "skills.json"), JSON.stringify({ targets }, null, 1));
+}
 
 /** Cibles des skills installés, pour que lr self-update les réinstalle. */
 function rememberSkillTargets(ctx: Ctx, targets: string[]) {
-  const dir = configDir(ctx.io.env);
-  const file = join(dir, "skills.json");
-  let known: string[] = [];
-  try {
-    const d = JSON.parse(readFileSync(file, "utf8"));
-    if (Array.isArray(d.targets)) known = d.targets.filter((x: unknown) => typeof x === "string");
-  } catch {}
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, JSON.stringify({ targets: [...new Set([...known, ...targets])] }, null, 1));
+  saveSkillTargets(ctx.io.env, [...new Set([...skillTargets(ctx.io.env), ...targets])]);
 }
 
 function ownerJson(res: OwnerPublishResult) {
