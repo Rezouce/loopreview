@@ -361,6 +361,13 @@ de l'owner. Pas de relais quand l'owner reçoit déjà l'événement (fermeture)
     variable développée, et entre guillemets `& | < > ^` restent littéraux. Les guillemets du
     message deviennent des apostrophes : c'est la seule façon sûre d'empêcher d'en sortir, même
     quand la commande est un fichier `.cmd` qui relaie `%*`.
+  - Windows, lancement : la commande est écrite dans un fichier `run.cmd` (dans le dossier privé
+    `lr-notify-*` de l'envoi), lancé par `cmd.exe /d /c cmd.exe /d /c <fichier>`, sans `detached`.
+    Node place l'enfant dans un job tué à la sortie de `lr` ; le cmd.exe intérieur en sort et va au
+    bout de la commande (`a & b`, un `.cmd` en plusieurs étapes), l'extérieur transmet le code de
+    sortie. Comme dans tout fichier batch, `%` y a un sens : les `%` littéraux de la commande sont
+    doublés (`%%`) à l'écriture, ce qui leur garde le sens de la ligne de commande (`%PATH%` est
+    développé, `100%` reste `100%`) ; `%1` ou `%*` ne désignent rien.
 - Règles de la commande, vérifiées par `parseNotify` et à l'envoi (pour un contact déjà enregistré) :
   - un marqueur est un mot à part : précédé du début ou d'un espace, suivi de la fin ou d'un espace
     (`x{message}`, `\{message}`, `'{file}'` sont refusés) ;

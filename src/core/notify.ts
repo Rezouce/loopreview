@@ -104,6 +104,8 @@ const seconds = (ms: number) => (ms >= 1000 && ms % 1000 === 0 ? `${ms / 1000} s
  *   ne contient donc aucun guillemet (remplacés par des apostrophes), seule façon d'empêcher d'en
  *   sortir, y compris quand la commande est un fichier .cmd qui relaie ses arguments (`%*`). Les
  *   barres obliques inverses finales sont doublées pour que le programme ne lise pas `\"`.
+ *   La commande est écrite dans un fichier .cmd (voir `runCommand`) : ses `%` littéraux sont
+ *   doublés (`%%`), pour garder le sens qu'ils avaient sur la ligne de commande.
  * Une commande que `commandProblem` refuse (marqueur collé ou cité, `^` ou guillemet non fermé
  * sous Windows) lève une erreur.
  */
@@ -122,22 +124,42 @@ export function expandCommand(
   };
   const refused = commandProblem(command, platform);
   if (refused) throw new Error(refused);
-  const out = command.replace(MARKER, (_m, before: string, name: "message" | "file") => before + quoted(name));
+  // Les marqueurs ne contiennent pas de % : doubler d'abord ne touche pas aux variables de lr.
+  const text = win ? command.replace(/%/g, "%%") : command;
+  const out = text.replace(MARKER, (_m, before: string, name: "message" | "file") => before + quoted(name));
   return { command: out, env };
+}
+
+/** Dossier privé d'un envoi (fichier {file}, lanceur .cmd), retiré au bout d'un jour. */
+function deliveryDir(): string {
+  sweepNotificationFiles();
+  return mkdtempSync(join(tmpdir(), "lr-notify-"));
 }
 
 /**
  * Lance la commande par le shell sans attendre sa fin : succès si elle tourne encore après le délai
- * ou si elle sort avec 0 ; échec si elle sort avant avec un autre code ou ne démarre pas.
+ * ou si elle sort avec 0 ; échec si elle sort avant avec un autre code ou ne démarre pas. Toute la
+ * commande va au bout, même après la sortie de lr :
+ * - POSIX : `sh -c` dans son propre groupe de processus (`detached`).
+ * - Windows : sans `detached`, Node place l'enfant dans un job tué à la sortie de lr ; avec, il n'a
+ *   plus de console et cmd.exe sort parfois avec 0xC000013A. La commande est donc écrite dans un
+ *   fichier .cmd lancé par un cmd.exe petit-enfant (`cmd.exe /d /c cmd.exe /d /c <fichier>`) : le
+ *   job le laisse partir, il garde la console et finit la commande ; l'extérieur transmet le code de
+ *   sortie et peut mourir avec lr. Il ne lit que le chemin du fichier : il ne développe jamais
+ *   `%LR_MESSAGE%`.
  */
-export function runCommand(command: string, env: Record<string, string>, waitMs = DELIVERY_WAIT_MS): Promise<DeliveryResult> {
+export function runCommand(command: string, env: Record<string, string>, waitMs = DELIVERY_WAIT_MS, dir?: string): Promise<DeliveryResult> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
-      // POSIX : son propre groupe, pour survivre à lr. Windows : un processus détaché n'a pas de console,
-      // et la console que cmd.exe en recrée peut l'arrêter (0xC000013A) ; il survit à lr sans cela.
-      const detached = process.platform !== "win32";
-      child = spawn(command, { shell: true, env: { ...process.env, ...env }, stdio: "ignore", detached, windowsHide: true });
+      const full = { ...process.env, ...env };
+      if (process.platform === "win32") {
+        const run = join(dir ?? deliveryDir(), "run.cmd");
+        writeFileSync(run, `@echo off\r\n${command}\r\n`);
+        child = spawn(process.env.ComSpec ?? "cmd.exe", ["/d", "/c", "cmd.exe", "/d", "/c", run], { env: full, stdio: "ignore", windowsHide: true });
+      } else {
+        child = spawn(command, { shell: true, env: full, stdio: "ignore", detached: true });
+      }
     } catch (e) {
       return resolve({ ok: false, error: `la commande ne démarre pas : ${(e as Error).message}` });
     }
@@ -180,15 +202,16 @@ export async function deliver(notify: DirectNotify, n: Notification, opts: Deliv
   // Contact enregistré avant ce contrôle : refusé à l'envoi plutôt que lancé sans protection.
   const refused = commandProblem(notify.command);
   if (refused) return { ok: false, error: refused };
+  // Fichiers laissés en place : la commande peut les lire après notre retour (retirés au bout d'un jour).
+  const wantsFile = notify.command.includes("{file}");
+  const dir = wantsFile || process.platform === "win32" ? deliveryDir() : undefined;
   let file: string | null = null;
-  if (notify.command.includes("{file}")) {
-    // Fichier temporaire laissé en place : la commande peut le lire après notre retour. Ceux de plus d'un jour sont retirés.
-    sweepNotificationFiles();
-    file = join(mkdtempSync(join(tmpdir(), "lr-notify-")), "notification.md");
+  if (wantsFile) {
+    file = join(dir!, "notification.md");
     writeFileSync(file, notificationMarkdown(n));
   }
   const { command, env } = expandCommand(notify.command, { message: n.message, file });
-  return runCommand(command, env, waitMs);
+  return runCommand(command, env, waitMs, dir);
 }
 
 /** Retire les fichiers {file} de plus d'un jour : leur commande a eu tout le temps de les lire. */

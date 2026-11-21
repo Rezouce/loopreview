@@ -1,4 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { buildSync } from "esbuild";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
@@ -149,15 +151,49 @@ describe("envoi par commande", () => {
   });
 
   it("échoue quand la commande sort avec un autre code ou n'existe pas", async () => {
-    const out = join(scratch, "fail.json");
-    expect(await deliver({ kind: "cmd", command: command("fail", out) }, notification("x"), { waitMs: 10_000 })).toEqual({
-      ok: false,
-      error: "la commande est sortie avec le code 3",
-    });
-    expect(existsSync(out)).toBe(true);
+    // Plusieurs fois : le code de sortie doit être stable (sous Windows, il passe par deux cmd.exe).
+    for (let i = 0; i < 5; i++) {
+      const out = join(scratch, `fail-${i}.json`);
+      expect(await deliver({ kind: "cmd", command: command("fail", out) }, notification("x"), { waitMs: 10_000 })).toEqual({
+        ok: false,
+        error: "la commande est sortie avec le code 3",
+      });
+      expect(existsSync(out)).toBe(true);
+    }
     const missing = await deliver({ kind: "cmd", command: "lr-commande-qui-n-existe-pas {message}" }, notification("x"), { waitMs: 10_000 });
     expect(missing.ok).toBe(false);
   });
+
+  it.skipIf(process.platform !== "win32")("va au bout d'une commande composée après la sortie de lr (Windows)", async () => {
+    // Un vrai sous-processus qui appelle deliver puis sort : la suite de la commande doit quand même s'exécuter.
+    const bundle = join(scratch, "notify.mjs");
+    buildSync({ entryPoints: [fileURLToPath(new URL("../src/core/notify.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", outfile: bundle, logLevel: "silent" });
+    const done = join(scratch, "done.txt");
+    const pwned = join(scratch, "pwned-batch");
+    const n = notification(`titre & echo PWNED > ${pwned} & rem`);
+    const cmd = `ping -n 13 127.0.0.1 >NUL & echo done 50%> "${done}" & echo {message} > "${done}.msg"`;
+    const runner = join(scratch, "runner.mjs");
+    writeFileSync(
+      runner,
+      `const { deliver } = await import(${JSON.stringify(pathToFileURL(bundle).href)});
+` +
+        `const r = await deliver({ kind: "cmd", command: ${JSON.stringify(cmd)} }, ${JSON.stringify(n)}, { waitMs: 1000 });
+` +
+        `console.log(JSON.stringify(r));
+`,
+    );
+    const t0 = Date.now();
+    const child = spawnSync(process.execPath, [runner], { encoding: "utf8", timeout: 20_000 });
+    expect(child.status).toBe(0);
+    expect(JSON.parse(child.stdout.trim())).toEqual({ ok: true });
+    expect(Date.now() - t0).toBeLessThan(10_000);
+    expect(existsSync(done)).toBe(false);
+    await vi.waitFor(() => expect(existsSync(done)).toBe(true), { timeout: 30_000, interval: 500 });
+    await vi.waitFor(() => expect(existsSync(`${done}.msg`)).toBe(true), { timeout: 5000 });
+    expect(readFileSync(done, "utf8").trim()).toBe("done 50%");
+    expect(readFileSync(`${done}.msg`, "utf8").trim()).toBe(`"${n.message}"`);
+    expect(existsSync(pwned)).toBe(false);
+  }, 60_000);
 
   it("réussit quand la commande tourne encore après le délai, sans l'attendre", async () => {
     const out = join(scratch, "hang.json");
@@ -190,6 +226,9 @@ describe("envoi par commande", () => {
       command: `notify "%LR_MESSAGE%" "%LR_FILE%"`,
       env: { LR_MESSAGE: `it's 'ok' $HOME %PATH% & x\\\\`, LR_FILE: "/tmp/n.md" },
     });
+    // Sous Windows, la commande est écrite dans un .cmd : ses % littéraux sont doublés, pas les marqueurs.
+    expect(expandCommand("echo 100% %PATH% {message}", values, "win32").command).toBe(`echo 100%% %%PATH%% "%LR_MESSAGE%"`);
+    expect(expandCommand("echo 100% {message}", values, "linux").command).toBe(`echo 100% "$LR_MESSAGE"`);
     // Sans {file} : LR_FILE vide, jamais une valeur héritée.
     expect(expandCommand("notify {message}", { message: "x", file: null }, "linux").env).toEqual({ LR_MESSAGE: "x", LR_FILE: "" });
   });

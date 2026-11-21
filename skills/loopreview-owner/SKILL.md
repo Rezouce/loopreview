@@ -61,7 +61,8 @@ Elle contient l'événement, la revue, un `message` d'une ligne avec la commande
   Windows). `{message}` devient le message d'une ligne et `{file}` le chemin d'un fichier Markdown
   qui contient toute la notification ; `lr` les cite lui-même : mettez-les comme des mots à part,
   entre espaces et hors de tout guillemet (`"Note: {message}"` est refusé). Sous Windows, la
-  commande ne doit contenir ni `^` ni guillemet non fermé.
+  commande ne doit contenir ni `^` ni guillemet non fermé ; elle s'exécute dans un fichier .cmd
+  (`%PATH%` y est développé, `%1` ne désigne rien).
   La commande réussit si elle tourne encore après 10 s ou sort avec le code 0.
 
 Un envoi raté ne fait pas échouer la commande : `lr` affiche le résultat de chaque envoi. Si vous
