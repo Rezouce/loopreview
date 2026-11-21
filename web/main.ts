@@ -288,7 +288,7 @@ function itemHTML(pid: string, s: ReviewSummary) {
   const badges = [
     s.state === "closed" ? '<span class="pill">fermée</span>' : "",
     s.branchMissing
-      ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe pas ici. L'owner la rattache : lr publish --key <clé> --file p.json --branch <branche>`)}">branche introuvable</span>`
+      ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe plus ici : ouvrez la revue (onglet Activité) pour la rattacher à une branche locale.`)}">branche introuvable</span>`
       : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
     s.readyForPr ? '<span class="pill k-ok">prête pour la PR</span>' : "",

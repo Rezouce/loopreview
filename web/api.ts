@@ -47,6 +47,24 @@ export interface SyncResult {
   errors: { uid: string; message: string }[];
 }
 
+export interface PrPreview {
+  /** La commande gh, avec `--body-file <corps>`. */
+  command: string;
+  body: string;
+  /** Ce qui manque à la branche (pas poussée, pas à jour), ou null. */
+  notPushed: string | null;
+}
+
+export interface PrCreated {
+  url: string;
+  share: { remote: string | null } | { error: string };
+}
+
+export interface LinkCandidates {
+  branches: { name: string; contains: boolean; takenBy: number | null }[];
+  current: string | null;
+}
+
 export const projectsApi = {
   list: () => call<ProjectInfo[]>("GET", "/api/projects"),
   add: (path: string) => call<{ project: ProjectInfo; existing: boolean }>("POST", "/api/projects", { path }),
@@ -89,6 +107,16 @@ export function projectApi(pid: string) {
     /** Adresse d'un média du manifeste (images et vidéos, lecture partielle acceptée). */
     mediaUrl: (id: number, mediaId: string) => `${P}/reviews/${id}/media/${encodeURIComponent(mediaId)}`,
     feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
+    /** Décision humaine : approuver la dernière publication de l'owner. */
+    approve: (id: number, body = "") => call<Round>("POST", `${P}/reviews/${id}/approve`, { body }),
+    /** Décision humaine : relancer les revues (les reviewers actuels ne comptent plus). */
+    relaunch: (id: number) => call<{ relaunchedAt: string }>("POST", `${P}/reviews/${id}/relaunch`, {}),
+    /** Aperçu de la PR, comme lr create-pr --dry-run. */
+    prPreview: (id: number) => call<PrPreview>("POST", `${P}/reviews/${id}/pr/preview`, {}),
+    createPr: (id: number) => call<PrCreated>("POST", `${P}/reviews/${id}/pr`, {}),
+    /** Branches locales auxquelles rattacher une revue dont la branche a disparu. */
+    linkCandidates: (id: number) => call<LinkCandidates>("GET", `${P}/reviews/${id}/branches`),
+    link: (id: number, branch: string) => call<{ head: string }>("POST", `${P}/reviews/${id}/link`, { branch }),
   };
 }
 
