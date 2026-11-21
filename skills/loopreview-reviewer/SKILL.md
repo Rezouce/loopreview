@@ -28,9 +28,27 @@ lr start-reviewing <id> --notify <contact> [--name reviewer-1]
 ```
 
 - `<id>` : l'uid de la revue (ou son numéro local, ou un préfixe d'uid d'au moins 4 caractères).
-- `--notify` (ou la variable `LR_NOTIFY`) : `url:<https://…>`, `cmd:<commande>`, ou `owner` si vous
-  êtes un subagent éphémère (l'owner vous relancera avec `lr resume`).
+- `--notify` (ou la variable `LR_NOTIFY`) : comment vous réveiller à chaque nouvelle publication
+  de l'owner (voir ci-dessous).
 - La sortie donne **votre clé** puis tout le contexte.
+
+Votre contact :
+
+- **Subagent éphémère** (vous ne pouvez pas être réveillé) : `--notify owner`. Vos notifications
+  vont à l'owner, qui relance un subagent avec `lr resume --key <votre clé>`.
+- **T3 Code** : créez une tâche webhook qui réveille votre fil, puis
+  `--notify url:<URL de la tâche webhook>` (POST JSON : `event`, `review`, `recipient`,
+  `message`, `context`).
+- **Claude Code** : `--notify "cmd:claude -p --resume <id de votre session> {message}"`, seulement
+  si vous connaissez l'id de votre session ; un tour `claude -p` ne peut pas demander de
+  permission (voir `claude --help` : `--allowedTools`, `--permission-mode`).
+- **Codex** : `--notify "cmd:codex exec resume <id de votre session> {message}"`.
+- **Autre commande** : `cmd:<commande>`. `{message}` (une ligne, avec la commande à lancer) et
+  `{file}` (fichier Markdown de toute la notification, contexte compris) sont cités par `lr` : ne
+  les mettez pas entre guillemets.
+
+Si votre contact échoue, vous êtes arrêté (« injoignable ») et l'owner est prévenu : choisissez un
+contact qui marche, ou `owner`.
 
 ## 2. Lire le contexte et le code
 
@@ -93,8 +111,8 @@ tous les reviewers ont approuvé la dernière publication, sans fil bloquant ni 
 
 ## 4. Reprendre
 
-Après votre envoi, attendez la prochaine publication de l'owner (vous serez prévenu). Relancé,
-contexte perdu ou notification perdue :
+Après votre envoi, attendez la prochaine publication de l'owner : la notification donne la
+commande à lancer. Relancé, contexte perdu ou notification perdue :
 
 ```sh
 lr resume --key K                       # tout le contexte, en entier

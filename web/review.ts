@@ -1031,6 +1031,14 @@ export function mountReview(
     const s = d.summary;
     const r = d.review;
     const banners: string[] = [];
+    // La dernière notification vers l'owner a échoué : il ne sait pas qu'une revue l'attend.
+    if (s.ownerUnreachable) {
+      const when = s.ownerUnreachable.at ? ` · ${ago(s.ownerUnreachable.at)}` : "";
+      banners.push(
+        `<div class="banner" style="--kc:var(--destructive)"><b>L'owner n'a pas pu être prévenu</b><span>${esc(s.ownerUnreachable.error)}${when}. ` +
+          `Le prochain événement réessaiera ; l'owner peut aussi reprendre avec <code class="mono">lr resume --key &lt;clé&gt;</code>.</span></div>`,
+      );
+    }
     if (s.needsHuman) banners.push(`<div class="banner" style="--kc:var(--warning)"><b>Arbitrage humain nécessaire</b><span>${esc(s.needsHuman)}. Les agents s'arrêtent ici.</span></div>`);
     if (s.readyForPr) banners.push(`<div class="banner" style="--kc:var(--success)"><b>Prête pour la PR</b><span>Approuvée par ${esc(s.approvedBy.join(", "))}. L'owner la crée avec <code class="mono">lr create-pr --key &lt;clé&gt;</code>.</span></div>`);
     // La raison vient de la règle d'approbation (summary.notReady) : autre reviewer, commits non publiés, architecture…

@@ -111,7 +111,14 @@ const unpublishedRevisions = (r: Review) => Math.max(0, lastRev(r).n - published
  */
 export function summarize(
   r: Review,
-  git: { branchMissing?: boolean; unpublishedCommits?: number; publishedHeadLost?: boolean; branchBehind?: boolean } = {},
+  git: {
+    branchMissing?: boolean;
+    unpublishedCommits?: number;
+    publishedHeadLost?: boolean;
+    branchBehind?: boolean;
+    /** Dernier échec d'une notification vers l'owner, d'après local.json (cette machine). */
+    ownerUnreachable?: { at: string; error: string } | null;
+  } = {},
 ): ReviewSummary {
   const pub = r.threads.filter((t) => !t.draft);
   const counts = Object.fromEntries(THREAD_STATUSES.map((s) => [s, 0])) as Record<ThreadStatus, number>;
@@ -144,6 +151,7 @@ export function summarize(
     readyForPr: d.ready,
     notReady: d.notReady,
     owner: owner ? { pid: owner.pid, name: owner.name } : null,
+    ownerUnreachable: git.ownerUnreachable ?? null,
     reviewers: d.reviewers,
     architecture: architectureState(r),
     updatedAt: r.updatedAt,
@@ -239,7 +247,16 @@ export class Reviews {
       unpublishedCommits: this.unpublishedCommits(r),
       publishedHeadLost: head === "diverged",
       branchBehind: head === "behind",
+      ownerUnreachable: this.ownerUnreachable(r),
     });
+  }
+
+  /** La dernière notification vers l'owner a-t-elle échoué ? (sa clé est dans local.json, sur cette machine) */
+  ownerUnreachable(r: Review): { at: string; error: string } | null {
+    const owner = ownerOf(r);
+    if (!owner) return null;
+    const d = Object.values(this.store.readLocal().keys).find((k) => k.review === r.uid && k.pid === owner.pid)?.delivery;
+    return d?.lastError ? { at: d.lastErrorAt ?? "", error: d.lastError } : null;
   }
 
   /** Tête de la branche ici (sa dernière révision si la branche est introuvable ou la revue fermée). */

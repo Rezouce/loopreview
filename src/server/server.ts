@@ -6,6 +6,7 @@ import { extOf } from "../core/manifest.ts";
 import { MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
+import { Notifier, roundEvent, type DeliveryOptions, type ReviewEvent } from "../core/notify.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { Share } from "../core/share.ts";
 
@@ -17,6 +18,8 @@ export interface ServerOptions {
   webDir: string | null;
   /** Intervalle de détection des nouveaux commits, en ms (0 pour désactiver). */
   pollMs?: number;
+  /** Délais des notifications (les tests les raccourcissent). */
+  delivery?: DeliveryOptions;
 }
 
 class HttpError extends Error {
@@ -65,6 +68,8 @@ export interface LocalServer {
   server: http.Server;
   /** Diffuse un changement aux pages ouvertes. */
   notify: (project: string | null, id: number | null) => void;
+  /** Attend la fin des notifications aux agents en cours (envoyées après la réponse). */
+  deliveries: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -77,6 +82,26 @@ export function createServer(opts: ServerOptions): LocalServer {
   const notify = (project: string | null, id: number | null) => {
     const msg = `event: change\ndata: ${JSON.stringify({ project, id })}\n\n`;
     for (const c of clients) c.write(msg);
+  };
+
+  /*
+   * Notifications aux agents (§10) : envoyées après l'enregistrement, sans retarder la réponse
+   * (un envoi peut prendre 10 s). Leur résultat est dans local.json : un owner injoignable apparaît
+   * dans la vue de la revue, d'où le signal de changement à la fin.
+   */
+  const sending = new Set<Promise<void>>();
+  const tell = (pid: string, e: Entry, id: number, ev: ReviewEvent | null) => {
+    if (!ev) return;
+    const p = new Notifier(e.reviews, opts.delivery)
+      .send(id, ev)
+      .then(
+        (reports) => {
+          if (reports.length) notify(pid, id);
+        },
+        (err) => console.error(err),
+      )
+      .finally(() => sending.delete(p));
+    sending.add(p);
   };
 
   /* Les agents écrivent via la CLI : on surveille le stockage de chaque projet ouvert. */
@@ -166,7 +191,15 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/sync$/,
       handle: (e) => {
+        const notifier = new Notifier(e.reviews, opts.delivery);
+        const before = notifier.marks();
         const { remote, pulled, pushed } = new Share(e.reviews).sync();
+        // Comme lr sync : les participants de cette machine apprennent ce qui est arrivé d'ailleurs.
+        const p = notifier
+          .afterImport(before)
+          .then(() => {}, (err) => console.error(err))
+          .finally(() => sending.delete(p));
+        sending.add(p);
         return {
           remote,
           imported: pulled?.imported.length ?? 0,
@@ -198,7 +231,11 @@ export function createServer(opts: ServerOptions): LocalServer {
       pattern: /^\/reviews\/(\d+)$/,
       handle: (e, m, b) => {
         const id = num(m[1]);
-        if (b.state === "open" || b.state === "closed") e.reviews.setState(id, b.state);
+        if ((b.state === "open" || b.state === "closed") && e.reviews.get(id).state !== b.state) {
+          e.reviews.setState(id, b.state);
+          // Fermer : l'owner et les reviewers actifs ; rouvrir : l'owner.
+          tell(e.project.id, e, id, { event: b.state === "closed" ? "closed" : "reopened", by: e.me.name });
+        }
         e.reviews.update(id, {
           title: str(b.title),
           description: str(b.description),
@@ -291,8 +328,13 @@ export function createServer(opts: ServerOptions): LocalServer {
     {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/submit$/,
-      handle: (e, m, b) =>
-        e.reviews.submit(num(m[1]), e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body), scope: str(b.scope) as RoundScope | undefined }),
+      handle: (e, m, b) => {
+        const id = num(m[1]);
+        const round = e.reviews.submit(id, e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body), scope: str(b.scope) as RoundScope | undefined });
+        // La revue d'un humain prévient l'owner, comme celle d'un reviewer.
+        tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
+        return round;
+      },
     },
     {
       method: "GET",
@@ -389,6 +431,9 @@ export function createServer(opts: ServerOptions): LocalServer {
   return {
     server,
     notify,
+    deliveries: async () => {
+      while (sending.size) await Promise.all([...sending]);
+    },
     close: () =>
       new Promise((resolve) => {
         for (const e of entries.values()) e.watcher?.close();

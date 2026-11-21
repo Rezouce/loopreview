@@ -30,8 +30,9 @@ Humains
 
   help, version
 
-Contact (--notify, ou la variable LR_NOTIFY) : url:<https://…> (POST JSON), cmd:<commande>
-(marqueurs {message} et {file}), ou owner (reviewer seulement : l'owner relance le subagent).
+Contact (--notify, ou la variable LR_NOTIFY), prévenu à chaque événement de la revue :
+url:<https://…> (POST JSON), cmd:<commande> (marqueurs {message} et {file}, cités par lr), ou
+owner (reviewer seulement : l'owner relance le subagent).
 
 La clé vient de lr : elle désigne la revue et le participant. <id> est le numéro local (#3), l'uid
 de la revue ou un préfixe d'uid d'au moins 4 caractères. --json : même contenu, en JSON.

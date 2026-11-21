@@ -331,10 +331,21 @@ supprimée).
 | Reviewer injoignable | owner |
 | Humain : approuver, relancer les revues, fermer, rouvrir | owner (et reviewers actifs pour fermer) |
 
-Contenu : `event`, revue (`id`, `uid`, `title`), destinataire (`pid`, `role`, `name`), `message` (une
-ligne), `context` (le Markdown de `resume` pour ce destinataire). Pour un reviewer en `--notify owner`,
-l'owner reçoit l'événement avec la clé du reviewer et la consigne « relancez un subagent avec
-`lr resume --key …` ».
+L'auteur d'un événement n'en est jamais notifié. `lr close` de l'owner ne notifie personne (il n'est
+pas dans le tableau). Le serveur envoie déjà les notifications de la revue humaine (approbation
+comprise : `event: "approved"`), de fermer et de rouvrir ; « relancer les revues » a son événement
+(`relaunched`), branché avec son bouton (PR C).
+
+Contenu (corps du POST, en JSON) : `event` (`publication`, `review`, `approved`, `stopped`,
+`unreachable`, `relaunched`, `closed`, `reopened`), `review` (`id`, `uid`, `title`), `recipient`
+(`pid`, `role`, `name`), `message` (une ligne, qui finit par la commande à lancer :
+`lr resume --key <sa clé>`), `context` (le Markdown de `resume` pour ce destinataire).
+
+Reviewers en `--notify owner` : l'owner reçoit l'événement pour eux, en **une** notification par
+événement (pas une par reviewer, pour ne pas réveiller l'owner plusieurs fois en même temps), avec
+`relay: { via: "owner", reviewers: [{ pid, name, key, command }] }` et la consigne « relancez un
+subagent par reviewer avec sa clé : `lr resume --key …` ». `recipient` et `context` sont alors ceux
+de l'owner. Pas de relais quand l'owner reçoit déjà l'événement (fermeture).
 
 ### Envoi
 
@@ -342,21 +353,41 @@ l'owner reçoit l'événement avec la clé du reviewer et la consigne « relance
 - `cmd` : lancée par le shell de la plateforme, sans attendre la fin : succès si elle tourne encore
   après 10 s ou si elle s'est terminée avec le code 0 ; échec si elle sort avant avec un autre code ou
   ne démarre pas.
+- Citation des marqueurs. sh : la valeur entre apostrophes. cmd.exe : `"%LR_MESSAGE%"` et
+  `"%LR_FILE%"`, la valeur passant par l'environnement (cmd.exe ne réinterprète pas le texte d'une
+  variable développée ; entre guillemets, `& | < > ^` restent littéraux). Sous Windows, les
+  guillemets du message deviennent des apostrophes : c'est la seule façon sûre d'empêcher d'en
+  sortir, même quand la commande est un fichier `.cmd` qui relaie `%*`. Des guillemets ou
+  apostrophes mis autour d'un marqueur dans la commande sont retirés. `LR_MESSAGE` et `LR_FILE`
+  sont aussi dans l'environnement de la commande sur toutes les plateformes.
+- `{file}` : un fichier Markdown dans un dossier temporaire `lr-notify-*`, laissé en place (la
+  commande peut le lire après le retour de `lr`) ; ceux de plus d'un jour sont retirés au prochain
+  envoi.
 - Les envois partent après l'enregistrement, en parallèle. La commande qui les déclenche affiche le
   résultat de chacun et ne sort pas en erreur pour un envoi raté.
-- `delivery.lastOk` / `lastError` sont mis à jour dans `local.json`.
+- `delivery.lastOk` / `lastError` (et `lastErrorAt`) sont mis à jour dans `local.json` ; un succès
+  efface l'erreur. `notified` y garde les événements déjà envoyés à ce participant (uid de round,
+  `stopped:<pid>`) : le même événement ne part jamais deux fois.
+- Le serveur répond sans attendre les envois (jusqu'à 10 s) ; leur résultat arrive dans la vue.
+- Les envois d'un même événement partent en parallèle ; les notifications « injoignable » qui en
+  découlent partent ensuite, l'une après l'autre.
 
 ### Échec
 
 - Reviewer : il passe à `stopped.reason = "unreachable"`, l'owner est notifié.
-- Owner : l'échec est enregistré, l'interface affiche « l'owner n'a pas pu être prévenu » ; le
-  prochain événement réessaie.
+- Owner : l'échec est enregistré, l'interface affiche « l'owner n'a pas pu être prévenu »
+  (`ReviewSummary.ownerUnreachable`, lu dans `local.json` : seulement sur la machine de l'owner) ;
+  le prochain événement réessaie.
+- Relais `owner` raté : c'est un échec vers l'owner (enregistré dans sa clé) ; le reviewer, joignable
+  par lui, n'est pas arrêté.
 
 ### Autre machine
 
 Les contacts sont locaux : une notification part de la machine où l'événement a lieu. `lr sync`
-notifie ensuite les participants locaux des événements importés (publication, revue) qu'ils n'ont pas
-encore reçus.
+notifie ensuite les participants locaux des événements importés (publication, revue, arrêt) qu'ils n'ont pas
+encore reçus. Un participant dont la clé n'est pas ici est affiché « sa clé est sur une autre
+machine ». Plusieurs publications importées d'un coup donnent une seule notification (la dernière) ;
+les plus anciennes sont notées reçues. Le bouton « Synchroniser » fait de même.
 
 ## 11. Interface (PR C)
 
