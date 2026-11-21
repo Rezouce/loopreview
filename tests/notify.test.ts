@@ -655,6 +655,31 @@ describe("lr publish et lr sync", () => {
     expect((await json(a.dir, "sync")).notifications).toEqual([]);
   }, 180_000);
 
+  it("lr sync : une relance faite ailleurs prévient l'owner une fois, et arrête les reviewers arrivés avant elle", async () => {
+    const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/rl/owner")}`);
+    await json(a.dir, "sync");
+    await json(b.dir, "sync");
+    // Ce reviewer rejoint sur A, et B ne le connaît pas encore au moment de la relance.
+    const r = (await json(a.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/rl/r")}`)).you.key as string;
+    const onB = new Reviews(b.dir);
+    const relaunched = onB.relaunch(onB.resolveId(owner.uid)).relaunchedAt!;
+    await json(b.dir, "sync");
+
+    const first = await json(a.dir, "sync");
+    expect(first.notifications).toEqual([expect.objectContaining({ event: "relaunched", status: "sent", recipient: expect.objectContaining({ role: "owner" }) })]);
+    expect(hook.got("/rl/owner").map((n) => n.message)).toEqual([expect.stringContaining("L'humain (sur une autre machine) a relancé les revues")]);
+    expect(hook.got("/rl/r")).toEqual([]);
+    const onA = new Reviews(a.dir);
+    const reviewer = onA.get(onA.resolveId(owner.uid)).participants.find((p) => p.role === "reviewer")!;
+    expect(reviewer.stopped).toEqual({ at: relaunched, reason: "relaunched" });
+    expect((await lr(a.dir, "publish", "--key", r, "--file", file({ publication: 1, verdict: "approve" }))).err).toContain("ne relisez plus");
+    // Une fois seulement, et la machine B l'apprend aussi à son tour.
+    expect((await json(a.dir, "sync")).notifications).toEqual([]);
+    expect(hook.got("/rl/owner")).toHaveLength(1);
+    await json(b.dir, "sync");
+    expect(onB.get(onB.resolveId(owner.uid)).participants.find((p) => p.role === "reviewer")!.stopped).toEqual({ at: relaunched, reason: "relaunched" });
+  }, 120_000);
+
   it("le bouton « Synchroniser » (POST /sync) prévient l'owner des revues importées", async () => {
     const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/btn/owner")}`);
     await json(a.dir, "sync");

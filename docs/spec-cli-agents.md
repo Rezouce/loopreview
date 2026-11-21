@@ -252,10 +252,15 @@ contestés, limite de rounds).
 
 ### Décision humaine (interface, PR C)
 
-- **Approuver** : round humain `approve` sur la dernière publication.
+- **Approuver** : round humain `approve` sur la dernière publication. Refusé sur une publication
+  `architecture` (un verdict humain n'y vaut pas pour le code : l'architecture s'approuve depuis
+  « Envoyer la revue ») et quand l'humain a des brouillons (ils partiraient avec sans qu'il le veuille).
 - **Relancer les revues** : enregistre `Review.relaunchedAt`. Les reviewers existants passent à
   `stopped.reason = "relaunched"`, leurs verdicts ne comptent plus. L'owner est notifié pour lancer de
-  nouveaux reviewers.
+  nouveaux reviewers. La limite de rounds ne compte que les publications qui suivent la relance :
+  relancer à la limite donne une nouvelle série de `maxRounds` publications.
+- Les deux boutons sont mis en avant quand `needsHuman`, et restent proposés tant que la revue ouverte
+  d'un owner n'est pas prête : l'humain peut trancher sans attendre les agents.
 
 ## 6. Contexte renvoyé (`start-reviewing`, `resume`)
 

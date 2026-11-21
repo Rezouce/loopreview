@@ -5,8 +5,10 @@ import * as g from "../core/git.ts";
 import { extOf } from "../core/manifest.ts";
 import { MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
+import { shownReady } from "../core/approval.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
 import { Notifier, roundEvent, type DeliveryOptions, type ReviewEvent } from "../core/notify.ts";
+import { createPr, planPr, type GhRunner } from "../core/pr.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { Share } from "../core/share.ts";
 
@@ -20,6 +22,8 @@ export interface ServerOptions {
   pollMs?: number;
   /** Délais des notifications (les tests les raccourcissent). */
   delivery?: DeliveryOptions;
+  /** Lance gh pour « Créer la PR » (les tests le remplacent). */
+  gh?: GhRunner;
 }
 
 class HttpError extends Error {
@@ -148,7 +152,8 @@ export function createServer(opts: ServerOptions): LocalServer {
         branch: g.currentBranch(p.path),
         open: list.length,
         needsHuman: list.filter((s) => s.needsHuman).length,
-        ready: list.filter((s) => s.readyForPr).length,
+        // Même règle que l'interface : pas « prête » avec une branche introuvable ou en retard.
+        ready: list.filter(shownReady).length,
       };
     } catch {
       return empty;
@@ -335,6 +340,55 @@ export function createServer(opts: ServerOptions): LocalServer {
         tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
         return round;
       },
+    },
+    {
+      // Décision humaine (§5) : approuver la dernière publication. L'owner est prévenu (événement approved).
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/approve$/,
+      handle: (e, m, b) => {
+        const id = num(m[1]);
+        // La publication que l'humain a sous les yeux : refusée si l'owner a publié depuis.
+        const round = e.reviews.approve(id, e.me, req(b.publication, "publication"), str(b.body) ?? "");
+        tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
+        return round;
+      },
+    },
+    {
+      // Décision humaine (§5) : relancer les revues. L'owner est prévenu pour lancer de nouveaux reviewers.
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/relaunch$/,
+      handle: (e, m) => {
+        const id = num(m[1]);
+        const r = e.reviews.relaunch(id);
+        tell(e.project.id, e, id, { event: "relaunched", by: e.me.name, at: r.relaunchedAt! });
+        return { relaunchedAt: r.relaunchedAt };
+      },
+    },
+    {
+      // Aperçu de la PR (lr create-pr --dry-run) : commande, corps, et ce qui manque à la branche.
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/pr\/preview$/,
+      readOnly: true,
+      handle: (e, m) => {
+        const plan = planPr(e.reviews, e.reviews.get(num(m[1])));
+        return { command: plan.command, body: plan.body, notPushed: plan.notPushed };
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/pr$/,
+      handle: (e, m) => createPr(e.reviews, e.reviews.get(num(m[1])), opts.gh),
+    },
+    {
+      // Branche disparue : les branches locales auxquelles rattacher la revue.
+      method: "GET",
+      pattern: /^\/reviews\/(\d+)\/branches$/,
+      handle: (e, m) => ({ branches: e.reviews.linkCandidates(num(m[1])), current: g.currentBranch(e.project.path) }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/link$/,
+      handle: (e, m, b) => ({ head: e.reviews.link(num(m[1]), req(b.branch, "branch")).head }),
     },
     {
       method: "GET",

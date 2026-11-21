@@ -1,6 +1,7 @@
 import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView, Verdict } from "../src/core/model.ts";
 import { targetExists, toTarget } from "../src/core/manifest.ts";
-import type { ProjectApi } from "./api.ts";
+import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
+import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel, withFreshTests,
@@ -103,7 +104,15 @@ export function mountReview(
     lastKind: "fix" as Kind,
     panel: false,
     panelTab: "all" as "all" | "mine" | "todo",
-    modal: null as null | "send" | "help" | "edit" | "lightbox",
+    modal: null as null | "send" | "help" | "edit" | "lightbox" | "pr",
+    /** Fenêtre « Créer la PR » : aperçu (lr create-pr --dry-run), puis résultat. */
+    pr: null as { preview: PrPreview | null; error: string | null; created: PrCreated | null } | null,
+    /** Branche disparue : branches locales proposées (chargées à la demande). */
+    link: null as { list: LinkCandidates | null; error: string | null } | null,
+    /** Une décision humaine (approuver, relancer, rattacher, créer la PR) est en cours. */
+    acting: false,
+    /** Élément qui avait le focus à l'ouverture de « Créer la PR ». */
+    prReturn: null as HTMLElement | null,
     lightbox: null as { src: string; alt: string } | null,
     verdict: "comment" as Verdict,
     /** Case « Revue d'architecture » de la fenêtre d'envoi. */
@@ -446,8 +455,9 @@ export function mountReview(
     const arch = ARCH_PILL[s.architecture.state];
     const pills = [
       d.review.state === "closed" ? '<span class="pill">fermée</span>' : "",
-      s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
-      s.readyForPr ? '<span class="pill k-ok">prête pour la PR</span>' : "",
+      s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="activity" title="${esc(s.needsHuman)}">arbitrage nécessaire</button>` : "",
+      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Créer la PR depuis l\'onglet Activité">prête pour la PR</button>' : "",
+      alertPillsHTML(d),
       arch
         ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Revue d'architecture${s.architecture.by.length ? ` : ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
         : "",
@@ -459,7 +469,7 @@ export function mountReview(
     $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projets">L</a><a class="crumb" href="${base}" title="Revues du projet">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
-      <span class="sp"></span>
+      <span class="sp"></span>${participantChipsHTML(d)}
       <button class="btn pri" data-act="open-send" ${d.review.state === "closed" ? "disabled" : ""}>${isAuthor() ? "Envoyer la réponse" : "Envoyer la revue"}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
     <div class="t2">
       <div class="tabs">${tabBtn("overview", "Vue d'ensemble", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
@@ -1030,19 +1040,21 @@ export function mountReview(
     const d = S.data!;
     const s = d.summary;
     const r = d.review;
-    const banners: string[] = [];
-    // La dernière notification vers l'owner a échoué : il ne sait pas qu'une revue l'attend.
-    if (s.ownerUnreachable) {
-      const when = s.ownerUnreachable.at ? ` · ${ago(s.ownerUnreachable.at)}` : "";
-      banners.push(
-        `<div class="banner" style="--kc:var(--destructive)"><b>L'owner n'a pas pu être prévenu</b><span>${esc(s.ownerUnreachable.error)}${when}. ` +
-          `Le prochain événement réessaiera ; l'owner peut aussi reprendre avec <code class="mono">lr resume --key &lt;clé&gt;</code>.</span></div>`,
+    // Branche disparue : les branches proposées pour la rattacher se chargent à la première vue.
+    if (s.branchMissing && r.state === "open" && !S.link) {
+      S.link = { list: null, error: null };
+      api.linkCandidates(id).then(
+        (list) => {
+          if (S.link) S.link.list = list;
+          renderActivity();
+        },
+        (err) => {
+          if (S.link) S.link.error = (err as Error).message;
+          renderActivity();
+        },
       );
     }
-    if (s.needsHuman) banners.push(`<div class="banner" style="--kc:var(--warning)"><b>Arbitrage humain nécessaire</b><span>${esc(s.needsHuman)}. Les agents s'arrêtent ici.</span></div>`);
-    if (s.readyForPr) banners.push(`<div class="banner" style="--kc:var(--success)"><b>Prête pour la PR</b><span>Approuvée par ${esc(s.approvedBy.join(", "))}. L'owner la crée avec <code class="mono">lr create-pr --key &lt;clé&gt;</code>.</span></div>`);
-    // La raison vient de la règle d'approbation (summary.notReady) : autre reviewer, commits non publiés, architecture…
-    else if (s.approvedBy.length) banners.push(`<div class="banner" style="--kc:var(--info)"><b>Approuvée</b><span>par ${esc(s.approvedBy.join(", "))}, mais pas encore prête : ${esc(s.notReady ?? "")}.</span></div>`);
+    const banners = bannersHTML(d, { link: S.link?.list ?? null, linkError: S.link?.error ?? null, busy: S.acting });
 
     const events: { at: string; html: string }[] = [
       {
@@ -1067,6 +1079,8 @@ export function mountReview(
     ];
     el.innerHTML = `<div class="inner">
       ${banners.join("")}
+      ${decisionHTML(d, S.acting)}
+      ${participantsHTML(d)}
       <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Description</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Modifier</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Fermer la revue" : "Rouvrir la revue"}</button></div>
         <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">Pas de description.</span>'}</div>
@@ -1166,6 +1180,40 @@ export function mountReview(
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Raccourcis clavier</h3><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
         <p class="mut" style="font-size:11.5px;margin:14px 0 0">Sélectionnez du texte dans le code pour citer un passage précis.</p></div></div>`;
+    } else if (S.modal === "pr" && S.pr) {
+      const p = S.pr;
+      let content: string;
+      if (p.created) {
+        const sh = p.created.share;
+        const shared =
+          "error" in sh
+            ? `<div class="banner" style="--kc:var(--warning)"><b>Revue non partagée</b><span>${esc(sh.error)}. Relancez le partage avec « Synchroniser » (ou <code class="mono">lr sync</code>).</span></div>`
+            : `<p class="mut" style="font-size:12px">${sh.remote ? `Revue poussée vers ${esc(sh.remote)}.` : "Revue enregistrée localement (aucun remote origin)."}</p>`;
+        const link = /^https?:\/\//.test(p.created.url)
+          ? `<a href="${esc(p.created.url)}" target="_blank" rel="noreferrer noopener">${esc(p.created.url)}</a>`
+          : `<span class="mono">${esc(p.created.url || "(gh n'a pas donné d'adresse)")}</span>`;
+        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>Pull request créée</b><span>${link}</span></div>${shared}
+          <div class="mf"><span class="sp"></span><button class="btn pri" data-act="close">Fermer</button></div>`;
+      } else if (p.error && !p.preview) {
+        content = `<div class="banner" style="--kc:var(--destructive);margin-top:12px"><b>Impossible de créer la PR</b><span>${esc(p.error)}</span></div>
+          <div class="mf"><span class="sp"></span><button class="btn" data-act="close">Fermer</button></div>`;
+      } else if (!p.preview) {
+        content = '<p class="mut" style="margin:14px 0">Préparation de l\'aperçu…</p>';
+      } else {
+        const pv = p.preview;
+        content = `<div class="plabel">Commande</div><pre class="prompt">${esc(pv.command)}</pre>
+          <div class="plabel">Corps de la PR</div><pre class="prompt" style="max-height:min(320px,40vh)">${esc(pv.body)}</pre>
+          ${pv.notPushed ? `<div class="banner" style="--kc:var(--warning);margin-top:10px"><b>Avant de la créer</b><span>${esc(pv.notPushed)}</span></div>` : ""}
+          ${p.error ? `<div class="banner" style="--kc:var(--destructive);margin-top:10px"><b>Échec</b><span>${esc(p.error)}</span></div>` : ""}
+          <div class="mf"><span class="hint" style="margin:0">Créée avec gh (GitHub CLI), puis la revue est partagée.</span><span class="sp"></span><button class="btn" data-act="close">Annuler</button>
+            <button class="btn pri" data-act="pr-create" ${pv.notPushed || S.acting ? "disabled" : ""}>${S.acting ? "Création…" : "Créer la PR"}</button></div>`;
+      }
+      const keep = focusKey(el);
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Créer la pull request" tabindex="-1" style="width:min(680px,100%)">
+        <div class="mh"><h3>Créer la pull request</h3><span class="mut" style="font-size:12px">${esc(d.review.head)} → ${esc(d.review.base)}</span><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
+        ${content}</div></div>`;
+      // Le focus entre dans la fenêtre et y reste d'un rendu à l'autre (aperçu chargé, création, échec).
+      focusModal(el, keep);
     } else if (S.modal === "lightbox" && S.lightbox) {
       el.innerHTML = `<div class="overlay lb" data-act="close" role="dialog" aria-label="${esc(S.lightbox.alt)}"><button class="x" data-act="close" aria-label="Fermer">✕</button>
         <img src="${esc(S.lightbox.src)}" alt="${esc(S.lightbox.alt)}"></div>`;
@@ -1642,8 +1690,129 @@ export function mountReview(
   }
 
   function closeLayer() {
+    if (S.modal === "pr" && S.acting) return;
+    const wasPr = S.modal === "pr";
     S.modal = null;
+    S.pr = null;
     renderLayer();
+    if (wasPr) {
+      const back = S.prReturn?.isConnected ? S.prReturn : $('[data-act="pr-open"]');
+      S.prReturn = null;
+      back?.focus();
+    }
+  }
+
+  /* ---------- focus des fenêtres ---------- */
+
+  const FOCUSABLE = 'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled])';
+
+  /** L'élément de la fenêtre qui a le focus, désigné par son action et son texte (le rendu remplace les éléments). */
+  function focusKey(layer: HTMLElement): string | null {
+    const a = document.activeElement as HTMLElement | null;
+    return a && layer.contains(a) && a.dataset.act ? `${a.dataset.act}|${a.textContent}` : null;
+  }
+
+  /** Remet le focus sur le même élément qu'avant le rendu, sinon sur l'action principale, sinon sur la fenêtre. */
+  function focusModal(layer: HTMLElement, keep: string | null) {
+    const modal = layer.querySelector<HTMLElement>(".modal");
+    if (!modal) return;
+    const all = [...modal.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const same = keep ? all.find((b) => `${b.dataset.act}|${b.textContent}` === keep) : undefined;
+    // Pendant la création, le bouton est désactivé : le focus reste sur la fenêtre.
+    const target = same ?? (S.acting ? modal : (all.find((b) => b.classList.contains("pri")) ?? all.find((b) => b.closest(".mf")) ?? modal));
+    target.focus();
+  }
+
+  /** Tab et Maj+Tab restent dans la fenêtre « Créer la PR ». */
+  function trapTab(e: KeyboardEvent): boolean {
+    const modal = $(".modal");
+    if (S.modal !== "pr" || e.key !== "Tab" || !modal) return false;
+    const all = [...modal.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    e.preventDefault();
+    if (!all.length) return modal.focus(), true;
+    const i = all.indexOf(document.activeElement as HTMLElement);
+    const next = e.shiftKey ? (i <= 0 ? all.length - 1 : i - 1) : i < 0 || i === all.length - 1 ? 0 : i + 1;
+    all[next]!.focus();
+    return true;
+  }
+
+  /* ---------- décision humaine, PR, branche ---------- */
+
+  /** Lance une action de l'humain, une à la fois ; la vue est rechargée après. */
+  async function act<T>(run: () => Promise<T>, done: (res: T) => string): Promise<boolean> {
+    if (S.acting) return false;
+    S.acting = true;
+    renderActivity();
+    try {
+      const res = await run();
+      await load();
+      toast(done(res));
+      return true;
+    } catch (err) {
+      toast((err as Error).message, true);
+      return false;
+    } finally {
+      S.acting = false;
+      renderActivity();
+    }
+  }
+
+  async function decide(what: "approve" | "relaunch") {
+    const d = S.data!;
+    const n = d.publication?.n;
+    if (what === "approve") {
+      if (!confirm(`Approuver la publication ${n} de l'owner ?\nVotre verdict l'emporte sur ceux des reviewers ; l'owner est prévenu.`)) return;
+      const uid = d.publication!.uid;
+      await act(() => api.approve(id, uid), () => `Publication ${n} approuvée · owner prévenu`);
+    } else {
+      const active = d.participants.filter((p) => p.role === "reviewer" && p.state === "active").length;
+      const msg =
+        "Relancer les revues ?\n\n" +
+        "Les verdicts actuels (reviewers et humain) ne comptent plus" +
+        (active ? `, ${plural(active, "reviewer actif s'arrête", "reviewers actifs s'arrêtent")}` : "") +
+        ", et la limite de rounds repart de zéro.\nL'owner est prévenu pour lancer de nouveaux reviewers.";
+      if (!confirm(msg)) return;
+      await act(() => api.relaunch(id), () => "Revues relancées · owner prévenu");
+    }
+  }
+
+  async function openPr() {
+    // Le focus revient au bouton d'origine à la fermeture (ou à son remplaçant après un rendu).
+    S.prReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    S.pr = { preview: null, error: null, created: null };
+    S.modal = "pr";
+    renderLayer();
+    try {
+      const preview = await api.prPreview(id);
+      if (S.pr) S.pr.preview = preview;
+    } catch (err) {
+      if (S.pr) S.pr.error = (err as Error).message;
+    }
+    if (S.modal === "pr") renderLayer();
+  }
+
+  async function doCreatePr() {
+    if (!S.pr?.preview || S.acting) return;
+    S.acting = true;
+    S.pr.error = null;
+    renderLayer();
+    try {
+      const created = await api.createPr(id);
+      if (S.pr) S.pr.created = created;
+      toast("Pull request créée");
+    } catch (err) {
+      if (S.pr) S.pr.error = (err as Error).message;
+    } finally {
+      S.acting = false;
+      if (S.modal === "pr") renderLayer();
+    }
+  }
+
+  async function doLink() {
+    const branch = $<HTMLSelectElement>("#link-branch")?.value;
+    if (!branch) return;
+    const ok = await act(() => api.link(id, branch), (res) => `Revue rattachée à ${res.head}`);
+    if (ok) S.link = null;
   }
 
   /* ---------- événements ---------- */
@@ -1943,13 +2112,34 @@ export function mountReview(
         S.modal = "lightbox";
         renderLayer();
         break;
-      case "toggle-state":
+      case "toggle-state": {
+        const closing = S.data!.review.state === "open";
+        // Fermer prévient l'owner et les reviewers actifs, rouvrir l'owner (§10).
+        const agents = S.data!.participants.length > 0;
+        if (closing && !confirm(`Fermer la revue #${id} ?${agents ? "\nL'owner et les reviewers actifs sont prévenus et s'arrêtent." : ""}`)) break;
         try {
-          await api.patch(id, { state: S.data!.review.state === "open" ? "closed" : "open" });
+          await api.patch(id, { state: closing ? "closed" : "open" });
           await load();
+          toast(closing ? `Revue fermée${agents ? " · agents prévenus" : ""}` : `Revue rouverte${agents ? " · owner prévenu" : ""}`);
         } catch (err) {
           toast((err as Error).message, true);
         }
+        break;
+      }
+      case "approve":
+        await decide("approve");
+        break;
+      case "relaunch":
+        await decide("relaunch");
+        break;
+      case "pr-open":
+        await openPr();
+        break;
+      case "pr-create":
+        await doCreatePr();
+        break;
+      case "link":
+        await doLink();
         break;
     }
   };
@@ -2071,6 +2261,7 @@ export function mountReview(
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (trapTab(e)) return;
     const tg = e.target as HTMLElement;
     const field = tg.matches?.("textarea, input, select");
     if (e.key === "Escape") {

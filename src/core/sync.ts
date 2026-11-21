@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import type {
   Actor, Comment, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
@@ -170,6 +171,7 @@ const participant = (p: Participant): Participant => ({
   name: p.name,
   agent: true,
   joinedAt: p.joinedAt,
+  ...(p.knownRelaunch ? { knownRelaunch: p.knownRelaunch } : {}),
   ...(p.stopped ? { stopped: { at: p.stopped.at, reason: p.stopped.reason } } : {}),
 });
 const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) || cmp(a.pid, b.pid);
@@ -339,6 +341,7 @@ class Reader {
       name,
       agent: true,
       joinedAt: this.str(o, "joinedAt"),
+      ...(o.knownRelaunch !== undefined ? { knownRelaunch: this.str(o, "knownRelaunch") } : {}),
       ...(stopped ? { stopped } : {}),
     };
   }
@@ -554,6 +557,12 @@ export function mergeInto(r: Review, s: Snapshot): void {
   dedupeNames(r.participants);
   // Dernier « relancer les revues » : le plus récent gagne.
   if (theirs.relaunchedAt && (!r.relaunchedAt || theirs.relaunchedAt > r.relaunchedAt)) r.relaunchedAt = theirs.relaunchedAt;
+  // Un reviewer arrivé avant la relance (sur cette machine ou une autre : sa machine ne la
+  // connaissait pas encore) ne relit plus : il est arrêté comme s'il avait été là au moment de la
+  // relance (même date partout : fusion stable).
+  if (r.relaunchedAt) {
+    for (const p of r.participants) if (!p.stopped && beforeRelaunch(r, p)) p.stopped = { at: r.relaunchedAt, reason: "relaunched" };
+  }
 
   // Révisions : union par sha de tête (et rang), numérotées dans l'ordre de `at`.
   const local = keyed(r.revisions);

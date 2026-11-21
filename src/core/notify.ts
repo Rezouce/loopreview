@@ -238,7 +238,9 @@ export type ReviewEvent =
   /** `error` : la raison de l'échec, quand il a eu lieu ici. */
   | { event: "unreachable"; pid: Uid; error?: string }
   | { event: "approved"; round: Round }
-  | { event: "relaunched" | "closed" | "reopened"; by: string };
+  /** `at` : la date de la relance (`relaunchedAt`), qui identifie l'événement ; `by` absent quand elle vient d'une autre machine. */
+  | { event: "relaunched"; by?: string; at: string }
+  | { event: "closed" | "reopened"; by: string };
 
 /**
  * L'événement d'un round : publication de l'owner, approbation d'un humain, ou revue. Null pour un
@@ -263,13 +265,14 @@ export interface DeliveryReport {
   stopped?: true;
 }
 
-/** Ce que les participants de chaque revue avaient avant un import : rounds et arrêts. */
-export type Marks = Map<Uid, { rounds: Set<Uid>; stopped: Set<Uid> }>;
+/** Ce que les participants de chaque revue avaient avant un import : rounds, arrêts et dernière relance. */
+export type Marks = Map<Uid, { rounds: Set<Uid>; stopped: Set<Uid>; relaunchedAt: string | null }>;
 
 /** Identifiant d'un événement pour `notified` : jamais deux fois le même au même destinataire. */
 function eventId(e: ReviewEvent): string | null {
   if (e.event === "publication" || e.event === "review" || e.event === "approved") return e.round.uid;
   if (e.event === "stopped" || e.event === "unreachable") return `stopped:${e.pid}`;
+  if (e.event === "relaunched") return `relaunched:${e.at}`;
   return null;
 }
 
@@ -331,7 +334,7 @@ export class Notifier {
       case "approved":
         return `${e.round.author.name} (humain) a approuvé la revue`;
       case "relaunched":
-        return `${e.by} (humain) a relancé les revues : les reviewers actuels ne comptent plus, lancez-en de nouveaux`;
+        return `${e.by ? `${e.by} (humain)` : "L'humain (sur une autre machine)"} a relancé les revues : les reviewers actuels ne comptent plus, lancez-en de nouveaux`;
       case "closed":
         return `${e.by} a fermé la revue`;
       case "reopened":
@@ -492,7 +495,11 @@ export class Notifier {
   marks(): Marks {
     const m: Marks = new Map();
     for (const r of this.store.list()) {
-      m.set(r.uid, { rounds: new Set(r.rounds.map((x) => x.uid)), stopped: new Set(r.participants.filter((p) => p.stopped).map((p) => p.pid)) });
+      m.set(r.uid, {
+        rounds: new Set(r.rounds.map((x) => x.uid)),
+        stopped: new Set(r.participants.filter((p) => p.stopped).map((p) => p.pid)),
+        relaunchedAt: r.relaunchedAt ?? null,
+      });
     }
     return m;
   }
@@ -517,6 +524,8 @@ export class Notifier {
           .filter((p) => p.stopped && p.stopped.reason !== "relaunched" && !known?.stopped.has(p.pid))
           .map((p): ReviewEvent => (p.stopped!.reason === "unreachable" ? { event: "unreachable", pid: p.pid } : { event: "stopped", pid: p.pid })),
       ];
+      // Relance importée : l'owner d'ici lance de nouveaux reviewers (une seule fois par relance, via `notified`).
+      if (r.state === "open" && r.relaunchedAt && r.relaunchedAt !== known?.relaunchedAt) events.push({ event: "relaunched", at: r.relaunchedAt });
       const last = pubs.at(-1);
       const sent = last && r.state === "open" && last.uid === lastPublication(r)?.uid ? last : null;
       if (sent) events.unshift({ event: "publication", round: sent });

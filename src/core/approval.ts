@@ -1,5 +1,5 @@
 import { reviewTypeOf } from "./manifest.ts";
-import type { Actor, Participant, Review, ReviewerInfo, Round, Verdict } from "./model.ts";
+import type { Actor, Participant, Review, ReviewerInfo, ReviewSummary, Round, Verdict } from "./model.ts";
 
 /**
  * Règles de publication et d'approbation, sans accès à git : ce qui est publié, qui compte pour
@@ -31,6 +31,16 @@ export function publications(r: Review): Round[] {
 
 export const lastPublication = (r: Review): Round | null => publications(r).at(-1) ?? null;
 
+/**
+ * Publications qui comptent pour la limite de rounds : celles qui suivent le dernier « relancer les
+ * revues ». Relancer à la limite donne à l'owner et à ses nouveaux reviewers une nouvelle série de
+ * `maxRounds` publications, sinon la relance n'aurait aucun effet (l'humain devrait trancher à nouveau).
+ */
+export function limitedPublications(r: Review): number {
+  const pubs = publications(r);
+  return r.relaunchedAt ? pubs.filter((x) => x.at >= r.relaunchedAt!).length : pubs.length;
+}
+
 /** Révision publiée : celle de la dernière publication. Sans owner (revue créée depuis l'interface), la dernière révision. */
 export function publishedRevision(r: Review): number {
   return lastPublication(r)?.revision ?? r.revisions[r.revisions.length - 1]!.n;
@@ -58,8 +68,16 @@ export function onLastPublication(r: Review, x: Round): boolean {
   return x.revision >= publishedRevision(r);
 }
 
+/**
+ * Le reviewer a rejoint avant la dernière relance : la relance que sa machine connaissait à son
+ * arrivée (`knownRelaunch`, absente s'il n'y en avait pas) est plus ancienne. Jamais par `joinedAt` :
+ * les horloges des machines de l'humain et du reviewer peuvent différer.
+ */
+export const beforeRelaunch = (r: Pick<Review, "relaunchedAt">, p: Participant) =>
+  p.role === "reviewer" && !!r.relaunchedAt && (p.knownRelaunch ?? "") < r.relaunchedAt;
+
 /** Un reviewer compte pour l'approbation : ni relancé, ni arrivé avant le dernier « relancer les revues ». */
-export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && !(r.relaunchedAt && p.joinedAt < r.relaunchedAt);
+export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && !beforeRelaunch(r, p);
 
 /** Dernier verdict de `match` sur la dernière publication ; « Commentaires » ne remplace pas un verdict. */
 function lastVerdict(r: Review, match: (x: Round) => boolean): Verdict | null {
@@ -170,10 +188,25 @@ export function decide(
     else if (gaveUp.length && human?.verdict !== "changes") {
       const why = (x: ReviewerInfo) => (x.state === "unreachable" ? `${x.name} est injoignable` : `${x.name} a arrêté`);
       needsHuman = `pas de consensus : ${gaveUp.map(why).join(", ")} sans approuver`;
-    } else if (publications(r).length >= r.maxRounds && reasons.length) needsHuman = `limite de ${r.maxRounds} publications atteinte`;
+    } else if (limitedPublications(r) >= r.maxRounds && reasons.length) needsHuman = `limite de ${r.maxRounds} publications atteinte`;
   }
   return { ready: !reasons.length, notReady: reasons.length ? reasons.join(" ; ") : null, needsHuman, approvedBy, reviewers };
 }
 
 /** Portée de la publication : celle du manifeste courant. */
 export const publicationScope = (r: Review) => (reviewTypeOf(r.manifests.at(-1)?.data) === "architecture" ? "architecture" : undefined);
+
+/**
+ * Pourquoi la PR ne peut pas être créée d'ici alors que la règle d'approbation est satisfaite :
+ * branche introuvable ou en retard sur la tête publiée (null sinon). La revue n'est alors pas
+ * présentée comme prête (interface, compteur des projets).
+ */
+export function prBlocked(s: Pick<ReviewSummary, "branchMissing" | "branchBehind" | "state">): string | null {
+  if (s.state !== "open") return null;
+  if (s.branchMissing) return "la branche est introuvable, rattachez-la";
+  if (s.branchBehind) return "la branche locale est en retard sur la tête publiée, mettez-la à jour";
+  return null;
+}
+
+/** La revue est présentée comme prête pour la PR : la règle du §5, et une branche d'où la créer. */
+export const shownReady = (s: Pick<ReviewSummary, "readyForPr" | "branchMissing" | "branchBehind" | "state">) => s.readyForPr && !prBlocked(s);

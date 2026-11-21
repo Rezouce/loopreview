@@ -1,16 +1,16 @@
-import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, type ParseArgsConfig } from "node:util";
-import { Agents, behindAdvice, prBody, type OwnerPublishResult, type ReviewerPublishResult } from "../core/agents.ts";
+import { Agents, type OwnerPublishResult, type ReviewerPublishResult } from "../core/agents.ts";
 import { buildContext } from "../core/context.ts";
 import { VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
 import { parseNotify } from "../core/keys.ts";
 import type { Actor, ReviewSummary } from "../core/model.ts";
 import { deliveryLines, Notifier, type DeliveryOptions, type DeliveryReport } from "../core/notify.ts";
+import { createPr, planPr } from "../core/pr.ts";
 import { configDir, Projects } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { Share, type SyncReport } from "../core/share.ts";
@@ -336,43 +336,14 @@ const COMMANDS: Record<string, Handler> = {
     const ref = ctx.agents.key(values.key);
     if (ref.participant.role !== "owner") throw new ReviewError("create-pr est réservé à l'owner.", 403);
     const r = ref.review;
-    const s = ctx.reviews.summary(r);
-    // Rien n'est perdu, mais la PR partirait d'une branche qui n'a pas ce qui a été relu.
-    if (s.branchBehind) {
-      const head = r.revisions.find((x) => x.n === s.published)!.head;
-      throw new ReviewError(`La branche locale ${r.head} est en retard sur la tête publiée. ${behindAdvice(head)}`);
-    }
-    if (!s.readyForPr) throw new ReviewError(`La revue #${r.id} n'est pas prête pour la PR : ${s.notReady}.`);
-    const body = prBody(r, s);
-    const cmd = ["pr", "create", "--base", r.base, "--head", r.head, "--title", r.title];
-    const shown = `gh ${cmd.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")} --body-file <corps>`;
-    const pushed = branchPushed(ctx, r.head);
     if (values["dry-run"]) {
-      if (values.json) return json(ctx, { command: ["gh", ...cmd, "--body-file", "<corps>"], body, branchPushed: pushed === null });
-      ctx.io.out(`${shown}\n\n${body}\n` + (pushed ? `\nAvant de la créer : ${pushed}\n` : ""));
+      const plan = planPr(ctx.reviews, r);
+      if (values.json) return json(ctx, { command: ["gh", ...plan.args, "--body-file", "<corps>"], body: plan.body, branchPushed: plan.notPushed === null });
+      ctx.io.out(`${plan.command}\n\n${plan.body}\n` + (plan.notPushed ? `\nAvant de la créer : ${plan.notPushed}\n` : ""));
       return;
     }
-    if (pushed) throw new ReviewError(pushed);
-    const dir = mkdtempSync(join(tmpdir(), "lr-pr-"));
-    const file = join(dir, "body.md");
-    writeFileSync(file, body);
-    let url: string;
-    try {
-      const res = spawnSync("gh", [...cmd, "--body-file", file], { cwd: ctx.reviews.root, encoding: "utf8", windowsHide: true });
-      if (res.error) throw new ReviewError(`Impossible de lancer gh : ${res.error.message}`);
-      if (res.status !== 0) throw new ReviewError(res.stderr.trim() || "gh pr create a échoué.");
-      url = res.stdout.trim().split("\n").pop() ?? "";
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
     // La PR existe : un échec du partage de la revue est signalé, pas annulé.
-    let share: { remote: string | null } | { error: string };
-    try {
-      const report = new Share(ctx.reviews).push([r.id]);
-      share = report.errors.length ? { error: report.errors[0]!.message } : { remote: report.remote };
-    } catch (e) {
-      share = { error: (e as Error).message };
-    }
+    const { url, share } = createPr(ctx.reviews, r);
     if ("error" in share) ctx.io.err(`lr : attention, PR créée mais revue non poussée : ${share.error} (relancez lr sync)\n`);
     if (values.json) return json(ctx, { url, share });
     ctx.io.out(`Pull request créée : ${url}\n` + ("remote" in share ? (share.remote ? `Revue poussée vers ${share.remote}.\n` : "Revue enregistrée localement (aucun remote origin).\n") : ""));
@@ -436,16 +407,6 @@ function rememberSkillTargets(ctx: Ctx, targets: string[]) {
   } catch {}
   mkdirSync(dir, { recursive: true });
   writeFileSync(file, JSON.stringify({ targets: [...new Set([...known, ...targets])] }, null, 1));
-}
-
-/** null si la branche est poussée et à jour, sinon ce qu'il faut faire. */
-function branchPushed(ctx: Ctx, branch: string): string | null {
-  const root = ctx.reviews.root;
-  const up = spawnSync("git", ["rev-parse", "--abbrev-ref", `${branch}@{upstream}`], { cwd: root, encoding: "utf8", windowsHide: true });
-  if (up.status !== 0) return `la branche ${branch} n'est pas poussée : git push -u origin ${branch}`;
-  const upstream = up.stdout.trim();
-  if (g.revParse(root, upstream) !== g.revParse(root, branch)) return `la branche ${branch} n'est pas à jour sur ${upstream} : git push`;
-  return null;
 }
 
 function ownerJson(res: OwnerPublishResult) {
