@@ -331,7 +331,35 @@ describe("skills", () => {
     }
   });
 
-  it("install into --dir, into ~/.claude or ~/.codex, and remember the targets", async () => {
+  it("moves skills off ~/.codex/skills, even when an earlier lr self-update asks for it with --dir", async () => {
+    const config = mkdtempSync(join(tmpdir(), "lr-config-"));
+    const home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    const env = { LR_HOME: config };
+    const legacy = join(home, ".codex", "skills");
+    const agentsDir = join(home, ".agents", "skills");
+    const saved = () => JSON.parse(readFileSync(join(config, "skills.json"), "utf8")).targets;
+    try {
+      mkdirSync(join(legacy, "loopreview-owner"), { recursive: true });
+      writeFileSync(join(config, "skills.json"), JSON.stringify({ targets: [legacy] }));
+      // A local install leaves the old global target alone: a later self-update still migrates it.
+      expect((await lrWith({ env, home }, scratch, "install-skills", "--local")).code).toBe(0);
+      expect(existsSync(join(legacy, "loopreview-owner"))).toBe(true);
+      expect(saved()).toContain(legacy);
+      // The call the published lr self-update makes with the new binary.
+      const res = await lrWith({ env, home }, scratch, "install-skills", "--dir", legacy, "--json");
+      expect(res.code, res.err).toBe(0);
+      expect(res.json().written).toEqual(SKILLS.map((n) => join(agentsDir, n, "SKILL.md")));
+      expect(res.json().removed).toEqual([join(legacy, "loopreview-owner")]);
+      expect(existsSync(join(legacy, "loopreview-owner"))).toBe(false);
+      expect(saved()).not.toContain(legacy);
+      expect(saved()).toContain(agentsDir);
+    } finally {
+      rmSync(config, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("install into --dir, globally or locally for every harness, and remember the targets", async () => {
     const config = mkdtempSync(join(tmpdir(), "lr-config-"));
     const home = mkdtempSync(join(tmpdir(), "lr-home-"));
     const env = { LR_HOME: config };
@@ -339,28 +367,55 @@ describe("skills", () => {
       const dir = join(scratch, "skills");
       const res = await lrWith({ env, home }, repo.dir, "install-skills", "--dir", dir);
       expect(res.code, res.err).toBe(0);
+      expect(res.out).toContain(`Skills installed:
+  ${dir}
+`);
       for (const name of SKILLS) {
         expect(readFileSync(join(dir, name, "SKILL.md"), "utf8")).toBe(readFileSync(join(root, name, "SKILL.md"), "utf8"));
-        expect(res.out).toContain(join(dir, name, "SKILL.md"));
+        expect(res.out).toContain(`    ${name}
+`);
+
       }
       // An old version is overwritten.
       writeFileSync(join(dir, SKILLS[0]!, "old.md"), "x");
       await lrWith({ env, home }, repo.dir, "install-skills", "--dir", dir);
       expect(existsSync(join(dir, SKILLS[0]!, "old.md"))).toBe(false);
 
-      const none = await lrWith({ env, home }, repo.dir, "install-skills");
-      expect(none.code).toBe(2);
-      expect(none.err).toContain("specify --for claude|codex or --dir");
-      mkdirSync(join(home, ".codex"));
-      const auto = await lrWith({ env, home }, scratch, "install-skills", "--json");
-      expect(auto.json().written).toEqual(SKILLS.map((s) => join(home, ".codex", "skills", s, "SKILL.md")));
-      expect((await lrWith({ env, home }, scratch, "install-skills", "--for", "claude")).code).toBe(0);
-      expect(existsSync(join(home, ".claude", "skills", "loopreview-reviewer", "SKILL.md"))).toBe(true);
-      expect((await lrWith({ env, home }, scratch, "install-skills", "--for", "vim")).code).toBe(2);
+      // Global (default): ~/.claude/skills for Claude Code, ~/.agents/skills for the other harnesses.
+      mkdirSync(join(home, ".codex", "skills", "loopreview-owner"), { recursive: true });
+      const global = await lrWith({ env, home }, scratch, "install-skills", "--json");
+      expect(global.code, global.err).toBe(0);
+      const homes = [join(home, ".claude", "skills"), join(home, ".agents", "skills")];
+      expect(global.json()).toEqual({
+        scope: "global",
+        written: homes.flatMap((h) => SKILLS.map((s) => join(h, s, "SKILL.md"))),
+        // The copy an earlier version left where Codex no longer looks is removed.
+        removed: [join(home, ".codex", "skills", "loopreview-owner")],
+      });
+      for (const h of homes) expect(readFileSync(join(h, "loopreview-owner", "manifest.md"), "utf8")).toBe(readFileSync(join(root, "loopreview-owner", "manifest.md"), "utf8"));
+      expect(existsSync(join(home, ".codex", "skills", "loopreview-owner"))).toBe(false);
+      expect((await lrWith({ env, home }, scratch, "install-skills", "--global")).out).toContain(`  ${homes[1]} (Codex, Gemini CLI, OpenCode, Cursor…)
+    loopreview-owner
+`);
+
+      // Local: in the current folder.
+      const project = join(scratch, "project");
+      mkdirSync(project);
+      const local = await lrWith({ env, home }, project, "install-skills", "--local");
+      expect(local.code, local.err).toBe(0);
+      expect(local.out).toContain("Skills installed (local):");
+      for (const d of [".claude", ".agents"]) expect(existsSync(join(project, d, "skills", "loopreview-reviewer", "SKILL.md"))).toBe(true);
+
+      // Mutually exclusive scopes, and the removed --for explains what replaced it.
+      expect((await lrWith({ env, home }, scratch, "install-skills", "--local", "--global")).err).toContain("mutually exclusive");
+      const old = await lrWith({ env, home }, scratch, "install-skills", "--for", "codex");
+      expect(old.code).toBe(2);
+      expect(old.err).toContain("--for was removed: lr install-skills now installs for every harness at once");
       expect(JSON.parse(readFileSync(join(config, "skills.json"), "utf8")).targets).toEqual([
         dir,
-        join(home, ".codex", "skills"),
-        join(home, ".claude", "skills"),
+        ...homes,
+        join(project, ".claude", "skills"),
+        join(project, ".agents", "skills"),
       ]);
     } finally {
       rmSync(config, { recursive: true, force: true });

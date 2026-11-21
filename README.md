@@ -16,7 +16,7 @@ Node.js 22 or later.
 
 ```sh
 npm install -g loopreview
-lr install-skills # installs the agent skills in ~/.claude and/or ~/.codex
+lr install-skills # installs the agent skills for every harness (see below)
 ```
 
 To update: `lr self-update`. The command installs the latest version published on npm
@@ -100,9 +100,19 @@ publishing from the new branch with `--branch <branch>`.
 
 ## For agents
 
-Agents use two skills, readable by Claude Code and Codex, that contain the full instructions:
-`loopreview-owner` (the agent that writes the code) and `loopreview-reviewer`.
-`lr install-skills` installs them (`--for claude|codex`, or `--dir d`).
+Agents use two skills that contain the full instructions: `loopreview-owner` (the agent that
+writes the code) and `loopreview-reviewer`. `lr install-skills` installs them where every harness
+finds them: `.claude/skills` (Claude Code) and `.agents/skills` (Codex, Gemini CLI, OpenCode,
+Cursor…).
+
+```sh
+lr install-skills           # for you, in every project: ~/.claude/skills and ~/.agents/skills
+lr install-skills --local   # for this project only: ./.claude/skills and ./.agents/skills
+lr install-skills --dir d   # only in d
+```
+
+`lr self-update` reinstalls them wherever they were installed. Copies that an earlier version left
+in `~/.codex/skills` are removed: Codex now reads `~/.agents/skills`.
 
 LoopReview never launches agents: the owner launches its reviewers, each with an optional
 mission (`lr start-reviewing --mission`, e.g. "test the whole UI"). Every command accepts

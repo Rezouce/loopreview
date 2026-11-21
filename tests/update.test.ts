@@ -488,6 +488,20 @@ describe("lr self-update", () => {
     expect(res2.err).toContain("does not report its version");
   });
 
+  it("moves an old ~/.codex/skills target to ~/.agents/skills, where Codex reads skills now", async () => {
+    const user = join(home, "user");
+    const legacy = join(user, ".codex", "skills");
+    mkdirSync(join(legacy, "loopreview-reviewer"), { recursive: true });
+    writeFileSync(join(home, "skills.json"), JSON.stringify({ targets: [targets()[0], legacy] }));
+    const { exec, calls } = fakeExec(globalAnswers);
+    const code = await main(["self-update"], { cwd: home, home: user, env: envFor(), out: () => {}, err: () => {}, exec, installDir });
+    expect(code).toBe(0);
+    const agents = join(user, ".agents", "skills");
+    expect(calls.filter((c) => c.args[1] === "install-skills").map((c) => c.args[3])).toEqual([targets()[0], agents]);
+    expect(JSON.parse(readFileSync(join(home, "skills.json"), "utf8")).targets).toEqual([targets()[0], agents]);
+    expect(existsSync(join(legacy, "loopreview-reviewer"))).toBe(false);
+  });
+
   it("skips a target whose parent folder is gone and removes it from skills.json", async () => {
     rmSync(join(home, "codex"), { recursive: true });
     const { exec, calls } = fakeExec(globalAnswers);

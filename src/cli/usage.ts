@@ -23,8 +23,11 @@ Reviewer
 All agents
   resume --key K [--notify <contact>]
                                    The participant's full context; --notify changes the contact
-  install-skills [--for claude|codex] [--dir d]
-                                   Installs the owner and reviewer skills (the agents' instructions)
+  install-skills [--global | --local] [--dir d]
+                                   Installs the owner and reviewer skills (the agents' instructions) for
+                                   every harness: in .claude/skills (Claude Code) and .agents/skills (Codex,
+                                   Gemini CLI, OpenCode, Cursor…), under your home folder (--global, the
+                                   default) or the current folder (--local); --dir d: only in d
 
 Humans
   serve [--port 4747] [--no-open]  Web UI at http://127.0.0.1:<port>

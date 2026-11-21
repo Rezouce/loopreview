@@ -59,7 +59,7 @@ export const COMMAND_OPTIONS = {
   "stop-reviewing": { key: { type: "string" } },
   close: { key: { type: "string" }, undo: { type: "boolean" } },
   "create-pr": { key: { type: "string" }, "dry-run": { type: "boolean" } },
-  "install-skills": { for: { type: "string" }, dir: { type: "string" } },
+  "install-skills": { global: { type: "boolean" }, local: { type: "boolean" }, dir: { type: "string" }, for: { type: "string" } },
   "self-update": { force: { type: "boolean" } },
   serve: { port: { type: "string" }, "no-open": { type: "boolean" } },
   sync: { remote: { type: "string" } },
@@ -391,17 +391,23 @@ const COMMANDS: Record<string, Handler> = {
 
   "install-skills"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["install-skills"]);
-    noPositionals(positionals, "lr install-skills [--for claude|codex] [--dir d]");
-    if (values.for !== undefined && values.dir !== undefined) throw new UsageError("--for and --dir are mutually exclusive.");
-    if (values.for !== undefined && values.for !== "claude" && values.for !== "codex") throw new UsageError(`--for expects claude or codex (got: ${values.for}).`);
-    const home = ctx.io.home ?? homedir();
-    let targets: string[];
-    if (values.dir !== undefined) targets = [resolve(ctx.io.cwd, values.dir)];
-    else if (values.for) targets = [join(home, `.${values.for}`, "skills")];
-    else {
-      targets = [".claude", ".codex"].filter((d) => existsSync(join(home, d))).map((d) => join(home, d, "skills"));
-      if (!targets.length) throw new UsageError(`Neither ${join(home, ".claude")} nor ${join(home, ".codex")} exists: specify --for claude|codex or --dir <folder>.`);
+    noPositionals(positionals, "lr install-skills [--global | --local] [--dir d]");
+    if (values.for !== undefined) {
+      throw new UsageError(
+        "--for was removed: lr install-skills now installs for every harness at once (.claude/skills for Claude Code, " +
+          ".agents/skills for Codex, Gemini CLI, OpenCode, Cursor…). Use --global (default) or --local.",
+      );
     }
+    if ([values.global, values.local, values.dir !== undefined].filter(Boolean).length > 1) {
+      throw new UsageError("--global, --local and --dir are mutually exclusive.");
+    }
+    const home = ctx.io.home ?? homedir();
+    const scope = values.dir !== undefined ? "dir" : values.local ? "local" : "global";
+    const dir = values.dir === undefined ? null : resolve(ctx.io.cwd, values.dir);
+    // An earlier lr self-update asks the new binary for --dir ~/.codex/skills, a folder Codex no
+    // longer reads: install into ~/.agents/skills instead, and retire the old target.
+    const legacy = dir !== null && samePath(dir, legacySkillDir(home));
+    const targets = dir === null ? skillHomes(scope === "local" ? ctx.io.cwd : home) : [legacy ? join(home, ".agents", "skills") : dir];
     const src = skillsSource();
     const written: string[] = [];
     for (const target of targets) {
@@ -413,9 +419,21 @@ const COMMANDS: Record<string, Handler> = {
         written.push(join(dest, "SKILL.md"));
       }
     }
-    rememberSkillTargets(ctx, targets);
-    if (values.json) return json(ctx, { written });
-    ctx.io.out(`Skills installed:\n${written.map((w) => `  ${w}\n`).join("")}`);
+    const retire = scope === "global" || legacy;
+    const removed = retire ? removeLegacySkills(home) : [];
+    rememberSkillTargets(ctx, targets, retire ? legacySkillDir(home) : null);
+    if (values.json) return json(ctx, { scope, written, removed });
+    const where = (t: string) => (t.endsWith(join(".claude", "skills")) ? " (Claude Code)" : t.endsWith(join(".agents", "skills")) ? " (Codex, Gemini CLI, OpenCode, Cursor…)" : "");
+    ctx.io.out(
+      `Skills installed${scope === "dir" ? "" : ` (${scope})`}:
+` +
+        targets.map((t) => `  ${t}${where(t)}
+${SKILLS.map((n) => `    ${n}
+`).join("")}`).join("") +
+        (removed.length ? `Old copies removed (Codex no longer reads ~/.codex/skills):
+${removed.map((d) => `  ${d}
+`).join("")}` : ""),
+    );
   },
 
   async "self-update"(args, ctx) {
@@ -472,7 +490,18 @@ const COMMANDS: Record<string, Handler> = {
     }
     say(after === before ? `LoopReview reinstalled (version ${before})\n` : `LoopReview ${before} → ${after ?? "unknown version"}\n`);
     // A target whose parent folder is gone (~/.codex deleted…) is not recreated.
-    const known = skillTargets(io.env);
+    // ~/.codex/skills (earlier versions of lr) becomes ~/.agents/skills, which Codex reads now.
+    const home = io.home ?? homedir();
+    const legacy = legacySkillDir(home);
+    const remembered = skillTargets(io.env);
+    const known = remembered.some((t) => samePath(t, legacy))
+      ? [...new Set(remembered.map((t) => (samePath(t, legacy) ? join(home, ".agents", "skills") : t)))]
+      : remembered;
+    if (known !== remembered) {
+      mkdirSync(join(home, ".agents"), { recursive: true });
+      saveSkillTargets(io.env, known);
+      removeLegacySkills(home);
+    }
     const gone = known.filter((dir) => !existsSync(dirname(dir)));
     if (gone.length) saveSkillTargets(io.env, known.filter((dir) => !gone.includes(dir)));
     const skills = known
@@ -492,6 +521,31 @@ const COMMANDS: Record<string, Handler> = {
   },
 };
 
+/**
+ * Where the skills go so that every harness finds them, under a home folder (global) or the
+ * current folder (local): `.claude/skills` for Claude Code (OpenCode and Cursor read it too), and
+ * `.agents/skills`, the shared location of Codex, Gemini CLI, OpenCode, Cursor and others.
+ */
+function skillHomes(base: string): string[] {
+  return [join(base, ".claude", "skills"), join(base, ".agents", "skills")];
+}
+
+/** Codex used to read ~/.codex/skills: earlier versions of lr installed there. */
+const legacySkillDir = (home: string) => join(home, ".codex", "skills");
+
+/** Removes the copies an earlier lr left in ~/.codex/skills, so no stale skill stays around. */
+function removeLegacySkills(home: string): string[] {
+  const removed: string[] = [];
+  for (const name of SKILLS) {
+    const dir = join(legacySkillDir(home), name);
+    if (existsSync(dir)) {
+      rmSync(dir, { recursive: true, force: true });
+      removed.push(dir);
+    }
+  }
+  return removed;
+}
+
 /** Targets of the skills already installed (~/.loopreview/skills.json). */
 function skillTargets(env: Io["env"]): string[] {
   try {
@@ -508,8 +562,15 @@ function saveSkillTargets(env: Io["env"], targets: string[]) {
 }
 
 /** Targets of the installed skills, so that lr self-update reinstalls them. */
-function rememberSkillTargets(ctx: Ctx, targets: string[]) {
-  saveSkillTargets(ctx.io.env, [...new Set([...skillTargets(ctx.io.env), ...targets])]);
+function rememberSkillTargets(ctx: Ctx, targets: string[], retired: string | null) {
+  const kept = skillTargets(ctx.io.env).filter((t) => retired === null || !samePath(t, retired));
+  saveSkillTargets(ctx.io.env, [...new Set([...kept, ...targets])]);
+}
+
+/** Two absolute paths name the same folder (case-insensitive on Windows and macOS). */
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => (process.platform === "linux" ? resolve(p) : resolve(p).toLowerCase());
+  return norm(a) === norm(b);
 }
 
 function ownerJson(res: OwnerPublishResult) {
