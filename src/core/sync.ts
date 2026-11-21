@@ -1,8 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import type {
-  Actor, Comment, CommentAction, Manifest, ManifestVersion, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread, ThreadStatus,
-  ThreadTarget, Uid, Verdict,
+  Actor, Comment, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
+  ThreadStatus, ThreadTarget, Uid, Verdict,
 } from "./model.ts";
 import { KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
 
@@ -95,6 +95,9 @@ export interface SnapshotReview {
   createdAt: string;
   metaAt: string;
   revisions: SnapshotRevision[];
+  /** Agents de la revue (absent des snapshots écrits avant : lu comme []). Jamais leurs clés ni leurs contacts. */
+  participants: Participant[];
+  relaunchedAt?: string;
 }
 
 export interface SnapshotComment {
@@ -158,7 +161,16 @@ export interface Snapshot {
 }
 
 const revHead = (r: Review, n: number) => (r.revisions.find((x) => x.n === n) ?? r.revisions.at(-1)!).head;
-const actor = (a: Actor): Actor => ({ name: a.name, agent: !!a.agent });
+const actor = (a: Actor): Actor => ({ name: a.name, agent: !!a.agent, ...(a.pid ? { pid: a.pid } : {}) });
+const participant = (p: Participant): Participant => ({
+  pid: p.pid,
+  role: p.role,
+  name: p.name,
+  agent: true,
+  joinedAt: p.joinedAt,
+  ...(p.stopped ? { stopped: { at: p.stopped.at, reason: p.stopped.reason } } : {}),
+});
+const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) || cmp(a.pid, b.pid);
 
 /** Premier commentaire en tête, puis les autres commentaires publiés par date (puis uid). */
 function publishedOrder(t: Thread): Comment[] {
@@ -244,6 +256,8 @@ export function exportReview(r: Review): Snapshot {
       createdAt: r.createdAt,
       metaAt: r.metaAt ?? r.createdAt,
       revisions: [...r.revisions].sort((a, b) => cmp(a.at, b.at) || cmp(a.head, b.head)).map((v) => ({ head: v.head, base: v.base, at: v.at })),
+      participants: (r.participants ?? []).map(participant).sort(byJoin),
+      ...(r.relaunchedAt ? { relaunchedAt: r.relaunchedAt } : {}),
     },
     threads,
     rounds,
@@ -305,7 +319,25 @@ class Reader {
     const o = this.obj(v, "author");
     const name = this.str(o, "name");
     if (!name.trim()) this.fail("nom d'auteur vide");
-    return { name, agent: o.agent === true };
+    return { name, agent: o.agent === true, ...(o.pid !== undefined ? { pid: this.uid(o.pid, "pid d'auteur") } : {}) };
+  }
+  participant(v: unknown): Participant {
+    const o = this.obj(v, "participant");
+    const name = this.str(o, "name");
+    if (!name.trim()) this.fail("nom de participant vide");
+    let stopped: Participant["stopped"];
+    if (o.stopped !== undefined) {
+      const s = this.obj(o.stopped, "stopped");
+      stopped = { at: this.str(s, "at"), reason: this.oneOf(s, "reason", ["stopped", "unreachable", "relaunched"] as const) };
+    }
+    return {
+      pid: this.uid(o.pid, "pid"),
+      role: this.oneOf(o, "role", ["owner", "reviewer"] as const),
+      name,
+      agent: true,
+      joinedAt: this.str(o, "joinedAt"),
+      ...(stopped ? { stopped } : {}),
+    };
   }
   arr(o: Obj, k: string): unknown[] {
     const v = o[k];
@@ -323,7 +355,10 @@ function readReview(raw: unknown): SnapshotReview {
     return { head: R.sha(v, "head"), base: R.sha(v, "base"), at: R.str(v, "at") };
   });
   if (!revisions.length) R.fail("aucune révision");
+  const participants = o.participants === undefined ? [] : R.arr(o, "participants").map((x) => R.participant(x));
   return {
+    participants,
+    ...opt("relaunchedAt", R.str(o, "relaunchedAt", true)),
     uid: R.uid(o.uid),
     title: R.str(o, "title"),
     description: R.str(o, "description"),
@@ -405,7 +440,10 @@ function readRound(file: string, raw: unknown): SnapshotRound {
 function readManifest(file: string, raw: unknown): SnapshotManifest {
   const R = new Reader(file);
   const o = R.obj(raw, "manifeste");
-  const { manifest, errors } = validateManifest(o.data, { media: (ref) => (MEDIA_ID.test(ref) ? null : "identifiant de média attendu") });
+  const { manifest, errors } = validateManifest(o.data, {
+    media: (ref) => (MEDIA_ID.test(ref) ? null : "identifiant de média attendu"),
+    requireReview: false,
+  });
   if (!manifest) R.fail(`manifeste refusé (${errors[0]?.path || "racine"} : ${errors[0]?.message})`);
   return { uid: R.uid(o.uid), revision: R.sha(o, "revision"), at: R.str(o, "at"), author: R.actor(o.author), data: o.data as Manifest };
 }
@@ -495,6 +533,22 @@ export function mergeInto(r: Review, s: Snapshot): void {
     Object.assign(r, { title: theirs.title, description: theirs.description, state: theirs.state, maxRounds: theirs.maxRounds, metaAt: theirs.metaAt });
   } else r.metaAt = mine;
   r.shared ??= { head: theirs.head, base: theirs.base };
+
+  // Participants : union par pid ; un arrêt ne s'annule pas, le plus ancien gagne.
+  const people = new Map((r.participants ??= []).map((p) => [p.pid, p]));
+  for (const sp of theirs.participants) {
+    const p = people.get(sp.pid);
+    if (!p) {
+      const copy = participant(sp);
+      r.participants.push(copy);
+      people.set(copy.pid, copy);
+    } else if (sp.stopped && (!p.stopped || sp.stopped.at < p.stopped.at || (sp.stopped.at === p.stopped.at && sp.stopped.reason < p.stopped.reason))) {
+      p.stopped = { at: sp.stopped.at, reason: sp.stopped.reason };
+    }
+  }
+  r.participants.sort(byJoin);
+  // Dernier « relancer les revues » : le plus récent gagne.
+  if (theirs.relaunchedAt && (!r.relaunchedAt || theirs.relaunchedAt > r.relaunchedAt)) r.relaunchedAt = theirs.relaunchedAt;
 
   // Révisions : union par sha de tête (et rang), numérotées dans l'ordre de `at`.
   const local = keyed(r.revisions);
@@ -632,6 +686,7 @@ export function reviewFromSnapshot(id: number, s: Snapshot, now = new Date().toI
     threads: [],
     rounds: [],
     manifests: [],
+    participants: [],
     viewed: {},
     nextId: 1,
   };

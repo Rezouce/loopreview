@@ -1,11 +1,11 @@
 import { mapRange } from "./linemap.ts";
 import type {
-  FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, SymbolPosition, ThreadTarget,
+  FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
 } from "./model.ts";
-import { ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES } from "./model.ts";
+import { ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
 
 /**
- * Manifeste d'une revue (lr describe) : validation du format, motifs glob des composants,
+ * Manifeste d'une revue (lr publish) : validation du format, motifs glob des composants,
  * cibles des fils hors lignes et report des lignes des symboles. Module sans accès disque :
  * l'interface peut l'importer.
  */
@@ -31,6 +31,11 @@ export interface ValidateEnv {
   lineCount?: (path: string) => number | null;
   /** Vérifie un média (`before` / `after`) : message d'erreur, ou null s'il convient. */
   media?: (ref: string, path: string) => string | null;
+  /**
+   * `review` est requis à l'envoi (par défaut). Les snapshots partagés le lisent sans l'exiger :
+   * un manifeste enregistré avant ce champ reste importable.
+   */
+  requireReview?: boolean;
 }
 
 type Obj = Record<string, unknown>;
@@ -134,8 +139,13 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
   // Chemins nettoyés avant les vérifications : git ne trouve pas « src\a.ts », et « ./a.ts#f » doit
   // être reconnu comme doublon de « a.ts#f ».
   const input = cleanInputPaths(raw);
-  c.keys(input, "", ["version", "summary", "attention", "media", "components", "diagrams", "symbols"]);
+  c.keys(input, "", ["version", "review", "summary", "attention", "media", "components", "diagrams", "symbols"]);
   if (input.version !== 1) c.add("version", `version attendue : 1 (reçu : ${show(input.version)})`);
+  c.oneOf(input, "review", "", REVIEW_TYPES, env.requireReview !== false);
+  // Revue d'architecture : le code n'est pas prêt, ses symboles n'ont pas encore de lignes à relire.
+  if (input.review === "architecture" && input.symbols !== undefined) {
+    c.add("symbols", "interdit dans une revue d'architecture : publiez les symboles avec la revue du code (review: \"code\")");
+  }
   c.text(input, "summary", "", false);
 
   for (const [a, p] of c.list(input, "attention", "")) {
@@ -270,6 +280,9 @@ function cleanInputPaths(input: Record<string, unknown>): Record<string, unknown
 function cleanPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
 }
+
+/** Type de revue d'un manifeste : un manifeste enregistré avant le champ `review` vaut `code`. */
+export const reviewTypeOf = (m: Manifest | null | undefined): ReviewType => m?.review ?? "code";
 
 export const formatIssues = (errors: ManifestIssue[]) => errors.map((e) => `  - ${e.path || "(racine)"} : ${e.message}`).join("\n");
 

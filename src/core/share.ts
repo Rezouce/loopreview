@@ -44,6 +44,13 @@ export interface PullReport {
   errors: { uid: string; message: string }[];
 }
 
+export interface SyncReport {
+  remote: string | null;
+  /** Null sans remote. */
+  pulled: PullReport | null;
+  pushed: PushReport;
+}
+
 export interface RemoteOptions {
   remote?: string;
   noRemote?: boolean;
@@ -216,7 +223,7 @@ export class Share {
   /* ---------- commandes ---------- */
 
   /**
-   * lr push : écrit le snapshot (parent : la ref locale), puis avec un remote, récupère la ref
+   * Push : écrit le snapshot (parent : la ref locale), puis avec un remote, récupère la ref
    * distante ; si elle n'est pas un ancêtre de la ref locale, importe son contenu et écrit un
    * snapshot à deux parents avant de pousser.
    */
@@ -274,7 +281,7 @@ export class Share {
     }
   }
 
-  /** lr pull : récupère les snapshots du remote et importe chacun (création si l'uid est inconnu). */
+  /** Pull : récupère les snapshots du remote et importe chacun (création si l'uid est inconnu). */
   pull(opts: RemoteOptions = {}): PullReport {
     const remote = this.remote(opts);
     if (!remote) throw new ReviewError("Aucun remote origin : précisez --remote <nom>.", 400);
@@ -301,6 +308,18 @@ export class Share {
       }
     }
     return report;
+  }
+
+  /**
+   * lr sync et le bouton « Synchroniser » : pull, puis push de toutes les revues. Sans remote
+   * (aucun origin et aucun demandé), les snapshots sont seulement écrits en local.
+   */
+  sync(opts: { remote?: string } = {}): SyncReport {
+    const remote = this.remote(opts);
+    const pulled = remote ? this.pull({ remote }) : null;
+    const ids = this.reviews.list().map((r) => r.id).sort((a, b) => a - b);
+    const pushed = this.push(ids, remote ? { remote, fetched: true } : { noRemote: true });
+    return { remote, pulled, pushed };
   }
 
   /** Après un import, la ref locale avance jusqu'au snapshot distant si la revue locale n'a rien de plus. */

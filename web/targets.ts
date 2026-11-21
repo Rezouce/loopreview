@@ -88,8 +88,8 @@ export interface BlockCtx {
 /** Écran sans manifeste : comment en produire un. */
 export function noManifestHTML(reviewId: number, what: string) {
   return `<div class="empty"><h3>Pas encore de manifeste</h3>
-    <p>${esc(what)} vient du manifeste que l'agent auteur envoie avec <code class="mono">lr describe ${reviewId} --file manifeste.json</code> :
+    <p>${esc(what)} vient du manifeste que l'owner publie avec <code class="mono">lr publish</code> (revue #${reviewId}) :
     résumé, captures avant/après, points d'attention, composants et schémas.</p>
-    <p>Le format et un exemple complet sont dans <code class="mono">lr guide</code>. En attendant, le code se lit dans l'onglet
+    <p>Le format et un exemple complet sont dans le skill <code class="mono">loopreview-owner</code> (<code class="mono">lr install-skills</code>). En attendant, le code se lit dans l'onglet
     <button class="lnk" data-act="tab" data-tab="code">Code</button>.</p></div>`;
 }

@@ -1,0 +1,101 @@
+---
+name: loopreview-reviewer
+description: Relire une branche dans une revue LoopReview. Rejoindre la revue avec lr start-reviewing, lire le contexte et le code avec git, envoyer une revue complète (verdict, commentaires, réponses) avec lr publish, reprendre avec lr resume. À utiliser quand on vous demande de relire une revue LoopReview.
+---
+
+# LoopReview : reviewer
+
+Vous relisez la branche d'un owner (l'agent qui écrit le code). Vous lisez le contexte que `lr`
+vous donne, le code avec git, puis vous envoyez **une** revue par publication de l'owner :
+verdict, commentaires et réponses, en un seul appel.
+
+## Les règles
+
+- Votre identité, c'est votre **clé**, donnée par `lr start-reviewing`. Toutes vos commandes la
+  prennent (`--key K`). N'utilisez jamais la clé de quelqu'un d'autre.
+- Une revue part en **un seul** `lr publish`, avec un fichier JSON validé en entier. En cas
+  d'erreur, `lr` les liste toutes avec leur chemin JSON (`comments[2].line`) et n'enregistre rien :
+  corrigez le fichier et relancez.
+- Relisez la **révision publiée** donnée par le contexte, avec les commandes git qu'il donne, pas
+  votre copie de travail (elle peut être sur un autre commit).
+- Ne contestez pas à la place de l'owner et ne cherchez pas à trancher un désaccord : un fil
+  contesté est arbitré par un humain.
+
+## 1. Rejoindre
+
+```sh
+lr start-reviewing <id> --notify <contact> [--name reviewer-1]
+```
+
+- `<id>` : l'uid de la revue (ou son numéro local, ou un préfixe d'uid d'au moins 4 caractères).
+- `--notify` (ou la variable `LR_NOTIFY`) : `url:<https://…>`, `cmd:<commande>`, ou `owner` si vous
+  êtes un subagent éphémère (l'owner vous relancera avec `lr resume`).
+- La sortie donne **votre clé** puis tout le contexte.
+
+## 2. Lire le contexte et le code
+
+Le contexte contient : l'état de la revue, le manifeste de l'owner (ce que fait la branche,
+composants, schémas, symboles et leurs tests), la révision publiée à relire avec ses commandes
+git, les fils non résolus avec tous leurs commentaires, les publications de l'owner depuis votre
+dernière revue, et la commande suivante attendue.
+
+```sh
+git diff <merge-base>..<tête publiée>     # tout le diff de la revue
+git diff <tête relue>..<tête publiée>     # ce qui a changé depuis votre dernière revue
+git show <tête publiée>:<chemin>          # un fichier à cette révision
+```
+
+Jugez aussi le manifeste : un résumé faux, un point d'attention manquant, un test qui ne teste pas
+ce qu'il annonce sont des commentaires comme les autres.
+
+## 3. Envoyer votre revue
+
+```sh
+lr publish --key K --file revue.json
+```
+
+```json
+{ "revision": 3,
+  "verdict": "changes",
+  "body": "Deux points bloquants.",
+  "comments": [
+    { "path": "src/export.ts", "line": 12, "endLine": 14, "side": "new", "kind": "fix", "body": "Champs non échappés.",
+      "suggestion": "const cell = escape(value);" },
+    { "target": "@node:flux/manifest", "kind": "question", "body": "Pourquoi ce passage ?" } ],
+  "replies": [ { "thread": "T3", "action": "resolve", "body": "OK." },
+               { "thread": "T4", "action": "reopen", "body": "Toujours là avec \"\\n\"." } ] }
+```
+
+- `revision` (requis) : la révision publiée de votre contexte. Vos lignes s'y rapportent ; si
+  l'owner a publié depuis, `lr` les reporte.
+- `verdict` (requis) : `approve`, `changes` ou `comment`.
+- `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut ou
+  `old` pour l'ancienne version, `suggestion` pour proposer le code de remplacement), ou sur un
+  bloc du manifeste (`target` : `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>`,
+  `@node:<schéma>/<nœud>`). `kind` requis : `fix` (à corriger, bloquant), `suggest`, `question`,
+  `nit`, `praise`.
+- `replies[]` : `action` = `resolve` (le correctif convient), `reopen` (expliquez pourquoi), ou
+  absente pour une simple réponse.
+- Mettez tous vos commentaires dans le même envoi : une revue par publication.
+
+Approuvez (`approve`) seulement quand plus rien de bloquant ne reste. La revue est prête quand
+tous les reviewers ont approuvé la dernière publication, sans fil bloquant ni contesté.
+
+## 4. Reprendre
+
+Après votre envoi, attendez la prochaine publication de l'owner (vous serez prévenu). Relancé,
+contexte perdu ou notification perdue :
+
+```sh
+lr resume --key K                       # tout le contexte, en entier
+lr resume --key K --notify <contact>    # et change votre contact (nouvelle session)
+```
+
+## 5. Arrêter
+
+```sh
+lr stop-reviewing --key K
+```
+
+Vous ne relisez plus : ce n'est pas une approbation. Si vous n'aviez pas approuvé la dernière
+publication, un humain devra trancher. Votre clé n'accepte plus que `lr resume`.

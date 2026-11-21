@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Actor, Comment, CommentAction, Review, Round, Thread } from "../src/core/model.ts";
+import type { Actor, Comment, CommentAction, Participant, Review, Round, Thread } from "../src/core/model.ts";
 import {
   contentKey, ensureShareFields, exportReview, mergeSnapshot, newUid, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson,
   SyncError, UID, type Snapshot,
@@ -35,6 +35,7 @@ function review(): Review {
     threads: [],
     rounds: [],
     manifests: [],
+    participants: [],
     viewed: {},
     nextId: 1,
   };
@@ -326,5 +327,58 @@ describe("fusion", () => {
     const a = review();
     const other = { ...snap(a), review: { ...snap(a).review, uid: "zzzzzzzzzz" } };
     expect(() => mergeSnapshot(a, other)).toThrow(SyncError);
+  });
+});
+
+describe("participants et relance", () => {
+  const owner: Participant = { pid: "pownerpown", role: "owner", name: "owner", agent: true, joinedAt: at(0) };
+  const rev1: Participant = { pid: "prevaprevb", role: "reviewer", name: "reviewer 1", agent: true, joinedAt: at(1) };
+  const rev2: Participant = { pid: "prevcprevd", role: "reviewer", name: "reviewer 2", agent: true, joinedAt: at(2) };
+
+  it("exporte les participants et la relance, avec le pid des auteurs", () => {
+    const a = review();
+    a.participants = [rev1, owner];
+    a.relaunchedAt = at(9);
+    const t = addThread(a, { uid: "taaaaaaaaa", author: { name: "reviewer 1", agent: true, pid: rev1.pid }, at: at(3), body: "x" });
+    addRound(a, { uid: "raaaaaaaaa", author: { name: "reviewer 1", agent: true, pid: rev1.pid }, at: at(3), threads: [t] });
+    const s = parseSnapshot(snapshotFiles(snap(a)));
+    expect(s.review.participants.map((p) => p.pid)).toEqual([owner.pid, rev1.pid]);
+    expect(s.review.relaunchedAt).toBe(at(9));
+    expect(s.threads[0]!.author).toEqual({ name: "reviewer 1", agent: true, pid: rev1.pid });
+    expect(s.rounds[0]!.author.pid).toBe(rev1.pid);
+    const b = reviewFromSnapshot(3, s);
+    expect(b.participants).toEqual([owner, rev1]);
+    expect(b.relaunchedAt).toBe(at(9));
+    // Un snapshot écrit avant les participants se lit encore.
+    const files = snapshotFiles(snap(review()));
+    const meta = JSON.parse(files.get("review.json")!);
+    delete meta.participants;
+    files.set("review.json", JSON.stringify(meta));
+    expect(parseSnapshot(files).review.participants).toEqual([]);
+    const bad = snapshotFiles(snap(a));
+    bad.set("review.json", JSON.stringify({ ...JSON.parse(bad.get("review.json")!), participants: [{ ...owner, role: "boss" }] }));
+    expect(() => parseSnapshot(bad)).toThrow(SyncError);
+  });
+
+  it("unit les participants par pid, garde l'arrêt le plus ancien et la relance la plus récente", () => {
+    const a = review();
+    a.participants = [owner, { ...rev1, stopped: { at: at(5), reason: "stopped" } }];
+    a.relaunchedAt = at(4);
+    const b = review();
+    b.participants = [owner, { ...rev1, stopped: { at: at(7), reason: "relaunched" } }, rev2];
+    b.relaunchedAt = at(7);
+    const ab = mergeSnapshot(a, snap(b));
+    const ba = mergeSnapshot(b, snap(a));
+    for (const m of [ab, ba]) {
+      expect(m.participants.map((p) => p.pid)).toEqual([owner.pid, rev1.pid, rev2.pid]);
+      expect(m.participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
+      expect(m.relaunchedAt).toBe(at(7));
+    }
+    expect(contentKey(ab)).toBe(contentKey(ba));
+    // Un arrêt ne s'annule pas : un snapshot sans arrêt ne le retire pas.
+    const c = review();
+    c.participants = [owner, rev1];
+    expect(mergeSnapshot(ab, snap(c)).participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
+    expect(mergeSnapshot(c, snap(ab)).participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
   });
 });

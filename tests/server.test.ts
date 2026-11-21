@@ -152,6 +152,7 @@ describe("API du manifeste", () => {
     await call("POST", `${P}/reviews`, { base: "main", head: "feat", author: { name: "codex", agent: true } });
     const { version } = reviews.describe(1, { name: "codex", agent: true }, {
       version: 1,
+      review: "code",
       summary: "Change la ligne 3.",
       media: [{ id: "shot", title: "Capture", after: "a.png" }],
       components: [{ id: "core", name: "Cœur", status: "modified", files: ["*.ts"] }],

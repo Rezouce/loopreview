@@ -1032,7 +1032,7 @@ export function mountReview(
     const r = d.review;
     const banners: string[] = [];
     if (s.needsHuman) banners.push(`<div class="banner" style="--kc:var(--warning)"><b>Arbitrage humain nécessaire</b><span>${esc(s.needsHuman)}. Les agents s'arrêtent ici.</span></div>`);
-    if (s.readyForPr) banners.push(`<div class="banner" style="--kc:var(--success)"><b>Prête pour la PR</b><span>Approuvée par ${esc(s.approvedBy.join(", "))}. Créez-la avec <code class="mono">lr pr ${r.id}</code>.</span></div>`);
+    if (s.readyForPr) banners.push(`<div class="banner" style="--kc:var(--success)"><b>Prête pour la PR</b><span>Approuvée par ${esc(s.approvedBy.join(", "))}. L'owner la crée avec <code class="mono">lr create-pr --key &lt;clé&gt;</code>.</span></div>`);
     else if (s.approvedBy.length) banners.push(`<div class="banner" style="--kc:var(--info)"><b>Approuvée</b><span>par ${esc(s.approvedBy.join(", "))}, mais il reste ${plural(s.blocking, "fil bloquant")}${s.counts.disputed ? ` et ${plural(s.counts.disputed, "fil contesté")}` : ""}.</span></div>`);
 
     const events: { at: string; html: string }[] = [
@@ -1139,7 +1139,7 @@ export function mountReview(
         ${isAuthor() ? '<p class="mut" style="font-size:12px;margin:10px 0">Vous êtes l\'auteur : vos réponses et vos fils partent aux relecteurs.</p>' : `<div class="verdicts">${V.map(([k, l, s]) => `<button class="vd v-${k}${S.verdict === k ? " on" : ""}" data-act="verdict" data-v="${k}"><b>${l}</b><span>${s}</span></button>`).join("")}</div>`}
         ${archBox}
         <textarea class="ta gen" placeholder="Message général (facultatif)">${esc(S.general)}</textarea>
-        <div class="plabel">Ce que les agents reçoivent <span class="mut" style="font-weight:400">· aussi via <span class="mono">lr feedback ${d.review.id}</span></span></div>
+        <div class="plabel">Ce que les agents reçoivent <span class="mut" style="font-weight:400">· aussi dans leur <span class="mono">lr resume</span></span></div>
         <pre class="prompt" id="prompt">…</pre>
         <div class="mf"><button class="btn" data-act="copy">Copier</button><span class="sp"></span><span class="hint" style="margin:0"><kbd>Ctrl</kbd>+<kbd>↵</kbd></span><button class="btn" data-act="close">Annuler</button><button class="btn pri" data-act="send" ${S.busy ? "disabled" : ""}>Envoyer</button></div>
       </div></div>`;

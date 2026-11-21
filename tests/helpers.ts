@@ -42,9 +42,21 @@ export const lines = (n: number, prefix = "line") => Array.from({ length: n }, (
 
 /** Lance la CLI en mémoire et renvoie code, sortie et erreurs. */
 export async function lr(dir: string, ...argv: string[]) {
+  return lrWith({}, dir, ...argv);
+}
+
+/** Comme lr, avec des variables d'environnement ou un dossier personnel (~) de test. */
+export async function lrWith(opts: { env?: Record<string, string>; home?: string }, dir: string, ...argv: string[]) {
   let out = "";
   let err = "";
-  const io: Io = { cwd: dir, env: { LR_HOME: CONFIG_DIR }, out: (s) => (out += s), err: (s) => (err += s), stdin: () => "" };
+  const io: Io = {
+    cwd: dir,
+    env: { LR_HOME: CONFIG_DIR, ...opts.env },
+    home: opts.home,
+    out: (s) => (out += s),
+    err: (s) => (err += s),
+    stdin: () => "",
+  };
   const code = await main(argv, io);
   return { code, out, err, json: () => JSON.parse(out) };
 }

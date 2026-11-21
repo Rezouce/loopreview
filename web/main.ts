@@ -89,7 +89,7 @@ async function renderHome() {
         ? `<div class="pgrid">${sorted.map(projectCard).join("")}</div>`
         : `<div class="rlist"><div class="empty"><h3>Aucun projet</h3>Ajoutez un dépôt git pour relire ses branches.<p><button class="btn pri" data-l="add">Ajouter un projet</button></p></div></div>`
     }
-    <div class="hint-box">Un dépôt s'ajoute aussi tout seul quand on lance <span class="mono">lr serve</span> ou <span class="mono">lr open</span> à l'intérieur.
+    <div class="hint-box">Un dépôt s'ajoute aussi tout seul quand on lance <span class="mono">lr serve</span> ou qu'un agent y crée une revue (<span class="mono">lr publish</span>).
       Retirer un projet ne supprime pas ses revues : elles restent dans son dossier <span class="mono">.git</span>.</div>
   </div>`;
   if (cleanup) cleanup();
@@ -242,7 +242,7 @@ async function renderProject(pid: string) {
     <div class="phead"><a class="logo" href="#/" title="Projets">L</a><a class="crumb" href="#/">Projets</a><span class="mut">/</span>
       <select class="pswitch" id="pswitch" aria-label="Changer de projet">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Masquer" : "Afficher"} les fermées (${closed})</button>` : ""}
-      <button class="btn" data-l="sync" title="Récupère les revues partagées par git (lr pull), puis partage les vôtres (lr push --all)">Synchroniser</button>
+      <button class="btn" data-l="sync" title="Récupère les revues partagées par git, puis partage les vôtres (lr sync)">Synchroniser</button>
       <button class="btn pri" data-l="new">Nouvelle revue</button></div>
     <div class="ppath mono" style="margin:-8px 0 14px">${esc(p.path)}</div>
     ${
@@ -250,8 +250,8 @@ async function renderProject(pid: string) {
         ? `<div class="rlist">${shown.map((s) => itemHTML(pid, s)).join("")}</div>`
         : `<div class="rlist"><div class="empty"><h3>Aucune revue ${showClosed ? "" : "ouverte"}</h3>Comparez deux branches avant d'ouvrir la vraie pull request.<p><button class="btn pri" data-l="new">Nouvelle revue</button></p></div></div>`
     }
-    <div class="hint-box">Les agents travaillent depuis le dépôt : <span class="mono">cd ${esc(p.path)}</span> puis <span class="mono">lr open --as codex</span>,
-      <span class="mono">lr comment</span>, <span class="mono">lr submit</span>, <span class="mono">lr wait</span>. Mode d'emploi : <span class="mono">lr guide</span>.</div>
+    <div class="hint-box">Les agents travaillent depuis le dépôt : <span class="mono">cd ${esc(p.path)}</span> puis l'owner crée la revue avec
+      <span class="mono">lr publish</span> et lance ses reviewers (<span class="mono">lr start-reviewing</span>). Mode d'emploi : les skills installés par <span class="mono">lr install-skills</span>.</div>
   </div>`;
   root.querySelector<HTMLSelectElement>("#pswitch")!.addEventListener("change", (e) => navigate(`#/p/${(e.target as HTMLSelectElement).value}`));
   bind((b) => {
@@ -288,7 +288,7 @@ function itemHTML(pid: string, s: ReviewSummary) {
   const badges = [
     s.state === "closed" ? '<span class="pill">fermée</span>' : "",
     s.branchMissing
-      ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe pas ici. Rattachez la revue : lr link ${s.id} <branche>`)}">branche introuvable</span>`
+      ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe pas ici. L'owner la rattache : lr publish --key <clé> --file p.json --branch <branche>`)}">branche introuvable</span>`
       : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
     s.readyForPr ? '<span class="pill k-ok">prête pour la PR</span>' : "",

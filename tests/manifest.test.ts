@@ -12,6 +12,7 @@ import type { Manifest } from "../src/core/model.ts";
 /** L'exemple de la spec, avec des fichiers dont on connaît le nombre de lignes. */
 const EXAMPLE = {
   version: 1,
+  review: "code",
   summary: "Markdown court : ce que fait la PR, du point de vue de l'utilisateur.",
   attention: [{ level: "risk", text: "La migration supprime la colonne legacy_id.", refs: ["comments", "db/migrations/0042.sql"] }],
   media: [
@@ -46,17 +47,29 @@ const EXAMPLE = {
 const env: ValidateEnv = {
   lineCount: (p) => ({ "src/comments/service.ts": 50, "tests/comments.test.ts": 60, "src/models/comment.ts": 10 })[p] ?? null,
   media: () => null,
+  // Les tests de forme ci-dessous n'écrivent pas `review` : il a son propre test.
+  requireReview: false,
 };
 const errorsOf = (m: unknown, e: ValidateEnv = env) => validateManifest(m, e).errors;
 const paths = (m: unknown, e: ValidateEnv = env) => errorsOf(m, e).map((x) => x.path);
 
 describe("validation du manifeste", () => {
   it("accepte un manifeste réduit au résumé, ou à sa seule version", () => {
-    expect(validateManifest({ version: 1, summary: "Ajoute l'export CSV." })).toEqual({
-      manifest: { version: 1, summary: "Ajoute l'export CSV." },
+    expect(validateManifest({ version: 1, review: "code", summary: "Ajoute l'export CSV." })).toEqual({
+      manifest: { version: 1, review: "code", summary: "Ajoute l'export CSV." },
       errors: [],
     });
-    expect(validateManifest({ version: 1 }).errors).toEqual([]);
+    expect(validateManifest({ version: 1, review: "architecture" }).errors).toEqual([]);
+  });
+
+  it("exige le type de revue et refuse les symboles d'une revue d'architecture", () => {
+    expect(validateManifest({ version: 1 }).errors).toEqual([{ path: "review", message: "valeur attendue : architecture, code (reçu : absent)" }]);
+    expect(validateManifest({ version: 1, review: "design" }).errors.map((e) => e.path)).toEqual(["review"]);
+    const arch = validateManifest({ ...EXAMPLE, review: "architecture" }, env).errors;
+    expect(arch.map((e) => e.path)).toEqual(["symbols"]);
+    expect(arch[0]!.message).toContain("interdit dans une revue d'architecture");
+    // Un snapshot partagé lit les manifestes enregistrés avant le champ.
+    expect(validateManifest({ version: 1, summary: "x" }, { requireReview: false }).errors).toEqual([]);
   });
 
   it("accepte l'exemple complet et remplit les valeurs par défaut", () => {
@@ -92,7 +105,7 @@ describe("validation du manifeste", () => {
       { id: "b", title: "C", before: "ok.png" },
       { id: "d e", title: "D", after: "bad.png" },
     ];
-    const e = errorsOf({ version: 1, media }, { media: (ref) => (ref === "bad.png" ? "fichier introuvable" : null) });
+    const e = errorsOf({ version: 1, review: "code", media }, { media: (ref) => (ref === "bad.png" ? "fichier introuvable" : null) });
     expect(e.map((x) => x.path)).toEqual(["media[2].id", "media[0]", "media[1].after", "media[3].id", "media[3].after"]);
     expect(e[2]!.message).toContain("type non accepté");
     expect(e[4]!.message).toBe("fichier introuvable");
@@ -236,6 +249,7 @@ describe("cibles des fils", () => {
     const { manifest } = validateManifest(
       {
         version: 1,
+        review: "code",
         attention: [{ level: "risk", text: "x", refs: ["./src/a.ts#f", "comments"] }],
         symbols: [{ path: "./src/a.ts", name: "f", line: 1, tests: [{ path: ".\\tests\\a.test.ts", name: "t", line: 1 }] }],
       },
@@ -245,7 +259,7 @@ describe("cibles des fils", () => {
     expect(manifest!.symbols![0]!.tests[0]!.path).toBe("tests/a.test.ts");
     expect(manifest!.attention![0]!.refs).toEqual(["src/a.ts#f", "comments"]);
     const dup = validateManifest(
-      { version: 1, symbols: [{ path: "./src/a.ts", name: "f", line: 1 }, { path: "src/a.ts", name: "f", line: 2 }] },
+      { version: 1, review: "code", symbols: [{ path: "./src/a.ts", name: "f", line: 1 }, { path: "src/a.ts", name: "f", line: 2 }] },
       { lineCount: () => 10 },
     );
     expect(dup.errors.map((e) => e.message)).toEqual(["symbole en double : src/a.ts#f"]);

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { commonDir } from "./git.ts";
-import type { Review } from "./model.ts";
+import type { LocalData, Review } from "./model.ts";
 import { ensureShareFields } from "./sync.ts";
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -68,8 +68,9 @@ export class Store {
     for (let attempt = 0; ; attempt++) {
       try {
         const r = JSON.parse(readFileSync(this.file(id), "utf8")) as Review;
-        // Revues enregistrées avant le manifeste.
+        // Revues enregistrées avant le manifeste, avant les participants.
         r.manifests ??= [];
+        r.participants ??= [];
         return r;
       } catch (e) {
         const code = (e as NodeJS.ErrnoException).code;
@@ -109,6 +110,33 @@ export class Store {
       const res = fn(r);
       r.updatedAt = new Date().toISOString();
       this.write(this.file(id), r);
+      return res;
+    });
+  }
+
+  /* ---------- local.json : clés et contacts des participants de cette machine ---------- */
+
+  get localFile() {
+    return join(this.dir, "local.json");
+  }
+
+  /** Clés de participants créées sur cette machine (jamais partagées). */
+  readLocal(): LocalData {
+    try {
+      const d = JSON.parse(readFileSync(this.localFile, "utf8")) as Partial<LocalData>;
+      return { keys: d.keys && typeof d.keys === "object" ? d.keys : {} };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return { keys: {} };
+      throw e;
+    }
+  }
+
+  /** Lit, modifie et réécrit local.json, sous le même verrou que les revues. */
+  updateLocal<T>(fn: (d: LocalData) => T): T {
+    return this.withLock(() => {
+      const d = this.readLocal();
+      const res = fn(d);
+      this.write(this.localFile, d);
       return res;
     });
   }
