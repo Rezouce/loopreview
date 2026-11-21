@@ -13,9 +13,9 @@ import { deliveryLines, Notifier, type DeliveryOptions, type DeliveryReport } fr
 import { createPr, planPr } from "../core/pr.ts";
 import { configDir, Projects } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
-import { installedBin, installMode, npm, runCommand, type Exec } from "../core/selfupdate.ts";
+import { installedBin, installMode, npm, npmFailure, npmLatest, runCommand, type Exec } from "../core/selfupdate.ts";
 import { Share, type SyncReport } from "../core/share.ts";
-import { fetchLatest, isNewer, PACKAGE, updateCheckDisabled, UpdateWatcher, writeCache } from "../core/update.ts";
+import { isNewer, PACKAGE, parseVersion, updateCheckDisabled, UpdateWatcher, writeCache } from "../core/update.ts";
 import { packageRoot, VERSION } from "../core/version.ts";
 import { USAGE } from "./usage.ts";
 
@@ -441,12 +441,13 @@ const COMMANDS: Record<string, Handler> = {
       );
     }
     const before = VERSION;
+    // La version vient de npm lui-même : même registre, proxy et authentification que l'installation.
     let latest: string | null = null;
     try {
-      latest = await fetchLatest({ env: io.env, current: before });
+      latest = npmLatest(exec, io.env);
       writeCache(io.env, { checkedAt: new Date((io.now ?? Date.now)()).toISOString(), latest });
     } catch (e) {
-      if (!values.force) throw new ReviewError(`Dernière version inconnue (${(e as Error).message}) : vérifiez la connexion, ou relancez avec --force.`);
+      if (!values.force) throw new ReviewError(`Dernière version inconnue (${(e as Error).message}) : vérifiez la configuration de npm (registre, proxy), ou relancez avec --force.`);
     }
     if (latest && !values.force && !isNewer(latest, before)) {
       if (values.json) return json(ctx, { updated: false, before, latest, after: before, skills: [] });
@@ -455,23 +456,37 @@ const COMMANDS: Record<string, Handler> = {
     }
     say(`Mise à jour de LoopReview ${before} → ${latest ?? "latest"} : npm install -g ${PACKAGE}@latest\n`);
     const res = npm(exec, ["install", "-g", `${PACKAGE}@latest`], io.env);
-    if (res.error || res.status !== 0) {
-      const why = res.error?.code === "ENOENT" ? "npm est introuvable dans le PATH" : res.error ? res.error.message : (res.stderr.trim() || res.stdout.trim() || `code ${res.status}`);
-      throw new ReviewError(`npm install -g ${PACKAGE}@latest a échoué : ${why}`);
-    }
+    if (res.error || res.status !== 0) throw new ReviewError(`npm install -g ${PACKAGE}@latest a échoué : ${npmFailure(res)}`);
     // Le nouveau binaire, lancé à part : le code en mémoire est celui de l'ancienne version.
     const bin = installedBin(mode.npmRoot);
-    const v = exec(process.execPath, [bin, "version"], { env: io.env });
-    const after = v.status === 0 && !v.error ? v.stdout.trim() : null;
-    say(`LoopReview ${before} → ${after ?? "version inconnue"}\n`);
-    const skills = skillTargets(io.env).map((dir) => {
-      const r = exec(process.execPath, [bin, "install-skills", "--dir", dir], { env: io.env });
-      const error = r.error ? r.error.message : r.status !== 0 ? r.stderr.trim() || `code ${r.status}` : null;
-      return { dir, ok: error === null, ...(error === null ? {} : { error }) };
-    });
-    if (values.json) json(ctx, { updated: true, before, latest, after, skills });
-    else if (!skills.length) io.out("Aucun skill à réinstaller (lr install-skills pour les installer).\n");
-    else io.out(`Skills réinstallés :\n${skills.map((s) => `  ${s.dir}${s.ok ? "" : ` : échec (${s.error})`}\n`).join("")}`);
+    const v = exec(process.execPath, [bin, "--version"], { env: io.env });
+    const after = v.status === 0 && !v.error && parseVersion(v.stdout.trim()) ? v.stdout.trim() : null;
+    // npm a réussi, mais la version installée n'est pas celle annoncée : ne pas crier victoire.
+    if (latest && isNewer(latest, before) && (!after || !isNewer(after, before))) {
+      throw new ReviewError(
+        `npm install -g ${PACKAGE}@latest a réussi, mais ${bin} ${after ? `est toujours en version ${after}` : "ne donne pas sa version"} (npm annonçait ${latest}).\n` +
+          `Causes possibles : un registre ou un miroir en retard (npm config get registry), des droits insuffisants sur ${mode.npmRoot} ` +
+          `(terminal administrateur ou sudo), ou une installation de Node différente de celle du PATH. Rien d'autre n'a été changé.`,
+      );
+    }
+    say(after === before ? `LoopReview réinstallé (version ${before})\n` : `LoopReview ${before} → ${after ?? "version inconnue"}\n`);
+    // Une cible dont le dossier parent a disparu (~/.codex supprimé…) n'est pas recréée.
+    const known = skillTargets(io.env);
+    const gone = known.filter((dir) => !existsSync(dirname(dir)));
+    if (gone.length) saveSkillTargets(io.env, known.filter((dir) => !gone.includes(dir)));
+    const skills = known
+      .filter((dir) => !gone.includes(dir))
+      .map((dir) => {
+        const r = exec(process.execPath, [bin, "install-skills", "--dir", dir], { env: io.env });
+        const error = r.error ? r.error.message : r.status !== 0 ? r.stderr.trim() || `code ${r.status}` : null;
+        return { dir, ok: error === null, ...(error === null ? {} : { error }) };
+      });
+    if (values.json) json(ctx, { updated: after !== before, before, latest, after, skills, removed: gone });
+    else {
+      if (skills.length) io.out(`Skills réinstallés :\n${skills.map((s) => `  ${s.dir}${s.ok ? "" : ` : échec (${s.error})`}\n`).join("")}`);
+      else if (!gone.length) io.out("Aucun skill à réinstaller (lr install-skills pour les installer).\n");
+      if (gone.length) io.out(`Cibles ignorées et retirées de skills.json (dossier parent disparu) :\n${gone.map((d) => `  ${d}\n`).join("")}`);
+    }
     return skills.every((s) => s.ok) ? 0 : 1;
   },
 };
@@ -485,13 +500,15 @@ function skillTargets(env: Io["env"]): string[] {
   return [];
 }
 
+function saveSkillTargets(env: Io["env"], targets: string[]) {
+  const dir = configDir(env);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "skills.json"), JSON.stringify({ targets }, null, 1));
+}
+
 /** Cibles des skills installés, pour que lr self-update les réinstalle. */
 function rememberSkillTargets(ctx: Ctx, targets: string[]) {
-  const dir = configDir(ctx.io.env);
-  const file = join(dir, "skills.json");
-  const known = skillTargets(ctx.io.env);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(file, JSON.stringify({ targets: [...new Set([...known, ...targets])] }, null, 1));
+  saveSkillTargets(ctx.io.env, [...new Set([...skillTargets(ctx.io.env), ...targets])]);
 }
 
 function ownerJson(res: OwnerPublishResult) {

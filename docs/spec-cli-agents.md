@@ -436,9 +436,16 @@ les plus anciennes sont notées reçues. Le bouton « Synchroniser » fait de m�
     avec la marche à suivre (`git pull`, `npm install`, `npm run build`). Un `node_modules` qui n'est
     pas celui de `npm root -g` (dépendance d'un projet, cache de npx) : refus, `npm install -g` ne le
     mettrait pas à jour.
-  - Déjà à jour (la dernière version du registre n'est pas plus récente) : le dit, sans rien
-    réinstaller. `--force` réinstalle quand même, et passe outre un registre injoignable.
-  - Une cible de skills en échec est signalée (sortie 1) sans arrêter les autres.
+  - La dernière version vient de npm lui-même (`npm view loopreview@latest version`, même appel sûr
+    que l'installation) : même registre, proxy et authentification (`.npmrc`) que `npm install`.
+  - Déjà à jour (cette version n'est pas plus récente) : le dit, sans rien réinstaller. `--force`
+    réinstalle quand même, et passe outre un `npm view` en échec.
+  - Après l'installation, la version est relue avec le nouveau binaire (`--version`). Si elle n'a pas
+    changé alors que npm en annonçait une plus récente (miroir en retard, droits sur `npm root -g`,
+    autre Node) : erreur qui l'explique, skills non réinstallés.
+  - Une cible de skills dont le dossier parent n'existe plus (`~/.codex` supprimé) n'est pas recréée :
+    elle est retirée de `skills.json`, et la sortie le dit. Une cible en échec est signalée (sortie 1)
+    sans arrêter les autres.
 - Vérification : `lr serve` interroge `https://registry.npmjs.org/loopreview/latest` (délai 5 s,
   `User-Agent: loopreview/<version>`, aucune autre donnée) au démarrage puis au plus une fois par 24 h
   tant qu'il tourne (minuterie `unref`, consultée toutes les heures), et garde le résultat dans

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, realpathSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
-import { PACKAGE } from "./update.ts";
+import { PACKAGE, parseVersion } from "./update.ts";
 
 type Env = Record<string, string | undefined>;
 
@@ -66,6 +66,25 @@ export function installMode(root: string, exec: Exec, env: Env): InstallMode {
   const npmRoot = res.stdout.trim().split(/\r?\n/).pop()!.trim();
   if (npmRoot && same(real(join(npmRoot, PACKAGE)), dir)) return { kind: "global", root: dir, npmRoot };
   return { kind: "local", root: dir, npmRoot };
+}
+
+/** Message d'échec d'un appel à npm. */
+export function npmFailure(res: ExecResult): string {
+  if (res.error?.code === "ENOENT") return "npm est introuvable dans le PATH";
+  if (res.error) return res.error.message;
+  return res.stderr.trim() || res.stdout.trim() || `code ${res.status}`;
+}
+
+/**
+ * Dernière version vue par npm lui-même (`npm view loopreview@latest version`) : même registre,
+ * même proxy et même authentification (.npmrc) que l'installation qui suit.
+ */
+export function npmLatest(exec: Exec, env: Env): string {
+  const res = npm(exec, ["view", `${PACKAGE}@latest`, "version"], env);
+  if (res.error || res.status !== 0) throw new Error(`npm view ${PACKAGE}@latest version a échoué : ${npmFailure(res)}`);
+  const version = res.stdout.trim().split(/\r?\n/).pop()?.trim().replace(/^['"]|['"]$/g, "") ?? "";
+  if (!parseVersion(version)) throw new Error(`npm view ${PACKAGE}@latest version : réponse inattendue (${res.stdout.trim() || "vide"})`);
+  return version;
 }
 
 /** Le binaire installé par npm, à lancer après la mise à jour (pas le code déjà en mémoire). */

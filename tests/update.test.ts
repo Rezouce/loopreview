@@ -408,6 +408,9 @@ function fakeExec(answer: (c: Call) => Partial<ExecResult> | undefined) {
 describe("lr self-update", () => {
   let globalRoot: string;
   let installDir: string;
+  /** Ce que répondent `npm view loopreview@latest version` et le nouveau `lr --version`. */
+  let published: string;
+  let installed: string;
   const targets = () => [join(home, "claude", "skills"), join(home, "codex", "skills")];
 
   beforeEach(() => {
@@ -415,17 +418,23 @@ describe("lr self-update", () => {
     installDir = join(globalRoot, "loopreview");
     mkdirSync(join(installDir, "dist"), { recursive: true });
     writeFileSync(join(installDir, "package.json"), JSON.stringify({ name: "loopreview", version: PKG_VERSION }));
+    for (const t of targets()) mkdirSync(join(t, ".."), { recursive: true });
     writeFileSync(join(home, "skills.json"), JSON.stringify({ targets: targets() }));
+    published = NEWER;
+    installed = NEWER;
   });
 
   const bin = () => join(globalRoot, "loopreview", "dist", "lr.js");
 
-  /** Réponses d'une installation globale qui passe à NEWER. */
+  /** Réponses d'une installation globale. */
   const globalAnswers = (c: Call): Partial<ExecResult> | undefined => {
     if (c.cmd === NPM && c.args.join(" ") === "root -g") return { stdout: `${globalRoot}\n` };
-    if (c.cmd === process.execPath && c.args[1] === "version") return { stdout: `${NEWER}\n` };
+    if (c.cmd === NPM && c.args.join(" ") === "view loopreview@latest version") return { stdout: `${published}\n` };
+    if (c.cmd === process.execPath && c.args[1] === "--version") return { stdout: `${installed}\n` };
     return undefined;
   };
+  /** Les étapes, en un mot chacune. */
+  const steps = (calls: Call[]) => calls.map((c) => (c.args[0] === bin() ? c.args[1] : c.args[0]));
 
   async function selfUpdate(exec: Exec, dir = installDir, ...args: string[]) {
     let out = "";
@@ -434,21 +443,26 @@ describe("lr self-update", () => {
     return { code, out, err };
   }
 
-  it("installation globale : npm install -g, puis le nouveau binaire réinstalle les skills de chaque cible", async () => {
-    reg = await registry(latest(NEWER));
+  it("installation globale : version demandée à npm, npm install -g, puis le nouveau binaire réinstalle les skills", async () => {
+    // Le registre direct n'est jamais interrogé : npm suit sa propre configuration (.npmrc, proxy).
+    reg = await registry(latest("0.0.1"));
     const { exec, calls, raw } = fakeExec(globalAnswers);
     const res = await selfUpdate(exec);
     expect(res.code, res.err).toBe(0);
     const win = process.platform === "win32" || undefined;
     expect(calls).toEqual([
       { cmd: NPM, args: ["root", "-g"], shell: win },
+      { cmd: NPM, args: ["view", "loopreview@latest", "version"], shell: win },
       { cmd: NPM, args: ["install", "-g", "loopreview@latest"], shell: win },
-      { cmd: process.execPath, args: [bin(), "version"], shell: undefined },
+      { cmd: process.execPath, args: [bin(), "--version"], shell: undefined },
       ...targets().map((t) => ({ cmd: process.execPath, args: [bin(), "install-skills", "--dir", t], shell: undefined })),
     ]);
+    expect(reg.hits).toHaveLength(0);
     // Sous Windows, npm.cmd passe par le shell en une ligne écrite par lr ; le nouveau lr, jamais.
-    expect(raw[1]).toEqual(win ? { cmd: "npm.cmd install -g loopreview@latest", args: [], shell: true } : { cmd: "npm", args: ["install", "-g", "loopreview@latest"], shell: undefined });
-    expect(raw.slice(2).every((c) => !c.shell)).toBe(true);
+    expect(raw[2]).toEqual(
+      win ? { cmd: "npm.cmd install -g loopreview@latest", args: [], shell: true } : { cmd: "npm", args: ["install", "-g", "loopreview@latest"], shell: undefined },
+    );
+    expect(raw.slice(3).every((c) => !c.shell)).toBe(true);
     expect(res.out).toContain(`Mise à jour de LoopReview ${PKG_VERSION} → ${NEWER}`);
     expect(res.out).toContain(`LoopReview ${PKG_VERSION} → ${NEWER}\n`);
     expect(res.out).toContain(`Skills réinstallés :\n  ${targets()[0]}\n  ${targets()[1]}\n`);
@@ -456,8 +470,36 @@ describe("lr self-update", () => {
     expect(readCache(envFor())!.latest).toBe(NEWER);
   });
 
+  it("version inchangée après l'installation (miroir en retard, droits) : erreur, skills non réinstallés", async () => {
+    installed = PKG_VERSION;
+    const { exec, calls } = fakeExec(globalAnswers);
+    const res = await selfUpdate(exec);
+    expect(res.code).toBe(1);
+    expect(res.err).toContain(`est toujours en version ${PKG_VERSION} (npm annonçait ${NEWER})`);
+    expect(res.err).toContain("miroir en retard");
+    expect(res.err).toContain("droits insuffisants");
+    expect(res.out).not.toContain(`LoopReview ${PKG_VERSION} → ${PKG_VERSION}`);
+    expect(steps(calls)).toEqual(["root", "view", "install", "--version"]);
+
+    // Version illisible : même chose.
+    const broken = fakeExec((c) => (c.args[1] === "--version" ? { status: 1, stderr: "SyntaxError" } : globalAnswers(c)));
+    const res2 = await selfUpdate(broken.exec);
+    expect(res2.code).toBe(1);
+    expect(res2.err).toContain("ne donne pas sa version");
+  });
+
+  it("ignore une cible dont le dossier parent a disparu et la retire de skills.json", async () => {
+    rmSync(join(home, "codex"), { recursive: true });
+    const { exec, calls } = fakeExec(globalAnswers);
+    const res = await selfUpdate(exec);
+    expect(res.code, res.err).toBe(0);
+    expect(calls.filter((c) => c.args[1] === "install-skills").map((c) => c.args[3])).toEqual([targets()[0]]);
+    expect(existsSync(join(home, "codex"))).toBe(false);
+    expect(res.out).toContain(`Cibles ignorées et retirées de skills.json (dossier parent disparu) :\n  ${targets()[1]}\n`);
+    expect(JSON.parse(readFileSync(join(home, "skills.json"), "utf8")).targets).toEqual([targets()[0]]);
+  });
+
   it("signale une cible de skills en échec, et un échec de npm", async () => {
-    reg = await registry(latest(NEWER));
     const failing = fakeExec((c) => (c.args.includes(targets()[1]!) ? { status: 1, stderr: "EACCES" } : globalAnswers(c)));
     const res = await selfUpdate(failing.exec);
     expect(res.code).toBe(1);
@@ -471,33 +513,34 @@ describe("lr self-update", () => {
   });
 
   it("déjà à jour : le dit sans rien réinstaller, sauf avec --force", async () => {
-    reg = await registry(latest(PKG_VERSION));
+    published = installed = PKG_VERSION;
     const { exec, calls } = fakeExec(globalAnswers);
     const res = await selfUpdate(exec);
     expect(res.code, res.err).toBe(0);
     expect(res.out).toBe(`LoopReview est à jour (version ${PKG_VERSION}).\n`);
-    expect(calls.map((c) => c.args.join(" "))).toEqual(["root -g"]);
+    expect(steps(calls)).toEqual(["root", "view"]);
 
     const forced = fakeExec(globalAnswers);
-    expect((await selfUpdate(forced.exec, installDir, "--force")).code).toBe(0);
-    expect(forced.calls.map((c) => c.args[0] === bin() ? c.args[1] : c.args[0])).toEqual(["root", "install", "version", "install-skills", "install-skills"]);
+    const again = await selfUpdate(forced.exec, installDir, "--force");
+    expect(again.code, again.err).toBe(0);
+    expect(again.out).toContain(`LoopReview réinstallé (version ${PKG_VERSION})`);
+    expect(steps(forced.calls)).toEqual(["root", "view", "install", "--version", "install-skills", "install-skills"]);
   });
 
-  it("registre injoignable : refus, sauf avec --force", async () => {
-    reg = await registry((res) => res.writeHead(500).end());
-    const { exec, calls } = fakeExec(globalAnswers);
+  it("npm view en échec (proxy, registre) : refus, sauf avec --force", async () => {
+    const down = (c: Call) => (c.args[0] === "view" ? { status: 1, stderr: "npm ERR! code ETIMEDOUT" } : globalAnswers(c));
+    const { exec, calls } = fakeExec(down);
     const res = await selfUpdate(exec);
     expect(res.code).toBe(1);
-    expect(res.err).toContain("HTTP 500");
+    expect(res.err).toContain("ETIMEDOUT");
     expect(res.err).toContain("--force");
-    expect(calls.map((c) => c.args.join(" "))).toEqual(["root -g"]);
-    const forced = fakeExec(globalAnswers);
+    expect(steps(calls)).toEqual(["root", "view"]);
+    const forced = fakeExec(down);
     expect((await selfUpdate(forced.exec, installDir, "--force")).code).toBe(0);
-    expect(forced.calls.some((c) => c.args[0] === "install")).toBe(true);
+    expect(steps(forced.calls)).toContain("install");
   });
 
   it("installation de développement (clone git, npm link) : refus avec la marche à suivre", async () => {
-    reg = await registry(latest(NEWER));
     const clone = join(home, "clone");
     mkdirSync(join(clone, ".git"), { recursive: true });
     const linked = join(home, "copie");
@@ -510,7 +553,6 @@ describe("lr self-update", () => {
       for (const step of ["git pull", "npm install", "npm run build"]) expect(res.err).toContain(step);
       expect(calls).toEqual([]);
     }
-    expect(reg.hits).toHaveLength(0);
   });
 
   it("copie locale d'un projet (node_modules hors de npm root -g) : refus", async () => {
