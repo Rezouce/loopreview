@@ -12,6 +12,14 @@ export function sameActor(a: Actor, b: Actor): boolean {
   return a.name === b.name;
 }
 
+/** Nom affiché d'un auteur : celui de son participant (renommé à la fusion s'il le fallait), sinon le nom écrit. */
+export function nameIn(participants: Participant[] | undefined, a: Actor): string {
+  return (a.pid && participants?.find((p) => p.pid === a.pid)?.name) || a.name;
+}
+export const displayName = (r: Pick<Review, "participants">, a: Actor) => nameIn(r.participants, a);
+/** Clé de regroupement d'un auteur : son pid s'il en a un, jamais un nom qui peut se répéter. */
+export const actorKey = (a: Actor) => (a.pid ? `pid:${a.pid}` : `name:${a.name}`);
+
 export const ownerOf = (r: Review): Participant | null => r.participants?.find((p) => p.role === "owner") ?? null;
 export const reviewersOf = (r: Review): Participant[] => (r.participants ?? []).filter((p) => p.role === "reviewer");
 
@@ -34,14 +42,20 @@ export function publishedRevisions(r: Review): number[] {
 }
 
 /**
- * Un round compte pour la dernière publication s'il est arrivé après elle, porte sur sa révision
- * (ou une plus récente : l'humain relit la dernière révision) et suit le dernier « relancer les revues ».
+ * Un round compte pour la dernière publication s'il suit le dernier « relancer les revues » et :
+ * - round d'un reviewer agent : il porte l'uid de cette publication (celle qu'il a relue) ;
+ * - sinon (humain, round écrit avant ce champ) : il est arrivé après elle, porte sur sa révision (ou
+ *   une plus récente : l'humain relit la dernière révision) et a sa portée. Un verdict sur une
+ *   architecture ne vaut jamais pour le code, même arrivé par synchronisation après une publication
+ *   du code sur la même tête.
  */
 export function onLastPublication(r: Review, x: Round): boolean {
+  if (r.relaunchedAt && x.at < r.relaunchedAt) return false;
   const pub = lastPublication(r);
+  if (x.publication) return x.publication === pub?.uid;
   if (pub && r.rounds.indexOf(x) <= r.rounds.indexOf(pub)) return false;
-  if (x.revision < publishedRevision(r)) return false;
-  return !r.relaunchedAt || x.at >= r.relaunchedAt;
+  if (pub && (x.scope ?? "code") !== (pub.scope ?? "code")) return false;
+  return x.revision >= publishedRevision(r);
 }
 
 /** Un reviewer compte pour l'approbation : ni relancé, ni arrivé avant le dernier « relancer les revues ». */
@@ -120,11 +134,11 @@ export function decide(
   const always: string[] = [];
   const last = lastPublication(r);
   if (last && last.scope === "architecture") always.push("la dernière publication est une revue d'architecture : publiez le code (review: \"code\")");
-  if (unpublished) always.push(unpublished);
   if (counts.headLost) {
     const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
     always.push(`la branche ne contient plus la tête publiée (${head}, reset ou rebase depuis la publication) : publiez l'état actuel (lr publish)`);
   }
+  if (unpublished) always.push(unpublished);
   if (human?.verdict === "approve") {
     const reasons = [...(open ? [] : ["la revue est fermée"]), ...always];
     return { ready: !reasons.length, notReady: reasons.length ? reasons.join(" ; ") : null, needsHuman: null, approvedBy, reviewers };
@@ -140,7 +154,10 @@ export function decide(
     const stopped = waiting.filter((x) => x.state !== "active");
     const pending = waiting.filter((x) => x.state === "active");
     if (stopped.length) reasons.push(`${names(stopped)} ${stopped.length > 1 ? "ont" : "a"} arrêté sans approuver`);
-    if (pending.length) reasons.push(`en attente de l'approbation de ${names(pending)}`);
+    const changes = pending.filter((x) => x.verdict === "changes");
+    const waitingFor = pending.filter((x) => x.verdict !== "changes");
+    if (changes.length) reasons.push(`${names(changes)} ${changes.length > 1 ? "demandent" : "demande"} des changements`);
+    if (waitingFor.length) reasons.push(`en attente de l'approbation de ${names(waitingFor)}`);
     if (counts.blocking) reasons.push(plural(counts.blocking, "fil bloquant", "fils bloquants"));
     if (counts.disputed) reasons.push(plural(counts.disputed, "fil contesté", "fils contestés"));
   }

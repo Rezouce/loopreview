@@ -1,5 +1,6 @@
+import { nameIn } from "./approval.ts";
 import { targetLabel, targetSection } from "./manifest.ts";
-import type { Actor, Comment, CommentAction, Kind, Manifest, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
+import type { Actor, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 /** Où se trouve un fil dans la révision du message (après commits et renommages). */
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
@@ -38,7 +39,8 @@ export const lineLabel = (t: Pick<Thread, "start" | "end" | "side">) =>
 const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
 
 export interface FeedbackInput {
-  review: Pick<Review, "id" | "title" | "base" | "head">;
+  /** `participants` : les noms affichés des agents viennent de leur participant (par pid). */
+  review: Pick<Review, "id" | "title" | "base" | "head"> & { participants?: Participant[] };
   author: Actor;
   role: Round["role"];
   verdict: Verdict;
@@ -68,7 +70,8 @@ export function renderFeedback(i: FeedbackInput): string {
     ? `publication de l'owner${arch ? " (revue d'architecture)" : ""}`
     : arch ? "demande de revue d'architecture" : "réponse de l'auteur";
   const what = i.role === "author" ? authorWhat : VERDICT_LABEL[i.verdict];
-  out.push(`${i.review.head} → ${i.review.base} · révision ${i.revision} · ${i.author.name}${i.author.agent ? " (agent)" : ""} · ${what}`);
+  const name = (a: Actor) => nameIn(i.review.participants, a);
+  out.push(`${i.review.head} → ${i.review.base} · révision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
   if (i.body.trim()) out.push("", i.body.trim());
 
   // Un fil ciblé est rangé sous sa section (`group`), dans l'ordre du manifeste ; un fil de code sous son fichier.
@@ -100,7 +103,7 @@ export function renderFeedback(i: FeedbackInput): string {
   for (const { thread: t, comment: c } of i.replies) {
     const pos = place(t);
     const title = c.action ? ACTION_LABEL[c.action] : "Réponse";
-    const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (fil de ${t.author.name})`];
+    const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (fil de ${name(t.author)})`];
     const root = t.comments[0]?.body.split("\n")[0];
     if (root) parts.push(`> ${root}`, "");
     if (c.body) parts.push(c.body);

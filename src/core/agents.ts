@@ -316,6 +316,15 @@ export class Agents {
     issues.throwIfAny();
 
     const publishedHead = r.revisions.find((x) => x.n === publishedRevision(r))!.head;
+    // Branche locale en retard sur la tête publiée (pas encore mise à jour, ou reset en arrière) :
+    // publier ferait reculer la revue sur du code déjà dépassé.
+    if (headSha !== publishedHead && g.hasCommit(this.root, publishedHead) && g.isAncestor(this.root, headSha, publishedHead)) {
+      throw new ReviewError(
+        `La branche locale ${branch} (${headSha.slice(0, 8)}) est en retard sur la tête publiée (${publishedHead.slice(0, 8)}) : ` +
+          "publier maintenant ferait reculer la revue. Mettez la branche à jour (git pull), puis relancez.",
+        409,
+      );
+    }
     if (!manifest && !replies.length && publishedHead === headSha && branch === r.head) {
       const last = lastPublication(r);
       throw new ReviewError(
@@ -471,6 +480,14 @@ export class Agents {
     const revision = pub?.revision ?? null;
     const threads = this.reviewerComments(r, o, revision, pub ? manifestOfPublication(r, pub) : null, issues);
     const replies = this.reviewerReplies(r, p, o, issues);
+    // « changes » sans fil bloquant laisserait l'owner sans rien à corriger : la boucle s'arrêterait.
+    if (o.verdict === "changes" && pub) {
+      const mine = new Map(r.threads.filter((t) => !t.draft && t.kind === "fix" && t.author.pid === p.pid).map((t) => [t.id, t.status as string]));
+      for (const rep of replies) if (rep.action && mine.has(rep.thread)) mine.set(rep.thread, rep.action === "resolve" ? "resolved" : "open");
+      if (!threads.some((t) => t.kind === "fix") && ![...mine.values()].some((st) => st === "open" || st === "fixed")) {
+        issues.add("verdict", "changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon utilisez comment");
+      }
+    }
     issues.throwIfAny();
 
     const actor = actorOf(p);
@@ -508,6 +525,7 @@ export class Agents {
         body,
         at: stamp(),
         revision: revision!,
+        publication: pub!.uid,
         threadIds: created.map((t) => t.id),
         commentRefs,
         ...(scope ? { scope } : {}),

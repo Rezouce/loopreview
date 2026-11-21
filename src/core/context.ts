@@ -1,4 +1,4 @@
-import { lastPublication, onLastPublication, publications } from "./approval.ts";
+import { displayName, lastPublication, onLastPublication, ownerOf, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
@@ -25,6 +25,8 @@ export interface ContextThread {
   author: string;
   /** Fil ouvert par le participant de ce contexte : lui seul (ou un humain) le résout ou le rouvre. */
   mine: boolean;
+  /** Le dernier commentaire publié est de l'owner : il a répondu, le fil attend le reviewer. */
+  answered: boolean;
   target?: string;
   label?: string;
   path: string;
@@ -81,6 +83,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   ];
 
   const manifest = r.manifests.at(-1) ?? null;
+  const owner = ownerOf(r);
   const place = reviews.placer(r, rev.n);
   const threads: ContextThread[] = r.threads
     .filter((t) => !t.draft && t.status !== "resolved")
@@ -90,8 +93,9 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
         id: `T${t.id}`,
         kind: t.kind,
         status: t.status,
-        author: t.author.name,
+        author: displayName(r, t.author),
         mine: t.author.pid === p.pid,
+        answered: !!owner && t.comments.filter((c) => !c.draft).at(-1)?.author.pid === owner.pid,
         ...(t.target ? { target: formatTarget(t.target), label: targetLabel(t.target, manifest?.data) } : {}),
         path: pos.path,
         side: pos.side,
@@ -104,7 +108,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
         comments: t.comments
           .filter((c) => !c.draft)
           .map((c) => ({
-            author: c.author.name,
+            author: displayName(r, c.author),
             body: c.body,
             ...(c.action ? { action: c.action } : {}),
             ...(c.fixedIn ? { fixedIn: c.fixedIn } : {}),
@@ -126,7 +130,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     rounds = pubs.filter((x) => r.rounds.indexOf(x) > from);
   }
   const roundItems = rounds.map((x) => ({
-    author: x.author.name,
+    author: displayName(r, x.author),
     role: x.role,
     verdict: x.verdict,
     publication: x.role === "author" && pubs.includes(x) ? pubs.indexOf(x) + 1 : null,
@@ -263,6 +267,14 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
   const r = ref.review;
   const arch = review === "architecture";
   if (r.state !== "open") return { text: "La revue est fermée. Pour la rouvrir :", command: `lr close --key ${k} --undo`, file: null, example: null };
+  if (s.branchBehind) {
+    return {
+      text: `La branche locale ${r.head} est en retard sur la tête publiée : rien n'est perdu, mettez-la à jour avant de continuer (lr publish et lr create-pr la refusent en retard) :`,
+      command: "git pull",
+      file: null,
+      example: null,
+    };
+  }
   if (s.readyForPr) return { text: "La revue est prête pour la PR. Créez-la (la branche doit être poussée) :", command: `lr create-pr --key ${k}`, file: null, example: null };
   if (s.needsHuman) {
     return {
@@ -272,9 +284,11 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
       example: null,
     };
   }
-  const toAnswer = threads.filter((t) => t.status === "open");
-  if (toAnswer.length) {
-    const replies = toAnswer.slice(0, 3).map((t, i) =>
+  // À traiter : les fils ouverts où l'owner n'a pas encore répondu (une question répondue attend le reviewer).
+  const toAnswer = threads.filter((t) => t.status === "open" && !t.answered);
+  const counted = s.reviewers.filter((x) => x.counted);
+  const archApproved = arch && counted.length > 0 && counted.every((x) => x.verdict === "approve");
+  const replies = toAnswer.slice(0, 3).map((t, i) =>
       i === 0
         ? arch
           ? { thread: t.id, action: "fixed", body: "Ce qui a changé dans le manifeste." }
@@ -283,6 +297,7 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
           ? { thread: t.id, action: "dispute", body: "Pourquoi ce n'est pas à corriger." }
           : { thread: t.id, body: "Réponse à la question." },
     );
+  if (toAnswer.length && !archApproved) {
     return {
       text: arch
         ? "Revue d'architecture : traitez chaque fil ouvert (corrigez le manifeste, contestez en expliquant pourquoi, ou répondez), " +
@@ -305,8 +320,7 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
     };
   }
   if (arch) {
-    const counted = s.reviewers.filter((x) => x.counted);
-    if (counted.length && counted.every((x) => x.verdict === "approve")) {
+    if (archApproved) {
       return {
         text:
           "L'architecture est approuvée. Implémentez-la et committez, puis publiez la revue du code : un manifeste " +
@@ -314,7 +328,11 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
           "une publication redemanderait une revue d'architecture.",
         command: `lr publish --key ${k} --file code.json`,
         file: "code.json",
-        example: { manifest: manifestExample("code"), message: "Le code de l'architecture approuvée." },
+        example: {
+          manifest: manifestExample("code"),
+          ...(toAnswer.length ? { replies: replies.map((x) => ({ thread: x.thread, body: "Réponse." })) } : {}),
+          message: "Le code de l'architecture approuvée.",
+        },
       };
     }
     if (counted.some((x) => x.verdict === "changes")) {

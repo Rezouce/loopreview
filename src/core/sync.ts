@@ -141,6 +141,8 @@ export interface SnapshotRound {
   /** [uid du fil, uid du commentaire]. */
   comments: [Uid, Uid][];
   scope?: RoundScope;
+  /** Round d'un reviewer : uid de la publication relue. */
+  publication?: Uid;
 }
 
 export interface SnapshotManifest {
@@ -237,6 +239,7 @@ export function exportReview(r: Review): Snapshot {
         return t && c && !c.draft ? [[t.uid, c.uid]] : [];
       }),
       ...(x.scope ? { scope: x.scope } : {}),
+      ...(x.publication ? { publication: x.publication } : {}),
     }))
     .sort(byAt);
   const manifests: SnapshotManifest[] = r.manifests
@@ -434,6 +437,7 @@ function readRound(file: string, raw: unknown): SnapshotRound {
       return [R.uid(pair[0], "uid de fil"), R.uid(pair[1], "uid de commentaire")];
     }),
     ...opt("scope", R.oneOf(o, "scope", ROUND_SCOPES, true)),
+    ...opt("publication", o.publication === undefined ? undefined : R.uid(o.publication, "uid de publication")),
   };
 }
 
@@ -637,6 +641,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
       threadIds: sr.threads.map((u) => threads.get(u)?.id).filter((x): x is number => x !== undefined),
       commentRefs: sr.comments.map(([tu, cu]) => commentId(tu, cu)).filter((x): x is [number, number] => !!x),
       ...(sr.scope ? { scope: sr.scope } : {}),
+      ...(sr.publication ? { publication: sr.publication } : {}),
     });
   }
   r.rounds.sort(byAt);

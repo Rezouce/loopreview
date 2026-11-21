@@ -16,7 +16,7 @@ import type {
   ThreadView, Verdict,
 } from "./model.ts";
 import { KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
-import { decide, ownerOf, publications, publishedRevision, sameActor } from "./approval.ts";
+import { actorKey, decide, displayName, ownerOf, publications, publishedRevision, sameActor } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import { newUid } from "./sync.ts";
 
@@ -83,21 +83,23 @@ export function architectureState(r: Review): ArchitectureState {
   // reçoit un numéro local plus grand même s'il est plus ancien.
   const arch = r.rounds.filter((x) => x.scope === "architecture");
   const request = arch.findLastIndex((x) => x.role === "author");
-  const latest = new Map<string, Verdict>();
+  // Regroupé par pid (deux agents peuvent porter le même nom écrit), affiché avec le nom du participant.
+  const latest = new Map<string, { verdict: Verdict; name: string }>();
   arch.forEach((x, i) => {
-    if (x.role === "reviewer" && x.verdict !== "comment" && i > request) latest.set(x.author.name, x.verdict);
+    if (x.role === "reviewer" && x.verdict !== "comment" && i > request) latest.set(actorKey(x.author), { verdict: x.verdict, name: displayName(r, x.author) });
   });
-  const by = (v: Verdict) => [...latest].filter(([, x]) => x === v).map(([name]) => name);
+  const by = (v: Verdict) => [...latest.values()].filter((x) => x.verdict === v).map((x) => x.name);
   if (by("changes").length) return { state: "changes", by: by("changes") };
   if (by("approve").length) return { state: "approved", by: by("approve") };
   return { state: request >= 0 ? "requested" : "none", by: [] };
 }
 
-function roundActivity(x: Round): string {
+function roundActivity(r: Review, x: Round): string {
+  const who = displayName(r, x.author);
   if (x.scope === "architecture") {
-    return `${x.author.name} : ${x.role === "author" ? "demande de revue d'architecture" : `architecture, ${VERDICT_LABEL[x.verdict].toLowerCase()}`}`;
+    return `${who} : ${x.role === "author" ? "demande de revue d'architecture" : `architecture, ${VERDICT_LABEL[x.verdict].toLowerCase()}`}`;
   }
-  return `${x.author.name} : ${x.role === "author" ? "réponse" : VERDICT_LABEL[x.verdict].toLowerCase()}`;
+  return `${who} : ${x.role === "author" ? "réponse" : VERDICT_LABEL[x.verdict].toLowerCase()}`;
 }
 
 /** Révisions arrivées après la révision publiée : à défaut du nombre exact de commits (git), au moins autant. */
@@ -107,7 +109,10 @@ const unpublishedRevisions = (r: Review) => Math.max(0, lastRev(r).n - published
  * Résumé d'une revue. Ce que seul le dépôt sait (branche introuvable, nombre exact de commits non
  * publiés) vient de `Reviews.summary` ; sans lui, chaque révision non publiée compte pour un commit.
  */
-export function summarize(r: Review, git: { branchMissing?: boolean; unpublishedCommits?: number; publishedHeadLost?: boolean } = {}): ReviewSummary {
+export function summarize(
+  r: Review,
+  git: { branchMissing?: boolean; unpublishedCommits?: number; publishedHeadLost?: boolean; branchBehind?: boolean } = {},
+): ReviewSummary {
   const pub = r.threads.filter((t) => !t.draft);
   const counts = Object.fromEntries(THREAD_STATUSES.map((s) => [s, 0])) as Record<ThreadStatus, number>;
   for (const t of pub) counts[t.status]++;
@@ -129,6 +134,7 @@ export function summarize(r: Review, git: { branchMissing?: boolean; unpublished
     published: publishedRevision(r),
     unpublishedCommits: unpublished,
     publishedHeadLost: headLost,
+    branchBehind: git.branchBehind ?? false,
     round: publications(r).length,
     maxRounds: r.maxRounds,
     counts,
@@ -141,7 +147,7 @@ export function summarize(r: Review, git: { branchMissing?: boolean; unpublished
     reviewers: d.reviewers,
     architecture: architectureState(r),
     updatedAt: r.updatedAt,
-    lastActivity: last ? roundActivity(last) : null,
+    lastActivity: last ? roundActivity(r, last) : null,
     branchMissing: git.branchMissing ?? false,
   };
 }
@@ -227,10 +233,12 @@ export class Reviews {
 
   /** Résumé, avec ce que seul le dépôt sait : la branche relue existe-t-elle ici, combien de commits ne sont pas publiés ? */
   summary(r: Review): ReviewSummary {
+    const head = this.publishedHeadState(r);
     return summarize(r, {
       branchMissing: r.state === "open" && !g.revParse(this.root, r.head),
       unpublishedCommits: this.unpublishedCommits(r),
-      publishedHeadLost: this.publishedHeadLost(r),
+      publishedHeadLost: head === "diverged",
+      branchBehind: head === "behind",
     });
   }
 
@@ -240,14 +248,21 @@ export class Reviews {
   }
 
   /**
-   * La tête publiée n'est plus un ancêtre de la tête de la branche (reset, rebase) : ce que les
-   * reviewers ont approuvé n'est plus ce que la PR contiendrait.
+   * Position de la branche locale par rapport à la tête publiée :
+   * - `same` / `ahead` : rien de perdu (`ahead` : commits pas encore publiés) ;
+   * - `behind` : la branche locale est en retard (pas encore mise à jour, ou reset en arrière) :
+   *   rien n'est perdu côté revue, il faut mettre la branche à jour (git pull) ;
+   * - `diverged` : ni ancêtre ni descendant (rebase, reset puis nouveaux commits) : ce que les
+   *   reviewers ont relu n'est plus ce que la PR contiendrait ;
+   * - `unknown` : commits absents ici.
    */
-  publishedHeadLost(r: Review): boolean {
+  publishedHeadState(r: Review): "same" | "ahead" | "behind" | "diverged" | "unknown" {
     const from = revisionOf(r, publishedRevision(r)).head;
     const to = this.branchHead(r);
-    if (from === to || !g.hasCommit(this.root, from) || !g.hasCommit(this.root, to)) return false;
-    return !g.isAncestor(this.root, from, to);
+    if (from === to) return "same";
+    if (!g.hasCommit(this.root, from) || !g.hasCommit(this.root, to)) return "unknown";
+    if (g.isAncestor(this.root, from, to)) return "ahead";
+    return g.isAncestor(this.root, to, from) ? "behind" : "diverged";
   }
 
   /**
@@ -899,15 +914,18 @@ export class Reviews {
 
     const cache = new Map<string, Map<string, FileDiff>>();
     const manifest = currentManifest(r)?.data ?? null;
+    // Les noms affichés des agents viennent de leur participant (renommé à la fusion s'il le fallait).
+    const named = <T extends { author: Actor }>(x: T): T => ({ ...x, author: { ...x.author, name: displayName(r, x.author) } });
     const threads: ThreadView[] = r.threads
       .filter((t) => !t.draft || same(t.author, me))
       .map((t) => ({
-        ...t,
-        comments: t.comments.filter((c) => !c.draft || same(c.author, me)),
+        ...named(t),
+        comments: t.comments.filter((c) => !c.draft || same(c.author, me)).map(named),
         pos: this.position(t, rev, files, cache, manifest),
       }));
 
-    const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...review } = r;
+    const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...rest } = r;
+    const review = { ...rest, author: named(r).author, rounds: r.rounds.map(named) };
     const d = this.drafts(r, me);
     const mv = this.manifestView(r, rev);
     const grouping = mv ? groupFiles(mv.current.data, mv.symbols, files) : null;

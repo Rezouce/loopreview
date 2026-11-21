@@ -313,6 +313,8 @@ const COMMANDS: Record<string, Handler> = {
     if (ref.participant.role !== "owner") throw new ReviewError("create-pr est réservé à l'owner.", 403);
     const r = ref.review;
     const s = ctx.reviews.summary(r);
+    // Rien n'est perdu, mais la PR partirait d'une branche qui n'a pas ce qui a été relu.
+    if (s.branchBehind) throw new ReviewError(`La branche locale ${r.head} est en retard sur la tête publiée : git pull, puis relancez.`);
     if (!s.readyForPr) throw new ReviewError(`La revue #${r.id} n'est pas prête pour la PR : ${s.notReady}.`);
     const body = prBody(r, s);
     const cmd = ["pr", "create", "--base", r.base, "--head", r.head, "--title", r.title];

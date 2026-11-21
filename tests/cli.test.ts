@@ -249,7 +249,13 @@ describe("CLI", () => {
     await ok("publish", "--key", owner.key, "--file", file({ message: "Correctif." }));
     await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve" }));
     expect((await ok("create-pr", "--key", owner.key, "--dry-run")).code).toBe(0);
+    // Branche locale en retard : rien n'est perdu, mais ni PR ni publication.
     repo.git("reset", "-q", "--hard", "HEAD~1");
+    expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err).toContain("La branche locale feat/csv est en retard sur la tête publiée : git pull");
+    expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ message: "Recul." }))).err).toContain("ferait reculer la revue");
+    // Divergence : la tête publiée est perdue.
+    repo.write("src/csv.ts", lines(22));
+    repo.commit("autre chose");
     const res = await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run");
     expect(res.code).toBe(1);
     expect(res.err).toMatch(/n'est pas prête pour la PR : la branche ne contient plus la tête publiée \([0-9a-f]{8}, reset ou rebase depuis la publication\) : publiez l'état actuel/);

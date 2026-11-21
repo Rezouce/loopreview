@@ -69,7 +69,9 @@ lr publish --key K --file revue.json
 - `publication` (requis) : le numéro de la publication de l'owner donné par votre contexte
   (« dernière : publication N »). Vos lignes se rapportent à sa révision et vos cibles à son
   manifeste ; si l'owner a publié depuis, `lr` reporte les lignes.
-- `verdict` (requis) : `approve`, `changes` ou `comment`. `approve` n'est accepté que sur la
+- `verdict` (requis) : `approve`, `changes` ou `comment`. `changes` demande au moins un fil
+  bloquant à vous : un commentaire `kind: "fix"`, un de vos fils `fix` rouvert, ou un de vos fils
+  `fix` encore ouvert. Sinon, envoyez `comment`. `approve` n'est accepté que sur la
   dernière publication : si l'owner a publié depuis votre contexte, `lr` refuse (« publication N
   périmée ») ; relisez avec `lr resume` avant d'approuver.
 - `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut ou

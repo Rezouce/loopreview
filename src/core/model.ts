@@ -150,6 +150,8 @@ export interface Round {
   commentRefs: [number, number][];
   /** Côté auteur : demande de revue d'architecture. Côté relecteur : verdict sur l'architecture. */
   scope?: RoundScope;
+  /** Round d'un reviewer : uid de la publication de l'owner relue (absent des rounds écrits avant). */
+  publication?: Uid;
 }
 
 /* ---------- Manifeste (lr publish) ---------- */
@@ -338,6 +340,8 @@ export interface ReviewSummary {
   unpublishedCommits: number;
   /** La branche ne contient plus la tête publiée (reset, rebase) : l'owner doit publier l'état actuel. */
   publishedHeadLost: boolean;
+  /** La branche locale est en retard sur la tête publiée (rien n'est perdu : git pull). Bloque create-pr. */
+  branchBehind: boolean;
   /** Nombre de publications de l'owner. */
   round: number;
   maxRounds: number;

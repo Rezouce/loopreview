@@ -168,7 +168,12 @@ chemin JSON et n'enregistre rien (sortie 1).
   cette publication ; le texte d'un point d'attention enregistré est celui de cette version.
 - `verdict` : `approve`, `changes` ou `comment`. `approve` n'est accepté que sur la dernière
   publication : « publication 1 périmée : la dernière est 2, relisez avec lr resume ». `changes` et
-  `comment` restent acceptés sur une publication antérieure.
+  `comment` restent acceptés sur une publication antérieure. Le round du reviewer enregistre l'uid
+  de la publication relue (`Round.publication`, partagé dans le snapshot) : il ne compte que pour
+  cette publication, jamais pour une autre de même révision. `changes` est refusé si, après l'envoi,
+  le reviewer n'a aucun fil bloquant ouvert (`fix` ouvert ou corrigé selon l'owner, qu'il a ouvert ou
+  rouvert) : « changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon
+  utilisez comment ».
 - `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut) ou sur
   un bloc du manifeste (`target`, mêmes formes que la CLI actuelle : `@summary`, `@attention:<i>`,
   `@media:<id>`, `@component:<id>`, `@node:<schéma>/<nœud>`). `kind` requis.
@@ -221,7 +226,14 @@ Sur la dernière révision publiée, en ignorant tout ce qui précède le dernie
    une publication `architecture` ne vaut jamais pour le code), aucun commit non publié, et la
    branche contient encore la tête publiée (`publishedHeadLost` dans `ReviewSummary` après un reset
    ou un rebase : « la branche ne contient plus la tête publiée … : publiez l'état actuel »). L'owner
-   peut alors republier l'état actuel.
+   peut alors republier l'état actuel. Une branche locale simplement en retard sur la tête publiée
+   (la tête courante en est un ancêtre) n'a rien perdu : `branchBehind`, sans alerte de reset ;
+   `create-pr` et `publish` la refusent (« la branche locale est en retard sur la tête publiée :
+   git pull »).
+
+`notReady` distingue « reviewer 1 demande des changements » de « en attente de l'approbation de
+reviewer 2 ». Les noms affichés des agents viennent de leur participant (par `pid`), et les verdicts
+sont regroupés par `pid`, jamais par nom.
 
 `stop-reviewing` sans approbation sur la dernière publication donne `needsHuman` : « pas de
 consensus : reviewer 2 a arrêté sans approuver ». Les autres cas de `needsHuman` restent (fils
@@ -269,8 +281,10 @@ Markdown (ou JSON avec `--json`), en entier, sans pagination :
 ## 8. Snapshot et fusion
 
 Le snapshot gagne `participants` et `relaunchedAt`. Fusion : union des participants par `pid`,
-`stopped` le plus ancien gagne (un arrêt ne s'annule pas), `relaunchedAt` le plus récent gagne. Les
-clés et contacts ne sont jamais exportés.
+`stopped` le plus ancien gagne (un arrêt ne s'annule pas), `relaunchedAt` le plus récent gagne. Deux
+participants de même nom (créés sur deux machines) sont départagés : dans l'ordre d'arrivée, le plus
+récent prend le suffixe des 4 premiers caractères de son pid. Les rounds des reviewers gardent
+`publication` (l'uid de la publication relue). Les clés et contacts ne sont jamais exportés.
 
 ## 9. Skills
 
