@@ -39,7 +39,7 @@ afterEach(async () => {
   rmSync(configDir, { recursive: true, force: true });
 });
 
-const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = { "x-localreview": "1" }) =>
+const call = (method: string, path: string, body?: unknown, headers: Record<string, string> = { "x-loopreview": "1" }) =>
   fetch(base + path, {
     method,
     headers: { ...(body ? { "content-type": "application/json" } : {}), ...headers },

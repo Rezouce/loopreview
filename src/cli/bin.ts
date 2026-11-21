@@ -34,7 +34,7 @@ const code = await main(process.argv.slice(2), {
     const actual = await listen(local.server, port);
     const url = `http://127.0.0.1:${actual}/${project ? `#/p/${project}` : ""}`;
     const n = projects.list().length;
-    process.stdout.write(`LocalReview : ${url}  (${n} projet${n > 1 ? "s" : ""}, Ctrl+C pour arrêter)\n`);
+    process.stdout.write(`LoopReview : ${url}  (${n} projet${n > 1 ? "s" : ""}, Ctrl+C pour arrêter)\n`);
     if (open) openBrowser(url);
     await new Promise<void>((resolve) => {
       const stop = () => local.close().then(resolve);
