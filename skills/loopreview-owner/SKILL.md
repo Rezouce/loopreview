@@ -88,7 +88,7 @@ you. At each publication, one message lists every ephemeral reviewer to relaunch
 model, with the same prompt as the first time, but with that command instead of the
 start-reviewing one, and the mission word for word. Relaunch each reviewer once per publication:
 the notification, the publish output and the "Next step" may all ask, and they stop once its
-key has resumed. If you lose track, the "Reviewers" section of `lr resume --key K` gives the same
+key has resumed. Relaunch it once more only if its subagent ended without sending its round. If you lose track, the "Reviewers" section of `lr resume --key K` gives the same
 commands.
 
 ## Other commands

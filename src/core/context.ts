@@ -193,10 +193,14 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     const mark = ranFor.get(pid);
     return mark !== undefined ? mark === latest?.uid : (joinedAt.get(pid) ?? "") >= (latest?.at ?? "");
   };
-  const toRelaunch = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null && !ranForLatest(v.pid));
+  const waiting = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null);
+  const toRelaunch = waiting.filter((v) => !ranForLatest(v.pid));
+  // Running for the latest publication, as far as lr knows: its subagent may also have ended
+  // without a round (an error, an interruption), which only the owner can see.
+  const running = waiting.filter((v) => ranForLatest(v.pid));
   const next =
     p.role === "owner"
-      ? ownerNext(ref, s, threads, published.review, published.publication, toRelaunch)
+      ? ownerNext(ref, s, threads, published.review, published.publication, toRelaunch, running)
       : reviewerNext(ref, threads, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
@@ -337,6 +341,13 @@ const manifestExample = (review: ReviewType) =>
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
+/** For ephemeral reviewers started for the latest publication: what to do if their subagent died. */
+function stalledHint(publication: number, running: ContextReviewer[]): string {
+  if (!running.length) return "";
+  const list = running.map((v) => `"${v.name}": \`${v.relaunch}\``).join("; ");
+  return ` If the subagent of an ephemeral reviewer ended without sending its round on publication ${publication}, relaunch it once more, with its mission: ${list}.`;
+}
+
 /** Next step when ephemeral reviewers wait to be relaunched on the latest publication. */
 function relaunchNext(publication: number, toRelaunch: ContextReviewer[]): ContextData["next"] {
   const list = toRelaunch.map((v) => `"${v.name}": \`${v.relaunch}\` (mission: ${v.mission ?? "none, the whole branch"})`).join("; ");
@@ -357,6 +368,7 @@ function ownerNext(
   review: ReviewType,
   publication: number,
   toRelaunch: ContextReviewer[],
+  running: ContextReviewer[],
 ): ContextData["next"] {
   const k = ref.key;
   const r = ref.review;
@@ -447,7 +459,8 @@ function ownerNext(
     return {
       text:
         "Architecture review in progress: wait for the reviewers' rounds (you will be notified). You can keep coding: " +
-        "your commits are not reviewed until the code is published (review: \"code\"). If you hear nothing, the full state is here:",
+        "your commits are not reviewed until the code is published (review: \"code\")." + stalledHint(publication, running) +
+        " If you hear nothing, the full state is here:",
       command: `lr resume --key ${k}`,
       file: null,
       example: null,
@@ -465,7 +478,7 @@ function ownerNext(
   }
   if (toRelaunch.length) return relaunchNext(publication, toRelaunch);
   return {
-    text: "Wait for the reviewers' rounds: you will be notified on your contact. If you hear nothing, the full state is here:",
+    text: `Wait for the reviewers' rounds: you will be notified on your contact.${stalledHint(publication, running)} If you hear nothing, the full state is here:`,
     command: `lr resume --key ${k}`,
     file: null,
     example: null,

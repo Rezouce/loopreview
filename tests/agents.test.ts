@@ -666,11 +666,14 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     expect(next().text).toContain('"eph"');
     expect(next().text).not.toContain('"woken"');
     expect(next().command).toBe(`lr resume --key ${eph.key}`);
-    // Relaunched: its key ran lr resume for publication 2, so it is not asked for twice.
+    // Relaunched: its key ran lr resume for publication 2, so it is not asked for twice, but the
+    // owner learns what to do if that subagent ends without a round.
     agents.resume(eph.key);
     expect(next().text).toContain("Wait for the reviewers' rounds");
+    expect(next().text).toContain(`If the subagent of an ephemeral reviewer ended without sending its round on publication 2, relaunch it once more, with its mission: "eph": \`lr resume --key ${eph.key}\``);
     publish(eph, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
     expect(next().text).toContain("Wait for the reviewers' rounds");
+    expect(next().text).not.toContain("ended without sending its round");
   });
 
   it("asks the owner to relaunch an ephemeral reviewer after an architecture publication too", () => {
