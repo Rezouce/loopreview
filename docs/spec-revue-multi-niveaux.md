@@ -1,5 +1,7 @@
 # Spec : revue multi-niveaux et partage des revues
 
+> La CLI décrite ici est remplacée par [spec-cli-agents.md](spec-cli-agents.md). Le manifeste, les fils ciblés, l'interface et le partage restent valables.
+
 Une grosse PR se relit mal fichier par fichier. LoopReview propose trois niveaux de lecture pour une même revue :
 
 1. **Vue d'ensemble** : ce que fait la PR, avec des captures avant/après et des vidéos, et les points d'attention.
