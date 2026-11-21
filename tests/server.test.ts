@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Projects } from "../src/core/projects.ts";
+import { browse, Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen, type LocalServer } from "../src/server/server.ts";
 import { lines, makeRepo, type Repo } from "./helpers.ts";
@@ -141,6 +141,83 @@ describe("API des revues", () => {
   });
 });
 
+describe("API du manifeste", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3, 4]);
+  let shots: string;
+  let mediaId: string;
+
+  beforeEach(async () => {
+    shots = mkdtempSync(join(tmpdir(), "lr-shots-"));
+    writeFileSync(join(shots, "a.png"), PNG);
+    await call("POST", `${P}/reviews`, { base: "main", head: "feat", author: { name: "codex", agent: true } });
+    const { version } = reviews.describe(1, { name: "codex", agent: true }, {
+      version: 1,
+      review: "code",
+      summary: "Change la ligne 3.",
+      media: [{ id: "shot", title: "Capture", after: "a.png" }],
+      components: [{ id: "core", name: "Cœur", status: "modified", files: ["*.ts"] }],
+      symbols: [{ path: "a.ts", name: "trois", line: 3 }],
+    }, shots);
+    mediaId = version.data.media![0]!.after!;
+  });
+  afterEach(() => rmSync(shots, { recursive: true, force: true }));
+
+  it("renvoie le manifeste dans la vue", async () => {
+    const view = await (await call("GET", `${P}/reviews/1`)).json();
+    expect(view.manifest).toMatchObject({
+      current: { n: 1, revision: 1, author: { name: "codex" }, data: { summary: "Change la ligne 3." } },
+      versions: 1,
+      behind: 0,
+      changedComponents: [],
+      symbols: [{ path: "a.ts", start: 3, end: 3, outdated: false, tests: [] }],
+    });
+    expect(view.review.manifests).toBeUndefined();
+    expect(view.summary.architecture).toEqual({ state: "none", by: [] });
+  });
+
+  it("sert les médias avec leur type, nosniff et les requêtes partielles", async () => {
+    const res = await call("GET", `${P}/reviews/1/media/${mediaId}`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(PNG);
+
+    const part = await call("GET", `${P}/reviews/1/media/${mediaId}`, undefined, { range: "bytes=8-11" });
+    expect(part.status).toBe(206);
+    expect(part.headers.get("content-range")).toBe(`bytes 8-11/${PNG.length}`);
+    expect(Buffer.from(await part.arrayBuffer())).toEqual(PNG.subarray(8, 12));
+  });
+
+  it("refuse les identifiants de média mal formés ou inconnus", async () => {
+    for (const bad of ["..%2F..%2Freviews%2F1.json", "a.png", `${mediaId}.svg`, mediaId.replace(".png", ".svg"), "ABCDEF012345.png"]) {
+      const r = await call("GET", `${P}/reviews/1/media/${bad}`);
+      expect(r.status, bad).toBe(400);
+      expect(r.headers.get("content-type")).toContain("application/json");
+    }
+    expect((await call("GET", `${P}/reviews/1/media/000000000000.png`)).status).toBe(404);
+    expect((await call("GET", `${P}/reviews/9/media/${mediaId}`)).status).toBe(404);
+    expect((await call("GET", `${P}/reviews/1/media/../../../a.ts`)).status).toBe(404);
+  });
+
+  it("crée un fil ciblé et envoie une revue d'architecture", async () => {
+    const t = await call("POST", `${P}/reviews/1/threads`, { target: { type: "component", id: "core" }, kind: "question", body: "Pourquoi ici ?" });
+    expect(t.status).toBe(200);
+    expect(await t.json()).toMatchObject({ id: 1, path: "", start: 0, target: { type: "component", id: "core" } });
+    expect((await call("POST", `${P}/reviews/1/threads`, { target: { type: "component", id: "nope" }, body: "x" })).status).toBe(404);
+    expect((await call("POST", `${P}/reviews/1/threads`, { target: { type: "file" }, body: "x" })).status).toBe(400);
+
+    const prev = await (await call("POST", `${P}/reviews/1/preview`, { scope: "architecture" })).json();
+    expect(prev.markdown).toContain("# Revue d'architecture #1");
+    expect(prev.markdown).toContain("## Architecture\n\n### T1 · Composant « Cœur » · Question");
+    const round = await (await call("POST", `${P}/reviews/1/submit`, { verdict: "approve", scope: "architecture" })).json();
+    expect(round).toMatchObject({ scope: "architecture", verdict: "approve" });
+    const view = await (await call("GET", `${P}/reviews/1`)).json();
+    expect(view.summary).toMatchObject({ architecture: { state: "approved", by: ["Humain Test"] }, readyForPr: false });
+    expect(view.threads[0].pos).toMatchObject({ missing: false });
+    expect((await call("POST", `${P}/reviews/1/submit`, { scope: "x", body: "y" })).status).toBe(400);
+  });
+});
+
 describe("API des projets", () => {
   it("liste les projets avec leurs compteurs", async () => {
     await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
@@ -174,13 +251,40 @@ describe("API des projets", () => {
   });
 
   it("parcourt les dossiers et repère les dépôts", async () => {
-    const parent = join(repo.dir, "..");
-    const listing = await (await call("GET", `/api/fs?path=${encodeURIComponent(parent)}`)).json();
-    const me = listing.dirs.find((d: { path: string }) => d.path.toLowerCase() === repo.dir.toLowerCase());
-    expect(me).toMatchObject({ repo: true });
-    expect(listing.parent).toBeTruthy();
-    expect(listing.roots.length).toBeGreaterThan(0);
-    const inside = await (await call("GET", `/api/fs?path=${encodeURIComponent(repo.dir)}`)).json();
-    expect(inside.repo).toBe(true);
+    // Un dossier à lui : le résultat ne dépend pas du contenu du dossier temporaire du système.
+    const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
+    // Les dossiers temporaires des tests vivent dans celui de l'exécution (tests/global-setup.ts).
+    expect(basename(tmpdir())).toMatch(/^lr-tests-/);
+    try {
+      for (const d of ["b-plain", "a-plain", "z-repo/.git", ".cache", "node_modules"]) mkdirSync(join(root, d), { recursive: true });
+      writeFileSync(join(root, "fichier.txt"), "x");
+      const listing = await (await call("GET", `/api/fs?path=${encodeURIComponent(root)}`)).json();
+      expect(listing.dirs.map((d: { name: string; repo: boolean }) => [d.name, d.repo])).toEqual([
+        ["z-repo", true],
+        ["a-plain", false],
+        ["b-plain", false],
+      ]);
+      expect(listing.hidden).toBe(0);
+      expect(listing.repo).toBe(false);
+      expect(listing.parent).toBeTruthy();
+      expect(listing.roots.length).toBeGreaterThan(0);
+      const inside = await (await call("GET", `/api/fs?path=${encodeURIComponent(repo.dir)}`)).json();
+      expect(inside.repo).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("trie avant de couper un gros dossier, et dit combien de dossiers manquent", () => {
+    const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
+    try {
+      for (const d of ["a", "b", "c", "d", "zz-repo/.git"]) mkdirSync(join(root, d), { recursive: true });
+      const listing = browse(root, 3);
+      // Le dépôt, dernier par ordre alphabétique, reste en tête malgré la coupe.
+      expect(listing.dirs.map((d) => d.name)).toEqual(["zz-repo", "a", "b"]);
+      expect(listing.hidden).toBe(2);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

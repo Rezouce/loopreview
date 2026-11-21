@@ -1,10 +1,17 @@
-import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import http from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import * as g from "../core/git.ts";
-import type { Actor, CommentAction, Kind, Side, Verdict } from "../core/model.ts";
+import { extOf } from "../core/manifest.ts";
+import { MEDIA_MIME } from "../core/media.ts";
+import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
+import { shownReady } from "../core/approval.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
-import { ReviewError, Reviews, summarize } from "../core/reviews.ts";
+import { Notifier, roundEvent, type DeliveryOptions, type ReviewEvent } from "../core/notify.ts";
+import { createPr, planPr, type GhRunner } from "../core/pr.ts";
+import { ReviewError, Reviews } from "../core/reviews.ts";
+import { Share } from "../core/share.ts";
+import type { UpdateStatus } from "../core/update.ts";
 
 export interface ServerOptions {
   projects: Projects;
@@ -14,6 +21,12 @@ export interface ServerOptions {
   webDir: string | null;
   /** Intervalle de détection des nouveaux commits, en ms (0 pour désactiver). */
   pollMs?: number;
+  /** Délais des notifications (les tests les raccourcissent). */
+  delivery?: DeliveryOptions;
+  /** Lance gh pour « Créer la PR » (les tests le remplacent). */
+  gh?: GhRunner;
+  /** Vérification des mises à jour de lr serve (absente ou null : désactivée). */
+  updates?: { status(): UpdateStatus | null; subscribe(fn: () => void): () => void } | null;
 }
 
 class HttpError extends Error {
@@ -31,9 +44,19 @@ const MIME: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".map": "application/json",
+  ...Object.fromEntries(Object.entries(MEDIA_MIME).map(([ext, type]) => [`.${ext}`, type])),
 };
 
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
+const CSP =
+  "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
+
+/** Réponse d'une route qui renvoie un fichier plutôt que du JSON. */
+class RawFile {
+  constructor(
+    readonly file: string,
+    readonly type: string,
+  ) {}
+}
 
 /** Un projet chargé : ses revues, l'identité de l'utilisateur et la surveillance de son stockage. */
 interface Entry {
@@ -52,6 +75,8 @@ export interface LocalServer {
   server: http.Server;
   /** Diffuse un changement aux pages ouvertes. */
   notify: (project: string | null, id: number | null) => void;
+  /** Attend la fin des notifications aux agents en cours (envoyées après la réponse). */
+  deliveries: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -64,6 +89,26 @@ export function createServer(opts: ServerOptions): LocalServer {
   const notify = (project: string | null, id: number | null) => {
     const msg = `event: change\ndata: ${JSON.stringify({ project, id })}\n\n`;
     for (const c of clients) c.write(msg);
+  };
+
+  /*
+   * Notifications aux agents (§10) : envoyées après l'enregistrement, sans retarder la réponse
+   * (un envoi peut prendre 10 s). Leur résultat est dans local.json : un owner injoignable apparaît
+   * dans la vue de la revue, d'où le signal de changement à la fin.
+   */
+  const sending = new Set<Promise<void>>();
+  const tell = (pid: string, e: Entry, id: number, ev: ReviewEvent | null) => {
+    if (!ev) return;
+    const p = new Notifier(e.reviews, opts.delivery)
+      .send(id, ev)
+      .then(
+        (reports) => {
+          if (reports.length) notify(pid, id);
+        },
+        (err) => console.error(err),
+      )
+      .finally(() => sending.delete(p));
+    sending.add(p);
   };
 
   /* Les agents écrivent via la CLI : on surveille le stockage de chaque projet ouvert. */
@@ -102,14 +147,16 @@ export function createServer(opts: ServerOptions): LocalServer {
     const empty = { ...p, missing: true, branch: null as string | null, open: 0, needsHuman: 0, ready: 0 };
     if (!existsSync(p.path)) return empty;
     try {
-      const list = new Reviews(p.path).list().filter((r) => r.state === "open").map(summarize);
+      const reviews = new Reviews(p.path);
+      const list = reviews.list().filter((r) => r.state === "open").map((r) => reviews.summary(r));
       return {
         ...p,
         missing: false,
         branch: g.currentBranch(p.path),
         open: list.length,
         needsHuman: list.filter((s) => s.needsHuman).length,
-        ready: list.filter((s) => s.readyForPr).length,
+        // Même règle que l'interface : pas « prête » avec une branche introuvable ou en retard.
+        ready: list.filter(shownReady).length,
       };
     } catch {
       return empty;
@@ -137,6 +184,8 @@ export function createServer(opts: ServerOptions): LocalServer {
       },
     },
     { method: "GET", pattern: /^\/api\/fs$/, handle: (_m, _b, url) => browse(url.searchParams.get("path") ?? undefined) },
+    // Bandeau « nouvelle version » : null tant que rien n'est connu, ou si la vérification est désactivée.
+    { method: "GET", pattern: /^\/api\/update$/, handle: () => opts.updates?.status() ?? null },
   ];
 
   const scoped: Route<ProjectHandler>[] = [
@@ -147,6 +196,30 @@ export function createServer(opts: ServerOptions): LocalServer {
       handle: (e) => ({ branches: g.branches(e.project.path), current: g.currentBranch(e.project.path), defaultBase: g.defaultBase(e.project.path) }),
     },
     { method: "GET", pattern: /^\/reviews$/, handle: (e) => e.reviews.summaries() },
+    {
+      // Bouton « Synchroniser » : pull, puis push de toutes les revues.
+      method: "POST",
+      pattern: /^\/sync$/,
+      handle: (e) => {
+        const notifier = new Notifier(e.reviews, opts.delivery);
+        const before = notifier.marks();
+        const { remote, pulled, pushed } = new Share(e.reviews).sync();
+        // Comme lr sync : les participants de cette machine apprennent ce qui est arrivé d'ailleurs.
+        const p = notifier
+          .afterImport(before)
+          .then(() => {}, (err) => console.error(err))
+          .finally(() => sending.delete(p));
+        sending.add(p);
+        return {
+          remote,
+          imported: pulled?.imported.length ?? 0,
+          updated: (pulled?.updated.length ?? 0) + pushed.results.filter((x) => x.merged).length,
+          pushed: pushed.results.filter((x) => x.pushed).length,
+          saved: pushed.results.filter((x) => x.written).length,
+          errors: [...(pulled?.errors ?? []), ...pushed.errors.map((x) => ({ uid: x.uid, message: `#${x.id} non poussée : ${x.message}` }))],
+        };
+      },
+    },
     {
       method: "POST",
       pattern: /^\/reviews$/,
@@ -168,7 +241,11 @@ export function createServer(opts: ServerOptions): LocalServer {
       pattern: /^\/reviews\/(\d+)$/,
       handle: (e, m, b) => {
         const id = num(m[1]);
-        if (b.state === "open" || b.state === "closed") e.reviews.setState(id, b.state);
+        if ((b.state === "open" || b.state === "closed") && e.reviews.get(id).state !== b.state) {
+          e.reviews.setState(id, b.state);
+          // Fermer : l'owner et les reviewers actifs ; rouvrir : l'owner.
+          tell(e.project.id, e, id, { event: b.state === "closed" ? "closed" : "reopened", by: e.me.name });
+        }
         e.reviews.update(id, {
           title: str(b.title),
           description: str(b.description),
@@ -191,8 +268,18 @@ export function createServer(opts: ServerOptions): LocalServer {
     {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/threads$/,
-      handle: (e, m, b) =>
-        e.reviews.addThread(num(m[1]), e.me, {
+      handle: (e, m, b) => {
+        // Fil ciblé : la forme de `target` est vérifiée par le cœur.
+        if (b.target !== undefined && b.target !== null) {
+          return e.reviews.addThread(num(m[1]), e.me, {
+            target: b.target as ThreadTarget,
+            kind: b.kind as Kind | undefined,
+            body: str(b.body) ?? "",
+            suggestion: str(b.suggestion),
+            quote: str(b.quote),
+          });
+        }
+        return e.reviews.addThread(num(m[1]), e.me, {
           path: req(b.path, "path"),
           side: b.side as Side | undefined,
           start: Number(b.start),
@@ -202,7 +289,8 @@ export function createServer(opts: ServerOptions): LocalServer {
           suggestion: str(b.suggestion),
           quote: str(b.quote),
           revision: b.revision === undefined || b.revision === null ? undefined : Number(b.revision),
-        }),
+        });
+      },
     },
     {
       method: "PATCH",
@@ -243,12 +331,78 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/preview$/,
       readOnly: true,
-      handle: (e, m, b) => ({ markdown: e.reviews.preview(num(m[1]), e.me, b.verdict as Verdict | undefined, str(b.body) ?? "") }),
+      handle: (e, m, b) => ({
+        markdown: e.reviews.preview(num(m[1]), e.me, b.verdict as Verdict | undefined, str(b.body) ?? "", str(b.scope) as RoundScope | undefined),
+      }),
     },
     {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/submit$/,
-      handle: (e, m, b) => e.reviews.submit(num(m[1]), e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body) }),
+      handle: (e, m, b) => {
+        const id = num(m[1]);
+        const round = e.reviews.submit(id, e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body), scope: str(b.scope) as RoundScope | undefined });
+        // La revue d'un humain prévient l'owner, comme celle d'un reviewer.
+        tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
+        return round;
+      },
+    },
+    {
+      // Décision humaine (§5) : approuver la dernière publication. L'owner est prévenu (événement approved).
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/approve$/,
+      handle: (e, m, b) => {
+        const id = num(m[1]);
+        // La publication que l'humain a sous les yeux : refusée si l'owner a publié depuis.
+        const round = e.reviews.approve(id, e.me, req(b.publication, "publication"), str(b.body) ?? "");
+        tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
+        return round;
+      },
+    },
+    {
+      // Décision humaine (§5) : relancer les revues. L'owner est prévenu pour lancer de nouveaux reviewers.
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/relaunch$/,
+      handle: (e, m) => {
+        const id = num(m[1]);
+        const r = e.reviews.relaunch(id);
+        tell(e.project.id, e, id, { event: "relaunched", by: e.me.name, at: r.relaunchedAt! });
+        return { relaunchedAt: r.relaunchedAt };
+      },
+    },
+    {
+      // Aperçu de la PR (lr create-pr --dry-run) : commande, corps, et ce qui manque à la branche.
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/pr\/preview$/,
+      readOnly: true,
+      handle: (e, m) => {
+        const plan = planPr(e.reviews, e.reviews.get(num(m[1])));
+        return { command: plan.command, body: plan.body, notPushed: plan.notPushed };
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/pr$/,
+      handle: (e, m) => createPr(e.reviews, e.reviews.get(num(m[1])), opts.gh),
+    },
+    {
+      // Branche disparue : les branches locales auxquelles rattacher la revue.
+      method: "GET",
+      pattern: /^\/reviews\/(\d+)\/branches$/,
+      handle: (e, m) => ({ branches: e.reviews.linkCandidates(num(m[1])), current: g.currentBranch(e.project.path) }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/link$/,
+      handle: (e, m, b) => ({ head: e.reviews.link(num(m[1]), req(b.branch, "branch")).head }),
+    },
+    {
+      method: "GET",
+      pattern: /^\/reviews\/(\d+)\/media\/([^/]+)$/,
+      // L'identifiant est vérifié par le cœur (`^[0-9a-f]{12}\.(png|jpe?g|…)$`) avant tout accès disque.
+      handle: (e, m) => {
+        const file = e.reviews.mediaFile(num(m[1]), m[2]!);
+        return new RawFile(file, MEDIA_MIME[extOf(file)] ?? "application/octet-stream");
+      },
     },
     {
       method: "GET",
@@ -292,6 +446,7 @@ export function createServer(opts: ServerOptions): LocalServer {
           result = route.handle(route.pattern.exec(url.pathname)!, body, url);
           readOnly ||= !!route.readOnly;
         }
+        if (result instanceof RawFile) return sendFile(rq, rs, result);
         send(rs, 200, result);
         if (!readOnly) notify(...changed);
         return;
@@ -332,14 +487,23 @@ export function createServer(opts: ServerOptions): LocalServer {
     for (const c of clients) c.write(": ping\n\n");
   }, 25_000);
 
+  // Nouvelle version connue : les pages ouvertes relisent /api/update.
+  const unsubscribe = opts.updates?.subscribe(() => {
+    for (const c of clients) c.write("event: update\ndata: {}\n\n");
+  });
+
   return {
     server,
     notify,
+    deliveries: async () => {
+      while (sending.size) await Promise.all([...sending]);
+    },
     close: () =>
       new Promise((resolve) => {
         for (const e of entries.values()) e.watcher?.close();
         if (poll) clearInterval(poll);
         clearInterval(beat);
+        unsubscribe?.();
         if (timer) clearTimeout(timer);
         for (const c of clients) c.end();
         clients.clear();
@@ -370,6 +534,38 @@ function send(rs: http.ServerResponse, status: number, data: unknown) {
   const body = JSON.stringify(data ?? null);
   rs.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
   rs.end(body);
+}
+
+/** Sert un média, avec les requêtes partielles (Range) dont les vidéos ont besoin pour avancer. */
+function sendFile(rq: http.IncomingMessage, rs: http.ServerResponse, f: RawFile) {
+  const size = statSync(f.file).size;
+  const headers = {
+    "content-type": f.type,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'",
+    // Contenu adressé par son empreinte : il ne change jamais.
+    "cache-control": "private, max-age=31536000, immutable",
+    "accept-ranges": "bytes",
+  };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(rq.headers.range ?? ""));
+  let start = 0;
+  let end = size - 1;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(Number(range[2]), size - 1);
+    } else start = Math.max(0, size - Number(range[2]));
+    if (start > end) {
+      rs.writeHead(416, { "content-range": `bytes */${size}` });
+      rs.end();
+      return;
+    }
+    rs.writeHead(206, { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 });
+  } else rs.writeHead(200, { ...headers, "content-length": size });
+  if (size === 0) return void rs.end();
+  createReadStream(f.file, { start, end })
+    .on("error", () => rs.destroy())
+    .pipe(rs);
 }
 
 function readJson(rq: http.IncomingMessage): Promise<any> {

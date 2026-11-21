@@ -92,11 +92,16 @@ export interface DirListing {
   parent: string | null;
   repo: boolean;
   dirs: { name: string; path: string; repo: boolean }[];
+  /** Sous-dossiers non listés au-delà de BROWSE_LIMIT (dépôts d'abord, puis par nom). */
+  hidden: number;
   roots: string[];
 }
 
+/** Nombre maximal de sous-dossiers renvoyés à l'interface. */
+export const BROWSE_LIMIT = 1000;
+
 /** Contenu d'un dossier, pour choisir un dépôt depuis l'interface. */
-export function browse(path?: string): DirListing {
+export function browse(path?: string, limit = BROWSE_LIMIT): DirListing {
   const dir = path?.trim() ? expand(path) : homedir();
   if (!existsSync(dir)) throw new ReviewError(`Dossier introuvable : ${dir}`, 404);
   let entries;
@@ -105,18 +110,19 @@ export function browse(path?: string): DirListing {
   } catch (e) {
     throw new ReviewError(`Lecture impossible : ${(e as Error).message}`, 403);
   }
-  const dirs = entries
+  // Tri complet avant de couper : les dépôts d'un gros dossier restent en tête de liste.
+  const all = entries
     .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !d.name.startsWith("$") && d.name !== "node_modules")
-    .slice(0, 1000)
     .map((d) => {
       const p = join(dir, d.name);
       return { name: d.name, path: p, repo: existsSync(join(p, ".git")) };
     })
     .sort((a, b) => Number(b.repo) - Number(a.repo) || a.name.localeCompare(b.name, "fr", { sensitivity: "base" }));
+  const dirs = all.slice(0, limit);
   const parent = dirname(dir) !== dir ? dirname(dir) : null;
   const roots =
     process.platform === "win32"
       ? "CDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => `${l}:\\`).filter((r) => existsSync(r))
       : ["/"];
-  return { path: dir, parent, repo: existsSync(join(dir, ".git")), dirs, roots };
+  return { path: dir, parent, repo: existsSync(join(dir, ".git")), dirs, hidden: all.length - dirs.length, roots };
 }

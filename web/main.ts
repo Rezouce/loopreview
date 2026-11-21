@@ -1,7 +1,10 @@
 import type { ReviewSummary } from "../src/core/model.ts";
-import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo } from "./api.ts";
-import { mountReview, type Tab } from "./review.ts";
+import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
+import { mountReview } from "./review.ts";
+import { parseReviewHash } from "./route.ts";
+import { shownReady } from "./status.ts";
 import { toast, who } from "./ui.ts";
+import { dismissedVersion, dismissVersion, updateBannerHTML } from "./update.ts";
 import { ago, esc, plural } from "./util.ts";
 
 const root = document.getElementById("app")!;
@@ -10,6 +13,8 @@ let current: { pid: string; id: number; view: ReturnType<typeof mountReview> } |
 let page: { kind: "home" } | { kind: "project"; pid: string } | null = null;
 let cleanup: (() => void) | null = null;
 let projects: ProjectInfo[] = [];
+/** Dernière vérification des mises à jour de lr serve (bandeau de la liste des projets). */
+let update: UpdateStatus | null = null;
 
 function navigate(hash: string) {
   if (location.hash !== hash) location.hash = hash;
@@ -22,11 +27,9 @@ async function loadProjects() {
 
 async function route() {
   const h = location.hash || "#/";
-  const r = /^#\/p\/([0-9a-f]+)\/r\/(\d+)(\/activity)?$/.exec(h);
+  const r = parseReviewHash(h);
   if (r) {
-    const pid = r[1]!;
-    const id = Number(r[2]);
-    const tab: Tab = r[3] ? "activity" : "files";
+    const { pid, id, tab } = r;
     if (current?.pid === pid && current.id === id) {
       current.view.setTab(tab);
       return;
@@ -85,12 +88,13 @@ async function renderHome() {
   root.innerHTML = `<div class="page">
     <div class="phead"><span class="logo">L</span><h1>Projets</h1><span class="sp"></span>
       <button class="btn pri" data-l="add">Ajouter un projet</button></div>
+    ${updateSlot()}
     ${
       sorted.length
         ? `<div class="pgrid">${sorted.map(projectCard).join("")}</div>`
         : `<div class="rlist"><div class="empty"><h3>Aucun projet</h3>Ajoutez un dépôt git pour relire ses branches.<p><button class="btn pri" data-l="add">Ajouter un projet</button></p></div></div>`
     }
-    <div class="hint-box">Un dépôt s'ajoute aussi tout seul quand on lance <span class="mono">lr serve</span> ou <span class="mono">lr open</span> à l'intérieur.
+    <div class="hint-box">Un dépôt s'ajoute aussi tout seul quand on lance <span class="mono">lr serve</span> ou qu'un agent y crée une revue (<span class="mono">lr publish</span>).
       Retirer un projet ne supprime pas ses revues : elles restent dans son dossier <span class="mono">.git</span>.</div>
   </div>`;
   if (cleanup) cleanup();
@@ -178,6 +182,10 @@ async function openAddProject() {
               )
               .join("")
           : '<div class="pempty">Aucun sous-dossier.</div>'
+      }${
+        listing.hidden
+          ? `<div class="pempty">${plural(listing.hidden, "autre dossier non affiché", "autres dossiers non affichés")} (les dépôts git sont listés en premier) : tapez le chemin pour y aller.</div>`
+          : ""
       }</div>`;
   };
 
@@ -243,19 +251,22 @@ async function renderProject(pid: string) {
     <div class="phead"><a class="logo" href="#/" title="Projets">L</a><a class="crumb" href="#/">Projets</a><span class="mut">/</span>
       <select class="pswitch" id="pswitch" aria-label="Changer de projet">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Masquer" : "Afficher"} les fermées (${closed})</button>` : ""}
+      <button class="btn" data-l="sync" title="Récupère les revues partagées par git, puis partage les vôtres (lr sync)">Synchroniser</button>
       <button class="btn pri" data-l="new">Nouvelle revue</button></div>
     <div class="ppath mono" style="margin:-8px 0 14px">${esc(p.path)}</div>
+    ${updateSlot()}
     ${
       shown.length
         ? `<div class="rlist">${shown.map((s) => itemHTML(pid, s)).join("")}</div>`
         : `<div class="rlist"><div class="empty"><h3>Aucune revue ${showClosed ? "" : "ouverte"}</h3>Comparez deux branches avant d'ouvrir la vraie pull request.<p><button class="btn pri" data-l="new">Nouvelle revue</button></p></div></div>`
     }
-    <div class="hint-box">Les agents travaillent depuis le dépôt : <span class="mono">cd ${esc(p.path)}</span> puis <span class="mono">lr open --as codex</span>,
-      <span class="mono">lr comment</span>, <span class="mono">lr submit</span>, <span class="mono">lr wait</span>. Mode d'emploi : <span class="mono">lr guide</span>.</div>
+    <div class="hint-box">Les agents travaillent depuis le dépôt : <span class="mono">cd ${esc(p.path)}</span> puis l'owner crée la revue avec
+      <span class="mono">lr publish</span> et lance ses reviewers (<span class="mono">lr start-reviewing</span>). Mode d'emploi : les skills installés par <span class="mono">lr install-skills</span>.</div>
   </div>`;
   root.querySelector<HTMLSelectElement>("#pswitch")!.addEventListener("change", (e) => navigate(`#/p/${(e.target as HTMLSelectElement).value}`));
   bind((b) => {
     if (b.dataset.l === "new") void openNew(pid);
+    if (b.dataset.l === "sync") void syncProject(pid, b as HTMLButtonElement);
     if (b.dataset.l === "closed") {
       showClosed = !showClosed;
       void renderProject(pid);
@@ -263,13 +274,35 @@ async function renderProject(pid: string) {
   });
 }
 
+/** Bouton « Synchroniser » : pull puis push de toutes les revues, résultat dans un toast. */
+async function syncProject(pid: string, btn: HTMLButtonElement) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "Synchronisation…";
+  try {
+    const r = await projectApi(pid).sync();
+    const msg = r.remote
+      ? `${r.remote} : ${plural(r.imported, "revue importée", "revues importées")}, ${plural(r.updated, "mise à jour", "mises à jour")}, ${plural(r.pushed, "poussée", "poussées")}`
+      : `Aucun remote origin : ${plural(r.saved, "snapshot enregistré", "snapshots enregistrés")} localement`;
+    toast(r.errors.length ? `${msg} · ${plural(r.errors.length, "erreur")} : ${r.errors[0]!.message}` : msg, r.errors.length > 0);
+    if (page?.kind === "project" && page.pid === pid) void renderProject(pid);
+  } catch (e) {
+    toast((e as Error).message, true);
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
 function itemHTML(pid: string, s: ReviewSummary) {
   const todo = s.counts.open + s.counts.fixed + s.counts.disputed;
   const badges = [
     s.state === "closed" ? '<span class="pill">fermée</span>' : "",
+    s.branchMissing
+      ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe plus ici : ouvrez la revue (onglet Activité) pour la rattacher à une branche locale.`)}">branche introuvable</span>`
+      : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
-    s.readyForPr ? '<span class="pill k-ok">prête pour la PR</span>' : "",
-    !s.readyForPr && s.approvedBy.length ? '<span class="pill k-info">approuvée</span>' : "",
+    shownReady(s) ? '<span class="pill k-ok">prête pour la PR</span>' : "",
+    !shownReady(s) && s.approvedBy.length ? '<span class="pill k-info">approuvée</span>' : "",
   ].join("");
   return `<a class="ritem" href="#/p/${pid}/r/${s.id}">
     <div class="t"><span>${esc(s.title)}</span><span class="mut" style="font-weight:400">#${s.id}</span>${badges}</div>
@@ -345,10 +378,35 @@ async function openNew(pid: string) {
   layer.querySelector<HTMLSelectElement>("select")?.focus();
 }
 
+/* ---------- nouvelle version de LoopReview ---------- */
+
+function updateSlot() {
+  return `<div id="upd">${updateBannerHTML(update, dismissedVersion())}</div>`;
+}
+
+/** Relit l'état des mises à jour ; une erreur laisse le bandeau tel quel. */
+async function loadUpdate() {
+  try {
+    update = await projectsApi.update();
+  } catch {
+    return;
+  }
+  const slot = document.getElementById("upd");
+  if (slot) slot.innerHTML = updateBannerHTML(update, dismissedVersion());
+}
+
+document.addEventListener("click", (e) => {
+  const x = (e.target as HTMLElement).closest<HTMLElement>("[data-upd-x]");
+  if (!x) return;
+  dismissVersion(x.dataset.updX!);
+  document.getElementById("upd")?.replaceChildren();
+});
+
 /* ---------- mises à jour en direct ---------- */
 
 function connect() {
   const es = new EventSource("/api/events");
+  es.addEventListener("update", () => void loadUpdate());
   es.addEventListener("change", (ev) => {
     const { project, id } = JSON.parse((ev as MessageEvent).data) as { project: string | null; id: number | null };
     if (document.querySelector("body > div > .overlay")) return;
@@ -361,4 +419,5 @@ function connect() {
 
 window.addEventListener("hashchange", () => void route());
 void route();
+void loadUpdate();
 connect();

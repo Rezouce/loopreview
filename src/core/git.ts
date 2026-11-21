@@ -14,11 +14,11 @@ export class GitError extends Error {
 
 const ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 
-function run(cwd: string, args: string[], input?: string | Buffer): Buffer {
+function run(cwd: string, args: string[], input?: string | Buffer, env?: Record<string, string>): Buffer {
   const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
     cwd,
     input,
-    env: ENV,
+    env: env ? { ...ENV, ...env } : ENV,
     maxBuffer: 512 * 1024 * 1024,
     windowsHide: true,
   });
@@ -30,8 +30,13 @@ function run(cwd: string, args: string[], input?: string | Buffer): Buffer {
   return r.stdout;
 }
 
-export function git(cwd: string, args: string[], input?: string): string {
-  return run(cwd, args, input).toString("utf8");
+export function git(cwd: string, args: string[], input?: string | Buffer, env?: Record<string, string>): string {
+  return run(cwd, args, input, env).toString("utf8");
+}
+
+/** Sortie brute (contenu binaire d'un blob, par exemple). */
+export function gitBuffer(cwd: string, args: string[], input?: string | Buffer): Buffer {
+  return run(cwd, args, input);
 }
 
 function tryGit(cwd: string, args: string[]): string | null {
@@ -182,4 +187,85 @@ export function countCommits(cwd: string, from: string, to: string): number | nu
 
 export function isAncestor(cwd: string, a: string, b: string): boolean {
   return tryGit(cwd, ["merge-base", "--is-ancestor", a, b]) !== null;
+}
+
+/** Le commit existe dans le dépôt (une revue importée peut citer des commits pas encore récupérés). */
+export function hasCommit(cwd: string, sha: string): boolean {
+  if (!/^[0-9a-f]{4,64}$/.test(sha)) return false;
+  return tryGit(cwd, ["cat-file", "-e", `${sha}^{commit}`]) !== null;
+}
+
+/** Branches locales qui contiennent un commit (vide si le commit est absent). */
+export function branchesContaining(cwd: string, sha: string): string[] {
+  if (!hasCommit(cwd, sha)) return [];
+  const out = tryGit(cwd, ["for-each-ref", "--contains", sha, "refs/heads", "--format=%(refname:short)"]);
+  return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/** Références (sous les préfixes donnés, ex. refs/heads, refs/remotes) qui contiennent un commit. */
+export function refsContaining(cwd: string, sha: string, prefixes: string[]): string[] {
+  if (!hasCommit(cwd, sha)) return [];
+  const out = tryGit(cwd, ["for-each-ref", "--contains", sha, "--format=%(refname)", ...prefixes]);
+  return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/** Commits par lesquels une référence est passée (son reflog), vide sans reflog (désactivé ou expiré). */
+export function reflog(cwd: string, ref: string): string[] {
+  const out = tryGit(cwd, ["reflog", "show", "--format=%H", ref, "--"]);
+  return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+export function remotes(cwd: string): string[] {
+  return git(cwd, ["remote"]).split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
+/** Valeur booléenne de la configuration git (false si absente). */
+export function configBool(cwd: string, key: string): boolean {
+  const out = tryGit(cwd, ["config", "--type=bool", "--get", key]);
+  return out?.trim() === "true";
+}
+
+export function configValue(cwd: string, key: string): string | null {
+  const out = tryGit(cwd, ["config", "--get", key]);
+  return out?.trim() || null;
+}
+
+/** Valeur d'une référence complète (refs/…), ou null. */
+export function readRef(cwd: string, ref: string): string | null {
+  const out = tryGit(cwd, ["rev-parse", "--verify", "--quiet", ref]);
+  return out ? out.trim() : null;
+}
+
+/** Contenu de plusieurs blobs, en un seul processus git. Les objets absents sont ignorés. */
+export function catBlobs(cwd: string, shas: string[]): Map<string, Buffer> {
+  const res = new Map<string, Buffer>();
+  const wanted = [...new Set(shas)];
+  if (!wanted.length) return res;
+  const out = run(cwd, ["cat-file", "--batch"], wanted.join("\n") + "\n");
+  let pos = 0;
+  for (const sha of wanted) {
+    const nl = out.indexOf(10, pos);
+    if (nl < 0) break;
+    const header = out.subarray(pos, nl).toString("utf8");
+    pos = nl + 1;
+    const m = /^([0-9a-f]+) \w+ (\d+)$/.exec(header);
+    if (!m) continue;
+    const size = Number(m[2]);
+    res.set(sha, Buffer.from(out.subarray(pos, pos + size)));
+    pos += size + 1;
+  }
+  return res;
+}
+
+/** Objets déjà présents dans le dépôt, parmi ceux demandés. */
+export function existingObjects(cwd: string, shas: string[]): Set<string> {
+  const wanted = [...new Set(shas)];
+  if (!wanted.length) return new Set();
+  const out = git(cwd, ["cat-file", "--batch-check"], wanted.join("\n") + "\n");
+  const res = new Set<string>();
+  for (const l of out.split("\n")) {
+    const m = /^([0-9a-f]+) (\w+) \d+$/.exec(l);
+    if (m && m[2] !== "missing") res.add(m[1]!);
+  }
+  return res;
 }
