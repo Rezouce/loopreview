@@ -1,4 +1,7 @@
 import type { Actor, CommentAction, Kind, ReviewSummary, ReviewView, Round, RoundScope, Side, Thread, ThreadTarget, Verdict } from "../src/core/model.ts";
+import type { UpdateStatus } from "../src/core/update.ts";
+
+export type { UpdateStatus };
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
@@ -70,6 +73,8 @@ export const projectsApi = {
   add: (path: string) => call<{ project: ProjectInfo; existing: boolean }>("POST", "/api/projects", { path }),
   remove: (id: string) => call("DELETE", `/api/projects/${id}`),
   browse: (path?: string) => call<DirListing>("GET", `/api/fs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  /** Dernière vérification des mises à jour de lr serve (null : rien de connu, ou désactivée). */
+  update: () => call<UpdateStatus | null>("GET", "/api/update"),
 };
 
 /** Les appels d'un projet : tout passe par /api/p/<id>. */

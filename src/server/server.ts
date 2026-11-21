@@ -11,6 +11,7 @@ import { Notifier, roundEvent, type DeliveryOptions, type ReviewEvent } from "..
 import { createPr, planPr, type GhRunner } from "../core/pr.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { Share } from "../core/share.ts";
+import type { UpdateStatus } from "../core/update.ts";
 
 export interface ServerOptions {
   projects: Projects;
@@ -24,6 +25,8 @@ export interface ServerOptions {
   delivery?: DeliveryOptions;
   /** Lance gh pour « Créer la PR » (les tests le remplacent). */
   gh?: GhRunner;
+  /** Vérification des mises à jour de lr serve (absente ou null : désactivée). */
+  updates?: { status(): UpdateStatus | null; subscribe(fn: () => void): () => void } | null;
 }
 
 class HttpError extends Error {
@@ -181,6 +184,8 @@ export function createServer(opts: ServerOptions): LocalServer {
       },
     },
     { method: "GET", pattern: /^\/api\/fs$/, handle: (_m, _b, url) => browse(url.searchParams.get("path") ?? undefined) },
+    // Bandeau « nouvelle version » : null tant que rien n'est connu, ou si la vérification est désactivée.
+    { method: "GET", pattern: /^\/api\/update$/, handle: () => opts.updates?.status() ?? null },
   ];
 
   const scoped: Route<ProjectHandler>[] = [
@@ -482,6 +487,11 @@ export function createServer(opts: ServerOptions): LocalServer {
     for (const c of clients) c.write(": ping\n\n");
   }, 25_000);
 
+  // Nouvelle version connue : les pages ouvertes relisent /api/update.
+  const unsubscribe = opts.updates?.subscribe(() => {
+    for (const c of clients) c.write("event: update\ndata: {}\n\n");
+  });
+
   return {
     server,
     notify,
@@ -493,6 +503,7 @@ export function createServer(opts: ServerOptions): LocalServer {
         for (const e of entries.values()) e.watcher?.close();
         if (poll) clearInterval(poll);
         clearInterval(beat);
+        unsubscribe?.();
         if (timer) clearTimeout(timer);
         for (const c of clients) c.end();
         clients.clear();
