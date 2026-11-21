@@ -8,7 +8,7 @@ import type {
   Actor, Comment, CommentAction, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
 } from "./model.ts";
 import { INPUT_KINDS, VERDICTS } from "./model.ts";
-import { resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
+import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
 import { newUid } from "./sync.ts";
 
@@ -700,12 +700,14 @@ export class Agents {
       });
     });
     const key = saveKey(this.store, r0.uid, pid, notify);
+    markRun(this.store, key, lastPublication(this.reviews.get(r0.id))?.uid);
     return this.key(key);
   }
 
   /** lr resume: reads the key again; a new contact replaces the old one. */
   resume(key: string | undefined, notify?: Notify): KeyRef {
     const ref = this.key(key);
+    if (ref.participant.role === "reviewer") markRun(this.store, ref.key, lastPublication(ref.review)?.uid);
     if (!notify) return ref;
     updateNotify(this.store, ref.key, notify);
     return this.key(ref.key);

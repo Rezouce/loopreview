@@ -63,6 +63,12 @@ export interface LocalKey {
   delivery: { lastOk: string | null; lastError: string | null; lastErrorAt?: string | null };
   /** Events already notified to this participant (round uid, `stopped:<pid>`): never twice. */
   notified?: string[];
+  /**
+   * Reviewer: uid of the latest owner publication when its key last started a run
+   * (`start-reviewing` or `resume`). An ephemeral reviewer that already ran for the latest
+   * publication is not to be relaunched again.
+   */
+  ranFor?: Uid;
 }
 
 export interface LocalData {

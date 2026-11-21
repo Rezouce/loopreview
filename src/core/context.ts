@@ -171,21 +171,29 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   };
   // Ephemeral reviewers relaunched by this owner: their keys are on this machine, with the `owner` contact.
   const relayed = new Map<string, string>();
+  const ranFor = new Map<string, string | undefined>();
   if (p.role === "owner") {
     for (const [key, local] of Object.entries(reviews.store.readLocal().keys)) {
-      if (local.review === r.uid && local.notify.kind === "owner") relayed.set(local.pid, key);
+      if (local.review === r.uid && local.notify.kind === "owner") {
+        relayed.set(local.pid, key);
+        ranFor.set(local.pid, local.ranFor);
+      }
     }
   }
   const reviewers: ContextReviewer[] = s.reviewers.map((x) => {
     const key = x.state === "active" ? relayed.get(x.pid) : undefined;
     return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
   });
-  // Ephemeral reviewers that joined before the latest publication and have no round on it: they
-  // ended their turn after their last round, and nobody but the owner wakes them. One that joined
-  // since is still on its first run.
-  const publishedAt = lastPublication(r)?.at ?? "";
+  // Ephemeral reviewers with no run and no round for the latest publication: they ended their turn
+  // after their last round, and nobody but the owner wakes them. One that joined or was resumed
+  // since that publication is running (or ran) for it: relaunching it would duplicate its round.
+  const latest = lastPublication(r);
   const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
-  const toRelaunch = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null && (joinedAt.get(v.pid) ?? "") < publishedAt);
+  const ranForLatest = (pid: string) => {
+    const mark = ranFor.get(pid);
+    return mark !== undefined ? mark === latest?.uid : (joinedAt.get(pid) ?? "") >= (latest?.at ?? "");
+  };
+  const toRelaunch = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null && !ranForLatest(v.pid));
   const next =
     p.role === "owner"
       ? ownerNext(ref, s, threads, published.review, published.publication, toRelaunch)

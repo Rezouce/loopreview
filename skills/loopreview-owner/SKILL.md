@@ -86,8 +86,10 @@ Give each reviewer a prompt that contains:
 you. At each publication, one message lists every ephemeral reviewer to relaunch, with its
 `lr resume --key …` command and its mission. For each one, start a new subagent on the same
 model, with the same prompt as the first time, but with that command instead of the
-start-reviewing one, and the mission word for word. If you lose track, the "Reviewers" section
-of `lr resume --key K` gives the same commands.
+start-reviewing one, and the mission word for word. Relaunch each reviewer once per publication:
+the notification, the publish output and the "Next step" may all ask, and they stop once its
+key has resumed. If you lose track, the "Reviewers" section of `lr resume --key K` gives the same
+commands.
 
 ## Other commands
 

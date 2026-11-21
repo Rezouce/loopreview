@@ -666,8 +666,24 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     expect(next().text).toContain('"eph"');
     expect(next().text).not.toContain('"woken"');
     expect(next().command).toBe(`lr resume --key ${eph.key}`);
+    // Relaunched: its key ran lr resume for publication 2, so it is not asked for twice.
+    agents.resume(eph.key);
+    expect(next().text).toContain("Wait for the reviewers' rounds");
     publish(eph, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
     expect(next().text).toContain("Wait for the reviewers' rounds");
+  });
+
+  it("asks the owner to relaunch an ephemeral reviewer after an architecture publication too", () => {
+    const arch = { ...manifest, review: "architecture" };
+    const c = create({ title: "x", manifest: arch });
+    const eph = join_(c, "eph");
+    const next = () => buildContext(reviews, ownerRef(c)).data.next;
+    publish(eph, { publication: 1, verdict: "comment", comments: [{ target: "@summary", kind: "suggest", body: "Say more." }] });
+    publish(ownerRef(c), { manifest: { ...arch, summary: "Exports the list as CSV, with a header row." }, replies: [{ thread: "T1", body: "Done." }] });
+    expect(next().text).toContain('1 ephemeral reviewer has not reviewed publication 2 yet');
+    expect(next().command).toBe(`lr resume --key ${eph.key}`);
+    agents.resume(eph.key);
+    expect(next().text).toContain("Architecture review in progress");
   });
 
   it("does not ask the owner again to handle a question they answered", () => {

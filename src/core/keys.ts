@@ -128,6 +128,15 @@ export function saveKey(store: Store, review: Uid, pid: Uid, notify: Notify): st
   return key;
 }
 
+/** Notes that a reviewer's key started a run for this publication (see `LocalKey.ranFor`). */
+export function markRun(store: Store, key: string, publication: Uid | undefined): void {
+  if (!publication) return;
+  store.updateLocal((d) => {
+    const k = d.keys[key];
+    if (k) k.ranFor = publication;
+  });
+}
+
 /** Updates a key's contact (the agent changed session). */
 export function updateNotify(store: Store, key: string, notify: Notify): void {
   store.updateLocal((d) => {
