@@ -1,8 +1,10 @@
-import { existsSync, readFileSync, watch, type FSWatcher } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import http from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import * as g from "../core/git.ts";
-import type { Actor, CommentAction, Kind, Side, Verdict } from "../core/model.ts";
+import { extOf } from "../core/manifest.ts";
+import { MEDIA_MIME } from "../core/media.ts";
+import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
 import { ReviewError, Reviews, summarize } from "../core/reviews.ts";
 
@@ -31,9 +33,19 @@ const MIME: Record<string, string> = {
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
   ".map": "application/json",
+  ...Object.fromEntries(Object.entries(MEDIA_MIME).map(([ext, type]) => [`.${ext}`, type])),
 };
 
-const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
+const CSP =
+  "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
+
+/** Réponse d'une route qui renvoie un fichier plutôt que du JSON. */
+class RawFile {
+  constructor(
+    readonly file: string,
+    readonly type: string,
+  ) {}
+}
 
 /** Un projet chargé : ses revues, l'identité de l'utilisateur et la surveillance de son stockage. */
 interface Entry {
@@ -191,8 +203,18 @@ export function createServer(opts: ServerOptions): LocalServer {
     {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/threads$/,
-      handle: (e, m, b) =>
-        e.reviews.addThread(num(m[1]), e.me, {
+      handle: (e, m, b) => {
+        // Fil ciblé : la forme de `target` est vérifiée par le cœur.
+        if (b.target !== undefined && b.target !== null) {
+          return e.reviews.addThread(num(m[1]), e.me, {
+            target: b.target as ThreadTarget,
+            kind: b.kind as Kind | undefined,
+            body: str(b.body) ?? "",
+            suggestion: str(b.suggestion),
+            quote: str(b.quote),
+          });
+        }
+        return e.reviews.addThread(num(m[1]), e.me, {
           path: req(b.path, "path"),
           side: b.side as Side | undefined,
           start: Number(b.start),
@@ -202,7 +224,8 @@ export function createServer(opts: ServerOptions): LocalServer {
           suggestion: str(b.suggestion),
           quote: str(b.quote),
           revision: b.revision === undefined || b.revision === null ? undefined : Number(b.revision),
-        }),
+        });
+      },
     },
     {
       method: "PATCH",
@@ -243,12 +266,24 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/preview$/,
       readOnly: true,
-      handle: (e, m, b) => ({ markdown: e.reviews.preview(num(m[1]), e.me, b.verdict as Verdict | undefined, str(b.body) ?? "") }),
+      handle: (e, m, b) => ({
+        markdown: e.reviews.preview(num(m[1]), e.me, b.verdict as Verdict | undefined, str(b.body) ?? "", str(b.scope) as RoundScope | undefined),
+      }),
     },
     {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/submit$/,
-      handle: (e, m, b) => e.reviews.submit(num(m[1]), e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body) }),
+      handle: (e, m, b) =>
+        e.reviews.submit(num(m[1]), e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body), scope: str(b.scope) as RoundScope | undefined }),
+    },
+    {
+      method: "GET",
+      pattern: /^\/reviews\/(\d+)\/media\/([^/]+)$/,
+      // L'identifiant est vérifié par le cœur (`^[0-9a-f]{12}\.(png|jpe?g|…)$`) avant tout accès disque.
+      handle: (e, m) => {
+        const file = e.reviews.mediaFile(num(m[1]), m[2]!);
+        return new RawFile(file, MEDIA_MIME[extOf(file)] ?? "application/octet-stream");
+      },
     },
     {
       method: "GET",
@@ -292,6 +327,7 @@ export function createServer(opts: ServerOptions): LocalServer {
           result = route.handle(route.pattern.exec(url.pathname)!, body, url);
           readOnly ||= !!route.readOnly;
         }
+        if (result instanceof RawFile) return sendFile(rq, rs, result);
         send(rs, 200, result);
         if (!readOnly) notify(...changed);
         return;
@@ -370,6 +406,38 @@ function send(rs: http.ServerResponse, status: number, data: unknown) {
   const body = JSON.stringify(data ?? null);
   rs.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
   rs.end(body);
+}
+
+/** Sert un média, avec les requêtes partielles (Range) dont les vidéos ont besoin pour avancer. */
+function sendFile(rq: http.IncomingMessage, rs: http.ServerResponse, f: RawFile) {
+  const size = statSync(f.file).size;
+  const headers = {
+    "content-type": f.type,
+    "x-content-type-options": "nosniff",
+    "content-security-policy": "default-src 'none'",
+    // Contenu adressé par son empreinte : il ne change jamais.
+    "cache-control": "private, max-age=31536000, immutable",
+    "accept-ranges": "bytes",
+  };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(rq.headers.range ?? ""));
+  let start = 0;
+  let end = size - 1;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(Number(range[2]), size - 1);
+    } else start = Math.max(0, size - Number(range[2]));
+    if (start > end) {
+      rs.writeHead(416, { "content-range": `bytes */${size}` });
+      rs.end();
+      return;
+    }
+    rs.writeHead(206, { ...headers, "content-range": `bytes ${start}-${end}/${size}`, "content-length": end - start + 1 });
+  } else rs.writeHead(200, { ...headers, "content-length": size });
+  if (size === 0) return void rs.end();
+  createReadStream(f.file, { start, end })
+    .on("error", () => rs.destroy())
+    .pipe(rs);
 }
 
 function readJson(rq: http.IncomingMessage): Promise<any> {

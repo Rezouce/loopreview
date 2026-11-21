@@ -1,13 +1,20 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { hunksByPath, parseDiff } from "./diff.ts";
 import { feedbackForRound, renderFeedback, VERDICT_LABEL, type Placer } from "./feedback.ts";
 import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
 import { mapRange } from "./linemap.ts";
+import {
+  componentsTouched, formatIssues, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue,
+} from "./manifest.ts";
+import { importMedia, inspectMedia, isStoredMedia } from "./media.ts";
 import type {
-  Actor, Comment, CommentAction, FileDiff, FileView, Hunk, Kind, Review, ReviewSummary, ReviewView, Revision,
-  Round, Side, Thread, ThreadPosition, ThreadStatus, ThreadView, Verdict,
+  Actor, ArchitectureState, Comment, CommentAction, FileDiff, FileView, Hunk, Kind, Manifest, ManifestVersion, ManifestView,
+  Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
+  ThreadView, Verdict,
 } from "./model.ts";
-import { KINDS, THREAD_STATUSES, VERDICTS } from "./model.ts";
+import { KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import { Store, StoreError } from "./store.ts";
 
 export class ReviewError extends Error {
@@ -16,6 +23,13 @@ export class ReviewError extends Error {
     readonly status = 400,
   ) {
     super(message);
+  }
+}
+
+/** Manifeste refusé par `lr describe` : toutes les erreurs, avec leur chemin JSON. */
+export class ManifestError extends ReviewError {
+  constructor(readonly errors: ManifestIssue[]) {
+    super(`Manifeste invalide (${errors.length} erreur${errors.length > 1 ? "s" : ""}) :\n${formatIssues(errors)}`, 400);
   }
 }
 
@@ -38,8 +52,39 @@ function handledCursor(r: Review, actor: Actor): number {
   return r.rounds.filter((x) => same(x.author, actor)).at(-1)?.id ?? 0;
 }
 
+function checkScope(scope: unknown): RoundScope | undefined {
+  if (scope === undefined || scope === null || scope === "") return undefined;
+  if (!ROUND_SCOPES.includes(scope as RoundScope)) throw new ReviewError(`Portée inconnue : ${scope} (attendu : ${ROUND_SCOPES.join(", ")}).`);
+  return scope as RoundScope;
+}
+
 function assertOpen(r: Review) {
   if (r.state !== "open") throw new ReviewError(`La revue #${r.id} est fermée.`, 409);
+}
+
+const currentManifest = (r: Review): ManifestVersion | null => r.manifests?.at(-1) ?? null;
+
+/**
+ * État de la revue d'architecture : la dernière demande de l'auteur, puis le dernier verdict
+ * (hors « Commentaires ») de chaque relecteur après elle. Une demande de changements l'emporte.
+ * Sans demande, les verdicts d'architecture envoyés spontanément comptent quand même.
+ */
+export function architectureState(r: Review): ArchitectureState {
+  const arch = r.rounds.filter((x) => x.scope === "architecture");
+  const request = arch.filter((x) => x.role === "author").at(-1);
+  const latest = new Map<string, Verdict>();
+  for (const x of arch) if (x.role === "reviewer" && x.verdict !== "comment" && (!request || x.id > request.id)) latest.set(x.author.name, x.verdict);
+  const by = (v: Verdict) => [...latest].filter(([, x]) => x === v).map(([name]) => name);
+  if (by("changes").length) return { state: "changes", by: by("changes") };
+  if (by("approve").length) return { state: "approved", by: by("approve") };
+  return { state: request ? "requested" : "none", by: [] };
+}
+
+function roundActivity(x: Round): string {
+  if (x.scope === "architecture") {
+    return `${x.author.name} : ${x.role === "author" ? "demande de revue d'architecture" : `architecture, ${VERDICT_LABEL[x.verdict].toLowerCase()}`}`;
+  }
+  return `${x.author.name} : ${x.role === "author" ? "réponse" : VERDICT_LABEL[x.verdict].toLowerCase()}`;
 }
 
 export function summarize(r: Review): ReviewSummary {
@@ -47,7 +92,8 @@ export function summarize(r: Review): ReviewSummary {
   const counts = Object.fromEntries(THREAD_STATUSES.map((s) => [s, 0])) as Record<ThreadStatus, number>;
   for (const t of pub) counts[t.status]++;
   const blocking = pub.filter((t) => t.kind === "fix" && (t.status === "open" || t.status === "fixed")).length;
-  const reviewerRounds = r.rounds.filter((x) => x.role === "reviewer");
+  // Les rounds d'architecture ne comptent ni dans la limite de rounds ni pour l'approbation du code.
+  const reviewerRounds = r.rounds.filter((x) => x.role === "reviewer" && x.scope !== "architecture");
   const rev = lastRev(r).n;
   const latest = new Map<string, Round>();
   // Comme sur GitHub, une revue « Commentaires » ne retire pas une approbation ni une demande de changements.
@@ -72,8 +118,9 @@ export function summarize(r: Review): ReviewSummary {
     approvedBy,
     needsHuman: r.state === "open" ? needsHuman : null,
     readyForPr: approvedBy.length > 0 && blocking === 0 && counts.disputed === 0,
+    architecture: architectureState(r),
     updatedAt: r.updatedAt,
-    lastActivity: last ? `${last.author.name} : ${last.role === "author" ? "réponse" : VERDICT_LABEL[last.verdict].toLowerCase()}` : null,
+    lastActivity: last ? roundActivity(last) : null,
   };
 }
 
@@ -87,9 +134,10 @@ export interface OpenInput {
 }
 
 export interface ThreadInput {
-  path: string;
+  /** Requis pour un fil sur du code ; ignoré (comme `side`, `start`, `end`, `revision`) pour un fil ciblé. */
+  path?: string;
   side?: Side;
-  start: number;
+  start?: number;
   end?: number;
   kind?: Kind;
   body: string;
@@ -97,6 +145,20 @@ export interface ThreadInput {
   quote?: string;
   /** Révision affichée quand le commentaire a été écrit (par défaut : la dernière). */
   revision?: number;
+  /** Fil sur un bloc du manifeste courant. Forme vérifiée ici : l'API la transmet telle quelle. */
+  target?: ThreadTarget;
+}
+
+export interface SubmitInput {
+  verdict?: Verdict;
+  body?: string;
+  scope?: RoundScope;
+}
+
+export interface DescribeResult {
+  version: ManifestVersion;
+  /** Médias volumineux (au-delà de 10 Mo), avec leur chemin JSON. */
+  warnings: ManifestIssue[];
 }
 
 export interface ReplyInput {
@@ -105,6 +167,8 @@ export interface ReplyInput {
   fixedIn?: string;
   suggestion?: string;
 }
+
+type ThreadAnchor = Pick<Thread, "path" | "side" | "start" | "end" | "revision" | "sha" | "snippet" | "target">;
 
 /** Ce qu'un participant n'a pas encore traité : rounds des autres et nouvelles révisions. */
 export interface Inbox {
@@ -143,8 +207,8 @@ export class Reviews {
     if (!baseSha) throw new ReviewError(`Référence inconnue : ${base}`, 404);
     const existing = this.list().find((r) => r.state === "open" && r.head === head && r.base === base);
     if (existing) return { review: this.sync(existing.id), existing: true };
+    // Une branche sans commit est acceptée : la revue d'architecture peut précéder le code.
     const mb = g.mergeBase(this.root, baseSha, headSha);
-    if (mb === headSha) throw new ReviewError(`${head} n'a aucun commit par rapport à ${base}.`);
     const commits = g.commitsBetween(this.root, mb, headSha);
     const title = input.title?.trim() || commits[commits.length - 1]?.subject || head;
     const maxRounds = input.maxRounds ?? 5;
@@ -164,6 +228,7 @@ export class Reviews {
       revisions: [{ n: 1, head: headSha, base: mb, at: now }],
       threads: [],
       rounds: [],
+      manifests: [],
       viewed: {},
       nextId: 1,
     }));
@@ -222,42 +287,74 @@ export class Reviews {
     });
   }
 
+  /* ---------- manifeste ---------- */
+
+  /**
+   * Valide un manifeste, copie ses médias (chemins relatifs à `baseDir`) et l'enregistre comme
+   * nouvelle version, ancrée sur la révision courante.
+   */
+  describe(id: number, actor: Actor, input: unknown, baseDir: string): DescribeResult {
+    const r = this.get(id);
+    assertOpen(r);
+    const rev = lastRev(r);
+    const mediaDir = this.store.mediaDir(id);
+    const warnings: ManifestIssue[] = [];
+    const counts = new Map<string, number | null>();
+    const { manifest, errors } = validateManifest(input, {
+      lineCount: (path) => {
+        if (!counts.has(path)) {
+          const content = g.showFile(this.root, rev.head, path);
+          counts.set(path, content === null ? null : g.fileLines(content).length);
+        }
+        return counts.get(path)!;
+      },
+      media: (ref, path) => {
+        if (isStoredMedia(ref, mediaDir)) return null;
+        const res = inspectMedia(resolve(baseDir, ref));
+        if (res.warning) warnings.push({ path, message: res.warning });
+        return res.error ?? null;
+      },
+    });
+    if (!manifest) throw new ManifestError(errors);
+    const data = importMedia(manifest, baseDir, mediaDir);
+    const version = this.store.update(id, (rr) => {
+      const v: ManifestVersion = { n: rr.manifests.length + 1, revision: rev.n, at: iso(), author: actor, data };
+      rr.manifests.push(v);
+      return v;
+    });
+    return { version, warnings };
+  }
+
+  /** Version courante du manifeste, ou null. */
+  manifest(id: number): ManifestVersion | null {
+    return currentManifest(this.get(id));
+  }
+
+  /** Fichier d'un média enregistré. L'identifiant est vérifié avant tout accès disque. */
+  mediaFile(id: number, mediaId: string): string {
+    if (!MEDIA_ID.test(mediaId)) throw new ReviewError(`Identifiant de média invalide : ${mediaId.slice(0, 80)}`, 400);
+    this.get(id);
+    const file = join(this.store.mediaDir(id), mediaId);
+    if (!existsSync(file)) throw new ReviewError(`Média ${mediaId} introuvable.`, 404);
+    return file;
+  }
+
   /* ---------- fils et commentaires ---------- */
 
   addThread(id: number, actor: Actor, input: ThreadInput): Thread {
     const r = this.get(id);
     assertOpen(r);
-    const rev = revisionOf(r, input.revision);
-    const side: Side = input.side ?? "new";
-    if (side !== "new" && side !== "old") throw new ReviewError(`Côté inconnu : ${side}`);
     const kind: Kind = input.kind ?? (input.suggestion !== undefined ? "suggest" : "fix");
     if (!KINDS.includes(kind)) throw new ReviewError(`Type inconnu : ${kind} (attendu : ${KINDS.join(", ")}).`);
     const body = (input.body ?? "").trim();
     if (!body && input.suggestion === undefined) throw new ReviewError("Le commentaire est vide.");
-    const path = input.path.replace(/\\/g, "/").replace(/^\.\//, "");
-    const sha = side === "new" ? rev.head : rev.base;
-    const content = g.showFile(this.root, sha, path);
-    if (content === null) {
-      throw new ReviewError(`${path} n'existe pas ${side === "new" ? `dans ${r.head}` : `dans la base (${r.base})`}.`, 404);
-    }
-    const lines = g.fileLines(content);
-    const start = input.start;
-    const end = input.end ?? start;
-    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > Math.max(lines.length, 1)) {
-      throw new ReviewError(`Lignes invalides ${start}-${end} : ${path} a ${lines.length} lignes.`);
-    }
+    const anchor = input.target !== undefined && input.target !== null ? this.targetAnchor(r, input) : this.lineAnchor(r, input);
     const now = iso();
     return this.store.update(id, (rr) => {
       const t: Thread = {
         // Les fils ont leur propre numérotation (T1, T2…), plus lisible que le compteur global.
         id: rr.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
-        path,
-        side,
-        start,
-        end,
-        revision: rev.n,
-        sha,
-        snippet: lines.slice(start - 1, Math.min(end, start - 1 + MAX_SNIPPET)).map((text, i) => ({ line: start + i, text })),
+        ...anchor,
         kind,
         status: "open",
         draft: true,
@@ -278,6 +375,41 @@ export class Reviews {
       rr.threads.push(t);
       return t;
     });
+  }
+
+  /** Ancrage d'un fil sur des lignes : le fichier et les lignes doivent exister dans la révision affichée. */
+  private lineAnchor(r: Review, input: ThreadInput): ThreadAnchor {
+    const rev = revisionOf(r, input.revision);
+    const side: Side = input.side ?? "new";
+    if (side !== "new" && side !== "old") throw new ReviewError(`Côté inconnu : ${side}`);
+    if (!input.path) throw new ReviewError("Chemin du fichier manquant.");
+    const path = input.path.replace(/\\/g, "/").replace(/^\.\//, "");
+    const sha = side === "new" ? rev.head : rev.base;
+    const content = g.showFile(this.root, sha, path);
+    if (content === null) {
+      throw new ReviewError(`${path} n'existe pas ${side === "new" ? `dans ${r.head}` : `dans la base (${r.base})`}.`, 404);
+    }
+    const lines = g.fileLines(content);
+    const start = input.start ?? NaN;
+    const end = input.end ?? start;
+    if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > Math.max(lines.length, 1)) {
+      throw new ReviewError(`Lignes invalides ${start}-${end} : ${path} a ${lines.length} lignes.`);
+    }
+    const snippet = lines.slice(start - 1, Math.min(end, start - 1 + MAX_SNIPPET)).map((text, i) => ({ line: start + i, text }));
+    return { path, side, start, end, revision: rev.n, sha, snippet };
+  }
+
+  /** Ancrage d'un fil ciblé : la cible doit exister dans le manifeste courant. */
+  private targetAnchor(r: Review, input: ThreadInput): ThreadAnchor {
+    const target = toTarget(input.target);
+    if (!target) throw new ReviewError(`Cible invalide : ${JSON.stringify(input.target)}.`);
+    if (input.suggestion !== undefined) throw new ReviewError("Un fil sur le manifeste ne peut pas proposer de code.");
+    if (input.quote) throw new ReviewError("Un fil sur le manifeste ne cite pas de code.");
+    const m = currentManifest(r);
+    if (!m) throw new ReviewError(`La revue #${r.id} n'a pas de manifeste : rien à cibler (lr describe).`, 404);
+    if (!targetExists(m.data, target)) throw new ReviewError(`Cible absente du manifeste courant (version ${m.n}) : ${JSON.stringify(target)}.`, 404);
+    if (target.type === "attention") target.text = m.data.attention![target.index]!.text;
+    return { path: "", side: "new", start: 0, end: 0, revision: lastRev(r).n, sha: "", snippet: [], target };
   }
 
   private thread(r: Review, tid: number): Thread {
@@ -385,7 +517,7 @@ export class Reviews {
     return this.drafts(r, actor).threads.some((t) => t.kind === "fix") ? "changes" : "comment";
   }
 
-  preview(id: number, actor: Actor, verdict?: Verdict, body = ""): string {
+  preview(id: number, actor: Actor, verdict?: Verdict, body = "", scope?: RoundScope): string {
     const r = this.get(id);
     const d = this.drafts(r, actor);
     return renderFeedback({
@@ -398,11 +530,14 @@ export class Reviews {
       threads: d.threads,
       replies: d.replies,
       place: this.placer(r, lastRev(r).n),
+      scope: checkScope(scope),
+      manifest: currentManifest(r)?.data ?? null,
     });
   }
 
-  submit(id: number, actor: Actor, input: { verdict?: Verdict; body?: string } = {}): Round {
+  submit(id: number, actor: Actor, input: SubmitInput = {}): Round {
     this.get(id);
+    const scope = checkScope(input.scope);
     return this.store.update(id, (r) => {
       assertOpen(r);
       const role = this.role(r, actor);
@@ -411,7 +546,12 @@ export class Reviews {
       if (role === "author" && verdict === "approve") throw new ReviewError("L'auteur ne peut pas approuver sa propre revue.", 403);
       const body = (input.body ?? "").trim();
       const d = this.drafts(r, actor);
-      if (!d.threads.length && !d.replies.length && !body && verdict === "comment") {
+      // Une demande de revue d'architecture se suffit à elle-même, même sans message.
+      const request = scope === "architecture" && role === "author";
+      if (request && !currentManifest(r)) {
+        throw new ReviewError(`Rien à relire : envoyez d'abord un manifeste (lr describe ${r.id} --file manifeste.json).`, 409);
+      }
+      if (!request && !d.threads.length && !d.replies.length && !body && verdict === "comment") {
         throw new ReviewError("Rien à envoyer : aucun brouillon ni message.", 409);
       }
       const now = iso();
@@ -430,6 +570,7 @@ export class Reviews {
         revision: lastRev(r).n,
         threadIds: d.threads.map((t) => t.id),
         commentRefs: d.replies.map(({ thread, comment }) => [thread.id, comment.id]),
+        ...(scope ? { scope } : {}),
       };
       r.rounds.push(round);
       // Seuls les rounds remis avant cet envoi sont traités ; ceux arrivés entre-temps restent à lire.
@@ -455,7 +596,8 @@ export class Reviews {
   private placer(r: Review, n: number): Placer {
     const rev = revisionOf(r, n);
     const cache = new Map<string, Map<string, FileDiff>>();
-    return (t) => this.position(t, rev, [], cache);
+    const manifest = currentManifest(r)?.data ?? null;
+    return (t) => this.position(t, rev, [], cache, manifest);
   }
 
   /** Rounds des autres que `actor` n'a pas encore traités, et révision arrivée depuis sa dernière revue. */
@@ -536,15 +678,16 @@ export class Reviews {
     });
 
     const cache = new Map<string, Map<string, FileDiff>>();
+    const manifest = currentManifest(r)?.data ?? null;
     const threads: ThreadView[] = r.threads
       .filter((t) => !t.draft || same(t.author, me))
       .map((t) => ({
         ...t,
         comments: t.comments.filter((c) => !c.draft || same(c.author, me)),
-        pos: this.position(t, rev, files, cache),
+        pos: this.position(t, rev, files, cache, manifest),
       }));
 
-    const { threads: _t, viewed: _v, nextId: _n, ...review } = r;
+    const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...review } = r;
     const d = this.drafts(r, me);
     return {
       me,
@@ -555,11 +698,42 @@ export class Reviews {
       commits: g.commitsBetween(this.root, rev.base, rev.head),
       since,
       drafts: d.threads.length + d.replies.length,
+      manifest: this.manifestView(r, rev),
     };
   }
 
-  /** Position d'un fil dans la révision courante. */
-  position(t: Thread, rev: Revision, files: FileDiff[], cache = new Map<string, Map<string, FileDiff>>()): ThreadPosition {
+  /** Manifeste courant reporté sur la révision `rev` : symboles, ancienneté, composants modifiés depuis. */
+  manifestView(r: Review, rev: Revision): ManifestView | null {
+    const current = currentManifest(r);
+    if (!current) return null;
+    const from = revisionOf(r, current.revision).head;
+    let changes = new Map<string, FileDiff>();
+    let touched: string[] = [];
+    let behind = 0;
+    if (from !== rev.head) {
+      const diff = parseDiff(g.diff(this.root, from, rev.head, { context: 0 }));
+      changes = new Map(diff.map((f) => [f.oldPath, f]));
+      touched = [...new Set(diff.flatMap((f) => [f.path, f.oldPath]))];
+      behind = g.countCommits(this.root, from, rev.head) ?? 0;
+    }
+    return {
+      current,
+      versions: r.manifests.length,
+      behind,
+      symbols: mapSymbols(current.data, changes),
+      changedComponents: componentsTouched(current.data.components, touched),
+    };
+  }
+
+  /** Position d'un fil dans la révision courante. Un fil ciblé n'a pas de lignes : seule compte l'existence de sa cible. */
+  position(
+    t: Thread,
+    rev: Revision,
+    files: FileDiff[],
+    cache = new Map<string, Map<string, FileDiff>>(),
+    manifest: Manifest | null = null,
+  ): ThreadPosition {
+    if (t.target) return { side: "new", path: "", start: 0, end: 0, outdated: false, missing: !targetExists(manifest, t.target) };
     const target = t.side === "new" ? rev.head : rev.base;
     const inDiff = (path: string) =>
       files.some((f) => (t.side === "new" ? f.path === path && f.status !== "deleted" : f.oldPath === path && f.status !== "added"));
