@@ -40,6 +40,9 @@ lr serve          # ouvre http://127.0.0.1:4747
 - Les fils suivent le code d'un commit à l'autre. Ceux dont le code a changé sont marqués
   « code modifié depuis » et gardent l'extrait d'origine.
 - Un fil contesté par l'auteur demande un arbitrage humain (« Donner raison à … »).
+- Avec un manifeste, l'onglet Code range les fichiers par composant (« Par composant », ou
+  « Par fichier » pour l'ordre du diff), puis « Hors composants ». La pastille « n tests »
+  d'un symbole ouvre son résumé et ses tests, que l'on peut déplier et commenter.
 - L'onglet Activité montre l'historique des rounds et l'état des fils.
 - La page se met à jour seule quand un agent écrit ou qu'un commit arrive.
 - Raccourcis : `j`/`k` ligne, `n`/`p` bloc, `]`/`[` fichier, `c` commenter, `v` vu, `?` aide.

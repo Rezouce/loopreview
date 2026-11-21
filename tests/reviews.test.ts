@@ -364,6 +364,33 @@ describe("Manifeste", () => {
     expect(m.symbols[0]!.tests[0]).toMatchObject({ path: "src/renamed.ts", start: 1, outdated: false });
   });
 
+  it("range les fichiers de la vue par composant et masque les tests couverts par des tests déclarés", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    expect(reviews.view(review.id, claude)).toMatchObject({ codeGroups: null, hiddenTests: [] });
+    // src/new.ts (une ligne ajoutée) est entièrement dans le test déclaré de « main » : lu depuis ce symbole.
+    // « main » est sur les lignes modifiées de src/app.ts, sinon sa pastille ne s'afficherait pas.
+    const symbols = [{ path: "src/app.ts", name: "main", line: 10, endLine: 12, tests: [{ path: "src/new.ts", name: "x vaut 1", line: 1 }] }];
+    reviews.describe(review.id, codex, manifestOf({ symbols }), dir);
+    let v = reviews.view(review.id, claude);
+    expect(v.codeGroups).toEqual([{ id: "app", files: ["src/app.ts"] }]);
+    expect(v.hiddenTests).toEqual(["src/new.ts"]);
+
+    // Une ligne ajoutée hors du test déclaré : le test n'est plus rattaché, il passe hors composants.
+    repo.write("src/new.ts", "export const x = 1\nexport const y = 2\n");
+    repo.write("config.json", "{}\n");
+    repo.commit("more");
+    v = reviews.view(review.id, claude);
+    expect(v.codeGroups).toEqual([
+      { id: "app", files: ["src/app.ts"] },
+      { id: null, files: ["config.json", "src/new.ts"] },
+    ]);
+    expect(v.hiddenTests).toEqual([]);
+
+    // Sans composant, pas de regroupement.
+    reviews.describe(review.id, codex, manifestOf({ components: undefined, diagrams: undefined }), dir);
+    expect(reviews.view(review.id, claude)).toMatchObject({ codeGroups: null, hiddenTests: [] });
+  });
+
   it("crée des fils ciblés, signale ceux dont la cible a disparu et les range à part dans le message", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     expect(() => reviews.addThread(review.id, claude, { target: { type: "summary" }, body: "x" })).toThrow(/pas de manifeste/);

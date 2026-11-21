@@ -1,5 +1,6 @@
-import type { DiagramNode, FileView, Manifest, ManifestComponent, ThreadView } from "../src/core/model.ts";
+import type { DiagramNode, FileView, Manifest, ManifestComponent, ReviewView, ThreadView } from "../src/core/model.ts";
 import { componentOf } from "../src/core/manifest.ts";
+import { groupPaths } from "./code.ts";
 import { diagramSVG, DIAGRAM_MODES, layoutDiagram, layoutInput, STATUS_TEXT, type DiagramLayout, type DiagramMode } from "./diagram.ts";
 import { staleBanner } from "./overview.ts";
 import { commentBtn, unresolvedOn, type BlockCtx } from "./targets.ts";
@@ -20,6 +21,15 @@ export interface ArchState {
 /** Fichiers du diff rangés dans un composant : le premier composant dont un motif correspond. */
 export function componentFiles(components: ManifestComponent[] | undefined, files: FileView[], id: string): FileView[] {
   return files.filter((f) => componentOf(components, f.path) === id);
+}
+
+/**
+ * Chemins du diff d'un composant, tels que l'onglet Code les range : son groupe (les tests lus
+ * depuis leurs symboles et les tests non rattachés n'y sont pas), ou ses motifs sans regroupement.
+ */
+export function componentPaths(view: Pick<ReviewView, "codeGroups" | "files" | "manifest">, id: string): string[] {
+  if (view.codeGroups) return groupPaths(view.codeGroups, id);
+  return componentFiles(view.manifest?.current.data.components, view.files, id).map((f) => f.path);
 }
 
 /**
@@ -46,7 +56,7 @@ export function nodeBadge(threads: ThreadView[], diagram: string, n: DiagramNode
   return unresolvedOn(threads, { type: "node", diagram, id: n.id }) + (n.component ? unresolvedOn(threads, { type: "component", id: n.component }) : 0);
 }
 
-const statusPill = (s: keyof typeof STATUS_TEXT) => `<span class="pill st-${s}">${STATUS_TEXT[s]}</span>`;
+export const statusPill = (s: keyof typeof STATUS_TEXT) => `<span class="pill st-${s}">${STATUS_TEXT[s]}</span>`;
 
 export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
   const mv = ctx.manifest;
@@ -81,7 +91,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
   if (components.length) {
     parts.push(`<section class="card"><h2>Composants <span class="c">${components.length}</span> <span class="mut" style="text-transform:none;letter-spacing:0;font-weight:400">· dans l'ordre de lecture</span></h2><div class="comps">${components
       .map((c, i) => {
-        const n = componentFiles(components, ctx.view.files, c.id).length;
+        const n = componentPaths(ctx.view, c.id).length;
         const open = unresolvedOn(threads, { type: "component", id: c.id });
         const on = st.sel?.type === "component" && st.sel.id === c.id;
         return `<div class="comp${on ? " on" : ""}" id="comp-${esc(c.id)}"><div class="ch"><span class="mut">${i + 1}</span><button class="cname" data-act="comp" data-id="${esc(c.id)}">${esc(c.name)}</button>
@@ -100,7 +110,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
 function componentHTML(ctx: BlockCtx, c: ManifestComponent) {
   const mv = ctx.manifest;
   const m = mv.current.data;
-  const files = componentFiles(m.components, ctx.view.files, c.id);
+  const files = componentPaths(ctx.view, c.id);
   const deps = (c.dependsOn ?? []).map((x) => {
     const dep = m.components?.find((y) => y.id === x);
     return dep ? `<button class="ref rc" data-act="comp" data-id="${esc(dep.id)}">◇ ${esc(dep.name)}</button>` : `<code class="ref">${esc(x)}</code>`;
@@ -111,7 +121,7 @@ function componentHTML(ctx: BlockCtx, c: ManifestComponent) {
     ${c.files?.length ? `<div class="kv"><span class="k">Motifs</span><span>${c.files.map((f) => `<code class="ref">${esc(f)}</code>`).join("")}</span></div>` : ""}
     ${deps.length ? `<div class="kv"><span class="k">Dépend de</span><span>${deps.join("")}</span></div>` : ""}
     ${nodes.length ? `<div class="kv"><span class="k">Nœuds</span><span>${nodes.map(({ d, n }) => `<button class="ref" data-act="node" data-dg="${esc(d.id)}" data-node="${esc(n.id)}" title="${esc(d.title)}">${esc(n.label ?? n.id)}</button>`).join("")}</span></div>` : ""}
-    <div class="kv"><span class="k">Fichiers du diff</span><span>${files.length ? files.map((f) => `<button class="ref rf" data-act="ref-file" data-path="${esc(f.path)}">${esc(f.path)}</button>`).join("") : '<span class="mut">aucun</span>'}</span></div></div>`;
+    <div class="kv"><span class="k">Fichiers du diff</span><span>${files.length ? files.map((f) => `<button class="ref rf" data-act="ref-file" data-path="${esc(f)}">${esc(f)}</button>`).join("") : '<span class="mut">aucun</span>'}</span></div></div>`;
 }
 
 /** Panneau du nœud ou du composant sélectionné. */

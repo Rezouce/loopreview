@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { hunksByPath, parseDiff } from "./diff.ts";
 import { feedbackForRound, renderFeedback, VERDICT_LABEL, type Placer } from "./feedback.ts";
 import { isGenerated } from "./generated.ts";
+import { groupFiles } from "./grouping.ts";
 import * as g from "./git.ts";
 import { mapRange } from "./linemap.ts";
 import {
@@ -689,6 +690,8 @@ export class Reviews {
 
     const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...review } = r;
     const d = this.drafts(r, me);
+    const mv = this.manifestView(r, rev);
+    const grouping = mv ? groupFiles(mv.current.data, mv.symbols, files) : null;
     return {
       me,
       review,
@@ -698,7 +701,9 @@ export class Reviews {
       commits: g.commitsBetween(this.root, rev.base, rev.head),
       since,
       drafts: d.threads.length + d.replies.length,
-      manifest: this.manifestView(r, rev),
+      manifest: mv,
+      codeGroups: grouping?.groups ?? null,
+      hiddenTests: grouping?.hiddenTests ?? [],
     };
   }
 

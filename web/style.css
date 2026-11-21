@@ -523,3 +523,53 @@ button.ref:hover { border-color: currentColor; }
   .apanel.float { position: fixed; left: 0; right: 0; bottom: 0; top: auto; width: auto; max-height: 72vh; border-left: 0; border-top: 1px solid var(--border); border-radius: 14px 14px 0 0; z-index: 12; }
   .dgbox { max-height: 60vh; }
 }
+
+/* ---------- onglet Code : groupes par composant, symboles et tests ---------- */
+.cgroup { padding: 14px 12px 9px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--brand) 6%, var(--card)); font-family: var(--font-sans); scroll-margin-top: 0; }
+.cgroup.out { background: color-mix(in srgb, var(--muted) 8%, var(--card)); }
+.cgh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 12px; }
+.cgh b { font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
+.cgd { margin-top: 3px; font-size: 11.5px; color: var(--muted); }
+.tgrp { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; margin-top: 10px; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 600; }
+.tgrp:first-child { margin-top: 0; }
+button.tgrp:hover { background: var(--secondary); }
+.tgrp .tgn { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tgrp .mut { margin-left: auto; font-weight: 400; font-size: 10.5px; }
+.tgrp.static { color: var(--muted); font-weight: 500; }
+.tf.thid .tn { color: var(--muted); }
+.hnote { padding: 10px 14px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; border-bottom: 1px dashed var(--border); }
+.sympill { display: inline-flex; align-items: center; gap: 3px; margin-left: 10px; height: 17px; padding: 0 7px; border-radius: 999px; font: 600 10.5px/15px var(--font-sans); vertical-align: 1px; white-space: nowrap; user-select: none;
+  color: var(--brand-fg); background: color-mix(in srgb, var(--brand) 12%, transparent); border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent); }
+.sympill:hover { border-color: var(--brand); }
+.sympill.none { color: var(--muted); background: var(--secondary); border-color: var(--border); }
+.sympill.old { border-style: dashed; }
+.sympill.on { background: var(--brand); border-color: var(--brand); color: #fff; }
+.sympanel { margin: 6px 14px 10px 62px; max-width: 760px; border: 1px solid color-mix(in srgb, var(--brand) 40%, var(--border)); border-radius: 8px; background: var(--card); font-family: var(--font-sans); font-size: 12.5px; line-height: 1.5; white-space: normal; overflow: hidden; }
+.sph { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--brand) 7%, transparent); min-width: 0; }
+.sph b { overflow-wrap: anywhere; min-width: 0; }
+.sph .mono { font-size: 11px; overflow-wrap: anywhere; }
+.sympanel .ssum { padding: 8px 10px 0; }
+.stl { padding: 8px 10px 2px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.stest { padding: 8px 10px; border-top: 1px solid var(--border); }
+.stl + .stest { border-top: 0; }
+.sth { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.stname { display: inline-flex; align-items: baseline; gap: 4px; font-weight: 600; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.stname .chev { width: auto; height: auto; flex: none; }
+.stname:hover { color: var(--brand-fg); }
+.stest > .desc { margin: 3px 0 0 16px; }
+.tcode { margin: 6px 0 0; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); font: 12px/20px var(--font-mono); overflow: auto; max-height: 420px; }
+.tcode.tmsg, .tcode .tmsg { padding: 6px 10px; font-family: var(--font-sans); color: var(--muted); }
+.tcode.err { color: var(--destructive); }
+.tl { display: grid; grid-template-columns: 40px minmax(0, 1fr); }
+.tl.add { background: var(--add); }
+.tl .ln { color: var(--muted); text-align: right; padding-right: 7px; font-size: 11px; opacity: 0.75; user-select: none; }
+.tl.add .ln { background: var(--add-g); }
+.stest .thread { margin: 8px 0 0; }
+@media (max-width: 760px) {
+  .sympanel { margin-left: 12px; margin-right: 8px; }
+}
+@media (max-width: 640px) {
+  .cgroup { padding: 12px 10px 8px; }
+  .sth .btn { margin-left: 0; }
+  .tl { grid-template-columns: 32px minmax(0, 1fr); }
+}
