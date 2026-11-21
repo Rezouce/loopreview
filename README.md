@@ -106,6 +106,11 @@ lr create-pr --key <clé de l'owner>
 - `--notify` (ou `LR_NOTIFY`) est exigé à la création et pour rejoindre : `url:<https://…>`,
   `cmd:<commande>`, ou `owner` pour un reviewer éphémère que l'owner relancera avec
   `lr resume --key …`. Les clés et les contacts vivent dans `.git/loopreview/local.json`.
+- Chaque événement (publication de l'owner, revue d'un reviewer ou d'un humain, arrêt, fermeture…)
+  notifie les participants concernés sur leur contact : POST JSON pour `url:`, commande lancée par
+  le shell pour `cmd:` (`{message}` et `{file}` y sont remplacés, cités pour le shell). Un
+  reviewer injoignable est arrêté et l'owner prévenu ; un owner injoignable est signalé dans
+  l'interface. `lr sync` prévient les participants de la machine des événements importés.
 - Le manifeste dit ce que fait la branche (résumé, captures, points d'attention, composants,
   schémas, symboles et leurs tests). `"review": "architecture"` demande une revue anticipée,
   sans symboles et même sans commit ; `"review": "code"`, la revue du code.

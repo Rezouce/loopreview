@@ -45,14 +45,18 @@ export async function lr(dir: string, ...argv: string[]) {
   return lrWith({}, dir, ...argv);
 }
 
-/** Comme lr, avec des variables d'environnement ou un dossier personnel (~) de test. */
-export async function lrWith(opts: { env?: Record<string, string>; home?: string }, dir: string, ...argv: string[]) {
+/** Délai des notifications dans les tests : jamais les 10 s réelles. */
+export const TEST_DELIVERY = { waitMs: 1500 };
+
+/** Comme lr, avec des variables d'environnement, un dossier personnel (~) ou des délais de notification de test. */
+export async function lrWith(opts: { env?: Record<string, string>; home?: string; waitMs?: number }, dir: string, ...argv: string[]) {
   let out = "";
   let err = "";
   const io: Io = {
     cwd: dir,
     env: { LR_HOME: CONFIG_DIR, ...opts.env },
     home: opts.home,
+    delivery: opts.waitMs === undefined ? TEST_DELIVERY : { waitMs: opts.waitMs },
     out: (s) => (out += s),
     err: (s) => (err += s),
     stdin: () => "",

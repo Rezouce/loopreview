@@ -46,7 +46,10 @@ export interface LocalKey {
   review: Uid;
   pid: Uid;
   notify: Notify;
-  delivery: { lastOk: string | null; lastError: string | null };
+  /** Dernier envoi réussi, dernier échec (effacé au succès suivant). */
+  delivery: { lastOk: string | null; lastError: string | null; lastErrorAt?: string | null };
+  /** Événements déjà notifiés à ce participant (uid de round, `stopped:<pid>`) : jamais deux fois. */
+  notified?: string[];
 }
 
 export interface LocalData {
@@ -353,6 +356,8 @@ export interface ReviewSummary {
   /** Pourquoi la revue n'est pas prête pour la PR (null si elle l'est). */
   notReady: string | null;
   owner: { pid: Uid; name: string } | null;
+  /** La dernière notification vers l'owner a échoué sur cette machine (effacé au succès suivant). */
+  ownerUnreachable: { at: string; error: string } | null;
   reviewers: ReviewerInfo[];
   /** Revue d'architecture : dernière demande de l'auteur, puis verdicts des relecteurs après elle. */
   architecture: ArchitectureState;

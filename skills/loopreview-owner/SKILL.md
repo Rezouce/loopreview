@@ -36,9 +36,38 @@ lr publish --file revue.json --notify <contact> [--name owner]
 ```
 
 - `title` et `manifest` sont requis ; `base` vaut la branche par défaut du dépôt si absente.
-- `--notify` (ou la variable `LR_NOTIFY`) dit comment vous prévenir : `url:<https://…>` (POST
-  JSON) ou `cmd:<commande>` (les marqueurs `{message}` et `{file}` sont remplacés).
+- `--notify` (ou la variable `LR_NOTIFY`) dit comment vous réveiller quand une revue arrive :
+  voir « Votre contact » ci-dessous. Choisissez un contact qui marche vraiment : c'est par lui que
+  la boucle avance.
 - La sortie donne l'id, l'uid et **votre clé** : gardez-la.
+
+### Votre contact
+
+`lr` vous envoie une notification à chaque revue reçue (d'un reviewer ou d'un humain), à chaque
+reviewer qui arrête ou devient injoignable, et quand l'humain approuve, ferme ou rouvre la revue.
+Elle contient l'événement, la revue, un `message` d'une ligne avec la commande à lancer
+(`lr resume --key K`) et tout votre contexte (`context`, le Markdown de `lr resume`).
+
+- **T3 Code** : créez une tâche webhook qui réveille votre fil, puis
+  `--notify url:<URL de la tâche webhook>`. `lr` y envoie la notification en POST JSON (champs
+  `event`, `review`, `recipient`, `message`, `context`, et `relay` pour vos subagents).
+- **Claude Code** : `--notify "cmd:claude -p --resume <id de votre session> {message}"` relance
+  votre session avec le message. Ne l'utilisez que si vous connaissez l'id de votre session. Un
+  tour lancé par `claude -p` ne peut pas demander de permission : vérifiez avec `claude --help`
+  les options qui l'autorisent à lancer `lr` et `git` (`--allowedTools`, `--permission-mode`).
+- **Codex** : `--notify "cmd:codex exec resume <id de votre session> {message}"` (vérifiez avec
+  `codex exec resume --help`).
+- **Autre commande** : `cmd:<commande>`, lancée par le shell de la machine (sh, ou cmd.exe sous
+  Windows). `{message}` devient le message d'une ligne et `{file}` le chemin d'un fichier Markdown
+  qui contient toute la notification ; `lr` les cite lui-même : mettez-les comme des mots à part,
+  entre espaces et hors de tout guillemet (`"Note: {message}"` est refusé). Sous Windows, la
+  commande ne doit contenir ni `^` ni guillemet non fermé ; elle s'exécute dans un fichier .cmd
+  (`%PATH%` y est développé, `%1` ne désigne rien).
+  La commande réussit si elle tourne encore après 10 s ou sort avec le code 0.
+
+Un envoi raté ne fait pas échouer la commande : `lr` affiche le résultat de chaque envoi. Si vous
+n'avez pas pu être prévenu, l'interface l'affiche à l'humain et le prochain événement réessaie.
+Nouvelle session : `lr resume --key K --notify <contact>` change votre contact.
 
 Revue d'**architecture** d'abord, tant que le code n'est pas prêt : `"review": "architecture"`
 (composants, schémas, pas de symboles ; la branche peut n'avoir aucun commit). Quand le code est
@@ -126,13 +155,19 @@ lr start-reviewing <uid> --notify owner        # subagent éphémère
 lr start-reviewing <uid> --notify url:https://…  # agent qu'on peut réveiller
 ```
 
-`--notify owner` : les notifications de ce reviewer vous arrivent, avec sa clé ; relancez alors
-un subagent qui commence par `lr resume --key <clé du reviewer>`. Ne donnez jamais votre clé
-d'owner à un reviewer.
+`--notify owner` : les notifications de ce reviewer vous arrivent sur votre contact (`relay`
+dans le JSON) avec sa clé ; à chaque publication, vous recevez une seule notification qui donne la
+commande de chacun de vos reviewers éphémères. Relancez alors un subagent par reviewer, avec le
+skill `loopreview-reviewer`, qui commence par `lr resume --key <clé du reviewer>`. Ne donnez
+jamais votre clé d'owner à un reviewer.
+
+Un reviewer qu'on ne peut plus joindre (son contact échoue) est arrêté : il ne relit plus, et vous
+recevez une notification « injoignable ». Comme pour un arrêt, s'il n'avait pas approuvé, l'humain
+tranche.
 
 ## 4. Répondre et republier
 
-Quand une revue arrive (notification), ou à tout moment :
+Quand une notification arrive, lancez la commande qu'elle donne ; à tout moment :
 
 ```sh
 lr resume --key K

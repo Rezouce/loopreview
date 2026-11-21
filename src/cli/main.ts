@@ -10,6 +10,7 @@ import { VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
 import { parseNotify } from "../core/keys.ts";
 import type { Actor, ReviewSummary } from "../core/model.ts";
+import { deliveryLines, Notifier, type DeliveryOptions, type DeliveryReport } from "../core/notify.ts";
 import { configDir, Projects } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { Share, type SyncReport } from "../core/share.ts";
@@ -25,6 +26,8 @@ export interface Io {
   home?: string;
   /** Lance le serveur web (injecté pour ne pas charger le serveur dans les tests de la CLI). */
   serve?: (opts: { projects: Projects; me: Actor | undefined; port: number; open: boolean; project: string | null }) => Promise<void>;
+  /** Délais des notifications (les tests les raccourcissent). */
+  delivery?: DeliveryOptions;
 }
 
 export class UsageError extends Error {}
@@ -92,6 +95,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
       get agents() {
         return new Agents(this.reviews);
       },
+      get notifier() {
+        return new Notifier(this.reviews, io.delivery);
+      },
       projects: new Projects(configDir(io.env)),
     };
     const code = await handler(rest, ctx);
@@ -113,6 +119,7 @@ interface Ctx {
   io: Io;
   readonly reviews: Reviews;
   readonly agents: Agents;
+  readonly notifier: Notifier;
   projects: Projects;
 }
 
@@ -151,6 +158,19 @@ function readPayload(ctx: Ctx, file: string): { data: unknown; baseDir: string }
     return { data: JSON.parse(text.replace(/^﻿/, "")), baseDir: path ? dirname(path) : ctx.io.cwd };
   } catch (e) {
     throw new ReviewError(`${file} : JSON illisible (${(e as Error).message}). Rien n'a été enregistré.`);
+  }
+}
+
+/**
+ * Envoie les notifications d'un événement déjà enregistré. Une erreur imprévue (stockage verrouillé…)
+ * est signalée sans faire échouer la commande : ce qu'elle a enregistré l'est.
+ */
+async function tell(ctx: Ctx, send: () => Promise<DeliveryReport[]>): Promise<DeliveryReport[]> {
+  try {
+    return await send();
+  } catch (e) {
+    ctx.io.err(`lr : attention, notifications non envoyées : ${(e as Error).message}\n`);
+    return [];
   }
 }
 
@@ -195,7 +215,7 @@ const COMMANDS: Record<string, Handler> = {
     await ctx.io.serve({ projects: ctx.projects, me: undefined, port, open: !values["no-open"], project: registerCwd(ctx) });
   },
 
-  publish(args, ctx) {
+  async publish(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.publish);
     noPositionals(positionals, "lr publish --key K --file p.json, ou lr publish --file p.json --notify <contact> pour créer la revue");
     if (!values.file) throw new UsageError("--file est requis : le fichier JSON à publier (« - » pour l'entrée standard).");
@@ -244,17 +264,19 @@ const COMMANDS: Record<string, Handler> = {
     const ref = ctx.agents.key(values.key);
     const { data, baseDir } = readPayload(ctx, values.file);
     const res = ctx.agents.publish(ref, data, baseDir, { branch: values.branch });
+    if (res.role === "owner") warn(ctx, res.warnings);
+    // Après l'enregistrement : publication de l'owner → reviewers actifs ; revue d'un reviewer → owner.
+    const notifications = await tell(ctx, () => ctx.notifier.send(res.review.id, { event: res.role === "owner" ? "publication" : "review", round: res.round }));
     const after = ctx.agents.key(ref.key);
     const context = buildContext(ctx.reviews, after);
     const s = context.data.summary;
     if (res.role === "owner") {
-      warn(ctx, res.warnings);
-      if (values.json) return json(ctx, { ...ownerJson(res), summary: s, next: context.data.next });
-      ctx.io.out(ownerText(res, s) + stateLines(s) + nextLines(context.data.next));
+      if (values.json) return json(ctx, { ...ownerJson(res), summary: s, notifications, next: context.data.next });
+      ctx.io.out(ownerText(res, s) + deliveryLines(notifications) + stateLines(s) + nextLines(context.data.next));
       return;
     }
-    if (values.json) return json(ctx, { ...reviewerJson(res), summary: s, next: context.data.next });
-    ctx.io.out(reviewerText(res) + stateLines(s) + nextLines(context.data.next));
+    if (values.json) return json(ctx, { ...reviewerJson(res), summary: s, notifications, next: context.data.next });
+    ctx.io.out(reviewerText(res) + deliveryLines(notifications) + stateLines(s) + nextLines(context.data.next));
   },
 
   "start-reviewing"(args, ctx) {
@@ -286,14 +308,16 @@ const COMMANDS: Record<string, Handler> = {
     ctx.io.out(context.markdown);
   },
 
-  "stop-reviewing"(args, ctx) {
+  async "stop-reviewing"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["stop-reviewing"]);
     noPositionals(positionals, "lr stop-reviewing --key K");
     const ref = ctx.agents.stopReviewing(ctx.agents.key(values.key));
+    const notifications = await tell(ctx, () => ctx.notifier.send(ref.review.id, { event: "stopped", pid: ref.participant.pid }));
     const s = ctx.reviews.summary(ref.review);
-    if (values.json) return json(ctx, { review: ref.review.id, name: ref.participant.name, stopped: ref.participant.stopped, summary: s });
+    if (values.json) return json(ctx, { review: ref.review.id, name: ref.participant.name, stopped: ref.participant.stopped, summary: s, notifications });
     ctx.io.out(
       `Vous ne relisez plus la revue #${ref.review.id} (« ${ref.participant.name} »). Votre clé n'accepte plus que lr resume.\n` +
+        deliveryLines(notifications) +
         (s.needsHuman ? `Arbitrage humain nécessaire : ${s.needsHuman}\n` : ""),
     );
   },
@@ -354,13 +378,19 @@ const COMMANDS: Record<string, Handler> = {
     ctx.io.out(`Pull request créée : ${url}\n` + ("remote" in share ? (share.remote ? `Revue poussée vers ${share.remote}.\n` : "Revue enregistrée localement (aucun remote origin).\n") : ""));
   },
 
-  sync(args, ctx) {
+  async sync(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.sync);
     noPositionals(positionals, "lr sync [--remote origin]");
+    const before = ctx.notifier.marks();
     const report = new Share(ctx.reviews).sync({ remote: values.remote });
+    // Les participants de cette machine apprennent ce qui est arrivé d'ailleurs (publication, revue, arrêt).
+    const notifications = await tell(ctx, () => ctx.notifier.afterImport(before));
     const errors = [...(report.pulled?.errors ?? []).map((e) => `${e.uid} ignorée : ${e.message}`), ...report.pushed.errors.map((e) => `#${e.id} non poussée : ${e.message}`)];
-    if (values.json) json(ctx, report);
-    else printSync(ctx, report);
+    if (values.json) json(ctx, { ...report, notifications });
+    else {
+      printSync(ctx, report);
+      ctx.io.out(deliveryLines(notifications));
+    }
     for (const e of errors) ctx.io.err(`lr : ${e}\n`);
     return errors.length ? 1 : 0;
   },

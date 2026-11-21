@@ -40,10 +40,58 @@ export function parseNotify(raw: string | undefined, role: ParticipantRole): Not
   if (s.startsWith("cmd:")) {
     const command = s.slice(4).trim();
     if (!command) throw new ReviewError("--notify cmd: attend une commande (marqueurs {message} et {file}).");
+    const refused = commandProblem(command);
+    if (refused) throw new ReviewError(`--notify : ${refused}`);
     return { kind: "cmd", command };
   }
   if (s === "none") throw new ReviewError(`--notify none n'existe pas : un participant injoignable bloque la boucle sans que personne le sache. Attendu : ${forms}.`);
   throw new ReviewError(`Contact --notify invalide : ${s} (attendu : ${forms}).`);
+}
+
+/** Un marqueur isolé : au début ou après un espace, à la fin ou avant un espace. */
+export const MARKER = /(^|[ \t])\{(message|file)\}(?=[ \t]|$)/g;
+
+/**
+ * Ce qui rend une commande `cmd:` dangereuse ou fausse pour le shell de la plateforme, ou null.
+ *
+ * - Partout : `{message}` et `{file}` sont des mots à part (`x{message}`, `\{message}`, `'{file}'`
+ *   sont refusés).
+ * - sh : lr les remplace par `"$LR_MESSAGE"` et `"$LR_FILE"`. sh n'analyse jamais à nouveau le
+ *   résultat d'un développement : quel que soit le contexte, la valeur ne s'exécute pas. Un marqueur
+ *   dans une chaîne citée (`"Note: {message}"`) est quand même refusé, car il ne serait pas développé
+ *   comme prévu.
+ * - cmd.exe : `%LR_MESSAGE%` est développé avant l'analyse, la protection tient aux guillemets que
+ *   lr met autour. La commande ne doit donc contenir ni `^` (qui change le sens d'un guillemet) ni
+ *   guillemet non fermé, et le marqueur doit être hors guillemets (seul `"` compte, pas `'`).
+ */
+export function commandProblem(command: string, platform: NodeJS.Platform = process.platform): string | null {
+  const example = "par exemple cmd:notify-send LoopReview {message}";
+  const isolated = new Set<number>();
+  for (const m of command.matchAll(MARKER)) isolated.add(m.index + m[1]!.length);
+  for (const m of command.matchAll(/\{(?:message|file)\}/g)) {
+    if (!isolated.has(m.index)) {
+      return `${m[0]} doit être un mot à part, entre espaces, dans la commande (${command.slice(0, 120)}) : lr le cite lui-même. Forme correcte : ${example}`;
+    }
+  }
+  const win = platform === "win32";
+  if (win && command.includes("^")) return `sous Windows, n'utilisez ni ^ ni guillemets non fermés dans cmd: (${command.slice(0, 120)}).`;
+  if (win && (command.match(/"/g)?.length ?? 0) % 2) return `sous Windows, n'utilisez ni ^ ni guillemets non fermés dans cmd: (${command.slice(0, 120)}).`;
+  // Lecture des guillemets : cmd.exe ne connaît que " ; sh connaît aussi ' et \ (hors apostrophes).
+  let q: '"' | "'" | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (!q && isolated.has(i)) continue;
+    if (q && isolated.has(i)) {
+      const m = command.startsWith("{message}", i) ? "{message}" : "{file}";
+      return `${m} est dans une chaîne entre guillemets de la commande (${command.slice(0, 120)}) : lr le cite lui-même. Mettez le marqueur nu, hors de tout guillemet, ${example}`;
+    }
+    if (!win && c === "\\" && q !== "'") i++;
+    else if (c === '"' || (!win && c === "'")) {
+      if (!q) q = c;
+      else if (q === c) q = null;
+    }
+  }
+  return null;
 }
 
 export const notifyLabel = (n: Notify) => (n.kind === "url" ? `url:${n.url}` : n.kind === "cmd" ? `cmd:${n.command}` : "owner");
