@@ -97,10 +97,15 @@ export interface Decision {
  * Prête pour la PR, sur la dernière publication (§5) :
  * 1. le dernier verdict humain l'emporte (`approve` : prête, `changes` : pas prête) ;
  * 2. sinon, au moins un reviewer, tous les reviewers comptés ont approuvé, aucun fil bloquant ni
- *    contesté, et la dernière publication est celle du code (pas une revue d'architecture) ;
- * 3. dans tous les cas, aucun commit non publié.
+ *    contesté ;
+ * 3. dans tous les cas : la dernière publication est celle du code (un verdict sur une revue
+ *    d'architecture ne vaut jamais pour le code), aucun commit non publié, et la branche contient
+ *    encore la tête publiée (`headLost` : reset ou rebase depuis la publication).
  */
-export function decide(r: Review, counts: { blocking: number; disputed: number; unpublished: number }): Decision {
+export function decide(
+  r: Review,
+  counts: { blocking: number; disputed: number; unpublished: number; headLost?: boolean },
+): Decision {
   const reviewers = reviewerInfos(r);
   const human = humanVerdict(r);
   const approvedBy = [
@@ -111,8 +116,18 @@ export function decide(r: Review, counts: { blocking: number; disputed: number; 
     ? `${plural(counts.unpublished, "commit pas encore publié", "commits pas encore publiés")} par l'owner`
     : null;
   const open = r.state === "open";
+  // Ce qui bloque dans tous les cas, même après une approbation humaine.
+  const always: string[] = [];
+  const last = lastPublication(r);
+  if (last && last.scope === "architecture") always.push("la dernière publication est une revue d'architecture : publiez le code (review: \"code\")");
+  if (unpublished) always.push(unpublished);
+  if (counts.headLost) {
+    const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
+    always.push(`la branche ne contient plus la tête publiée (${head}, reset ou rebase depuis la publication) : publiez l'état actuel (lr publish)`);
+  }
   if (human?.verdict === "approve") {
-    return { ready: open && !unpublished, notReady: !open ? "la revue est fermée" : unpublished, needsHuman: null, approvedBy, reviewers };
+    const reasons = [...(open ? [] : ["la revue est fermée"]), ...always];
+    return { ready: !reasons.length, notReady: reasons.length ? reasons.join(" ; ") : null, needsHuman: null, approvedBy, reviewers };
   }
 
   const reasons: string[] = [];
@@ -128,10 +143,8 @@ export function decide(r: Review, counts: { blocking: number; disputed: number; 
     if (pending.length) reasons.push(`en attente de l'approbation de ${names(pending)}`);
     if (counts.blocking) reasons.push(plural(counts.blocking, "fil bloquant", "fils bloquants"));
     if (counts.disputed) reasons.push(plural(counts.disputed, "fil contesté", "fils contestés"));
-    const last = lastPublication(r);
-    if (last && last.scope === "architecture") reasons.push("la dernière publication est une revue d'architecture : publiez le code (review: \"code\")");
   }
-  if (unpublished) reasons.push(unpublished);
+  reasons.push(...always);
 
   let needsHuman: string | null = null;
   if (open) {

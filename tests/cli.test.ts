@@ -127,13 +127,13 @@ describe("CLI", () => {
     const start = await ok("start-reviewing", owner.uid.slice(0, 5), "--notify", "owner");
     expect(start.out).toContain(`Vous relisez la revue #${owner.id} en tant que « reviewer 1 »`);
     expect(start.out).toContain("## Manifeste");
-    expect(start.out).toContain("## Code à relire : révision 1");
+    expect(start.out).toContain("## Code à relire : publication 1, révision 1");
     expect(start.out).toMatch(/git diff [0-9a-f]{40}\.\.[0-9a-f]{40}/);
     const reviewer = /clé de reviewer[^\n]*\n\s+(\S+)/.exec(start.out)![1]!;
 
     // Le reviewer envoie sa revue en un seul appel.
     const sent = await ok("publish", "--key", reviewer, "--file", file({
-      revision: 1,
+      publication: 1,
       verdict: "changes",
       body: "Un point bloquant.",
       comments: [
@@ -166,8 +166,8 @@ describe("CLI", () => {
     expect(ctx.published.lastReviewed.revision).toBe(1);
     expect(ctx.threads.find((t: { id: string }) => t.id === "T1")).toMatchObject({ status: "fixed", line: 6, outdated: true });
     expect(ctx.rounds).toHaveLength(1);
-    expect(ctx.next.example.revision).toBe(2);
-    await ok("publish", "--key", reviewer, "--file", file({ revision: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }, { thread: "T2", action: "resolve" }] }));
+    expect(ctx.next.example.publication).toBe(2);
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }, { thread: "T2", action: "resolve" }] }));
 
     const done = (await ok("resume", "--key", owner.key, "--json")).json();
     expect(done.summary).toMatchObject({ readyForPr: true, approvedBy: ["reviewer 1"] });
@@ -224,7 +224,7 @@ describe("CLI", () => {
     expect(notReady.code).toBe(1);
     expect(notReady.err).toContain("n'est pas prête pour la PR : aucun reviewer");
     const reviewer = await join_(owner.uid);
-    await ok("publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "approve" }));
     repo.write("src/csv.ts", lines(21));
     repo.commit("pas publié");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err).toContain("1 commit pas encore publié par l'owner");
@@ -239,6 +239,24 @@ describe("CLI", () => {
     // Sans --dry-run, une branche non poussée est refusée.
     expect((await lr(repo.dir, "create-pr", "--key", owner.key)).err).toContain("git push -u origin feat/csv");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--force")).code).toBe(2);
+  });
+
+  it("create-pr refuse une branche qui ne contient plus la tête publiée", async () => {
+    const owner = await create();
+    const reviewer = await join_(owner.uid);
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
+    repo.commit("fix");
+    await ok("publish", "--key", owner.key, "--file", file({ message: "Correctif." }));
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve" }));
+    expect((await ok("create-pr", "--key", owner.key, "--dry-run")).code).toBe(0);
+    repo.git("reset", "-q", "--hard", "HEAD~1");
+    const res = await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run");
+    expect(res.code).toBe(1);
+    expect(res.err).toMatch(/n'est pas prête pour la PR : la branche ne contient plus la tête publiée \([0-9a-f]{8}, reset ou rebase depuis la publication\) : publiez l'état actuel/);
+    // L'ancien champ revision est refusé avec la consigne.
+    const old = await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
+    expect(old.err).toContain("revision : remplacé par publication");
+    expect((await ok("publish", "--key", owner.key, "--file", file({ message: "État actuel." }))).out).toContain("Publication 3/5 enregistrée : révision 3");
   });
 
   it("lr sync reste local sans remote", async () => {

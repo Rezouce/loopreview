@@ -1033,7 +1033,8 @@ export function mountReview(
     const banners: string[] = [];
     if (s.needsHuman) banners.push(`<div class="banner" style="--kc:var(--warning)"><b>Arbitrage humain nécessaire</b><span>${esc(s.needsHuman)}. Les agents s'arrêtent ici.</span></div>`);
     if (s.readyForPr) banners.push(`<div class="banner" style="--kc:var(--success)"><b>Prête pour la PR</b><span>Approuvée par ${esc(s.approvedBy.join(", "))}. L'owner la crée avec <code class="mono">lr create-pr --key &lt;clé&gt;</code>.</span></div>`);
-    else if (s.approvedBy.length) banners.push(`<div class="banner" style="--kc:var(--info)"><b>Approuvée</b><span>par ${esc(s.approvedBy.join(", "))}, mais il reste ${plural(s.blocking, "fil bloquant")}${s.counts.disputed ? ` et ${plural(s.counts.disputed, "fil contesté")}` : ""}.</span></div>`);
+    // La raison vient de la règle d'approbation (summary.notReady) : autre reviewer, commits non publiés, architecture…
+    else if (s.approvedBy.length) banners.push(`<div class="banner" style="--kc:var(--info)"><b>Approuvée</b><span>par ${esc(s.approvedBy.join(", "))}, mais pas encore prête : ${esc(s.notReady ?? "")}.</span></div>`);
 
     const events: { at: string; html: string }[] = [
       {

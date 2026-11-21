@@ -336,6 +336,8 @@ export interface ReviewSummary {
   published: number;
   /** Commits entre la tête publiée et la tête courante de la branche. */
   unpublishedCommits: number;
+  /** La branche ne contient plus la tête publiée (reset, rebase) : l'owner doit publier l'état actuel. */
+  publishedHeadLost: boolean;
   /** Nombre de publications de l'owner. */
   round: number;
   maxRounds: number;

@@ -35,8 +35,8 @@ lr start-reviewing <id> --notify <contact> [--name reviewer-1]
 ## 2. Lire le contexte et le code
 
 Le contexte contient : l'état de la revue, le manifeste de l'owner (ce que fait la branche,
-composants, schémas, symboles et leurs tests), la révision publiée à relire avec ses commandes
-git, les fils non résolus avec tous leurs commentaires, les publications de l'owner depuis votre
+composants, schémas, symboles et leurs tests), la dernière publication à relire (son numéro et sa
+révision) avec ses commandes git, les fils non résolus avec tous leurs commentaires, les publications de l'owner depuis votre
 dernière revue, et la commande suivante attendue.
 
 ```sh
@@ -55,7 +55,7 @@ lr publish --key K --file revue.json
 ```
 
 ```json
-{ "revision": 3,
+{ "publication": 2,
   "verdict": "changes",
   "body": "Deux points bloquants.",
   "comments": [
@@ -66,16 +66,21 @@ lr publish --key K --file revue.json
                { "thread": "T4", "action": "reopen", "body": "Toujours là avec \"\\n\"." } ] }
 ```
 
-- `revision` (requis) : la révision publiée de votre contexte. Vos lignes s'y rapportent ; si
-  l'owner a publié depuis, `lr` les reporte.
-- `verdict` (requis) : `approve`, `changes` ou `comment`.
+- `publication` (requis) : le numéro de la publication de l'owner donné par votre contexte
+  (« dernière : publication N »). Vos lignes se rapportent à sa révision et vos cibles à son
+  manifeste ; si l'owner a publié depuis, `lr` reporte les lignes.
+- `verdict` (requis) : `approve`, `changes` ou `comment`. `approve` n'est accepté que sur la
+  dernière publication : si l'owner a publié depuis votre contexte, `lr` refuse (« publication N
+  périmée ») ; relisez avec `lr resume` avant d'approuver.
 - `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut ou
   `old` pour l'ancienne version, `suggestion` pour proposer le code de remplacement), ou sur un
   bloc du manifeste (`target` : `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>`,
   `@node:<schéma>/<nœud>`). `kind` requis : `fix` (à corriger, bloquant), `suggest`, `question`,
   `nit`, `praise`.
 - `replies[]` : `action` = `resolve` (le correctif convient), `reopen` (expliquez pourquoi), ou
-  absente pour une simple réponse.
+  absente pour une simple réponse. Vous ne résolvez ou ne rouvrez que **vos** fils (le contexte
+  les marque) ; sur les fils des autres, une simple réponse seulement. Pas de fil à résoudre :
+  omettez `replies`.
 - Mettez tous vos commentaires dans le même envoi : une revue par publication.
 
 Approuvez (`approve`) seulement quand plus rien de bloquant ne reste. La revue est prête quand

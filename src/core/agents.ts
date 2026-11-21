@@ -1,5 +1,5 @@
 import {
-  lastPublication, ownerOf, publicationScope, publications, publishedRevision, publishedRevisions, reviewersOf,
+  lastPublication, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
 import { ATTENTION_LABEL, formatIssues, parseTarget, type ManifestIssue } from "./manifest.ts";
@@ -32,9 +32,9 @@ const iso = () => new Date().toISOString();
 
 const CREATE_FIELDS = ["title", "base", "description", "manifest"];
 const OWNER_FIELDS = ["manifest", "replies", "message"];
-const REVIEWER_FIELDS = ["revision", "verdict", "body", "comments", "replies"];
+const REVIEWER_FIELDS = ["publication", "verdict", "body", "comments", "replies"];
 const CREATE_ONLY = ["title", "base", "description"];
-const REVIEWER_ONLY = ["revision", "verdict", "body", "comments"];
+const REVIEWER_ONLY = ["publication", "verdict", "body", "comments"];
 const OWNER_ONLY = ["manifest", "message"];
 
 type Form = "create" | "owner" | "reviewer";
@@ -52,6 +52,8 @@ class Issues {
       if (allowed.includes(k)) continue;
       if (form !== "reviewer" && REVIEWER_ONLY.includes(k)) {
         this.add(k, form === "owner" ? "réservé aux reviewers, cette clé est celle de l'owner" : "réservé aux reviewers (lr start-reviewing)");
+      } else if (form === "reviewer" && k === "revision") {
+        this.add(k, "remplacé par publication : le numéro de la publication de l'owner que donne votre contexte");
       } else if (form === "reviewer" && (OWNER_ONLY.includes(k) || CREATE_ONLY.includes(k))) {
         this.add(k, "réservé à l'owner, cette clé est celle d'un reviewer");
       } else if (form === "owner" && CREATE_ONLY.includes(k)) {
@@ -328,7 +330,8 @@ export class Agents {
       r = this.reviews.link(r.id, branch);
       linked = branch;
     }
-    r = this.reviews.get(r.id);
+    // La tête publiée est celle de la branche, même revenue en arrière (reset, rebase).
+    r = this.reviews.recordHead(r.id, headSha);
     const rev = r.revisions[r.revisions.length - 1]!;
     const data = manifest ? importMedia(manifest, baseDir, this.store.mediaDir(r.id)) : null;
     const actor = actorOf(ref.participant);
@@ -450,22 +453,28 @@ export class Agents {
     const issues = new Issues();
     issues.fields(o, "reviewer");
 
-    const published = publishedRevisions(r);
-    let revision: number | null = null;
-    if (o.revision === undefined) issues.add("revision", "requis : la révision publiée que vous avez relue (celle de votre contexte)");
-    else if (!Number.isInteger(o.revision)) issues.add("revision", `numéro de révision attendu (reçu : ${show(o.revision)})`);
-    else if (!published.includes(o.revision as number)) {
-      issues.add("revision", `la révision ${o.revision} n'est pas une révision publiée (publiées : ${published.join(", ") || "aucune"}) : relisez celle de votre contexte (lr resume)`);
-    } else revision = o.revision as number;
+    // La publication relue fixe tout : la révision des lignes, le manifeste des cibles, la portée du verdict.
+    const pubs = publications(r);
+    let pub: Round | null = null;
+    const n = o.publication;
+    if (n === undefined) issues.add("publication", "requis : le numéro de la publication de l'owner que vous avez relue (celui de votre contexte)");
+    else if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > pubs.length) {
+      issues.add("publication", `publication ${show(n)} inconnue (publications de l'owner : 1 à ${pubs.length}) : prenez celle de votre contexte (lr resume)`);
+    } else pub = pubs[(n as number) - 1]!;
     if (o.verdict === undefined) issues.add("verdict", `requis : ${VERDICTS.join(", ")}`);
     else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `valeur attendue : ${VERDICTS.join(", ")} (reçu : ${show(o.verdict)})`);
+    // Une approbation ne vaut que pour ce que le reviewer a lu : elle doit porter sur la dernière publication.
+    else if (pub && o.verdict === "approve" && n !== pubs.length) {
+      issues.add("publication", `publication ${n} périmée : la dernière est ${pubs.length}, relisez avec lr resume`);
+    }
     const body = issues.text(o, "body", "body", false)?.trim() ?? "";
-    const threads = this.reviewerComments(r, o, revision, issues);
-    const replies = this.reviewerReplies(r, o, issues);
+    const revision = pub?.revision ?? null;
+    const threads = this.reviewerComments(r, o, revision, pub ? manifestOfPublication(r, pub) : null, issues);
+    const replies = this.reviewerReplies(r, p, o, issues);
     issues.throwIfAny();
 
     const actor = actorOf(p);
-    const scope = publications(r).filter((x) => x.revision === revision).at(-1)?.scope;
+    const scope = pub!.scope;
     const res = this.store.update(r.id, (rr) => {
       if (rr.state !== "open") throw new ReviewError(`La revue #${rr.id} est fermée.`, 409);
       if (rr.participants.find((x) => x.pid === p.pid)?.stopped) throw new ReviewError("Vous ne relisez plus cette revue.", 409);
@@ -510,7 +519,7 @@ export class Agents {
   }
 
   /** Nouveaux fils du reviewer, ancrés sur la révision publiée qu'il a relue (reportés ensuite comme tout fil). */
-  private reviewerComments(r: Review, o: Obj, revision: number | null, issues: Issues): NewThread[] {
+  private reviewerComments(r: Review, o: Obj, revision: number | null, manifest: ManifestVersion | null, issues: Issues): NewThread[] {
     const out: NewThread[] = [];
     for (const [c, p] of issues.objects(o, "comments")) {
       issues.keys(c, p, ["path", "line", "endLine", "side", "target", "kind", "body", "suggestion"]);
@@ -540,7 +549,7 @@ export class Agents {
       if (issues.list.length !== before || !input || revision === null) continue;
       try {
         const anchor = input.target
-          ? this.reviews.targetAnchor(r, { target: input.target, body })
+          ? this.reviews.targetAnchor(r, { target: input.target, body }, manifest, revision)
           : this.reviews.lineAnchor(r, { path: input.path, start: input.start, end: input.end, side: input.side, revision, body });
         out.push({ anchor, kind, body, ...(suggestion !== undefined ? { suggestion } : {}) });
       } catch (e) {
@@ -551,8 +560,11 @@ export class Agents {
     return out;
   }
 
-  /** Réponses du reviewer : `resolve`, `reopen` (avec la raison), ou simple réponse. */
-  private reviewerReplies(r: Review, o: Obj, issues: Issues): Reply[] {
+  /**
+   * Réponses du reviewer : `resolve`, `reopen` (avec la raison), ou simple réponse. Il ne résout ou
+   * ne rouvre que ses propres fils ; il répond à tous. (L'humain, dans l'interface, résout tout.)
+   */
+  private reviewerReplies(r: Review, me: Participant, o: Obj, issues: Issues): Reply[] {
     const out: Reply[] = [];
     const seen = new Set<number>();
     for (const [x, p] of issues.objects(o, "replies")) {
@@ -566,6 +578,12 @@ export class Agents {
             ? `${action} est réservé à l'owner ; un reviewer répond par resolve, reopen ou une simple réponse`
             : `valeur attendue : resolve, reopen, ou absent pour une simple réponse (reçu : ${show(action)})`,
         );
+      }
+      if (tid !== null && (action === "resolve" || action === "reopen")) {
+        const t = r.threads.find((y) => y.id === tid)!;
+        if (t.author.pid !== me.pid) {
+          issues.add(`${p}.action`, `T${tid} a été ouvert par ${t.author.name}, pas par vous : seul son auteur le résout ou le rouvre (une simple réponse reste possible)`);
+        }
       }
       const body = issues.text(x, "body", `${p}.body`, action !== "resolve")?.trim() ?? "";
       if (tid !== null) out.push({ thread: tid, body, ...(action === "resolve" || action === "reopen" ? { action } : {}) });
@@ -621,6 +639,11 @@ export class Agents {
     if (ref.review.state === want) throw new ReviewError(`La revue #${ref.review.id} est déjà ${undo ? "ouverte" : "fermée"}.`, 409);
     return this.reviews.setState(ref.review.id, want);
   }
+}
+
+/** Le manifeste en vigueur à une publication : la dernière version enregistrée avec elle ou avant. */
+export function manifestOfPublication(r: Review, pub: Round): ManifestVersion | null {
+  return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
 }
 
 const STATUS_AFTER = { fixed: "fixed", dispute: "disputed", resolve: "resolved", reopen: "open" } as const;

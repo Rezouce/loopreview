@@ -107,13 +107,14 @@ const unpublishedRevisions = (r: Review) => Math.max(0, lastRev(r).n - published
  * Résumé d'une revue. Ce que seul le dépôt sait (branche introuvable, nombre exact de commits non
  * publiés) vient de `Reviews.summary` ; sans lui, chaque révision non publiée compte pour un commit.
  */
-export function summarize(r: Review, git: { branchMissing?: boolean; unpublishedCommits?: number } = {}): ReviewSummary {
+export function summarize(r: Review, git: { branchMissing?: boolean; unpublishedCommits?: number; publishedHeadLost?: boolean } = {}): ReviewSummary {
   const pub = r.threads.filter((t) => !t.draft);
   const counts = Object.fromEntries(THREAD_STATUSES.map((s) => [s, 0])) as Record<ThreadStatus, number>;
   for (const t of pub) counts[t.status]++;
   const blocking = pub.filter((t) => t.kind === "fix" && (t.status === "open" || t.status === "fixed")).length;
   const unpublished = git.unpublishedCommits ?? unpublishedRevisions(r);
-  const d = decide(r, { blocking, disputed: counts.disputed, unpublished });
+  const headLost = git.publishedHeadLost ?? false;
+  const d = decide(r, { blocking, disputed: counts.disputed, unpublished, headLost });
   const owner = ownerOf(r);
   const last = r.rounds[r.rounds.length - 1];
   return {
@@ -127,6 +128,7 @@ export function summarize(r: Review, git: { branchMissing?: boolean; unpublished
     revision: lastRev(r).n,
     published: publishedRevision(r),
     unpublishedCommits: unpublished,
+    publishedHeadLost: headLost,
     round: publications(r).length,
     maxRounds: r.maxRounds,
     counts,
@@ -225,7 +227,27 @@ export class Reviews {
 
   /** Résumé, avec ce que seul le dépôt sait : la branche relue existe-t-elle ici, combien de commits ne sont pas publiés ? */
   summary(r: Review): ReviewSummary {
-    return summarize(r, { branchMissing: r.state === "open" && !g.revParse(this.root, r.head), unpublishedCommits: this.unpublishedCommits(r) });
+    return summarize(r, {
+      branchMissing: r.state === "open" && !g.revParse(this.root, r.head),
+      unpublishedCommits: this.unpublishedCommits(r),
+      publishedHeadLost: this.publishedHeadLost(r),
+    });
+  }
+
+  /** Tête de la branche ici (sa dernière révision si la branche est introuvable ou la revue fermée). */
+  private branchHead(r: Review): string {
+    return (r.state === "open" ? g.revParse(this.root, r.head) : null) ?? lastRev(r).head;
+  }
+
+  /**
+   * La tête publiée n'est plus un ancêtre de la tête de la branche (reset, rebase) : ce que les
+   * reviewers ont approuvé n'est plus ce que la PR contiendrait.
+   */
+  publishedHeadLost(r: Review): boolean {
+    const from = revisionOf(r, publishedRevision(r)).head;
+    const to = this.branchHead(r);
+    if (from === to || !g.hasCommit(this.root, from) || !g.hasCommit(this.root, to)) return false;
+    return !g.isAncestor(this.root, from, to);
   }
 
   /**
@@ -234,7 +256,7 @@ export class Reviews {
    */
   unpublishedCommits(r: Review): number {
     const from = revisionOf(r, publishedRevision(r)).head;
-    const to = (r.state === "open" ? g.revParse(this.root, r.head) : null) ?? lastRev(r).head;
+    const to = this.branchHead(r);
     if (from === to) return 0;
     const n = g.hasCommit(this.root, from) && g.hasCommit(this.root, to) ? g.countCommits(this.root, from, to) : null;
     return n ?? Math.max(1, lastRev(r).n - publishedRevision(r));
@@ -372,6 +394,23 @@ export class Reviews {
     // Révision venue d'une autre machine alors que la branche locale est en retard (pas encore
     // récupérée) : ce n'est pas un nouvel état de la branche, rien à enregistrer.
     if (!g.hasCommit(this.root, last) || g.isAncestor(this.root, headSha, last)) return r;
+    const baseSha = g.revParse(this.root, r.base);
+    const mb = baseSha ? g.mergeBase(this.root, baseSha, headSha) : lastRev(r).base;
+    return this.store.update(id, (rr) => {
+      const l = lastRev(rr);
+      if (l.head !== headSha) rr.revisions.push({ n: l.n + 1, head: headSha, base: mb, at: iso() });
+      return rr;
+    });
+  }
+
+  /**
+   * L'owner publie la tête `headSha` : elle devient une révision même si elle est en arrière de la
+   * dernière (reset, rebase), cas que `sync` ignore pour ne pas confondre avec une branche en retard
+   * sur une révision importée.
+   */
+  recordHead(id: number, headSha: string): Review {
+    const r = this.sync(id);
+    if (lastRev(r).head === headSha) return r;
     const baseSha = g.revParse(this.root, r.base);
     const mb = baseSha ? g.mergeBase(this.root, baseSha, headSha) : lastRev(r).base;
     return this.store.update(id, (rr) => {
@@ -557,16 +596,22 @@ export class Reviews {
   }
 
   /** Ancrage d'un fil ciblé : la cible doit exister dans le manifeste courant. */
-  targetAnchor(r: Review, input: ThreadInput): ThreadAnchor {
+  /**
+   * Ancrage d'un fil ciblé : la cible doit exister dans `m` (par défaut le manifeste courant ; pour
+   * un reviewer, celui de la publication qu'il a relue). Le texte d'un point d'attention est celui de
+   * cette version : si l'owner a déplacé le point depuis, le fil est « absent » au lieu de viser un
+   * autre point.
+   */
+  targetAnchor(r: Review, input: ThreadInput, m: ManifestVersion | null = currentManifest(r), revision = lastRev(r).n): ThreadAnchor {
     const target = toTarget(input.target);
     if (!target) throw new ReviewError(`Cible invalide : ${JSON.stringify(input.target)}.`);
     if (input.suggestion !== undefined) throw new ReviewError("Un fil sur le manifeste ne peut pas proposer de code.");
     if (input.quote) throw new ReviewError("Un fil sur le manifeste ne cite pas de code.");
-    const m = currentManifest(r);
     if (!m) throw new ReviewError(`La revue #${r.id} n'a pas de manifeste : rien à cibler (l'owner le publie avec lr publish).`, 404);
-    if (!targetExists(m.data, target)) throw new ReviewError(`Cible absente du manifeste courant (version ${m.n}) : ${JSON.stringify(target)}.`, 404);
+    const which = m === currentManifest(r) ? "du manifeste courant" : "du manifeste relu";
+    if (!targetExists(m.data, target)) throw new ReviewError(`Cible absente ${which} (version ${m.n}) : ${JSON.stringify(target)}.`, 404);
     if (target.type === "attention") target.text = m.data.attention![target.index]!.text;
-    return { path: "", side: "new", start: 0, end: 0, revision: lastRev(r).n, sha: "", snippet: [], target };
+    return { path: "", side: "new", start: 0, end: 0, revision, sha: "", snippet: [], target };
   }
 
   private thread(r: Review, tid: number): Thread {

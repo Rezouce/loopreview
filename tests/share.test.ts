@@ -97,7 +97,7 @@ async function reviewOnA() {
   const manifest = { version: 1, review: "code", summary: "Export CSV", media: [{ id: "csv", title: "Écran", after: "csv.png" }] };
   const owner = await create(a, { manifest });
   const reviewer = (await ok(a.dir, "start-reviewing", owner.uid, "--notify", "owner", "--json")).json().you.key as string;
-  await ok(a.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Pas d'échappement" }] }));
+  await ok(a.dir, "publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Pas d'échappement" }] }));
   await ok(a.dir, "publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", body: "Échappé" }] }));
   return { ...owner, reviewer };
 }
@@ -175,7 +175,7 @@ describe("partage entre deux clones", () => {
     share(b).pull();
     const bid = only(b).id;
     // A : le reviewer ouvre un fil et arrête. B : l'humain résout T1 et change le titre.
-    await ok(a.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 7, kind: "nit", body: "Nom de variable" }] }));
+    await ok(a.dir, "publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "comment", comments: [{ path: "src/csv.ts", line: 7, kind: "nit", body: "Nom de variable" }] }));
     await ok(a.dir, "stop-reviewing", "--key", reviewer);
     reviewsOf(b).reply(bid, 1, humanB, { action: "resolve", body: "OK" });
     reviewsOf(b).submit(bid, humanB);

@@ -547,6 +547,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
     }
   }
   r.participants.sort(byJoin);
+  dedupeNames(r.participants);
   // Dernier « relancer les revues » : le plus récent gagne.
   if (theirs.relaunchedAt && (!r.relaunchedAt || theirs.relaunchedAt > r.relaunchedAt)) r.relaunchedAt = theirs.relaunchedAt;
 
@@ -656,6 +657,21 @@ export function mergeInto(r: Review, s: Snapshot): void {
   }
   r.manifests.sort(byAt);
   r.manifests.forEach((m, i) => (m.n = i + 1));
+}
+
+/**
+ * Deux machines peuvent donner le même nom à deux participants (« reviewer 1 » de chaque côté).
+ * Dans l'ordre d'arrivée, le plus récent prend un suffixe tiré de son pid : la règle ne dépend que
+ * du contenu partagé, les deux machines convergent.
+ */
+export function dedupeNames(participants: Participant[]): void {
+  const taken = new Set<string>();
+  for (const p of participants) {
+    // 4 caractères du pid suffisent en pratique ; le pid entier, unique, en dernier recours.
+    if (taken.has(p.name.toLowerCase())) p.name = `${p.name} (${p.pid.slice(0, 4)})`;
+    if (taken.has(p.name.toLowerCase())) p.name = `${p.name} (${p.pid})`;
+    taken.add(p.name.toLowerCase());
+  }
 }
 
 /** Variante pure : renvoie une copie fusionnée. */

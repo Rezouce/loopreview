@@ -92,7 +92,7 @@ lr publish --file revue.json --notify url:https://…    # { "title", "base", "m
 
 # chaque reviewer : rejoint la revue, reçoit sa clé et tout le contexte
 lr start-reviewing <uid> --notify owner
-lr publish --key <clé du reviewer> --file revue.json   # { "revision", "verdict", "comments", "replies" }
+lr publish --key <clé du reviewer> --file revue.json   # { "publication", "verdict", "comments", "replies" }
 
 # owner : relit le contexte, corrige, committe et republie
 lr resume --key <clé de l'owner>

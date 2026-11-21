@@ -150,7 +150,7 @@ chemin JSON et n'enregistre rien (sortie 1).
 ### Reviewer (avec sa clé)
 
 ```json
-{ "revision": 3,
+{ "publication": 2,
   "verdict": "changes",
   "body": "Deux points bloquants.",
   "comments": [
@@ -160,16 +160,22 @@ chemin JSON et n'enregistre rien (sortie 1).
                { "thread": "T4", "action": "reopen", "body": "Toujours là." } ] }
 ```
 
-- `revision` et `verdict` requis. `revision` est la révision publiée que le reviewer a reçue dans son
-  contexte : les lignes des commentaires s'y rapportent, et `lr` les reporte si l'owner a publié depuis
-  (même mécanisme que `--revision` aujourd'hui).
-- `verdict` : `approve`, `changes` ou `comment`.
+- `publication` et `verdict` requis. `publication` est le numéro de la publication de l'owner que le
+  reviewer a reçue dans son contexte (1 pour la création, puis chaque `publish` de l'owner) : un seul
+  champ, sans ambiguïté, même quand deux publications ont la même révision (manifeste republié sans
+  commit). Les lignes des commentaires se rapportent à la révision de cette publication, et `lr` les
+  reporte si l'owner a publié depuis. Les cibles (`@attention:<i>`…) se résolvent sur le manifeste de
+  cette publication ; le texte d'un point d'attention enregistré est celui de cette version.
+- `verdict` : `approve`, `changes` ou `comment`. `approve` n'est accepté que sur la dernière
+  publication : « publication 1 périmée : la dernière est 2, relisez avec lr resume ». `changes` et
+  `comment` restent acceptés sur une publication antérieure.
 - `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut) ou sur
   un bloc du manifeste (`target`, mêmes formes que la CLI actuelle : `@summary`, `@attention:<i>`,
   `@media:<id>`, `@component:<id>`, `@node:<schéma>/<nœud>`). `kind` requis.
-- `replies[]` : `action` = `resolve`, `reopen`, ou absent.
-- Refus si le reviewer est arrêté, si la revue est fermée, ou si `revision` n'est pas une révision
-  publiée.
+- `replies[]` : `action` = `resolve`, `reopen`, ou absent. Un reviewer ne résout ou ne rouvre que les
+  fils qu'il a ouverts (refus explicite sinon) ; il peut répondre à tous. L'humain, dans l'interface,
+  peut tout résoudre.
+- Refus si le reviewer est arrêté, si la revue est fermée, ou si `publication` n'existe pas.
 
 ### Rôle et forme
 
@@ -211,7 +217,11 @@ Sur la dernière révision publiée, en ignorant tout ce qui précède le dernie
 2. Sinon, prête si : au moins un reviewer, **tous** les reviewers (actifs et arrêtés, hors
    `relaunched`) ont `approve` comme dernier verdict sur la dernière publication, aucun fil bloquant,
    aucun fil contesté.
-3. Dans tous les cas : aucun commit non publié.
+3. Dans tous les cas : la dernière publication est une revue `code` (un verdict, humain compris, sur
+   une publication `architecture` ne vaut jamais pour le code), aucun commit non publié, et la
+   branche contient encore la tête publiée (`publishedHeadLost` dans `ReviewSummary` après un reset
+   ou un rebase : « la branche ne contient plus la tête publiée … : publiez l'état actuel »). L'owner
+   peut alors republier l'état actuel.
 
 `stop-reviewing` sans approbation sur la dernière publication donne `needsHuman` : « pas de
 consensus : reviewer 2 a arrêté sans approuver ». Les autres cas de `needsHuman` restent (fils
@@ -231,13 +241,18 @@ Markdown (ou JSON avec `--json`), en entier, sans pagination :
 - en-tête : revue, branches, rôle, nom, clé, état (prête, rounds, `needsHuman`, reviewers et leur dernier
   verdict, commits non publiés) ;
 - le manifeste courant en JSON ;
-- la révision publiée à relire et les commandes git exactes pour lire le code :
+- la dernière publication à relire (son numéro, à renvoyer dans `publication`, sa révision et son
+  type de revue) et les commandes git exactes pour lire le code :
   `git diff <merge-base>..<tête publiée>`, et pour un reviewer qui a déjà relu,
   `git diff <tête relue>..<tête publiée>` ;
-- les fils non résolus avec tous leurs commentaires et leur position dans la révision publiée ;
+- les fils non résolus avec tous leurs commentaires, leur position dans la révision publiée et
+  s'ils ont été ouverts par le participant (lui seul les résout ou les rouvre) ;
 - owner : les rounds des reviewers depuis sa dernière publication (texte du `feedback` actuel) ;
 - reviewer : les publications de l'owner depuis sa dernière revue (message, réponses) ;
-- en fin, la commande suivante attendue, avec un exemple de fichier pour `publish`.
+- en fin, la commande suivante attendue, avec un exemple de fichier pour `publish`. L'exemple du
+  reviewer ne propose `resolve` / `reopen` que sur ses propres fils (sinon pas de `replies`). Pour
+  l'owner d'une revue d'architecture : architecture approuvée, implémenter puis publier un manifeste
+  `review: "code"` ; changements demandés, corriger puis republier l'architecture.
 
 `start-reviewing` sur une revue fermée : refus. `resume` marche toujours (lecture).
 

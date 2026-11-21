@@ -381,4 +381,19 @@ describe("participants et relance", () => {
     expect(mergeSnapshot(ab, snap(c)).participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
     expect(mergeSnapshot(c, snap(ab)).participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
   });
+
+  it("départage deux participants de même nom venus de deux machines, de la même façon partout", () => {
+    // Chaque machine a son « reviewer 1 » ; celui de B est arrivé plus tard.
+    const a = review();
+    a.participants = [owner, rev1];
+    const b = review();
+    b.participants = [owner, { ...rev2, name: "Reviewer 1" }];
+    const ab = mergeSnapshot(a, snap(b));
+    const ba = mergeSnapshot(b, snap(a));
+    for (const m of [ab, ba]) expect(m.participants.map((p) => p.name)).toEqual(["owner", "reviewer 1", `Reviewer 1 (${rev2.pid.slice(0, 4)})`]);
+    expect(contentKey(ab)).toBe(contentKey(ba));
+    // Idempotent : refusionner ne renomme plus rien.
+    expect(mergeSnapshot(ab, snap(ba)).participants.map((p) => p.name)).toEqual(ab.participants.map((p) => p.name));
+    expect(mergeSnapshot(ab, snap(b)).participants.map((p) => p.name)).toEqual(ab.participants.map((p) => p.name));
+  });
 });

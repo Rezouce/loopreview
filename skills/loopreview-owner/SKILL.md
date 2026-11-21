@@ -165,9 +165,11 @@ lr publish --key K --file reponse.json
 
 ## 5. Créer la PR
 
-La revue est prête quand, sur la dernière publication : tous les reviewers ont approuvé, aucun fil
-bloquant ni contesté ne reste, et tous vos commits sont publiés (ou un humain a approuvé). Le
-contexte le dit (« Prête pour la PR »). Poussez la branche, puis :
+La revue est prête quand, sur la dernière publication : tous les reviewers ont approuvé (ou un
+humain a approuvé), aucun fil bloquant ni contesté ne reste, la publication est une revue `code`
+(une architecture approuvée ne suffit pas : implémentez, puis publiez un manifeste
+`"review": "code"`), tous vos commits sont publiés et la branche contient encore la tête publiée
+(après un reset ou un rebase, publiez l'état actuel). Le contexte le dit (« Prête pour la PR »). Poussez la branche, puis :
 
 ```sh
 lr create-pr --key K --dry-run   # la commande gh et le corps de la PR
