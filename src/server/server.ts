@@ -7,6 +7,7 @@ import { MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
 import { ReviewError, Reviews, summarize } from "../core/reviews.ts";
+import { Share } from "../core/share.ts";
 
 export interface ServerOptions {
   projects: Projects;
@@ -114,7 +115,7 @@ export function createServer(opts: ServerOptions): LocalServer {
     const empty = { ...p, missing: true, branch: null as string | null, open: 0, needsHuman: 0, ready: 0 };
     if (!existsSync(p.path)) return empty;
     try {
-      const list = new Reviews(p.path).list().filter((r) => r.state === "open").map(summarize);
+      const list = new Reviews(p.path).list().filter((r) => r.state === "open").map((r) => summarize(r));
       return {
         ...p,
         missing: false,
@@ -159,6 +160,26 @@ export function createServer(opts: ServerOptions): LocalServer {
       handle: (e) => ({ branches: g.branches(e.project.path), current: g.currentBranch(e.project.path), defaultBase: g.defaultBase(e.project.path) }),
     },
     { method: "GET", pattern: /^\/reviews$/, handle: (e) => e.reviews.summaries() },
+    {
+      // Bouton « Synchroniser » : pull, puis push de toutes les revues.
+      method: "POST",
+      pattern: /^\/sync$/,
+      handle: (e) => {
+        const share = new Share(e.reviews);
+        const remote = share.remote();
+        const pulled = remote ? share.pull({ remote }) : null;
+        const ids = e.reviews.list().map((r) => r.id);
+        const pushed = share.push(ids, remote ? { remote, fetched: true } : { noRemote: true });
+        return {
+          remote,
+          imported: pulled?.imported.length ?? 0,
+          updated: (pulled?.updated.length ?? 0) + pushed.results.filter((x) => x.merged).length,
+          pushed: pushed.results.filter((x) => x.pushed).length,
+          saved: pushed.results.filter((x) => x.written).length,
+          errors: [...(pulled?.errors ?? []), ...pushed.errors.map((x) => ({ uid: x.uid, message: `#${x.id} non poussée : ${x.message}` }))],
+        };
+      },
+    },
     {
       method: "POST",
       pattern: /^\/reviews$/,

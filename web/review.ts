@@ -152,7 +152,10 @@ export function mountReview(
     try {
       S.data = await api.view(id);
     } catch (e) {
-      $("#body")!.innerHTML = `<div class="empty"><h3>Revue introuvable</h3>${esc((e as Error).message)}<p><a href="${base}">Retour à la liste</a></p></div>`;
+      const msg = (e as Error).message;
+      // Revue importée d'une autre machine : ses commits n'ont pas encore été récupérés.
+      const title = msg.startsWith("Les commits de cette revue sont absents") ? "Commits absents" : "Revue introuvable";
+      $("#body")!.innerHTML = `<div class="empty"><h3>${title}</h3>${esc(msg)}<p><a href="${base}">Retour à la liste</a></p></div>`;
       $("#top")!.innerHTML = "";
       return;
     }
@@ -2102,8 +2105,8 @@ export function mountReview(
       renderLayer();
     };
     if (S.tab === "overview" || S.tab === "architecture") {
-      // Un nœud de schéma (SVG) n'a pas de clic clavier natif.
-      if ((e.key === "Enter" || e.key === " ") && tg.closest?.("svg [data-act]")) {
+      // Un nœud de schéma (SVG) et une carte de composant n'ont pas de clic clavier natif.
+      if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
         e.preventDefault();
         tg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         return;

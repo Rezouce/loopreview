@@ -37,6 +37,16 @@ export interface BranchList {
   defaultBase: string | null;
 }
 
+export interface SyncResult {
+  /** null : aucun remote origin, les snapshots restent locaux. */
+  remote: string | null;
+  imported: number;
+  updated: number;
+  pushed: number;
+  saved: number;
+  errors: { uid: string; message: string }[];
+}
+
 export const projectsApi = {
   list: () => call<ProjectInfo[]>("GET", "/api/projects"),
   add: (path: string) => call<{ project: ProjectInfo; existing: boolean }>("POST", "/api/projects", { path }),
@@ -51,6 +61,8 @@ export function projectApi(pid: string) {
     me: () => call<{ me: Actor; project: ProjectInfo }>("GET", `${P}/me`),
     branches: () => call<BranchList>("GET", `${P}/branches`),
     list: () => call<ReviewSummary[]>("GET", `${P}/reviews`),
+    /** Pull puis push de toutes les revues (refs/loopreview/<uid>). */
+    sync: () => call<SyncResult>("POST", `${P}/sync`),
     create: (b: { base: string; head: string; title?: string; description?: string; maxRounds?: number; author?: Actor }) =>
       call<{ id: number; existing: boolean }>("POST", `${P}/reviews`, b),
     view: (id: number) => call<ReviewView>("GET", `${P}/reviews/${id}`),

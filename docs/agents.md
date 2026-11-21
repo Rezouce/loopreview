@@ -1,8 +1,8 @@
 # LoopReview : mode d'emploi pour les agents
 
 LoopReview stocke des revues de code entre deux branches dans le dépôt git local
-(dossier .git/loopreview, jamais poussé). Les humains utilisent l'interface web (lr serve),
-les agents la CLI. Tout le monde voit les mêmes fils de discussion.
+(dossier .git/loopreview, jamais sur une branche de code). Les humains utilisent l'interface
+web (lr serve), les agents la CLI. Tout le monde voit les mêmes fils de discussion.
 
 Une revue se lit à trois niveaux : la vue d'ensemble (ce que fait la PR, captures, points
 d'attention), l'architecture (composants, schémas) et le code. L'agent auteur fournit les
@@ -12,6 +12,11 @@ deux premiers dans un manifeste JSON (`lr describe`).
 
 Passez toujours votre nom : `--as claude` ou `export LR_AS=claude`. L'auteur de la revue
 est celui qui l'a ouverte. Les numéros de fils s'écrivent T<n> (T12).
+
+Les numéros sont locaux : la même revue peut être #3 ici et #7 sur une autre machine, et ses
+fils T2 et T5. L'uid de la revue (`uid` dans `lr show --json`, 10 caractères) est le même
+partout : passez-le, ou un préfixe d'au moins 4 caractères, à la place du numéro quand vous
+parlez d'une revue partagée.
 
 ## Vocabulaire
 
@@ -197,6 +202,25 @@ comptent pas dans la limite de rounds.
 - La revue est prête pour la PR quand un relecteur a approuvé la dernière révision, sans fil
   bloquant ni contesté (`readyForPr` dans `lr show --json`). `lr pr` crée alors la PR GitHub ;
   son corps reprend le résumé et les points d'attention du manifeste.
+
+## Partage entre machines
+
+Les revues voyagent par git, dans `refs/loopreview/<uid>`, jamais sur une branche de code.
+Seul ce qui est publié part : vos brouillons, les fichiers vus et `lr wait` restent locaux.
+
+    lr push                            # écrit le snapshot de la revue et le pousse sur origin
+    lr push --all                      # toutes les revues ; --remote <nom>, --no-remote
+    lr pull                            # importe les revues des autres, met à jour les vôtres
+    lr link 3 feat/csv-v2              # rattache la revue à une branche renommée
+
+- Poussez après chaque `lr submit` pour que l'autre machine voie votre revue, ou activez
+  `git config loopreview.autopush true` : `lr submit` pousse alors tout seul (un échec
+  affiche un avertissement, l'envoi reste fait).
+- Faites `lr pull` avant `lr wait` ou `lr feedback` si l'autre agent travaille ailleurs.
+- Si deux machines ont écrit en même temps, `lr push` fusionne avant de pousser : rien ne
+  se perd. Le statut d'un fil suit ses actions dans l'ordre des dates.
+- Une revue importée a besoin des commits de sa branche : `git fetch origin <branche>`.
+  Sans eux, `lr show` le signale et la vue répond 409.
 
 ## Codes de sortie
 

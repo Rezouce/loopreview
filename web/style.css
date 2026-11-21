@@ -504,11 +504,12 @@ button.ref:hover { border-color: currentColor; }
 .pill.st-removed { --kc: var(--destructive); }
 .pill.st-unchanged { --kc: var(--muted); }
 .comps { display: flex; flex-direction: column; gap: 8px; }
-.comp { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 0; }
+.comp { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-width: 0; cursor: pointer; transition: border-color .12s, background-color .12s; }
+.comp:hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); background: color-mix(in srgb, var(--brand) 4%, transparent); }
+.comp:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 .comp.on { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 18%, transparent); }
 .ch { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .cname { font-weight: 600; font-size: 13.5px; text-align: left; overflow-wrap: anywhere; }
-.cname:hover { text-decoration: underline; }
 .comp .desc { margin-top: 6px; }
 .cacts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
 

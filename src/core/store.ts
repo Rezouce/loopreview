@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, wri
 import { join } from "node:path";
 import { commonDir } from "./git.ts";
 import type { Review } from "./model.ts";
+import { ensureShareFields } from "./sync.ts";
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
@@ -14,6 +15,8 @@ export class StoreError extends Error {}
  */
 export class Store {
   readonly reviewsDir: string;
+  /** Vrai pendant une écriture sous verrou (le verrou n'est pas réentrant). */
+  private locked = false;
 
   constructor(readonly dir: string) {
     this.reviewsDir = join(dir, "reviews");
@@ -43,6 +46,25 @@ export class Store {
   }
 
   get(id: number): Review | null {
+    const r = this.read(id);
+    if (!r || !ensureShareFields(r)) return r;
+    // Revue enregistrée avant le partage : ses uid sont tirés une seule fois et enregistrés tout de
+    // suite, sinon deux lectures donneraient deux uid différents. Sous verrou, l'écriture en cours s'en charge.
+    if (this.locked) return r;
+    return this.withLock(() => {
+      const fresh = this.read(id);
+      if (!fresh) return null;
+      if (ensureShareFields(fresh)) this.write(this.file(id), fresh);
+      return fresh;
+    });
+  }
+
+  /** Revues dont l'uid commence par `prefix`. */
+  findByUid(prefix: string): Review[] {
+    return this.list().filter((r) => r.uid.startsWith(prefix));
+  }
+
+  private read(id: number): Review | null {
     for (let attempt = 0; ; attempt++) {
       try {
         const r = JSON.parse(readFileSync(this.file(id), "utf8")) as Review;
@@ -91,6 +113,17 @@ export class Store {
     });
   }
 
+  /** Comme update, mais n'écrit que si `fn` renvoie true (rien à fusionner : la revue reste intacte). */
+  modify(id: number, fn: (r: Review) => boolean): boolean {
+    return this.withLock(() => {
+      const r = this.require(id);
+      if (!fn(r)) return false;
+      r.updatedAt = new Date().toISOString();
+      this.write(this.file(id), r);
+      return true;
+    });
+  }
+
   private write(file: string, data: unknown) {
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
     writeFileSync(tmp, JSON.stringify(data, null, 1));
@@ -127,9 +160,11 @@ export class Store {
         sleep(15 + Math.random() * 20);
       }
     }
+    this.locked = true;
     try {
       return fn();
     } finally {
+      this.locked = false;
       rmSync(lock, { recursive: true, force: true });
     }
   }

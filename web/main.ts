@@ -242,6 +242,7 @@ async function renderProject(pid: string) {
     <div class="phead"><a class="logo" href="#/" title="Projets">L</a><a class="crumb" href="#/">Projets</a><span class="mut">/</span>
       <select class="pswitch" id="pswitch" aria-label="Changer de projet">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Masquer" : "Afficher"} les fermées (${closed})</button>` : ""}
+      <button class="btn" data-l="sync" title="Récupère les revues partagées par git (lr pull), puis partage les vôtres (lr push --all)">Synchroniser</button>
       <button class="btn pri" data-l="new">Nouvelle revue</button></div>
     <div class="ppath mono" style="margin:-8px 0 14px">${esc(p.path)}</div>
     ${
@@ -255,6 +256,7 @@ async function renderProject(pid: string) {
   root.querySelector<HTMLSelectElement>("#pswitch")!.addEventListener("change", (e) => navigate(`#/p/${(e.target as HTMLSelectElement).value}`));
   bind((b) => {
     if (b.dataset.l === "new") void openNew(pid);
+    if (b.dataset.l === "sync") void syncProject(pid, b as HTMLButtonElement);
     if (b.dataset.l === "closed") {
       showClosed = !showClosed;
       void renderProject(pid);
@@ -262,10 +264,32 @@ async function renderProject(pid: string) {
   });
 }
 
+/** Bouton « Synchroniser » : pull puis push de toutes les revues, résultat dans un toast. */
+async function syncProject(pid: string, btn: HTMLButtonElement) {
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = "Synchronisation…";
+  try {
+    const r = await projectApi(pid).sync();
+    const msg = r.remote
+      ? `${r.remote} : ${plural(r.imported, "revue importée", "revues importées")}, ${plural(r.updated, "mise à jour", "mises à jour")}, ${plural(r.pushed, "poussée", "poussées")}`
+      : `Aucun remote origin : ${plural(r.saved, "snapshot enregistré", "snapshots enregistrés")} localement`;
+    toast(r.errors.length ? `${msg} · ${plural(r.errors.length, "erreur")} : ${r.errors[0]!.message}` : msg, r.errors.length > 0);
+    if (page?.kind === "project" && page.pid === pid) void renderProject(pid);
+  } catch (e) {
+    toast((e as Error).message, true);
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
 function itemHTML(pid: string, s: ReviewSummary) {
   const todo = s.counts.open + s.counts.fixed + s.counts.disputed;
   const badges = [
     s.state === "closed" ? '<span class="pill">fermée</span>' : "",
+    s.branchMissing
+      ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe pas ici. Rattachez la revue : lr link ${s.id} <branche>`)}">branche introuvable</span>`
+      : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
     s.readyForPr ? '<span class="pill k-ok">prête pour la PR</span>' : "",
     !s.readyForPr && s.approvedBy.length ? '<span class="pill k-info">approuvée</span>' : "",
