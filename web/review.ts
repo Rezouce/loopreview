@@ -518,7 +518,7 @@ export function mountReview(
     const tabBtn = (k: Tab, label: string, extra: string) =>
       `<button class="tab${S.tab === k ? " on" : ""}" data-act="tab" data-tab="${k}">${label}${extra ? ` <span class="mut">${extra}</span>` : ""}</button>`;
     const cnt = (n: number) => (n ? `${ICON_C}${n}` : "");
-    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects">L</a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
+    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
       <span class="sp"></span>${participantChipsHTML(d)}

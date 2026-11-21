@@ -86,7 +86,7 @@ async function renderHome() {
   if (page?.kind !== "home") return;
   const sorted = [...list].sort((a, b) => b.needsHuman - a.needsHuman || b.open - a.open || a.name.localeCompare(b.name));
   root.innerHTML = `<div class="page">
-    <div class="phead"><span class="logo">L</span><h1>Projects</h1><span class="sp"></span>
+    <div class="phead"><span class="logo" aria-hidden="true"></span><h1>Projects</h1><span class="sp"></span>
       <button class="btn pri" data-l="add">Add a project</button></div>
     ${updateSlot()}
     ${
@@ -238,7 +238,7 @@ async function renderProject(pid: string) {
   } catch (e) {
     // A late load must not overwrite the page shown in the meantime.
     if (page?.kind !== "project" || page.pid !== pid) return;
-    root.innerHTML = `<div class="page"><div class="phead"><a class="logo" href="#/">L</a><a class="crumb" href="#/">Projects</a></div>
+    root.innerHTML = `<div class="page"><div class="phead"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="#/">Projects</a></div>
       <div class="rlist"><div class="empty"><h3>Project unavailable</h3>${esc((e as Error).message)}<p><a href="#/">Back to projects</a></p></div></div></div>`;
     return;
   }
@@ -248,7 +248,7 @@ async function renderProject(pid: string) {
   const shown = list.filter((s) => showClosed || s.state === "open");
   const closed = list.filter((s) => s.state !== "open").length;
   root.innerHTML = `<div class="page">
-    <div class="phead"><a class="logo" href="#/" title="Projects">L</a><a class="crumb" href="#/">Projects</a><span class="mut">/</span>
+    <div class="phead"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="#/">Projects</a><span class="mut">/</span>
       <select class="pswitch" id="pswitch" aria-label="Switch project">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
       <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Hide" : "Show"} closed (${closed})</button>` : ""}
       <button class="btn" data-l="sync" title="Fetches the reviews shared through git, then shares yours (lr sync)">Sync</button>
