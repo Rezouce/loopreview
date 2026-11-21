@@ -13,7 +13,7 @@ export type ArchSel = { type: "node"; diagram: string; id: string } | { type: "c
 
 export interface ArchState {
   mode: DiagramMode;
-  /** Largeur affichée de chaque schéma en pixels ; absent : ajustée à la boîte. */
+  /** Échelle de chaque schéma (1 = taille naturelle) ; absent : ajusté à la boîte. */
   zoom: Map<string, number>;
   sel: ArchSel | null;
 }
@@ -82,7 +82,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
       const box = (mode: DiagramMode, empty: string) => {
         const L = diagramLayout(m, mv.current.n, d.id, mode)!;
         const svg = L.nodes.length
-          ? diagramSVG(L, { uid: `dg${i}-${mode}`, diagramId: d.id, mode, badge: (n) => nodeBadge(threads, d.id, n), selected: sel, zoom })
+          ? diagramSVG(L, { uid: `dg${i}-${mode}`, diagramId: d.id, mode, badge: (n) => nodeBadge(threads, d.id, n), selected: sel, zoom: zoom === null ? null : Math.round(zoom * L.width) })
           : `<div class="pempty">${empty}</div>`;
         return `<div class="dgbox" data-dgbox="${esc(dgBoxKey(d.id, mode))}">${svg}</div>`;
       };

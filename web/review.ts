@@ -1410,7 +1410,8 @@ export function mountReview(
 
   async function saveComposer() {
     const c = S.composer;
-    if (!c || S.busy) return;
+    if (!c) return;
+    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
     if (!c.text.trim() && !(c.sugg && c.sugg.trim())) {
       const el = $("[data-composer]");
       el?.classList.remove("shake");
@@ -1448,16 +1449,29 @@ export function mountReview(
         });
       }
       S.lastKind = c.kind;
-      S.composer = null;
-      S.sel = null;
+      // Un autre éditeur a pu s'ouvrir pendant l'enregistrement (commentaire de ligne) : on ne ferme que celui-ci.
+      if (S.composer === c) {
+        S.composer = null;
+        S.sel = null;
+      }
+      const typing = !!document.activeElement?.closest("[data-composer]");
       await load();
+      // Le rechargement redessine le fichier : la saisie en cours dans l'autre éditeur reprend où elle était.
+      if (typing && S.composer) focusComposer(false);
       toast(`Ajouté à votre revue · ${plural(S.data!.drafts, "brouillon")}`);
     } catch (e) {
       S.sending = null;
-      S.composer = c;
-      c.error = (e as Error).message;
-      renderMain();
-      focusComposer(false);
+      const msg = (e as Error).message;
+      if (!S.composer || S.composer === c) {
+        S.composer = c;
+        c.error = msg;
+        renderMain();
+        focusComposer(false);
+      } else {
+        // Un autre éditeur est ouvert : on ne l'écrase pas, le texte refusé reste dans le message.
+        renderMain();
+        toast(`Commentaire non ajouté (${msg}) : « ${c.text.slice(0, 80)}${c.text.length > 80 ? "…" : ""} »`, true);
+      }
     } finally {
       S.busy = false;
     }
@@ -1465,7 +1479,8 @@ export function mountReview(
 
   async function saveReply() {
     const r = S.reply;
-    if (!r || S.busy) return;
+    if (!r) return;
+    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
     if (!r.text.trim() && (!r.action || r.action === "dispute")) {
       r.error = r.action === "dispute" ? "Expliquez votre désaccord." : "La réponse est vide.";
       renderMain();
@@ -2207,12 +2222,14 @@ export function mountReview(
         const L = m ? diagramLayout(m.current.data, m.current.n, dg, S.arch.mode) : null;
         if (a.dataset.z === "fit" || !L) S.arch.zoom.delete(dg);
         else {
-          // En Changements, l'avant et l'après partagent la même largeur : on part du premier schéma affiché.
+          // Le zoom est une échelle (1 = taille naturelle) : en Changements, l'avant et l'après, de largeurs
+          // différentes, gardent les mêmes proportions. L'échelle actuelle se lit sur le premier schéma affiché.
           const keys = S.arch.mode === "changes" ? [dgBoxKey(dg, "before"), dgBoxKey(dg, "after")] : [dgBoxKey(dg, S.arch.mode)];
           const svg = keys.map((k) => [...app.querySelectorAll<HTMLElement>("[data-dgbox]")].find((b) => b.dataset.dgbox === k)?.querySelector("svg")).find(Boolean);
-          const now = svg?.getBoundingClientRect().width || L.width;
+          const natural = svg?.viewBox.baseVal.width || L.width;
+          const now = S.arch.zoom.get(dg) ?? (svg ? svg.getBoundingClientRect().width / natural : 1);
           const next = now * (a.dataset.z === "in" ? 1.25 : 0.8);
-          S.arch.zoom.set(dg, Math.round(Math.max(120, Math.min(L.width * 4, next))));
+          S.arch.zoom.set(dg, Math.max(120 / natural, Math.min(4, next)));
         }
         renderDoc();
         break;
