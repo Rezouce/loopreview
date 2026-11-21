@@ -94,12 +94,11 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
         const n = componentPaths(ctx.view, c.id).length;
         const open = unresolvedOn(threads, { type: "component", id: c.id });
         const on = st.sel?.type === "component" && st.sel.id === c.id;
-        return `<div class="comp${on ? " on" : ""}" id="comp-${esc(c.id)}"><div class="ch"><span class="mut">${i + 1}</span><button class="cname" data-act="comp" data-id="${esc(c.id)}">${esc(c.name)}</button>
+        // Toute la carte ouvre le détail, qui porte « Lire le code » et « Commenter ».
+        return `<div class="comp${on ? " on" : ""}" id="comp-${esc(c.id)}" data-act="comp" data-id="${esc(c.id)}" role="button" tabindex="0" aria-pressed="${on}"><div class="ch"><span class="mut">${i + 1}</span><span class="cname">${esc(c.name)}</span>
           ${statusPill(c.status)}${mv.changedComponents.includes(c.id) ? '<span class="pill k-warn" title="Un de ses fichiers a changé depuis l\'envoi du manifeste">modifié depuis la description</span>' : ""}
-          <span class="sp"></span><span class="mut">${plural(n, "fichier")}</span></div>
-          ${c.description ? `<div class="desc">${md(c.description)}</div>` : ""}
-          <div class="cacts"><button class="btn sm" data-act="read-code" data-id="${esc(c.id)}" ${n ? "" : 'disabled title="Aucun fichier du diff ne correspond à ses motifs"'}>Lire le code</button>
-            <button class="btn sm" data-act="comp" data-id="${esc(c.id)}">Détail${open ? ` · ${plural(open, "fil")}` : ""}</button>${commentBtn({ type: "component", id: c.id })}</div></div>`;
+          <span class="sp"></span><span class="mut">${plural(n, "fichier")}${open ? ` · ${plural(open, "fil")}` : ""}</span></div>
+          ${c.description ? `<div class="desc">${md(c.description)}</div>` : ""}</div>`;
       })
       .join("")}</div></section>`);
   }
@@ -144,7 +143,7 @@ export function archPanelHTML(ctx: BlockCtx, sel: ArchSel): string {
     const c = m.components?.find((x) => x.id === sel.id);
     if (!c) return "";
     title = `<b>Composant</b>`;
-    body = `<div class="psec">${componentHTML(ctx, c)}<div class="cacts"><button class="btn sm" data-act="read-code" data-id="${esc(c.id)}">Lire le code</button></div></div>
+    body = `<div class="psec">${componentHTML(ctx, c)}<div class="cacts"><button class="btn sm" data-act="read-code" data-id="${esc(c.id)}" ${componentPaths(ctx.view, c.id).length ? "" : 'disabled title="Aucun fichier du diff ne correspond à ses motifs"'}>Lire le code</button></div></div>
       <div class="psec"><div class="bh"><h4>Fils</h4><span class="sp"></span>${commentBtn({ type: "component", id: c.id })}</div>${ctx.block({ type: "component", id: c.id }) || '<div class="pempty sm">Aucun fil.</div>'}</div>`;
   }
   return `<div class="ph">${title}<span class="sp"></span><button class="x" data-act="arch-close" aria-label="Fermer">✕</button></div><div class="pbody">${body}</div>`;

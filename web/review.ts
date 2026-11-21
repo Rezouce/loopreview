@@ -2105,8 +2105,8 @@ export function mountReview(
       renderLayer();
     };
     if (S.tab === "overview" || S.tab === "architecture") {
-      // Un nœud de schéma (SVG) n'a pas de clic clavier natif.
-      if ((e.key === "Enter" || e.key === " ") && tg.closest?.("svg [data-act]")) {
+      // Un nœud de schéma (SVG) et une carte de composant n'ont pas de clic clavier natif.
+      if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
         e.preventDefault();
         tg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         return;
