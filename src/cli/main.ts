@@ -403,8 +403,11 @@ const COMMANDS: Record<string, Handler> = {
     }
     const home = ctx.io.home ?? homedir();
     const scope = values.dir !== undefined ? "dir" : values.local ? "local" : "global";
-    const targets =
-      scope === "dir" ? [resolve(ctx.io.cwd, values.dir!)] : skillHomes(scope === "local" ? ctx.io.cwd : home);
+    const dir = values.dir === undefined ? null : resolve(ctx.io.cwd, values.dir);
+    // An earlier lr self-update asks the new binary for --dir ~/.codex/skills, a folder Codex no
+    // longer reads: install into ~/.agents/skills instead, and retire the old target.
+    const legacy = dir !== null && samePath(dir, legacySkillDir(home));
+    const targets = dir === null ? skillHomes(scope === "local" ? ctx.io.cwd : home) : [legacy ? join(home, ".agents", "skills") : dir];
     const src = skillsSource();
     const written: string[] = [];
     for (const target of targets) {
@@ -416,8 +419,9 @@ const COMMANDS: Record<string, Handler> = {
         written.push(join(dest, "SKILL.md"));
       }
     }
-    const removed = scope === "global" ? removeLegacySkills(home) : [];
-    rememberSkillTargets(ctx, targets, home);
+    const retire = scope === "global" || legacy;
+    const removed = retire ? removeLegacySkills(home) : [];
+    rememberSkillTargets(ctx, targets, retire ? legacySkillDir(home) : null);
     if (values.json) return json(ctx, { scope, written, removed });
     const where = (t: string) => (t.endsWith(join(".claude", "skills")) ? " (Claude Code)" : t.endsWith(join(".agents", "skills")) ? " (Codex, Gemini CLI, OpenCode, Cursor…)" : "");
     ctx.io.out(
@@ -490,8 +494,8 @@ ${removed.map((d) => `  ${d}
     const home = io.home ?? homedir();
     const legacy = legacySkillDir(home);
     const remembered = skillTargets(io.env);
-    const known = remembered.includes(legacy)
-      ? [...new Set(remembered.map((t) => (t === legacy ? join(home, ".agents", "skills") : t)))]
+    const known = remembered.some((t) => samePath(t, legacy))
+      ? [...new Set(remembered.map((t) => (samePath(t, legacy) ? join(home, ".agents", "skills") : t)))]
       : remembered;
     if (known !== remembered) {
       mkdirSync(join(home, ".agents"), { recursive: true });
@@ -558,9 +562,15 @@ function saveSkillTargets(env: Io["env"], targets: string[]) {
 }
 
 /** Targets of the installed skills, so that lr self-update reinstalls them. */
-function rememberSkillTargets(ctx: Ctx, targets: string[], home: string) {
-  const legacy = legacySkillDir(home);
-  saveSkillTargets(ctx.io.env, [...new Set([...skillTargets(ctx.io.env).filter((t) => t !== legacy), ...targets])]);
+function rememberSkillTargets(ctx: Ctx, targets: string[], retired: string | null) {
+  const kept = skillTargets(ctx.io.env).filter((t) => retired === null || !samePath(t, retired));
+  saveSkillTargets(ctx.io.env, [...new Set([...kept, ...targets])]);
+}
+
+/** Two absolute paths name the same folder (case-insensitive on Windows and macOS). */
+function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => (process.platform === "linux" ? resolve(p) : resolve(p).toLowerCase());
+  return norm(a) === norm(b);
 }
 
 function ownerJson(res: OwnerPublishResult) {

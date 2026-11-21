@@ -331,6 +331,34 @@ describe("skills", () => {
     }
   });
 
+  it("moves skills off ~/.codex/skills, even when an earlier lr self-update asks for it with --dir", async () => {
+    const config = mkdtempSync(join(tmpdir(), "lr-config-"));
+    const home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    const env = { LR_HOME: config };
+    const legacy = join(home, ".codex", "skills");
+    const agentsDir = join(home, ".agents", "skills");
+    const saved = () => JSON.parse(readFileSync(join(config, "skills.json"), "utf8")).targets;
+    try {
+      mkdirSync(join(legacy, "loopreview-owner"), { recursive: true });
+      writeFileSync(join(config, "skills.json"), JSON.stringify({ targets: [legacy] }));
+      // A local install leaves the old global target alone: a later self-update still migrates it.
+      expect((await lrWith({ env, home }, scratch, "install-skills", "--local")).code).toBe(0);
+      expect(existsSync(join(legacy, "loopreview-owner"))).toBe(true);
+      expect(saved()).toContain(legacy);
+      // The call the published lr self-update makes with the new binary.
+      const res = await lrWith({ env, home }, scratch, "install-skills", "--dir", legacy, "--json");
+      expect(res.code, res.err).toBe(0);
+      expect(res.json().written).toEqual(SKILLS.map((n) => join(agentsDir, n, "SKILL.md")));
+      expect(res.json().removed).toEqual([join(legacy, "loopreview-owner")]);
+      expect(existsSync(join(legacy, "loopreview-owner"))).toBe(false);
+      expect(saved()).not.toContain(legacy);
+      expect(saved()).toContain(agentsDir);
+    } finally {
+      rmSync(config, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("install into --dir, globally or locally for every harness, and remember the targets", async () => {
     const config = mkdtempSync(join(tmpdir(), "lr-config-"));
     const home = mkdtempSync(join(tmpdir(), "lr-home-"));
