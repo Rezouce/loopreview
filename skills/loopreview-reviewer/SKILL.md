@@ -13,10 +13,14 @@ mission, review the whole branch.
 ## Rules
 
 - Your identity is the **key** that `lr` gives you. Every command takes `--key K`. Never use
-  someone else's key.
+  someone else's key. Run `lr` from inside the repository.
 - Send one round per owner publication, in **one** publish. If the file is invalid, `lr` lists
   every error with its JSON path and saves nothing: fix the file and run it again.
 - Read the **published revision** with the git commands from the context, not your working copy.
+  To run it, use a worktree outside the repository (`git worktree add <dir> <published head>`,
+  then `git worktree remove <dir>` when you are done). Never check out another commit in the
+  owner's working copy.
+- Keep your JSON files outside the repository.
 - Resolve or reopen only your own threads. A disputed thread is decided by a human.
 
 ## 1. Join or resume
@@ -37,7 +41,11 @@ The output gives your key, then the full context.
 The context gives the manifest, the git commands to read the code (the whole diff, and what
 changed since your last round), the unresolved threads, the owner's publications since your last
 round, and your mission. Check the manifest too: a wrong summary, a missing attention point, or a
-test that doesn't test what it claims are findings like any other.
+test that doesn't test what it claims are findings like any other. A bug the owner already lists
+in the manifest still gets its own thread if it must be fixed.
+
+Other reviewers may be working at the same time. Just before sending, run `lr resume --key K`
+again: if a thread already covers your finding, reply to it instead of opening a duplicate.
 
 ## 3. Send your round
 
@@ -55,18 +63,21 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
 
 - `publication` is the number in your context ("latest: publication N").
 - `verdict`:
-  - `approve` only when nothing blocking remains;
+  - `approve` when nothing blocking remains in your own threads and your mission (other
+    reviewers handle theirs);
   - `changes` needs at least one blocking (`fix`) thread;
   - `comment` otherwise.
-- `kind` is `fix` (blocking), `suggest`, `question`, `nit` or `praise`.
+- `kind` is `fix` (blocking), `suggest` or `question`.
 - A comment goes on one of these:
-  - code lines: `path`, `line`, `endLine`, and `side: "old"` for removed code;
-  - a manifest block: `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>` or
-    `@node:<diagram>/<node>`;
+  - code lines: `path`, `line` and `endLine` in the published revision, or `side: "old"` for
+    removed lines. A `suggestion` is the code that replaces lines `line` to `endLine`;
+  - a manifest block: `@summary`, `@attention:<i>` (counted from 0), `@media:<id>`,
+    `@component:<id>` or `@node:<diagram>/<node>`;
   - `@review`, for a finding with no known code line such as a UI bug or a performance problem.
     Put the steps to reproduce and the measurements in the body.
 - `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,
-  `reopen` (with why) or a reply. `lr` refuses a round that leaves one unanswered.
+  `reopen` (with why) or a reply. `lr` refuses a round that leaves one unanswered. If the thread
+  waits for a decision by the user, reply and leave it open.
 
 ## 4. Afterwards
 

@@ -56,8 +56,7 @@ A thread about the whole review rather than a code line or a manifest block, for
 known location (a UI bug, a performance problem).
 
 **Comment**:
-One message in a thread, with a kind (fix, suggest, question, nit, praise) when it opens the
-thread.
+One message in a thread, with a kind (fix, suggest or question) when it opens the thread.
 
 **Verdict**:
 A reviewer's judgement on a publication: approve, changes or comment.

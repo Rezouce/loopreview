@@ -87,7 +87,7 @@ describe("keys and contacts", () => {
     expect(refused(() => agents.key(undefined))).toContain("--key is required");
     expect(refused(() => agents.key("abc"))).toContain("Invalid key");
     expect(refused(() => agents.key(`${c.review.uid}.${c.participant.pid}.aaaaaaaaaa`))).toBe(
-      "Unknown key here: it was created on another machine or in another repository.",
+      "Unknown key here: it was created on another machine or in another repository (run lr from inside the repository of the review).",
     );
     // Second review, on another branch.
     repo.git("checkout", "-q", "-b", "feat/b", "main");
@@ -492,6 +492,8 @@ describe("start-reviewing and resume", () => {
     expect(ctx.data.next.example).toMatchObject({ publication: 1, verdict: "changes" });
 
     publish(r, { publication: 1, verdict: "changes", body: "One point.", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] });
+    // An ephemeral reviewer cannot be woken: it ends its turn, the owner relaunches it.
+    expect(buildContext(reviews, fresh(r)).data.next.text).toContain("End your turn: you are an ephemeral reviewer (--notify owner)");
     const o = ownerRef(c);
     ctx = buildContext(reviews, o);
     expect(ctx.markdown).toContain("## Unresolved threads (1)");

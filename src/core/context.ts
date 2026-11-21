@@ -441,8 +441,11 @@ function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number
   if (reviewed) {
     return {
       text:
-        `Your round on publication ${publication} is sent. Wait for the owner's next publication (you will be notified), ` +
-        `or check the state with lr resume. To stop reviewing: lr stop-reviewing --key ${k}.`,
+        ref.local.notify.kind === "owner"
+          ? `Your round on publication ${publication} is sent. End your turn: you are an ephemeral reviewer (--notify owner), ` +
+            `and the owner relaunches a subagent with lr resume at its next publication. To stop reviewing: lr stop-reviewing --key ${k}.`
+          : `Your round on publication ${publication} is sent. Wait for the owner's next publication (you will be notified), ` +
+            `or check the state with lr resume. To stop reviewing: lr stop-reviewing --key ${k}.`,
       command: `lr resume --key ${k}`,
       file: null,
       example: null,

@@ -11,10 +11,13 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
 ## Rules
 
 - Your identity is the **key** that `lr` gives you when you create the review. Every later
-  command takes `--key K`. Never give it to a reviewer.
+  command takes `--key K`. Never give it to a reviewer. Run `lr` from inside the repository.
 - Everything you send goes in **one** publish with one JSON file. If the file is invalid, `lr`
   lists every error with its JSON path and saves nothing: fix the file and run it again.
 - Only a publish publishes. Commits made in between are not reviewed.
+- Each publication counts. Past the limit (5 by default) without a ready review, the human
+  decides. Before publishing, run the project's checks and fix what you know is broken.
+- Keep your JSON files outside the repository, so you don't commit them.
 - Never resolve a thread: the reviewer does. A disputed thread is decided by a human.
 - When the context says "Human decision needed", relaunch nothing and wait to be notified.
 
@@ -29,10 +32,14 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
 2. **Launch the reviewers** (see below).
-3. **Read what came back** with `lr resume --key K`: the state, the threads, the rounds received,
-   and a **Next step** with the exact command and an example file. Follow it.
+3. **Read what came back** with `lr resume --key K`, even when a notification carries a copy of
+   the context: that copy may already be stale. It gives the state, the threads, the rounds
+   received, and a **Next step** with the exact command and an example file. Follow it.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
    `dispute` with why, or a plain reply). Add a new manifest when the code changed notably.
+   - Answer every thread, duplicates included.
+   - When two reviewers disagree, choose, and say why in both threads.
+   - A thread that needs a decision only the user can make: ask the user before answering.
 5. **Relaunch** your ephemeral reviewers (see below), then go back to step 3.
 6. **Create the PR** when the context says "Ready for PR: yes". Push the branch, then run
    `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
@@ -63,16 +70,21 @@ Give each reviewer a prompt that contains:
 
 - "Use the `loopreview-reviewer` skill."
 - The command to join:
-  `lr start-reviewing <uid> --notify owner --name <name> --mission "<what the user asked this reviewer to check, word for word>"`.
-  Use `--notify owner` for a subagent that can't be woken. An agent that can be woken uses its
-  own contact instead.
+  `lr start-reviewing <uid> --notify owner --name <name> --mission "<mission>"`.
+  - The mission is the part of the user's request about this reviewer, in the user's words.
+  - The name is a short label for it (`regressions`, `ui`).
+  - Use `--notify owner` for a subagent that can't be woken. An agent that can be woken uses its
+    own contact instead.
+- What the reviewer needs to work: the working directory, how to run the project, and the
+  user's constraints.
 - Nothing of your own that narrows or widens the mission. Never your key.
 
 `lr` keeps each reviewer's mission. With `--notify owner`, the reviewers' notifications come to
 you. At each publication, one message lists every ephemeral reviewer to relaunch, with its
 `lr resume --key …` command and its mission. For each one, start a new subagent on the same
-model, with the `loopreview-reviewer` skill, that command and the mission word for word. If you
-lose track, the "Reviewers" section of `lr resume --key K` gives the same commands.
+model, with the same prompt as the first time, but with that command instead of the
+start-reviewing one, and the mission word for word. If you lose track, the "Reviewers" section
+of `lr resume --key K` gives the same commands.
 
 ## Other commands
 

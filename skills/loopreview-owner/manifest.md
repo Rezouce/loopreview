@@ -10,7 +10,8 @@ format, not its content: reviewers judge whether it is true.
   transition or a flow.
 - When the branch touches more than a few files: the components and at least one diagram.
 - In a `code` review: one symbol per function, method or class added or changed, with its tests
-  and one explanation per test.
+  and one explanation per test. Top-level code (a script) is a symbol too: name it after the
+  file (`cli.js`).
 - Honest attention points: what you are unsure about, what is risky, what breaks.
 
 An `architecture` review has everything except `symbols`, and the branch may have no commit yet.
@@ -74,6 +75,6 @@ A `code` review needs at least one commit.
   diagram.
 - `symbols[]` (`code` review only): `path`, `name` and `line` are required, with line numbers of
   the branch head. `endLine` defaults to `line`. The same goes for `tests[]`. Declare every test
-  you touched, with a range covering all its code: an undeclared test sends its file to "Outside
+  the branch touches or breaks, with a range covering all its code: an undeclared test sends its file to "Outside
   components".
 - Ids are unique within each list, with no space or "/".
