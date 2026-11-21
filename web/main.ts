@@ -9,11 +9,11 @@ import { ago, esc, plural } from "./util.ts";
 
 const root = document.getElementById("app")!;
 let current: { pid: string; id: number; view: ReturnType<typeof mountReview> } | null = null;
-/** Page affichée hors revue : accueil ou projet. Sert à rafraîchir en direct. */
+/** Page shown outside a review: home or project. Used for live refresh. */
 let page: { kind: "home" } | { kind: "project"; pid: string } | null = null;
 let cleanup: (() => void) | null = null;
 let projects: ProjectInfo[] = [];
-/** Dernière vérification des mises à jour de lr serve (bandeau de la liste des projets). */
+/** Last update check of lr serve (banner on the project list). */
 let update: UpdateStatus | null = null;
 
 function navigate(hash: string) {
@@ -37,14 +37,14 @@ async function route() {
     teardown();
     if (!projects.some((p) => p.id === pid)) await loadProjects().catch(() => []);
     const project = projects.find((p) => p.id === pid);
-    current = { pid, id, view: mountReview(root, { pid, projectName: project?.name ?? "projet", api: projectApi(pid) }, id, tab, navigate) };
+    current = { pid, id, view: mountReview(root, { pid, projectName: project?.name ?? "project", api: projectApi(pid) }, id, tab, navigate) };
     document.title = `#${id} · ${project?.name ?? ""} · LoopReview`;
     return;
   }
   teardown();
   const p = /^#\/p\/([0-9a-f]+)$/.exec(h);
   if (p) return renderProject(p[1]!);
-  // Anciennes adresses (#/r/1) : une seule revue possible si un seul projet.
+  // Old addresses (#/r/1): only one possible review if there is a single project.
   const legacy = /^#\/r\/(\d+)/.exec(h);
   if (legacy) {
     const list = await loadProjects().catch(() => []);
@@ -70,7 +70,7 @@ function bind(handler: (b: HTMLElement, e: MouseEvent) => void) {
   cleanup = () => root.removeEventListener("click", onClick);
 }
 
-/* ---------- accueil : les projets ---------- */
+/* ---------- home: the projects ---------- */
 
 async function renderHome() {
   page = { kind: "home" };
@@ -80,22 +80,22 @@ async function renderHome() {
     list = await loadProjects();
   } catch (e) {
     if (page?.kind !== "home") return;
-    root.innerHTML = `<div class="page"><div class="empty"><h3>Serveur injoignable</h3>${esc((e as Error).message)}</div></div>`;
+    root.innerHTML = `<div class="page"><div class="empty"><h3>Server unreachable</h3>${esc((e as Error).message)}</div></div>`;
     return;
   }
   if (page?.kind !== "home") return;
   const sorted = [...list].sort((a, b) => b.needsHuman - a.needsHuman || b.open - a.open || a.name.localeCompare(b.name));
   root.innerHTML = `<div class="page">
-    <div class="phead"><span class="logo" aria-hidden="true"></span><h1>Projets</h1><span class="sp"></span>
-      <button class="btn pri" data-l="add">Ajouter un projet</button></div>
+    <div class="phead"><span class="logo" aria-hidden="true"></span><h1>Projects</h1><span class="sp"></span>
+      <button class="btn pri" data-l="add">Add a project</button></div>
     ${updateSlot()}
     ${
       sorted.length
         ? `<div class="pgrid">${sorted.map(projectCard).join("")}</div>`
-        : `<div class="rlist"><div class="empty"><h3>Aucun projet</h3>Ajoutez un dépôt git pour relire ses branches.<p><button class="btn pri" data-l="add">Ajouter un projet</button></p></div></div>`
+        : `<div class="rlist"><div class="empty"><h3>No projects</h3>Add a git repository to review its branches.<p><button class="btn pri" data-l="add">Add a project</button></p></div></div>`
     }
-    <div class="hint-box">Un dépôt s'ajoute aussi tout seul quand on lance <span class="mono">lr serve</span> ou qu'un agent y crée une revue (<span class="mono">lr publish</span>).
-      Retirer un projet ne supprime pas ses revues : elles restent dans son dossier <span class="mono">.git</span>.</div>
+    <div class="hint-box">A repository is also added on its own when you run <span class="mono">lr serve</span> in it or an agent creates a review there (<span class="mono">lr publish</span>).
+      Removing a project does not delete its reviews: they stay in its <span class="mono">.git</span> folder.</div>
   </div>`;
   if (cleanup) cleanup();
   bind(async (b, e) => {
@@ -104,10 +104,10 @@ async function renderHome() {
       e.preventDefault();
       e.stopPropagation();
       const p = projects.find((x) => x.id === b.dataset.pid);
-      if (!p || !confirm(`Retirer « ${p.name} » de la liste ?\nSes revues restent dans le dépôt.`)) return;
+      if (!p || !confirm(`Remove "${p.name}" from the list?\nIts reviews stay in the repository.`)) return;
       try {
         await projectsApi.remove(p.id);
-        toast(`${p.name} retiré`);
+        toast(`${p.name} removed`);
         void renderHome();
       } catch (err) {
         toast((err as Error).message, true);
@@ -118,30 +118,30 @@ async function renderHome() {
 
 function projectCard(p: ProjectInfo) {
   const stats = p.missing
-    ? '<span class="minus">Dossier introuvable</span>'
+    ? '<span class="minus">Folder not found</span>'
     : [
-        `<span>${plural(p.open, "revue ouverte", "revues ouvertes")}</span>`,
-        p.needsHuman ? `<span class="pill k-warn">${plural(p.needsHuman, "arbitrage")}</span>` : "",
-        p.ready ? `<span class="pill k-ok">${plural(p.ready, "prête", "prêtes")} pour la PR</span>` : "",
+        `<span>${plural(p.open, "open review")}</span>`,
+        p.needsHuman ? `<span class="pill k-warn">${plural(p.needsHuman, "decision needed", "decisions needed")}</span>` : "",
+        p.ready ? `<span class="pill k-ok">${p.ready} ready for PR</span>` : "",
       ].join("");
   return `<a class="pcard${p.missing ? " missing" : ""}" href="${p.missing ? "#/" : `#/p/${p.id}`}">
     <div class="pc1"><span class="pname">${esc(p.name)}</span>${p.branch ? `<span class="br">${esc(p.branch)}</span>` : ""}
-      <span class="sp"></span><button class="x" data-l="remove" data-pid="${p.id}" title="Retirer de la liste" aria-label="Retirer ${esc(p.name)}">✕</button></div>
+      <span class="sp"></span><button class="x" data-l="remove" data-pid="${p.id}" title="Remove from the list" aria-label="Remove ${esc(p.name)}">✕</button></div>
     <div class="ppath mono" title="${esc(p.path)}">${esc(p.path)}</div>
     <div class="pstats">${stats}</div></a>`;
 }
 
-/** Fenêtre d'ajout : chemin à taper ou dossier à choisir dans le navigateur. */
+/** Add dialog: a path to type or a folder to pick in the browser. */
 async function openAddProject() {
   const layer = document.createElement("div");
-  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Ajouter un projet" style="width:min(680px,100%)">
-    <div class="mh"><h3>Ajouter un projet</h3><button class="x" data-x aria-label="Fermer">✕</button></div>
+  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Add a project" style="width:min(680px,100%)">
+    <div class="mh"><h3>Add a project</h3><button class="x" data-x aria-label="Close">✕</button></div>
     <form id="addf" style="margin-top:12px">
-      <label class="field">Dossier du dépôt git
-        <div class="pathrow"><input name="path" id="ppath" autocomplete="off" spellcheck="false" placeholder="C:\\chemin\\vers\\mon-projet ou ~/code/projet">
-        <button class="btn pri" type="submit" id="padd">Ajouter</button></div></label>
+      <label class="field">Git repository folder
+        <div class="pathrow"><input name="path" id="ppath" autocomplete="off" spellcheck="false" placeholder="C:\\path\\to\\my-project or ~/code/project">
+        <button class="btn pri" type="submit" id="padd">Add</button></div></label>
       <div class="pstate" id="pstate"></div>
-      <div class="browser" id="browser"><div class="pempty">Chargement…</div></div>
+      <div class="browser" id="browser"><div class="pempty">Loading…</div></div>
     </form></div></div>`;
   document.body.appendChild(layer);
   const input = layer.querySelector<HTMLInputElement>("#ppath")!;
@@ -168,10 +168,10 @@ async function openAddProject() {
     const known = new Set(projects.map((p) => p.path.toLowerCase()));
     state.innerHTML = listing.repo
       ? known.has(listing.path.toLowerCase())
-        ? '<span class="pill k-info">déjà dans la liste</span>'
-        : '<span class="pill k-ok">dépôt git</span> <span class="mut">Prêt à être ajouté.</span>'
-      : '<span class="mut">Choisissez un dossier qui contient un dépôt git (marqué <span class="pill k-ok">git</span>).</span>';
-    browser.innerHTML = `<div class="broots">${listing.parent ? `<button type="button" class="btn sm" data-go="${esc(listing.parent)}">↑ Dossier parent</button>` : ""}
+        ? '<span class="pill k-info">already in the list</span>'
+        : '<span class="pill k-ok">git repository</span> <span class="mut">Ready to add.</span>'
+      : '<span class="mut">Pick a folder that contains a git repository (marked <span class="pill k-ok">git</span>).</span>';
+    browser.innerHTML = `<div class="broots">${listing.parent ? `<button type="button" class="btn sm" data-go="${esc(listing.parent)}">↑ Parent folder</button>` : ""}
         ${listing.roots.map((r) => `<button type="button" class="btn sm" data-go="${esc(r)}">${esc(r)}</button>`).join("")}</div>
       <div class="blist">${
         listing.dirs.length
@@ -181,10 +181,10 @@ async function openAddProject() {
               <span class="bicon">${d.repo ? "◆" : "▸"}</span><span class="bname">${esc(d.name)}</span>${d.repo ? '<span class="pill k-ok">git</span>' : ""}</button>`,
               )
               .join("")
-          : '<div class="pempty">Aucun sous-dossier.</div>'
+          : '<div class="pempty">No subfolders.</div>'
       }${
         listing.hidden
-          ? `<div class="pempty">${plural(listing.hidden, "autre dossier non affiché", "autres dossiers non affichés")} (les dépôts git sont listés en premier) : tapez le chemin pour y aller.</div>`
+          ? `<div class="pempty">${plural(listing.hidden, "other folder not shown", "other folders not shown")} (git repositories are listed first): type the path to go there.</div>`
           : ""
       }</div>`;
   };
@@ -210,7 +210,7 @@ async function openAddProject() {
       const { project, existing } = await projectsApi.add(path);
       close();
       await loadProjects();
-      toast(existing ? `${project.name} est déjà dans la liste` : `${project.name} ajouté`);
+      toast(existing ? `${project.name} is already in the list` : `${project.name} added`);
       navigate(`#/p/${project.id}`);
     } catch (err) {
       state.innerHTML = `<span class="minus">${esc((err as Error).message)}</span>`;
@@ -224,7 +224,7 @@ async function openAddProject() {
   await show();
 }
 
-/* ---------- un projet : ses revues ---------- */
+/* ---------- a project: its reviews ---------- */
 
 let showClosed = false;
 
@@ -236,10 +236,10 @@ async function renderProject(pid: string) {
   try {
     [info, list] = await Promise.all([A.me(), A.list(), loadProjects()]).then(([m, l]) => [m, l] as const);
   } catch (e) {
-    // Un chargement en retard ne doit pas écraser la page affichée entre-temps.
+    // A late load must not overwrite the page shown in the meantime.
     if (page?.kind !== "project" || page.pid !== pid) return;
-    root.innerHTML = `<div class="page"><div class="phead"><a class="logo" href="#/" title="Projets" aria-label="Projets"></a><a class="crumb" href="#/">Projets</a></div>
-      <div class="rlist"><div class="empty"><h3>Projet indisponible</h3>${esc((e as Error).message)}<p><a href="#/">Retour aux projets</a></p></div></div></div>`;
+    root.innerHTML = `<div class="page"><div class="phead"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="#/">Projects</a></div>
+      <div class="rlist"><div class="empty"><h3>Project unavailable</h3>${esc((e as Error).message)}<p><a href="#/">Back to projects</a></p></div></div></div>`;
     return;
   }
   if (page?.kind !== "project" || page.pid !== pid) return;
@@ -248,20 +248,20 @@ async function renderProject(pid: string) {
   const shown = list.filter((s) => showClosed || s.state === "open");
   const closed = list.filter((s) => s.state !== "open").length;
   root.innerHTML = `<div class="page">
-    <div class="phead"><a class="logo" href="#/" title="Projets" aria-label="Projets"></a><a class="crumb" href="#/">Projets</a><span class="mut">/</span>
-      <select class="pswitch" id="pswitch" aria-label="Changer de projet">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-      <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Masquer" : "Afficher"} les fermées (${closed})</button>` : ""}
-      <button class="btn" data-l="sync" title="Récupère les revues partagées par git, puis partage les vôtres (lr sync)">Synchroniser</button>
-      <button class="btn pri" data-l="new">Nouvelle revue</button></div>
+    <div class="phead"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="#/">Projects</a><span class="mut">/</span>
+      <select class="pswitch" id="pswitch" aria-label="Switch project">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Hide" : "Show"} closed (${closed})</button>` : ""}
+      <button class="btn" data-l="sync" title="Fetches the reviews shared through git, then shares yours (lr sync)">Sync</button>
+      <button class="btn pri" data-l="new">New review</button></div>
     <div class="ppath mono" style="margin:-8px 0 14px">${esc(p.path)}</div>
     ${updateSlot()}
     ${
       shown.length
         ? `<div class="rlist">${shown.map((s) => itemHTML(pid, s)).join("")}</div>`
-        : `<div class="rlist"><div class="empty"><h3>Aucune revue ${showClosed ? "" : "ouverte"}</h3>Comparez deux branches avant d'ouvrir la vraie pull request.<p><button class="btn pri" data-l="new">Nouvelle revue</button></p></div></div>`
+        : `<div class="rlist"><div class="empty"><h3>No ${showClosed ? "" : "open "}reviews</h3>Compare two branches before opening the real pull request.<p><button class="btn pri" data-l="new">New review</button></p></div></div>`
     }
-    <div class="hint-box">Les agents travaillent depuis le dépôt : <span class="mono">cd ${esc(p.path)}</span> puis l'owner crée la revue avec
-      <span class="mono">lr publish</span> et lance ses reviewers (<span class="mono">lr start-reviewing</span>). Mode d'emploi : les skills installés par <span class="mono">lr install-skills</span>.</div>
+    <div class="hint-box">Agents work from the repository: <span class="mono">cd ${esc(p.path)}</span>, then the owner creates the review with
+      <span class="mono">lr publish</span> and launches its reviewers (<span class="mono">lr start-reviewing</span>). How-to: the skills installed by <span class="mono">lr install-skills</span>.</div>
   </div>`;
   root.querySelector<HTMLSelectElement>("#pswitch")!.addEventListener("change", (e) => navigate(`#/p/${(e.target as HTMLSelectElement).value}`));
   bind((b) => {
@@ -274,17 +274,17 @@ async function renderProject(pid: string) {
   });
 }
 
-/** Bouton « Synchroniser » : pull puis push de toutes les revues, résultat dans un toast. */
+/** "Sync" button: pull then push of every review, result in a toast. */
 async function syncProject(pid: string, btn: HTMLButtonElement) {
   btn.disabled = true;
   const label = btn.textContent;
-  btn.textContent = "Synchronisation…";
+  btn.textContent = "Syncing…";
   try {
     const r = await projectApi(pid).sync();
     const msg = r.remote
-      ? `${r.remote} : ${plural(r.imported, "revue importée", "revues importées")}, ${plural(r.updated, "mise à jour", "mises à jour")}, ${plural(r.pushed, "poussée", "poussées")}`
-      : `Aucun remote origin : ${plural(r.saved, "snapshot enregistré", "snapshots enregistrés")} localement`;
-    toast(r.errors.length ? `${msg} · ${plural(r.errors.length, "erreur")} : ${r.errors[0]!.message}` : msg, r.errors.length > 0);
+      ? `${r.remote}: ${plural(r.imported, "review imported", "reviews imported")}, ${r.updated} updated, ${r.pushed} pushed`
+      : `No origin remote: ${plural(r.saved, "snapshot saved", "snapshots saved")} locally`;
+    toast(r.errors.length ? `${msg} · ${plural(r.errors.length, "error")}: ${r.errors[0]!.message}` : msg, r.errors.length > 0);
     if (page?.kind === "project" && page.pid === pid) void renderProject(pid);
   } catch (e) {
     toast((e as Error).message, true);
@@ -296,18 +296,18 @@ async function syncProject(pid: string, btn: HTMLButtonElement) {
 function itemHTML(pid: string, s: ReviewSummary) {
   const todo = s.counts.open + s.counts.fixed + s.counts.disputed;
   const badges = [
-    s.state === "closed" ? '<span class="pill">fermée</span>' : "",
+    s.state === "closed" ? '<span class="pill">closed</span>' : "",
     s.branchMissing
-      ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe plus ici : ouvrez la revue (onglet Activité) pour la rattacher à une branche locale.`)}">branche introuvable</span>`
+      ? `<span class="pill k-warn" title="${esc(`Branch ${s.head} no longer exists here: open the review (Activity tab) to attach it to a local branch.`)}">branch not found</span>`
       : "",
-    s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
-    shownReady(s) ? '<span class="pill k-ok">prête pour la PR</span>' : "",
-    !shownReady(s) && s.approvedBy.length ? '<span class="pill k-info">approuvée</span>' : "",
+    s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">human decision needed</span>` : "",
+    shownReady(s) ? '<span class="pill k-ok">ready for PR</span>' : "",
+    !shownReady(s) && s.approvedBy.length ? '<span class="pill k-info">approved</span>' : "",
   ].join("");
   return `<a class="ritem" href="#/p/${pid}/r/${s.id}">
     <div class="t"><span>${esc(s.title)}</span><span class="mut" style="font-weight:400">#${s.id}</span>${badges}</div>
     <div class="m"><span class="br">${esc(s.base)}</span>←<span class="br">${esc(s.head)}</span>${who(s.author, true)}
-      <span>round ${s.round}/${s.maxRounds}</span><span>${plural(todo, "fil à traiter", "fils à traiter")}</span>${s.blocking ? `<span class="minus">${plural(s.blocking, "bloquant")}</span>` : ""}</div>
+      <span>round ${s.round}/${s.maxRounds}</span><span>${plural(todo, "thread to handle", "threads to handle")}</span>${s.blocking ? `<span class="minus">${s.blocking} blocking</span>` : ""}</div>
     <div class="r"><span>${ago(s.updatedAt)}</span>${s.lastActivity ? `<span>${esc(s.lastActivity)}</span>` : ""}</div></a>`;
 }
 
@@ -320,23 +320,23 @@ async function openNew(pid: string) {
     return toast((e as Error).message, true);
   }
   const names = b.branches.map((x) => x.name);
-  if (names.length < 2) return toast("Il faut au moins deux branches pour ouvrir une revue.", true);
+  if (names.length < 2) return toast("You need at least two branches to open a review.", true);
   const base = b.defaultBase ?? names[0] ?? "";
   const head = b.current && b.current !== base ? b.current : (names.find((n) => n !== base) ?? "");
   const opts = (sel: string) => names.map((n) => `<option${n === sel ? " selected" : ""}>${esc(n)}</option>`).join("");
   const layer = document.createElement("div");
-  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Nouvelle revue">
-    <div class="mh"><h3>Nouvelle revue</h3><button class="x" data-x aria-label="Fermer">✕</button></div>
+  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="New review">
+    <div class="mh"><h3>New review</h3><button class="x" data-x aria-label="Close">✕</button></div>
     <form id="newf">
-      <div class="row2"><label class="field">Branche à relire<select name="head">${opts(head)}</select></label>
+      <div class="row2"><label class="field">Branch to review<select name="head">${opts(head)}</select></label>
         <label class="field">Base<select name="base">${opts(base)}</select></label></div>
-      <div class="row2"><label class="field">Branche écrite par<select name="who"><option value="agent" selected>Un agent</option><option value="me">Moi</option></select></label>
-        <label class="field" data-agent>Nom de l'agent<input name="agent" placeholder="codex, claude…" autocomplete="off"></label></div>
-      <p class="fnote" data-agent>Le même nom que son <code>--as</code> : l'agent est l'auteur, vous êtes le relecteur et pouvez approuver.</p>
-      <label class="field">Titre<input name="title" placeholder="Par défaut : le premier commit de la branche"></label>
-      <label class="field">Description<textarea name="description" placeholder="Contexte, points d'attention…"></textarea></label>
-      <label class="field" style="max-width:220px">Rounds maximum entre agents<input name="maxRounds" type="number" min="1" value="5"></label>
-      <div class="mf"><span class="sp"></span><button type="button" class="btn" data-x>Annuler</button><button class="btn pri" type="submit">Créer la revue</button></div>
+      <div class="row2"><label class="field">Branch written by<select name="who"><option value="agent" selected>An agent</option><option value="me">Me</option></select></label>
+        <label class="field" data-agent>Agent name<input name="agent" placeholder="codex, claude…" autocomplete="off"></label></div>
+      <p class="fnote" data-agent>The same name as its <code>--as</code>: the agent is the owner, you are the reviewer and can approve.</p>
+      <label class="field">Title<input name="title" placeholder="Default: the first commit of the branch"></label>
+      <label class="field">Description<textarea name="description" placeholder="Context, attention points…"></textarea></label>
+      <label class="field" style="max-width:220px">Maximum rounds between agents<input name="maxRounds" type="number" min="1" value="5"></label>
+      <div class="mf"><span class="sp"></span><button type="button" class="btn" data-x>Cancel</button><button class="btn pri" type="submit">Create review</button></div>
     </form></div></div>`;
   document.body.appendChild(layer);
   const close = () => {
@@ -358,7 +358,7 @@ async function openNew(pid: string) {
     e.preventDefault();
     const fd = new FormData(form);
     const agent = String(fd.get("agent") ?? "").trim();
-    if (fd.get("who") === "agent" && !agent) return toast("Indiquez le nom de l'agent qui a écrit la branche.", true);
+    if (fd.get("who") === "agent" && !agent) return toast("Enter the name of the agent that wrote the branch.", true);
     try {
       const r = await A.create({
         head: String(fd.get("head")),
@@ -369,7 +369,7 @@ async function openNew(pid: string) {
         ...(fd.get("who") === "agent" ? { author: { name: agent, agent: true } } : {}),
       });
       close();
-      if (r.existing) toast(`Une revue est déjà ouverte pour ces branches (#${r.id}).`);
+      if (r.existing) toast(`A review is already open for these branches (#${r.id}).`);
       navigate(`#/p/${pid}/r/${r.id}`);
     } catch (err) {
       toast((err as Error).message, true);
@@ -378,13 +378,13 @@ async function openNew(pid: string) {
   layer.querySelector<HTMLSelectElement>("select")?.focus();
 }
 
-/* ---------- nouvelle version de LoopReview ---------- */
+/* ---------- new version of LoopReview ---------- */
 
 function updateSlot() {
   return `<div id="upd">${updateBannerHTML(update, dismissedVersion())}</div>`;
 }
 
-/** Relit l'état des mises à jour ; une erreur laisse le bandeau tel quel. */
+/** Reloads the update status; an error leaves the banner as it is. */
 async function loadUpdate() {
   try {
     update = await projectsApi.update();
@@ -402,14 +402,14 @@ document.addEventListener("click", (e) => {
   document.getElementById("upd")?.replaceChildren();
 });
 
-/* ---------- mises à jour en direct ---------- */
+/* ---------- live updates ---------- */
 
 function connect() {
   const es = new EventSource("/api/events");
   es.addEventListener("update", () => void loadUpdate());
   es.addEventListener("change", (ev) => {
     const { project, id, origin } = JSON.parse((ev as MessageEvent).data) as { project: string | null; id: number | null; origin?: string | null };
-    // Écriture de cet onglet : il a déjà mis sa vue à jour, recharger toute la revue ne ferait que ralentir.
+    // Write from this tab: it already updated its view, reloading the whole review would only slow it down.
     if (origin === CLIENT_ID) return;
     if (document.querySelector("body > div > .overlay")) return;
     if (current) {

@@ -31,15 +31,15 @@ interface FileState {
   items: Item[];
   pair: Map<number, number>;
   wcache: Map<number, [number, number] | null>;
-  /** Code coloré de chaque ligne : la coloration est le plus gros du coût d'un rendu. */
+  /** Highlighted code of each line: highlighting is most of the cost of a render. */
   hcache: Map<number, string>;
   full: string[] | null;
   expanded: Set<number>;
   anchors: Map<number, ThreadView[]>;
   outside: ThreadView[];
-  /** Pastilles des symboles déclarés : ligne affichée -> indices dans manifest.symbols. */
+  /** Pills of the declared symbols: shown line -> indices in manifest.symbols. */
   syms: Map<number, number[]>;
-  /** Symboles déclarés qui contiennent chaque ligne affichée (côté nouveau) : la pastille « n tests » au survol. */
+  /** Declared symbols that contain each shown line (new side): the "n tests" pill on hover. */
   cover: Map<number, number[]>;
 }
 
@@ -52,11 +52,11 @@ interface Composer {
   sugg: string | null;
   quote: string;
   editId?: number;
-  /** Position du fil modifié (la sélection ne sert qu'à la création). */
+  /** Position of the edited thread (the selection is only used on creation). */
   pos?: { side: "new" | "old"; start: number; end: number };
-  /** Fil sur un bloc du manifeste : f, a et b valent alors -1. */
+  /** Thread on a manifest block: f, a and b are then -1. */
   target?: ThreadTarget;
-  /** Fil sur la plage d'un test déclaré, depuis le panneau d'un symbole : f, a et b valent alors -1. */
+  /** Thread on the range of a declared test, from a symbol panel: f, a and b are then -1. */
   test?: { key: string; path: string; start: number; end: number };
   error?: string;
 }
@@ -66,9 +66,9 @@ export type { Tab } from "./route.ts";
 const LARGE = 800;
 const ARCH_PILL: Record<ReviewView["summary"]["architecture"]["state"], [string, string] | null> = {
   none: null,
-  requested: ["k-warn", "architecture : revue demandée"],
-  approved: ["k-ok", "architecture approuvée"],
-  changes: ["k-fix", "architecture : changements demandés"],
+  requested: ["k-warn", "architecture: review requested"],
+  approved: ["k-ok", "architecture approved"],
+  changes: ["k-fix", "architecture: changes requested"],
 };
 const fullCache = new Map<string, string[]>();
 
@@ -76,7 +76,7 @@ export function mountReview(
   root: HTMLElement,
   ctx: { pid: string; projectName: string; api: ProjectApi },
   id: number,
-  /** null : vue d'ensemble s'il y a un manifeste, sinon le code. */
+  /** null: the overview if there is a manifest, otherwise the code. */
   initialTab: Tab | null,
   navigate: (hash: string) => void,
 ) {
@@ -90,13 +90,13 @@ export function mountReview(
     wrap: true,
     since: false,
     filter: "",
-    /** Regroupement choisi dans ce navigateur (null : par composant s'il y a des composants). */
+    /** Grouping chosen in this browser (null: by component if there are components). */
     mode: readCodeMode(),
-    /** Panneaux de symboles ouverts (indices dans manifest.symbols) et code des tests déplié (« k:j »). */
+    /** Open symbol panels (indices in manifest.symbols) and expanded test code ("k:j"). */
     symOpen: new Set<number>(),
-    /** Panneau de symbole ouvert depuis une ligne (survol) : affiché sous cette ligne plutôt que sous la première du symbole. */
+    /** Symbol panel opened from a line (hover): shown under that line rather than under the symbol's first line. */
     symAt: new Map<number, { f: number; i: number }>(),
-    /** Commentaire de ligne en cours d'enregistrement : affiché tout de suite à sa place, remplacé au rechargement. */
+    /** Line comment being saved: shown at once in its place, replaced on reload. */
     sending: null as { f: number; b: number; text: string; kind: Kind } | null,
     testOpen: new Set<string>(),
     manifestN: 0,
@@ -113,18 +113,18 @@ export function mountReview(
     panel: false,
     panelTab: "all" as "all" | "mine" | "todo",
     modal: null as null | "help" | "edit" | "lightbox" | "pr",
-    /** Fenêtre « Créer la PR » : aperçu (lr create-pr --dry-run), puis résultat. */
+    /** "Create PR" dialog: preview (lr create-pr --dry-run), then result. */
     pr: null as { preview: PrPreview | null; error: string | null; created: PrCreated | null } | null,
-    /** Branche disparue : branches locales proposées (chargées à la demande). */
+    /** Branch gone: local branches offered (loaded on demand). */
     link: null as { list: LinkCandidates | null; error: string | null } | null,
-    /** Une décision humaine (approuver, relancer, rattacher, créer la PR) est en cours. */
+    /** A human decision (approve, relaunch, relink, create the PR) is in progress. */
     acting: false,
-    /** Élément qui avait le focus à l'ouverture de « Créer la PR ». */
+    /** Element that had focus when "Create PR" was opened. */
     prReturn: null as HTMLElement | null,
-    /** Zoom sur une capture : ses images (avant, après) et celle affichée. */
+    /** Zoom on a screenshot: its images (before, after) and the one shown. */
     lightbox: null as { shots: LightboxShot[]; i: number } | null,
     arch: { mode: "changes" as DiagramMode, zoom: new Map(), sel: null } as ArchState,
-    /** Fil courant de la navigation n / p dans la vue d'ensemble et l'architecture. */
+    /** Current thread of the n / p navigation in the overview and the architecture. */
     tcur: null as number | null,
     curFile: 0,
     wide: false,
@@ -141,8 +141,8 @@ export function mountReview(
     <div class="status" id="status"></div>
     <div id="layer"></div>
     <div class="fbar" id="fbar" hidden>
-      <button data-act="fb" data-kind="fix">${ICON_C} Commenter <kbd>c</kbd></button>
-      <button data-act="fb" data-kind="suggest" data-sugg="1">± Proposer du code <kbd>s</kbd></button>
+      <button data-act="fb" data-kind="fix">${ICON_C} Comment <kbd>c</kbd></button>
+      <button data-act="fb" data-kind="suggest" data-sugg="1">± Suggest code <kbd>s</kbd></button>
       <button data-act="fb" data-kind="question">? Question</button>
     </div>
     <div id="refresh"></div>
@@ -152,7 +152,7 @@ export function mountReview(
   const fbar = $("#fbar")!;
   let diffEl: HTMLElement | null = null;
 
-  /* ---------- données ---------- */
+  /* ---------- data ---------- */
 
   const me = () => S.data!.me;
   const isAuthor = () => !!S.data && S.data.review.author.name === S.data.me.name;
@@ -167,9 +167,9 @@ export function mountReview(
       S.data = await api.view(id);
     } catch (e) {
       const msg = (e as Error).message;
-      // Revue importée d'une autre machine : ses commits n'ont pas encore été récupérés.
-      const title = msg.startsWith("Les commits de cette revue sont absents") ? "Commits absents" : "Revue introuvable";
-      $("#body")!.innerHTML = `<div class="empty"><h3>${title}</h3>${esc(msg)}<p><a href="${base}">Retour à la liste</a></p></div>`;
+      // Review imported from another machine: its commits have not been fetched yet.
+      const title = msg.startsWith("This review's commits are missing") ? "Commits missing" : "Review not found";
+      $("#body")!.innerHTML = `<div class="empty"><h3>${title}</h3>${esc(msg)}<p><a href="${base}">Back to the list</a></p></div>`;
       $("#top")!.innerHTML = "";
       return;
     }
@@ -177,7 +177,7 @@ export function mountReview(
     S.sending = null;
     if (S.tab === null) S.tab = defaultTab(!!S.data.manifest);
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
-    // Une nouvelle version du manifeste renumérote les symboles : les panneaux ouverts se referment.
+    // A new manifest version renumbers the symbols: open panels close.
     const mn = S.data.manifest?.current.n ?? 0;
     if (mn !== S.manifestN) {
       S.manifestN = mn;
@@ -272,7 +272,7 @@ export function mountReview(
         k = Math.max(a, k + 1);
       } else k++;
     }
-    // Mêmes lignes qu'avant (rechargement sans changement du fichier) : la coloration reste valable.
+    // Same lines as before (reload with the file unchanged): the highlighting stays valid.
     const unchanged = fs.rows.length === rows.length && rows.every((r, k) => r.t === fs.rows[k]!.t && r.text === fs.rows[k]!.text);
     fs.rows = rows;
     fs.items = items;
@@ -280,14 +280,14 @@ export function mountReview(
     if (!unchanged) {
       fs.wcache = new Map();
       fs.hcache = new Map();
-      // Les lignes ont bougé : un panneau ouvert depuis une ligne revient sous la première ligne de son symbole.
+      // The lines moved: a panel opened from a line goes back under the first line of its symbol.
       for (const [k, at] of S.symAt) if (at.f === fs.idx) S.symAt.delete(k);
     }
     placeThreads(fs);
     placeSymbols(fs);
   }
 
-  /** Pastille de chaque symbole déclaré du fichier : sur sa première ligne affichée (côté nouveau). */
+  /** Pill of each declared symbol of the file: on its first shown line (new side). */
   function placeSymbols(fs: FileState) {
     fs.syms = new Map();
     fs.cover = new Map();
@@ -310,12 +310,12 @@ export function mountReview(
         fs.cover.set(r, [...(fs.cover.get(r) ?? []), k]);
       }
     }
-    // Symboles imbriqués (méthode dans une classe) : le plus petit d'abord.
+    // Nested symbols (method in a class): the smallest first.
     const size = (k: number) => mv.symbols[k]!.end - mv.symbols[k]!.start;
     for (const ks of fs.cover.values()) ks.sort((a, b) => size(a) - size(b));
   }
 
-  /** Symbole dont une ligne montre les tests : le plus petit qui en a, sinon le plus petit. */
+  /** Symbol whose tests a line shows: the smallest that has some, otherwise the smallest. */
   function coverSym(fs: FileState, i: number): number | null {
     const ks = fs.cover.get(i);
     if (!ks?.length) return null;
@@ -323,14 +323,14 @@ export function mountReview(
     return ks.find((k) => syms[k]!.tests.length) ?? ks[0]!;
   }
 
-  /** Pastille « n tests » d'une ligne, visible au survol (comme le « + » pour commenter). */
+  /** "n tests" pill of a line, visible on hover (like the "+" to comment). */
   function coverHTML(fs: FileState, i: number) {
     const k = coverSym(fs, i);
     if (k === null) return "";
     const s = S.data!.manifest!.current.data.symbols![k]!;
     const at = S.symAt.get(k);
     const on = S.symOpen.has(k) && !!at && at.f === fs.idx && at.i === i;
-    return `<button class="addt${s.tests.length ? "" : " none"}${on ? " on" : ""}" data-act="sym-at" data-f="${fs.idx}" data-i="${i}" title="Tests de ${esc(s.name)}">${ICON_T}${testsLabel(s.tests.length)}</button>`;
+    return `<button class="addt${s.tests.length ? "" : " none"}${on ? " on" : ""}" data-act="sym-at" data-f="${fs.idx}" data-i="${i}" title="Tests of ${esc(s.name)}">${ICON_T}${testsLabel(s.tests.length)}</button>`;
   }
 
   function rowOf(fs: FileState, t: ThreadView): number {
@@ -367,7 +367,7 @@ export function mountReview(
     return null;
   }
 
-  /** Révision affichée à l'écran (la page ne se recharge pas pendant une saisie). */
+  /** Revision shown on screen (the page does not reload while typing). */
   function shownRevision() {
     return S.data!.review.revisions.at(-1)!.n;
   }
@@ -380,7 +380,7 @@ export function mountReview(
     fullCache.set(key, fs.full);
   }
 
-  /** Déplie les zones de contexte qui contiennent un fil. */
+  /** Expands the context gaps that contain a thread. */
   async function autoExpand() {
     let changed = false;
     for (const fs of S.files) {
@@ -402,7 +402,7 @@ export function mountReview(
     }
   }
 
-  /* ---------- rendu ---------- */
+  /* ---------- rendering ---------- */
 
   function layout() {
     const w = app.clientWidth;
@@ -410,13 +410,13 @@ export function mountReview(
     app.classList.toggle("narrow", w < 700);
   }
 
-  /** Regroupement affiché : par composant seulement si le manifeste a des composants. */
+  /** Grouping shown: by component only if the manifest has components. */
   const mode = (): CodeMode => effectiveMode(S.mode, S.data?.codeGroups ?? null);
 
-  /** Regroupement en vigueur : celui de la vue, plus les tests masqués modifiés depuis ma revue en mode « Depuis ma revue ». */
+  /** Grouping in effect: the view's, plus the hidden tests changed since my last round in "Since my last round" mode. */
   const grouping = () => withFreshTests(S.data!, S.since ? new Set(S.files.filter((fs) => fs.f.hasFresh).map((fs) => fs.f.path)) : null);
 
-  /** Sections de l'onglet Code dans l'ordre affiché (un groupe par composant, ou une seule par fichier). */
+  /** Sections of the Code tab in display order (one group per component, or a single one by file). */
   function sections(): { id: string | null | undefined; files: FileState[] }[] {
     const q = S.filter.toLowerCase();
     const vis = S.files.filter((fs) => (!S.since || fs.f.hasFresh) && (!q || fs.f.path.toLowerCase().includes(q)));
@@ -425,15 +425,15 @@ export function mountReview(
     return codeSections(grouping(), mode(), [...byPath.keys()]).map((sec) => ({ id: sec.id, files: sec.paths.map((p) => byPath.get(p)!) }));
   }
 
-  /** Fichiers affichés, dans l'ordre de l'écran : la navigation clavier le suit. */
+  /** Shown files, in screen order: keyboard navigation follows it. */
   function visibleFiles() {
     return sections().flatMap((sec) => sec.files);
   }
 
-  /** Le fichier est affiché dans le diff du mode courant (un test lu depuis ses symboles ne l'est pas par composant). */
+  /** The file is shown in the diff of the current mode (a test read from its symbols is not, by component). */
   const shownInDiff = (path: string) => S.files.some((fs) => fs.f.path === path) && (!S.data || fileShownIn(grouping(), mode(), path));
 
-  /** Symboles dont la pastille est affichée (fichier visible dans ce mode, ligne présente). */
+  /** Symbols whose pill is shown (file visible in this mode, line present). */
   function placedSymbols() {
     const out = new Set<number>();
     for (const fs of S.files) if (shownInDiff(fs.f.path)) for (const ks of fs.syms.values()) ks.forEach((k) => out.add(k));
@@ -441,15 +441,15 @@ export function mountReview(
   }
 
   /**
-   * Fil affiché dans le panneau d'un test : sur la plage d'un test déclaré, quand le fichier de test
-   * n'est pas affiché dans le diff (masqué par composant, ou inchangé) et que la pastille du symbole l'est.
+   * Thread shown in a test panel: on the range of a declared test, when the test file is not shown
+   * in the diff (hidden by component, or unchanged) and the symbol's pill is.
    */
   function panelSpot(t: ThreadView, placed = placedSymbols()) {
     const at = testOfThread(S.data?.manifest ?? null, t);
     return at && !shownInDiff(t.pos.path) && placed.has(at.sym) ? at : null;
   }
 
-  /** Onglet affiché au dernier render() : on garde le défilement tant qu'il ne change pas. */
+  /** Tab shown at the last render(): the scroll is kept as long as it does not change. */
   let shownTab: Tab | null = null;
 
   function render() {
@@ -457,7 +457,7 @@ export function mountReview(
     renderTop();
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "overview" || S.tab === "architecture") ? docScroll() : null;
-    // Déjà sur le code : on garde l'arbre, le diff et leur défilement, seuls les fichiers changés sont refaits.
+    // Already on the code: the tree, the diff and their scroll are kept, only the changed files are redrawn.
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
     shownTab = S.tab;
     if (S.tab === "activity") {
@@ -483,8 +483,8 @@ export function mountReview(
       renderStatus();
     } else {
       body.innerHTML = `<div class="main" id="main">
-        <aside class="tree"><input class="tfil" id="tfil" placeholder="Filtrer les fichiers…" value="${esc(S.filter)}"><div id="tree"></div>
-          <div class="legend"><div><span class="nd"></span>modifié depuis votre revue</div><div><span class="mono" style="color:var(--brand-fg)">▏</span>ligne nouvelle depuis votre revue</div></div></aside>
+        <aside class="tree"><input class="tfil" id="tfil" placeholder="Filter files…" value="${esc(S.filter)}"><div id="tree"></div>
+          <div class="legend"><div><span class="nd"></span>changed since your last round</div><div><span class="mono" style="color:var(--brand-fg)">▏</span>line new since your last round</div></div></aside>
         <div class="diff${S.wrap ? " wrap" : ""}" id="diff"></div>
         <aside class="panel" id="panel" hidden></aside></div>`;
       diffEl = $("#diff")!;
@@ -506,45 +506,45 @@ export function mountReview(
     const tot = d.files.length;
     const arch = ARCH_PILL[s.architecture.state];
     const pills = [
-      d.review.state === "closed" ? '<span class="pill">fermée</span>' : "",
-      s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="activity" title="${esc(s.needsHuman)}">arbitrage nécessaire</button>` : "",
-      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Créer la PR depuis l\'onglet Activité">prête pour la PR</button>' : "",
+      d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
+      s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="activity" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
+      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Create the PR from the Activity tab">ready for PR</button>' : "",
       alertPillsHTML(d),
       arch
-        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Revue d'architecture${s.architecture.by.length ? ` : ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
+        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
         : "",
     ].join("");
     const openOn = (tab: "overview" | "architecture") => threads().filter((t) => t.target && !t.draft && t.status !== "resolved" && targetTab(t.target) === tab).length;
     const tabBtn = (k: Tab, label: string, extra: string) =>
       `<button class="tab${S.tab === k ? " on" : ""}" data-act="tab" data-tab="${k}">${label}${extra ? ` <span class="mut">${extra}</span>` : ""}</button>`;
     const cnt = (n: number) => (n ? `${ICON_C}${n}` : "");
-    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projets" aria-label="Projets"></a><a class="crumb" href="${base}" title="Revues du projet">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
+    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
       <span class="sp"></span>${participantChipsHTML(d)}
-      <button class="btn pri" data-act="send" ${d.review.state === "closed" ? 'disabled title="La revue est fermée : rouvrez-la pour envoyer."' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
+      <button class="btn pri" data-act="send" ${d.review.state === "closed" ? 'disabled title="The review is closed: reopen it to submit."' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
     <div class="t2">
-      <div class="tabs">${tabBtn("overview", "Vue d'ensemble", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
+      <div class="tabs">${tabBtn("overview", "Overview", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
         "activity",
-        "Activité",
+        "Activity",
         `<span class="tx">round </span>${s.round}/${s.maxRounds}`,
       )}</div>
       ${
         S.tab === "code"
-          ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "N'afficher que ce qui a changé depuis votre dernière revue" : "Disponible après votre première revue, quand de nouveaux commits arrivent"}"><i></i>Depuis ma revue${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
+          ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
       ${
         d.codeGroups
-          ? `<div class="seg" role="group" aria-label="Regroupement des fichiers"><button data-act="code-mode" data-mode="components" class="${mode() === "components" ? "on" : ""}" title="Dans l'ordre des composants du manifeste">Par composant</button><button data-act="code-mode" data-mode="files" class="${mode() === "files" ? "on" : ""}" title="Tous les fichiers, dans l'ordre du diff">Par fichier</button></div>`
+          ? `<div class="seg" role="group" aria-label="File grouping"><button data-act="code-mode" data-mode="components" class="${mode() === "components" ? "on" : ""}" title="In the order of the manifest's components">By component</button><button data-act="code-mode" data-mode="files" class="${mode() === "files" ? "on" : ""}" title="All files, in diff order">By file</button></div>`
           : ""
       }
       <span class="sp"></span>
-      <div class="seg"><button data-act="view" data-v="unified" class="${S.view === "unified" ? "on" : ""}">Unifié</button><button data-act="view" data-v="split" class="${S.view === "split" ? "on" : ""}">Côte à côte</button></div>
-      <button class="ib${S.wrap ? " on" : ""}" data-act="wrap" title="Retour à la ligne (w)">↵</button>
-      <span class="prog">${nv}/${tot} vus<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
-      <button class="ib${S.panel ? " on" : ""}" data-act="panel" title="Liste des commentaires">${ICON_C} ${openCount()}</button>
-      <button class="ib" data-act="help" title="Raccourcis clavier (?)">?</button>`
-          : `<span class="sp"></span><span class="mut" style="font-size:11.5px">révision ${s.revision} · ${plural(d.commits.length, "commit")}</span>${
-              S.tab === "activity" ? "" : '<button class="ib" data-act="help" title="Raccourcis clavier (?)">?</button>'
+      <div class="seg"><button data-act="view" data-v="unified" class="${S.view === "unified" ? "on" : ""}">Unified</button><button data-act="view" data-v="split" class="${S.view === "split" ? "on" : ""}">Side by side</button></div>
+      <button class="ib${S.wrap ? " on" : ""}" data-act="wrap" title="Wrap lines (w)">↵</button>
+      <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
+      <button class="ib${S.panel ? " on" : ""}" data-act="panel" title="Comment list">${ICON_C} ${openCount()}</button>
+      <button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>`
+          : `<span class="sp"></span><span class="mut" style="font-size:11.5px">revision ${s.revision} · ${plural(d.commits.length, "commit")}</span>${
+              S.tab === "activity" ? "" : '<button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>'
             }`
       }
     </div>`;
@@ -557,7 +557,7 @@ export function mountReview(
     for (const sec of sections()) {
       let last: string | null = null;
       if (sec.id !== undefined) {
-        h += `<button class="tgrp" data-act="goto-grp" data-id="${esc(sec.id ?? "")}" title="Aller au groupe"><span class="tgn">${esc(groupName(sec.id))}</span><span class="mut">${sec.files.length}</span></button>`;
+        h += `<button class="tgrp" data-act="goto-grp" data-id="${esc(sec.id ?? "")}" title="Go to group"><span class="tgn">${esc(groupName(sec.id))}</span><span class="mut">${sec.files.length}</span></button>`;
       }
       for (const fs of sec.files) {
         const f = fs.f;
@@ -565,51 +565,51 @@ export function mountReview(
         const name = parts.pop()!;
         const dir = parts.join("/");
         if (dir !== last) {
-          h += `<div class="tdir" title="${esc(dir || "racine")}">${esc(dir || "racine")}</div>`;
+          h += `<div class="tdir" title="${esc(dir || "root")}">${esc(dir || "root")}</div>`;
           last = dir;
         }
         const c = threadsOf(fs).filter((t) => t.status !== "resolved").length;
         const stCls = f.status === "added" ? " st-a" : f.status === "deleted" ? " st-d" : "";
         h += `<button class="tf${f.viewed ? " viewed" : ""}${S.curFile === fs.idx ? " on" : ""}" data-act="goto" data-f="${fs.idx}" title="${esc(f.path)}">
           <span class="ck">${f.viewed ? "✓" : ""}</span><span class="tn${stCls}">${esc(name)}</span>
-          <span class="tm">${f.hasFresh ? '<span class="nd" title="Modifié depuis votre revue"></span>' : ""}${c ? `<span>${ICON_C}${c}</span>` : ""}</span></button>`;
+          <span class="tm">${f.hasFresh ? '<span class="nd" title="Changed since your last round"></span>' : ""}${c ? `<span>${ICON_C}${c}</span>` : ""}</span></button>`;
       }
     }
     const hidden = mode() === "components" ? grouping().hiddenTests : [];
     if (hidden.length) {
-      h += `<div class="tgrp static" title="Toutes leurs lignes modifiées sont dans des tests déclarés : ouvrez les pastilles « n tests » des symboles"><span class="tgn">Tests lus depuis leurs symboles</span><span class="mut">${hidden.length}</span></div>`;
+      h += `<div class="tgrp static" title="All their changed lines are in declared tests: open the symbols' &quot;n tests&quot; pills"><span class="tgn">Tests read from their symbols</span><span class="mut">${hidden.length}</span></div>`;
       h += hidden
-        .map((p) => `<button class="tf thid" data-act="ref-file" data-path="${esc(p)}" title="${esc(p)} · ouvre l'affichage par fichier"><span class="ck"></span><span class="tn">${esc(p.split("/").pop()!)}</span></button>`)
+        .map((p) => `<button class="tf thid" data-act="ref-file" data-path="${esc(p)}" title="${esc(p)} · opens the by-file view"><span class="ck"></span><span class="tn">${esc(p.split("/").pop()!)}</span></button>`)
         .join("");
     }
-    tree.innerHTML = h || '<div class="pempty">Aucun fichier</div>';
+    tree.innerHTML = h || '<div class="pempty">No files</div>';
   }
 
   function groupName(id: string | null) {
-    if (id === null) return "Hors composants";
+    if (id === null) return "Outside components";
     return S.data?.manifest?.current.data.components?.find((c) => c.id === id)?.name ?? id;
   }
 
-  /** En-tête d'un groupe du mode Par composant. */
+  /** Header of a group in By component mode. */
   function groupHeadHTML(id: string | null, shown: number) {
     const d = S.data!;
-    // Regroupement en vigueur : en « Depuis ma revue », les tests remis dans Hors composants comptent aussi.
+    // Grouping in effect: in "Since my last round", the tests put back in Outside components count too.
     const groups = grouping().codeGroups;
     const total = id === null ? (groups?.find((g) => g.id === null)?.files.length ?? shown) : groupPaths(groups, id).length;
-    const count = `<span class="mut">${shown < total ? `${shown} / ${total} fichiers` : plural(total, "fichier")}</span>`;
+    const count = `<span class="mut">${shown < total ? `${shown} / ${total} files` : plural(total, "file")}</span>`;
     if (id === null) {
-      return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Hors composants</b>${count}</div>
-        <div class="cgd">Fichiers qui ne correspondent à aucun composant (configuration, suppressions…) et tests dont des lignes modifiées ne sont dans aucun test déclaré.</div></div>`;
+      return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Outside components</b>${count}</div>
+        <div class="cgd">Files that match no component (configuration, deletions…) and tests with changed lines outside any declared test.</div></div>`;
     }
     const comps = d.manifest?.current.data.components ?? [];
     const k = comps.findIndex((c) => c.id === id);
     const c = comps[k];
     if (!c) return "";
     const changed = d.manifest!.changedComponents.includes(id)
-      ? '<span class="pill k-warn" title="Un de ses fichiers a changé depuis l\'envoi du manifeste">modifié depuis la description</span>'
+      ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>'
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
-      <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="Voir le composant dans l'architecture">Architecture ↗</button></div></div>`;
+      <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button></div></div>`;
   }
 
   function renderDiff() {
@@ -621,24 +621,24 @@ export function mountReview(
       if (head) blocks.push([`g:${sec.id ?? ""}`, head]);
       for (const fs of sec.files) blocks.push([`f:${fs.idx}`, fileHTML(fs)]);
     }
-    if (!S.files.length) blocks.push(["empty", '<div class="empty"><h3>Aucune différence</h3>La branche relue ne change aucun fichier par rapport à la base.</div>']);
-    else if (!blocks.length) blocks.push(["empty", '<div class="empty">Aucun fichier ne correspond.</div>']);
+    if (!S.files.length) blocks.push(["empty", '<div class="empty"><h3>No differences</h3>The reviewed branch changes no file compared to the base.</div>']);
+    else if (!blocks.length) blocks.push(["empty", '<div class="empty">No file matches.</div>']);
     let h = "";
     const placed = placedSymbols();
     const lined = threads().filter((t) => !t.target && !panelSpot(t, placed));
     const hiddenThreads = lined.filter((t) => !t.pos.missing && !shownInDiff(t.pos.path));
     const hidden = mode() === "components" ? grouping().hiddenTests : [];
     if (hidden.length) {
-      h += `<div class="hnote">${plural(hidden.length, "fichier de test masqué", "fichiers de test masqués")}, à lire depuis les pastilles « n tests » des symboles :
-        ${hidden.map((p) => `<button class="ref rf" data-act="ref-file" data-path="${esc(p)}" title="Ouvrir dans l'affichage par fichier">${esc(p)}</button>`).join("")}
-        <button class="lnk" data-act="code-mode" data-mode="files">Afficher par fichier</button></div>`;
+      h += `<div class="hnote">${plural(hidden.length, "hidden test file")}, to read from the symbols' "n tests" pills:
+        ${hidden.map((p) => `<button class="ref rf" data-act="ref-file" data-path="${esc(p)}" title="Open in the by-file view">${esc(p)}</button>`).join("")}
+        <button class="lnk" data-act="code-mode" data-mode="files">Show by file</button></div>`;
     }
     if (hiddenThreads.length) {
-      h += `<div class="outside"><div class="olabel">Fils sur des tests lus depuis leurs symboles, hors des tests déclarés</div>${hiddenThreads.map((t) => threadHTML(t)).join("")}</div>`;
+      h += `<div class="outside"><div class="olabel">Threads on tests read from their symbols, outside the declared tests</div>${hiddenThreads.map((t) => threadHTML(t)).join("")}</div>`;
     }
     const missing = lined.filter((t) => t.pos.missing);
     if (missing.length) {
-      h += `<div class="outside"><div class="olabel">Fils sur des fichiers qui ne font plus partie du diff</div>${missing.map((t) => threadHTML(t)).join("")}</div>`;
+      h += `<div class="outside"><div class="olabel">Threads on files no longer in the diff</div>${missing.map((t) => threadHTML(t)).join("")}</div>`;
     }
     if (h) blocks.push(["tail", `<div class="dtail">${h}</div>`]);
     patchDiff(diffEl, blocks);
@@ -646,9 +646,9 @@ export function mountReview(
   }
 
   /**
-   * Diff affiché : un élément par bloc (en-tête de groupe, fichier, notes de fin), avec le HTML qui l'a
-   * produit. Un rendu ne remplace que les blocs dont le HTML a changé : cocher « Vu » ou ouvrir un
-   * commentaire ne reconstruit qu'un fichier, pas les milliers de lignes des autres.
+   * Shown diff: one element per block (group header, file, end notes), with the HTML that produced
+   * it. A render replaces only the blocks whose HTML changed: ticking "Viewed" or opening a
+   * comment rebuilds one file, not the thousands of lines of the others.
    */
   let shownBlocks: { box: HTMLElement; list: { key: string; html: string; el: Element }[] } | null = null;
   function patchDiff(box: HTMLElement, blocks: [string, string][]) {
@@ -673,9 +673,9 @@ export function mountReview(
     });
   }
 
-  /* ---------- symboles et tests déclarés ---------- */
+  /* ---------- declared symbols and tests ---------- */
 
-  /** Code des fichiers de test, par tête de révision et chemin : null si le fichier est illisible. */
+  /** Code of the test files, by revision head and path: null if the file cannot be read. */
   const testCode = new Map<string, string[] | null>();
   const testKey = (path: string) => `${S.data!.review.revisions.at(-1)!.head}:${path}`;
 
@@ -703,7 +703,7 @@ export function mountReview(
         const s = mv.current.data.symbols![k]!;
         const p = mv.symbols[k]!;
         const n = threads().filter((t) => !t.target && t.status !== "resolved" && panelSpot(t, placed)?.sym === k).length;
-        const title = `${s.name} : résumé et tests${p.outdated ? " · le code du symbole a changé depuis la description" : ""}`;
+        const title = `${s.name}: summary and tests${p.outdated ? " · the symbol's code changed since the description" : ""}`;
         return `<button class="sympill${s.tests.length ? "" : " none"}${p.outdated ? " old" : ""}${S.symOpen.has(k) ? " on" : ""}" data-act="sym" data-sym="${k}" title="${esc(title)}" aria-expanded="${S.symOpen.has(k)}">${p.outdated ? "≈ " : ""}${testsLabel(s.tests.length)}${n ? ` ${ICON_C}${n}` : ""}</button>`;
       })
       .join("");
@@ -720,40 +720,40 @@ export function mountReview(
       const open = S.testOpen.has(key);
       const inDiff = S.files.some((x) => x.f.path === tp.path && x.f.status !== "deleted");
       const loc = inDiff
-        ? `<button class="ref rf" data-act="ref-file" data-path="${esc(tp.path)}" data-line="${tp.start}" title="Ouvrir dans le diff">${esc(placeOf(tp))}</button>`
-        : `<code class="ref" title="Fichier inchangé par cette revue">${esc(placeOf(tp))}</code>`;
+        ? `<button class="ref rf" data-act="ref-file" data-path="${esc(tp.path)}" data-line="${tp.start}" title="Open in the diff">${esc(placeOf(tp))}</button>`
+        : `<code class="ref" title="File unchanged by this review">${esc(placeOf(tp))}</code>`;
       const list = threads().filter((t) => {
         const at = panelSpot(t, placed);
         return at?.sym === k && at.test === j;
       });
       const c = S.composer;
       const composing = !!c?.test && c.editId === undefined && c.test.key === key;
-      return `<div class="stest"><div class="sth"><button class="stname" data-act="test-code" data-key="${key}" aria-expanded="${open}" title="${open ? "Replier le code" : "Voir le code du test"}"><span class="chev">${open ? "▾" : "▸"}</span>${esc(t.name)}</button>
-          ${loc}${tp.outdated ? '<span class="pill" title="Le code du test a changé depuis la description">code modifié depuis</span>' : ""}
-          <span class="sp"></span><button class="btn sm" data-act="test-comment" data-key="${key}">${ICON_C} Commenter ce test</button></div>
+      return `<div class="stest"><div class="sth"><button class="stname" data-act="test-code" data-key="${key}" aria-expanded="${open}" title="${open ? "Collapse the code" : "See the test's code"}"><span class="chev">${open ? "▾" : "▸"}</span>${esc(t.name)}</button>
+          ${loc}${tp.outdated ? '<span class="pill" title="The test\'s code changed since the description">code changed since</span>' : ""}
+          <span class="sp"></span><button class="btn sm" data-act="test-comment" data-key="${key}">${ICON_C} Comment on this test</button></div>
         ${t.explanation ? `<div class="desc">${md(t.explanation)}</div>` : ""}
         ${open ? testCodeHTML(tp) : ""}${list.map(threadHTML).join("")}${composing ? composerHTML() : ""}</div>`;
     });
     return `<div class="sympanel" data-sympanel="${k}"><div class="sph"><b class="mono">${esc(s.name)}</b><span class="mut mono">${esc(placeOf(p))}</span>
-        ${p.outdated ? '<span class="pill" title="Le code du symbole a changé depuis l\'envoi du manifeste">code modifié depuis la description</span>' : ""}
-        <span class="sp"></span><button class="x" data-act="sym" data-sym="${k}" aria-label="Fermer">✕</button></div>
+        ${p.outdated ? '<span class="pill" title="The symbol\'s code changed since the manifest was sent">code changed since the description</span>' : ""}
+        <span class="sp"></span><button class="x" data-act="sym" data-sym="${k}" aria-label="Close">✕</button></div>
       ${s.summary ? `<div class="desc ssum">${md(s.summary)}</div>` : ""}
       <div class="stl">${testsLabel(s.tests.length)}</div>
-      ${tests.join("") || '<div class="stest mut">Le manifeste ne rattache aucun test à ce symbole.</div>'}</div>`;
+      ${tests.join("") || '<div class="stest mut">The manifest links no test to this symbol.</div>'}</div>`;
   }
 
-  /** Lignes start..end d'un test, colorées ; les lignes ajoutées par la revue sont marquées. */
+  /** Lines start..end of a test, highlighted; the lines added by the review are marked. */
   function testCodeHTML(p: LinePosition) {
     const lines = testCode.get(testKey(p.path));
-    if (lines === undefined) return '<div class="tcode tmsg">Chargement…</div>';
-    if (lines === null) return `<div class="tcode tmsg err">Impossible de lire ${esc(p.path)} dans la révision affichée.</div>`;
+    if (lines === undefined) return '<div class="tcode tmsg">Loading…</div>';
+    if (lines === null) return `<div class="tcode tmsg err">Cannot read ${esc(p.path)} in the shown revision.</div>`;
     const fs = S.files.find((x) => x.f.path === p.path && x.f.status !== "deleted");
     const added = new Set(fs ? fs.f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "+").map((l) => l.n!)) : []);
     let h = "";
     for (let n = p.start; n <= Math.min(p.end, lines.length); n++) {
       h += `<div class="tl${added.has(n) ? " add" : ""}"><span class="ln">${n}</span><span class="code">${hl(lines[n - 1] ?? "", p.path, null)}</span></div>`;
     }
-    return `<div class="tcode">${h || '<div class="tmsg">Plage vide.</div>'}</div>`;
+    return `<div class="tcode">${h || '<div class="tmsg">Empty range.</div>'}</div>`;
   }
 
   async function toggleTestCode(key: string) {
@@ -771,7 +771,7 @@ export function mountReview(
   }
 
   function openTestComposer(key: string) {
-    if (S.data?.review.state === "closed") return toast("La revue est fermée.", true);
+    if (S.data?.review.state === "closed") return toast("The review is closed.", true);
     const [k, j] = key.split(":").map(Number) as [number, number];
     const tp = S.data?.manifest?.symbols[k]?.tests[j];
     if (!tp) return;
@@ -788,11 +788,11 @@ export function mountReview(
     saveCodeMode(m);
     const cur = S.cur ? S.files[S.cur.f] : undefined;
     render();
-    // L'ordre change : on garde la ligne courante en vue si son fichier reste affiché.
+    // The order changes: the current line stays in view if its file is still shown.
     if (cur && shownInDiff(cur.f.path)) scrollToEl(curEl(), 80, true);
   }
 
-  /** « Lire le code » d'un composant : le mode Par composant, sur l'en-tête de son groupe. */
+  /** "Read the code" of a component: By component mode, on its group header. */
   function gotoGroup(gid: string | null) {
     const sec = sections().find((x) => x.id === gid);
     const fs = sec?.files[0];
@@ -805,9 +805,9 @@ export function mountReview(
   function readComponent(cid: string) {
     const d = S.data!;
     const paths = componentPaths(d, cid);
-    if (!paths.length) return toast("Aucun fichier du diff ne correspond à ce composant.");
+    if (!paths.length) return toast("No file of the diff matches this component.");
     if (!d.codeGroups) return gotoCode(paths[0]!);
-    // Choix de la session, sans changer celui enregistré : le lien demande explicitement ce groupe.
+    // Session choice, without changing the saved one: the link explicitly asks for this group.
     S.mode = "components";
     S.filter = "";
     if (S.since && !paths.some((p) => S.files.find((x) => x.f.path === p)?.f.hasFresh)) S.since = false;
@@ -824,38 +824,38 @@ export function mountReview(
     const name = parts.pop()!;
     const dir = parts.length ? parts.join("/") + "/" : "";
     const tags = [
-      f.status === "added" ? '<span class="tagx">nouveau</span>' : "",
-      f.status === "deleted" ? '<span class="tagx">supprimé</span>' : "",
-      f.status === "renamed" ? `<span class="tagx" title="${esc(f.oldPath)}">renommé</span>` : "",
-      f.generated ? '<span class="tagx">généré</span>' : "",
-      f.hasFresh && f.status !== "added" ? '<span class="tagx fr" title="Modifié depuis votre dernière revue">màj</span>' : "",
+      f.status === "added" ? '<span class="tagx">new</span>' : "",
+      f.status === "deleted" ? '<span class="tagx">deleted</span>' : "",
+      f.status === "renamed" ? `<span class="tagx" title="${esc(f.oldPath)}">renamed</span>` : "",
+      f.generated ? '<span class="tagx">generated</span>' : "",
+      f.hasFresh && f.status !== "added" ? '<span class="tagx fr" title="Changed since your last round">updated</span>' : "",
     ].join("");
     let body = "";
     if (!col) {
-      if (f.binary) body = '<div class="fnote">Fichier binaire.</div>';
-      else if (!f.hunks.length) body = `<div class="fnote">${f.status === "renamed" ? `Renommé depuis ${esc(f.oldPath)}, sans modification.` : "Aucune ligne modifiée (changement de mode)."}</div>`;
+      if (f.binary) body = '<div class="fnote">Binary file.</div>';
+      else if (!f.hunks.length) body = `<div class="fnote">${f.status === "renamed" ? `Renamed from ${esc(f.oldPath)}, unchanged.` : "No changed lines (mode change)."}</div>`;
       else {
         const outside = fs.outside.length
-          ? `<div class="outside"><div class="olabel">Fils hors des lignes affichées</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
+          ? `<div class="outside"><div class="olabel">Threads outside the shown lines</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
           : "";
-        // Un fichier nouveau ou supprimé n'a qu'un côté : il prend toute la largeur, même en côte à côte.
+        // A new or deleted file has only one side: it takes the full width, even side by side.
         const oneSide = f.status === "added" || f.status === "deleted";
         body = outside + (S.view === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
       }
     }
     return `<section class="file${col ? " collapsed" : ""}${f.viewed ? " viewed" : ""}" id="file-${fs.idx}" data-file="${fs.idx}">
-      <div class="fhead"><button class="chev" data-act="collapse" data-f="${fs.idx}" title="Replier (x)">${col ? "▸" : "▾"}</button>
+      <div class="fhead"><button class="chev" data-act="collapse" data-f="${fs.idx}" title="Collapse (x)">${col ? "▸" : "▾"}</button>
         <span class="path" title="${esc(f.path)}"><span class="dir">${esc(dir)}</span>${esc(name)}</span>${tags}
         <span class="st"><span class="plus">+${f.additions}</span> <span class="minus">−${f.deletions}</span></span>
         ${c ? `<span class="cc">${ICON_C}${c}</span>` : ""}
-        <button class="vw" data-act="viewed" data-f="${fs.idx}" title="Marquer comme vu (v)"><span class="box">${f.viewed ? "✓" : ""}</span>Vu</button></div>
+        <button class="vw" data-act="viewed" data-f="${fs.idx}" title="Mark as viewed (v)"><span class="box">${f.viewed ? "✓" : ""}</span>Viewed</button></div>
       <div class="fbody">${body}</div></section>`;
   }
 
   const inSel = (f: number, i: number) => !!S.sel && S.sel.f === f && i >= S.sel.a && i <= S.sel.b;
   function rcls(fs: FileState, i: number) {
     const r = fs.rows[i]!;
-    // « sel » et « cur » sont posées par syncSel après le rendu : le HTML d'un fichier ne change pas quand le curseur bouge.
+    // "sel" and "cur" are set by syncSel after the render: a file's HTML does not change when the cursor moves.
     let s = "";
     if (r.fresh) s += " fresh";
     if (S.since && r.t !== " " && !r.fresh) s += " dim";
@@ -882,7 +882,7 @@ export function mountReview(
   }
   function rowU(fs: FileState, i: number) {
     const r = fs.rows[i]!;
-    return `<div class="row ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${r.o ?? ""}</div><div class="g">${r.n ?? ""}</div><div class="sg">${r.t === "+" ? "+" : r.t === "-" ? "−" : ""}</div><div class="code"><span class="addc" title="Commenter · glisser pour une plage">+</span>${hlRow(fs, i)}${pillsHTML(fs, i)}</div>${r.t === "-" ? "" : coverHTML(fs, i)}</div>`;
+    return `<div class="row ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${r.o ?? ""}</div><div class="g">${r.n ?? ""}</div><div class="sg">${r.t === "+" ? "+" : r.t === "-" ? "−" : ""}</div><div class="code"><span class="addc" title="Comment · drag for a range">+</span>${hlRow(fs, i)}${pillsHTML(fs, i)}</div>${r.t === "-" ? "" : coverHTML(fs, i)}</div>`;
   }
   function side(fs: FileState, i: number | undefined, sd: "L" | "R") {
     if (i === undefined) return `<div class="side ${sd} blank"></div>`;
@@ -892,7 +892,7 @@ export function mountReview(
   }
   function gapHTML(fs: FileState, g: Gap) {
     const n = g.newTo - g.newFrom + 1;
-    return `<div class="gap" data-act="expand" data-f="${fs.idx}" data-gap="${g.id}"><span>⇕</span>Afficher ${plural(n, "ligne")} ${n > 1 ? "inchangées" : "inchangée"}<span class="mut">· L${g.newFrom}–${g.newTo}</span></div>`;
+    return `<div class="gap" data-act="expand" data-f="${fs.idx}" data-gap="${g.id}"><span>⇕</span>Show ${plural(n, "unchanged line")}<span class="mut">· L${g.newFrom}–${g.newTo}</span></div>`;
   }
   function unifiedBody(fs: FileState) {
     let h = "";
@@ -946,13 +946,13 @@ export function mountReview(
       if (c && c.editId === undefined && c.f === fs.idx && c.b === i) h += composerHTML();
       const p = S.sending;
       if (p && p.f === fs.idx && p.b === i) {
-        h += `<div class="thread draft sending"><div class="msg"><div class="who">${who(me())}<span class="pill k-${p.kind}">${KIND_LABEL[p.kind]}</span><span class="when">Ajout…</span></div><div class="body">${md(p.text)}</div></div></div>`;
+        h += `<div class="thread draft sending"><div class="msg"><div class="who">${who(me())}<span class="pill k-${p.kind}">${KIND_LABEL[p.kind]}</span><span class="when">Adding…</span></div><div class="body">${md(p.text)}</div></div></div>`;
       }
     }
     return h;
   }
 
-  /** Un ancien « Détail » ou « Bien vu » se modifie comme une suggestion : ces types ne se créent plus. */
+  /** An old "Detail" or "Good catch" is edited as a suggestion: these kinds are no longer created. */
   const editableKind = (k: Kind): Kind => (KIND_ORDER.includes(k) ? k : "suggest");
 
   const manifestData = () => S.data?.manifest?.current.data ?? null;
@@ -971,19 +971,19 @@ export function mountReview(
   function composerHTML() {
     const c = S.composer!;
     if (c.target) return renderComposer(c, me(), targetShort(c.target, manifestData()), null);
-    // Test déclaré (ou fichier hors du diff) : pas de proposition de code, faute de lignes affichées à remplacer.
+    // Declared test (or file outside the diff): no code suggestion, since there are no shown lines to replace.
     if (c.test) return renderComposer(c, me(), `${c.test.path.split("/").pop()!} · ${lineLabel({ ...c.test, side: "new" })}`, null);
     const fs = S.files[c.f]!;
     const pos = c.pos ?? selToInput(fs, c.a, c.b);
     return renderComposer(c, me(), `${fs.f.path.split("/").pop()!} · ${lineLabel(pos)}`, lineLabel(pos));
   }
 
-  /* ---------- vue d'ensemble et architecture ---------- */
+  /* ---------- overview and architecture ---------- */
 
-  /** Fils d'un bloc du manifeste, suivis du formulaire s'il est ouvert sur ce bloc. */
+  /** Threads of a manifest block, followed by the form if it is open on that block. */
   function blockHTML(target: ThreadTarget) {
-    // Un fil dont la cible a disparu (point d'attention supprimé ou déplacé) va dans la section des
-    // blocs disparus, pas sous le bloc qui occupe maintenant le même indice.
+    // A thread whose target is gone (attention point removed or moved) goes in the section of
+    // missing blocks, not under the block that now holds the same index.
     const list = threadsOn(threads(), target).filter((t) => !t.pos.missing);
     const c = S.composer;
     const composing = !!c?.target && c.editId === undefined && sameTarget(c.target, target);
@@ -994,7 +994,7 @@ export function mountReview(
   function missingHTML(tab: "overview" | "architecture") {
     const list = threads().filter((t) => t.target && t.pos.missing && targetTab(t.target) === tab);
     if (!list.length) return "";
-    return `<section class="card"><h2>Fils sur des blocs absents du manifeste courant</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
+    return `<section class="card"><h2>Threads on blocks missing from the current manifest</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
   }
 
   const bctx = (): BlockCtx => ({
@@ -1005,7 +1005,7 @@ export function mountReview(
     mediaUrl: (mid) => api.mediaUrl(id, mid),
   });
 
-  /** Capture le défilement de l'onglet (page, schémas, panneau) et renvoie de quoi le rétablir. */
+  /** Captures the tab's scroll (page, diagrams, panel) and returns a way to restore it. */
   function docScroll(): () => void {
     const top = $("#doc")?.scrollTop ?? 0;
     const sel = S.arch.sel ? targetKey(S.arch.sel) : "";
@@ -1027,7 +1027,7 @@ export function mountReview(
     const doc = $("#doc");
     if (!doc || !S.data) return;
     const restore = docScroll();
-    if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, S.tab === "architecture" ? "L'architecture (composants et schémas)" : "La vue d'ensemble");
+    if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, S.tab === "architecture" ? "The architecture (components and diagrams)" : "The overview");
     else if (S.tab === "overview") doc.innerHTML = overviewHTML(bctx());
     else doc.innerHTML = architectureHTML(bctx(), S.arch);
     renderArchPanel();
@@ -1043,7 +1043,7 @@ export function mountReview(
     p.innerHTML = html;
   }
 
-  /** Après une action sur un fil : redessine l'onglet courant. */
+  /** After an action on a thread: redraws the current tab. */
   function renderMain() {
     if (S.tab === "code") renderDiff();
     else if (S.tab === "overview" || S.tab === "architecture") renderDoc();
@@ -1061,9 +1061,9 @@ export function mountReview(
     p.classList.toggle("float", !S.wide);
     const all = threads();
     const tabs: [typeof S.panelTab, string, ThreadView[]][] = [
-      ["all", "Tous", all],
-      ["mine", "Ma revue", all.filter(hasMyDraft)],
-      ["todo", "À traiter", all.filter((t) => !t.draft && t.status !== "resolved")],
+      ["all", "All", all],
+      ["mine", "My round", all.filter(hasMyDraft)],
+      ["todo", "To handle", all.filter((t) => !t.draft && t.status !== "resolved")],
     ];
     const list = tabs.find((x) => x[0] === S.panelTab)![2];
     let h = "";
@@ -1072,11 +1072,11 @@ export function mountReview(
       const first = t.comments[0];
       return `<button class="pitem${t.status === "resolved" ? " isres" : ""}" data-act="jump" data-tid="${t.id}"><div class="r1">${avatar(t.author, true)}<b>${esc(t.author.name)}</b>
         <span class="pill k-${t.kind}">${KIND_LABEL[t.kind]}</span><span class="mut${t.target ? "" : " mono"}">${esc(placeLabel(t, m))}</span>
-        ${t.draft ? '<span class="pill k-warn">brouillon</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
-        <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "réponse")}</div>` : ""}</button>`;
+        ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
+        <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
-    // Fils ciblés d'abord, dans l'ordre des blocs du manifeste, puis les fichiers.
-    for (const [tab, label] of [["overview", "Vue d'ensemble"], ["architecture", "Architecture"]] as const) {
+    // Targeted threads first, in the order of the manifest blocks, then the files.
+    for (const [tab, label] of [["overview", "Overview"], ["architecture", "Architecture"]] as const) {
       const group = list.filter((t) => t.target && targetTab(t.target) === tab).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
       if (group.length) h += `<div class="pgroup sans">${label}</div>${group.map(item).join("")}`;
     }
@@ -1087,10 +1087,10 @@ export function mountReview(
       h += lined.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start).map(item).join("");
     }
     const d = S.data!;
-    p.innerHTML = `<div class="ph"><b>Commentaires</b><span class="sp"></span>${S.wide ? "" : '<button class="x" data-act="panel" aria-label="Fermer">✕</button>'}</div>
+    p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span>${S.wide ? "" : '<button class="x" data-act="panel" aria-label="Close">✕</button>'}</div>
       <div class="ptabs">${tabs.map(([k, l, a]) => `<button class="ptab${S.panelTab === k ? " on" : ""}" data-act="ptab" data-k="${k}">${l} ${a.length}</button>`).join("")}</div>
-      <div class="plist">${h || '<div class="pempty">Rien ici.<br>Cliquez un numéro de ligne pour commenter.</div>'}</div>
-      <div class="pfoot"><button class="btn pri full" data-act="send" ${d.review.state === "closed" ? 'disabled title="La revue est fermée : rouvrez-la pour envoyer."' : ""}>${esc(plan().label)}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
+      <div class="plist">${h || '<div class="pempty">Nothing here.<br>Click a line number to comment.</div>'}</div>
+      <div class="pfoot"><button class="btn pri full" data-act="send" ${d.review.state === "closed" ? 'disabled title="The review is closed: reopen it to submit."' : ""}>${esc(plan().label)}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
   }
 
   function renderStatus() {
@@ -1098,11 +1098,11 @@ export function mountReview(
     if (!st) return;
     if (S.tab === "overview" || S.tab === "architecture") {
       const t = S.tcur !== null ? threads().find((x) => x.id === S.tcur) : undefined;
-      // Compté sur les données : sur l'architecture, les fils ne sont dans le DOM que panneau ouvert.
+      // Counted on the data: on the architecture, threads are in the DOM only while the panel is open.
       const tab = S.tab;
       const n = threads().filter((x) => x.target && targetTab(x.target) === tab).length;
-      st.innerHTML = `<span><kbd>n</kbd><kbd>p</kbd> fil suivant / précédent</span>${S.tab === "architecture" ? "<span><kbd>Esc</kbd> fermer le panneau</span>" : ""}<span><kbd>?</kbd> aide</span>
-        <span class="sp"></span><span>${t ? `T${t.id} · ${esc(placeLabel(t, manifestData()))}` : plural(n, "fil")}</span>`;
+      st.innerHTML = `<span><kbd>n</kbd><kbd>p</kbd> next / previous thread</span>${S.tab === "architecture" ? "<span><kbd>Esc</kbd> close the panel</span>" : ""}<span><kbd>?</kbd> help</span>
+        <span class="sp"></span><span>${t ? `T${t.id} · ${esc(placeLabel(t, manifestData()))}` : plural(n, "thread")}</span>`;
       return;
     }
     if (S.tab !== "code") return;
@@ -1112,13 +1112,13 @@ export function mountReview(
       const fs = S.files[P.f]!;
       pos = `${fs.f.path.split("/").pop()} · ${lineLabel(selToInput(fs, P.a, P.b))}`;
     }
-    st.innerHTML = `<span><kbd>j</kbd><kbd>k</kbd> ligne</span><span><kbd>⇧</kbd>+<kbd>j</kbd> plage</span><span><kbd>n</kbd><kbd>p</kbd> bloc</span><span><kbd>]</kbd><kbd>[</kbd> fichier</span><span><kbd>c</kbd> commenter</span><span><kbd>v</kbd> vu</span><span><kbd>?</kbd> aide</span><span class="sp"></span><span class="mono">${esc(pos)}</span>`;
+    st.innerHTML = `<span><kbd>j</kbd><kbd>k</kbd> line</span><span><kbd>⇧</kbd>+<kbd>j</kbd> range</span><span><kbd>n</kbd><kbd>p</kbd> hunk</span><span><kbd>]</kbd><kbd>[</kbd> file</span><span><kbd>c</kbd> comment</span><span><kbd>v</kbd> viewed</span><span><kbd>?</kbd> help</span><span class="sp"></span><span class="mono">${esc(pos)}</span>`;
   }
 
   function renderRefresh() {
     const el = $("#refresh")!;
     el.innerHTML = S.stale
-      ? `<div class="refresh"><span>La revue a changé (nouveau commit ou nouvelle réponse).</span><button class="btn sm pri" data-act="reload">Actualiser</button></div>`
+      ? `<div class="refresh"><span>The review changed (new commit or new reply).</span><button class="btn sm pri" data-act="reload">Refresh</button></div>`
       : "";
   }
 
@@ -1136,7 +1136,7 @@ export function mountReview(
     renderStatus();
   }
 
-  /* ---------- activité ---------- */
+  /* ---------- activity ---------- */
 
   function renderActivity() {
     const el = $("#activity");
@@ -1144,7 +1144,7 @@ export function mountReview(
     const d = S.data!;
     const s = d.summary;
     const r = d.review;
-    // Branche disparue : les branches proposées pour la rattacher se chargent à la première vue.
+    // Branch gone: the branches offered to relink it load on first view.
     if (s.branchMissing && r.state === "open" && !S.link) {
       S.link = { list: null, error: null };
       api.linkCandidates(id).then(
@@ -1163,34 +1163,34 @@ export function mountReview(
     const events: { at: string; html: string }[] = [
       {
         at: r.createdAt,
-        html: `<div class="ev"><span class="dot">○</span><div><div class="line1">${who(r.author, true)}<span class="mut">a ouvert la revue · ${ago(r.createdAt)}</span></div></div></div>`,
+        html: `<div class="ev"><span class="dot">○</span><div><div class="line1">${who(r.author, true)}<span class="mut">opened the review · ${ago(r.createdAt)}</span></div></div></div>`,
       },
     ];
     for (const v of r.revisions.slice(1)) {
       events.push({
         at: v.at,
-        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b>Révision ${v.n}</b><span class="mono mut">${esc(v.head.slice(0, 8))}</span><span class="mut">nouveaux commits · ${ago(v.at)}</span></div></div></div>`,
+        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b>Revision ${v.n}</b><span class="mono mut">${esc(v.head.slice(0, 8))}</span><span class="mut">new commits · ${ago(v.at)}</span></div></div></div>`,
       });
     }
     for (const x of r.rounds) events.push({ at: x.at, html: roundHTML(x) });
     events.sort((a, b) => b.at.localeCompare(a.at));
 
     const cols: [string, string, ThreadView[]][] = [
-      ["Contestés", "var(--warning)", threads().filter((t) => !t.draft && t.status === "disputed")],
-      ["Ouverts", "var(--info)", threads().filter((t) => !t.draft && t.status === "open")],
-      ["Corrigés, à vérifier", "var(--brand)", threads().filter((t) => !t.draft && t.status === "fixed")],
-      ["Résolus", "var(--success)", threads().filter((t) => !t.draft && t.status === "resolved")],
+      ["Disputed", "var(--warning)", threads().filter((t) => !t.draft && t.status === "disputed")],
+      ["Open", "var(--info)", threads().filter((t) => !t.draft && t.status === "open")],
+      ["Fixed, to verify", "var(--brand)", threads().filter((t) => !t.draft && t.status === "fixed")],
+      ["Resolved", "var(--success)", threads().filter((t) => !t.draft && t.status === "resolved")],
     ];
     el.innerHTML = `<div class="inner">
       ${banners.join("")}
       ${decisionHTML(d, S.acting)}
       ${participantsHTML(d)}
-      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Description</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Modifier</button>
-        <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Fermer la revue" : "Rouvrir la revue"}</button></div>
-        <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">Pas de description.</span>'}</div>
-        <div class="facts"><span>Auteur : ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
-          <span>Révision ${s.revision}</span><span>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "fil bloquant", "fils bloquants")}</span></div></div>
-      <div class="card"><h2>Fils de discussion</h2><div class="board">${cols
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Description</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
+        <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
+        <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">No description.</span>'}</div>
+        <div class="facts"><span>Owner: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
+          <span>Revision ${s.revision}</span><span>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
+      <div class="card"><h2>Threads</h2><div class="board">${cols
         .map(
           ([label, color, list]) => `<div class="col" style="--kc:${color}"><h3><span class="dot"></span>${label}<span class="c">${list.length}</span></h3>
         ${list
@@ -1201,8 +1201,8 @@ export function mountReview(
           .join("")}</div>`,
         )
         .join("")}</div></div>
-      <div class="card"><h2>Historique</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
-      <div class="card"><h2>Commits de la révision ${s.revision}</h2><div class="commits">${d.commits
+      <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
+      <div class="card"><h2>Commits of revision ${s.revision}</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
         .join("")}</div></div>
     </div>`;
@@ -1212,18 +1212,18 @@ export function mountReview(
     const arch = x.scope === "architecture";
     const what =
       x.role === "author"
-        ? `<span class="pill k-brand">${arch ? "demande de revue d'architecture" : "réponse de l'auteur"}</span>`
+        ? `<span class="pill k-brand">${arch ? "architecture review request" : "owner's reply"}</span>`
         : `${arch ? '<span class="pill k-brand">architecture</span>' : ""}<span class="pill ${VERDICT_CLASS[x.verdict]}">${VERDICT_LABEL[x.verdict]}</span>`;
     const open = S.openRounds.has(x.id);
     const fb = S.feedback.get(x.id);
     return `<div class="ev"><span class="dot">✉</span><div><div class="line1">${who(x.author, true)}${what}
-      <span class="mut">${plural(x.threadIds.length, "commentaire")} · ${plural(x.commentRefs.length, "réponse")} · révision ${x.revision} · ${ago(x.at)}</span>
-      <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Masquer" : "Voir le message envoyé"}</button></div>
+      <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
+      <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
       ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body)}</div>` : ""}
-      ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Chargement…"}</pre>` : ""}</div></div>`;
+      ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }
 
-  /* ---------- couches : envoi, aide, édition ---------- */
+  /* ---------- layers: submit, help, edit ---------- */
 
   function renderLayer() {
     const el = $("#layer")!;
@@ -1234,16 +1234,16 @@ export function mountReview(
     const d = S.data;
     if (S.modal === "help") {
       const K: string[][] = [
-        ["Navigation"], ["j / k", "ligne suivante / précédente"], ["n / p", "bloc modifié suivant / précédent"], ["] / [", "fichier suivant / précédent"], ["x", "replier le fichier"],
-        ["Commentaires"], ["clic n° de ligne", "commenter la ligne"], ["glisser", "commenter une plage"], ["⇧ + j / k", "étendre la sélection"], ["c", "commenter la sélection"],
-        ["s", "proposer du code"], ["Alt + 1…3", "type de commentaire"], ["Ctrl + ↵", "ajouter / envoyer"],
-        ["Vue"], ["v", "marquer vu (passe au suivant)"], ["u", "unifié / côte à côte"], ["w", "retour à la ligne"], ["Esc", "annuler / fermer"],
-        ["clic « n tests »", "résumé du symbole et ses tests"],
-        ["Vue d'ensemble et architecture"], ["n / p", "fil suivant / précédent"], ["← / →", "avant / après dans une capture agrandie"], ["Esc", "fermer le panneau"],
+        ["Navigation"], ["j / k", "next / previous line"], ["n / p", "next / previous changed hunk"], ["] / [", "next / previous file"], ["x", "collapse the file"],
+        ["Comments"], ["click line no.", "comment on the line"], ["drag", "comment on a range"], ["⇧ + j / k", "extend the selection"], ["c", "comment on the selection"],
+        ["s", "suggest code"], ["Alt + 1…3", "comment kind"], ["Ctrl + ↵", "add / send"],
+        ["View"], ["v", "mark viewed (moves to the next)"], ["u", "unified / side by side"], ["w", "wrap lines"], ["Esc", "cancel / close"],
+        ["click \"n tests\"", "symbol summary and its tests"],
+        ["Overview and architecture"], ["n / p", "next / previous thread"], ["← / →", "before / after in an enlarged screenshot"], ["Esc", "close the panel"],
       ];
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Raccourcis clavier</h3><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Keyboard shortcuts</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
-        <p class="mut" style="font-size:11.5px;margin:14px 0 0">Sélectionnez du texte dans le code pour citer un passage précis.</p></div></div>`;
+        <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p></div></div>`;
     } else if (S.modal === "pr" && S.pr) {
       const p = S.pr;
       let content: string;
@@ -1251,50 +1251,50 @@ export function mountReview(
         const sh = p.created.share;
         const shared =
           "error" in sh
-            ? `<div class="banner" style="--kc:var(--warning)"><b>Revue non partagée</b><span>${esc(sh.error)}. Relancez le partage avec « Synchroniser » (ou <code class="mono">lr sync</code>).</span></div>`
-            : `<p class="mut" style="font-size:12px">${sh.remote ? `Revue poussée vers ${esc(sh.remote)}.` : "Revue enregistrée localement (aucun remote origin)."}</p>`;
+            ? `<div class="banner" style="--kc:var(--warning)"><b>Review not shared</b><span>${esc(sh.error)}. Share it again with "Sync" (or <code class="mono">lr sync</code>).</span></div>`
+            : `<p class="mut" style="font-size:12px">${sh.remote ? `Review pushed to ${esc(sh.remote)}.` : "Review saved locally (no origin remote)."}</p>`;
         const link = /^https?:\/\//.test(p.created.url)
           ? `<a href="${esc(p.created.url)}" target="_blank" rel="noreferrer noopener">${esc(p.created.url)}</a>`
-          : `<span class="mono">${esc(p.created.url || "(gh n'a pas donné d'adresse)")}</span>`;
-        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>Pull request créée</b><span>${link}</span></div>${shared}
-          <div class="mf"><span class="sp"></span><button class="btn pri" data-act="close">Fermer</button></div>`;
+          : `<span class="mono">${esc(p.created.url || "(gh gave no URL)")}</span>`;
+        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>Pull request created</b><span>${link}</span></div>${shared}
+          <div class="mf"><span class="sp"></span><button class="btn pri" data-act="close">Close</button></div>`;
       } else if (p.error && !p.preview) {
-        content = `<div class="banner" style="--kc:var(--destructive);margin-top:12px"><b>Impossible de créer la PR</b><span>${esc(p.error)}</span></div>
-          <div class="mf"><span class="sp"></span><button class="btn" data-act="close">Fermer</button></div>`;
+        content = `<div class="banner" style="--kc:var(--destructive);margin-top:12px"><b>Cannot create the PR</b><span>${esc(p.error)}</span></div>
+          <div class="mf"><span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
       } else if (!p.preview) {
-        content = '<p class="mut" style="margin:14px 0">Préparation de l\'aperçu…</p>';
+        content = '<p class="mut" style="margin:14px 0">Preparing the preview…</p>';
       } else {
         const pv = p.preview;
-        content = `<div class="plabel">Commande</div><pre class="prompt">${esc(pv.command)}</pre>
-          <div class="plabel">Corps de la PR</div><pre class="prompt" style="max-height:min(320px,40vh)">${esc(pv.body)}</pre>
-          ${pv.notPushed ? `<div class="banner" style="--kc:var(--warning);margin-top:10px"><b>Avant de la créer</b><span>${esc(pv.notPushed)}</span></div>` : ""}
-          ${p.error ? `<div class="banner" style="--kc:var(--destructive);margin-top:10px"><b>Échec</b><span>${esc(p.error)}</span></div>` : ""}
-          <div class="mf"><span class="hint" style="margin:0">Créée avec gh (GitHub CLI), puis la revue est partagée.</span><span class="sp"></span><button class="btn" data-act="close">Annuler</button>
-            <button class="btn pri" data-act="pr-create" ${pv.notPushed || S.acting ? "disabled" : ""}>${S.acting ? "Création…" : "Créer la PR"}</button></div>`;
+        content = `<div class="plabel">Command</div><pre class="prompt">${esc(pv.command)}</pre>
+          <div class="plabel">PR body</div><pre class="prompt" style="max-height:min(320px,40vh)">${esc(pv.body)}</pre>
+          ${pv.notPushed ? `<div class="banner" style="--kc:var(--warning);margin-top:10px"><b>Before creating it</b><span>${esc(pv.notPushed)}</span></div>` : ""}
+          ${p.error ? `<div class="banner" style="--kc:var(--destructive);margin-top:10px"><b>Failed</b><span>${esc(p.error)}</span></div>` : ""}
+          <div class="mf"><span class="hint" style="margin:0">Created with gh (GitHub CLI), then the review is shared.</span><span class="sp"></span><button class="btn" data-act="close">Cancel</button>
+            <button class="btn pri" data-act="pr-create" ${pv.notPushed || S.acting ? "disabled" : ""}>${S.acting ? "Creating…" : "Create PR"}</button></div>`;
       }
       const keep = focusKey(el);
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Créer la pull request" tabindex="-1" style="width:min(680px,100%)">
-        <div class="mh"><h3>Créer la pull request</h3><span class="mut" style="font-size:12px">${esc(d.review.head)} → ${esc(d.review.base)}</span><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Create the pull request" tabindex="-1" style="width:min(680px,100%)">
+        <div class="mh"><h3>Create the pull request</h3><span class="mut" style="font-size:12px">${esc(d.review.head)} → ${esc(d.review.base)}</span><button class="x" data-act="close" aria-label="Close">✕</button></div>
         ${content}</div></div>`;
-      // Le focus entre dans la fenêtre et y reste d'un rendu à l'autre (aperçu chargé, création, échec).
+      // Focus enters the dialog and stays there from one render to the next (preview loaded, creation, failure).
       focusModal(el, keep);
     } else if (S.modal === "lightbox" && S.lightbox) {
       const { shots, i } = S.lightbox;
-      // Avant/après : toutes les images sont dans la page, seule la courante est visible, pour basculer sans délai.
+      // Before/after: all images are in the page, only the current one is visible, to switch without delay.
       const nav = shots.length > 1
-        ? `<div class="lbnav" data-act="lb-nav"><div class="seg" role="group" aria-label="Comparer">${shots
+        ? `<div class="lbnav" data-act="lb-nav"><div class="seg" role="group" aria-label="Compare">${shots
             .map((s, k) => `<button data-act="lb-go" data-i="${k}" class="${k === i ? "on" : ""}" aria-pressed="${k === i}">${s.label}</button>`)
             .join("")}</div><span class="mut">← →</span></div>`
         : "";
-      el.innerHTML = `<div class="overlay lb" data-act="close" role="dialog" aria-label="${esc(shots[i]!.alt)}"><button class="x" data-act="close" aria-label="Fermer">✕</button>
+      el.innerHTML = `<div class="overlay lb" data-act="close" role="dialog" aria-label="${esc(shots[i]!.alt)}"><button class="x" data-act="close" aria-label="Close">✕</button>
         ${nav}${shots.map((s, k) => `<img src="${esc(s.src)}" alt="${esc(s.alt)}"${k === i ? "" : " hidden"}>`).join("")}</div>`;
     } else if (S.modal === "edit") {
       const r = d.review;
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal"><div class="mh"><h3>Modifier la revue</h3><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
-        <form id="editf"><label class="field">Titre<input name="title" required value="${esc(r.title)}"></label>
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal"><div class="mh"><h3>Edit the review</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
+        <form id="editf"><label class="field">Title<input name="title" required value="${esc(r.title)}"></label>
         <label class="field">Description<textarea name="description">${esc(r.description)}</textarea></label>
-        <label class="field" style="max-width:200px">Rounds maximum<input name="maxRounds" type="number" min="1" value="${r.maxRounds}"></label>
-        <div class="mf"><span class="sp"></span><button type="button" class="btn" data-act="close">Annuler</button><button class="btn pri" type="submit">Enregistrer</button></div></form></div></div>`;
+        <label class="field" style="max-width:200px">Maximum rounds<input name="maxRounds" type="number" min="1" value="${r.maxRounds}"></label>
+        <div class="mf"><span class="sp"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri" type="submit">Save</button></div></form></div></div>`;
       $<HTMLFormElement>("#editf")!.addEventListener("submit", async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target as HTMLFormElement);
@@ -1351,7 +1351,7 @@ export function mountReview(
   }
 
   function openComposer(p: { f: number; a: number; b: number; quote?: string; kind?: Kind; sugg?: boolean }) {
-    if (S.data?.review.state === "closed") return toast("La revue est fermée.", true);
+    if (S.data?.review.state === "closed") return toast("The review is closed.", true);
     const fs = S.files[p.f]!;
     S.composer = { f: p.f, a: p.a, b: p.b, quote: p.quote ?? "", kind: p.kind ?? S.lastKind, text: "", sugg: p.sugg ? defaultSugg(fs, p.a, p.b) : null };
     S.sel = { f: p.f, a: p.a, b: p.b };
@@ -1370,7 +1370,7 @@ export function mountReview(
     if (!c) return;
     const ta = c.querySelector<HTMLTextAreaElement>(code ? ".code-ta" : ".main-ta");
     if (ta) {
-      // Sans défilement automatique : il pouvait sauter ailleurs et changer le fichier courant ; scrollToEl s'en charge.
+      // No automatic scroll: it could jump elsewhere and change the current file; scrollToEl handles it.
       ta.focus({ preventScroll: true });
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }
@@ -1385,21 +1385,21 @@ export function mountReview(
     renderStatus();
   }
 
-  /** Le panneau d'architecture change de sujet : un formulaire vide sur l'ancien disparaît avec lui. */
+  /** The architecture panel changes subject: an empty form on the old one goes away with it. */
   function dropIdleComposer() {
     const c = S.composer;
     if (c?.target && c.editId === undefined && !c.text.trim()) S.composer = null;
   }
 
-  /** « Commenter » sur un bloc du manifeste. Les fils d'architecture vivent dans le panneau, qui s'ouvre sur la cible. */
+  /** "Comment" on a manifest block. Architecture threads live in the panel, which opens on the target. */
   function openTargetComposer(target: ThreadTarget) {
-    if (S.data?.review.state === "closed") return toast("La revue est fermée.", true);
+    if (S.data?.review.state === "closed") return toast("The review is closed.", true);
     if (target.type === "node" || target.type === "component") {
       const sel = S.arch.sel;
       const m = manifestData();
       const nodeComp =
         sel?.type === "node" ? m?.diagrams?.find((d) => d.id === sel.diagram)?.nodes.find((n) => n.id === sel.id)?.component : undefined;
-      // Le panneau d'un nœud montre aussi son composant : on le garde ouvert dans ce cas.
+      // A node's panel also shows its component: it stays open in that case.
       if (!sel || !(sameTarget(sel, target) || (target.type === "component" && nodeComp === target.id))) S.arch.sel = target;
     }
     S.composer = { f: -1, a: -1, b: -1, target, kind: S.lastKind, text: "", sugg: null, quote: "" };
@@ -1411,7 +1411,7 @@ export function mountReview(
   async function saveComposer() {
     const c = S.composer;
     if (!c) return;
-    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
+    if (S.busy) return toast("A save is in progress: try again in a moment.");
     if (!c.text.trim() && !(c.sugg && c.sugg.trim())) {
       const el = $("[data-composer]");
       el?.classList.remove("shake");
@@ -1420,7 +1420,7 @@ export function mountReview(
       return;
     }
     S.busy = true;
-    // Commentaire de ligne : l'éditeur se ferme et le commentaire s'affiche tout de suite ; un échec rouvre l'éditeur.
+    // Line comment: the editor closes and the comment shows at once; a failure reopens the editor.
     const instant = c.editId === undefined && !c.target && !c.test;
     if (instant) {
       S.sending = { f: c.f, b: c.b, text: c.text, kind: c.kind };
@@ -1444,21 +1444,21 @@ export function mountReview(
           body: c.text,
           ...(c.sugg !== null ? { suggestion: c.sugg } : {}),
           ...(c.quote ? { quote: c.quote } : {}),
-          // Ancre le fil sur la révision affichée, même si un commit est arrivé pendant la saisie.
+          // Anchors the thread on the shown revision, even if a commit arrived while typing.
           revision: shownRevision(),
         });
       }
       S.lastKind = c.kind;
-      // Un autre éditeur a pu s'ouvrir pendant l'enregistrement (commentaire de ligne) : on ne ferme que celui-ci.
+      // Another editor may have opened during the save (line comment): only this one is closed.
       if (S.composer === c) {
         S.composer = null;
         S.sel = null;
       }
-      // Saisie en cours dans un autre éditeur : quelle zone, et où était le curseur.
+      // Typing in progress in another editor: which field, and where the cursor was.
       const el = document.activeElement;
       const field = el instanceof HTMLTextAreaElement && el.closest("[data-composer]") ? { el, code: el.classList.contains("code-ta"), a: el.selectionStart, b: el.selectionEnd } : null;
       await load();
-      // Le rechargement a pu redessiner son fichier : on remet le curseur au même endroit, sinon on n'y touche pas.
+      // The reload may have redrawn its file: the cursor is put back in the same place, otherwise left alone.
       if (field && !field.el.isConnected && S.composer) {
         const ta = $<HTMLTextAreaElement>(`[data-composer] ${field.code ? ".code-ta" : ".main-ta"}`);
         if (ta) {
@@ -1466,7 +1466,7 @@ export function mountReview(
           ta.setSelectionRange(field.a, field.b);
         }
       }
-      toast(`Ajouté à votre revue · ${plural(S.data!.drafts, "brouillon")}`);
+      toast(`Added to your round · ${plural(S.data!.drafts, "draft")}`);
     } catch (e) {
       S.sending = null;
       const msg = (e as Error).message;
@@ -1476,9 +1476,9 @@ export function mountReview(
         renderMain();
         focusComposer(false);
       } else {
-        // Un autre éditeur est ouvert : on ne l'écrase pas, le texte refusé reste dans le message.
+        // Another editor is open: it is not overwritten, the rejected text stays in the message.
         renderMain();
-        toast(`Commentaire non ajouté (${msg}) : « ${c.text.slice(0, 80)}${c.text.length > 80 ? "…" : ""} »`, true);
+        toast(`Comment not added (${msg}): "${c.text.slice(0, 80)}${c.text.length > 80 ? "…" : ""}"`, true);
       }
     } finally {
       S.busy = false;
@@ -1488,9 +1488,9 @@ export function mountReview(
   async function saveReply() {
     const r = S.reply;
     if (!r) return;
-    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
+    if (S.busy) return toast("A save is in progress: try again in a moment.");
     if (!r.text.trim() && (!r.action || r.action === "dispute")) {
-      r.error = r.action === "dispute" ? "Expliquez votre désaccord." : "La réponse est vide.";
+      r.error = r.action === "dispute" ? "Explain why you disagree." : "The reply is empty.";
       renderMain();
       return;
     }
@@ -1499,7 +1499,7 @@ export function mountReview(
       await api.reply(id, r.tid, { body: r.text, action: r.action });
       S.reply = null;
       await load();
-      toast("Réponse ajoutée à votre revue");
+      toast("Reply added to your round");
     } catch (e) {
       r.error = (e as Error).message;
       renderMain();
@@ -1512,7 +1512,7 @@ export function mountReview(
     try {
       await api.reply(id, tid, { action, body });
       await load();
-      toast(`T${tid} : ${action === "resolve" ? "résolu" : action === "reopen" ? "rouvert" : action === "fixed" ? "marqué corrigé" : "contesté"} · à envoyer avec votre revue`);
+      toast(`T${tid}: ${action === "resolve" ? "resolved" : action === "reopen" ? "reopened" : action === "fixed" ? "marked fixed" : "disputed"} · to send with your round`);
     } catch (e) {
       toast((e as Error).message, true);
     }
@@ -1523,7 +1523,7 @@ export function mountReview(
     const fs = S.files[f];
     if (!fs) return;
     const now = !fs.f.viewed;
-    // Affiché tout de suite ; un échec remet l'état d'avant.
+    // Shown at once; a failure restores the previous state.
     api.viewed(id, fs.f.path, now ? (fs.f.newBlob ?? fs.f.oldBlob) : null).catch((e: Error) => {
       if (fs.f.viewed !== now) return;
       fs.f.viewed = !now;
@@ -1551,7 +1551,7 @@ export function mountReview(
       const k = vis.findIndex((x) => x.idx === f);
       const next = vis.slice(k + 1).find((x) => !x.f.viewed);
       const n = S.data!.files.filter((x) => x.viewed).length;
-      toast(`${fs.f.path.split("/").pop()} vu · ${n}/${S.files.length}`);
+      toast(`${fs.f.path.split("/").pop()} viewed · ${n}/${S.files.length}`);
       gotoFile(next ? next.idx : f, !!next);
     }
   }
@@ -1641,11 +1641,11 @@ export function mountReview(
 
   function commentHere(kind: Kind, sugg = false) {
     const s = S.sel ?? (S.cur ? { f: S.cur.f, a: S.cur.i, b: S.cur.i } : null);
-    if (!s) return toast("Placez-vous sur une ligne (j / k) ou cliquez un numéro de ligne.");
+    if (!s) return toast("Move to a line (j / k) or click a line number.");
     openComposer({ ...s, kind, sugg });
   }
 
-  /** Change d'onglet sans attendre l'événement hashchange (setTab ne refera rien). */
+  /** Switches tab without waiting for the hashchange event (setTab will do nothing more). */
   function go(tab: Tab) {
     S.tab = tab;
     navigate(reviewHash(ctx.pid, id, tab));
@@ -1660,7 +1660,7 @@ export function mountReview(
     el.classList.add("flash");
   }
 
-  /** Fil ciblé : son onglet, et pour l'architecture le panneau de son nœud ou composant. */
+  /** Targeted thread: its tab, and for the architecture the panel of its node or component. */
   function jumpToTarget(t: ThreadView & { target: ThreadTarget }) {
     if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing) S.arch.sel = t.target;
     if (!S.wide) S.panel = false;
@@ -1670,14 +1670,14 @@ export function mountReview(
     reveal($(`#t${t.id}`));
   }
 
-  /** Ouvre l'onglet Code sur un fichier, et sur une ligne (côté nouveau) si elle est connue. */
+  /** Opens the Code tab on a file, and on a line (new side) if it is known. */
   async function gotoCode(path: string, line?: number) {
     const fs = S.files.find((x) => x.f.path === path);
-    if (!fs) return toast(`${path} ne fait pas partie du diff.`, true);
+    if (!fs) return toast(`${path} is not part of the diff.`, true);
     if (!shownInDiff(path)) {
-      // Test lu depuis ses symboles : on bascule sur l'affichage par fichier, qui le montre.
+      // Test read from its symbols: switch to the by-file view, which shows it.
       S.mode = "files";
-      toast("Fichier de test lu depuis ses symboles : affichage par fichier.");
+      toast("Test file read from its symbols: by-file view.");
     }
     S.filter = "";
     if (S.since && !fs.f.hasFresh) S.since = false;
@@ -1695,7 +1695,7 @@ export function mountReview(
             build(fs);
             i = rowAt();
           } catch {
-            /* le fichier reste ouvert en haut */
+            /* the file stays open at the top */
           }
           break;
         }
@@ -1720,10 +1720,10 @@ export function mountReview(
     el?.scrollIntoView({ block: "center" });
   }
 
-  /** n / p dans la vue d'ensemble et l'architecture : fil suivant ou précédent, dans l'ordre de la page. */
+  /** n / p in the overview and the architecture: next or previous thread, in page order. */
   function threadStep(d: number) {
     const els = [...app.querySelectorAll<HTMLElement>("#body .thread[data-tid]")];
-    if (!els.length) return toast("Aucun fil dans cet onglet.");
+    if (!els.length) return toast("No threads in this tab.");
     const k = S.tcur !== null ? els.findIndex((x) => Number(x.dataset.tid) === S.tcur) : -1;
     const el = els[k < 0 ? (d > 0 ? 0 : els.length - 1) : Math.max(0, Math.min(els.length - 1, k + d))]!;
     S.tcur = Number(el.dataset.tid);
@@ -1739,7 +1739,7 @@ export function mountReview(
     S.filter = "";
     const spot = panelSpot(t);
     if (spot) {
-      // Fil sur un test lu depuis son symbole : on ouvre le panneau du symbole et le code du test.
+      // Thread on a test read from its symbol: open the symbol panel and the test's code.
       const mv = S.data!.manifest!;
       S.symOpen.add(spot.sym);
       S.testOpen.add(`${spot.sym}:${spot.test}`);
@@ -1766,13 +1766,13 @@ export function mountReview(
     el?.classList.add("flash");
   }
 
-  /** Bouton d'envoi : son libellé et ce qu'il envoie dépendent des brouillons (voir sendPlan). */
+  /** Submit button: its label and what it sends depend on the drafts (see sendPlan). */
   const plan = () =>
     sendPlan({ author: isAuthor(), archRequested: S.data!.summary.architecture.state === "requested", threads: threads(), me: me() });
 
   /**
-   * Montre l'éditeur en cours où qu'il soit (autre onglet, fichier plié, panneau d'architecture fermé),
-   * y met le focus et rend l'endroit, pour le message.
+   * Shows the current editor wherever it is (other tab, collapsed file, closed architecture panel),
+   * focuses it and returns its location, for the message.
    */
   function revealComposer(c: Composer): string {
     let where = "";
@@ -1785,7 +1785,7 @@ export function mountReview(
     } else {
       const mv = S.data!.manifest;
       const sym = c.test?.key ? Number(c.test.key.split(":")[0]) : null;
-      // Commentaire sur un test : il vit dans le panneau de son symbole, dans le fichier du symbole.
+      // Comment on a test: it lives in its symbol's panel, in the symbol's file.
       if (sym !== null && mv) S.symOpen.add(sym);
       const fs = sym !== null && mv ? S.files.find((x) => x.f.path === mv.symbols[sym]!.path) : c.f >= 0 ? S.files[c.f] : undefined;
       if (fs) S.collapsed.delete(fs.f.path);
@@ -1798,19 +1798,19 @@ export function mountReview(
     return where;
   }
 
-  /** Envoi direct, sans fenêtre : des commentaires demandent des changements, aucun approuve. */
+  /** Direct submit, without a dialog: comments request changes, none approves. */
   async function doSend() {
     if (!S.data) return;
-    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
-    // Sans fenêtre de confirmation, un commentaire ou une réponse encore en saisie partirait sans compter.
+    if (S.busy) return toast("A save is in progress: try again in a moment.");
+    // Without a confirmation dialog, a comment or reply still being typed would be left out.
     const c = S.composer;
     if (c && (c.text.trim() || c.sugg?.trim())) {
-      toast(`Un commentaire est en cours de saisie (${revealComposer(c)}) : ajoutez-le (Ctrl+Entrée) ou annulez-le avant d'envoyer.`, true);
+      toast(`A comment is being typed (${revealComposer(c)}): add it (Ctrl+Enter) or cancel it before submitting.`, true);
       return;
     }
     const r = S.reply;
     if (r?.text.trim()) {
-      toast(`Une réponse à T${r.tid} est en cours de saisie : ajoutez-la ou annulez-la avant d'envoyer.`, true);
+      toast(`A reply to T${r.tid} is being typed: add it or cancel it before submitting.`, true);
       await jumpTo(r.tid);
       $<HTMLTextAreaElement>(".reply .ta")?.focus({ preventScroll: true });
       return;
@@ -1818,7 +1818,7 @@ export function mountReview(
     S.busy = true;
     hideFbar();
     const p = plan();
-    // Grisé le temps de l'envoi seulement : le rechargement qui suit redessine les boutons.
+    // Disabled only while submitting: the reload that follows redraws the buttons.
     const buttons = app.querySelectorAll<HTMLButtonElement>('[data-act="send"]');
     buttons.forEach((b) => (b.disabled = true));
     try {
@@ -1827,15 +1827,15 @@ export function mountReview(
       const what =
         round.scope === "architecture"
           ? round.role === "author"
-            ? "Revue d'architecture demandée"
-            : "Revue d'architecture envoyée"
+            ? "Architecture review requested"
+            : "Architecture round sent"
           : round.role === "author"
-            ? "Réponse envoyée"
+            ? "Reply sent"
             : p.verdict === "approve"
-              ? "Revue approuvée"
-              : "Revue envoyée";
+              ? "Approval sent"
+              : "Round sent";
       const n = round.threadIds.length + round.commentRefs.length;
-      toast(n ? `${what} · ${plural(n, "élément")}` : what);
+      toast(n ? `${what} · ${plural(n, "item")}` : what);
     } catch (e) {
       buttons.forEach((b) => (b.disabled = false));
       toast((e as Error).message, true);
@@ -1844,7 +1844,7 @@ export function mountReview(
     }
   }
 
-  /** Zoom avant/après : affiche une autre image sans reconstruire la fenêtre (les images restent chargées). */
+  /** Before/after zoom: shows another image without rebuilding the dialog (the images stay loaded). */
   function showShot(i: number) {
     const lb = S.lightbox;
     if (S.modal !== "lightbox" || !lb) return;
@@ -1872,28 +1872,28 @@ export function mountReview(
     }
   }
 
-  /* ---------- focus des fenêtres ---------- */
+  /* ---------- dialog focus ---------- */
 
   const FOCUSABLE = 'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled])';
 
-  /** L'élément de la fenêtre qui a le focus, désigné par son action et son texte (le rendu remplace les éléments). */
+  /** The dialog element that has focus, identified by its action and its text (the render replaces the elements). */
   function focusKey(layer: HTMLElement): string | null {
     const a = document.activeElement as HTMLElement | null;
     return a && layer.contains(a) && a.dataset.act ? `${a.dataset.act}|${a.textContent}` : null;
   }
 
-  /** Remet le focus sur le même élément qu'avant le rendu, sinon sur l'action principale, sinon sur la fenêtre. */
+  /** Puts the focus back on the same element as before the render, otherwise on the main action, otherwise on the dialog. */
   function focusModal(layer: HTMLElement, keep: string | null) {
     const modal = layer.querySelector<HTMLElement>(".modal");
     if (!modal) return;
     const all = [...modal.querySelectorAll<HTMLElement>(FOCUSABLE)];
     const same = keep ? all.find((b) => `${b.dataset.act}|${b.textContent}` === keep) : undefined;
-    // Pendant la création, le bouton est désactivé : le focus reste sur la fenêtre.
+    // During creation, the button is disabled: the focus stays on the dialog.
     const target = same ?? (S.acting ? modal : (all.find((b) => b.classList.contains("pri")) ?? all.find((b) => b.closest(".mf")) ?? modal));
     target.focus();
   }
 
-  /** Tab et Maj+Tab restent dans la fenêtre « Créer la PR ». */
+  /** Tab and Shift+Tab stay inside the "Create PR" dialog. */
   function trapTab(e: KeyboardEvent): boolean {
     const modal = $(".modal");
     if (S.modal !== "pr" || e.key !== "Tab" || !modal) return false;
@@ -1906,9 +1906,9 @@ export function mountReview(
     return true;
   }
 
-  /* ---------- décision humaine, PR, branche ---------- */
+  /* ---------- human decision, PR, branch ---------- */
 
-  /** Lance une action de l'humain, une à la fois ; la vue est rechargée après. */
+  /** Runs a human action, one at a time; the view is reloaded after. */
   async function act<T>(run: () => Promise<T>, done: (res: T) => string): Promise<boolean> {
     if (S.acting) return false;
     S.acting = true;
@@ -1931,23 +1931,23 @@ export function mountReview(
     const d = S.data!;
     const n = d.publication?.n;
     if (what === "approve") {
-      if (!confirm(`Approuver la publication ${n} de l'owner ?\nVotre verdict l'emporte sur ceux des reviewers ; l'owner est prévenu.`)) return;
+      if (!confirm(`Approve the owner's publication ${n}?\nYour verdict overrides the reviewers'; the owner is notified.`)) return;
       const uid = d.publication!.uid;
-      await act(() => api.approve(id, uid), () => `Publication ${n} approuvée · owner prévenu`);
+      await act(() => api.approve(id, uid), () => `Publication ${n} approved · owner notified`);
     } else {
       const active = d.participants.filter((p) => p.role === "reviewer" && p.state === "active").length;
       const msg =
-        "Relancer les revues ?\n\n" +
-        "Les verdicts actuels (reviewers et humain) ne comptent plus" +
-        (active ? `, ${plural(active, "reviewer actif s'arrête", "reviewers actifs s'arrêtent")}` : "") +
-        ", et la limite de rounds repart de zéro.\nL'owner est prévenu pour lancer de nouveaux reviewers.";
+        "Relaunch reviewers?\n\n" +
+        "The current verdicts (reviewers and human) no longer count" +
+        (active ? `, ${active === 1 ? "1 active reviewer stops" : `${active} active reviewers stop`}` : "") +
+        ", and the round limit starts again from zero.\nThe owner is notified to launch new reviewers.";
       if (!confirm(msg)) return;
-      await act(() => api.relaunch(id), () => "Revues relancées · owner prévenu");
+      await act(() => api.relaunch(id), () => "Reviewers relaunched · owner notified");
     }
   }
 
   async function openPr() {
-    // Le focus revient au bouton d'origine à la fermeture (ou à son remplaçant après un rendu).
+    // Focus returns to the original button on close (or to its replacement after a render).
     S.prReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     S.pr = { preview: null, error: null, created: null };
     S.modal = "pr";
@@ -1969,7 +1969,7 @@ export function mountReview(
     try {
       const created = await api.createPr(id);
       if (S.pr) S.pr.created = created;
-      toast("Pull request créée");
+      toast("Pull request created");
     } catch (err) {
       if (S.pr) S.pr.error = (err as Error).message;
     } finally {
@@ -1981,11 +1981,11 @@ export function mountReview(
   async function doLink() {
     const branch = $<HTMLSelectElement>("#link-branch")?.value;
     if (!branch) return;
-    const ok = await act(() => api.link(id, branch), (res) => `Revue rattachée à ${res.head}`);
+    const ok = await act(() => api.link(id, branch), (res) => `Review relinked to ${res.head}`);
     if (ok) S.link = null;
   }
 
-  /* ---------- événements ---------- */
+  /* ---------- events ---------- */
 
   const onClick = async (e: MouseEvent) => {
     const a = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
@@ -2071,8 +2071,8 @@ export function mountReview(
         await quickAction(tid!, a.dataset.action as CommentAction);
         break;
       case "arbitrate":
-        if (a.dataset.side === "reviewer") await quickAction(tid!, "reopen", "Arbitrage : il faut corriger.");
-        else await quickAction(tid!, "resolve", "Arbitrage : on garde tel quel.");
+        if (a.dataset.side === "reviewer") await quickAction(tid!, "reopen", "Decision: this must be fixed.");
+        else await quickAction(tid!, "resolve", "Decision: keep it as is.");
         break;
       case "expand-thread":
         S.shown.add(tid!);
@@ -2091,7 +2091,7 @@ export function mountReview(
             f: fs?.idx ?? -1,
             a: i,
             b: i,
-            // Fil sur un test hors du diff (panneau d'un symbole) : le libellé vient de sa position.
+            // Thread on a test outside the diff (symbol panel): the label comes from its position.
             ...(fs ? {} : { test: { key: "", path: t.pos.path, start: t.pos.start, end: t.pos.end } }),
             kind: editableKind(t.kind),
             text: t.comments[0]?.body ?? "",
@@ -2108,7 +2108,7 @@ export function mountReview(
         try {
           await api.deleteThread(id, tid!);
           await load();
-          toast("Brouillon supprimé");
+          toast("Draft deleted");
         } catch (err) {
           toast((err as Error).message, true);
         }
@@ -2134,7 +2134,7 @@ export function mountReview(
       case "since":
         S.since = !S.since;
         render();
-        toast(S.since ? "Seulement ce qui a changé depuis votre revue" : "Tout le diff");
+        toast(S.since ? "Only what changed since your last round" : "The whole diff");
         break;
       case "panel":
         S.panel = !S.panel;
@@ -2195,7 +2195,7 @@ export function mountReview(
         try {
           target = toTarget(JSON.parse(a.dataset.target ?? "null"));
         } catch {
-          /* cible illisible : ignorée */
+          /* unreadable target: ignored */
         }
         if (target) openTargetComposer(target);
         break;
@@ -2271,8 +2271,8 @@ export function mountReview(
         const L = m ? diagramLayout(m.current.data, m.current.n, dg, S.arch.mode) : null;
         if (a.dataset.z === "fit" || !L) S.arch.zoom.delete(dg);
         else {
-          // Le zoom est une échelle (1 = taille naturelle) : en Changements, l'avant et l'après, de largeurs
-          // différentes, gardent les mêmes proportions. L'échelle actuelle se lit sur le premier schéma affiché.
+          // The zoom is a scale (1 = natural size): in Changes, the before and after, of different widths,
+          // keep the same proportions. The current scale is read from the first diagram shown.
           const keys = S.arch.mode === "changes" ? [dgBoxKey(dg, "before"), dgBoxKey(dg, "after")] : [dgBoxKey(dg, S.arch.mode)];
           const svg = keys.map((k) => [...app.querySelectorAll<HTMLElement>("[data-dgbox]")].find((b) => b.dataset.dgbox === k)?.querySelector("svg")).find(Boolean);
           const natural = svg?.viewBox.baseVal.width || L.width;
@@ -2297,13 +2297,13 @@ export function mountReview(
         break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";
-        // Fermer prévient l'owner et les reviewers actifs, rouvrir l'owner (§10).
+        // Closing notifies the owner and the active reviewers, reopening notifies the owner.
         const agents = S.data!.participants.length > 0;
-        if (closing && !confirm(`Fermer la revue #${id} ?${agents ? "\nL'owner et les reviewers actifs sont prévenus et s'arrêtent." : ""}`)) break;
+        if (closing && !confirm(`Close review #${id}?${agents ? "\nThe owner and the active reviewers are notified and stop." : ""}`)) break;
         try {
           await api.patch(id, { state: closing ? "closed" : "open" });
           await load();
-          toast(closing ? `Revue fermée${agents ? " · agents prévenus" : ""}` : `Revue rouverte${agents ? " · owner prévenu" : ""}`);
+          toast(closing ? `Review closed${agents ? " · agents notified" : ""}` : `Review reopened${agents ? " · owner notified" : ""}`);
         } catch (err) {
           toast((err as Error).message, true);
         }
@@ -2416,7 +2416,7 @@ export function mountReview(
     let cf: number | null = null;
     let first: number | null = null;
     const top = diffEl.scrollTop + 40;
-    // L'en-tête d'un groupe appartient à son premier fichier : arrivé dessus, c'est ce fichier qui est courant.
+    // A group header belongs to its first file: once on it, that file is the current one.
     let head: number | null = null;
     for (const el of els) {
       if (el.classList.contains("cgroup")) {
@@ -2497,7 +2497,7 @@ export function mountReview(
       renderLayer();
     };
     if (S.tab === "overview" || S.tab === "architecture") {
-      // Un nœud de schéma (SVG) et une carte de composant n'ont pas de clic clavier natif.
+      // A diagram node (SVG) and a component card have no native keyboard click.
       if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
         e.preventDefault();
         tg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2564,14 +2564,14 @@ export function mountReview(
   void load(true);
 
   return {
-    /** null : adresse sans suffixe (vue d'ensemble s'il y a un manifeste, sinon le code). */
+    /** null: address without a suffix (the overview if there is a manifest, otherwise the code). */
     setTab(tab: Tab | null) {
       const next = tab ?? (S.data ? defaultTab(!!S.data.manifest) : null);
       if (S.tab === next) return;
       S.tab = next;
       render();
     },
-    /** Un autre participant a écrit : on recharge, sauf si l'utilisateur est en train d'écrire. */
+    /** Another participant wrote: reload, unless the user is typing. */
     onRemoteChange() {
       const typing = !!S.composer || !!S.reply || S.modal === "edit";
       if (typing) {

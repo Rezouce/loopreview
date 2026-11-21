@@ -2,22 +2,22 @@ import { componentOf } from "./manifest.ts";
 import type { CodeGroup, FileDiff, Manifest, SymbolPosition } from "./model.ts";
 
 /**
- * Regroupement du diff par composant pour l'onglet Code (mode « Par composant »). Module pur :
- * l'interface ne fait qu'afficher le résultat, exposé dans `ReviewView`.
+ * Grouping of the diff by component for the Code tab ("By component" mode). Pure module: the UI
+ * only displays the result, exposed in `ReviewView`.
  *
- * Règles :
- * - un fichier va dans le premier composant dont un motif couvre son chemin (ou, pour un renommage,
- *   son ancien chemin) ; sinon dans « Hors composants » (groupe `id: null`, en dernier) ;
- * - un fichier de test (cité par un test déclaré, sans symbole déclaré lui-même) dont toutes les
- *   lignes modifiées sont dans des tests déclarés est masqué : on le lit depuis ses symboles ;
- * - un fichier de test dont une ligne modifiée n'est couverte par aucun test déclaré va dans
- *   « Hors composants », même si un motif le couvre : c'est un test non rattaché.
+ * Rules:
+ * - a file goes into the first component with a pattern that covers its path (or, for a rename,
+ *   its old path); otherwise into "Outside components" (group `id: null`, last);
+ * - a test file (cited by a declared test, with no declared symbol of its own) whose changed lines
+ *   are all inside declared tests is hidden: it is read from its symbols;
+ * - a test file with a changed line not covered by any declared test goes into "Outside
+ *   components", even if a pattern covers it: it is an unattached test.
  */
 
 export interface CodeGrouping {
-  /** Composants dans l'ordre du manifeste (seulement ceux qui ont des fichiers), puis « Hors composants ». */
+  /** Components in manifest order (only those with files), then "Outside components". */
   groups: CodeGroup[];
-  /** Fichiers de test entièrement couverts par des tests déclarés, absents de `groups`. */
+  /** Test files fully covered by declared tests, absent from `groups`. */
   hiddenTests: string[];
 }
 
@@ -27,10 +27,10 @@ interface Range {
 }
 
 /**
- * Lignes de structure d'un fichier de test, hors de tout test : imports, ouverture d'un groupe
- * (`describe(`…), ponctuation fermante. Sans cette tolérance, un nouveau fichier de test (ses imports
- * sont hors des tests déclarés) ne serait jamais masqué. Le code de préparation (`beforeEach`,
- * helpers, fixtures) n'en fait pas partie : il reste visible dans « Hors composants ».
+ * Structure lines of a test file, outside any test: imports, opening of a group (`describe(`…),
+ * closing punctuation. Without this tolerance, a new test file (its imports are outside the
+ * declared tests) would never be hidden. Setup code (`beforeEach`, helpers, fixtures) is not part
+ * of it: it stays visible in "Outside components".
  */
 const STRUCTURE = [
   /^\s*$/,
@@ -44,15 +44,15 @@ const STRUCTURE = [
 ];
 export const isStructureLine = (text: string) => STRUCTURE.some((re) => re.test(text));
 
-/** Imports sur plusieurs lignes : `import {` … `} from "x";` (JS/TS) et `from x import (` … `)` (Python). */
+/** Multi-line imports: `import {` … `} from "x";` (JS/TS) and `from x import (` … `)` (Python). */
 const MULTI_IMPORTS: [RegExp, RegExp][] = [
   [/^\s*(import|export)\s+(type\s+)?\{[^}]*$/, /^\s*\}\s*from\s+["'][^"']+["'];?\s*$/],
   [/^\s*from\s+[\w.]+\s+import\s*\(\s*$/, /^\s*\)\s*$/],
 ];
 
 /**
- * Pour une suite de lignes consécutives (dans l'ordre du fichier), lesquelles sont de la structure :
- * lignes reconnues une à une, plus tout le corps d'un import sur plusieurs lignes.
+ * For a run of consecutive lines (in file order), which ones are structure: lines recognized one
+ * by one, plus the whole body of a multi-line import.
  */
 export function structureMask(lines: string[]): boolean[] {
   const mask = lines.map(isStructureLine);
@@ -68,19 +68,19 @@ export function structureMask(lines: string[]): boolean[] {
 }
 
 /**
- * Toutes les modifications du fichier tombent-elles dans les plages données (côté nouveau) ?
- * Un bloc qui ajoute des lignes est couvert si chacune de ses lignes ajoutées est dans une plage
- * ou est une ligne de structure (`isStructureLine`).
- * Un bloc qui ne fait que supprimer est couvert si les lignes de part et d'autre de la
- * suppression sont dans la même plage. Un fichier sans ligne modifiée n'est pas « couvert ».
+ * Do all the changes of the file fall inside the given ranges (new side)?
+ * A block that adds lines is covered if each of its added lines is in a range or is a structure
+ * line (`isStructureLine`).
+ * A block that only deletes is covered if the lines on either side of the deletion are in the
+ * same range. A file with no changed line is not "covered".
  */
 export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
   if (f.binary || !f.hunks.length) return false;
   const inRange = (n: number) => ranges.some((r) => n >= r.start && n <= r.end);
-  // Lignes de structure, imports sur plusieurs lignes compris, côté ajouté et côté supprimé.
-  // Le masque se calcule hunk par hunk, sur la suite de lignes d'un côté (contexte compris) : un
-  // import ouvert dans un hunk ne se ferme pas sur une parenthèse d'un autre hunk, et un nom ajouté
-  // à un import existant (ouverture et fermeture en contexte) est bien reconnu.
+  // Structure lines, multi-line imports included, on the added side and the deleted side.
+  // The mask is computed hunk by hunk, on the run of lines of one side (context included): an
+  // import opened in one hunk does not close on a parenthesis of another hunk, and a name added
+  // to an existing import (opening and closing in context) is recognized.
   const structAdded = new Set<number>();
   const structRemoved = new Set<number>();
   for (const h of f.hunks) {
@@ -96,7 +96,7 @@ export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
   }
   let changes = 0;
   for (const h of f.hunks) {
-    // Dernière ligne côté nouveau vue avant la position courante (0 : début du fichier).
+    // Last new-side line seen before the current position (0: start of the file).
     let lastNew = h.newCount === 0 ? h.newStart : h.newStart - 1;
     let k = 0;
     while (k < h.lines.length) {
@@ -106,18 +106,18 @@ export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
         k++;
         continue;
       }
-      // Bloc de lignes modifiées consécutives.
+      // Block of consecutive changed lines.
       const block: typeof h.lines = [];
       while (k < h.lines.length && h.lines[k]!.t !== " ") block.push(h.lines[k++]!);
       changes++;
       const plus = block.filter((x) => x.t === "+");
       for (const x of plus) if (!inRange(x.n!) && !structAdded.has(x.n!)) return false;
-      // Du code supprimé (pas seulement de la structure) doit l'être dans un test déclaré : une ligne
-      // ajoutée du bloc dans un test, ou une suppression entourée par le même test. Sinon, déplacer
-      // un helper en ajoutant un import masquerait la suppression du helper.
-      // Sans test autour de la suppression, chaque ligne de code supprimée doit avoir en face une
-      // ligne ajoutée dans un test (remplacement) : un seul test renommé ne couvre pas un
-      // `beforeEach` supprimé juste au-dessus.
+      // Deleted code (not just structure) must be deleted inside a declared test: an added line of
+      // the block inside a test, or a deletion surrounded by the same test. Otherwise, moving a
+      // helper while adding an import would hide the helper's deletion.
+      // Without a test around the deletion, each deleted code line must be matched by an added
+      // line inside a test (replacement): a single renamed test does not cover a `beforeEach`
+      // deleted just above it.
       const removedCode = block.filter((x) => x.t === "-" && !structRemoved.has(x.o!)).length;
       const replacedInTests = plus.filter((x) => inRange(x.n!)).length;
       if (removedCode > replacedInTests && !ranges.some((r) => lastNew >= r.start && lastNew + 1 <= r.end)) return false;
@@ -127,16 +127,16 @@ export function changesCovered(f: FileDiff, ranges: Range[]): boolean {
   return changes > 0;
 }
 
-/** La plage du symbole recoupe-t-elle une partie affichée du diff (hunks, contexte compris) ? */
+/** Does the symbol's range overlap a displayed part of the diff (hunks, context included)? */
 function pillVisible(f: FileDiff | undefined, s: Range): boolean {
   if (!f || f.status === "deleted" || f.binary) return false;
   return f.hunks.some((h) => h.newCount > 0 && h.newStart <= s.end && h.newStart + h.newCount - 1 >= s.start);
 }
 
 /**
- * Regroupe les fichiers du diff selon les composants du manifeste. `symbols` : positions courantes
- * des symboles et de leurs tests (`ManifestView.symbols`). Null sans manifeste ou sans composant :
- * l'onglet Code n'a alors que l'affichage par fichier.
+ * Groups the diff's files by the manifest's components. `symbols`: current positions of the
+ * symbols and their tests (`ManifestView.symbols`). Null without a manifest or without
+ * components: the Code tab then only has the by-file view.
  */
 export function groupFiles(m: Manifest | null | undefined, symbols: SymbolPosition[], files: FileDiff[]): CodeGrouping | null {
   const components = m?.components ?? [];
@@ -144,8 +144,8 @@ export function groupFiles(m: Manifest | null | undefined, symbols: SymbolPositi
   const testRanges = new Map<string, Range[]>();
   const byPath = new Map(files.map((f) => [f.path, f]));
   for (const s of symbols) {
-    // Seuls comptent les tests d'un symbole dont la pastille peut s'afficher (sa plage touche une
-    // partie affichée du diff) : sinon le fichier de test serait masqué sans aucun moyen d'y accéder.
+    // Only the tests of a symbol whose pill can be displayed count (its range touches a displayed
+    // part of the diff): otherwise the test file would be hidden with no way to reach it.
     if (!pillVisible(byPath.get(s.path), s)) continue;
     for (const t of s.tests) {
       const list = testRanges.get(t.path) ?? [];
@@ -153,7 +153,7 @@ export function groupFiles(m: Manifest | null | undefined, symbols: SymbolPositi
       testRanges.set(t.path, list);
     }
   }
-  // Un fichier qui porte un symbole déclaré se lit comme du code, même si des tests y vivent aussi.
+  // A file that holds a declared symbol is read as code, even if tests live in it too.
   const symbolFiles = new Set(symbols.map((s) => s.path));
 
   const byComponent = new Map<string, string[]>();

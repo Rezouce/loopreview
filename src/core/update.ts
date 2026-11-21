@@ -3,21 +3,21 @@ import { join } from "node:path";
 import { configDir } from "./projects.ts";
 
 /*
- * Vérification des mises à jour (§12) : seul `lr serve` interroge le registre npm, au plus une fois
- * par 24 h (résultat gardé dans ~/.loopreview/update.json). Les commandes des agents n'en parlent
- * jamais. Une erreur réseau n'affiche rien et ne casse rien.
+ * Update check: only `lr serve` queries the npm registry, at most once every 24 h (result kept in
+ * ~/.loopreview/update.json). Agent commands never mention it. A network error shows nothing and
+ * breaks nothing.
  */
 
 export const PACKAGE = "loopreview";
 export const DEFAULT_REGISTRY = "https://registry.npmjs.org";
-/** Délai entre deux interrogations du registre. */
+/** Delay between two registry queries. */
 export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
-/** Délai d'une interrogation. */
+/** Timeout of one query. */
 export const FETCH_TIMEOUT_MS = 5000;
 
 type Env = Record<string, string | undefined>;
 
-/* ---------- versions (semver, pré-versions comprises) ---------- */
+/* ---------- versions (semver, pre-releases included) ---------- */
 
 interface Semver {
   core: [number, number, number];
@@ -32,13 +32,13 @@ export function parseVersion(v: string): Semver | null {
   return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].split(".") : [] };
 }
 
-/** Ordre semver : < 0 si a est plus ancienne que b. Les métadonnées de build (+…) sont ignorées. */
+/** Semver order: < 0 if a is older than b. Build metadata (+…) is ignored. */
 export function compareVersions(a: string, b: string): number {
   const x = parseVersion(a);
   const y = parseVersion(b);
-  if (!x || !y) throw new Error(`Version invalide : ${!x ? a : b}`);
+  if (!x || !y) throw new Error(`Invalid version: ${!x ? a : b}`);
   for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i]! - y.core[i]!;
-  // Une version sans pré-version passe après ses pré-versions (1.0.0-rc.1 < 1.0.0).
+  // A version without a pre-release comes after its pre-releases (1.0.0-rc.1 < 1.0.0).
   if (!x.pre.length || !y.pre.length) return y.pre.length - x.pre.length;
   for (let i = 0; i < Math.max(x.pre.length, y.pre.length); i++) {
     const p = x.pre[i];
@@ -49,34 +49,34 @@ export function compareVersions(a: string, b: string): number {
     const pn = /^\d+$/.test(p);
     const qn = /^\d+$/.test(q);
     if (pn && qn) return Number(p) - Number(q);
-    // Les identifiants numériques passent avant les autres, comparés en ASCII.
+    // Numeric identifiers come before the others, which are compared in ASCII.
     if (pn !== qn) return pn ? -1 : 1;
     return p < q ? -1 : 1;
   }
   return 0;
 }
 
-/** `latest` est-elle plus récente que `current` ? Faux si l'une des deux n'est pas une version. */
+/** Is `latest` newer than `current`? False if either one is not a version. */
 export function isNewer(latest: string, current: string): boolean {
   return parseVersion(latest) !== null && parseVersion(current) !== null && compareVersions(latest, current) > 0;
 }
 
-/* ---------- registre ---------- */
+/* ---------- registry ---------- */
 
-/** LR_NO_UPDATE_CHECK=1 désactive la vérification (toute valeur sauf vide et 0). */
+/** LR_NO_UPDATE_CHECK=1 turns the check off (any value except empty and 0). */
 export function updateCheckDisabled(env: Env): boolean {
   const v = env.LR_NO_UPDATE_CHECK?.trim();
   return !!v && v !== "0";
 }
 
-/** Adresse du registre : LR_REGISTRY_URL (tests, miroir), sinon le registre npm public. */
+/** Registry URL: LR_REGISTRY_URL (tests, mirror), otherwise the public npm registry. */
 export function registryUrl(env: Env): string {
   return (env.LR_REGISTRY_URL?.trim() || DEFAULT_REGISTRY).replace(/\/+$/, "");
 }
 
 /**
- * Dernière version publiée (dist-tag `latest`). Rien n'est envoyé hormis la requête elle-même,
- * avec un User-Agent générique.
+ * Latest published version (dist-tag `latest`). Nothing is sent besides the request itself, with a
+ * generic User-Agent.
  */
 export async function fetchLatest(opts: { env: Env; current: string; timeoutMs?: number }): Promise<string> {
   const url = `${registryUrl(opts.env)}/${PACKAGE}/latest`;
@@ -86,20 +86,20 @@ export async function fetchLatest(opts: { env: Env; current: string; timeoutMs?:
   try {
     res = await fetch(url, { headers: { accept: "application/json", "user-agent": `${PACKAGE}/${opts.current}` }, signal: AbortSignal.timeout(ms) });
   } catch (e) {
-    throw new Error(timedOut(e) ? `registre : pas de réponse en ${ms / 1000} s` : `registre injoignable (${(e as Error).message})`);
+    throw new Error(timedOut(e) ? `registry: no response within ${ms / 1000} s` : `registry unreachable (${(e as Error).message})`);
   }
   if (!res.ok) {
     await res.body?.cancel().catch(() => {});
-    throw new Error(`registre : HTTP ${res.status}`);
+    throw new Error(`registry: HTTP ${res.status}`);
   }
   let data: unknown;
   try {
     data = await res.json();
   } catch (e) {
-    throw new Error(timedOut(e) ? `registre : pas de réponse en ${ms / 1000} s` : "registre : réponse illisible");
+    throw new Error(timedOut(e) ? `registry: no response within ${ms / 1000} s` : "registry: unreadable response");
   }
   const version = (data as { version?: unknown } | null)?.version;
-  if (typeof version !== "string" || !parseVersion(version)) throw new Error("registre : version absente ou invalide");
+  if (typeof version !== "string" || !parseVersion(version)) throw new Error("registry: missing or invalid version");
   return version;
 }
 
@@ -126,7 +126,7 @@ export function readCache(env: Env): UpdateCache | null {
   }
 }
 
-/** Écrit le cache ; un dossier en lecture seule n'empêche rien. */
+/** Writes the cache; a read-only folder stops nothing. */
 export function writeCache(env: Env, cache: UpdateCache): void {
   try {
     const file = cacheFile(env);
@@ -137,11 +137,11 @@ export function writeCache(env: Env, cache: UpdateCache): void {
   } catch {}
 }
 
-/* ---------- vérification ---------- */
+/* ---------- check ---------- */
 
 export interface UpdateStatus {
   current: string;
-  /** Dernière version connue du registre (null : jamais obtenue). */
+  /** Latest version known from the registry (null: never obtained). */
   latest: string | null;
   available: boolean;
   checkedAt: string;
@@ -150,17 +150,17 @@ export interface UpdateStatus {
 export interface CheckOptions {
   env: Env;
   current: string;
-  /** Horloge (les tests l'avancent). */
+  /** Clock (tests move it forward). */
   now?: () => number;
   timeoutMs?: number;
-  /** Interroge le registre (par défaut : fetchLatest). */
+  /** Queries the registry (default: fetchLatest). */
   fetchLatest?: (opts: { env: Env; current: string; timeoutMs?: number }) => Promise<string>;
 }
 
 /**
- * Compare la version courante à la dernière publiée. Le registre n'est interrogé que si le cache a
- * plus de 24 h (ou une date dans le futur). Un échec est noté dans le cache, sans exception : la
- * dernière version connue reste, et le prochain essai attend 24 h. null : vérification désactivée.
+ * Compares the current version with the latest published one. The registry is only queried if the
+ * cache is older than 24 h (or dated in the future). A failure is recorded in the cache, without
+ * throwing: the latest known version stays, and the next attempt waits 24 h. null: check turned off.
  */
 export async function checkForUpdate(opts: CheckOptions): Promise<UpdateStatus | null> {
   if (updateCheckDisabled(opts.env)) return null;
@@ -180,18 +180,18 @@ export async function checkForUpdate(opts: CheckOptions): Promise<UpdateStatus |
   return { current: opts.current, latest: cache.latest, available: cache.latest !== null && isNewer(cache.latest, opts.current), checkedAt: cache.checkedAt };
 }
 
-/* ---------- surveillance pendant lr serve ---------- */
+/* ---------- watching while lr serve runs ---------- */
 
 export interface WatcherOptions extends CheckOptions {
-  /** Une nouvelle version est disponible : annoncée une fois par version. */
+  /** A new version is available: announced once per version. */
   announce?: (status: UpdateStatus) => void;
-  /** Intervalle entre deux consultations du cache (le registre n'est interrogé qu'une fois par 24 h). */
+  /** Interval between two cache reads (the registry is only queried once every 24 h). */
   tickMs?: number;
 }
 
 /**
- * Vérifie au démarrage puis régulièrement tant que le serveur tourne (minuterie `unref` : elle ne
- * retient pas le processus). Les abonnés (le serveur) sont prévenus quand l'état change.
+ * Checks at startup, then regularly while the server runs (`unref` timer: it does not keep the
+ * process alive). Subscribers (the server) are notified when the state changes.
  */
 export class UpdateWatcher {
   private current: UpdateStatus | null = null;
@@ -211,7 +211,7 @@ export class UpdateWatcher {
     return () => this.listeners.delete(fn);
   }
 
-  /** Première vérification, puis les suivantes. La promesse se résout après la première. */
+  /** First check, then the following ones. The promise resolves after the first. */
   start(): Promise<void> {
     if (!this.timer) {
       this.timer = setInterval(() => void this.check(), this.opts.tickMs ?? 60 * 60 * 1000);

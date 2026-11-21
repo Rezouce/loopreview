@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as g from "../src/core/git.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
-/** Les résultats git sur des SHA complets sont gardés en mémoire ; jamais une absence, jamais un nom de branche. */
-describe("git : cache des résultats immuables", () => {
+/** Git results on full SHAs are kept in memory; never a missing object, never a branch name. */
+describe("git: cache of immutable results", () => {
   const repos: Repo[] = [];
   const repo = () => {
     const r = makeRepo();
@@ -16,7 +16,7 @@ describe("git : cache des résultats immuables", () => {
     for (const r of repos.splice(0)) r.cleanup();
   });
 
-  it("ne garde pas un commit absent : il est trouvé une fois récupéré", () => {
+  it("does not cache a missing commit: it is found once fetched", () => {
     const src = repo();
     src.write("a.txt", "1\n");
     const base = src.commit("base");
@@ -24,7 +24,7 @@ describe("git : cache des résultats immuables", () => {
     dst.git("fetch", "-q", src.dir, "main");
     dst.git("reset", "-q", "--hard", "FETCH_HEAD");
     src.write("a.txt", "2\n");
-    const later = src.commit("plus tard");
+    const later = src.commit("later");
 
     expect(g.hasCommit(dst.dir, later)).toBe(false);
     expect(g.countCommits(dst.dir, base, later)).toBeNull();
@@ -33,7 +33,7 @@ describe("git : cache des résultats immuables", () => {
     expect(g.countCommits(dst.dir, base, later)).toBe(1);
   });
 
-  it("garde un diff entre SHA complets, pas entre noms de branche", () => {
+  it("caches a diff between full SHAs, not between branch names", () => {
     const r = repo();
     r.write("a.txt", "1\n");
     const a = r.commit("a");
@@ -45,7 +45,7 @@ describe("git : cache des résultats immuables", () => {
     const byName = g.diff(r.dir, "main", "feat");
     expect(byName).toBe(bySha);
 
-    // La branche avance : le nom donne le nouveau diff, les SHA (immuables) le même qu'avant.
+    // The branch moves on: the name gives the new diff, the (immutable) SHAs the same one as before.
     r.write("a.txt", "3\n");
     r.commit("c");
     expect(g.diff(r.dir, "main", "feat")).not.toBe(byName);
@@ -54,7 +54,7 @@ describe("git : cache des résultats immuables", () => {
     expect(g.countCommits(r.dir, "main", "feat")).toBe(2);
     expect(g.hasCommit(r.dir, a)).toBe(true);
 
-    // Preuve du cache : sans dépôt, les résultats sur SHA reviennent encore, ceux sur noms échouent.
+    // Proof of the cache: without a repository, results on SHAs still come back, those on names fail.
     rmSync(join(r.dir, ".git"), { recursive: true, force: true });
     expect(g.diff(r.dir, a, b)).toBe(bySha);
     expect(g.countCommits(r.dir, a, b)).toBe(1);

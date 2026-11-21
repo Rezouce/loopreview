@@ -49,7 +49,7 @@ index 6666666666666666666666666666666666666666..77777777777777777777777777777777
 describe("parseDiff", () => {
   const files = parseDiff(SAMPLE);
 
-  it("lit chaque fichier avec son statut", () => {
+  it("reads each file with its status", () => {
     expect(files.map((f) => [f.path, f.status, f.binary])).toEqual([
       ["src/a.ts", "modified", false],
       ["new file.txt", "added", false],
@@ -62,7 +62,7 @@ describe("parseDiff", () => {
     expect(files[0]!.newBlob).toBe("2222222222222222222222222222222222222222");
   });
 
-  it("numérote les lignes des deux côtés", () => {
+  it("numbers the lines on both sides", () => {
     const h = files[0]!.hunks[0]!;
     expect(h.header).toBe("export function f()");
     expect(h.lines.map((l) => `${l.t}${l.o ?? "_"}/${l.n ?? "_"} ${l.text}`)).toEqual([
@@ -77,12 +77,13 @@ describe("parseDiff", () => {
     expect(files[0]!.deletions).toBe(1);
   });
 
-  it("gère les comptes implicites (@@ -2 +2 @@)", () => {
+  it("handles implicit counts (@@ -2 +2 @@)", () => {
     expect(files[4]!.hunks[0]).toMatchObject({ oldStart: 2, oldCount: 1, newStart: 2, newCount: 1 });
     expect(files[2]!.hunks[0]).toMatchObject({ oldStart: 1, oldCount: 1, newStart: 0, newCount: 0 });
   });
 
-  it("décode les chemins entre guillemets", () => {
+  // The accented name is the point: git quotes non-ASCII paths as octal UTF-8 bytes.
+  it("decodes quoted paths", () => {
     const quoted = `diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"\nindex 1..2 100644\nBinary files "a/caf\\303\\251.txt" and "b/caf\\303\\251.txt" differ\n`;
     expect(parseDiff(quoted)[0]!.path).toBe("café.txt");
   });
@@ -93,27 +94,27 @@ const hunk = (oldStart: number, oldCount: number, newStart: number, newCount: nu
 });
 
 describe("mapLine", () => {
-  it("décale après une insertion", () => {
+  it("shifts after an insertion", () => {
     const hs = [hunk(5, 0, 6, 2)];
     expect(mapLine(hs, 5)).toEqual({ line: 5, changed: false });
     expect(mapLine(hs, 6)).toEqual({ line: 8, changed: false });
   });
 
-  it("décale après une suppression", () => {
+  it("shifts after a deletion", () => {
     const hs = [hunk(5, 2, 4, 0)];
     expect(mapLine(hs, 4)).toEqual({ line: 4, changed: false });
     expect(mapLine(hs, 5).changed).toBe(true);
     expect(mapLine(hs, 7)).toEqual({ line: 5, changed: false });
   });
 
-  it("cumule plusieurs hunks", () => {
+  it("adds up several hunks", () => {
     const hs = [hunk(2, 1, 2, 3), hunk(10, 2, 11, 0)];
     expect(mapLine(hs, 1).line).toBe(1);
     expect(mapLine(hs, 5).line).toBe(7);
     expect(mapLine(hs, 15).line).toBe(15);
   });
 
-  it("signale une plage touchée, y compris par une insertion au milieu", () => {
+  it("reports a touched range, including by an insertion in the middle", () => {
     expect(rangeChanged([hunk(5, 1, 5, 1)], 3, 6)).toBe(true);
     expect(rangeChanged([hunk(5, 0, 6, 1)], 3, 6)).toBe(true);
     expect(rangeChanged([hunk(6, 0, 7, 1)], 3, 6)).toBe(false);

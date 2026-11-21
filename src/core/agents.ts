@@ -13,21 +13,21 @@ import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
 import { newUid } from "./sync.ts";
 
 /**
- * Ce que font les agents, identifiés par leur clé : créer la revue (owner), publier (owner :
- * manifeste, réponses, commits ; reviewer : commentaires, réponses, verdict), rejoindre, arrêter,
- * fermer. Chaque envoi est validé en entier avant d'écrire quoi que ce soit.
+ * What agents do, identified by their key: create the review (owner), publish (owner: manifest,
+ * replies, commits; reviewer: comments, replies, verdict), join, stop, close. Each round is
+ * validated in full before anything is written.
  */
 
-/** Publication refusée : toutes les erreurs, avec leur chemin JSON. Rien n'est enregistré. */
+/** Rejected publish: every error, with its JSON path. Nothing is saved. */
 export class PublishError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
-    super(`Publication refusée, rien n'a été enregistré (${errors.length} erreur${errors.length > 1 ? "s" : ""}) :\n${formatIssues(errors)}`, 400);
+    super(`Publish rejected, nothing was saved (${errors.length} error${errors.length > 1 ? "s" : ""}):\n${formatIssues(errors)}`, 400);
   }
 }
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-const show = (v: unknown) => (v === undefined ? "absent" : JSON.stringify(v));
+const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
 const iso = () => new Date().toISOString();
 
 const CREATE_FIELDS = ["title", "base", "description", "manifest"];
@@ -39,66 +39,66 @@ const OWNER_ONLY = ["manifest", "message"];
 
 type Form = "create" | "owner" | "reviewer";
 
-/** Erreurs collectées avec leur chemin JSON. */
+/** Errors collected with their JSON path. */
 class Issues {
   readonly list: ManifestIssue[] = [];
   add(path: string, message: string) {
     this.list.push({ path, message });
   }
-  /** Champs inconnus, ou réservés à l'autre rôle : l'erreur dit lequel. */
+  /** Unknown fields, or fields reserved for the other role: the error says which. */
   fields(o: Obj, form: Form) {
     const allowed = form === "create" ? CREATE_FIELDS : form === "owner" ? OWNER_FIELDS : REVIEWER_FIELDS;
     for (const k of Object.keys(o)) {
       if (allowed.includes(k)) continue;
       if (form !== "reviewer" && REVIEWER_ONLY.includes(k)) {
-        this.add(k, form === "owner" ? "réservé aux reviewers, cette clé est celle de l'owner" : "réservé aux reviewers (lr start-reviewing)");
+        this.add(k, form === "owner" ? "reviewers only; this key is the owner's" : "reviewers only (lr start-reviewing)");
       } else if (form === "reviewer" && k === "revision") {
-        this.add(k, "remplacé par publication : le numéro de la publication de l'owner que donne votre contexte");
+        this.add(k, "replaced by publication: the number of the owner's publication given in your context");
       } else if (form === "reviewer" && (OWNER_ONLY.includes(k) || CREATE_ONLY.includes(k))) {
-        this.add(k, "réservé à l'owner, cette clé est celle d'un reviewer");
+        this.add(k, "owner only; this key is a reviewer's");
       } else if (form === "owner" && CREATE_ONLY.includes(k)) {
-        this.add(k, "seulement à la création de la revue (lr publish sans --key)");
+        this.add(k, "only when creating the review (lr publish without --key)");
       } else if (form === "create" && (k === "replies" || k === "message")) {
-        this.add(k, "pas à la création : la revue n'existe pas encore ; publiez-le ensuite avec lr publish --key");
-      } else this.add(k, `champ inconnu (attendu : ${allowed.join(", ")})`);
+        this.add(k, "not at creation: the review does not exist yet; publish it afterwards with lr publish --key");
+      } else this.add(k, `unknown field (expected: ${allowed.join(", ")})`);
     }
   }
   text(o: Obj, key: string, path: string, required: boolean): string | undefined {
     const v = o[key];
     if (v === undefined && !required) return undefined;
     if (typeof v !== "string" || (required && !v.trim())) {
-      this.add(path, `texte ${required ? "non vide " : ""}attendu (reçu : ${show(v)})`);
+      this.add(path, `expected ${required ? "a non-empty" : "a"} string (got: ${show(v)})`);
       return undefined;
     }
     return v;
   }
-  /** Liste d'objets : renvoie les éléments valides avec leur chemin. */
+  /** List of objects: returns the valid items with their path. */
   objects(o: Obj, key: string): [Obj, string][] {
     const v = o[key];
     if (v === undefined) return [];
     if (!Array.isArray(v)) {
-      this.add(key, "liste attendue");
+      this.add(key, "expected a list");
       return [];
     }
     const out: [Obj, string][] = [];
-    v.forEach((x, i) => (isObj(x) ? out.push([x, `${key}[${i}]`]) : this.add(`${key}[${i}]`, "objet attendu")));
+    v.forEach((x, i) => (isObj(x) ? out.push([x, `${key}[${i}]`]) : this.add(`${key}[${i}]`, "expected an object")));
     return out;
   }
   keys(o: Obj, path: string, allowed: string[]) {
-    for (const k of Object.keys(o)) if (!allowed.includes(k)) this.add(`${path}.${k}`, `champ inconnu (attendu : ${allowed.join(", ")})`);
+    for (const k of Object.keys(o)) if (!allowed.includes(k)) this.add(`${path}.${k}`, `unknown field (expected: ${allowed.join(", ")})`);
   }
   throwIfAny() {
     if (this.list.length) throw new PublishError(this.list);
   }
 }
 
-/** Le fichier JSON envoyé à lr publish doit être un objet. */
+/** The JSON file sent to lr publish must be an object. */
 function payloadObject(payload: unknown): Obj {
-  if (!isObj(payload)) throw new PublishError([{ path: "", message: `objet JSON attendu (reçu : ${Array.isArray(payload) ? "une liste" : show(payload)})` }]);
+  if (!isObj(payload)) throw new PublishError([{ path: "", message: `expected a JSON object (got: ${Array.isArray(payload) ? "a list" : show(payload)})` }]);
   return payload;
 }
 
-/** « T3 », « t3 », « 3 » ou 3 : numéro de fil. */
+/** "T3", "t3", "3" or 3: thread number. */
 function threadNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isInteger(v) && v > 0 ? v : null;
   const m = typeof v === "string" ? /^[Tt]?(\d+)$/.exec(v.trim()) : null;
@@ -109,7 +109,7 @@ const prefixed = (prefix: string, issues: ManifestIssue[]) => issues.map((e) => 
 
 const actorOf = (p: Participant): Actor => ({ name: p.name, agent: true, pid: p.pid });
 
-/** Une milliseconde d'écart entre les éléments écrits ensemble : l'ordre par date reste celui de l'écriture. */
+/** One millisecond between items written together: ordering by date stays the order of writing. */
 function stamper() {
   const t0 = Date.now();
   let k = 0;
@@ -120,7 +120,7 @@ const NAME_MAX = 60;
 function checkName(name: string | undefined): string | undefined {
   if (name === undefined) return undefined;
   const n = name.trim();
-  if (!n || n.length > NAME_MAX) throw new ReviewError(`--name attend un nom de 1 à ${NAME_MAX} caractères.`);
+  if (!n || n.length > NAME_MAX) throw new ReviewError(`--name expects a name of 1 to ${NAME_MAX} characters.`);
   return n;
 }
 
@@ -142,7 +142,7 @@ export interface CreateResult {
   review: Review;
   participant: Participant;
   key: string;
-  /** Base prise par défaut (branche par défaut du dépôt) : affichée en sortie. */
+  /** Base taken by default (the repository's default branch): shown in the output. */
   baseDefaulted: boolean;
   warnings: ManifestIssue[];
 }
@@ -153,7 +153,7 @@ export interface OwnerPublishResult {
   round: Round;
   manifest: ManifestVersion | null;
   replies: number;
-  /** Branche rattachée par --branch. */
+  /** Branch linked by --branch. */
   linked: string | null;
   warnings: ManifestIssue[];
 }
@@ -177,16 +177,16 @@ export class Agents {
     return this.reviews.root;
   }
 
-  /** La revue (à jour de la branche) et le participant d'une clé. */
+  /** The review (up to date with its branch) and the participant of a key. */
   key(key: string | undefined): KeyRef {
     const k = resolveKey(this.store, key);
     const review = this.reviews.get(k.reviewId);
     return { key: k.key, review, participant: review.participants.find((p) => p.pid === k.participant.pid)!, local: k.local };
   }
 
-  /* ---------- création ---------- */
+  /* ---------- creation ---------- */
 
-  /** lr publish sans clé : crée la revue de la branche courante, son owner et sa première publication. */
+  /** lr publish without a key: creates the review of the current branch, its owner and its first publication. */
   create(input: { payload: unknown; baseDir: string; notify: Notify; name?: string }): CreateResult {
     const name = checkName(input.name) ?? "owner";
     const o = payloadObject(input.payload);
@@ -195,23 +195,23 @@ export class Agents {
     const title = issues.text(o, "title", "title", true);
     const description = issues.text(o, "description", "description", false) ?? "";
     const baseGiven = issues.text(o, "base", "base", false)?.trim();
-    if (o.manifest === undefined) issues.add("manifest", "requis : le manifeste de la revue (au moins version et review)");
+    if (o.manifest === undefined) issues.add("manifest", "required: the review's manifest (at least version and review)");
 
     const head = g.currentBranch(this.root);
-    if (!head) throw new ReviewError("HEAD est détaché : placez-vous sur la branche à relire (git switch <branche>), puis relancez lr publish.");
+    if (!head) throw new ReviewError("HEAD is detached: switch to the branch to review (git switch <branch>), then run lr publish again.");
     const base = baseGiven || g.defaultBase(this.root);
     const baseSha = base ? g.revParse(this.root, base) : null;
-    if (!base) issues.add("base", "impossible de deviner la branche par défaut du dépôt : précisez base");
-    else if (!baseSha) issues.add("base", `référence inconnue : ${base}`);
+    if (!base) issues.add("base", "cannot guess the repository's default branch: set base");
+    else if (!baseSha) issues.add("base", `unknown ref: ${base}`);
     else if (base === head) {
-      throw new ReviewError(`Vous êtes sur ${head}, qui est la base : créez la branche de votre travail (git switch -c <branche>), puis relancez lr publish.`);
+      throw new ReviewError(`You are on ${head}, which is the base: create the branch for your work (git switch -c <branch>), then run lr publish again.`);
     }
     const existing = this.reviews.list().find((r) => r.state === "open" && r.head === head);
     if (existing) {
       throw new ReviewError(
         ownerOf(existing)
-          ? `Une revue est déjà ouverte sur ${head} : #${existing.id} (uid ${existing.uid}). Utilisez la clé de son owner : lr publish --key <clé> --file …`
-          : `Une revue est déjà ouverte sur ${head} : #${existing.id} (uid ${existing.uid}), créée depuis l'interface, sans owner. Fermez-la dans l'interface, puis relancez lr publish.`,
+          ? `A review is already open on ${head}: #${existing.id} (uid ${existing.uid}). Use its owner's key: lr publish --key <key> --file …`
+          : `A review is already open on ${head}: #${existing.id} (uid ${existing.uid}), created from the web UI, with no owner. Close it in the web UI, then run lr publish again.`,
         409,
       );
     }
@@ -219,7 +219,7 @@ export class Agents {
     let manifest: Manifest | null = null;
     let warnings: ManifestIssue[] = [];
     if (o.manifest !== undefined) {
-      // Pas encore de dossier de médias : aucun identifiant de média n'est déjà enregistré (les numéros commencent à 1).
+      // No media folder yet: no media id is saved yet (numbers start at 1).
       const res = this.reviews.checkManifest(headSha, o.manifest, input.baseDir, this.store.mediaDir(0));
       warnings = prefixed("manifest", res.warnings);
       issues.list.push(...prefixed("manifest", res.errors));
@@ -253,16 +253,16 @@ export class Agents {
     return { review, participant, key, baseDefaulted: !baseGiven, warnings };
   }
 
-  /** `review: "code"` : la branche doit avoir au moins un commit par rapport à la base. */
+  /** `review: "code"`: the branch must have at least one commit relative to the base. */
   private checkCodeHasCommits(m: Manifest, baseSha: string, headSha: string, base: string, issues: Issues) {
     if (m.review !== "code") return;
     const mb = g.mergeBase(this.root, baseSha, headSha);
     if (!g.countCommits(this.root, mb, headSha)) {
-      issues.add("manifest.review", `"code" alors que la branche n'a aucun commit par rapport à ${base} : publiez une revue "architecture" tant que le code n'est pas prêt`);
+      issues.add("manifest.review", `"code" but the branch has no commit relative to ${base}: publish an "architecture" review until the code is ready`);
     }
   }
 
-  /* ---------- publication avec une clé ---------- */
+  /* ---------- publishing with a key ---------- */
 
   publish(ref: KeyRef, payload: unknown, baseDir: string, opts: { branch?: string } = {}): OwnerPublishResult | ReviewerPublishResult {
     return ref.participant.role === "owner" ? this.publishOwner(ref, payload, baseDir, opts) : this.publishReviewer(ref, payload, opts);
@@ -270,32 +270,32 @@ export class Agents {
 
   private publishOwner(ref: KeyRef, payload: unknown, baseDir: string, opts: { branch?: string }): OwnerPublishResult {
     let r = ref.review;
-    if (r.state !== "open") throw new ReviewError(`La revue #${r.id} est fermée : rouvrez-la (lr close --key <clé> --undo) avant de publier.`, 409);
+    if (r.state !== "open") throw new ReviewError(`Review #${r.id} is closed: reopen it (lr close --key <key> --undo) before publishing.`, 409);
     const current = g.currentBranch(this.root);
     let branch = r.head;
     if (opts.branch !== undefined) {
       const b = opts.branch.trim();
       if (b !== current) {
-        throw new ReviewError(`--branch ${b} : vous êtes sur ${current ?? "un HEAD détaché"}. Placez-vous sur la branche à rattacher (git switch ${b}), puis relancez.`);
+        throw new ReviewError(`--branch ${b}: you are on ${current ?? "a detached HEAD"}. Switch to the branch to link (git switch ${b}), then run again.`);
       }
-      if (b === r.base) throw new ReviewError(`--branch ${b} est la base de la revue : rattachez la branche de votre travail.`);
+      if (b === r.base) throw new ReviewError(`--branch ${b} is the review's base: link the branch of your work.`);
       const other = this.reviews.list().find((x) => x.id !== r.id && x.state === "open" && x.head === b);
-      if (other) throw new ReviewError(`${b} est déjà suivie par la revue #${other.id} (uid ${other.uid}).`, 409);
+      if (other) throw new ReviewError(`${b} is already tracked by review #${other.id} (uid ${other.uid}).`, 409);
       branch = b;
     } else if (current !== r.head) {
       throw new ReviewError(
         current
-          ? `La revue suit ${r.head}, vous êtes sur ${current} : relancez avec --branch ${current} pour la rattacher.`
-          : `HEAD est détaché : placez-vous sur la branche de la revue (git switch ${r.head}), puis relancez.`,
+          ? `The review tracks ${r.head}, you are on ${current}: run again with --branch ${current} to link it.`
+          : `HEAD is detached: switch to the review's branch (git switch ${r.head}), then run again.`,
       );
     }
     const headSha = g.revParse(this.root, branch);
-    if (!headSha) throw new ReviewError(`Branche introuvable : ${branch}`, 404);
+    if (!headSha) throw new ReviewError(`Branch not found: ${branch}`, 404);
 
     const pubs = publications(r);
     const summary = this.reviews.summary(r);
     if (limitedPublications(r) >= r.maxRounds && !summary.readyForPr) {
-      throw new ReviewError(`Limite de ${r.maxRounds} publications atteinte : l'humain doit trancher dans l'interface (lr serve).`, 409);
+      throw new ReviewError(`Limit of ${r.maxRounds} publication${r.maxRounds === 1 ? "" : "s"} reached: the human must decide in the web UI (lr serve).`, 409);
     }
 
     const o = payloadObject(payload);
@@ -316,20 +316,20 @@ export class Agents {
     issues.throwIfAny();
 
     const publishedHead = r.revisions.find((x) => x.n === publishedRevision(r))!.head;
-    // Branche locale en retard sur la tête publiée (pas encore mise à jour, ou reset en arrière) :
-    // publier ferait reculer la revue sur du code déjà dépassé.
+    // Local branch behind the published head (not updated yet, or reset backwards):
+    // publishing would move the review back to code already superseded.
     if (headSha !== publishedHead && g.hasCommit(this.root, publishedHead) && g.isAncestor(this.root, headSha, publishedHead)) {
       throw new ReviewError(
-        `La branche locale ${branch} (${headSha.slice(0, 8)}) est en retard sur la tête publiée (${publishedHead.slice(0, 8)}) : ` +
-          `publier maintenant ferait reculer la revue. ${behindAdvice(publishedHead)}`,
+        `The local branch ${branch} (${headSha.slice(0, 8)}) is behind the published head (${publishedHead.slice(0, 8)}): ` +
+          `publishing now would move the review back. ${behindAdvice(publishedHead)}`,
         409,
       );
     }
     if (!manifest && !replies.length && publishedHead === headSha && branch === r.head) {
       const last = lastPublication(r);
       throw new ReviewError(
-        `Rien à publier : ni manifeste, ni réponse, ni commit depuis la publication ${pubs.length}` +
-          `${last ? ` (révision ${last.revision}, ${publishedHead.slice(0, 8)})` : ""}.`,
+        `Nothing to publish: no manifest, no reply and no commit since publication ${pubs.length}` +
+          `${last ? ` (revision ${last.revision}, ${publishedHead.slice(0, 8)})` : ""}.`,
         409,
       );
     }
@@ -339,13 +339,13 @@ export class Agents {
       r = this.reviews.link(r.id, branch);
       linked = branch;
     }
-    // La tête publiée est celle de la branche, même revenue en arrière (reset, rebase).
+    // The published head is the branch's head, even when it went backwards (reset, rebase).
     r = this.reviews.recordHead(r.id, headSha);
     const rev = r.revisions[r.revisions.length - 1]!;
     const data = manifest ? importMedia(manifest, baseDir, this.store.mediaDir(r.id)) : null;
     const actor = actorOf(ref.participant);
     const res = this.store.update(r.id, (rr) => {
-      if (rr.state !== "open") throw new ReviewError(`La revue #${rr.id} est fermée.`, 409);
+      if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
       const stamp = stamper();
       let version: ManifestVersion | null = null;
       if (data) {
@@ -373,7 +373,7 @@ export class Agents {
     return { role: "owner", review: this.reviews.get(r.id), round: res.round, manifest: res.version, replies: replies.length, linked, warnings };
   }
 
-  /** Réponses de l'owner : `fixed` (avec `commit`), `dispute`, ou simple réponse. */
+  /** Owner replies: `fixed` (with `commit`), `dispute`, or a plain reply. */
   private ownerReplies(r: Review, o: Obj, headSha: string, issues: Issues): Reply[] {
     const out: Reply[] = [];
     const seen = new Set<number>();
@@ -385,19 +385,19 @@ export class Agents {
         issues.add(
           `${p}.action`,
           action === "resolve" || action === "reopen"
-            ? `${action} est réservé aux reviewers ; l'owner répond par fixed, dispute ou une simple réponse`
-            : `valeur attendue : fixed, dispute, ou absent pour une simple réponse (reçu : ${show(action)})`,
+            ? `${action} is for reviewers only; the owner replies with fixed, dispute or a plain reply`
+            : `expected one of: fixed, dispute, or none for a plain reply (got: ${show(action)})`,
         );
       }
       const body = issues.text(x, "body", `${p}.body`, action !== "fixed")?.trim() ?? "";
       let fixedIn: string | undefined;
       if (x.commit !== undefined) {
-        if (action !== "fixed") issues.add(`${p}.commit`, "seulement avec action: \"fixed\"");
-        else if (typeof x.commit !== "string" || !x.commit.trim()) issues.add(`${p}.commit`, `sha de commit attendu (reçu : ${show(x.commit)})`);
+        if (action !== "fixed") issues.add(`${p}.commit`, "only with action: \"fixed\"");
+        else if (typeof x.commit !== "string" || !x.commit.trim()) issues.add(`${p}.commit`, `expected a commit sha (got: ${show(x.commit)})`);
         else {
           const sha = g.revParse(this.root, x.commit.trim());
-          if (!sha) issues.add(`${p}.commit`, `commit inconnu : ${x.commit}`);
-          else if (!g.isAncestor(this.root, sha, headSha)) issues.add(`${p}.commit`, `${x.commit} n'est pas sur la branche publiée`);
+          if (!sha) issues.add(`${p}.commit`, `unknown commit: ${x.commit}`);
+          else if (!g.isAncestor(this.root, sha, headSha)) issues.add(`${p}.commit`, `${x.commit} is not on the published branch`);
           else fixedIn = sha;
         }
       } else if (action === "fixed") fixedIn = headSha;
@@ -406,32 +406,32 @@ export class Agents {
     return out;
   }
 
-  /** Un fil publié de la revue, cité une seule fois dans `replies`. */
+  /** A published thread of the review, cited only once in `replies`. */
   private threadRef(r: Review, v: unknown, path: string, seen: Set<number>, issues: Issues): number | null {
     const n = threadNumber(v);
     if (n === null) {
-      issues.add(path, `numéro de fil attendu, par exemple "T3" (reçu : ${show(v)})`);
+      issues.add(path, `expected a thread number, for example "T3" (got: ${show(v)})`);
       return null;
     }
     const t = r.threads.find((x) => x.id === n && !x.draft);
     if (!t) {
-      issues.add(path, `fil T${n} introuvable dans la revue #${r.id}`);
+      issues.add(path, `thread T${n} not found in review #${r.id}`);
       return null;
     }
     if (seen.has(n)) {
-      issues.add(path, `T${n} est déjà cité : une seule réponse par fil et par publication`);
+      issues.add(path, `T${n} is already cited: one reply per thread per publication`);
       return null;
     }
     seen.add(n);
     return n;
   }
 
-  /** Ajoute les réponses (publiées tout de suite) et change le statut des fils. */
+  /** Adds the replies (published right away) and changes the threads' status. */
   private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: () => string): [number, number][] {
     const refs: [number, number][] = [];
     for (const rep of replies) {
       const t = rr.threads.find((x) => x.id === rep.thread);
-      if (!t) throw new ReviewError(`Fil T${rep.thread} introuvable.`, 404);
+      if (!t) throw new ReviewError(`Thread T${rep.thread} not found.`, 404);
       const c: Comment = {
         id: rr.nextId++,
         uid: newUid(),
@@ -442,7 +442,7 @@ export class Agents {
         ...(rep.action ? { action: rep.action } : {}),
         ...(rep.fixedIn ? { fixedIn: rep.fixedIn } : {}),
       };
-      // Les brouillons de l'humain restent après les commentaires publiés.
+      // The human's drafts stay after the published comments.
       const firstDraft = t.comments.findIndex((x, i) => i > 0 && x.draft);
       if (firstDraft < 0) t.comments.push(c);
       else t.comments.splice(firstDraft, 0, c);
@@ -455,33 +455,33 @@ export class Agents {
   private publishReviewer(ref: KeyRef, payload: unknown, opts: { branch?: string }): ReviewerPublishResult {
     const r = ref.review;
     const p = ref.participant;
-    if (p.stopped) throw new ReviewError(`Vous ne relisez plus cette revue (${STOP_LABEL[p.stopped.reason]}) : votre clé n'accepte plus que lr resume.`, 409);
-    if (r.state !== "open") throw new ReviewError(`La revue #${r.id} est fermée : rien à envoyer.`, 409);
-    if (opts.branch !== undefined) throw new ReviewError("--branch est réservé à l'owner.");
+    if (p.stopped) throw new ReviewError(`You are no longer reviewing this review (${STOP_LABEL[p.stopped.reason]}): your key now only accepts lr resume.`, 409);
+    if (r.state !== "open") throw new ReviewError(`Review #${r.id} is closed: nothing to send.`, 409);
+    if (opts.branch !== undefined) throw new ReviewError("--branch is for the owner only.");
     const o = payloadObject(payload);
     const issues = new Issues();
     issues.fields(o, "reviewer");
 
-    // La publication relue fixe tout : la révision des lignes, le manifeste des cibles, la portée du verdict.
+    // The reviewed publication sets everything: the revision of the lines, the manifest of the targets, the scope of the verdict.
     const pubs = publications(r);
     let pub: Round | null = null;
     const n = o.publication;
-    if (n === undefined) issues.add("publication", "requis : le numéro de la publication de l'owner que vous avez relue (celui de votre contexte)");
+    if (n === undefined) issues.add("publication", "required: the number of the owner's publication you reviewed (the one in your context)");
     else if (!Number.isInteger(n) || (n as number) < 1 || (n as number) > pubs.length) {
-      issues.add("publication", `publication ${show(n)} inconnue (publications de l'owner : 1 à ${pubs.length}) : prenez celle de votre contexte (lr resume)`);
+      issues.add("publication", `unknown publication ${show(n)} (owner's publications: 1 to ${pubs.length}): use the one in your context (lr resume)`);
     } else pub = pubs[(n as number) - 1]!;
-    if (o.verdict === undefined) issues.add("verdict", `requis : ${VERDICTS.join(", ")}`);
-    else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `valeur attendue : ${VERDICTS.join(", ")} (reçu : ${show(o.verdict)})`);
-    // Une approbation ne vaut que pour ce que le reviewer a lu : elle doit porter sur la dernière publication.
+    if (o.verdict === undefined) issues.add("verdict", `required: ${VERDICTS.join(", ")}`);
+    else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `expected one of: ${VERDICTS.join(", ")} (got: ${show(o.verdict)})`);
+    // An approval only covers what the reviewer read: it must be on the latest publication.
     else if (pub && o.verdict === "approve" && n !== pubs.length) {
-      issues.add("publication", `publication ${n} périmée : la dernière est ${pubs.length}, relisez avec lr resume`);
+      issues.add("publication", `publication ${n} is stale: the latest is ${pubs.length}, read it with lr resume`);
     }
     const body = issues.text(o, "body", "body", false)?.trim() ?? "";
     const revision = pub?.revision ?? null;
     const threads = this.reviewerComments(r, o, revision, pub ? manifestOfPublication(r, pub) : null, issues);
     const replies = this.reviewerReplies(r, p, o, issues);
     if (pub && VERDICTS.includes(o.verdict as Verdict)) {
-      // Ce que l'envoi contient, valide ou non : une erreur d'ancrage ne doit pas ajouter « revue vide ».
+      // What the round contains, valid or not: an anchoring error must not add "empty round".
       const sent = (k: string) => (Array.isArray(o[k]) ? (o[k] as unknown[]) : []);
       const input = { newFix: sent("comments").some((c) => isObj(c) && c.kind === "fix"), empty: !sent("comments").length && !sent("replies").length };
       this.checkLoop(r, p, o.verdict as Verdict, n === pubs.length, input, replies, issues);
@@ -491,8 +491,8 @@ export class Agents {
     const actor = actorOf(p);
     const scope = pub!.scope;
     const res = this.store.update(r.id, (rr) => {
-      if (rr.state !== "open") throw new ReviewError(`La revue #${rr.id} est fermée.`, 409);
-      if (rr.participants.find((x) => x.pid === p.pid)?.stopped) throw new ReviewError("Vous ne relisez plus cette revue.", 409);
+      if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
+      if (rr.participants.find((x) => x.pid === p.pid)?.stopped) throw new ReviewError("You are no longer reviewing this review.", 409);
       const stamp = stamper();
       const created: Thread[] = [];
       for (const nt of threads) {
@@ -535,15 +535,16 @@ export class Agents {
   }
 
   /**
-   * Une revue de la dernière publication doit faire avancer la boucle, sinon owner et reviewer
-   * s'attendent l'un l'autre :
-   * - chacun des fils du reviewer qui attend sa réaction (l'owner l'a marqué corrigé, ou y a répondu
-   *   en dernier) reçoit `resolve`, `reopen` ou une réponse ;
-   * - `approve` ne laisse aucun de ses fils bloquants non résolu ;
-   * - `changes` laisse au moins un fil bloquant à traiter par l'owner : un nouveau `fix`, un fil
-   *   rouvert, ou un `fix` ouvert qui n'attend pas le reviewer (ou auquel il répond dans cet envoi) ;
-   * - `comment` contient au moins un commentaire ou une réponse.
-   * Sur une publication antérieure (contexte périmé), seule la règle de `changes` s'applique.
+   * A round on the latest publication must move the loop forward, otherwise owner and reviewer
+   * wait for each other:
+   * - each of the reviewer's threads waiting for their reaction (the owner marked it fixed, or
+   *   replied last) gets `resolve`, `reopen` or a reply;
+   * - `approve` leaves none of their blocking threads unresolved;
+   * - `changes` leaves at least one blocking thread for the owner to handle: a new `fix`, a
+   *   reopened thread, or an open `fix` that is not waiting for the reviewer (or that they reply to
+   *   in this round);
+   * - `comment` contains at least one comment or one reply.
+   * On an earlier publication (stale context), only the `changes` rule applies.
    */
   private checkLoop(
     r: Review,
@@ -560,10 +561,10 @@ export class Agents {
     const answered = (t: Thread) => t.comments.filter((c) => !c.draft).at(-1)?.author.pid === ownerPid;
     for (const t of last ? mine : []) {
       if (replied.has(t.id)) continue;
-      if (t.status === "fixed") issues.add("replies", `T${t.id} : l'owner l'a marqué corrigé, répondez-y : resolve, reopen ou une réponse`);
-      else if (answered(t)) issues.add("replies", `T${t.id} : l'owner y a répondu, répondez-y : resolve, reopen ou une réponse`);
+      if (t.status === "fixed") issues.add("replies", `T${t.id}: the owner marked it fixed, reply to it: resolve, reopen or a reply`);
+      else if (answered(t)) issues.add("replies", `T${t.id}: the owner replied to it, reply to it: resolve, reopen or a reply`);
     }
-    // Statut de chacun de ses fils `fix` après cette revue.
+    // Status of each of their `fix` threads after this round.
     const after = (t: Thread) => {
       const a = replied.get(t.id)?.action;
       return a === "resolve" ? "resolved" : a === "reopen" ? "open" : t.status;
@@ -574,47 +575,47 @@ export class Agents {
       if (left.length) {
         issues.add(
           "verdict",
-          `approve laisse ${left.map((t) => `T${t.id}`).join(", ")} bloquant${left.length > 1 ? "s" : ""} : resolve s'il convient, sinon changes avec reopen`,
+          `approve leaves ${left.map((t) => `T${t.id}`).join(", ")} blocking: resolve if the fix is right, otherwise changes with reopen`,
         );
       }
     } else if (verdict === "changes") {
       const blocking =
         input.newFix ||
         fixes.some((t) => replied.get(t.id)?.action === "reopen" || (after(t) === "open" && (!answered(t) || replied.has(t.id))));
-      if (!blocking) issues.add("verdict", "changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon utilisez comment");
+      if (!blocking) issues.add("verdict", "changes needs at least one `fix` comment (or a reopened `fix` thread); otherwise use comment");
     } else if (verdict === "comment" && last && input.empty) {
-      issues.add("verdict", "revue vide : approve, ou changes avec un commentaire fix, ou comment avec au moins un commentaire");
+      issues.add("verdict", "empty round: approve, or changes with a fix comment, or comment with at least one comment");
     }
   }
 
-  /** Nouveaux fils du reviewer, ancrés sur la révision publiée qu'il a relue (reportés ensuite comme tout fil). */
+  /** The reviewer's new threads, anchored to the published revision they reviewed (carried forward afterwards like any thread). */
   private reviewerComments(r: Review, o: Obj, revision: number | null, manifest: ManifestVersion | null, issues: Issues): NewThread[] {
     const out: NewThread[] = [];
     for (const [c, p] of issues.objects(o, "comments")) {
       issues.keys(c, p, ["path", "line", "endLine", "side", "target", "kind", "body", "suggestion"]);
       const before = issues.list.length;
       const kind = c.kind as Kind;
-      if (c.kind === undefined) issues.add(`${p}.kind`, `requis : ${INPUT_KINDS.join(", ")}`);
-      else if (!INPUT_KINDS.includes(kind)) issues.add(`${p}.kind`, `valeur attendue : ${INPUT_KINDS.join(", ")} (reçu : ${show(c.kind)})`);
+      if (c.kind === undefined) issues.add(`${p}.kind`, `required: ${INPUT_KINDS.join(", ")}`);
+      else if (!INPUT_KINDS.includes(kind)) issues.add(`${p}.kind`, `expected one of: ${INPUT_KINDS.join(", ")} (got: ${show(c.kind)})`);
       const suggestion = issues.text(c, "suggestion", `${p}.suggestion`, false);
       const body = issues.text(c, "body", `${p}.body`, suggestion === undefined)?.trim() ?? "";
       let input: { target?: ReturnType<typeof parseTarget>; path?: string; start?: number; end?: number; side?: Side } | null = null;
       if (c.target !== undefined) {
-        for (const k of ["path", "line", "endLine", "side", "suggestion"]) if (c[k] !== undefined) issues.add(`${p}.${k}`, "sans objet pour un commentaire sur le manifeste (target)");
+        for (const k of ["path", "line", "endLine", "side", "suggestion"]) if (c[k] !== undefined) issues.add(`${p}.${k}`, "not applicable to a comment on the manifest (target)");
         const target = typeof c.target === "string" ? parseTarget(c.target) : null;
-        if (!target) issues.add(`${p}.target`, `cible attendue : @summary, @attention:<i>, @media:<id>, @component:<id> ou @node:<schéma>/<nœud> (reçu : ${show(c.target)})`);
+        if (!target) issues.add(`${p}.target`, `expected a target: @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node> (got: ${show(c.target)})`);
         else input = { target };
       } else {
         const path = issues.text(c, "path", `${p}.path`, true);
         const line = c.line;
         const end = c.endLine ?? line;
-        if (!Number.isInteger(line) || (line as number) < 1) issues.add(`${p}.line`, `numéro de ligne attendu, à partir de 1 (reçu : ${show(line)})`);
-        else if (!Number.isInteger(end) || (end as number) < (line as number)) issues.add(`${p}.endLine`, `numéro de ligne attendu, au moins line (reçu : ${show(c.endLine)})`);
-        if (c.side !== undefined && c.side !== "new" && c.side !== "old") issues.add(`${p}.side`, `valeur attendue : new ou old (reçu : ${show(c.side)})`);
-        if (c.path === undefined && c.line === undefined) issues.add(p, "path et line (code) ou target (manifeste) requis");
+        if (!Number.isInteger(line) || (line as number) < 1) issues.add(`${p}.line`, `expected a line number, starting at 1 (got: ${show(line)})`);
+        else if (!Number.isInteger(end) || (end as number) < (line as number)) issues.add(`${p}.endLine`, `expected a line number, at least line (got: ${show(c.endLine)})`);
+        if (c.side !== undefined && c.side !== "new" && c.side !== "old") issues.add(`${p}.side`, `expected one of: new, old (got: ${show(c.side)})`);
+        if (c.path === undefined && c.line === undefined) issues.add(p, "path and line (code) or target (manifest) required");
         if (path) input = { path, start: line as number, end: end as number, side: (c.side as Side) ?? "new" };
       }
-      // L'ancrage (fichier, lignes, cible) ne se vérifie qu'une fois la forme correcte et la révision connue.
+      // The anchor (file, lines, target) is only checked once the shape is right and the revision is known.
       if (issues.list.length !== before || !input || revision === null) continue;
       try {
         const anchor = input.target
@@ -630,8 +631,8 @@ export class Agents {
   }
 
   /**
-   * Réponses du reviewer : `resolve`, `reopen` (avec la raison), ou simple réponse. Il ne résout ou
-   * ne rouvre que ses propres fils ; il répond à tous. (L'humain, dans l'interface, résout tout.)
+   * Reviewer replies: `resolve`, `reopen` (with the reason), or a plain reply. They only resolve or
+   * reopen their own threads; they can reply to any. (The human, in the web UI, resolves anything.)
    */
   private reviewerReplies(r: Review, me: Participant, o: Obj, issues: Issues): Reply[] {
     const out: Reply[] = [];
@@ -644,14 +645,14 @@ export class Agents {
         issues.add(
           `${p}.action`,
           action === "fixed" || action === "dispute"
-            ? `${action} est réservé à l'owner ; un reviewer répond par resolve, reopen ou une simple réponse`
-            : `valeur attendue : resolve, reopen, ou absent pour une simple réponse (reçu : ${show(action)})`,
+            ? `${action} is for the owner only; a reviewer replies with resolve, reopen or a plain reply`
+            : `expected one of: resolve, reopen, or none for a plain reply (got: ${show(action)})`,
         );
       }
       if (tid !== null && (action === "resolve" || action === "reopen")) {
         const t = r.threads.find((y) => y.id === tid)!;
         if (t.author.pid !== me.pid) {
-          issues.add(`${p}.action`, `T${tid} a été ouvert par ${t.author.name}, pas par vous : seul son auteur le résout ou le rouvre (une simple réponse reste possible)`);
+          issues.add(`${p}.action`, `T${tid} was opened by ${t.author.name}, not by you: only whoever opened it resolves or reopens it (a plain reply is still possible)`);
         }
       }
       const body = issues.text(x, "body", `${p}.body`, action !== "resolve")?.trim() ?? "";
@@ -662,28 +663,28 @@ export class Agents {
 
   /* ---------- participants ---------- */
 
-  /** lr start-reviewing : un nouveau reviewer rejoint la revue et reçoit sa clé. */
+  /** lr start-reviewing: a new reviewer joins the review and gets their key. */
   startReviewing(ref: string, notify: Notify, name?: string): KeyRef {
     const wanted = checkName(name);
     const r0 = this.reviews.get(this.reviews.resolveId(ref));
-    if (r0.state !== "open") throw new ReviewError(`La revue #${r0.id} est fermée : rien à relire.`, 409);
+    if (r0.state !== "open") throw new ReviewError(`Review #${r0.id} is closed: nothing to review.`, 409);
     if (!ownerOf(r0)) {
-      throw new ReviewError(`La revue #${r0.id} n'a pas d'owner (créée depuis l'interface) : aucune publication à relire. L'owner crée sa revue avec lr publish.`, 409);
+      throw new ReviewError(`Review #${r0.id} has no owner (created from the web UI): no publication to review. The owner creates their review with lr publish.`, 409);
     }
     const pid = newUid();
     this.store.update(r0.id, (r) => {
       const taken = new Set(r.participants.map((x) => x.name.toLowerCase()));
       let n = wanted;
-      if (n && taken.has(n.toLowerCase())) throw new ReviewError(`Le nom « ${n} » est déjà pris dans cette revue : choisissez-en un autre (--name).`, 409);
+      if (n && taken.has(n.toLowerCase())) throw new ReviewError(`The name "${n}" is already taken in this review: choose another one (--name).`, 409);
       for (let i = reviewersOf(r).length + 1; !n; i++) if (!taken.has(`reviewer ${i}`)) n = `reviewer ${i}`;
-      // La relance connue ici à l'arrivée : ce reviewer n'est pas concerné par elle (voir beforeRelaunch).
+      // The relaunch known here on arrival: it does not concern this reviewer (see beforeRelaunch).
       r.participants.push({ pid, role: "reviewer", name: n, agent: true, joinedAt: iso(), ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}) });
     });
     const key = saveKey(this.store, r0.uid, pid, notify);
     return this.key(key);
   }
 
-  /** lr resume : relit la clé ; un nouveau contact remplace l'ancien. */
+  /** lr resume: reads the key again; a new contact replaces the old one. */
   resume(key: string | undefined, notify?: Notify): KeyRef {
     const ref = this.key(key);
     if (!notify) return ref;
@@ -691,10 +692,10 @@ export class Agents {
     return this.key(ref.key);
   }
 
-  /** lr stop-reviewing : le reviewer ne relit plus. Ce n'est pas une approbation. */
+  /** lr stop-reviewing: the reviewer stops reviewing. This is not an approval. */
   stopReviewing(ref: KeyRef): KeyRef {
-    if (ref.participant.role !== "reviewer") throw new ReviewError("stop-reviewing est réservé aux reviewers : l'owner abandonne la revue avec lr close --key <clé>.", 403);
-    if (ref.participant.stopped) throw new ReviewError(`Vous ne relisez déjà plus cette revue (${STOP_LABEL[ref.participant.stopped.reason]}).`, 409);
+    if (ref.participant.role !== "reviewer") throw new ReviewError("stop-reviewing is for reviewers only: the owner abandons the review with lr close --key <key>.", 403);
+    if (ref.participant.stopped) throw new ReviewError(`You already stopped reviewing this review (${STOP_LABEL[ref.participant.stopped.reason]}).`, 409);
     this.store.update(ref.review.id, (r) => {
       const p = r.participants.find((x) => x.pid === ref.participant.pid)!;
       p.stopped ??= { at: iso(), reason: "stopped" };
@@ -702,29 +703,29 @@ export class Agents {
     return this.key(ref.key);
   }
 
-  /** lr close : l'owner abandonne la revue, ou la rouvre (--undo). */
+  /** lr close: the owner abandons the review, or reopens it (--undo). */
   close(ref: KeyRef, undo: boolean): Review {
-    if (ref.participant.role !== "owner") throw new ReviewError("close est réservé à l'owner : un reviewer qui ne relit plus utilise lr stop-reviewing.", 403);
+    if (ref.participant.role !== "owner") throw new ReviewError("close is for the owner only: a reviewer who stops reviewing uses lr stop-reviewing.", 403);
     const want = undo ? "open" : "closed";
-    if (ref.review.state === want) throw new ReviewError(`La revue #${ref.review.id} est déjà ${undo ? "ouverte" : "fermée"}.`, 409);
+    if (ref.review.state === want) throw new ReviewError(`Review #${ref.review.id} is already ${undo ? "open" : "closed"}.`, 409);
     return this.reviews.setState(ref.review.id, want);
   }
 }
 
 /**
- * Que faire d'une branche locale en retard sur la tête publiée : la rattraper (le commit publié est
- * ici, `git merge --ff-only` marche même sans remote), ou annuler un commit publié sans réécrire
- * l'historique (`git revert`), puis publier.
+ * What to do with a local branch behind the published head: catch it up (the published commit is
+ * here, `git merge --ff-only` works even without a remote), or undo a published commit without
+ * rewriting history (`git revert`), then publish.
  */
 export function behindAdvice(publishedHead: string): string {
   return (
-    `Pour rattraper la tête publiée : git merge --ff-only ${publishedHead}. ` +
-    "Pour annuler un commit publié : rattrapez-la, puis git revert <sha du commit> et lr publish " +
-    "(sans réécrire l'historique). git pull convient aussi si la branche suit un remote à jour."
+    `To catch up with the published head: git merge --ff-only ${publishedHead}. ` +
+    "To undo a published commit: catch up first, then git revert <commit sha> and lr publish " +
+    "(without rewriting history). git pull also works if the branch tracks an up-to-date remote."
   );
 }
 
-/** Le manifeste en vigueur à une publication : la dernière version enregistrée avec elle ou avant. */
+/** The manifest in force at a publication: the latest version saved with it or before. */
 export function manifestOfPublication(r: Review, pub: Round): ManifestVersion | null {
   return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
 }
@@ -733,7 +734,7 @@ const STATUS_AFTER = { fixed: "fixed", dispute: "disputed", resolve: "resolved",
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Corps de la pull request GitHub : description, résumé et points d'attention du manifeste, bilan de la revue. */
+/** Body of the GitHub pull request: description, manifest summary and attention points, outcome of the review. */
 export function prBody(r: Review, s: ReviewSummary): string {
   const m = r.manifests.at(-1)?.data;
   const parts: string[] = [];
@@ -741,16 +742,16 @@ export function prBody(r: Review, s: ReviewSummary): string {
   if (m?.summary?.trim()) parts.push(m.summary.trim());
   if (m?.attention?.length) {
     const items = m.attention.map(
-      (a) => `- **${cap(ATTENTION_LABEL[a.level])}** : ${a.text.trim()}${a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : ""}`,
+      (a) => `- **${cap(ATTENTION_LABEL[a.level])}**: ${a.text.trim()}${a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : ""}`,
     );
-    parts.push(`### Points d'attention\n\n${items.join("\n")}`);
+    parts.push(`### Attention points\n\n${items.join("\n")}`);
   }
   const n = s.round;
   const resolved = s.counts.resolved;
   parts.push(
-    `---\nRelu localement avec LoopReview : ${n} publication${n > 1 ? "s" : ""}, ${resolved} fil${resolved > 1 ? "s" : ""} résolu${resolved > 1 ? "s" : ""}` +
-      (s.approvedBy.length ? `, approuvé par ${s.approvedBy.join(", ")}.` : "."),
+    `---\nReviewed locally with LoopReview: ${n} publication${n === 1 ? "" : "s"}, ${resolved} thread${resolved === 1 ? "" : "s"} resolved` +
+      (s.approvedBy.length ? `, approved by ${s.approvedBy.join(", ")}.` : "."),
   );
   return parts.join("\n\n");
 }
-export const STOP_LABEL = { stopped: "arrêt demandé", unreachable: "injoignable", relaunched: "revues relancées par l'humain" } as const;
+export const STOP_LABEL = { stopped: "stop requested", unreachable: "unreachable", relaunched: "reviewers relaunched by the human" } as const;

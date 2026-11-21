@@ -2,12 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** Remplacé au build par la version de package.json (esbuild `define`). */
+/** Replaced at build time with the version from package.json (esbuild `define`). */
 declare const __LR_VERSION__: string | undefined;
 
 /**
- * Racine du paquet loopreview qui contient ce code : le dossier de son package.json. Depuis le
- * bundle (dist/lr.js) comme depuis les sources (src/core/version.ts, tests).
+ * Root of the loopreview package that contains this code: the folder of its package.json. Works
+ * from the bundle (dist/lr.js) as well as from the sources (src/core/version.ts, tests).
  */
 export function packageRoot(from = dirname(fileURLToPath(import.meta.url))): string | null {
   let dir = from;
@@ -25,7 +25,7 @@ export function packageRoot(from = dirname(fileURLToPath(import.meta.url))): str
   return null;
 }
 
-/** Sans build (tests, sources) : la version est lue dans package.json. */
+/** Without a build (tests, sources): the version is read from package.json. */
 function sourceVersion(): string {
   const root = packageRoot();
   try {

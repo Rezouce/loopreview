@@ -2,7 +2,7 @@ import { build, context } from "esbuild";
 import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 
 const watch = process.argv.includes("--watch");
-// La version de lr (lr version, User-Agent de la vérification des mises à jour) vient de package.json.
+// The lr version (lr version, User-Agent of the update check) comes from package.json.
 const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 
 rmSync("dist", { recursive: true, force: true });

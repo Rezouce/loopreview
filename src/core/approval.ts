@@ -2,28 +2,28 @@ import { reviewTypeOf } from "./manifest.ts";
 import type { Actor, Participant, Review, ReviewerInfo, ReviewSummary, Round, Verdict } from "./model.ts";
 
 /**
- * Règles de publication et d'approbation, sans accès à git : ce qui est publié, qui compte pour
- * l'approbation, quand la revue est prête pour la PR et quand l'humain doit trancher.
+ * Publication and approval rules, without git access: what is published, who counts for
+ * approval, when the review is ready for the PR and when the human must decide.
  */
 
-/** Même auteur : par pid quand les deux sont des participants ; un agent participant n'est jamais un humain ; sinon par nom. */
+/** Same author: by pid when both are participants; a participant agent is never a human; otherwise by name. */
 export function sameActor(a: Actor, b: Actor): boolean {
   if (a.pid || b.pid) return a.pid === b.pid;
   return a.name === b.name;
 }
 
-/** Nom affiché d'un auteur : celui de son participant (renommé à la fusion s'il le fallait), sinon le nom écrit. */
+/** Display name of an author: that of its participant (renamed on merge if needed), otherwise the written name. */
 export function nameIn(participants: Participant[] | undefined, a: Actor): string {
   return (a.pid && participants?.find((p) => p.pid === a.pid)?.name) || a.name;
 }
 export const displayName = (r: Pick<Review, "participants">, a: Actor) => nameIn(r.participants, a);
-/** Clé de regroupement d'un auteur : son pid s'il en a un, jamais un nom qui peut se répéter. */
+/** Grouping key of an author: its pid if it has one, never a name that can repeat. */
 export const actorKey = (a: Actor) => (a.pid ? `pid:${a.pid}` : `name:${a.name}`);
 
 export const ownerOf = (r: Review): Participant | null => r.participants?.find((p) => p.role === "owner") ?? null;
 export const reviewersOf = (r: Review): Participant[] => (r.participants ?? []).filter((p) => p.role === "reviewer");
 
-/** Publications de l'owner, dans l'ordre (un round owner = une publication). */
+/** The owner's publications, in order (one owner round = one publication). */
 export function publications(r: Review): Round[] {
   const o = ownerOf(r);
   return o ? r.rounds.filter((x) => x.role === "author" && x.author.pid === o.pid) : [];
@@ -32,32 +32,32 @@ export function publications(r: Review): Round[] {
 export const lastPublication = (r: Review): Round | null => publications(r).at(-1) ?? null;
 
 /**
- * Publications qui comptent pour la limite de rounds : celles qui suivent le dernier « relancer les
- * revues ». Relancer à la limite donne à l'owner et à ses nouveaux reviewers une nouvelle série de
- * `maxRounds` publications, sinon la relance n'aurait aucun effet (l'humain devrait trancher à nouveau).
+ * Publications that count toward the round limit: those after the last "Relaunch reviewers".
+ * Relaunching at the limit gives the owner and its new reviewers a new series of `maxRounds`
+ * publications, otherwise the relaunch would have no effect (the human would have to decide again).
  */
 export function limitedPublications(r: Review): number {
   const pubs = publications(r);
   return r.relaunchedAt ? pubs.filter((x) => x.at >= r.relaunchedAt!).length : pubs.length;
 }
 
-/** Révision publiée : celle de la dernière publication. Sans owner (revue créée depuis l'interface), la dernière révision. */
+/** Published revision: that of the last publication. Without an owner (review created from the UI), the last revision. */
 export function publishedRevision(r: Review): number {
   return lastPublication(r)?.revision ?? r.revisions[r.revisions.length - 1]!.n;
 }
 
-/** Révisions publiées, sans doublon, dans l'ordre. */
+/** Published revisions, without duplicates, in order. */
 export function publishedRevisions(r: Review): number[] {
   return [...new Set(publications(r).map((x) => x.revision))].sort((a, b) => a - b);
 }
 
 /**
- * Un round compte pour la dernière publication s'il suit le dernier « relancer les revues » et :
- * - round d'un reviewer agent : il porte l'uid de cette publication (celle qu'il a relue) ;
- * - sinon (humain, round écrit avant ce champ) : il est arrivé après elle, porte sur sa révision (ou
- *   une plus récente : l'humain relit la dernière révision) et a sa portée. Un verdict sur une
- *   architecture ne vaut jamais pour le code, même arrivé par synchronisation après une publication
- *   du code sur la même tête.
+ * A round counts for the last publication if it follows the last "Relaunch reviewers" and:
+ * - round of an agent reviewer: it carries the uid of that publication (the one it reviewed);
+ * - otherwise (human, round written before this field): it arrived after it, is on its revision (or
+ *   a more recent one: the human reviews the last revision) and has its scope. A verdict on an
+ *   architecture never counts for the code, even if it arrived through sync after a code
+ *   publication on the same head.
  */
 export function onLastPublication(r: Review, x: Round): boolean {
   if (r.relaunchedAt && x.at < r.relaunchedAt) return false;
@@ -69,17 +69,17 @@ export function onLastPublication(r: Review, x: Round): boolean {
 }
 
 /**
- * Le reviewer a rejoint avant la dernière relance : la relance que sa machine connaissait à son
- * arrivée (`knownRelaunch`, absente s'il n'y en avait pas) est plus ancienne. Jamais par `joinedAt` :
- * les horloges des machines de l'humain et du reviewer peuvent différer.
+ * The reviewer joined before the last relaunch: the relaunch its machine knew when it joined
+ * (`knownRelaunch`, absent if there was none) is older. Never by `joinedAt`: the clocks of the
+ * human's and the reviewer's machines can differ.
  */
 export const beforeRelaunch = (r: Pick<Review, "relaunchedAt">, p: Participant) =>
   p.role === "reviewer" && !!r.relaunchedAt && (p.knownRelaunch ?? "") < r.relaunchedAt;
 
-/** Un reviewer compte pour l'approbation : ni relancé, ni arrivé avant le dernier « relancer les revues ». */
+/** A reviewer counts for approval: neither relaunched, nor joined before the last "Relaunch reviewers". */
 export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && !beforeRelaunch(r, p);
 
-/** Dernier verdict de `match` sur la dernière publication ; « Commentaires » ne remplace pas un verdict. */
+/** Last verdict of `match` on the last publication; "Comments" does not replace a verdict. */
 function lastVerdict(r: Review, match: (x: Round) => boolean): Verdict | null {
   let v: Verdict | null = null;
   for (const x of r.rounds) {
@@ -100,8 +100,8 @@ export function reviewerInfos(r: Review): ReviewerInfo[] {
 }
 
 /**
- * Dernier verdict d'un humain (hors « Commentaires ») sur la dernière publication, avec son auteur.
- * Un verdict sur l'architecture (case « Revue d'architecture » de l'interface) ne vaut pas pour le code.
+ * Last verdict of a human (other than "Comments") on the last publication, with its author.
+ * A verdict on the architecture (the UI's "Architecture review" checkbox) does not count for the code.
  */
 function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
   let found: { verdict: Verdict; name: string } | null = null;
@@ -113,12 +113,12 @@ function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
   return found;
 }
 
-const plural = (n: number, one: string, many = one + "s") => `${n} ${n > 1 ? many : one}`;
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const names = (l: { name: string }[]) => l.map((x) => x.name).join(", ");
 
 export interface Decision {
   ready: boolean;
-  /** Pourquoi la revue n'est pas prête, en une ligne (null si elle l'est). */
+  /** Why the review is not ready, in one line (null if it is). */
   notReady: string | null;
   needsHuman: string | null;
   approvedBy: string[];
@@ -126,13 +126,13 @@ export interface Decision {
 }
 
 /**
- * Prête pour la PR, sur la dernière publication (§5) :
- * 1. le dernier verdict humain l'emporte (`approve` : prête, `changes` : pas prête) ;
- * 2. sinon, au moins un reviewer, tous les reviewers comptés ont approuvé, aucun fil bloquant ni
- *    contesté ;
- * 3. dans tous les cas : la dernière publication est celle du code (un verdict sur une revue
- *    d'architecture ne vaut jamais pour le code), aucun commit non publié, et la branche contient
- *    encore la tête publiée (`headLost` : reset ou rebase depuis la publication).
+ * Ready for PR, on the last publication:
+ * 1. the last human verdict wins (`approve`: ready, `changes`: not ready);
+ * 2. otherwise, at least one reviewer, all counted reviewers approved, no blocking or disputed
+ *    thread;
+ * 3. in every case: the last publication is the code one (a verdict on an architecture review
+ *    never counts for the code), no unpublished commit, and the branch still contains the
+ *    published head (`headLost`: reset or rebase since the publication).
  */
 export function decide(
   r: Review,
@@ -145,68 +145,68 @@ export function decide(
     ...(human?.verdict === "approve" ? [human.name] : []),
   ];
   const unpublished = counts.unpublished
-    ? `${plural(counts.unpublished, "commit pas encore publié", "commits pas encore publiés")} par l'owner`
+    ? `${plural(counts.unpublished, "commit not yet published", "commits not yet published")} by the owner`
     : null;
   const open = r.state === "open";
-  // Ce qui bloque dans tous les cas, même après une approbation humaine.
+  // What blocks in every case, even after a human approval.
   const always: string[] = [];
   const last = lastPublication(r);
-  if (last && last.scope === "architecture") always.push("la dernière publication est une revue d'architecture : publiez le code (review: \"code\")");
+  if (last && last.scope === "architecture") always.push("the last publication is an architecture review: publish the code (review: \"code\")");
   if (counts.headLost) {
     const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
-    always.push(`la branche ne contient plus la tête publiée (${head}, reset ou rebase depuis la publication) : publiez l'état actuel (lr publish)`);
+    always.push(`the branch no longer contains the published head (${head}, reset or rebase since the publication): publish the current state (lr publish)`);
   }
   if (unpublished) always.push(unpublished);
   if (human?.verdict === "approve") {
-    const reasons = [...(open ? [] : ["la revue est fermée"]), ...always];
-    return { ready: !reasons.length, notReady: reasons.length ? reasons.join(" ; ") : null, needsHuman: null, approvedBy, reviewers };
+    const reasons = [...(open ? [] : ["the review is closed"]), ...always];
+    return { ready: !reasons.length, notReady: reasons.length ? reasons.join("; ") : null, needsHuman: null, approvedBy, reviewers };
   }
 
   const reasons: string[] = [];
-  if (!open) reasons.push("la revue est fermée");
+  if (!open) reasons.push("the review is closed");
   const active = reviewers.filter((x) => x.counted);
-  if (human?.verdict === "changes") reasons.push(`${human.name} (humain) a demandé des changements`);
+  if (human?.verdict === "changes") reasons.push(`${human.name} (human) requested changes`);
   else {
-    if (!active.length) reasons.push("aucun reviewer");
+    if (!active.length) reasons.push("no reviewer");
     const waiting = active.filter((x) => x.verdict !== "approve");
     const stopped = waiting.filter((x) => x.state !== "active");
     const pending = waiting.filter((x) => x.state === "active");
-    if (stopped.length) reasons.push(`${names(stopped)} ${stopped.length > 1 ? "ont" : "a"} arrêté sans approuver`);
+    if (stopped.length) reasons.push(`${names(stopped)} stopped without approving`);
     const changes = pending.filter((x) => x.verdict === "changes");
     const waitingFor = pending.filter((x) => x.verdict !== "changes");
-    if (changes.length) reasons.push(`${names(changes)} ${changes.length > 1 ? "demandent" : "demande"} des changements`);
-    if (waitingFor.length) reasons.push(`en attente de l'approbation de ${names(waitingFor)}`);
-    if (counts.blocking) reasons.push(plural(counts.blocking, "fil bloquant", "fils bloquants"));
-    if (counts.disputed) reasons.push(plural(counts.disputed, "fil contesté", "fils contestés"));
+    if (changes.length) reasons.push(`${names(changes)} ${changes.length > 1 ? "request" : "requests"} changes`);
+    if (waitingFor.length) reasons.push(`waiting for approval from ${names(waitingFor)}`);
+    if (counts.blocking) reasons.push(plural(counts.blocking, "blocking thread"));
+    if (counts.disputed) reasons.push(plural(counts.disputed, "disputed thread"));
   }
   reasons.push(...always);
 
   let needsHuman: string | null = null;
   if (open) {
     const gaveUp = active.filter((x) => x.state !== "active" && x.verdict !== "approve");
-    if (counts.disputed) needsHuman = `${plural(counts.disputed, "fil contesté", "fils contestés")} à arbitrer`;
+    if (counts.disputed) needsHuman = `${plural(counts.disputed, "disputed thread")} to decide`;
     else if (gaveUp.length && human?.verdict !== "changes") {
-      const why = (x: ReviewerInfo) => (x.state === "unreachable" ? `${x.name} est injoignable` : `${x.name} a arrêté`);
-      needsHuman = `pas de consensus : ${gaveUp.map(why).join(", ")} sans approuver`;
-    } else if (limitedPublications(r) >= r.maxRounds && reasons.length) needsHuman = `limite de ${r.maxRounds} publications atteinte`;
+      const why = (x: ReviewerInfo) => (x.state === "unreachable" ? `${x.name} is unreachable` : `${x.name} stopped`);
+      needsHuman = `no consensus: ${gaveUp.map(why).join(", ")} without approving`;
+    } else if (limitedPublications(r) >= r.maxRounds && reasons.length) needsHuman = `limit of ${r.maxRounds} publication${r.maxRounds === 1 ? "" : "s"} reached`;
   }
-  return { ready: !reasons.length, notReady: reasons.length ? reasons.join(" ; ") : null, needsHuman, approvedBy, reviewers };
+  return { ready: !reasons.length, notReady: reasons.length ? reasons.join("; ") : null, needsHuman, approvedBy, reviewers };
 }
 
-/** Portée de la publication : celle du manifeste courant. */
+/** Scope of the publication: that of the current manifest. */
 export const publicationScope = (r: Review) => (reviewTypeOf(r.manifests.at(-1)?.data) === "architecture" ? "architecture" : undefined);
 
 /**
- * Pourquoi la PR ne peut pas être créée d'ici alors que la règle d'approbation est satisfaite :
- * branche introuvable ou en retard sur la tête publiée (null sinon). La revue n'est alors pas
- * présentée comme prête (interface, compteur des projets).
+ * Why the PR cannot be created from here although the approval rule is met: branch not found
+ * or behind the published head (null otherwise). The review is then not shown as ready (UI,
+ * project counter).
  */
 export function prBlocked(s: Pick<ReviewSummary, "branchMissing" | "branchBehind" | "state">): string | null {
   if (s.state !== "open") return null;
-  if (s.branchMissing) return "la branche est introuvable, rattachez-la";
-  if (s.branchBehind) return "la branche locale est en retard sur la tête publiée, mettez-la à jour";
+  if (s.branchMissing) return "branch not found, reattach it";
+  if (s.branchBehind) return "the local branch is behind the published head, update it";
   return null;
 }
 
-/** La revue est présentée comme prête pour la PR : la règle du §5, et une branche d'où la créer. */
+/** The review is shown as ready for the PR: the approval rule, and a branch to create it from. */
 export const shownReady = (s: Pick<ReviewSummary, "readyForPr" | "branchMissing" | "branchBehind" | "state">) => s.readyForPr && !prBlocked(s);

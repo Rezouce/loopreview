@@ -3,19 +3,19 @@ import type { DiagramEdge, DiagramNode, DiagramStatus, ManifestDiagram } from ".
 import { esc } from "./util.ts";
 
 /**
- * Schémas du manifeste : filtrage par mode, placement automatique (dagre) et rendu SVG.
- * Le placement et le filtrage sont des fonctions pures, testées sans navigateur.
+ * Manifest diagrams: filtering by mode, automatic layout (dagre) and SVG rendering.
+ * Layout and filtering are pure functions, tested without a browser.
  */
 
-/** Changements : l'avant et l'après côte à côte (le placement « changes », avec tout, sert de borne au zoom). Avant : sans les ajouts. Après : sans les suppressions. */
+/** Changes: before and after side by side (the "changes" layout, with everything, bounds the zoom). Before: without the additions. After: without the removals. */
 export type DiagramMode = "changes" | "before" | "after";
 export const DIAGRAM_MODES: [DiagramMode, string][] = [
-  ["changes", "Changements"],
-  ["before", "Avant"],
-  ["after", "Après"],
+  ["changes", "Changes"],
+  ["before", "Before"],
+  ["after", "After"],
 ];
 
-export const STATUS_TEXT: Record<DiagramStatus, string> = { added: "ajouté", modified: "modifié", removed: "supprimé", unchanged: "inchangé" };
+export const STATUS_TEXT: Record<DiagramStatus, string> = { added: "added", modified: "modified", removed: "removed", unchanged: "unchanged" };
 
 export function filterDiagram(d: ManifestDiagram, mode: DiagramMode): { nodes: DiagramNode[]; edges: DiagramEdge[] } {
   const hidden: DiagramStatus | null = mode === "before" ? "added" : mode === "after" ? "removed" : null;
@@ -28,7 +28,7 @@ export function filterDiagram(d: ManifestDiagram, mode: DiagramMode): { nodes: D
 /* ---------- dimensions ---------- */
 
 const PAD = 14;
-/** Largeur moyenne d'un caractère : libellé (12,5 px, gras), note (11 px), libellé d'arête (11 px). */
+/** Average character width: label (12.5 px, bold), note (11 px), edge label (11 px). */
 const LABEL_CH = 7.4;
 const NOTE_CH = 6.3;
 const EDGE_CH = 6.2;
@@ -40,7 +40,7 @@ export const clip = (s: string, max: number) => (s.length > max ? s.slice(0, Mat
 export interface NodeBox {
   width: number;
   height: number;
-  /** Textes affichés, coupés à la largeur de la boîte. */
+  /** Displayed texts, clipped to the box width. */
   label: string;
   note?: string;
 }
@@ -60,7 +60,7 @@ export interface LayoutInput {
   edges: (DiagramEdge & { key: string; labelText?: string; width: number; height: number })[];
 }
 
-/** Ce que reçoit dagre pour un schéma et un mode : nœuds visibles avec leur taille, arêtes visibles. */
+/** What dagre receives for a diagram and a mode: visible nodes with their size, visible edges. */
 export function layoutInput(d: ManifestDiagram, mode: DiagramMode): LayoutInput {
   const { nodes, edges } = filterDiagram(d, mode);
   return {
@@ -87,9 +87,9 @@ export interface Point {
 export interface DiagramLayout {
   width: number;
   height: number;
-  /** x, y : centre du nœud. */
+  /** x, y: center of the node. */
   nodes: (LayoutInput["nodes"][number] & Point)[];
-  /** at : centre du libellé de l'arête. */
+  /** at: center of the edge label. */
   edges: (LayoutInput["edges"][number] & { points: Point[]; at?: Point })[];
 }
 
@@ -116,11 +116,11 @@ export function layoutDiagram(input: LayoutInput): DiagramLayout {
   };
 }
 
-/* ---------- rendu ---------- */
+/* ---------- rendering ---------- */
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
-/** Courbe lisse passant près des points de dagre (même principe qu'une B-spline simple). */
+/** Smooth curve passing near dagre's points (same idea as a simple B-spline). */
 export function edgePath(points: Point[]): string {
   if (!points.length) return "";
   const [p0, ...rest] = points;
@@ -136,15 +136,15 @@ export function edgePath(points: Point[]): string {
 }
 
 export interface SvgOptions {
-  /** Préfixe unique des identifiants (marqueurs) : plusieurs schémas vivent dans la même page. */
+  /** Unique prefix of the ids (markers): several diagrams live in the same page. */
   uid: string;
   diagramId: string;
   mode: DiagramMode;
-  /** Fils non résolus sur le nœud ou sur son composant. */
+  /** Unresolved threads on the node or on its component. */
   badge: (n: DiagramNode) => number;
-  /** Nœud sélectionné, et composant sélectionné (ses nœuds sont mis en avant). */
+  /** Selected node, and selected component (its nodes are highlighted). */
   selected: { node?: string; component?: string };
-  /** Largeur affichée en pixels ; null : ajustée à la boîte. */
+  /** Displayed width in pixels; null: fitted to the box. */
   zoom: number | null;
 }
 
@@ -169,7 +169,7 @@ export function diagramSVG(L: DiagramLayout, o: SvgOptions): string {
       const on = o.selected.node === n.id || (!!o.selected.component && n.component === o.selected.component);
       const cls = `dn s-${n.status}${dash && n.status === "removed" ? " dash" : ""}${on ? " on" : ""}`;
       const count = o.badge(n);
-      const tip = `${n.fullLabel} : ${STATUS_TEXT[n.status]}${n.note ? `\n${n.note}` : ""}${count ? `\n${count} fil${count > 1 ? "s" : ""} ouvert${count > 1 ? "s" : ""}` : ""}`;
+      const tip = `${n.fullLabel}: ${STATUS_TEXT[n.status]}${n.note ? `\n${n.note}` : ""}${count ? `\n${count} open thread${count === 1 ? "" : "s"}` : ""}`;
       return `<g class="${cls}" data-act="node" data-dg="${esc(o.diagramId)}" data-node="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(tip)}" transform="translate(${r1(n.x - n.width / 2)} ${r1(n.y - n.height / 2)})">
         <title>${esc(tip)}</title><rect width="${n.width}" height="${n.height}" rx="8"/>
         <text class="nl" x="${n.width / 2}" y="${n.note ? 21 : 22}">${esc(n.label)}</text>
@@ -178,5 +178,5 @@ export function diagramSVG(L: DiagramLayout, o: SvgOptions): string {
     })
     .join("");
   const size = o.zoom === null ? `style="width:100%;max-width:${L.width}px"` : `style="width:${o.zoom}px;max-width:none"`;
-  return `<svg class="dg" viewBox="0 0 ${L.width} ${L.height}" ${size} role="group" aria-label="Schéma" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${edges}${nodes}</svg>`;
+  return `<svg class="dg" viewBox="0 0 ${L.width} ${L.height}" ${size} role="group" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${edges}${nodes}</svg>`;
 }

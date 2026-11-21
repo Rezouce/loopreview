@@ -7,15 +7,15 @@ import type { Reviews } from "./reviews.ts";
 import { behindAdvice, STOP_LABEL } from "./agents.ts";
 
 /**
- * Tout ce qu'un participant doit savoir, en un seul message (lr start-reviewing, lr resume) : état
- * de la revue, manifeste, révision publiée et commandes git pour la lire, fils non résolus, ce qui
- * est arrivé depuis son dernier envoi, et la commande suivante attendue.
+ * Everything a participant needs to know, in a single message (lr start-reviewing, lr resume): the
+ * review's state, the manifest, the published revision and the git commands to read it, unresolved
+ * threads, what happened since their last round, and the next expected command.
  */
 
-const STATUS_LABEL: Record<ThreadStatus, string> = { open: "ouvert", fixed: "corrigé selon l'owner", disputed: "contesté", resolved: "résolu" };
+const STATUS_LABEL: Record<ThreadStatus, string> = { open: "open", fixed: "fixed according to the owner", disputed: "disputed", resolved: "resolved" };
 const short = (sha: string) => sha.slice(0, 8);
 const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
-/** Le Markdown d'un round, avec ses titres descendus de deux niveaux pour tenir sous une section. */
+/** The Markdown of a round, with its headings moved down two levels to fit under a section. */
 const demote = (md: string) => md.replace(/^(#{1,4}) /gm, "##$1 ");
 
 export interface ContextThread {
@@ -23,9 +23,9 @@ export interface ContextThread {
   kind: Thread["kind"];
   status: ThreadStatus;
   author: string;
-  /** Fil ouvert par le participant de ce contexte : lui seul (ou un humain) le résout ou le rouvre. */
+  /** Thread opened by the participant of this context: only they (or a human) resolve or reopen it. */
   mine: boolean;
-  /** Le dernier commentaire publié est de l'owner : il a répondu, le fil attend le reviewer. */
+  /** The latest published comment is the owner's: they replied, the thread waits for the reviewer. */
   answered: boolean;
   target?: string;
   label?: string;
@@ -44,7 +44,7 @@ export interface ContextData {
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null };
   summary: ReviewSummary;
   manifest: { version: number; revision: number; data: unknown } | null;
-  /** La dernière publication de l'owner : son numéro (à renvoyer dans `publication`), sa révision et sa portée. */
+  /** The owner's latest publication: its number (to send back in `publication`), its revision and its scope. */
   published: {
     publication: number;
     review: ReviewType;
@@ -56,7 +56,7 @@ export interface ContextData {
   };
   missingCommits: string | null;
   threads: ContextThread[];
-  /** Owner : revues reçues depuis sa dernière publication. Reviewer : publications de l'owner depuis sa dernière revue. */
+  /** Owner: rounds received since their last publication. Reviewer: the owner's publications since their last round. */
   rounds: { author: string; role: Round["role"]; verdict: Round["verdict"]; publication: number | null; revision: number; at: string; markdown: string }[];
   next: { text: string; command: string | null; file: string | null; example: unknown };
 }
@@ -79,7 +79,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     `git diff ${rev.base}..${rev.head}`,
     ...(lastReviewed ? [`git diff ${lastReviewed.head}..${rev.head}`] : []),
     `git log --oneline ${rev.base}..${rev.head}`,
-    `git show ${rev.head}:<chemin>`,
+    `git show ${rev.head}:<path>`,
   ];
 
   const manifest = r.manifests.at(-1) ?? null;
@@ -102,7 +102,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
         line: pos.start,
         endLine: pos.end,
         outdated: pos.outdated,
-        // Une cible absente du manifeste courant ; pour du code, la position suffit.
+        // A target missing from the current manifest; for code, the position is enough.
         missing: t.target ? !targetExists(manifest?.data, t.target) : false,
         snippet: t.snippet,
         comments: t.comments
@@ -118,7 +118,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       };
     });
 
-  // Owner : revues reçues depuis sa dernière publication. Reviewer : publications depuis sa dernière revue.
+  // Owner: rounds received since their last publication. Reviewer: publications since their last round.
   const pubs = publications(r);
   let rounds: Round[];
   if (p.role === "owner") {
@@ -174,149 +174,149 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
 }
 
 function verdictLabel(v: ReviewSummary["reviewers"][number]) {
-  const state = v.state === "active" ? "actif" : STOP_LABEL[v.state];
-  const verdict = v.verdict ? VERDICT_LABEL[v.verdict].toLowerCase() : "aucun verdict sur la dernière publication";
-  return `${v.name} (${state}${v.counted ? "" : ", ne compte plus"}, ${verdict})`;
+  const state = v.state === "active" ? "active" : STOP_LABEL[v.state];
+  const verdict = v.verdict ? VERDICT_LABEL[v.verdict].toLowerCase() : "no verdict on the latest publication";
+  return `${v.name} (${state}${v.counted ? "" : ", no longer counted"}, ${verdict})`;
 }
 
 function renderContext(d: ContextData): string {
   const s = d.summary;
   const o: string[] = [];
-  o.push(`# LoopReview · revue #${d.review.id} : ${d.review.title}`, "");
-  o.push(`- Revue : #${d.review.id} · uid ${d.review.uid} · ${d.review.head} → ${d.review.base} · ${d.review.state === "open" ? "ouverte" : "fermée"}`);
-  o.push(`- Vous : ${d.you.role} « ${d.you.name} »${d.you.stopped ? ` (ne relit plus : ${d.you.stopped})` : ""} · clé \`${d.you.key}\``);
-  o.push(`- Contact : ${d.you.notify}`);
+  o.push(`# LoopReview · review #${d.review.id}: ${d.review.title}`, "");
+  o.push(`- Review: #${d.review.id} · uid ${d.review.uid} · ${d.review.head} → ${d.review.base} · ${d.review.state === "open" ? "open" : "closed"}`);
+  o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
+  o.push(`- Contact: ${d.you.notify}`);
   o.push(
-    `- Publications : ${s.round}/${s.maxRounds} · dernière : publication ${d.published.publication} (revue ${d.published.review}), ` +
-      `révision ${d.published.revision} (${short(d.published.head)})`,
+    `- Publications: ${s.round}/${s.maxRounds} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
+      `revision ${d.published.revision} (${short(d.published.head)})`,
   );
-  o.push(`- Prête pour la PR : ${s.readyForPr ? "oui" : `non (${s.notReady})`}`);
-  o.push(`- Arbitrage humain : ${s.needsHuman ?? "aucun"}`);
-  o.push(`- Reviewers : ${s.reviewers.length ? s.reviewers.map(verdictLabel).join(" ; ") : "aucun"}`);
-  o.push(`- Commits pas encore publiés : ${s.unpublishedCommits}`);
+  o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
+  o.push(`- Human decision: ${s.needsHuman ?? "none"}`);
+  o.push(`- Reviewers: ${s.reviewers.length ? s.reviewers.map(verdictLabel).join("; ") : "none"}`);
+  o.push(`- Unpublished commits: ${s.unpublishedCommits}`);
   if (d.missingCommits) o.push(`- ${d.missingCommits}`);
   if (d.review.description) o.push("", d.review.description);
 
-  o.push("", `## Manifeste`);
+  o.push("", `## Manifest`);
   if (d.manifest) {
     const json = JSON.stringify(d.manifest.data, null, 2);
-    o.push("", `Version ${d.manifest.version}, envoyée à la révision ${d.manifest.revision}.`, "", `${fence(json)}json`, json, fence(json));
-  } else o.push("", "Aucun manifeste.");
+    o.push("", `Version ${d.manifest.version}, sent at revision ${d.manifest.revision}.`, "", `${fence(json)}json`, json, fence(json));
+  } else o.push("", "No manifest.");
 
-  o.push("", `## Code à relire : publication ${d.published.publication}, révision ${d.published.revision}`, "");
-  o.push("Lisez le code de la révision publiée avec git, pas dans une copie de travail (elle peut être sur un autre commit) :", "");
+  o.push("", `## Code to review: publication ${d.published.publication}, revision ${d.published.revision}`, "");
+  o.push("Read the code of the published revision with git, not in a working copy (it may be on another commit):", "");
   const notes = [
-    "tout le diff de la revue",
-    ...(d.published.lastReviewed ? [`ce qui a changé depuis votre dernière revue (révision ${d.published.lastReviewed.revision})`] : []),
-    "les commits publiés",
-    "un fichier à cette révision",
+    "the whole diff of the review",
+    ...(d.published.lastReviewed ? [`what changed since your last round (revision ${d.published.lastReviewed.revision})`] : []),
+    "the published commits",
+    "a file at this revision",
   ];
   o.push("```sh", ...d.published.commands.map((c, i) => `${c}   # ${notes[i]}`), "```");
 
-  o.push("", `## Fils non résolus (${d.threads.length})`);
-  if (!d.threads.length) o.push("", "Aucun.");
+  o.push("", `## Unresolved threads (${d.threads.length})`);
+  if (!d.threads.length) o.push("", "None.");
   for (const t of d.threads) {
     const where = t.label ?? `${t.path} ${lineLabel({ start: t.line, end: t.endLine, side: t.side })}`;
-    o.push("", `### ${t.id} · ${where} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (bloquant)" : ""} · ${STATUS_LABEL[t.status]}`);
-    if (t.target) o.push(`Cible : \`${t.target}\``);
-    if (t.outdated) o.push("_Le code sous ce fil a changé depuis : l'extrait est celui de l'ancrage._");
+    o.push("", `### ${t.id} · ${where} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (blocking)" : ""} · ${STATUS_LABEL[t.status]}`);
+    if (t.target) o.push(`Target: \`${t.target}\``);
+    if (t.outdated) o.push("_Code changed since: the snippet is the one from when the thread was anchored._");
     if (t.snippet.length) {
       const code = t.snippet.map((x) => x.text).join("\n");
       o.push(`${fence(code)}${langOf(t.path)}`, code, fence(code));
     }
     for (const c of t.comments) {
-      const action = c.action ? ` [${ACTION_LABEL[c.action as keyof typeof ACTION_LABEL]}${c.fixedIn ? ` dans ${short(c.fixedIn)}` : ""}]` : "";
-      o.push(`- **${c.author}**${action} : ${c.body.replace(/\n/g, "\n  ")}`);
-      if (c.suggestion !== undefined) o.push(`  Modification proposée :`, `  ${fence(c.suggestion)}`, ...c.suggestion.split("\n").map((l) => `  ${l}`), `  ${fence(c.suggestion)}`);
+      const action = c.action ? ` [${ACTION_LABEL[c.action as keyof typeof ACTION_LABEL]}${c.fixedIn ? ` in ${short(c.fixedIn)}` : ""}]` : "";
+      o.push(`- **${c.author}**${action}: ${c.body.replace(/\n/g, "\n  ")}`);
+      if (c.suggestion !== undefined) o.push(`  Proposed change:`, `  ${fence(c.suggestion)}`, ...c.suggestion.split("\n").map((l) => `  ${l}`), `  ${fence(c.suggestion)}`);
     }
   }
 
-  const title = d.you.role === "owner" ? "Revues reçues depuis votre dernière publication" : "Publications de l'owner depuis votre dernière revue";
+  const title = d.you.role === "owner" ? "Rounds received since your last publication" : "Owner publications since your last round";
   o.push("", `## ${title} (${d.rounds.length})`);
-  if (!d.rounds.length) o.push("", "Aucune.");
+  if (!d.rounds.length) o.push("", "None.");
   for (const x of d.rounds) o.push("", demote(x.markdown).trimEnd());
 
-  o.push("", "## Prochaine étape", "", d.next.text);
+  o.push("", "## Next step", "", d.next.text);
   if (d.next.example !== null) {
     const json = JSON.stringify(d.next.example, null, 2);
-    o.push("", `Exemple de ${d.next.file} :`, "", "```json", json, "```");
+    o.push("", `Example ${d.next.file}:`, "", "```json", json, "```");
   }
   if (d.next.command) o.push("", "```sh", d.next.command, "```");
   return o.join("\n") + "\n";
 }
 
-/** Manifeste d'exemple : on reprend le manifeste courant et on change ce qu'il faut. */
+/** Example manifest: take the current manifest and change what is needed. */
 const manifestExample = (review: ReviewType) =>
   review === "code"
     ? {
         version: 1,
         review: "code",
-        summary: "Le manifeste courant ci-dessus, mis à jour pour le code.",
-        components: ["… (ceux du manifeste courant)"],
+        summary: "The current manifest above, updated for the code.",
+        components: ["… (those of the current manifest)"],
         symbols: [
           {
-            path: "src/fichier.ts", name: "fonction", line: 12, endLine: 40, summary: "Ce qu'elle fait.",
-            tests: [{ path: "tests/fichier.test.ts", name: "nom du test", line: 5, endLine: 20, explanation: "Ce qu'il vérifie." }],
+            path: "src/file.ts", name: "myFunction", line: 12, endLine: 40, summary: "What it does.",
+            tests: [{ path: "tests/file.test.ts", name: "test name", line: 5, endLine: 20, explanation: "What it checks." }],
           },
         ],
       }
-    : { version: 1, review: "architecture", summary: "Le manifeste courant ci-dessus, corrigé.", components: ["… (corrigés)"] };
+    : { version: 1, review: "architecture", summary: "The current manifest above, fixed.", components: ["… (fixed)"] };
 
 function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], review: ReviewType): ContextData["next"] {
   const k = ref.key;
   const r = ref.review;
   const arch = review === "architecture";
-  if (r.state !== "open") return { text: "La revue est fermée. Pour la rouvrir :", command: `lr close --key ${k} --undo`, file: null, example: null };
+  if (r.state !== "open") return { text: "The review is closed. To reopen it:", command: `lr close --key ${k} --undo`, file: null, example: null };
   if (s.branchBehind) {
     const head = r.revisions.find((x) => x.n === s.published)!.head;
     return {
       text:
-        `La branche locale ${r.head} est en retard sur la tête publiée : rien n'est perdu, mais lr publish et lr create-pr la refusent. ` +
-        `${behindAdvice(head)} Pour rattraper :`,
+        `The local branch ${r.head} is behind the published head: nothing is lost, but lr publish and lr create-pr refuse it. ` +
+        `${behindAdvice(head)} To catch up:`,
       command: `git merge --ff-only ${head}`,
       file: null,
       example: null,
     };
   }
-  if (s.readyForPr) return { text: "La revue est prête pour la PR. Créez-la (la branche doit être poussée) :", command: `lr create-pr --key ${k}`, file: null, example: null };
+  if (s.readyForPr) return { text: "The review is ready for the PR. Create it (the branch must be pushed):", command: `lr create-pr --key ${k}`, file: null, example: null };
   if (s.needsHuman) {
     return {
-      text: `Arbitrage humain nécessaire : ${s.needsHuman}. Ne relancez rien : l'humain décide dans l'interface (lr serve). Pour revoir l'état ensuite :`,
+      text: `Human decision needed: ${s.needsHuman}. Do not start anything: the human decides in the web UI (lr serve). To check the state afterwards:`,
       command: `lr resume --key ${k}`,
       file: null,
       example: null,
     };
   }
-  // À traiter : les fils ouverts où l'owner n'a pas encore répondu (une question répondue attend le reviewer).
+  // To handle: the open threads the owner has not replied to yet (an answered question waits for the reviewer).
   const toAnswer = threads.filter((t) => t.status === "open" && !t.answered);
   const counted = s.reviewers.filter((x) => x.counted);
   const archApproved = arch && counted.length > 0 && counted.every((x) => x.verdict === "approve");
   const replies = toAnswer.slice(0, 3).map((t, i) =>
       i === 0
         ? arch
-          ? { thread: t.id, action: "fixed", body: "Ce qui a changé dans le manifeste." }
-          : { thread: t.id, action: "fixed", commit: "<sha du correctif>", body: "Ce qui a été corrigé." }
+          ? { thread: t.id, action: "fixed", body: "What changed in the manifest." }
+          : { thread: t.id, action: "fixed", commit: "<sha of the fix>", body: "What was fixed." }
         : i === 1
-          ? { thread: t.id, action: "dispute", body: "Pourquoi ce n'est pas à corriger." }
-          : { thread: t.id, body: "Réponse à la question." },
+          ? { thread: t.id, action: "dispute", body: "Why this should not be fixed." }
+          : { thread: t.id, body: "Answer to the question." },
     );
   if (toAnswer.length && !archApproved) {
     return {
       text: arch
-        ? "Revue d'architecture : traitez chaque fil ouvert (corrigez le manifeste, contestez en expliquant pourquoi, ou répondez), " +
-          "puis republiez l'architecture corrigée en un seul appel, avec le manifeste complet (review: \"architecture\") :"
-        : "Traitez chaque fil ouvert : corrigez et committez, ou contestez en expliquant pourquoi, ou répondez à une question. " +
-          "Puis publiez tout en un seul appel (vos commits sont publiés avec) :",
-      command: `lr publish --key ${k} --file reponse.json`,
-      file: "reponse.json",
+        ? "Architecture review: handle each open thread (fix the manifest, dispute it and explain why, or reply), " +
+          "then republish the fixed architecture in a single call, with the full manifest (review: \"architecture\"):"
+        : "Handle each open thread: fix and commit, or dispute it and explain why, or answer a question. " +
+          "Then publish everything in a single call (your commits are published with it):",
+      command: `lr publish --key ${k} --file reply.json`,
+      file: "reply.json",
       example: arch
-        ? { manifest: manifestExample("architecture"), replies, message: "Architecture corrigée." }
-        : { replies, message: "Ce que contient cette publication." },
+        ? { manifest: manifestExample("architecture"), replies, message: "Architecture fixed." }
+        : { replies, message: "What this publication contains." },
     };
   }
   if (!s.reviewers.some((x) => x.counted && x.state === "active")) {
     return {
-      text: "Aucun reviewer actif : lancez-en un ou plusieurs (des subagents), chacun avec sa commande. Un subagent éphémère prend --notify owner.",
+      text: "No active reviewer: start one or more (subagents), each with its own command. An ephemeral subagent uses --notify owner.",
       command: `lr start-reviewing ${r.uid} --notify owner`,
       file: null,
       example: null,
@@ -326,30 +326,30 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
     if (archApproved) {
       return {
         text:
-          "L'architecture est approuvée. Implémentez-la et committez, puis publiez la revue du code : un manifeste " +
-          "review: \"code\" (le manifeste courant, avec les symboles et leurs tests). Sans ce manifeste, " +
-          "une publication redemanderait une revue d'architecture.",
+          "The architecture is approved. Implement it and commit, then publish the code review: a manifest with " +
+          "review: \"code\" (the current manifest, with the symbols and their tests). Without this manifest, " +
+          "a publication would ask for another architecture review.",
         command: `lr publish --key ${k} --file code.json`,
         file: "code.json",
         example: {
           manifest: manifestExample("code"),
-          ...(toAnswer.length ? { replies: replies.map((x) => ({ thread: x.thread, body: "Réponse." })) } : {}),
-          message: "Le code de l'architecture approuvée.",
+          ...(toAnswer.length ? { replies: replies.map((x) => ({ thread: x.thread, body: "Reply." })) } : {}),
+          message: "The code of the approved architecture.",
         },
       };
     }
     if (counted.some((x) => x.verdict === "changes")) {
       return {
-        text: "Des changements d'architecture sont demandés : corrigez le manifeste, puis republiez l'architecture (review: \"architecture\") :",
+        text: "Architecture changes are requested: fix the manifest, then republish the architecture (review: \"architecture\"):",
         command: `lr publish --key ${k} --file architecture.json`,
         file: "architecture.json",
-        example: { manifest: manifestExample("architecture"), message: "Architecture corrigée." },
+        example: { manifest: manifestExample("architecture"), message: "Architecture fixed." },
       };
     }
     return {
       text:
-        "Revue d'architecture en cours : attendez les avis des reviewers (vous serez prévenu). Vous pouvez continuer à coder : " +
-        "vos commits ne sont pas relus avant la publication du code (review: \"code\"). Sans nouvelle, l'état complet est ici :",
+        "Architecture review in progress: wait for the reviewers' rounds (you will be notified). You can keep coding: " +
+        "your commits are not reviewed until the code is published (review: \"code\"). If you hear nothing, the full state is here:",
       command: `lr resume --key ${k}`,
       file: null,
       example: null,
@@ -358,15 +358,15 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
   if (s.unpublishedCommits || s.publishedHeadLost) {
     return {
       text: s.publishedHeadLost
-        ? "La branche ne contient plus la tête publiée (reset ou rebase) : ce que les reviewers ont relu n'est plus ce que la PR contiendrait. Publiez l'état actuel :"
-        : `${s.unpublishedCommits} commit(s) pas encore publiés : les reviewers ne les voient pas. Publiez-les quand ils sont prêts :`,
+        ? "The branch no longer contains the published head (reset or rebase): what the reviewers read is no longer what the PR would contain. Publish the current state:"
+        : `${s.unpublishedCommits} unpublished commit(s): the reviewers do not see them. Publish them when they are ready:`,
       command: `lr publish --key ${k} --file publication.json`,
       file: "publication.json",
-      example: { message: "Ce que contient cette publication." },
+      example: { message: "What this publication contains." },
     };
   }
   return {
-    text: "Attendez les revues : vous serez prévenu sur votre contact. Sans nouvelle, l'état complet est ici :",
+    text: "Wait for the reviewers' rounds: you will be notified on your contact. If you hear nothing, the full state is here:",
     command: `lr resume --key ${k}`,
     file: null,
     example: null,
@@ -375,38 +375,38 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
 
 function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number, reviewed: boolean): ContextData["next"] {
   const k = ref.key;
-  if (ref.participant.stopped) return { text: "Vous ne relisez plus cette revue : votre clé n'accepte plus que lr resume.", command: null, file: null, example: null };
-  if (ref.review.state !== "open") return { text: "La revue est fermée : rien à relire.", command: null, file: null, example: null };
+  if (ref.participant.stopped) return { text: "You are no longer reviewing this review: your key now only accepts lr resume.", command: null, file: null, example: null };
+  if (ref.review.state !== "open") return { text: "The review is closed: nothing to review.", command: null, file: null, example: null };
   if (reviewed) {
     return {
       text:
-        `Votre revue de la publication ${publication} est envoyée. Attendez la prochaine publication de l'owner (vous serez prévenu), ` +
-        `ou relisez l'état avec lr resume. Pour arrêter de relire : lr stop-reviewing --key ${k}.`,
+        `Your round on publication ${publication} is sent. Wait for the owner's next publication (you will be notified), ` +
+        `or check the state with lr resume. To stop reviewing: lr stop-reviewing --key ${k}.`,
       command: `lr resume --key ${k}`,
       file: null,
       example: null,
     };
   }
-  // Seuls vos fils se résolvent ou se rouvrent : l'exemple n'en propose pas d'autres.
+  // Only your own threads can be resolved or reopened: the example suggests no others.
   const mine = threads.filter((t) => t.mine && (t.status === "fixed" || t.status === "disputed"));
   const replies = mine
     .slice(0, 2)
-    .map((t, i) => (i === 0 ? { thread: t.id, action: "resolve", body: "Le correctif convient." } : { thread: t.id, action: "reopen", body: "Toujours là : …" }));
+    .map((t, i) => (i === 0 ? { thread: t.id, action: "resolve", body: "The fix is right." } : { thread: t.id, action: "reopen", body: "Still there: …" }));
   return {
     text:
-      `Relisez la publication ${publication} (commandes git ci-dessus), puis envoyez toute votre revue en un seul appel. ` +
-      "`publication` est celle de ce contexte : vos lignes et vos cibles s'y rapportent. `verdict` : approve, changes ou comment " +
-      "(approve seulement sur la dernière publication). `kind` : fix (bloquant), suggest, question. " +
-      "Vous ne résolvez (resolve) ou ne rouvrez (reopen) que vos propres fils ; une simple réponse est possible sur tous.",
-    command: `lr publish --key ${k} --file revue.json`,
-    file: "revue.json",
+      `Review publication ${publication} (git commands above), then send your whole round in a single call. ` +
+      "`publication` is the one in this context: your lines and targets refer to it. `verdict`: approve, changes or comment " +
+      "(approve only on the latest publication). `kind`: fix (blocking), suggest, question. " +
+      "You only resolve (resolve) or reopen (reopen) your own threads; a plain reply works on any thread.",
+    command: `lr publish --key ${k} --file round.json`,
+    file: "round.json",
     example: {
       publication,
       verdict: "changes",
-      body: "Résumé de votre revue.",
+      body: "Summary of your round.",
       comments: [
-        { path: "src/fichier.ts", line: 12, endLine: 14, kind: "fix", body: "Ce qui ne va pas et pourquoi." },
-        { target: "@summary", kind: "question", body: "Question sur le manifeste." },
+        { path: "src/file.ts", line: 12, endLine: 14, kind: "fix", body: "What is wrong and why." },
+        { target: "@summary", kind: "question", body: "Question about the manifest." },
       ],
       ...(replies.length ? { replies } : {}),
     },

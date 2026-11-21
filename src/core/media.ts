@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { extOf, MEDIA_ID } from "./manifest.ts";
 import type { Manifest } from "./model.ts";
 
-/** Médias du manifeste : vérification, puis copie dans <git-common-dir>/loopreview/media/<revue>/<id>. */
+/** Manifest media: checks, then copy into <git-common-dir>/loopreview/media/<review>/<id>. */
 
 export const MEDIA_WARN_BYTES = 10 * 1024 * 1024;
 export const MEDIA_MAX_BYTES = 100 * 1024 * 1024;
@@ -19,9 +19,9 @@ export const MEDIA_MIME: Record<string, string> = {
   webm: "video/webm",
 };
 
-const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} Mo`;
+const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-/** Reconnaît le type d'après les premiers octets (une extension ne suffit pas à le garantir). */
+/** Detects the type from the first bytes (an extension alone does not guarantee it). */
 export function sniff(head: Buffer): string | null {
   const ascii = (from: number, to: number) => head.subarray(from, to).toString("latin1");
   if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
@@ -51,29 +51,29 @@ export interface MediaCheck {
   warning?: string;
 }
 
-/** Fichier lisible, du type annoncé par son extension, et pas trop gros. */
+/** A readable file, of the type its extension claims, and not too big. */
 export function inspectMedia(file: string): MediaCheck {
   let size: number;
   try {
     const st = statSync(file);
-    if (!st.isFile()) return { error: `${file} n'est pas un fichier` };
+    if (!st.isFile()) return { error: `${file} is not a file` };
     size = st.size;
   } catch {
-    return { error: `fichier introuvable : ${file}` };
+    return { error: `file not found: ${file}` };
   }
-  if (size > MEDIA_MAX_BYTES) return { error: `${mb(size)} : au-delà de la limite de 100 Mo` };
+  if (size > MEDIA_MAX_BYTES) return { error: `${mb(size)}: over the 100 MB limit` };
   const ext = extOf(file);
   let kind: string | null;
   try {
     kind = sniff(readHead(file));
   } catch (e) {
-    return { error: `illisible : ${(e as Error).message}` };
+    return { error: `unreadable: ${(e as Error).message}` };
   }
-  if (kind !== family(ext)) return { error: `le contenu de ${file} n'est pas un fichier ${ext}${kind ? ` (c'est un ${kind})` : ""}` };
-  return size > MEDIA_WARN_BYTES ? { warning: `${mb(size)} : plus de 10 Mo, pensez à réduire le fichier` } : {};
+  if (kind !== family(ext)) return { error: `the content of ${file} is not a ${ext} file${kind ? ` (it is a ${kind})` : ""}` };
+  return size > MEDIA_WARN_BYTES ? { warning: `${mb(size)}: over 10 MB, consider making the file smaller` } : {};
 }
 
-/** Copie un fichier dans le dossier des médias de la revue et renvoie son identifiant. */
+/** Copies a file into the review's media folder and returns its id. */
 export function storeMedia(file: string, mediaDir: string): string {
   const hash = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
   const id = `${hash}.${extOf(file)}`;
@@ -83,10 +83,10 @@ export function storeMedia(file: string, mediaDir: string): string {
   return id;
 }
 
-/** Un média déjà enregistré (manifeste republié tel que le contexte le donne) reste tel quel. */
+/** A media file already stored (a manifest republished as the context gives it) stays as it is. */
 export const isStoredMedia = (ref: string, mediaDir: string) => MEDIA_ID.test(ref) && existsSync(join(mediaDir, ref));
 
-/** Remplace les chemins des médias (relatifs à `baseDir`) par leurs identifiants, en copiant les fichiers. */
+/** Replaces media paths (relative to `baseDir`) with their ids, copying the files. */
 export function importMedia(m: Manifest, baseDir: string, mediaDir: string): Manifest {
   const out = structuredClone(m);
   for (const x of out.media ?? []) {

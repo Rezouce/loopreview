@@ -1,4 +1,4 @@
-/** Fichiers générés : repliés par défaut dans l'interface. */
+/** Generated files: collapsed by default in the UI. */
 const PATTERNS = [
   /(^|\/)package-lock\.json$/,
   /(^|\/)npm-shrinkwrap\.json$/,
@@ -24,5 +24,5 @@ const PATTERNS = [
 
 export const isGenerated = (path: string) => PATTERNS.some((re) => re.test(path));
 
-/** Au-delà, un fichier est replié par défaut même s'il n'est pas généré. */
+/** Beyond this, a file is collapsed by default even if it is not generated. */
 export const LARGE_DIFF_LINES = 800;

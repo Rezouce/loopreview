@@ -13,13 +13,13 @@ export interface Repo {
   cleanup: () => void;
 }
 
-/** Dépôt git temporaire : main avec un fichier, puis une branche feat. */
+/** Temporary git repository: main with a file, then a feat branch. */
 export function makeRepo(): Repo {
   const dir = mkdtempSync(join(tmpdir(), "lr-test-"));
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, GIT_AUTHOR_DATE: "", GIT_COMMITTER_DATE: "" } });
   git("init", "-q", "-b", "main");
-  git("config", "user.name", "Humain Test");
+  git("config", "user.name", "Human Test");
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("config", "core.autocrlf", "false");
@@ -36,21 +36,21 @@ export function makeRepo(): Repo {
   return { dir, git, write, commit, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** Configuration isolée : les tests ne touchent jamais à ~/.loopreview. Supprimée à la fin du fichier. */
+/** Isolated configuration: the tests never touch ~/.loopreview. Deleted at the end of the file. */
 export const CONFIG_DIR = mkdtempSync(join(tmpdir(), "lr-config-"));
 afterAll(() => rmSync(CONFIG_DIR, { recursive: true, force: true }));
 
 export const lines = (n: number, prefix = "line") => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join("\n") + "\n";
 
-/** Lance la CLI en mémoire et renvoie code, sortie et erreurs. */
+/** Runs the CLI in memory and returns the exit code, output and errors. */
 export async function lr(dir: string, ...argv: string[]) {
   return lrWith({}, dir, ...argv);
 }
 
-/** Délai des notifications dans les tests : jamais les 10 s réelles. */
+/** Notification delay in the tests: never the real 10 s. */
 export const TEST_DELIVERY = { waitMs: 1500 };
 
-/** Comme lr, avec des variables d'environnement, un dossier personnel (~) ou des délais de notification de test. */
+/** Like lr, with environment variables, a home folder (~) or test notification delays. */
 export async function lrWith(opts: { env?: Record<string, string>; home?: string; waitMs?: number }, dir: string, ...argv: string[]) {
   let out = "";
   let err = "";

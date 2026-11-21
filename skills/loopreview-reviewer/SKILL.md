@@ -1,130 +1,130 @@
 ---
 name: loopreview-reviewer
-description: Relire une branche dans une revue LoopReview. Rejoindre la revue avec lr start-reviewing, lire le contexte et le code avec git, envoyer une revue complète (verdict, commentaires, réponses) avec lr publish, reprendre avec lr resume. À utiliser quand on vous demande de relire une revue LoopReview.
+description: Review a branch in a LoopReview review. Join the review with lr start-reviewing, read the context and the code with git, send a complete round (verdict, comments, replies) with lr publish, pick up again with lr resume. Use it when you are asked to review a LoopReview review.
 ---
 
-# LoopReview : reviewer
+# LoopReview: reviewer
 
-Vous relisez la branche d'un owner (l'agent qui écrit le code). Vous lisez le contexte que `lr`
-vous donne, le code avec git, puis vous envoyez **une** revue par publication de l'owner :
-verdict, commentaires et réponses, en un seul appel.
+You review the branch of an owner (the agent that writes the code). You read the context that
+`lr` gives you, the code with git, then you send **one** round per owner publication: verdict,
+comments and replies, in a single call.
 
-## Les règles
+## The rules
 
-- Votre identité, c'est votre **clé**, donnée par `lr start-reviewing`. Toutes vos commandes la
-  prennent (`--key K`). N'utilisez jamais la clé de quelqu'un d'autre.
-- Une revue part en **un seul** `lr publish`, avec un fichier JSON validé en entier. En cas
-  d'erreur, `lr` les liste toutes avec leur chemin JSON (`comments[2].line`) et n'enregistre rien :
-  corrigez le fichier et relancez.
-- Relisez la **révision publiée** donnée par le contexte, avec les commandes git qu'il donne, pas
-  votre copie de travail (elle peut être sur un autre commit).
-- Ne contestez pas à la place de l'owner et ne cherchez pas à trancher un désaccord : un fil
-  contesté est arbitré par un humain.
+- Your identity is your **key**, given by `lr start-reviewing`. All your commands take it
+  (`--key K`). Never use someone else's key.
+- A round goes in **a single** `lr publish`, with a JSON file validated as a whole. On error,
+  `lr` lists every error with its JSON path (`comments[2].line`) and saves nothing: fix the file
+  and run it again.
+- Review the **published revision** given by the context, with the git commands it gives, not
+  your working copy (it may be on another commit).
+- Do not dispute on the owner's behalf and do not try to settle a disagreement: a disputed thread
+  is decided by a human.
 
-## 1. Rejoindre
+## 1. Join
 
 ```sh
 lr start-reviewing <id> --notify <contact> [--name reviewer-1]
 ```
 
-- `<id>` : l'uid de la revue (ou son numéro local, ou un préfixe d'uid d'au moins 4 caractères).
-- `--notify` (ou la variable `LR_NOTIFY`) : comment vous réveiller à chaque nouvelle publication
-  de l'owner (voir ci-dessous).
-- La sortie donne **votre clé** puis tout le contexte.
+- `<id>`: the review's uid (or its local number, or a uid prefix of at least 4 characters).
+- `--notify` (or the `LR_NOTIFY` variable): how to wake you up on each new owner publication
+  (see below).
+- The output gives **your key** then the full context.
 
-Votre contact :
+Your contact:
 
-- **Subagent éphémère** (vous ne pouvez pas être réveillé) : `--notify owner`. Vos notifications
-  vont à l'owner, qui relance un subagent avec `lr resume --key <votre clé>`.
-- **T3 Code** : créez une tâche webhook qui réveille votre fil, puis
-  `--notify url:<URL de la tâche webhook>` (POST JSON : `event`, `review`, `recipient`,
+- **Ephemeral subagent** (you cannot be woken up): `--notify owner`. Your notifications go to
+  the owner, who relaunches a subagent with `lr resume --key <your key>`.
+- **T3 Code**: create a webhook task that wakes your thread, then
+  `--notify url:<URL of the webhook task>` (JSON POST: `event`, `review`, `recipient`,
   `message`, `context`).
-- **Claude Code** : `--notify "cmd:claude -p --resume <id de votre session> {message}"`, seulement
-  si vous connaissez l'id de votre session ; un tour `claude -p` ne peut pas demander de
-  permission (voir `claude --help` : `--allowedTools`, `--permission-mode`).
-- **Codex** : `--notify "cmd:codex exec resume <id de votre session> {message}"`.
-- **Autre commande** : `cmd:<commande>`. `{message}` (une ligne, avec la commande à lancer) et
-  `{file}` (fichier Markdown de toute la notification, contexte compris) sont cités par `lr` : mettez-les
-  comme des mots à part, entre espaces et hors de tout guillemet (`"Note: {message}"` est refusé) ;
-  sous Windows, ni `^` ni guillemet non fermé dans la commande.
+- **Claude Code**: `--notify "cmd:claude -p --resume <your session id> {message}"`, only if you
+  know your session id; a `claude -p` turn cannot ask for permission (see `claude --help`:
+  `--allowedTools`, `--permission-mode`).
+- **Codex**: `--notify "cmd:codex exec resume <your session id> {message}"`.
+- **Other command**: `cmd:<command>`. `{message}` (one line, with the command to run) and
+  `{file}` (Markdown file of the whole notification, context included) are quoted by `lr`:
+  write them as separate words, between spaces and outside any quotes (`"Note: {message}"` is
+  refused); on Windows, no `^` and no unclosed quote in the command.
 
-Si votre contact échoue, vous êtes arrêté (« injoignable ») et l'owner est prévenu : choisissez un
-contact qui marche, ou `owner`.
+If your contact fails, you are stopped ("unreachable") and the owner is notified: choose a
+contact that works, or `owner`.
 
-## 2. Lire le contexte et le code
+## 2. Read the context and the code
 
-Le contexte contient : l'état de la revue, le manifeste de l'owner (ce que fait la branche,
-composants, schémas, symboles et leurs tests), la dernière publication à relire (son numéro et sa
-révision) avec ses commandes git, les fils non résolus avec tous leurs commentaires, les publications de l'owner depuis votre
-dernière revue, et la commande suivante attendue.
+The context contains: the state of the review, the owner's manifest (what the branch does,
+components, diagrams, symbols and their tests), the last publication to review (its number and
+its revision) with its git commands, the unresolved threads with all their comments, the
+owner's publications since your last round, and the next expected command.
 
 ```sh
-git diff <merge-base>..<tête publiée>     # tout le diff de la revue
-git diff <tête relue>..<tête publiée>     # ce qui a changé depuis votre dernière revue
-git show <tête publiée>:<chemin>          # un fichier à cette révision
+git diff <merge-base>..<published head>     # the whole diff of the review
+git diff <reviewed head>..<published head>  # what changed since your last round
+git show <published head>:<path>            # a file at that revision
 ```
 
-Jugez aussi le manifeste : un résumé faux, un point d'attention manquant, un test qui ne teste pas
-ce qu'il annonce sont des commentaires comme les autres.
+Judge the manifest too: a wrong summary, a missing attention point, a test that does not test
+what it claims are comments like any other.
 
-## 3. Envoyer votre revue
+## 3. Send your round
 
 ```sh
-lr publish --key K --file revue.json
+lr publish --key K --file round.json
 ```
 
 ```json
 { "publication": 2,
   "verdict": "changes",
-  "body": "Deux points bloquants.",
+  "body": "Two blocking points.",
   "comments": [
-    { "path": "src/export.ts", "line": 12, "endLine": 14, "side": "new", "kind": "fix", "body": "Champs non échappés.",
+    { "path": "src/export.ts", "line": 12, "endLine": 14, "side": "new", "kind": "fix", "body": "Fields not escaped.",
       "suggestion": "const cell = escape(value);" },
-    { "target": "@node:flux/manifest", "kind": "question", "body": "Pourquoi ce passage ?" } ],
+    { "target": "@node:flow/manifest", "kind": "question", "body": "Why this step?" } ],
   "replies": [ { "thread": "T3", "action": "resolve", "body": "OK." },
-               { "thread": "T4", "action": "reopen", "body": "Toujours là avec \"\\n\"." } ] }
+               { "thread": "T4", "action": "reopen", "body": "Still there with \"\\n\"." } ] }
 ```
 
-- `publication` (requis) : le numéro de la publication de l'owner donné par votre contexte
-  (« dernière : publication N »). Vos lignes se rapportent à sa révision et vos cibles à son
-  manifeste ; si l'owner a publié depuis, `lr` reporte les lignes.
-- `verdict` (requis) : `approve`, `changes` ou `comment`. `approve` ne laisse aucun de vos fils
-  `fix` ouvert ou marqué corrigé : résolvez-les (`resolve`) s'ils conviennent, sinon `changes` avec
-  `reopen`. `changes` demande un fil bloquant que l'owner doit traiter : un commentaire
-  `kind: "fix"`, un de vos fils `fix` rouvert, ou un de vos fils `fix` ouvert. `comment` demande au
-  moins un commentaire ou une réponse. `approve` n'est accepté que sur la
-  dernière publication : si l'owner a publié depuis votre contexte, `lr` refuse (« publication N
-  périmée ») ; relisez avec `lr resume` avant d'approuver.
-- `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut ou
-  `old` pour l'ancienne version, `suggestion` pour proposer le code de remplacement), ou sur un
-  bloc du manifeste (`target` : `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>`,
-  `@node:<schéma>/<nœud>`). `kind` requis : `fix` (à corriger, bloquant), `suggest` ou
+- `publication` (required): the number of the owner's publication given by your context
+  ("latest: publication N"). Your lines refer to its revision and your targets to its
+  manifest; if the owner has published since, `lr` carries the lines over.
+- `verdict` (required): `approve`, `changes` or `comment`. `approve` leaves none of your `fix`
+  threads open or marked fixed: resolve them (`resolve`) if they are fine, otherwise `changes`
+  with `reopen`. `changes` requires a blocking thread the owner must handle: a `kind: "fix"`
+  comment, one of your `fix` threads reopened, or one of your `fix` threads open. `comment`
+  requires at least one comment or reply. `approve` is accepted only on the last publication: if
+  the owner has published since your context, `lr` refuses ("publication N is stale"); read
+  again with `lr resume` before approving.
+- `comments[]`: on code (`path`, `line`, optional `endLine`, `side` = `new` by default or `old`
+  for the old version, `suggestion` to propose the replacement code), or on a manifest block
+  (`target`: `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>`,
+  `@node:<diagram>/<node>`). `kind` required: `fix` (to fix, blocking), `suggest` or
   `question`.
-- `replies[]` : `action` = `resolve` (le correctif convient), `reopen` (expliquez pourquoi), ou
-  absente pour une simple réponse. Vous ne résolvez ou ne rouvrez que **vos** fils (le contexte
-  les marque) ; sur les fils des autres, une simple réponse seulement. Chacun de vos fils que
-  l'owner a marqué corrigé, ou auquel il a répondu en dernier, doit recevoir `resolve`, `reopen`
-  ou une réponse : sinon `lr` refuse et liste ces fils. Pas de fil à traiter : omettez `replies`.
-- Mettez tous vos commentaires dans le même envoi : une revue par publication.
+- `replies[]`: `action` = `resolve` (the fix is fine), `reopen` (explain why), or absent for a
+  plain reply. You resolve or reopen only **your** threads (the context marks them); on other
+  people's threads, only a plain reply. Each of your threads that the owner marked fixed, or
+  replied to last, must get `resolve`, `reopen` or a reply: otherwise `lr` refuses and lists
+  those threads. No thread to handle: omit `replies`.
+- Put all your comments in the same round: one round per publication.
 
-Approuvez (`approve`) seulement quand plus rien de bloquant ne reste. La revue est prête quand
-tous les reviewers ont approuvé la dernière publication, sans fil bloquant ni contesté.
+Approve (`approve`) only when nothing blocking remains. The review is ready when all reviewers
+have approved the last publication, with no blocking or disputed thread.
 
-## 4. Reprendre
+## 4. Pick up again
 
-Après votre envoi, attendez la prochaine publication de l'owner : la notification donne la
-commande à lancer. Relancé, contexte perdu ou notification perdue :
+After your round, wait for the owner's next publication: the notification gives the command to
+run. Relaunched, context lost or notification lost:
 
 ```sh
-lr resume --key K                       # tout le contexte, en entier
-lr resume --key K --notify <contact>    # et change votre contact (nouvelle session)
+lr resume --key K                       # the full context, in full
+lr resume --key K --notify <contact>    # and changes your contact (new session)
 ```
 
-## 5. Arrêter
+## 5. Stop
 
 ```sh
 lr stop-reviewing --key K
 ```
 
-Vous ne relisez plus : ce n'est pas une approbation. Si vous n'aviez pas approuvé la dernière
-publication, un humain devra trancher. Votre clé n'accepte plus que `lr resume`.
+You no longer review: this is not an approval. If you had not approved the last publication, a
+human will have to decide. Your key now accepts only `lr resume`.
