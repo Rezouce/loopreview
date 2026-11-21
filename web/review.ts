@@ -1770,16 +1770,49 @@ export function mountReview(
   const plan = () =>
     sendPlan({ author: isAuthor(), archRequested: S.data!.summary.architecture.state === "requested", threads: threads(), me: me() });
 
+  /**
+   * Montre l'éditeur en cours où qu'il soit (autre onglet, fichier plié, panneau d'architecture fermé),
+   * y met le focus et rend l'endroit, pour le message.
+   */
+  function revealComposer(c: Composer): string {
+    let where = "";
+    if (c.target) {
+      where = targetShort(c.target, manifestData());
+      const t = c.target;
+      if (t.type === "component" || t.type === "node") S.arch.sel = t;
+      const tab = targetTab(t);
+      if (S.tab !== tab) go(tab);
+    } else {
+      const mv = S.data!.manifest;
+      const sym = c.test?.key ? Number(c.test.key.split(":")[0]) : null;
+      // Commentaire sur un test : il vit dans le panneau de son symbole, dans le fichier du symbole.
+      if (sym !== null && mv) S.symOpen.add(sym);
+      const fs = sym !== null && mv ? S.files.find((x) => x.f.path === mv.symbols[sym]!.path) : c.f >= 0 ? S.files[c.f] : undefined;
+      if (fs) S.collapsed.delete(fs.f.path);
+      if (c.test) where = `${c.test.path} · ${lineLabel({ ...c.test, side: "new" })}`;
+      else if (fs) where = `${fs.f.path} · ${lineLabel(c.pos ?? selToInput(fs, c.a, c.b))}`;
+      if (S.tab !== "code") go("code");
+    }
+    render();
+    focusComposer(false);
+    return where;
+  }
+
   /** Envoi direct, sans fenêtre : des commentaires demandent des changements, aucun approuve. */
   async function doSend() {
     if (!S.data) return;
     if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
     // Sans fenêtre de confirmation, un commentaire ou une réponse encore en saisie partirait sans compter.
     const c = S.composer;
-    if ((c && (c.text.trim() || c.sugg?.trim())) || S.reply?.text.trim()) {
-      toast("Un commentaire est en cours de saisie : ajoutez-le (Ctrl+Entrée) ou annulez-le avant d'envoyer.", true);
-      if (c) focusComposer(false);
-      else $<HTMLTextAreaElement>(".reply .ta")?.focus();
+    if (c && (c.text.trim() || c.sugg?.trim())) {
+      toast(`Un commentaire est en cours de saisie (${revealComposer(c)}) : ajoutez-le (Ctrl+Entrée) ou annulez-le avant d'envoyer.`, true);
+      return;
+    }
+    const r = S.reply;
+    if (r?.text.trim()) {
+      toast(`Une réponse à T${r.tid} est en cours de saisie : ajoutez-la ou annulez-la avant d'envoyer.`, true);
+      await jumpTo(r.tid);
+      $<HTMLTextAreaElement>(".reply .ta")?.focus({ preventScroll: true });
       return;
     }
     S.busy = true;
