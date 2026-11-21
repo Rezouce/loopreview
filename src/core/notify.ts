@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { displayName, lastPublication, onLastPublication, ownerOf, publications, reviewersOf } from "./approval.ts";
 import { buildContext } from "./context.ts";
 import { VERDICT_LABEL } from "./feedback.ts";
-import { notifyLabel, quotedMarker, type KeyRef } from "./keys.ts";
+import { commandProblem, MARKER, notifyLabel, type KeyRef } from "./keys.ts";
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Round, Uid } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 
@@ -94,19 +94,18 @@ export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS):
 
 const seconds = (ms: number) => (ms >= 1000 && ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`);
 
-/** Citation POSIX (sh) : entre apostrophes, rien n'y est interprété. */
-export const shQuote = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
-
 /**
- * Remplace `{message}` et `{file}` dans une commande, cités pour le shell de la plateforme.
- * - sh : la valeur entre apostrophes, littérale.
+ * Remplace `{message}` et `{file}` dans une commande, cités pour le shell de la plateforme. Les
+ * valeurs passent toujours par l'environnement (`LR_MESSAGE`, `LR_FILE`), jamais dans la commande.
+ * - sh : `"$LR_MESSAGE"` et `"$LR_FILE"`. sh n'analyse jamais à nouveau le résultat d'un
+ *   développement : aucun contexte autour du marqueur ne peut exécuter la valeur.
  * - cmd.exe : `"%LR_MESSAGE%"`, la valeur passant par l'environnement. cmd.exe ne réinterprète pas
  *   le texte d'une variable développée, et entre guillemets `& | < > ^` restent littéraux ; la valeur
  *   ne contient donc aucun guillemet (remplacés par des apostrophes), seule façon d'empêcher d'en
  *   sortir, y compris quand la commande est un fichier .cmd qui relaie ses arguments (`%*`). Les
  *   barres obliques inverses finales sont doublées pour que le programme ne lise pas `\"`.
- * Un marqueur placé dans une chaîne citée de la commande est refusé (`quotedMarker`) : la citation
- * de lr s'y retrouverait imbriquée et ne protégerait plus rien.
+ * Une commande que `commandProblem` refuse (marqueur collé ou cité, `^` ou guillemet non fermé
+ * sous Windows) lève une erreur.
  */
 export function expandCommand(
   command: string,
@@ -115,14 +114,15 @@ export function expandCommand(
 ): { command: string; env: Record<string, string> } {
   const win = platform === "win32";
   const message = win ? values.message.replace(/"/g, "'").replace(/(\\+)$/, "$1$1") : values.message;
-  const env: Record<string, string> = { LR_MESSAGE: message, ...(values.file ? { LR_FILE: values.file } : {}) };
+  // LR_FILE toujours défini : une valeur héritée de l'environnement ne doit pas passer pour la nôtre.
+  const env: Record<string, string> = { LR_MESSAGE: message, LR_FILE: values.file ?? "" };
   const quoted = (name: "message" | "file") => {
-    if (win) return name === "message" ? '"%LR_MESSAGE%"' : '"%LR_FILE%"';
-    return shQuote(name === "message" ? values.message : (values.file ?? ""));
+    const v = name === "message" ? "LR_MESSAGE" : "LR_FILE";
+    return win ? `"%${v}%"` : `"$${v}"`;
   };
-  const refused = quotedMarker(command);
+  const refused = commandProblem(command, platform);
   if (refused) throw new Error(refused);
-  const out = command.replace(/\{(message|file)\}/g, (_m, name: "message" | "file") => quoted(name));
+  const out = command.replace(MARKER, (_m, before: string, name: "message" | "file") => before + quoted(name));
   return { command: out, env };
 }
 
@@ -134,7 +134,10 @@ export function runCommand(command: string, env: Record<string, string>, waitMs 
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
     try {
-      child = spawn(command, { shell: true, env: { ...process.env, ...env }, stdio: "ignore", detached: true, windowsHide: true });
+      // POSIX : son propre groupe, pour survivre à lr. Windows : un processus détaché n'a pas de console,
+      // et la console que cmd.exe en recrée peut l'arrêter (0xC000013A) ; il survit à lr sans cela.
+      const detached = process.platform !== "win32";
+      child = spawn(command, { shell: true, env: { ...process.env, ...env }, stdio: "ignore", detached, windowsHide: true });
     } catch (e) {
       return resolve({ ok: false, error: `la commande ne démarre pas : ${(e as Error).message}` });
     }
@@ -175,7 +178,7 @@ export async function deliver(notify: DirectNotify, n: Notification, opts: Deliv
   const waitMs = opts.waitMs ?? DELIVERY_WAIT_MS;
   if (notify.kind === "url") return postJson(notify.url, n, waitMs);
   // Contact enregistré avant ce contrôle : refusé à l'envoi plutôt que lancé sans protection.
-  const refused = quotedMarker(notify.command);
+  const refused = commandProblem(notify.command);
   if (refused) return { ok: false, error: refused };
   let file: string | null = null;
   if (notify.command.includes("{file}")) {

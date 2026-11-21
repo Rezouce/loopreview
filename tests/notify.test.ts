@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Agents, type CreateResult } from "../src/core/agents.ts";
 import type { Actor, Notify } from "../src/core/model.ts";
-import { parseNotify, quotedMarker } from "../src/core/keys.ts";
-import { deliver, expandCommand, Notifier, shQuote, type Notification } from "../src/core/notify.ts";
+import { commandProblem, parseNotify } from "../src/core/keys.ts";
+import { deliver, expandCommand, Notifier, type Notification } from "../src/core/notify.ts";
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen } from "../src/server/server.ts";
@@ -180,41 +180,64 @@ describe("envoi par commande", () => {
     for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`)).toBe(false);
   });
 
-  it("forme la commande de chaque plateforme avec des marqueurs nus", () => {
+  it("forme la commande de chaque plateforme : les valeurs passent par l'environnement", () => {
     const values = { message: `it's "ok" $HOME %PATH% & x\\`, file: "/tmp/n.md" };
     expect(expandCommand("notify {message} --file {file}", values, "linux")).toEqual({
-      command: `notify ${shQuote(values.message)} --file '/tmp/n.md'`,
+      command: `notify "$LR_MESSAGE" --file "$LR_FILE"`,
       env: { LR_MESSAGE: values.message, LR_FILE: "/tmp/n.md" },
     });
-    expect(shQuote(values.message)).toBe(`'it'\\''s "ok" $HOME %PATH% & x\\'`);
     expect(expandCommand(`notify {message} {file}`, values, "win32")).toEqual({
       command: `notify "%LR_MESSAGE%" "%LR_FILE%"`,
       env: { LR_MESSAGE: `it's 'ok' $HOME %PATH% & x\\\\`, LR_FILE: "/tmp/n.md" },
     });
+    // Sans {file} : LR_FILE vide, jamais une valeur héritée.
+    expect(expandCommand("notify {message}", { message: "x", file: null }, "linux").env).toEqual({ LR_MESSAGE: "x", LR_FILE: "" });
   });
 
-  it("refuse un marqueur placé dans une chaîne entre guillemets, à l'enregistrement comme à l'envoi", async () => {
-    const quoted = [
+  it("refuse un marqueur collé, cité, ou une commande ambiguë pour cmd.exe, à l'enregistrement comme à l'envoi", async () => {
+    const both = [
       `echo "Note: {message}"`,
-      `echo 'Note: {message}'`,
       `echo "{message}"`,
       `notify --file '{file}'`,
-      // sh : \" ne ferme pas la chaîne ; cmd.exe : l'apostrophe compte aussi.
+      `echo x{message}`,
+      `echo \\{message} '`,
+      // sh : \" ne ferme pas la chaîne ; cmd.exe : guillemet non fermé.
       `echo "a\\" {message} "`,
-      `echo it's {message}`,
     ];
-    for (const c of quoted) {
-      expect(quotedMarker(c), c).toContain("est dans une chaîne entre guillemets");
-      expect(() => parseNotify(`cmd:${c}`, "owner"), c).toThrow(/lr le cite lui-même. Mettez le marqueur nu/);
-      expect(() => expandCommand(c, { message: "x", file: "/f" }, "linux"), c).toThrow(/entre guillemets/);
-      expect(() => expandCommand(c, { message: "x", file: "/f" }, "win32"), c).toThrow(/entre guillemets/);
+    const onlySh = [`echo 'Note: {message} x'`, `echo it's {message}`];
+    const onlyWin = [`echo '"' {message}`, `echo ^"x" {message}`, `echo ^ {message}`, `echo "a {message}`];
+    const check = (c: string, platform: NodeJS.Platform, refused: boolean) => {
+      expect(commandProblem(c, platform) !== null, `${platform} : ${c}`).toBe(refused);
+      if (refused) expect(() => expandCommand(c, { message: "x", file: "/f" }, platform), `${platform} : ${c}`).toThrow();
+    };
+    for (const c of both) for (const p of ["linux", "win32"] as const) check(c, p, true);
+    for (const c of onlySh) (check(c, "linux", true), check(c, "win32", false));
+    for (const c of onlyWin) check(c, "win32", true);
+    for (const c of [`echo {message}`, `echo "Note :" {message} '{x}' {file}`, `"C:\\Program Files\\n.exe" {message}`, `echo $'\\' {message} '`]) {
+      check(c, "win32", false);
     }
-    for (const c of [`echo {message}`, `echo "Note :" {message} '{x}' {file}`, `"C:\\Program Files\\n.exe" {message}`]) expect(quotedMarker(c), c).toBeNull();
+    expect(commandProblem(`echo "Note: {message} fin"`, "win32")).toContain("lr le cite lui-même. Mettez le marqueur nu");
+    expect(commandProblem(`echo x{message}`, "linux")).toContain("doit être un mot à part");
+    expect(commandProblem(`echo ^"x" {message}`, "win32")).toContain("sous Windows, n'utilisez ni ^ ni guillemets non fermés dans cmd:");
+    for (const c of both) expect(() => parseNotify(`cmd:${c}`, "owner"), c).toThrow(/^--notify : /);
     // Contact enregistré avant ce contrôle : l'envoi échoue au lieu de lancer la commande.
     const out = join(scratch, "jamais.json");
-    const res = await deliver({ kind: "cmd", command: `"${process.execPath}" "${script}" ok "${out}" "Note: {message}"` }, notification("x"), { waitMs: 5000 });
+    const res = await deliver({ kind: "cmd", command: `"${process.execPath}" "${script}" ok "${out}" "Note: {message} fin"` }, notification("x"), { waitMs: 5000 });
     expect(res).toEqual({ ok: false, error: expect.stringContaining("{message} est dans une chaîne entre guillemets") });
     expect(existsSync(out)).toBe(false);
+  });
+
+  // Les contournements trouvés en revue : passés au vrai shell, ils sont refusés ou n'exécutent rien.
+  const bypasses = [`echo '"' {message}`, `echo ^"x" {message}`, `echo \\{message} '`, `echo $'\\' {message} '`];
+
+  it("n'exécute rien avec les contournements connus, par le shell de la plateforme", async () => {
+    const pwned = join(scratch, "pwned-cmd");
+    const message = `titre & echo PWNED > ${pwned}1 & rem $(touch ${pwned}2) \`touch ${pwned}3\` ; touch ${pwned}4`;
+    for (const c of bypasses) {
+      const res = await deliver({ kind: "cmd", command: c }, notification(message), { waitMs: 3000 });
+      expect(res.ok === false || res.ok === true, c).toBe(true);
+    }
+    for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`), `${pwned}${i}`).toBe(false);
   });
 
   const hasSh = spawnSync("sh", ["-c", "exit 0"]).status === 0;
@@ -233,6 +256,25 @@ describe("envoi par commande", () => {
     expect(got.message).toBe(message);
     expect(got.file).toBe("# Notification\n");
     for (const i of [1, 2, 3, 4, 5]) expect(existsSync(`${pwned}${i}`)).toBe(false);
+  });
+
+  it.skipIf(!hasSh)("n'exécute rien avec les contournements connus, sous sh", () => {
+    const pwned = join(scratch, "pwned-sh-bypass").replace(/\\/g, "/");
+    const message = `x $(touch ${pwned}1) \`touch ${pwned}2\` y ; touch ${pwned}3 & touch ${pwned}4`;
+    const ran: string[] = [];
+    for (const c of bypasses) {
+      let expanded: ReturnType<typeof expandCommand>;
+      try {
+        expanded = expandCommand(c, { message, file: null }, "linux");
+      } catch {
+        continue; // refusée
+      }
+      ran.push(c);
+      spawnSync("sh", ["-c", expanded.command], { cwd: scratch, env: { ...process.env, ...expanded.env } });
+    }
+    // Celles qui passent le contrôle (lecture des guillemets correcte) s'exécutent sans effet.
+    expect(ran).toEqual([`echo '"' {message}`, `echo ^"x" {message}`, `echo $'\\' {message} '`]);
+    for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`), `${pwned}${i}`).toBe(false);
   });
 });
 

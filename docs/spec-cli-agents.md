@@ -353,15 +353,20 @@ de l'owner. Pas de relais quand l'owner reçoit déjà l'événement (fermeture)
 - `cmd` : lancée par le shell de la plateforme, sans attendre la fin : succès si elle tourne encore
   après 10 s ou si elle s'est terminée avec le code 0 ; échec si elle sort avant avec un autre code ou
   ne démarre pas.
-- Citation des marqueurs. sh : la valeur entre apostrophes. cmd.exe : `"%LR_MESSAGE%"` et
-  `"%LR_FILE%"`, la valeur passant par l'environnement (cmd.exe ne réinterprète pas le texte d'une
-  variable développée ; entre guillemets, `& | < > ^` restent littéraux). Sous Windows, les
-  guillemets du message deviennent des apostrophes : c'est la seule façon sûre d'empêcher d'en
-  sortir, même quand la commande est un fichier `.cmd` qui relaie `%*`. Un marqueur placé dans une
-  chaîne entre guillemets ou apostrophes de la commande (`"Note: {message}"`) est refusé par
-  `parseNotify`, et à l'envoi pour un contact déjà enregistré : la citation de `lr` s'y retrouverait
-  imbriquée et le titre de la revue ou un nom pourrait lancer des commandes. `LR_MESSAGE` et
-  `LR_FILE` sont aussi dans l'environnement de la commande sur toutes les plateformes.
+- Citation des marqueurs : les valeurs passent toujours par l'environnement (`LR_MESSAGE`,
+  `LR_FILE`), jamais dans le texte de la commande.
+  - sh : `"$LR_MESSAGE"` et `"$LR_FILE"`. sh n'analyse jamais à nouveau le résultat d'un
+    développement : aucun contexte autour du marqueur ne peut exécuter la valeur.
+  - cmd.exe : `"%LR_MESSAGE%"` et `"%LR_FILE%"`. cmd.exe ne réinterprète pas le texte d'une
+    variable développée, et entre guillemets `& | < > ^` restent littéraux. Les guillemets du
+    message deviennent des apostrophes : c'est la seule façon sûre d'empêcher d'en sortir, même
+    quand la commande est un fichier `.cmd` qui relaie `%*`.
+- Règles de la commande, vérifiées par `parseNotify` et à l'envoi (pour un contact déjà enregistré) :
+  - un marqueur est un mot à part : précédé du début ou d'un espace, suivi de la fin ou d'un espace
+    (`x{message}`, `\{message}`, `'{file}'` sont refusés) ;
+  - il n'est pas dans une chaîne entre guillemets de la commande (`"Note: {message} x"`) ;
+  - sous Windows, la commande ne contient ni `^` ni guillemet non fermé (seul `"` compte pour
+    cmd.exe, pas `'`) : sinon la protection des guillemets ne tient plus.
 - `url` : dès que le code HTTP est connu, la réponse et la socket sont fermées (un corps sans fin ne
   retient pas `lr`).
 - `{file}` : un fichier Markdown dans un dossier temporaire `lr-notify-*`, laissé en place (la
