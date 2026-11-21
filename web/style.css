@@ -192,6 +192,8 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 
 .diff { overflow: auto; min-width: 0; position: relative; }
 .file { border-bottom: 1px solid var(--border); }
+/* Les fichiers hors écran ne sont ni mis en page ni peints : un diff de milliers de lignes reste fluide. */
+.file:not(.collapsed) { content-visibility: auto; contain-intrinsic-size: auto 800px; }
 .fhead { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px 0 6px; background: var(--card); border-bottom: 1px solid var(--border); font-size: 12px; }
 .chev { width: 20px; height: 20px; border-radius: 4px; color: var(--muted); flex: none; }
 .chev:hover { background: var(--secondary); }
@@ -232,6 +234,14 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .dim { opacity: 0.35; }
 .addc { position: absolute; left: -9px; top: 2px; width: 16px; height: 16px; border-radius: 4px; background: var(--brand); color: #fff; font: 600 13px/16px var(--font-sans); text-align: center; display: none; cursor: pointer; z-index: 2; user-select: none; }
 .row:hover .addc, .side:hover .addc { display: block; }
+/* Tests de la ligne : au survol, à droite, comme le « + » pour commenter à gauche. */
+.addt { position: absolute; right: 8px; top: 1px; z-index: 2; display: none; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 9px; font: 600 10.5px/1 var(--font-sans); color: var(--brand-fg); background: color-mix(in srgb, var(--brand) 14%, var(--card)); border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); cursor: pointer; user-select: none; }
+.thread.sending { opacity: 0.7; }
+.thread.sending .when { animation: pulse 1.4s infinite; }
+.composer.busy { opacity: 0.6; pointer-events: none; cursor: progress; }
+.addt.none { color: var(--muted); background: var(--secondary); border-color: var(--border); }
+.row:hover .addt, .side:hover .addt, .addt.on { display: inline-flex; }
+.addt.on { background: var(--brand); color: #fff; border-color: var(--brand); }
 .kw { color: var(--s-kw); } .str { color: var(--s-str); } .num { color: var(--s-num); } .fn { color: var(--s-fn); } .ty { color: var(--s-ty); } .com { color: var(--muted); font-style: italic; }
 .inv { font-size: 9.5px; padding: 0 3px; margin: 0 1px; border-radius: 3px; color: var(--warning); border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent); vertical-align: 1px; }
 .gap { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 52px; background: color-mix(in srgb, var(--info) 8%, transparent); color: var(--info); font-family: var(--font-sans); font-size: 11.5px; cursor: pointer; }
@@ -321,12 +331,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .mh h3 { margin: 0; font-size: 15px; }
 .x { margin-left: auto; width: 26px; height: 26px; border-radius: 6px; color: var(--muted); flex: none; }
 .x:hover { background: var(--secondary); }
-.verdicts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 12px 0 10px; }
-.vd { border: 1px solid var(--border); border-radius: 8px; padding: 8px 9px; text-align: left; display: flex; flex-direction: column; gap: 2px; }
-.vd b { font-size: 12.5px; }
-.vd span { font-size: 11px; color: var(--muted); }
-.vd.on { border-color: var(--vc); background: color-mix(in srgb, var(--vc) 12%, transparent); }
-.v-comment { --vc: var(--info); } .v-approve { --vc: var(--success); } .v-changes { --vc: var(--destructive); }
 .modal .ta { width: 100%; min-height: 56px; resize: vertical; }
 .plabel { margin: 12px 0 4px; font-size: 11.5px; font-weight: 600; }
 .prompt { margin: 0; max-height: 260px; overflow: auto; background: var(--code-bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font: 11px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -402,7 +406,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 
 @media (max-width: 760px) {
   .board { grid-template-columns: 1fr 1fr; }
-  .verdicts { grid-template-columns: 1fr; }
   .row2 { grid-template-columns: 1fr; }
   .status { display: none; }
   .row { grid-template-columns: 34px 34px 14px minmax(0, 1fr); }
@@ -483,10 +486,11 @@ button.ref:hover { border-color: currentColor; }
 .overlay.lb { cursor: zoom-out; }
 .lb img { max-width: 96vw; max-height: 88vh; object-fit: contain; border-radius: 8px; box-shadow: var(--shadow); background: var(--card); }
 .lb .x { position: fixed; top: 12px; right: 12px; background: var(--popover); border: 1px solid var(--border); }
-.chk { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin: 0 0 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 12.5px; cursor: pointer; }
-.chk input { margin-top: 3px; accent-color: var(--brand); }
-.chk > span { display: flex; flex-direction: column; gap: 2px; }
-.chk .mut { font-size: 11.5px; }
+.lb img[hidden] { display: none; }
+.lbnav { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 4px 8px 4px 4px; background: var(--popover); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); cursor: default; }
+.lbnav .seg { background: var(--card); }
+.lbnav .mut { font-size: 11px; }
+@media (hover: none) { .lbnav .mut { display: none; } .lbnav { padding-right: 4px; } }
 .pgroup.sans { font-family: var(--font-sans); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 
 .arch { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); position: relative; }
@@ -504,6 +508,10 @@ button.ref:hover { border-color: currentColor; }
 .kv > span:last-child { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .dgc .desc { margin-top: 6px; }
 .zoom { display: inline-flex; gap: 4px; }
+.dgpair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.dgside { min-width: 0; }
+.dgside .dgbox { margin-top: 0; }
+@media (max-width: 900px) { .dgpair { grid-template-columns: minmax(0, 1fr); } }
 .dgbox { margin-top: 10px; overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: 8px; background: var(--code-bg); overscroll-behavior: contain; }
 .dg { display: block; margin: 0 auto; height: auto; }
 .dg .s-added { --kc: var(--success); }

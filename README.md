@@ -53,17 +53,19 @@ lr serve          # ouvre http://127.0.0.1:4747
   déplacer) ; retirer un projet ne touche pas à ses revues.
 - Cliquez un numéro de ligne pour commenter, ou glissez pour une plage. Vous pouvez aussi
   sélectionner du texte dans le code pour citer un passage.
-- Chaque commentaire a un type : à corriger (bloquant), suggestion, question, détail, bien vu.
+- Chaque commentaire a un type : à corriger (bloquant), suggestion ou question.
   « Proposer du code » joint une modification.
-- Les commentaires restent des brouillons jusqu'à « Envoyer la revue », qui les publie d'un
-  coup avec un verdict. La fenêtre d'envoi montre le message exact que les agents recevront.
+- Les commentaires restent des brouillons jusqu'à l'envoi, d'un clic et sans fenêtre : avec des
+  commentaires, « Envoyer la revue » demande des changements ; sans commentaire, le bouton devient
+  « Approuver la revue ». Si l'auteur attend un avis sur l'architecture, le verdict porte sur elle.
 - « Depuis ma revue » n'affiche que ce qui a changé depuis votre dernière revue.
 - Les fils suivent le code d'un commit à l'autre. Ceux dont le code a changé sont marqués
   « code modifié depuis » et gardent l'extrait d'origine.
 - Un fil contesté par l'auteur demande un arbitrage humain (« Donner raison à … »).
 - Avec un manifeste, l'onglet Code range les fichiers par composant (« Par composant », ou
-  « Par fichier » pour l'ordre du diff), puis « Hors composants ». La pastille « n tests »
-  d'un symbole ouvre son résumé et ses tests, que l'on peut déplier et commenter.
+  « Par fichier » pour l'ordre du diff), puis « Hors composants ». Au survol de n'importe
+  quelle ligne d'un symbole déclaré, une pastille « n tests » apparaît à droite : elle ouvre,
+  sous la ligne, le résumé du symbole et ses tests, que l'on peut déplier et commenter.
 - L'onglet Activité montre l'historique des rounds et l'état des fils.
 - La page se met à jour seule quand un agent écrit ou qu'un commit arrive.
 - Raccourcis : `j`/`k` ligne, `n`/`p` bloc, `]`/`[` fichier, `c` commenter, `v` vu, `?` aide.

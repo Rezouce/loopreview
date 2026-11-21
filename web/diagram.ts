@@ -7,7 +7,7 @@ import { esc } from "./util.ts";
  * Le placement et le filtrage sont des fonctions pures, testées sans navigateur.
  */
 
-/** Changements : tout, coloré par statut. Avant : sans les ajouts. Après : sans les suppressions. */
+/** Changements : l'avant et l'après côte à côte (le placement « changes », avec tout, sert de borne au zoom). Avant : sans les ajouts. Après : sans les suppressions. */
 export type DiagramMode = "changes" | "before" | "after";
 export const DIAGRAM_MODES: [DiagramMode, string][] = [
   ["changes", "Changements"],

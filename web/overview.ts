@@ -46,16 +46,34 @@ export function staleBanner(mv: ManifestView) {
 
 const isVideo = (mediaId: string) => ["mp4", "webm"].includes(extOf(mediaId));
 
-function mediaSide(ctx: BlockCtx, m: ManifestMedia, side: "before" | "after") {
+const sideLabel = (side: MediaSide) => (side === "before" ? "Avant" : "Après");
+const sideAlt = (m: ManifestMedia, side: MediaSide) => `${m.title} (${sideLabel(side).toLowerCase()})`;
+
+export type MediaSide = "before" | "after";
+export interface LightboxShot {
+  side: MediaSide;
+  label: string;
+  src: string;
+  alt: string;
+}
+
+/** Images d'une capture que le zoom permet de parcourir : l'avant puis l'après, sans les vidéos. */
+export function lightboxShots(m: ManifestMedia, mediaUrl: (mediaId: string) => string): LightboxShot[] {
+  return (["before", "after"] as const).flatMap((side) => {
+    const mid = m[side];
+    return mid && !isVideo(mid) ? [{ side, label: sideLabel(side), src: mediaUrl(mid), alt: sideAlt(m, side) }] : [];
+  });
+}
+
+function mediaSide(ctx: BlockCtx, m: ManifestMedia, side: MediaSide) {
   const mid = m[side];
   if (!mid) return "";
   const url = ctx.mediaUrl(mid);
-  const label = side === "before" ? "Avant" : "Après";
-  const alt = `${m.title} (${label.toLowerCase()})`;
+  const alt = sideAlt(m, side);
   const el = isVideo(mid)
     ? `<video controls preload="metadata" src="${esc(url)}" aria-label="${esc(alt)}"></video>`
-    : `<button class="mimg" data-act="lightbox" data-src="${esc(url)}" data-alt="${esc(alt)}" title="Agrandir"><img src="${esc(url)}" alt="${esc(alt)}" loading="lazy"></button>`;
-  return `<div class="mside"><div class="mlab">${label}</div>${el}</div>`;
+    : `<button class="mimg" data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}" title="Agrandir"><img src="${esc(url)}" alt="${esc(alt)}" loading="lazy"></button>`;
+  return `<div class="mside"><div class="mlab">${sideLabel(side)}</div>${el}</div>`;
 }
 
 export function overviewHTML(ctx: BlockCtx): string {

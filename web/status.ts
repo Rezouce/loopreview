@@ -1,5 +1,5 @@
 import { prBlocked, shownReady } from "../src/core/approval.ts";
-import type { ParticipantView, ReviewView } from "../src/core/model.ts";
+import type { Actor, ParticipantView, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc, plural } from "./util.ts";
@@ -262,4 +262,26 @@ export function decisionHTML(v: StatusView, busy: boolean): string {
       <div class="dopt"><button class="btn${urgent ? " pri" : ""}" data-act="approve" ${a.ok && !busy ? "" : "disabled"}>Approuver</button><span class="mut">${esc(a.text)}</span></div>
       <div class="dopt"><button class="btn" data-act="relaunch" ${busy ? "disabled" : ""}>Relancer les revues…</button><span class="mut">Les verdicts actuels ne comptent plus, les reviewers qui relisent s'arrêtent, et la limite de rounds repart de zéro. L'owner est prévenu pour lancer de nouveaux reviewers.</span></div>
     </div></div>`;
+}
+
+/** Ce que fait le bouton d'envoi : son libellé, le verdict et la portée envoyés, sans fenêtre de confirmation. */
+export interface SendPlan {
+  label: string;
+  verdict?: Verdict;
+  scope?: RoundScope;
+}
+
+/**
+ * Bouton d'envoi d'une revue. L'auteur envoie ses réponses. Un relecteur qui a des commentaires en
+ * brouillon (nouveaux fils, ou réponses autres que « résolu ») demande des changements ; sans
+ * commentaire, il approuve (en envoyant ses éventuels « résolu »). Si l'auteur attend un avis sur
+ * l'architecture, le verdict porte sur elle.
+ */
+export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor }): SendPlan {
+  if (o.author) return { label: "Envoyer la réponse" };
+  const mine = (a: Actor) => a.name === o.me.name;
+  const commented = o.threads.some((t) => (t.draft && mine(t.author)) || t.comments.some((c) => c.draft && mine(c.author) && c.action !== "resolve"));
+  const scope: RoundScope | undefined = o.archRequested ? "architecture" : undefined;
+  if (commented) return { label: scope ? "Envoyer la revue d'architecture" : "Envoyer la revue", verdict: "changes", scope };
+  return { label: scope ? "Approuver l'architecture" : "Approuver la revue", verdict: "approve", scope };
 }
