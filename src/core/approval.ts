@@ -96,6 +96,7 @@ export function reviewerInfos(r: Review): ReviewerInfo[] {
     state: p.stopped?.reason ?? "active",
     counted: counted(r, p),
     verdict: lastVerdict(r, (x) => x.author.pid === p.pid),
+    mission: p.mission ?? null,
   }));
 }
 

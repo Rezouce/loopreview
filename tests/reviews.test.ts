@@ -436,6 +436,32 @@ describe("Manifest", () => {
     expect(reviews.roundFeedback(review.id, round.id)).toContain("# Local review #1: feat: change");
   });
 
+  it("creates general threads on the whole review, manifest or not, filed first in the message", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    // No manifest: the whole review is still a target, and never "missing".
+    const g = reviews.addThread(review.id, claude, { target: { type: "review" }, kind: "fix", body: "The page freezes when scrolling." });
+    expect(g).toMatchObject({ path: "", start: 0, end: 0, sha: "", snippet: [], target: { type: "review" }, kind: "fix" });
+    expect(reviews.view(review.id, claude).threads[0]!.pos).toMatchObject({ missing: false, outdated: false });
+    expect(() => reviews.addThread(review.id, claude, { target: { type: "review" }, body: "x", suggestion: "y" })).toThrow("A thread on the whole review cannot suggest code.");
+    expect(() => reviews.addThread(review.id, claude, { target: { type: "review" }, body: "x", quote: "y" })).toThrow("A thread on the whole review does not quote code.");
+    reviews.describe(review.id, codex, manifestOf(), dir);
+    reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, kind: "suggest", body: "Line" });
+    reviews.addThread(review.id, claude, { target: { type: "summary" }, kind: "question", body: "Clear" });
+    reviews.addThread(review.id, claude, { target: { type: "review" }, kind: "question", body: "Measured on a slow phone?" });
+
+    const md = reviews.preview(review.id, claude, "changes");
+    const order = ["## General", "### T1 · Whole review · To fix (blocking)", "The page freezes", "### T4 · Whole review · Question",
+      "## Overview", "### T3 · Summary · Question", "## src/app.ts", "### T2 · L1 · Suggestion"];
+    const at = order.map((s) => md.indexOf(s));
+    expect(at.every((x) => x >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    reviews.submit(review.id, claude);
+    expect(summarize(reviews.get(review.id))).toMatchObject({ blocking: 1, counts: { open: 4 } });
+    // A new manifest does not touch them.
+    reviews.describe(review.id, codex, manifestOf({ summary: "Another summary." }), dir);
+    expect(reviews.view(review.id, codex).threads.find((t) => t.id === 1)!.pos.missing).toBe(false);
+  });
+
   it("computes the architecture review state without touching the code loop", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex, maxRounds: 1 });
     expect(() => reviews.submit(review.id, codex, { scope: "architecture" })).toThrow(/Nothing to review: send a manifest first/);

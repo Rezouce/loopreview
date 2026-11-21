@@ -1,5 +1,5 @@
 import { nameIn } from "./approval.ts";
-import { targetLabel, targetSection } from "./manifest.ts";
+import { TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
 import type { Actor, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 /** Where a thread sits in the message's revision (after commits and renames). */
@@ -55,8 +55,8 @@ export interface FeedbackInput {
   manifest?: Manifest | null;
 }
 
-/** Order of targeted threads: that of the manifest (summary, attention points, media, components, diagrams). */
-const TARGET_RANK: Record<ThreadTarget["type"], number> = { summary: 0, attention: 1, media: 2, component: 3, node: 4 };
+/** Order of targeted threads: the whole review, then the manifest's order (summary, attention points, media, components, diagrams). */
+const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, component: 4, node: 5 };
 const targetOrder = (t: ThreadTarget) => TARGET_RANK[t.type] * 10_000 + (t.type === "attention" ? t.index : 0);
 
 /** The Markdown message an agent receives for a round sent (or to be sent). */
@@ -111,8 +111,8 @@ export function renderFeedback(i: FeedbackInput): string {
     if (c.suggestion !== undefined) parts.push("", `${fence(c.suggestion)}${langOf(t.path)}`, c.suggestion, fence(c.suggestion));
     items.push({ ...slot(t, pos), text: parts.join("\n") });
   }
-  // Overview, then Architecture, then the files.
-  const sections = ["Overview", "Architecture"].filter((s) => items.some((x) => x.targeted && x.group === s));
+  // General (the whole review), Overview, then Architecture, then the files.
+  const sections = TARGET_SECTIONS.filter((s) => items.some((x) => x.targeted && x.group === s));
   const files = [...new Set(items.filter((x) => !x.targeted).map((x) => x.group))].sort();
   for (const [group, targeted] of [...sections.map((s) => [s, true] as const), ...files.map((p) => [p, false] as const)]) {
     out.push("", `## ${group}`);

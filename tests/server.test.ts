@@ -151,6 +151,20 @@ describe("reviews API", () => {
     expect(text).not.toContain('"id":1');
   });
 
+  it("creates a thread on the whole review, without a manifest, filed under General", async () => {
+    await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
+    const t = await call("POST", `${P}/reviews/1/threads`, { target: { type: "review" }, kind: "fix", body: "The page freezes when scrolling." });
+    expect(t.status).toBe(200);
+    expect(await t.json()).toMatchObject({ id: 1, path: "", start: 0, end: 0, target: { type: "review" }, kind: "fix", draft: true });
+    expect((await call("POST", `${P}/reviews/1/threads`, { target: { type: "review" }, body: "x", suggestion: "y" })).status).toBe(400);
+    const prev = await (await call("POST", `${P}/reviews/1/preview`, { verdict: "changes" })).json();
+    expect(prev.markdown).toContain("## General\n\n### T1 · Whole review · To fix (blocking)\nThe page freezes when scrolling.");
+    await call("POST", `${P}/reviews/1/submit`, { verdict: "changes" });
+    const view = await (await call("GET", `${P}/reviews/1`)).json();
+    expect(view.threads[0]).toMatchObject({ target: { type: "review" }, status: "open", pos: { missing: false } });
+    expect(view.summary.blocking).toBe(1);
+  });
+
   it("opens a review on behalf of the agent that wrote the branch", async () => {
     const created = await (await call("POST", `${P}/reviews`, { base: "main", head: "feat", author: { name: "codex", agent: true } })).json();
     const view = await (await call("GET", `${P}/reviews/${created.id}`)).json();

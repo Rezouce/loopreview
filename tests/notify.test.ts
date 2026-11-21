@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { Agents, type CreateResult } from "../src/core/agents.ts";
 import type { Actor, Notify } from "../src/core/model.ts";
 import { commandProblem, parseNotify } from "../src/core/keys.ts";
-import { deliver, expandCommand, Notifier, type Notification } from "../src/core/notify.ts";
+import { deliver, expandCommand, notificationMarkdown, Notifier, type Notification } from "../src/core/notify.ts";
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen } from "../src/server/server.ts";
@@ -367,9 +367,9 @@ describe("review events", () => {
     expect(await notifier.send(c.review.id, { event: "publication", round: reviews.get(c.review.id).rounds.at(-1)! })).toEqual([]);
   });
 
-  it("relays to the owner, in one notification, those of the reviewers on --notify owner, with their key", async () => {
+  it("relays to the owner, in one notification, those of the reviewers on --notify owner, with their key and mission", async () => {
     const c = create("/e2/owner");
-    const r1 = agents.startReviewing(c.review.uid, { kind: "owner" });
+    const r1 = agents.startReviewing(c.review.uid, { kind: "owner" }, undefined, "Test the whole UI.");
     const r2 = agents.startReviewing(c.review.uid, { kind: "owner" });
     const { reports } = await republish(c);
     const via = `owner (url:${hook.url("/e2/owner")})`;
@@ -383,11 +383,29 @@ describe("review events", () => {
     expect(n).toMatchObject({ event: "publication", recipient: { role: "owner", name: "owner" } });
     expect(n.relay).toEqual({
       via: "owner",
-      reviewers: [r1, r2].map((r) => ({ pid: r.participant.pid, name: r.participant.name, key: r.key, command: `lr resume --key ${r.key}` })),
+      reviewers: [r1, r2].map((r, i) => ({
+        pid: r.participant.pid,
+        name: r.participant.name,
+        key: r.key,
+        command: `lr resume --key ${r.key}`,
+        mission: i === 0 ? "Test the whole UI." : null,
+      })),
     });
     expect(n.message).toBe(
       `LoopReview #${c.review.id} "Export CSV": owner published publication 2 (code review), to review. For your reviewers on --notify owner, ` +
-        `relaunch one subagent per reviewer with its key: "reviewer 1": lr resume --key ${r1.key}; "reviewer 2": lr resume --key ${r2.key}`,
+        `relaunch one subagent per reviewer with its key and give it its mission: "reviewer 1": lr resume --key ${r1.key} (mission: Test the whole UI.); ` +
+        `"reviewer 2": lr resume --key ${r2.key}`,
+    );
+    // The {file} Markdown gives each mission under its relaunch command.
+    const markdown = notificationMarkdown(n);
+    expect(markdown).toContain(
+      `- Relay: "reviewer 1" is an ephemeral subagent (--notify owner): relaunch a subagent with \`lr resume --key ${r1.key}\`\n` +
+        "  Its mission (give it to the subagent word for word): Test the whole UI.",
+    );
+    expect(markdown).toContain("  Its mission (give it to the subagent word for word): none, it reviews the whole branch");
+    // The owner's context lists both, with their relaunch command.
+    expect(n.context).toContain(
+      `- **reviewer 1** · active · no verdict on the latest publication\n  Mission: Test the whole UI.\n  Relaunch: \`lr resume --key ${r1.key}\``,
     );
     expect(local(r1.key).notified).toEqual([reviews.get(c.review.id).rounds.at(-1)!.uid]);
   });

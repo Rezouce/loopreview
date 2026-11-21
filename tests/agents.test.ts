@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Agents, PublishError, type CreateResult } from "../src/core/agents.ts";
 import { buildContext } from "../src/core/context.ts";
 import { KEY, parseNotify, type KeyRef } from "../src/core/keys.ts";
+import { formatTarget, parseTarget, targetExists, targetLabel, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { Actor, Notify } from "../src/core/model.ts";
 import { ReviewError, Reviews } from "../src/core/reviews.ts";
 import { exportReview, mergeInto, type Snapshot } from "../src/core/sync.ts";
@@ -777,5 +778,141 @@ describe("media", () => {
     const id = c.review.manifests[0]!.data.media![0]!.after!;
     expect(id).toMatch(/^[0-9a-f]{12}\.png$/);
     expect(reviews.mediaFile(c.review.id, id)).toContain(String(c.review.id));
+  });
+});
+
+describe("general threads (@review)", () => {
+  it("reads @review, and lists it among the accepted targets", () => {
+    expect(parseTarget("@review")).toEqual({ type: "review" });
+    expect(parseTarget(" @review ")).toEqual({ type: "review" });
+    expect(parseTarget("@review:1")).toBeNull();
+    expect(toTarget({ type: "review", id: "x" })).toEqual({ type: "review" });
+    expect(formatTarget({ type: "review" })).toBe("@review");
+    // The whole review always exists, even without a manifest.
+    expect(targetExists(null, { type: "review" })).toBe(true);
+    expect(targetLabel({ type: "review" }, null)).toBe("Whole review");
+    expect(targetSection({ type: "review" })).toBe("General");
+
+    const c = create();
+    const r = join_(c);
+    const errs = issues(() =>
+      publish(r, {
+        publication: 1,
+        verdict: "changes",
+        comments: [
+          { target: "@reviews", kind: "fix", body: "x" },
+          { target: "@review", path: "src/csv.ts", kind: "fix", body: "x" },
+          { kind: "fix", body: "x" },
+        ],
+      }),
+    );
+    expect(errs).toEqual(expect.arrayContaining([
+      {
+        path: "comments[0].target",
+        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node> (got: "@reviews")',
+      },
+      { path: "comments[1].path", message: "not applicable to a comment with a target (whole review or manifest)" },
+      { path: "comments[2]", message: "path and line (code) or target (@review for the whole review, or a manifest block) required" },
+    ]));
+  });
+
+  it("a fix on @review blocks readiness until the reviewer resolves it", () => {
+    const c = create();
+    const r = join_(c);
+    publish(r, {
+      publication: 1,
+      verdict: "changes",
+      comments: [{ target: "@review", kind: "fix", body: "Measured: the export takes 4 s for 1000 rows." }],
+    });
+    const t = reviews.get(c.review.id).threads[0]!;
+    expect(t).toMatchObject({ target: { type: "review" }, kind: "fix", status: "open", path: "", start: 0 });
+    expect(summary(r)).toMatchObject({ readyForPr: false, blocking: 1 });
+
+    // The owner's context: under the unresolved threads, with its target.
+    const ctx = buildContext(reviews, ownerRef(c));
+    expect(ctx.data.threads[0]).toMatchObject({ id: "T1", target: "@review", label: "Whole review", missing: false });
+    expect(ctx.markdown).toContain("### T1 · Whole review · To fix (blocking) · open\nTarget: `@review`");
+    // The round received: its General section comes first.
+    expect(ctx.data.rounds[0]!.markdown).toContain("## General\n\n### T1 · Whole review · To fix (blocking)");
+
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = fastJoin(',')\n"));
+    const fix = repo.commit("perf");
+    publish(ownerRef(c), { replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Now 0.2 s." }] });
+    expect(summary(r)).toMatchObject({ readyForPr: false, counts: { fixed: 1 } });
+    publish(r, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
+    expect(summary(r)).toMatchObject({ readyForPr: true, blocking: 0, counts: { resolved: 1 } });
+  });
+
+  it("a dispute on @review needs a human decision", () => {
+    const c = create();
+    const r = join_(c);
+    publish(r, { publication: 1, verdict: "changes", comments: [{ target: "@review", kind: "fix", body: "The UI flickers." }] });
+    publish(ownerRef(c), { replies: [{ thread: "T1", action: "dispute", body: "Not reproducible." }] });
+    expect(summary(r).needsHuman).toBe("1 disputed thread to decide");
+  });
+});
+
+describe("reviewer missions (--mission)", () => {
+  it("stores the mission once at join, and refuses an empty or too long one", () => {
+    const c = create();
+    expect(refused(() => agents.startReviewing(c.review.uid, notify, undefined, "  \n "))).toBe(
+      "--mission expects a text: what this reviewer should focus on (leave the option out to review the whole branch).",
+    );
+    expect(refused(() => agents.startReviewing(c.review.uid, notify, undefined, "x".repeat(2001)))).toBe("--mission expects at most 2000 characters (got 2001).");
+    // Nothing was saved by the refused joins.
+    expect(reviews.get(c.review.id).participants).toHaveLength(1);
+    const r = agents.startReviewing(c.review.uid, notify, "ui", "  Test the whole UI.  ");
+    expect(reviews.get(c.review.id).participants.find((p) => p.pid === r.participant.pid)).toMatchObject({ name: "ui", mission: "Test the whole UI." });
+    expect(summary(r).reviewers[0]).toMatchObject({ name: "ui", mission: "Test the whole UI." });
+    expect(reviews.view(c.review.id, human).participants.map((p) => p.mission)).toEqual([null, "Test the whole UI."]);
+  });
+
+  it("gives the reviewer its mission right after the header, or the default one", () => {
+    const c = create();
+    const ui = agents.startReviewing(c.review.uid, notify, "ui", "Test the whole UI.");
+    const plain = join_(c);
+    let ctx = buildContext(reviews, fresh(ui));
+    expect(ctx.data.you.mission).toBe("Test the whole UI.");
+    // Right after the header (and before the manifest).
+    expect(ctx.markdown).toMatch(/\n- Unpublished commits: 0\n\n## Your mission\n\nTest the whole UI\.\n\n## Manifest\n/);
+    expect(ctx.markdown).toContain(
+      "- Reviewers: ui (active, no verdict on the latest publication; mission: Test the whole UI.); reviewer 2 (active, no verdict on the latest publication)",
+    );
+    ctx = buildContext(reviews, plain);
+    expect(ctx.data.you.mission).toBeNull();
+    expect(ctx.markdown).toContain("## Your mission\n\nNo mission given: review the whole branch (correctness, tests, the manifest's claims).\n");
+  });
+
+  it("lists the reviewers for the owner, with a relaunch command only for the local ephemeral ones", () => {
+    const c = create();
+    const eph = agents.startReviewing(c.review.uid, { kind: "owner" }, "regressions", "Check for code regressions.");
+    const direct = agents.startReviewing(c.review.uid, notify, "perf", "Measure performance.");
+    const stopped = agents.startReviewing(c.review.uid, { kind: "owner" }, "gone");
+    agents.stopReviewing(stopped);
+    // A reviewer on another machine (its key and contact are not here): no relaunch command.
+    const s = exportReview(reviews.get(c.review.id));
+    s.review.participants.push({
+      pid: "zzzzzzzzzz", role: "reviewer", name: "remote", agent: true, joinedAt: new Date(Date.now() + 1000).toISOString(), mission: "Test the UI.",
+    });
+    reviews.store.modify(c.review.id, (rv) => (mergeInto(rv, s), true));
+
+    const ctx = buildContext(reviews, ownerRef(c));
+    expect(ctx.data.reviewers.map((x) => [x.name, x.mission, x.relaunch])).toEqual([
+      ["regressions", "Check for code regressions.", `lr resume --key ${eph.key}`],
+      ["perf", "Measure performance.", null],
+      ["gone", null, null],
+      ["remote", "Test the UI.", null],
+    ]);
+    expect(ctx.markdown).toContain(
+      "## Reviewers (4)\n\n" +
+        "- **regressions** · active · no verdict on the latest publication\n  Mission: Check for code regressions.\n" +
+        `  Relaunch: \`lr resume --key ${eph.key}\`\n` +
+        "- **perf** · active · no verdict on the latest publication\n  Mission: Measure performance.\n" +
+        "- **gone** · stop requested · no verdict on the latest publication\n  Mission: none (the whole branch)\n" +
+        "- **remote** · active · no verdict on the latest publication\n  Mission: Test the UI.\n\n" +
+        "Ephemeral reviewers (--notify owner): to relaunch one, start a new subagent with its relaunch command and give it its mission word for word.",
+    );
+    expect(ctx.markdown).not.toContain(direct.key);
+    expect(ctx.markdown).not.toContain("- Reviewers:");
   });
 });

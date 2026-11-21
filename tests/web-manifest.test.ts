@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
+import type { FileView, ManifestDiagram, ManifestView, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
-import { classifyRef, lightboxShots } from "../web/overview.ts";
+import { classifyRef, generalHTML, lightboxShots } from "../web/overview.ts";
 import { defaultTab, parseReviewHash, reviewHash } from "../web/route.ts";
-import { sameTarget, targetKey, targetOrder, targetTab } from "../web/targets.ts";
+import { REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
 const diagram: ManifestDiagram = {
   id: "domain",
@@ -173,6 +173,34 @@ describe("UI: references and targets", () => {
     const m = manifest.current.data;
     expect(targetOrder({ type: "summary" }, m)).toBeLessThan(targetOrder({ type: "attention", index: 0 }, m));
     expect(targetOrder({ type: "component", id: "comments" }, m)).toBeLessThan(targetOrder({ type: "component", id: "articles" }, m));
+  });
+
+  it("puts the whole review first in the overview", () => {
+    expect(targetKey(REVIEW_TARGET)).toBe("review");
+    expect(sameTarget(REVIEW_TARGET, { type: "review" })).toBe(true);
+    expect(sameTarget(REVIEW_TARGET, { type: "summary" })).toBe(false);
+    expect(targetTab(REVIEW_TARGET)).toBe("overview");
+    expect(targetShort(REVIEW_TARGET, null)).toBe("Whole review");
+    expect(targetOrder(REVIEW_TARGET, null)).toBeLessThan(targetOrder({ type: "summary" }, null));
+    const threads = [thread({ type: "review" }), thread({ type: "review" }, "resolved"), thread({ type: "summary" }), thread(undefined)];
+    expect(unresolvedOn(threads, REVIEW_TARGET)).toBe(1);
+  });
+
+  it("shows the General block with its threads and its Comment button", () => {
+    const seen: unknown[] = [];
+    const block = (t: ThreadTarget) => (seen.push(t), '<div class="tblock">T1</div>');
+    const html = generalHTML([thread({ type: "review" }), thread({ type: "review" }, "resolved"), thread({ type: "summary" })], block);
+    expect(seen).toEqual([{ type: "review" }]);
+    expect(html).toContain('id="b-review"');
+    expect(html).toContain('<h2>General <span class="c">1</span></h2>');
+    expect(html).toContain(`data-act="t-comment" data-target="${'{&quot;type&quot;:&quot;review&quot;}'}"`);
+    expect(html).toContain("Comment on the whole review");
+    expect(html).toContain('<div class="tblock">T1</div>');
+    expect(html).not.toContain("Findings with no code line");
+    // Without threads: no counter, and what the block is for.
+    const empty = generalHTML([], () => "");
+    expect(empty).toContain("<h2>General</h2>");
+    expect(empty).toContain("Findings with no code line: a bug seen while testing the UI, a performance measure");
   });
 
   it("puts the diff files in the first matching component", () => {

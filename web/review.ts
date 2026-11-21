@@ -1,5 +1,5 @@
 import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { targetExists, toTarget } from "../src/core/manifest.ts";
+import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
@@ -8,7 +8,7 @@ import {
   type CodeMode,
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
-import { type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
+import { generalHTML, type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
 import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
@@ -1027,7 +1027,9 @@ export function mountReview(
     const doc = $("#doc");
     if (!doc || !S.data) return;
     const restore = docScroll();
-    if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, S.tab === "architecture" ? "The architecture (components and diagrams)" : "The overview");
+    // The general threads (whole review) do not need a manifest: their block stays above the explanation.
+    if (!S.data.manifest && S.tab === "overview") doc.innerHTML = `<div class="inner">${generalHTML(threads(), blockHTML)}${noManifestHTML(id, "The rest of the overview")}</div>`;
+    else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
     else if (S.tab === "overview") doc.innerHTML = overviewHTML(bctx());
     else doc.innerHTML = architectureHTML(bctx(), S.arch);
     renderArchPanel();
@@ -1075,10 +1077,10 @@ export function mountReview(
         ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
         <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
-    // Targeted threads first, in the order of the manifest blocks, then the files.
-    for (const [tab, label] of [["overview", "Overview"], ["architecture", "Architecture"]] as const) {
-      const group = list.filter((t) => t.target && targetTab(t.target) === tab).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
-      if (group.length) h += `<div class="pgroup sans">${label}</div>${group.map(item).join("")}`;
+    // Targeted threads first (the whole review, then the manifest blocks in their order), then the files.
+    for (const section of TARGET_SECTIONS) {
+      const group = list.filter((t) => t.target && targetSection(t.target) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
+      if (group.length) h += `<div class="pgroup sans">${section}</div>${group.map(item).join("")}`;
     }
     const lined = list.filter((t) => !t.target);
     const paths = [...new Set(lined.map((t) => t.pos.path))].sort();

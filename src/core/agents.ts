@@ -2,7 +2,7 @@ import {
   lastPublication, limitedPublications, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
-import { ATTENTION_LABEL, formatIssues, parseTarget, type ManifestIssue } from "./manifest.ts";
+import { ATTENTION_LABEL, formatIssues, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
 import { importMedia } from "./media.ts";
 import type {
   Actor, Comment, CommentAction, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
@@ -122,6 +122,16 @@ function checkName(name: string | undefined): string | undefined {
   const n = name.trim();
   if (!n || n.length > NAME_MAX) throw new ReviewError(`--name expects a name of 1 to ${NAME_MAX} characters.`);
   return n;
+}
+
+export const MISSION_MAX = 2000;
+/** `--mission`: optional, but never empty; set once, when the reviewer joins. */
+function checkMission(mission: string | undefined): string | undefined {
+  if (mission === undefined) return undefined;
+  const m = mission.trim();
+  if (!m) throw new ReviewError("--mission expects a text: what this reviewer should focus on (leave the option out to review the whole branch).");
+  if (m.length > MISSION_MAX) throw new ReviewError(`--mission expects at most ${MISSION_MAX} characters (got ${m.length}).`);
+  return m;
 }
 
 interface Reply {
@@ -601,9 +611,9 @@ export class Agents {
       const body = issues.text(c, "body", `${p}.body`, suggestion === undefined)?.trim() ?? "";
       let input: { target?: ReturnType<typeof parseTarget>; path?: string; start?: number; end?: number; side?: Side } | null = null;
       if (c.target !== undefined) {
-        for (const k of ["path", "line", "endLine", "side", "suggestion"]) if (c[k] !== undefined) issues.add(`${p}.${k}`, "not applicable to a comment on the manifest (target)");
+        for (const k of ["path", "line", "endLine", "side", "suggestion"]) if (c[k] !== undefined) issues.add(`${p}.${k}`, "not applicable to a comment with a target (whole review or manifest)");
         const target = typeof c.target === "string" ? parseTarget(c.target) : null;
-        if (!target) issues.add(`${p}.target`, `expected a target: @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node> (got: ${show(c.target)})`);
+        if (!target) issues.add(`${p}.target`, `expected a target: ${TARGET_SYNTAX} (got: ${show(c.target)})`);
         else input = { target };
       } else {
         const path = issues.text(c, "path", `${p}.path`, true);
@@ -612,7 +622,7 @@ export class Agents {
         if (!Number.isInteger(line) || (line as number) < 1) issues.add(`${p}.line`, `expected a line number, starting at 1 (got: ${show(line)})`);
         else if (!Number.isInteger(end) || (end as number) < (line as number)) issues.add(`${p}.endLine`, `expected a line number, at least line (got: ${show(c.endLine)})`);
         if (c.side !== undefined && c.side !== "new" && c.side !== "old") issues.add(`${p}.side`, `expected one of: new, old (got: ${show(c.side)})`);
-        if (c.path === undefined && c.line === undefined) issues.add(p, "path and line (code) or target (manifest) required");
+        if (c.path === undefined && c.line === undefined) issues.add(p, "path and line (code) or target (@review for the whole review, or a manifest block) required");
         if (path) input = { path, start: line as number, end: end as number, side: (c.side as Side) ?? "new" };
       }
       // The anchor (file, lines, target) is only checked once the shape is right and the revision is known.
@@ -664,8 +674,9 @@ export class Agents {
   /* ---------- participants ---------- */
 
   /** lr start-reviewing: a new reviewer joins the review and gets their key. */
-  startReviewing(ref: string, notify: Notify, name?: string): KeyRef {
+  startReviewing(ref: string, notify: Notify, name?: string, mission?: string): KeyRef {
     const wanted = checkName(name);
+    const focus = checkMission(mission);
     const r0 = this.reviews.get(this.reviews.resolveId(ref));
     if (r0.state !== "open") throw new ReviewError(`Review #${r0.id} is closed: nothing to review.`, 409);
     if (!ownerOf(r0)) {
@@ -678,7 +689,15 @@ export class Agents {
       if (n && taken.has(n.toLowerCase())) throw new ReviewError(`The name "${n}" is already taken in this review: choose another one (--name).`, 409);
       for (let i = reviewersOf(r).length + 1; !n; i++) if (!taken.has(`reviewer ${i}`)) n = `reviewer ${i}`;
       // The relaunch known here on arrival: it does not concern this reviewer (see beforeRelaunch).
-      r.participants.push({ pid, role: "reviewer", name: n, agent: true, joinedAt: iso(), ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}) });
+      r.participants.push({
+        pid,
+        role: "reviewer",
+        name: n,
+        agent: true,
+        joinedAt: iso(),
+        ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}),
+        ...(focus ? { mission: focus } : {}),
+      });
     });
     const key = saveKey(this.store, r0.uid, pid, notify);
     return this.key(key);

@@ -19,6 +19,11 @@ _Avoid_: author
 **Reviewer**:
 An agent or a human who reviews the owner's branch.
 
+**Mission**:
+What a reviewer is asked to check (read the diff, test the UI, measure performance…), set by the
+user through the owner and kept with the reviewer across publications.
+_Avoid_: brief, focus
+
 **Key**:
 The secret `lr` gives a participant; it names both the review and the participant.
 
@@ -43,8 +48,12 @@ The owner's description of the branch: summary, attention points, media, compone
 symbols and their tests.
 
 **Thread**:
-A discussion anchored to code lines or to a manifest block, with a status (open, fixed, disputed,
-resolved).
+A discussion anchored to code lines, to a manifest block or to the whole review, with a status
+(open, fixed, disputed, resolved).
+
+**General thread**:
+A thread about the whole review rather than a code line or a manifest block, for findings with no
+known location (a UI bug, a performance problem).
 
 **Comment**:
 One message in a thread, with a kind (fix, suggest, question, nit, praise) when it opens the

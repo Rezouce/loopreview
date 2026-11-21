@@ -1,130 +1,77 @@
 ---
 name: loopreview-reviewer
-description: Review a branch in a LoopReview review. Join the review with lr start-reviewing, read the context and the code with git, send a complete round (verdict, comments, replies) with lr publish, pick up again with lr resume. Use it when you are asked to review a LoopReview review.
+description: Review a branch in a LoopReview review. Join it with lr start-reviewing, carry out the mission you were given, report your findings as one round with lr publish, and pick up again with lr resume. Use it when you are asked to review a LoopReview review (a review uid, or an lr start-reviewing or lr resume command).
 ---
 
 # LoopReview: reviewer
 
-You review the branch of an owner (the agent that writes the code). You read the context that
-`lr` gives you, the code with git, then you send **one** round per owner publication: verdict,
-comments and replies, in a single call.
+What you check comes from the request you were given and from your mission in the context: read
+the diff, test the UI, measure performance, or anything else. This skill doesn't tell you how to
+review. It tells you how to join the review and report what you find with `lr`. If you have no
+mission, review the whole branch.
 
-## The rules
+## Rules
 
-- Your identity is your **key**, given by `lr start-reviewing`. All your commands take it
-  (`--key K`). Never use someone else's key.
-- A round goes in **a single** `lr publish`, with a JSON file validated as a whole. On error,
-  `lr` lists every error with its JSON path (`comments[2].line`) and saves nothing: fix the file
-  and run it again.
-- Review the **published revision** given by the context, with the git commands it gives, not
-  your working copy (it may be on another commit).
-- Do not dispute on the owner's behalf and do not try to settle a disagreement: a disputed thread
-  is decided by a human.
+- Your identity is the **key** that `lr` gives you. Every command takes `--key K`. Never use
+  someone else's key.
+- Send one round per owner publication, in **one** publish. If the file is invalid, `lr` lists
+  every error with its JSON path and saves nothing: fix the file and run it again.
+- Read the **published revision** with the git commands from the context, not your working copy.
+- Resolve or reopen only your own threads. A disputed thread is decided by a human.
 
-## 1. Join
+## 1. Join or resume
 
-```sh
-lr start-reviewing <id> --notify <contact> [--name reviewer-1]
-```
-
-- `<id>`: the review's uid (or its local number, or a uid prefix of at least 4 characters).
-- `--notify` (or the `LR_NOTIFY` variable): how to wake you up on each new owner publication
-  (see below).
-- The output gives **your key** then the full context.
-
-Your contact:
-
-- **Ephemeral subagent** (you cannot be woken up): `--notify owner`. Your notifications go to
-  the owner, who relaunches a subagent with `lr resume --key <your key>`.
-- **T3 Code**: create a webhook task that wakes your thread, then
-  `--notify url:<URL of the webhook task>` (JSON POST: `event`, `review`, `recipient`,
-  `message`, `context`).
-- **Claude Code**: `--notify "cmd:claude -p --resume <your session id> {message}"`, only if you
-  know your session id; a `claude -p` turn cannot ask for permission (see `claude --help`:
-  `--allowedTools`, `--permission-mode`).
-- **Codex**: `--notify "cmd:codex exec resume <your session id> {message}"`.
-- **Other command**: `cmd:<command>`. `{message}` (one line, with the command to run) and
-  `{file}` (Markdown file of the whole notification, context included) are quoted by `lr`:
-  write them as separate words, between spaces and outside any quotes (`"Note: {message}"` is
-  refused); on Windows, no `^` and no unclosed quote in the command.
-
-If your contact fails, you are stopped ("unreachable") and the owner is notified: choose a
-contact that works, or `owner`.
-
-## 2. Read the context and the code
-
-The context contains: the state of the review, the owner's manifest (what the branch does,
-components, diagrams, symbols and their tests), the last publication to review (its number and
-its revision) with its git commands, the unresolved threads with all their comments, the
-owner's publications since your last round, and the next expected command.
+Run the command you were given, exactly:
 
 ```sh
-git diff <merge-base>..<published head>     # the whole diff of the review
-git diff <reviewed head>..<published head>  # what changed since your last round
-git show <published head>:<path>            # a file at that revision
+lr start-reviewing <uid> --notify owner --name <name> --mission "<mission>"   # first time
+lr resume --key K                                                            # relaunched
 ```
 
-Judge the manifest too: a wrong summary, a missing attention point, a test that does not test
-what it claims are comments like any other.
+`--notify owner` is for a subagent that can't be woken: the owner relaunches you. An agent that
+can be woken gives its own contact instead (`url:` for a T3 webhook task, `cmd:` for a command).
+The output gives your key, then the full context.
+
+## 2. Carry out your mission
+
+The context gives the manifest, the git commands to read the code (the whole diff, and what
+changed since your last round), the unresolved threads, the owner's publications since your last
+round, and your mission. Check the manifest too: a wrong summary, a missing attention point, or a
+test that doesn't test what it claims are findings like any other.
 
 ## 3. Send your round
 
-```sh
-lr publish --key K --file round.json
-```
+Run `lr publish --key K --file round.json`. The context's "Next step" gives an example file:
 
 ```json
-{ "publication": 2,
-  "verdict": "changes",
-  "body": "Two blocking points.",
+{ "publication": 2, "verdict": "changes", "body": "What you checked and what you found.",
   "comments": [
-    { "path": "src/export.ts", "line": 12, "endLine": 14, "side": "new", "kind": "fix", "body": "Fields not escaped.",
+    { "path": "src/export.ts", "line": 12, "endLine": 14, "kind": "fix", "body": "Fields are not escaped.",
       "suggestion": "const cell = escape(value);" },
-    { "target": "@node:flow/manifest", "kind": "question", "body": "Why this step?" } ],
-  "replies": [ { "thread": "T3", "action": "resolve", "body": "OK." },
-               { "thread": "T4", "action": "reopen", "body": "Still there with \"\\n\"." } ] }
+    { "target": "@review", "kind": "fix", "body": "Saving a 2 MB file freezes the page for 8 s. Steps: …" },
+    { "target": "@component:export", "kind": "question", "body": "Why …?" } ],
+  "replies": [ { "thread": "T3", "action": "resolve", "body": "The fix works." } ] }
 ```
 
-- `publication` (required): the number of the owner's publication given by your context
-  ("latest: publication N"). Your lines refer to its revision and your targets to its
-  manifest; if the owner has published since, `lr` carries the lines over.
-- `verdict` (required): `approve`, `changes` or `comment`. `approve` leaves none of your `fix`
-  threads open or marked fixed: resolve them (`resolve`) if they are fine, otherwise `changes`
-  with `reopen`. `changes` requires a blocking thread the owner must handle: a `kind: "fix"`
-  comment, one of your `fix` threads reopened, or one of your `fix` threads open. `comment`
-  requires at least one comment or reply. `approve` is accepted only on the last publication: if
-  the owner has published since your context, `lr` refuses ("publication N is stale"); read
-  again with `lr resume` before approving.
-- `comments[]`: on code (`path`, `line`, optional `endLine`, `side` = `new` by default or `old`
-  for the old version, `suggestion` to propose the replacement code), or on a manifest block
-  (`target`: `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>`,
-  `@node:<diagram>/<node>`). `kind` required: `fix` (to fix, blocking), `suggest` or
-  `question`.
-- `replies[]`: `action` = `resolve` (the fix is fine), `reopen` (explain why), or absent for a
-  plain reply. You resolve or reopen only **your** threads (the context marks them); on other
-  people's threads, only a plain reply. Each of your threads that the owner marked fixed, or
-  replied to last, must get `resolve`, `reopen` or a reply: otherwise `lr` refuses and lists
-  those threads. No thread to handle: omit `replies`.
-- Put all your comments in the same round: one round per publication.
+- `publication` is the number in your context ("latest: publication N").
+- `verdict`:
+  - `approve` only when nothing blocking remains;
+  - `changes` needs at least one blocking (`fix`) thread;
+  - `comment` otherwise.
+- `kind` is `fix` (blocking), `suggest`, `question`, `nit` or `praise`.
+- A comment goes on one of these:
+  - code lines: `path`, `line`, `endLine`, and `side: "old"` for removed code;
+  - a manifest block: `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>` or
+    `@node:<diagram>/<node>`;
+  - `@review`, for a finding with no known code line such as a UI bug or a performance problem.
+    Put the steps to reproduce and the measurements in the body.
+- `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,
+  `reopen` (with why) or a reply. `lr` refuses a round that leaves one unanswered.
 
-Approve (`approve`) only when nothing blocking remains. The review is ready when all reviewers
-have approved the last publication, with no blocking or disputed thread.
+## 4. Afterwards
 
-## 4. Pick up again
+Once your round is sent, stop.
+- **Ephemeral subagent:** end your turn. The owner starts a new one at its next publication.
+- **Agent with its own contact:** wait for the notification, then run `lr resume --key K`.
 
-After your round, wait for the owner's next publication: the notification gives the command to
-run. Relaunched, context lost or notification lost:
-
-```sh
-lr resume --key K                       # the full context, in full
-lr resume --key K --notify <contact>    # and changes your contact (new session)
-```
-
-## 5. Stop
-
-```sh
-lr stop-reviewing --key K
-```
-
-You no longer review: this is not an approval. If you had not approved the last publication, a
-human will have to decide. Your key now accepts only `lr resume`.
+To stop reviewing, run `lr stop-reviewing --key K`. Stopping is not an approval.

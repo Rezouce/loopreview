@@ -39,9 +39,10 @@ export interface Notification {
   context: string;
   /**
    * Reviewers on `--notify owner` (ephemeral subagents): the owner receives the event for them and
-   * relaunches one subagent per reviewer with its key (`lr resume --key …`).
+   * relaunches one subagent per reviewer with its key (`lr resume --key …`), and gives it its
+   * `mission` (`--mission`, null: the whole branch).
    */
-  relay?: { via: "owner"; reviewers: { pid: Uid; name: string; key: string; command: string }[] };
+  relay?: { via: "owner"; reviewers: { pid: Uid; name: string; key: string; command: string; mission: string | null }[] };
 }
 
 export type DeliveryResult = { ok: true } | { ok: false; error: string };
@@ -189,7 +190,10 @@ export function notificationMarkdown(n: Notification): string {
     `- Review: #${n.review.id} "${n.review.title}" · uid ${n.review.uid}`,
     `- Recipient: ${n.recipient.role} "${n.recipient.name}" (pid ${n.recipient.pid})`,
   ];
-  for (const x of n.relay?.reviewers ?? []) o.push(`- Relay: "${x.name}" is an ephemeral subagent (--notify owner): relaunch a subagent with \`${x.command}\``);
+  for (const x of n.relay?.reviewers ?? []) {
+    o.push(`- Relay: "${x.name}" is an ephemeral subagent (--notify owner): relaunch a subagent with \`${x.command}\``);
+    o.push(`  Its mission (give it to the subagent word for word): ${x.mission ? oneLine(x.mission) : "none, it reviews the whole branch"}`);
+  }
   o.push("", n.message, "", "---", "", n.context);
   return o.join("\n");
 }
@@ -442,15 +446,15 @@ export class Notifier {
       if (!theirs) return relayed.map((p) => ({ event: e.event, recipient: who(p), via: "owner", status: "remote", error: null }));
       const reviewers = relayed.map((p) => {
         const key = keys.get(p.pid)!.key;
-        return { pid: p.pid, name: p.name, key, command: `lr resume --key ${key}` };
+        return { pid: p.pid, name: p.name, key, command: `lr resume --key ${key}`, mission: p.mission ?? null };
       });
-      const list = reviewers.map((x) => `"${x.name}": ${x.command}`).join("; ");
+      const list = reviewers.map((x) => `"${x.name}": ${x.command}${x.mission ? ` (mission: ${x.mission})` : ""}`).join("; ");
       const n: Notification = {
         event: e.event,
         review,
         recipient: who(owner),
         message: oneLine(
-          `${head}: ${what}. For ${reviewers.length > 1 ? "your reviewers" : "your reviewer"} on --notify owner, relaunch one subagent per reviewer with its key: ${list}`,
+          `${head}: ${what}. For ${reviewers.length > 1 ? "your reviewers" : "your reviewer"} on --notify owner, relaunch one subagent per reviewer with its key${reviewers.some((x) => x.mission) ? " and give it its mission" : ""}: ${list}`,
         ),
         context: this.context(r, owner, theirs.key, theirs.local),
         relay: { via: "owner", reviewers },

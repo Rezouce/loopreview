@@ -636,6 +636,7 @@ export class Reviews {
           stoppedAt: p.stopped?.at ?? null,
           counted: info?.counted ?? true,
           verdict: info?.verdict ?? null,
+          mission: p.role === "reviewer" ? (p.mission ?? null) : null,
           here: !!k,
           relayed: k?.notify.kind === "owner",
           lastError: d?.lastError ? { at: d.lastErrorAt ?? "", error: d.lastError } : null,
@@ -765,18 +766,19 @@ export class Reviews {
     return { path, side, start, end, revision: rev.n, sha, snippet };
   }
 
-  /** Anchor of a targeted thread: the target must exist in the current manifest. */
   /**
-   * Anchor of a targeted thread: the target must exist in `m` (by default the current manifest; for
-   * a reviewer, the one of the publication it reviewed). The text of an attention point is the one
-   * of that version: if the owner has moved the point since, the thread is "missing" instead of
-   * pointing at another point.
+   * Anchor of a targeted thread: the whole review (always there, manifest or not), or a block that
+   * must exist in `m` (by default the current manifest; for a reviewer, the one of the publication
+   * it reviewed). The text of an attention point is the one of that version: if the owner has moved
+   * the point since, the thread is "missing" instead of pointing at another point.
    */
   targetAnchor(r: Review, input: ThreadInput, m: ManifestVersion | null = currentManifest(r), revision = lastRev(r).n): ThreadAnchor {
     const target = toTarget(input.target);
     if (!target) throw new ReviewError(`Invalid target: ${JSON.stringify(input.target)}.`);
-    if (input.suggestion !== undefined) throw new ReviewError("A thread on the manifest cannot suggest code.");
-    if (input.quote) throw new ReviewError("A thread on the manifest does not quote code.");
+    const on = target.type === "review" ? "the whole review" : "the manifest";
+    if (input.suggestion !== undefined) throw new ReviewError(`A thread on ${on} cannot suggest code.`);
+    if (input.quote) throw new ReviewError(`A thread on ${on} does not quote code.`);
+    if (target.type === "review") return { path: "", side: "new", start: 0, end: 0, revision, sha: "", snippet: [], target };
     if (!m) throw new ReviewError(`Review #${r.id} has no manifest: nothing to target (the owner publishes it with lr publish).`, 404);
     const which = m === currentManifest(r) ? "in the current manifest" : "in the reviewed manifest";
     if (!targetExists(m.data, target)) throw new ReviewError(`Target missing ${which} (version ${m.n}): ${JSON.stringify(target)}.`, 404);

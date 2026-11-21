@@ -2,7 +2,7 @@ import { displayName, lastPublication, onLastPublication, ownerOf, publications 
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
-import type { ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
+import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 import { behindAdvice, STOP_LABEL } from "./agents.ts";
 
@@ -39,9 +39,30 @@ export interface ContextThread {
   comments: { author: string; body: string; action?: string; fixedIn?: string; suggestion?: string; at: string }[];
 }
 
+/** A reviewer as the context describes it. */
+export interface ContextReviewer {
+  pid: string;
+  name: string;
+  state: ReviewerInfo["state"];
+  counted: boolean;
+  verdict: ReviewerInfo["verdict"];
+  /** `--mission` given at join (null: the whole branch). */
+  mission: string | null;
+  /**
+   * Owner's context only: the command that relaunches this reviewer as a new subagent, for an
+   * active reviewer on `--notify owner` whose key is on this machine (null otherwise).
+   */
+  relaunch: string | null;
+}
+
+/** What a reviewer without `--mission` does. */
+export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
+
 export interface ContextData {
   review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string };
-  you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null };
+  /** `mission`: the reviewer's `--mission` (null without one, and always for the owner). */
+  you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
+  reviewers: ContextReviewer[];
   summary: ReviewSummary;
   manifest: { version: number; revision: number; data: unknown } | null;
   /** The owner's latest publication: its number (to send back in `publication`), its revision and its scope. */
@@ -152,6 +173,17 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     p.role === "owner"
       ? ownerNext(ref, s, threads, published.review)
       : reviewerNext(ref, threads, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
+  // Ephemeral reviewers relaunched by this owner: their keys are on this machine, with the `owner` contact.
+  const relayed = new Map<string, string>();
+  if (p.role === "owner") {
+    for (const [key, local] of Object.entries(reviews.store.readLocal().keys)) {
+      if (local.review === r.uid && local.notify.kind === "owner") relayed.set(local.pid, key);
+    }
+  }
+  const reviewers: ContextReviewer[] = s.reviewers.map((x) => {
+    const key = x.state === "active" ? relayed.get(x.pid) : undefined;
+    return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
+  });
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
     you: {
@@ -161,7 +193,9 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       key: ref.key,
       notify: notifyLabel(ref.local.notify),
       stopped: p.stopped ? STOP_LABEL[p.stopped.reason] : null,
+      mission: p.role === "reviewer" ? (p.mission ?? null) : null,
     },
+    reviewers,
     summary: s,
     manifest: manifest ? { version: manifest.n, revision: manifest.revision, data: manifest.data } : null,
     published,
@@ -173,10 +207,33 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   return { markdown: renderContext(data), data };
 }
 
-function verdictLabel(v: ReviewSummary["reviewers"][number]) {
-  const state = v.state === "active" ? "active" : STOP_LABEL[v.state];
-  const verdict = v.verdict ? VERDICT_LABEL[v.verdict].toLowerCase() : "no verdict on the latest publication";
-  return `${v.name} (${state}${v.counted ? "" : ", no longer counted"}, ${verdict})`;
+const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
+const stateOf = (v: ContextReviewer) => `${v.state === "active" ? "active" : STOP_LABEL[v.state]}${v.counted ? "" : ", no longer counted"}`;
+const verdictOf = (v: ContextReviewer) => (v.verdict ? VERDICT_LABEL[v.verdict].toLowerCase() : "no verdict on the latest publication");
+
+/** A reviewer on one line (header of a reviewer's context). */
+function verdictLabel(v: ContextReviewer) {
+  return `${v.name} (${stateOf(v)}, ${verdictOf(v)}${v.mission ? `; mission: ${oneLine(v.mission)}` : ""})`;
+}
+
+/** Owner's context: each reviewer, its mission, and how to relaunch the ephemeral ones. */
+function reviewersSection(d: ContextData, o: string[]) {
+  o.push("", `## Reviewers (${d.reviewers.length})`, "");
+  if (!d.reviewers.length) {
+    o.push("None.");
+    return;
+  }
+  for (const v of d.reviewers) {
+    o.push(`- **${v.name}** · ${stateOf(v)} · ${verdictOf(v)}`);
+    o.push(`  Mission: ${v.mission ? oneLine(v.mission) : "none (the whole branch)"}`);
+    if (v.relaunch) o.push(`  Relaunch: \`${v.relaunch}\``);
+  }
+  if (d.reviewers.some((v) => v.relaunch)) {
+    o.push(
+      "",
+      "Ephemeral reviewers (--notify owner): to relaunch one, start a new subagent with its relaunch command and give it its mission word for word.",
+    );
+  }
 }
 
 function renderContext(d: ContextData): string {
@@ -192,10 +249,12 @@ function renderContext(d: ContextData): string {
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
   o.push(`- Human decision: ${s.needsHuman ?? "none"}`);
-  o.push(`- Reviewers: ${s.reviewers.length ? s.reviewers.map(verdictLabel).join("; ") : "none"}`);
+  if (d.you.role === "reviewer") o.push(`- Reviewers: ${d.reviewers.length ? d.reviewers.map(verdictLabel).join("; ") : "none"}`);
   o.push(`- Unpublished commits: ${s.unpublishedCommits}`);
   if (d.missingCommits) o.push(`- ${d.missingCommits}`);
   if (d.review.description) o.push("", d.review.description);
+  if (d.you.role === "reviewer") o.push("", "## Your mission", "", d.you.mission ?? NO_MISSION);
+  else reviewersSection(d, o);
 
   o.push("", `## Manifest`);
   if (d.manifest) {
@@ -316,7 +375,9 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
   }
   if (!s.reviewers.some((x) => x.counted && x.state === "active")) {
     return {
-      text: "No active reviewer: start one or more (subagents), each with its own command. An ephemeral subagent uses --notify owner.",
+      text:
+        "No active reviewer: start one or more (subagents), each with its own command. An ephemeral subagent uses --notify owner; " +
+        "--mission \"<text>\" gives a reviewer the focus the user asked for.",
       command: `lr start-reviewing ${r.uid} --notify owner`,
       file: null,
       example: null,
@@ -397,6 +458,7 @@ function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number
       `Review publication ${publication} (git commands above), then send your whole round in a single call. ` +
       "`publication` is the one in this context: your lines and targets refer to it. `verdict`: approve, changes or comment " +
       "(approve only on the latest publication). `kind`: fix (blocking), suggest, question. " +
+      "A finding with no known code line (UI test, performance measure) goes on `\"target\": \"@review\"`, the whole review. " +
       "You only resolve (resolve) or reopen (reopen) your own threads; a plain reply works on any thread.",
     command: `lr publish --key ${k} --file round.json`,
     file: "round.json",
@@ -407,6 +469,7 @@ function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number
       comments: [
         { path: "src/file.ts", line: 12, endLine: 14, kind: "fix", body: "What is wrong and why." },
         { target: "@summary", kind: "question", body: "Question about the manifest." },
+        { target: "@review", kind: "fix", body: "A bug found while testing, with no known code line: how to reproduce it." },
       ],
       ...(replies.length ? { replies } : {}),
     },

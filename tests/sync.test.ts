@@ -430,3 +430,40 @@ describe("participants and relaunch", () => {
     expect(mergeSnapshot(ab, snap(b)).participants.map((p) => p.name)).toEqual(ab.participants.map((p) => p.name));
   });
 });
+
+describe("general threads and missions", () => {
+  const owner: Participant = { pid: "pownerpown", role: "owner", name: "owner", agent: true, joinedAt: at(0) };
+  const rev1: Participant = { pid: "prevaprevb", role: "reviewer", name: "ui", agent: true, joinedAt: at(1), mission: "Test the whole UI." };
+
+  it("round-trips a thread on the whole review and a reviewer's mission", () => {
+    const a = review();
+    a.participants = [owner, rev1];
+    const t = addThread(a, { uid: "tgtgtgtgtg", author: { name: "ui", agent: true, pid: rev1.pid }, at: at(2), body: "The page freezes." });
+    Object.assign(t, { path: "", start: 0, end: 0, sha: "", snippet: [], target: { type: "review" } });
+    addRound(a, { uid: "rgrgrgrgrg", author: { name: "ui", agent: true, pid: rev1.pid }, at: at(2), threads: [t] });
+    const s = parseSnapshot(snapshotFiles(snap(a)));
+    expect(s.threads[0]).toMatchObject({ target: { type: "review" }, path: "", sha: "" });
+    expect(s.review.participants[1]).toEqual(rev1);
+    const b = reviewFromSnapshot(4, s);
+    expect(b.threads[0]).toMatchObject({ target: { type: "review" }, status: "open" });
+    expect(b.participants[1]!.mission).toBe("Test the whole UI.");
+    expect(contentKey(mergeSnapshot(b, snap(a)))).toBe(contentKey(b));
+    // An invalid mission is refused, an empty one reads as none.
+    const bad = snapshotFiles(snap(a));
+    const meta = JSON.parse(bad.get("review.json")!);
+    bad.set("review.json", JSON.stringify({ ...meta, participants: [owner, { ...rev1, mission: 3 }] }));
+    expect(() => parseSnapshot(bad)).toThrow(/mission must be a string/);
+    bad.set("review.json", JSON.stringify({ ...meta, participants: [owner, { ...rev1, mission: "  " }] }));
+    expect(parseSnapshot(bad).review.participants[1]!.mission).toBeUndefined();
+  });
+
+  it("keeps a reviewer's mission whatever the merge order", () => {
+    const a = review();
+    a.participants = [owner, rev1];
+    const b = review();
+    const { mission: _, ...without } = rev1;
+    b.participants = [owner, without];
+    for (const m of [mergeSnapshot(a, snap(b)), mergeSnapshot(b, snap(a))]) expect(m.participants[1]!.mission).toBe("Test the whole UI.");
+    expect(contentKey(mergeSnapshot(a, snap(b)))).toBe(contentKey(mergeSnapshot(b, snap(a))));
+  });
+});

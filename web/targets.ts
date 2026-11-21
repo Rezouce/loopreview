@@ -4,14 +4,18 @@ import { ICON_C } from "./ui.ts";
 import { esc } from "./util.ts";
 
 /**
- * Targeted threads (on a manifest block): identity of a target, tab where it is shown,
- * "Comment" button. The threads themselves render like code threads (threads.ts).
+ * Targeted threads (on the whole review or a manifest block): identity of a target, tab where it
+ * is shown, "Comment" button. The threads themselves render like code threads (threads.ts).
  */
+
+/** The whole review: general threads, shown at the top of the Overview tab. */
+export const REVIEW_TARGET: ThreadTarget = { type: "review" };
 
 export const targetKey = (t: ThreadTarget): string => {
   switch (t.type) {
+    case "review":
     case "summary":
-      return "summary";
+      return t.type;
     case "attention":
       return `attention:${t.index}`;
     case "node":
@@ -23,12 +27,14 @@ export const targetKey = (t: ThreadTarget): string => {
 
 export const sameTarget = (a: ThreadTarget, b: ThreadTarget) => targetKey(a) === targetKey(b);
 
-/** Tab where the block of a target is shown. */
+/** Tab where the block of a target is shown (the whole review: at the top of the overview). */
 export const targetTab = (t: ThreadTarget): "overview" | "architecture" => (targetSection(t) === "Architecture" ? "architecture" : "overview");
 
 /** Short label of a target, for a thread header (the block is right above). */
 export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): string {
   switch (t.type) {
+    case "review":
+      return "Whole review";
     case "summary":
       return "Summary";
     case "attention":
@@ -44,10 +50,12 @@ export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): st
   }
 }
 
-/** Display order of targets: that of the blocks in the manifest. */
+/** Display order of targets: the whole review first, then the blocks in the manifest's order. */
 export function targetOrder(t: ThreadTarget, m: Manifest | null | undefined): number {
   const idx = (i: number | undefined) => (i === undefined || i < 0 ? 999 : i);
   switch (t.type) {
+    case "review":
+      return -1;
     case "summary":
       return 0;
     case "attention":

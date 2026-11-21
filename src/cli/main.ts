@@ -54,7 +54,7 @@ const COMMON = {
 /** Options of each command (on top of --json and --help). The skills cite only these. */
 export const COMMAND_OPTIONS = {
   publish: { key: { type: "string" }, file: { type: "string" }, notify: { type: "string" }, name: { type: "string" }, branch: { type: "string" } },
-  "start-reviewing": { notify: { type: "string" }, name: { type: "string" } },
+  "start-reviewing": { notify: { type: "string" }, name: { type: "string" }, mission: { type: "string" } },
   resume: { key: { type: "string" }, notify: { type: "string" } },
   "stop-reviewing": { key: { type: "string" } },
   close: { key: { type: "string" }, undo: { type: "boolean" } },
@@ -277,7 +277,8 @@ const COMMANDS: Record<string, Handler> = {
           `  ${res.key}\n\n` +
           `Next step: launch one or more reviewers (subagents), each with:\n` +
           `  lr start-reviewing ${r.uid} --notify owner      (ephemeral subagent: you will relaunch it with lr resume)\n` +
-          `  lr start-reviewing ${r.uid} --notify <contact>  (reachable agent: url:… or cmd:…)\n`,
+          `  lr start-reviewing ${r.uid} --notify <contact>  (reachable agent: url:… or cmd:…)\n` +
+          `Add --mission "<text>" to give a reviewer the focus the user asked for (regressions, UI tests, performance…).\n`,
       );
       return;
     }
@@ -303,11 +304,11 @@ const COMMANDS: Record<string, Handler> = {
 
   "start-reviewing"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["start-reviewing"]);
-    if (positionals.length !== 1) throw new UsageError("Expected: lr start-reviewing <id> --notify <contact> [--name n] (<id>: number, uid or uid prefix).");
+    if (positionals.length !== 1) throw new UsageError("Expected: lr start-reviewing <id> --notify <contact> [--name n] [--mission <text>] (<id>: number, uid or uid prefix).");
     const id = positionals[0]!;
     if (!/^#?\d+$/.test(id) && !/^[a-z2-7]{4,10}$/i.test(id)) throw new UsageError(`Invalid review: ${id} (expected: a number, a uid or a uid prefix of at least 4 characters).`);
     const notify = notifyOf(ctx, values.notify, "reviewer");
-    const ref = ctx.agents.startReviewing(id, notify, values.name);
+    const ref = ctx.agents.startReviewing(id, notify, values.name, values.mission);
     const context = buildContext(ctx.reviews, ref);
     if (values.json) return json(ctx, context.data);
     ctx.io.out(

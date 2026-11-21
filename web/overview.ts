@@ -1,9 +1,20 @@
-import type { FileView, ManifestMedia, ManifestView } from "../src/core/model.ts";
+import type { FileView, ManifestMedia, ManifestView, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { ATTENTION_LABEL, extOf } from "../src/core/manifest.ts";
-import { commentBtn, type BlockCtx } from "./targets.ts";
+import { commentBtn, REVIEW_TARGET, unresolvedOn, type BlockCtx } from "./targets.ts";
 import { ago, esc, md, plural } from "./util.ts";
 
-/** Overview tab: summary, attention points, screenshots and videos. */
+/** Overview tab: general threads (the whole review), summary, attention points, screenshots and videos. */
+
+/**
+ * "General" block, at the top of the Overview tab, manifest or not: threads on the whole review
+ * (a finding with no code line: a bug seen while testing the UI, a performance measure).
+ */
+export function generalHTML(threads: ThreadView[], block: (target: ThreadTarget) => string): string {
+  const open = unresolvedOn(threads, REVIEW_TARGET);
+  const list = block(REVIEW_TARGET);
+  return `<section class="card blk" id="b-review"><div class="bh"><h2>General${open ? ` <span class="c">${open}</span>` : ""}</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}</div>
+    ${list || '<div class="desc mut">Findings with no code line: a bug seen while testing the UI, a performance measure…</div>'}</section>`;
+}
 
 export type RefTarget =
   | { kind: "component"; id: string; name: string }
@@ -85,6 +96,7 @@ export function overviewHTML(ctx: BlockCtx): string {
     <div class="facts"><span>Manifest ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}</span><span>by ${esc(mv.current.author.name)}</span>
       <span>${ago(mv.current.at)}</span><span>revision ${mv.current.revision}</span></div></div>`);
   parts.push(staleBanner(mv));
+  parts.push(generalHTML(d.threads, ctx.block));
 
   parts.push(`<section class="card blk" id="b-summary"><div class="bh"><h2>Summary</h2><span class="sp"></span>${m.summary?.trim() ? commentBtn({ type: "summary" }) : ""}</div>
     <div class="desc">${m.summary?.trim() ? md(m.summary) : '<span class="mut">The manifest has no summary.</span>'}</div>${ctx.block({ type: "summary" })}</section>`);
