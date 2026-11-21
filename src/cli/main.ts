@@ -82,7 +82,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
       },
       projects: new Projects(configDir(io.env)),
     };
-    return (await handler(rest, ctx)) ?? 0;
+    const code = await handler(rest, ctx);
+    // Les handlers renvoient parfois la valeur de io.out (un booléen) : seul un nombre est un code de sortie.
+    return typeof code === "number" ? code : 0;
   } catch (e) {
     if (e instanceof UsageError) {
       io.err(`lr : ${e.message}\n`);
