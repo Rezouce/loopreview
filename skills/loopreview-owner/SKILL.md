@@ -72,7 +72,10 @@ Give each reviewer a prompt that contains:
 - The command to join:
   `lr start-reviewing <uid> --notify owner --name <name> --mission "<mission>"`.
   - The mission is the part of the user's request about this reviewer, in the user's words.
-  - The name is a short label for it (`regressions`, `ui`).
+  - The name is a short label for it (`regressions`, `ui`). A name stays taken after its
+    reviewer stops: a replacement (after a stop, an unreachable reviewer or the human's "Relaunch
+    reviewers") gets a new name (`regressions-2`) and the old mission, from the "Reviewers"
+    section of `lr resume --key K`.
   - Use `--notify owner` for a subagent that can't be woken. An agent that can be woken uses its
     own contact instead.
 - What the reviewer needs to work: the working directory, how to run the project, and the

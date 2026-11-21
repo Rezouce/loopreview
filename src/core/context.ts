@@ -169,10 +169,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     lastReviewed,
     commands,
   };
-  const next =
-    p.role === "owner"
-      ? ownerNext(ref, s, threads, published.review)
-      : reviewerNext(ref, threads, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
   // Ephemeral reviewers relaunched by this owner: their keys are on this machine, with the `owner` contact.
   const relayed = new Map<string, string>();
   if (p.role === "owner") {
@@ -184,6 +180,16 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     const key = x.state === "active" ? relayed.get(x.pid) : undefined;
     return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
   });
+  // Ephemeral reviewers that joined before the latest publication and have no round on it: they
+  // ended their turn after their last round, and nobody but the owner wakes them. One that joined
+  // since is still on its first run.
+  const publishedAt = lastPublication(r)?.at ?? "";
+  const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
+  const toRelaunch = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null && (joinedAt.get(v.pid) ?? "") < publishedAt);
+  const next =
+    p.role === "owner"
+      ? ownerNext(ref, s, threads, published.review, published.publication, toRelaunch)
+      : reviewerNext(ref, threads, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
     you: {
@@ -321,7 +327,29 @@ const manifestExample = (review: ReviewType) =>
       }
     : { version: 1, review: "architecture", summary: "The current manifest above, fixed.", components: ["… (fixed)"] };
 
-function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], review: ReviewType): ContextData["next"] {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** Next step when ephemeral reviewers wait to be relaunched on the latest publication. */
+function relaunchNext(publication: number, toRelaunch: ContextReviewer[]): ContextData["next"] {
+  const list = toRelaunch.map((v) => `"${v.name}": \`${v.relaunch}\` (mission: ${v.mission ?? "none, the whole branch"})`).join("; ");
+  return {
+    text:
+      `${plural(toRelaunch.length, "ephemeral reviewer has", "ephemeral reviewers have")} not reviewed publication ${publication} yet, ` +
+      `and nothing wakes them: relaunch each one as a new subagent with its command and its mission word for word: ${list}.`,
+    command: toRelaunch[0]!.relaunch,
+    file: null,
+    example: null,
+  };
+}
+
+function ownerNext(
+  ref: KeyRef,
+  s: ReviewSummary,
+  threads: ContextThread[],
+  review: ReviewType,
+  publication: number,
+  toRelaunch: ContextReviewer[],
+): ContextData["next"] {
   const k = ref.key;
   const r = ref.review;
   const arch = review === "architecture";
@@ -407,6 +435,7 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
         example: { manifest: manifestExample("architecture"), message: "Architecture fixed." },
       };
     }
+    if (toRelaunch.length) return relaunchNext(publication, toRelaunch);
     return {
       text:
         "Architecture review in progress: wait for the reviewers' rounds (you will be notified). You can keep coding: " +
@@ -426,6 +455,7 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
       example: { message: "What this publication contains." },
     };
   }
+  if (toRelaunch.length) return relaunchNext(publication, toRelaunch);
   return {
     text: "Wait for the reviewers' rounds: you will be notified on your contact. If you hear nothing, the full state is here:",
     command: `lr resume --key ${k}`,

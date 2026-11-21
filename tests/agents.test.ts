@@ -649,6 +649,27 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     expect(exportReview(reviews.get(c.review.id)).rounds.find((x) => x.uid === "aaaaaaaaaa")!.publication).toBe(pub1.uid);
   });
 
+  it("asks the owner to relaunch only the ephemeral reviewers that wait for it", () => {
+    const c = create();
+    const eph = join_(c, "eph");
+    const woken = agents.startReviewing(c.review.uid, notify, "woken");
+    const next = () => buildContext(reviews, ownerRef(c)).data.next;
+    // Both joined after publication 1: on their first run, nothing to relaunch.
+    expect(next().text).toContain("Wait for the reviewers' rounds");
+    publish(eph, { publication: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "question", body: "Why?" }] });
+    publish(woken, { publication: 1, verdict: "approve" });
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(';')\n"));
+    repo.commit("tweak");
+    publish(ownerRef(c), { replies: [{ thread: "T1", body: "Because." }] });
+    // The reachable reviewer is notified; only the ephemeral one needs the owner.
+    expect(next().text).toContain('1 ephemeral reviewer has not reviewed publication 2 yet');
+    expect(next().text).toContain('"eph"');
+    expect(next().text).not.toContain('"woken"');
+    expect(next().command).toBe(`lr resume --key ${eph.key}`);
+    publish(eph, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
+    expect(next().text).toContain("Wait for the reviewers' rounds");
+  });
+
   it("does not ask the owner again to handle a question they answered", () => {
     const c = create();
     const r = join_(c);
@@ -662,7 +683,10 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     publish(ownerRef(c), { replies: [{ thread: "T1", action: "fixed", body: "Escaped." }, { thread: "T2", body: "Yes, UTF-8." }] });
     const ctx = buildContext(reviews, ownerRef(c)).data;
     expect(ctx.threads.find((t) => t.id === "T2")).toMatchObject({ status: "open", answered: true });
-    expect(ctx.next.text).toContain("Wait for the reviewers' rounds");
+    // The reviewer is ephemeral and ended its turn after publication 1: the owner must relaunch it.
+    expect(ctx.next.text).toContain('1 ephemeral reviewer has not reviewed publication 2 yet, and nothing wakes them');
+    expect(ctx.next.text).toContain("(mission: none, the whole branch)");
+    expect(ctx.next.command).toBe(`lr resume --key ${r.key}`);
     // The reviewer asks the question again: to handle again.
     publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T2", body: "What about the BOM?" }, { thread: "T1", action: "reopen", body: "Not all of it." }] });
     expect(buildContext(reviews, ownerRef(c)).data.next.example).toMatchObject({ replies: [{ thread: "T1" }, { thread: "T2" }] });
