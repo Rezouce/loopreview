@@ -1454,10 +1454,18 @@ export function mountReview(
         S.composer = null;
         S.sel = null;
       }
-      const typing = !!document.activeElement?.closest("[data-composer]");
+      // Saisie en cours dans un autre éditeur : quelle zone, et où était le curseur.
+      const el = document.activeElement;
+      const field = el instanceof HTMLTextAreaElement && el.closest("[data-composer]") ? { el, code: el.classList.contains("code-ta"), a: el.selectionStart, b: el.selectionEnd } : null;
       await load();
-      // Le rechargement redessine le fichier : la saisie en cours dans l'autre éditeur reprend où elle était.
-      if (typing && S.composer) focusComposer(false);
+      // Le rechargement a pu redessiner son fichier : on remet le curseur au même endroit, sinon on n'y touche pas.
+      if (field && !field.el.isConnected && S.composer) {
+        const ta = $<HTMLTextAreaElement>(`[data-composer] ${field.code ? ".code-ta" : ".main-ta"}`);
+        if (ta) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(field.a, field.b);
+        }
+      }
       toast(`Ajouté à votre revue · ${plural(S.data!.drafts, "brouillon")}`);
     } catch (e) {
       S.sending = null;
@@ -1766,6 +1774,14 @@ export function mountReview(
   async function doSend() {
     if (!S.data) return;
     if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
+    // Sans fenêtre de confirmation, un commentaire ou une réponse encore en saisie partirait sans compter.
+    const c = S.composer;
+    if ((c && (c.text.trim() || c.sugg?.trim())) || S.reply?.text.trim()) {
+      toast("Un commentaire est en cours de saisie : ajoutez-le (Ctrl+Entrée) ou annulez-le avant d'envoyer.", true);
+      if (c) focusComposer(false);
+      else $<HTMLTextAreaElement>(".reply .ta")?.focus();
+      return;
+    }
     S.busy = true;
     hideFbar();
     const p = plan();
