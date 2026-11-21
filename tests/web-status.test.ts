@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.ts";
-import type { ParticipantView, ReviewSummary } from "../src/core/model.ts";
+import type { ParticipantView, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantsHTML, participantTone, prBlocked, shownReady,
+  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
   type StatusView,
 } from "../web/status.ts";
 
@@ -227,5 +227,39 @@ describe("interface : commandes citées", () => {
       const allowed = [...Object.keys(COMMAND_OPTIONS[cmd as keyof typeof COMMAND_OPTIONS]), ...COMMON_OPTIONS];
       for (const opt of rest!.match(/--[a-z-]+/g) ?? []) expect(allowed, `${f} : ${all}`).toContain(opt.slice(2));
     }
+  });
+});
+
+describe("interface : bouton d'envoi", () => {
+  const me = { name: "alice", agent: false };
+  const other = { name: "claude", agent: true };
+  const thread = (o: { draft?: boolean; author?: typeof me; comments?: { draft: boolean; author: typeof me; action?: string }[] }) =>
+    ({ draft: o.draft ?? false, author: o.author ?? other, comments: o.comments ?? [] }) as unknown as ThreadView;
+
+  it("approuve quand le relecteur n'a aucun commentaire", () => {
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({})], me })).toEqual({ label: "Approuver la revue", verdict: "approve", scope: undefined });
+  });
+
+  it("demande des changements dès qu'il y a un commentaire en brouillon", () => {
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me })).toMatchObject({ label: "Envoyer la revue", verdict: "changes" });
+    const reply = thread({ comments: [{ draft: true, author: me }] });
+    expect(sendPlan({ author: false, archRequested: false, threads: [reply], me }).verdict).toBe("changes");
+  });
+
+  it("approuve en envoyant les « résolu », qui ne sont pas des commentaires", () => {
+    const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
+    expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me }).verdict).toBe("approve");
+  });
+
+  it("ignore les brouillons des autres", () => {
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: other })], me }).verdict).toBe("approve");
+  });
+
+  it("porte sur l'architecture quand l'auteur l'a demandée", () => {
+    expect(sendPlan({ author: false, archRequested: true, threads: [], me })).toEqual({ label: "Approuver l'architecture", verdict: "approve", scope: "architecture" });
+  });
+
+  it("laisse l'auteur envoyer sa réponse, sans verdict", () => {
+    expect(sendPlan({ author: true, archRequested: true, threads: [thread({ draft: true, author: me })], me })).toEqual({ label: "Envoyer la réponse" });
   });
 });

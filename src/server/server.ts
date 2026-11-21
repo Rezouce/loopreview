@@ -86,8 +86,9 @@ export function createServer(opts: ServerOptions): LocalServer {
   const entries = new Map<string, Entry>();
   const num = (s: string | undefined) => Number(s);
 
-  const notify = (project: string | null, id: number | null) => {
-    const msg = `event: change\ndata: ${JSON.stringify({ project, id })}\n\n`;
+  /** `origin` : identifiant de l'onglet qui a écrit (en-tête x-loopreview-client), qui ignore alors le signal. */
+  const notify = (project: string | null, id: number | null, origin: string | null = null) => {
+    const msg = `event: change\ndata: ${JSON.stringify({ project, id, origin })}\n\n`;
     for (const c of clients) c.write(msg);
   };
 
@@ -114,6 +115,20 @@ export function createServer(opts: ServerOptions): LocalServer {
   /* Les agents écrivent via la CLI : on surveille le stockage de chaque projet ouvert. */
   const pending = new Map<string, Set<number>>();
   let timer: NodeJS.Timeout | null = null;
+  /*
+   * Fichiers de revue que le serveur vient d'écrire lui-même (date et taille) : la surveillance les voit
+   * aussi, mais le signal est déjà parti avec l'origine de l'écriture. Sans ce filtre, l'onglet qui a
+   * écrit recevrait un second signal, sans origine, et rechargerait toute la revue.
+   */
+  const ownWrites = new Map<string, string>();
+  const stampOf = (file: string) => {
+    try {
+      const st = statSync(file);
+      return `${st.mtimeMs}:${st.size}`;
+    } catch {
+      return null;
+    }
+  };
   const flush = () => {
     timer = null;
     for (const [pid, ids] of pending) for (const id of ids) notify(pid, id);
@@ -132,6 +147,9 @@ export function createServer(opts: ServerOptions): LocalServer {
       watcher = watch(reviews.store.reviewsDir, (_ev, file) => {
         const id = Number(/^(\d+)\.json$/.exec(String(file ?? ""))?.[1]);
         if (!id) return;
+        const path = join(reviews.store.reviewsDir, `${id}.json`);
+        const own = ownWrites.get(path);
+        if (own !== undefined && own === stampOf(path)) return;
         const set = pending.get(pid) ?? new Set<number>();
         set.add(id);
         pending.set(pid, set);
@@ -448,7 +466,20 @@ export function createServer(opts: ServerOptions): LocalServer {
         }
         if (result instanceof RawFile) return sendFile(rq, rs, result);
         send(rs, 200, result);
-        if (!readOnly) notify(...changed);
+        if (!readOnly) {
+          const [cp, cid] = changed;
+          // Une création n'a pas encore de numéro dans l'adresse : il est dans la réponse.
+          const created = (result as { id?: unknown } | null)?.id;
+          const rid = cid ?? (typeof created === "number" ? created : null);
+          const e = cp && rid ? entries.get(cp) : undefined;
+          if (e) {
+            const path = join(e.reviews.store.reviewsDir, `${rid}.json`);
+            const st = stampOf(path);
+            if (st) ownWrites.set(path, st);
+          }
+          const origin = rq.headers["x-loopreview-client"];
+          notify(cp, cid, typeof origin === "string" && /^[a-z0-9]{1,32}$/.test(origin) ? origin : null);
+        }
         return;
       }
 

@@ -289,8 +289,8 @@ describe("lr publish : reviewer", () => {
         comments: [
           { path: "src/csv.ts", line: 0, kind: "fix", body: "x" },
           { path: "src/nope.ts", line: 1, body: "x" },
-          { target: "@file:x", kind: "nit", body: "x" },
-          { target: "@summary", line: 3, kind: "nit", body: "x" },
+          { target: "@file:x", kind: "suggest", body: "x" },
+          { target: "@summary", line: 3, kind: "suggest", body: "x" },
           "x",
         ],
         replies: [{ thread: "T1", action: "fixed", body: "x" }],
@@ -301,7 +301,7 @@ describe("lr publish : reviewer", () => {
     ]);
     expect(errs[0]!.message).toContain("publication 2 inconnue (publications de l'owner : 1 à 1)");
     // Fichier absent de la révision relue : l'ancrage le dit, avec le chemin du commentaire.
-    expect(issues(() => publish(r, { publication: 1, verdict: "comment", comments: [{ path: "src/nope.ts", line: 1, kind: "nit", body: "x" }] }))).toEqual([
+    expect(issues(() => publish(r, { publication: 1, verdict: "comment", comments: [{ path: "src/nope.ts", line: 1, kind: "suggest", body: "x" }] }))).toEqual([
       { path: "comments[0]", message: "src/nope.ts n'existe pas dans feat/csv" },
     ]);
     expect(reviews.get(c.review.id).threads).toEqual([]);
@@ -540,7 +540,7 @@ describe("publication relue, fils du reviewer et architecture", () => {
     expect(t.target).toEqual({ type: "attention", index: 0, text: "A" });
     // Dans le manifeste courant, l'indice 0 est B : le fil est « absent » plutôt que rattaché au mauvais point.
     expect(buildContext(reviews, fresh(r)).data.threads[0]).toMatchObject({ missing: true });
-    expect(issues(() => publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@attention:5", kind: "nit", body: "x" }] }))[0]!.message).toContain(
+    expect(issues(() => publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@attention:5", kind: "suggest", body: "x" }] }))[0]!.message).toContain(
       "Cible absente du manifeste relu (version 1)",
     );
   });
@@ -683,7 +683,7 @@ describe("round 2 : publication relue, réponses, changes, noms", () => {
       message: "changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon utilisez comment",
     });
     // Un commentaire non bloquant ne suffit pas.
-    expect(issues(() => publish(r1, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "nit", body: "x" }] }))[0]!.path).toBe("verdict");
+    expect(issues(() => publish(r1, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "suggest", body: "x" }] }))[0]!.path).toBe("verdict");
     publish(r1, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Échapper." }] });
     expect(summary(r1).notReady).toBe("reviewer 1 demande des changements ; en attente de l'approbation de reviewer 2 ; 1 fil bloquant");
     // Résoudre son dernier fil bloquant en gardant changes : refusé.

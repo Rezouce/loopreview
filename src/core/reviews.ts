@@ -15,7 +15,7 @@ import type {
   ParticipantView, Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
   ThreadView, Uid, Verdict,
 } from "./model.ts";
-import { KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
+import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
   actorKey, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
@@ -709,7 +709,7 @@ export class Reviews {
     const r = this.get(id);
     assertOpen(r);
     const kind: Kind = input.kind ?? (input.suggestion !== undefined ? "suggest" : "fix");
-    if (!KINDS.includes(kind)) throw new ReviewError(`Type inconnu : ${kind} (attendu : ${KINDS.join(", ")}).`);
+    if (!INPUT_KINDS.includes(kind)) throw new ReviewError(`Type inconnu : ${kind} (attendu : ${INPUT_KINDS.join(", ")}).`);
     const body = (input.body ?? "").trim();
     if (!body && input.suggestion === undefined) throw new ReviewError("Le commentaire est vide.");
     const anchor = input.target !== undefined && input.target !== null ? this.targetAnchor(r, input) : this.lineAnchor(r, input);
@@ -797,7 +797,7 @@ export class Reviews {
       if (!t.draft || !same(t.author, actor)) throw new ReviewError("Seuls vos brouillons sont modifiables.", 403);
       const c = t.comments[0]!;
       if (patch.kind !== undefined) {
-        if (!KINDS.includes(patch.kind)) throw new ReviewError(`Type inconnu : ${patch.kind}`);
+        if (!INPUT_KINDS.includes(patch.kind)) throw new ReviewError(`Type inconnu : ${patch.kind} (attendu : ${INPUT_KINDS.join(", ")}).`);
         t.kind = patch.kind;
       }
       if (patch.body !== undefined) c.body = patch.body.trim();

@@ -139,7 +139,7 @@ describe("Reviews", () => {
 
   it("annule l'approbation humaine après un nouveau commit", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex, maxRounds: 1 });
-    reviews.addThread(review.id, human, { path: "src/app.ts", start: 1, kind: "nit", body: "ok" });
+    reviews.addThread(review.id, human, { path: "src/app.ts", start: 1, kind: "suggest", body: "ok" });
     reviews.submit(review.id, human, { verdict: "approve" });
     expect(summarize(reviews.get(review.id)).readyForPr).toBe(true);
     repo.write("src/new.ts", "export const y = 2\n");
@@ -404,18 +404,21 @@ describe("Manifeste", () => {
     const comp = reviews.addThread(review.id, claude, { target: { type: "component", id: "new" }, kind: "question", body: "Utile ?" });
     expect(comp).toMatchObject({ path: "", start: 0, end: 0, sha: "", snippet: [], target: { type: "component", id: "new" }, kind: "question" });
     reviews.addThread(review.id, claude, { target: { type: "node", diagram: "flow", id: "App" }, body: "Le flux est faux" });
-    reviews.addThread(review.id, claude, { target: { type: "attention", index: 0 }, kind: "nit", body: "Nom OK" });
-    reviews.addThread(review.id, claude, { target: { type: "summary" }, kind: "praise", body: "Clair" });
-    reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, kind: "nit", body: "Ligne" });
+    reviews.addThread(review.id, claude, { target: { type: "attention", index: 0 }, kind: "suggest", body: "Nom OK" });
+    reviews.addThread(review.id, claude, { target: { type: "summary" }, kind: "question", body: "Clair" });
+    reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, kind: "suggest", body: "Ligne" });
+    // « Détail » et « Bien vu » ne se créent plus : ils n'apportaient rien de plus à l'agent qu'une suggestion.
+    expect(() => reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, kind: "nit", body: "x" })).toThrow(/Type inconnu : nit/);
+    expect(() => reviews.addThread(review.id, claude, { target: { type: "summary" }, kind: "praise", body: "x" })).toThrow(/Type inconnu : praise/);
     expect(() => reviews.addThread(review.id, claude, { target: { type: "component", id: "nope" }, body: "x" })).toThrow(/absente/);
     expect(() => reviews.addThread(review.id, claude, { target: { type: "attention", index: 3 }, body: "x" })).toThrow(/absente/);
     expect(() => reviews.addThread(review.id, claude, { target: { type: "bogus" } as never, body: "x" })).toThrow(/Cible invalide/);
     expect(() => reviews.addThread(review.id, claude, { target: { type: "summary" }, body: "x", suggestion: "y" })).toThrow(/code/);
 
     const md = reviews.preview(review.id, claude, "changes");
-    const order = ["## Vue d'ensemble", "### T4 · Résumé · Bien vu", "### T3 · Point d'attention 0 (incertain) : Pas sûr du nom. · Détail",
+    const order = ["## Vue d'ensemble", "### T4 · Résumé · Question", "### T3 · Point d'attention 0 (incertain) : Pas sûr du nom. · Suggestion",
       "## Architecture", "### T1 · Composant « Nouveau module » · Question", "### T2 · Schéma « Flux », nœud « App » · À corriger (bloquant)",
-      "## src/app.ts", "### T5 · L1 · Détail"];
+      "## src/app.ts", "### T5 · L1 · Suggestion"];
     const at = order.map((s) => md.indexOf(s));
     expect(at.every((x) => x >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);

@@ -154,8 +154,8 @@ L'agent auteur peut demander une revue de l'architecture avant ou pendant l'impl
   `maxRounds`.
 - `lr wait` et `lr feedback` remettent ces rounds comme les autres ; le message porte « Revue d'architecture » dans
   son en-tête.
-- Interface : dans la fenêtre d'envoi, une case « Revue d'architecture » (cochée par défaut si une demande est en
-  attente et que l'utilisateur est relecteur).
+- Interface : pas de fenêtre d'envoi. Si une demande est en attente et que l'utilisateur est relecteur, le bouton
+  porte sur l'architecture (« Envoyer la revue d'architecture » ou « Approuver l'architecture »).
 
 ## 4. Interface
 
@@ -182,8 +182,8 @@ existants (`web/style.css`, `web/ui.ts`) et fonctionnent sur un écran étroit.
 
 - Chaque schéma est dessiné en SVG. Placement automatique avec `@dagrejs/dagre` (version exacte, publiée depuis au
   moins deux semaines), rendu par notre code.
-- Trois modes : **Changements** (défaut : tout, coloré par statut, supprimé en pointillés), **Avant** (sans les
-  ajouts), **Après** (sans les suppressions).
+- Trois modes : **Changements** (défaut : l'avant et l'après côte à côte, chacun coloré par statut ; l'un sous
+  l'autre sur un écran étroit), **Avant** (sans les ajouts), **Après** (sans les suppressions).
 - Un nœud porte un badge avec le nombre de fils ouverts sur lui ou sur son composant.
 - Clic sur un nœud : panneau latéral avec le composant (description, fichiers, dépendances), les fils du nœud et du
   composant, et « Commenter ».
@@ -200,6 +200,8 @@ existants (`web/style.css`, `web/ui.ts`) et fonctionnent sur un écran étroit.
 - Un fichier de test dont toutes les lignes modifiées sont dans des tests déclarés n'apparaît pas dans le mode Par
   composant : on le lit depuis ses symboles. Il reste visible dans le mode Par fichier.
 - Sur la première ligne de chaque symbole déclaré, une pastille « n tests » (ou « aucun test » si la liste est vide).
+  La même pastille apparaît au survol de toute ligne du symbole (le plus petit symbole qui a des tests quand ils
+  sont imbriqués) et ouvre le panneau sous cette ligne.
   Un clic ouvre, sous la ligne, le résumé du symbole et la liste de ses tests : nom, explication, emplacement, et le
   code du test dépliable. Ce code est commentable comme n'importe quelle ligne (fil classique sur le fichier de test).
 - La navigation clavier existante (`j`/`k`, `n`/`p`, `]`/`[`) suit l'ordre affiché.

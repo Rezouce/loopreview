@@ -1,18 +1,18 @@
-import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView, Verdict } from "../src/core/model.ts";
+import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
-import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, shownReady } from "./status.ts";
-import { architectureHTML, archPanelHTML, componentPaths, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
+import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
+import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel, withFreshTests,
   type CodeMode,
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
-import { overviewHTML } from "./overview.ts";
+import { type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
 import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
-import { avatar, ICON_C, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
+import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
 
 type Row = DiffLine & { fresh: boolean };
@@ -31,12 +31,16 @@ interface FileState {
   items: Item[];
   pair: Map<number, number>;
   wcache: Map<number, [number, number] | null>;
+  /** Code coloré de chaque ligne : la coloration est le plus gros du coût d'un rendu. */
+  hcache: Map<number, string>;
   full: string[] | null;
   expanded: Set<number>;
   anchors: Map<number, ThreadView[]>;
   outside: ThreadView[];
   /** Pastilles des symboles déclarés : ligne affichée -> indices dans manifest.symbols. */
   syms: Map<number, number[]>;
+  /** Symboles déclarés qui contiennent chaque ligne affichée (côté nouveau) : la pastille « n tests » au survol. */
+  cover: Map<number, number[]>;
 }
 
 interface Composer {
@@ -90,6 +94,10 @@ export function mountReview(
     mode: readCodeMode(),
     /** Panneaux de symboles ouverts (indices dans manifest.symbols) et code des tests déplié (« k:j »). */
     symOpen: new Set<number>(),
+    /** Panneau de symbole ouvert depuis une ligne (survol) : affiché sous cette ligne plutôt que sous la première du symbole. */
+    symAt: new Map<number, { f: number; i: number }>(),
+    /** Commentaire de ligne en cours d'enregistrement : affiché tout de suite à sa place, remplacé au rechargement. */
+    sending: null as { f: number; b: number; text: string; kind: Kind } | null,
     testOpen: new Set<string>(),
     manifestN: 0,
     collapsed: new Set<string>(),
@@ -104,7 +112,7 @@ export function mountReview(
     lastKind: "fix" as Kind,
     panel: false,
     panelTab: "all" as "all" | "mine" | "todo",
-    modal: null as null | "send" | "help" | "edit" | "lightbox" | "pr",
+    modal: null as null | "help" | "edit" | "lightbox" | "pr",
     /** Fenêtre « Créer la PR » : aperçu (lr create-pr --dry-run), puis résultat. */
     pr: null as { preview: PrPreview | null; error: string | null; created: PrCreated | null } | null,
     /** Branche disparue : branches locales proposées (chargées à la demande). */
@@ -113,14 +121,11 @@ export function mountReview(
     acting: false,
     /** Élément qui avait le focus à l'ouverture de « Créer la PR ». */
     prReturn: null as HTMLElement | null,
-    lightbox: null as { src: string; alt: string } | null,
-    verdict: "comment" as Verdict,
-    /** Case « Revue d'architecture » de la fenêtre d'envoi. */
-    scopeArch: false,
+    /** Zoom sur une capture : ses images (avant, après) et celle affichée. */
+    lightbox: null as { shots: LightboxShot[]; i: number } | null,
     arch: { mode: "changes" as DiagramMode, zoom: new Map(), sel: null } as ArchState,
     /** Fil courant de la navigation n / p dans la vue d'ensemble et l'architecture. */
     tcur: null as number | null,
-    general: "",
     curFile: 0,
     wide: false,
     stale: false,
@@ -169,6 +174,7 @@ export function mountReview(
       return;
     }
     S.stale = false;
+    S.sending = null;
     if (S.tab === null) S.tab = defaultTab(!!S.data.manifest);
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
     // Une nouvelle version du manifeste renumérote les symboles : les panneaux ouverts se referment.
@@ -176,6 +182,7 @@ export function mountReview(
     if (mn !== S.manifestN) {
       S.manifestN = mn;
       S.symOpen.clear();
+      S.symAt.clear();
       S.testOpen.clear();
     }
     const prev = new Map(S.files.map((fs) => [fs.f.path, fs]));
@@ -189,15 +196,17 @@ export function mountReview(
       const fs: FileState = {
         idx,
         f,
-        rows: [],
         items: [],
         pair: new Map(),
-        wcache: new Map(),
+        wcache: same ? old!.wcache : new Map(),
+        hcache: same ? old!.hcache : new Map(),
+        rows: same ? old!.rows : [],
         full: same ? old!.full : (fullCache.get(`${f.path}@${f.newBlob}`) ?? null),
         expanded: same ? old!.expanded : new Set(),
         anchors: new Map(),
         outside: [],
         syms: new Map(),
+        cover: new Map(),
       };
       build(fs);
       return fs;
@@ -263,10 +272,17 @@ export function mountReview(
         k = Math.max(a, k + 1);
       } else k++;
     }
+    // Mêmes lignes qu'avant (rechargement sans changement du fichier) : la coloration reste valable.
+    const unchanged = fs.rows.length === rows.length && rows.every((r, k) => r.t === fs.rows[k]!.t && r.text === fs.rows[k]!.text);
     fs.rows = rows;
     fs.items = items;
     fs.pair = pair;
-    fs.wcache = new Map();
+    if (!unchanged) {
+      fs.wcache = new Map();
+      fs.hcache = new Map();
+      // Les lignes ont bougé : un panneau ouvert depuis une ligne revient sous la première ligne de son symbole.
+      for (const [k, at] of S.symAt) if (at.f === fs.idx) S.symAt.delete(k);
+    }
     placeThreads(fs);
     placeSymbols(fs);
   }
@@ -274,6 +290,7 @@ export function mountReview(
   /** Pastille de chaque symbole déclaré du fichier : sur sa première ligne affichée (côté nouveau). */
   function placeSymbols(fs: FileState) {
     fs.syms = new Map();
+    fs.cover = new Map();
     const mv = S.data?.manifest ?? null;
     if (!mv || fs.f.status === "deleted") return;
     const rowOfLine = new Map<number, number>();
@@ -286,7 +303,34 @@ export function mountReview(
       if (line === null) continue;
       const i = rowOfLine.get(line)!;
       fs.syms.set(i, [...(fs.syms.get(i) ?? []), k]);
+      const p = mv.symbols[k]!;
+      for (const n of shown) {
+        if (n < p.start || n > p.end) continue;
+        const r = rowOfLine.get(n)!;
+        fs.cover.set(r, [...(fs.cover.get(r) ?? []), k]);
+      }
     }
+    // Symboles imbriqués (méthode dans une classe) : le plus petit d'abord.
+    const size = (k: number) => mv.symbols[k]!.end - mv.symbols[k]!.start;
+    for (const ks of fs.cover.values()) ks.sort((a, b) => size(a) - size(b));
+  }
+
+  /** Symbole dont une ligne montre les tests : le plus petit qui en a, sinon le plus petit. */
+  function coverSym(fs: FileState, i: number): number | null {
+    const ks = fs.cover.get(i);
+    if (!ks?.length) return null;
+    const syms = S.data!.manifest!.current.data.symbols!;
+    return ks.find((k) => syms[k]!.tests.length) ?? ks[0]!;
+  }
+
+  /** Pastille « n tests » d'une ligne, visible au survol (comme le « + » pour commenter). */
+  function coverHTML(fs: FileState, i: number) {
+    const k = coverSym(fs, i);
+    if (k === null) return "";
+    const s = S.data!.manifest!.current.data.symbols![k]!;
+    const at = S.symAt.get(k);
+    const on = S.symOpen.has(k) && !!at && at.f === fs.idx && at.i === i;
+    return `<button class="addt${s.tests.length ? "" : " none"}${on ? " on" : ""}" data-act="sym-at" data-f="${fs.idx}" data-i="${i}" title="Tests de ${esc(s.name)}">${ICON_T}${testsLabel(s.tests.length)}</button>`;
   }
 
   function rowOf(fs: FileState, t: ThreadView): number {
@@ -413,6 +457,8 @@ export function mountReview(
     renderTop();
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "overview" || S.tab === "architecture") ? docScroll() : null;
+    // Déjà sur le code : on garde l'arbre, le diff et leur défilement, seuls les fichiers changés sont refaits.
+    const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
     shownTab = S.tab;
     if (S.tab === "activity") {
       diffEl = null;
@@ -428,6 +474,12 @@ export function mountReview(
       renderDoc();
       restore?.();
       $("#status")!.hidden = false;
+      renderStatus();
+    } else if (reuse) {
+      $("#status")!.hidden = false;
+      renderTree();
+      renderDiff();
+      renderPanel();
       renderStatus();
     } else {
       body.innerHTML = `<div class="main" id="main">
@@ -470,7 +522,7 @@ export function mountReview(
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
       <span class="sp"></span>${participantChipsHTML(d)}
-      <button class="btn pri" data-act="open-send" ${d.review.state === "closed" ? "disabled" : ""}>${isAuthor() ? "Envoyer la réponse" : "Envoyer la revue"}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
+      <button class="btn pri" data-act="send" ${d.review.state === "closed" ? 'disabled title="La revue est fermée : rouvrez-la pour envoyer."' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
     <div class="t2">
       <div class="tabs">${tabBtn("overview", "Vue d'ensemble", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
         "activity",
@@ -563,13 +615,15 @@ export function mountReview(
   function renderDiff() {
     if (!diffEl) return;
     diffEl.classList.toggle("wrap", S.wrap);
-    let h = "";
+    const blocks: [string, string][] = [];
     for (const sec of sections()) {
-      if (sec.id !== undefined) h += groupHeadHTML(sec.id, sec.files.length);
-      for (const fs of sec.files) h += fileHTML(fs);
+      const head = sec.id !== undefined ? groupHeadHTML(sec.id, sec.files.length) : "";
+      if (head) blocks.push([`g:${sec.id ?? ""}`, head]);
+      for (const fs of sec.files) blocks.push([`f:${fs.idx}`, fileHTML(fs)]);
     }
-    if (!S.files.length) h = '<div class="empty"><h3>Aucune différence</h3>La branche relue ne change aucun fichier par rapport à la base.</div>';
-    else if (!h) h = '<div class="empty">Aucun fichier ne correspond.</div>';
+    if (!S.files.length) blocks.push(["empty", '<div class="empty"><h3>Aucune différence</h3>La branche relue ne change aucun fichier par rapport à la base.</div>']);
+    else if (!blocks.length) blocks.push(["empty", '<div class="empty">Aucun fichier ne correspond.</div>']);
+    let h = "";
     const placed = placedSymbols();
     const lined = threads().filter((t) => !t.target && !panelSpot(t, placed));
     const hiddenThreads = lined.filter((t) => !t.pos.missing && !shownInDiff(t.pos.path));
@@ -586,7 +640,37 @@ export function mountReview(
     if (missing.length) {
       h += `<div class="outside"><div class="olabel">Fils sur des fichiers qui ne font plus partie du diff</div>${missing.map((t) => threadHTML(t)).join("")}</div>`;
     }
-    diffEl.innerHTML = h;
+    if (h) blocks.push(["tail", `<div class="dtail">${h}</div>`]);
+    patchDiff(diffEl, blocks);
+    syncSel();
+  }
+
+  /**
+   * Diff affiché : un élément par bloc (en-tête de groupe, fichier, notes de fin), avec le HTML qui l'a
+   * produit. Un rendu ne remplace que les blocs dont le HTML a changé : cocher « Vu » ou ouvrir un
+   * commentaire ne reconstruit qu'un fichier, pas les milliers de lignes des autres.
+   */
+  let shownBlocks: { box: HTMLElement; list: { key: string; html: string; el: Element }[] } | null = null;
+  function patchDiff(box: HTMLElement, blocks: [string, string][]) {
+    const prev = shownBlocks?.box === box ? shownBlocks.list : null;
+    const sameKeys = !!prev && prev.length === blocks.length && prev.every((b, i) => b.key === blocks[i]![0] && b.el.parentNode === box);
+    if (!sameKeys) {
+      box.innerHTML = blocks.map((b) => b[1]).join("");
+      const els = [...box.children];
+      shownBlocks = { box, list: blocks.map(([key, html], i) => ({ key, html, el: els[i]! })) };
+      return;
+    }
+    const tpl = document.createElement("template");
+    blocks.forEach(([, html], i) => {
+      const b = prev![i]!;
+      if (b.html === html) return;
+      tpl.innerHTML = html;
+      const el = tpl.content.firstElementChild;
+      if (!el) return;
+      b.el.replaceWith(el);
+      b.el = el;
+      b.html = html;
+    });
   }
 
   /* ---------- symboles et tests déclarés ---------- */
@@ -754,7 +838,9 @@ export function mountReview(
         const outside = fs.outside.length
           ? `<div class="outside"><div class="olabel">Fils hors des lignes affichées</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
           : "";
-        body = outside + (S.view === "split" ? splitBody(fs) : unifiedBody(fs));
+        // Un fichier nouveau ou supprimé n'a qu'un côté : il prend toute la largeur, même en côte à côte.
+        const oneSide = f.status === "added" || f.status === "deleted";
+        body = outside + (S.view === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
       }
     }
     return `<section class="file${col ? " collapsed" : ""}${f.viewed ? " viewed" : ""}" id="file-${fs.idx}" data-file="${fs.idx}">
@@ -769,9 +855,8 @@ export function mountReview(
   const inSel = (f: number, i: number) => !!S.sel && S.sel.f === f && i >= S.sel.a && i <= S.sel.b;
   function rcls(fs: FileState, i: number) {
     const r = fs.rows[i]!;
+    // « sel » et « cur » sont posées par syncSel après le rendu : le HTML d'un fichier ne change pas quand le curseur bouge.
     let s = "";
-    if (inSel(fs.idx, i)) s += " sel";
-    if (S.cur && S.cur.f === fs.idx && S.cur.i === i) s += " cur";
     if (r.fresh) s += " fresh";
     if (S.since && r.t !== " " && !r.fresh) s += " dim";
     return s;
@@ -790,15 +875,20 @@ export function mountReview(
     fs.wcache.set(i, res);
     return res;
   }
+  function hlRow(fs: FileState, i: number) {
+    let h = fs.hcache.get(i);
+    if (h === undefined) fs.hcache.set(i, (h = hl(fs.rows[i]!.text, fs.f.path, wr(fs, i))));
+    return h;
+  }
   function rowU(fs: FileState, i: number) {
     const r = fs.rows[i]!;
-    return `<div class="row ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${r.o ?? ""}</div><div class="g">${r.n ?? ""}</div><div class="sg">${r.t === "+" ? "+" : r.t === "-" ? "−" : ""}</div><div class="code"><span class="addc" title="Commenter · glisser pour une plage">+</span>${hl(r.text, fs.f.path, wr(fs, i))}${pillsHTML(fs, i)}</div></div>`;
+    return `<div class="row ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${r.o ?? ""}</div><div class="g">${r.n ?? ""}</div><div class="sg">${r.t === "+" ? "+" : r.t === "-" ? "−" : ""}</div><div class="code"><span class="addc" title="Commenter · glisser pour une plage">+</span>${hlRow(fs, i)}${pillsHTML(fs, i)}</div>${r.t === "-" ? "" : coverHTML(fs, i)}</div>`;
   }
   function side(fs: FileState, i: number | undefined, sd: "L" | "R") {
     if (i === undefined) return `<div class="side ${sd} blank"></div>`;
     const r = fs.rows[i]!;
     const num = sd === "L" ? r.o : r.n;
-    return `<div class="side ${sd} ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${num ?? ""}</div><div class="code"><span class="addc">+</span>${hl(r.text, fs.f.path, wr(fs, i))}${sd === "R" ? pillsHTML(fs, i) : ""}</div></div>`;
+    return `<div class="side ${sd} ${tk(r)}${rcls(fs, i)}" data-f="${fs.idx}" data-i="${i}"><div class="g">${num ?? ""}</div><div class="code"><span class="addc">+</span>${hlRow(fs, i)}${sd === "R" ? pillsHTML(fs, i) : ""}</div>${sd === "R" ? coverHTML(fs, i) : ""}</div>`;
   }
   function gapHTML(fs: FileState, g: Gap) {
     const n = g.newTo - g.newFrom + 1;
@@ -848,12 +938,22 @@ export function mountReview(
     let h = "";
     const c = S.composer;
     for (const i of idxs) {
-      for (const k of fs.syms.get(i) ?? []) if (S.symOpen.has(k)) h += symPanelHTML(k);
+      for (const k of S.symOpen) {
+        const at = S.symAt.get(k);
+        if (at ? at.f === fs.idx && at.i === i : !!fs.syms.get(i)?.includes(k)) h += symPanelHTML(k);
+      }
       for (const t of fs.anchors.get(i) ?? []) h += threadHTML(t);
       if (c && c.editId === undefined && c.f === fs.idx && c.b === i) h += composerHTML();
+      const p = S.sending;
+      if (p && p.f === fs.idx && p.b === i) {
+        h += `<div class="thread draft sending"><div class="msg"><div class="who">${who(me())}<span class="pill k-${p.kind}">${KIND_LABEL[p.kind]}</span><span class="when">Ajout…</span></div><div class="body">${md(p.text)}</div></div></div>`;
+      }
     }
     return h;
   }
+
+  /** Un ancien « Détail » ou « Bien vu » se modifie comme une suggestion : ces types ne se créent plus. */
+  const editableKind = (k: Kind): Kind => (KIND_ORDER.includes(k) ? k : "suggest");
 
   const manifestData = () => S.data?.manifest?.current.data ?? null;
   const tui = (): ThreadUi => ({
@@ -990,7 +1090,7 @@ export function mountReview(
     p.innerHTML = `<div class="ph"><b>Commentaires</b><span class="sp"></span>${S.wide ? "" : '<button class="x" data-act="panel" aria-label="Fermer">✕</button>'}</div>
       <div class="ptabs">${tabs.map(([k, l, a]) => `<button class="ptab${S.panelTab === k ? " on" : ""}" data-act="ptab" data-k="${k}">${l} ${a.length}</button>`).join("")}</div>
       <div class="plist">${h || '<div class="pempty">Rien ici.<br>Cliquez un numéro de ligne pour commenter.</div>'}</div>
-      <div class="pfoot"><button class="btn pri full" data-act="open-send" ${d.review.state === "closed" ? "disabled" : ""}>${isAuthor() ? "Envoyer la réponse" : "Envoyer la revue"}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
+      <div class="pfoot"><button class="btn pri full" data-act="send" ${d.review.state === "closed" ? 'disabled title="La revue est fermée : rouvrez-la pour envoyer."' : ""}>${esc(plan().label)}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
   }
 
   function renderStatus() {
@@ -1022,13 +1122,17 @@ export function mountReview(
       : "";
   }
 
-  function paint() {
+  function syncSel() {
     diffEl?.querySelectorAll<HTMLElement>("[data-i]").forEach((el) => {
       const f = Number(el.dataset.f);
       const i = Number(el.dataset.i);
       el.classList.toggle("sel", inSel(f, i));
       el.classList.toggle("cur", !!S.cur && S.cur.f === f && S.cur.i === i);
     });
+  }
+
+  function paint() {
+    syncSel();
     renderStatus();
   }
 
@@ -1121,18 +1225,6 @@ export function mountReview(
 
   /* ---------- couches : envoi, aide, édition ---------- */
 
-  let previewTimer: ReturnType<typeof setTimeout> | undefined;
-  async function refreshPreview() {
-    const pre = $("#prompt");
-    if (!pre) return;
-    try {
-      const { markdown } = await api.preview(id, isAuthor() ? undefined : S.verdict, S.general, S.scopeArch ? "architecture" : undefined);
-      pre.textContent = markdown;
-    } catch (e) {
-      pre.textContent = (e as Error).message;
-    }
-  }
-
   function renderLayer() {
     const el = $("#layer")!;
     if (!S.modal || !S.data) {
@@ -1140,42 +1232,14 @@ export function mountReview(
       return;
     }
     const d = S.data;
-    if (S.modal === "send") {
-      const V: [Verdict, string, string][] = [
-        ["comment", "Commenter", "Retours, sans bloquer"],
-        ["approve", "Approuver", S.scopeArch ? "L'architecture convient" : "Prête pour la vraie PR"],
-        ["changes", "Demander des changements", S.scopeArch ? "Revoir l'architecture" : "L'auteur doit corriger"],
-      ];
-      const archBox =
-        d.manifest || d.summary.architecture.state !== "none"
-          ? `<label class="chk"><input type="checkbox" id="scope-arch"${S.scopeArch ? " checked" : ""}><span><b>${isAuthor() ? "Demander une revue d'architecture" : "Revue d'architecture"}</b>
-            <span class="mut">${
-              isAuthor()
-                ? "Les relecteurs jugent les composants et les schémas du manifeste ; vous pouvez continuer à coder."
-                : d.summary.architecture.state === "requested"
-                  ? "L'auteur attend votre avis sur l'architecture : le verdict porte sur elle, pas sur le code."
-                  : "Le verdict porte sur l'architecture (composants, schémas), pas sur le code."
-            }</span></span></label>`
-          : "";
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-label="Envoyer la revue">
-        <div class="mh"><h3>${isAuthor() ? "Envoyer votre réponse" : "Envoyer la revue"}</h3><span class="mut" style="font-size:12px">${plural(d.drafts, "brouillon")}</span><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
-        ${isAuthor() ? '<p class="mut" style="font-size:12px;margin:10px 0">Vous êtes l\'auteur : vos réponses et vos fils partent aux relecteurs.</p>' : `<div class="verdicts">${V.map(([k, l, s]) => `<button class="vd v-${k}${S.verdict === k ? " on" : ""}" data-act="verdict" data-v="${k}"><b>${l}</b><span>${s}</span></button>`).join("")}</div>`}
-        ${archBox}
-        <textarea class="ta gen" placeholder="Message général (facultatif)">${esc(S.general)}</textarea>
-        <div class="plabel">Ce que les agents reçoivent <span class="mut" style="font-weight:400">· aussi dans leur <span class="mono">lr resume</span></span></div>
-        <pre class="prompt" id="prompt">…</pre>
-        <div class="mf"><button class="btn" data-act="copy">Copier</button><span class="sp"></span><span class="hint" style="margin:0"><kbd>Ctrl</kbd>+<kbd>↵</kbd></span><button class="btn" data-act="close">Annuler</button><button class="btn pri" data-act="send" ${S.busy ? "disabled" : ""}>Envoyer</button></div>
-      </div></div>`;
-      void refreshPreview();
-      setTimeout(() => $<HTMLTextAreaElement>(".gen")?.focus(), 0);
-    } else if (S.modal === "help") {
+    if (S.modal === "help") {
       const K: string[][] = [
         ["Navigation"], ["j / k", "ligne suivante / précédente"], ["n / p", "bloc modifié suivant / précédent"], ["] / [", "fichier suivant / précédent"], ["x", "replier le fichier"],
         ["Commentaires"], ["clic n° de ligne", "commenter la ligne"], ["glisser", "commenter une plage"], ["⇧ + j / k", "étendre la sélection"], ["c", "commenter la sélection"],
-        ["s", "proposer du code"], ["Alt + 1…5", "type de commentaire"], ["Ctrl + ↵", "ajouter / envoyer"],
+        ["s", "proposer du code"], ["Alt + 1…3", "type de commentaire"], ["Ctrl + ↵", "ajouter / envoyer"],
         ["Vue"], ["v", "marquer vu (passe au suivant)"], ["u", "unifié / côte à côte"], ["w", "retour à la ligne"], ["Esc", "annuler / fermer"],
         ["clic « n tests »", "résumé du symbole et ses tests"],
-        ["Vue d'ensemble et architecture"], ["n / p", "fil suivant / précédent"], ["Esc", "fermer le panneau"],
+        ["Vue d'ensemble et architecture"], ["n / p", "fil suivant / précédent"], ["← / →", "avant / après dans une capture agrandie"], ["Esc", "fermer le panneau"],
       ];
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Raccourcis clavier</h3><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
@@ -1215,8 +1279,15 @@ export function mountReview(
       // Le focus entre dans la fenêtre et y reste d'un rendu à l'autre (aperçu chargé, création, échec).
       focusModal(el, keep);
     } else if (S.modal === "lightbox" && S.lightbox) {
-      el.innerHTML = `<div class="overlay lb" data-act="close" role="dialog" aria-label="${esc(S.lightbox.alt)}"><button class="x" data-act="close" aria-label="Fermer">✕</button>
-        <img src="${esc(S.lightbox.src)}" alt="${esc(S.lightbox.alt)}"></div>`;
+      const { shots, i } = S.lightbox;
+      // Avant/après : toutes les images sont dans la page, seule la courante est visible, pour basculer sans délai.
+      const nav = shots.length > 1
+        ? `<div class="lbnav" data-act="lb-nav"><div class="seg" role="group" aria-label="Comparer">${shots
+            .map((s, k) => `<button data-act="lb-go" data-i="${k}" class="${k === i ? "on" : ""}" aria-pressed="${k === i}">${s.label}</button>`)
+            .join("")}</div><span class="mut">← →</span></div>`
+        : "";
+      el.innerHTML = `<div class="overlay lb" data-act="close" role="dialog" aria-label="${esc(shots[i]!.alt)}"><button class="x" data-act="close" aria-label="Fermer">✕</button>
+        ${nav}${shots.map((s, k) => `<img src="${esc(s.src)}" alt="${esc(s.alt)}"${k === i ? "" : " hidden"}>`).join("")}</div>`;
     } else if (S.modal === "edit") {
       const r = d.review;
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal"><div class="mh"><h3>Modifier la revue</h3><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
@@ -1299,7 +1370,8 @@ export function mountReview(
     if (!c) return;
     const ta = c.querySelector<HTMLTextAreaElement>(code ? ".code-ta" : ".main-ta");
     if (ta) {
-      ta.focus();
+      // Sans défilement automatique : il pouvait sauter ailleurs et changer le fichier courant ; scrollToEl s'en charge.
+      ta.focus({ preventScroll: true });
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }
     if (S.tab === "code") scrollToEl(c, 60);
@@ -1338,7 +1410,8 @@ export function mountReview(
 
   async function saveComposer() {
     const c = S.composer;
-    if (!c || S.busy) return;
+    if (!c) return;
+    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
     if (!c.text.trim() && !(c.sugg && c.sugg.trim())) {
       const el = $("[data-composer]");
       el?.classList.remove("shake");
@@ -1347,6 +1420,15 @@ export function mountReview(
       return;
     }
     S.busy = true;
+    // Commentaire de ligne : l'éditeur se ferme et le commentaire s'affiche tout de suite ; un échec rouvre l'éditeur.
+    const instant = c.editId === undefined && !c.target && !c.test;
+    if (instant) {
+      S.sending = { f: c.f, b: c.b, text: c.text, kind: c.kind };
+      S.composer = null;
+      S.sel = null;
+      renderDiff();
+      renderStatus();
+    } else $("[data-composer]")?.classList.add("busy");
     try {
       if (c.editId !== undefined) await api.editThread(id, c.editId, { body: c.text, kind: c.kind, ...(c.target ? {} : { suggestion: c.sugg }) });
       else if (c.target) await api.addThread(id, { target: c.target, kind: c.kind, body: c.text });
@@ -1367,14 +1449,37 @@ export function mountReview(
         });
       }
       S.lastKind = c.kind;
-      S.composer = null;
-      S.sel = null;
+      // Un autre éditeur a pu s'ouvrir pendant l'enregistrement (commentaire de ligne) : on ne ferme que celui-ci.
+      if (S.composer === c) {
+        S.composer = null;
+        S.sel = null;
+      }
+      // Saisie en cours dans un autre éditeur : quelle zone, et où était le curseur.
+      const el = document.activeElement;
+      const field = el instanceof HTMLTextAreaElement && el.closest("[data-composer]") ? { el, code: el.classList.contains("code-ta"), a: el.selectionStart, b: el.selectionEnd } : null;
       await load();
+      // Le rechargement a pu redessiner son fichier : on remet le curseur au même endroit, sinon on n'y touche pas.
+      if (field && !field.el.isConnected && S.composer) {
+        const ta = $<HTMLTextAreaElement>(`[data-composer] ${field.code ? ".code-ta" : ".main-ta"}`);
+        if (ta) {
+          ta.focus({ preventScroll: true });
+          ta.setSelectionRange(field.a, field.b);
+        }
+      }
       toast(`Ajouté à votre revue · ${plural(S.data!.drafts, "brouillon")}`);
     } catch (e) {
-      c.error = (e as Error).message;
-      renderMain();
-      focusComposer(false);
+      S.sending = null;
+      const msg = (e as Error).message;
+      if (!S.composer || S.composer === c) {
+        S.composer = c;
+        c.error = msg;
+        renderMain();
+        focusComposer(false);
+      } else {
+        // Un autre éditeur est ouvert : on ne l'écrase pas, le texte refusé reste dans le message.
+        renderMain();
+        toast(`Commentaire non ajouté (${msg}) : « ${c.text.slice(0, 80)}${c.text.length > 80 ? "…" : ""} »`, true);
+      }
     } finally {
       S.busy = false;
     }
@@ -1382,7 +1487,8 @@ export function mountReview(
 
   async function saveReply() {
     const r = S.reply;
-    if (!r || S.busy) return;
+    if (!r) return;
+    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
     if (!r.text.trim() && (!r.action || r.action === "dispute")) {
       r.error = r.action === "dispute" ? "Expliquez votre désaccord." : "La réponse est vide.";
       renderMain();
@@ -1417,11 +1523,17 @@ export function mountReview(
     const fs = S.files[f];
     if (!fs) return;
     const now = !fs.f.viewed;
-    try {
-      await api.viewed(id, fs.f.path, now ? (fs.f.newBlob ?? fs.f.oldBlob) : null);
-    } catch (e) {
-      return toast((e as Error).message, true);
-    }
+    // Affiché tout de suite ; un échec remet l'état d'avant.
+    api.viewed(id, fs.f.path, now ? (fs.f.newBlob ?? fs.f.oldBlob) : null).catch((e: Error) => {
+      if (fs.f.viewed !== now) return;
+      fs.f.viewed = !now;
+      S.data!.files[f]!.viewed = !now;
+      if (now) S.collapsed.delete(fs.f.path);
+      renderTop();
+      renderTree();
+      renderDiff();
+      toast(e.message, true);
+    });
     fs.f.viewed = now;
     S.data!.files[f]!.viewed = now;
     if (now) {
@@ -1654,13 +1766,63 @@ export function mountReview(
     el?.classList.add("flash");
   }
 
+  /** Bouton d'envoi : son libellé et ce qu'il envoie dépendent des brouillons (voir sendPlan). */
+  const plan = () =>
+    sendPlan({ author: isAuthor(), archRequested: S.data!.summary.architecture.state === "requested", threads: threads(), me: me() });
+
+  /**
+   * Montre l'éditeur en cours où qu'il soit (autre onglet, fichier plié, panneau d'architecture fermé),
+   * y met le focus et rend l'endroit, pour le message.
+   */
+  function revealComposer(c: Composer): string {
+    let where = "";
+    if (c.target) {
+      where = targetShort(c.target, manifestData());
+      const t = c.target;
+      if (t.type === "component" || t.type === "node") S.arch.sel = t;
+      const tab = targetTab(t);
+      if (S.tab !== tab) go(tab);
+    } else {
+      const mv = S.data!.manifest;
+      const sym = c.test?.key ? Number(c.test.key.split(":")[0]) : null;
+      // Commentaire sur un test : il vit dans le panneau de son symbole, dans le fichier du symbole.
+      if (sym !== null && mv) S.symOpen.add(sym);
+      const fs = sym !== null && mv ? S.files.find((x) => x.f.path === mv.symbols[sym]!.path) : c.f >= 0 ? S.files[c.f] : undefined;
+      if (fs) S.collapsed.delete(fs.f.path);
+      if (c.test) where = `${c.test.path} · ${lineLabel({ ...c.test, side: "new" })}`;
+      else if (fs) where = `${fs.f.path} · ${lineLabel(c.pos ?? selToInput(fs, c.a, c.b))}`;
+      if (S.tab !== "code") go("code");
+    }
+    render();
+    focusComposer(false);
+    return where;
+  }
+
+  /** Envoi direct, sans fenêtre : des commentaires demandent des changements, aucun approuve. */
   async function doSend() {
-    if (S.busy) return;
+    if (!S.data) return;
+    if (S.busy) return toast("Un enregistrement est en cours : réessayez dans un instant.");
+    // Sans fenêtre de confirmation, un commentaire ou une réponse encore en saisie partirait sans compter.
+    const c = S.composer;
+    if (c && (c.text.trim() || c.sugg?.trim())) {
+      toast(`Un commentaire est en cours de saisie (${revealComposer(c)}) : ajoutez-le (Ctrl+Entrée) ou annulez-le avant d'envoyer.`, true);
+      return;
+    }
+    const r = S.reply;
+    if (r?.text.trim()) {
+      toast(`Une réponse à T${r.tid} est en cours de saisie : ajoutez-la ou annulez-la avant d'envoyer.`, true);
+      await jumpTo(r.tid);
+      $<HTMLTextAreaElement>(".reply .ta")?.focus({ preventScroll: true });
+      return;
+    }
     S.busy = true;
+    hideFbar();
+    const p = plan();
+    // Grisé le temps de l'envoi seulement : le rechargement qui suit redessine les boutons.
+    const buttons = app.querySelectorAll<HTMLButtonElement>('[data-act="send"]');
+    buttons.forEach((b) => (b.disabled = true));
     try {
-      const round = await api.submit(id, isAuthor() ? undefined : S.verdict, S.general, S.scopeArch ? "architecture" : undefined);
-      S.modal = null;
-      S.general = "";
+      const round = await api.submit(id, p.verdict, "", p.scope);
       await load();
       const what =
         round.scope === "architecture"
@@ -1669,24 +1831,32 @@ export function mountReview(
             : "Revue d'architecture envoyée"
           : round.role === "author"
             ? "Réponse envoyée"
-            : "Revue envoyée";
-      toast(`${what} · ${plural(round.threadIds.length + round.commentRefs.length, "élément")}`);
+            : p.verdict === "approve"
+              ? "Revue approuvée"
+              : "Revue envoyée";
+      const n = round.threadIds.length + round.commentRefs.length;
+      toast(n ? `${what} · ${plural(n, "élément")}` : what);
     } catch (e) {
+      buttons.forEach((b) => (b.disabled = false));
       toast((e as Error).message, true);
     } finally {
       S.busy = false;
-      renderLayer();
     }
   }
 
-  function openSend() {
-    if (!S.data) return;
-    if (!isAuthor()) S.verdict = threads().some((t) => isMineDraft(t) && t.kind === "fix") ? "changes" : S.verdict === "changes" ? "comment" : S.verdict;
-    // Une demande en attente : le relecteur y répond par défaut.
-    S.scopeArch = !isAuthor() && S.data.summary.architecture.state === "requested";
-    S.modal = "send";
-    hideFbar();
-    renderLayer();
+  /** Zoom avant/après : affiche une autre image sans reconstruire la fenêtre (les images restent chargées). */
+  function showShot(i: number) {
+    const lb = S.lightbox;
+    if (S.modal !== "lightbox" || !lb) return;
+    lb.i = (i + lb.shots.length) % lb.shots.length;
+    const box = $("#layer .lb");
+    if (!box) return;
+    box.setAttribute("aria-label", lb.shots[lb.i]!.alt);
+    box.querySelectorAll("img").forEach((im, k) => (im.hidden = k !== lb.i));
+    box.querySelectorAll<HTMLElement>('[data-act="lb-go"]').forEach((b, k) => {
+      b.classList.toggle("on", k === lb.i);
+      b.setAttribute("aria-pressed", String(k === lb.i));
+    });
   }
 
   function closeLayer() {
@@ -1910,7 +2080,7 @@ export function mountReview(
         break;
       case "edit":
         if (t?.target) {
-          S.composer = { f: -1, a: -1, b: -1, target: t.target, kind: t.kind, text: t.comments[0]?.body ?? "", sugg: null, quote: "", editId: t.id };
+          S.composer = { f: -1, a: -1, b: -1, target: t.target, kind: editableKind(t.kind), text: t.comments[0]?.body ?? "", sugg: null, quote: "", editId: t.id };
           S.reply = null;
           renderMain();
           focusComposer(false);
@@ -1923,7 +2093,7 @@ export function mountReview(
             b: i,
             // Fil sur un test hors du diff (panneau d'un symbole) : le libellé vient de sa position.
             ...(fs ? {} : { test: { key: "", path: t.pos.path, start: t.pos.start, end: t.pos.end } }),
-            kind: t.kind,
+            kind: editableKind(t.kind),
             text: t.comments[0]?.body ?? "",
             sugg: t.comments[0]?.suggestion ?? null,
             quote: t.quote ?? "",
@@ -1978,8 +2148,6 @@ export function mountReview(
       case "jump":
         await jumpTo(tid!);
         break;
-      case "open-send":
-        openSend();
         break;
       case "help":
         S.modal = "help";
@@ -1991,19 +2159,6 @@ export function mountReview(
       case "overlay":
         if (e.target === a) closeLayer();
         break;
-      case "verdict":
-        S.verdict = a.dataset.v as Verdict;
-        app.querySelectorAll<HTMLElement>(".vd").forEach((b) => b.classList.toggle("on", b.dataset.v === S.verdict));
-        void refreshPreview();
-        break;
-      case "copy": {
-        const text = $("#prompt")?.textContent ?? "";
-        navigator.clipboard.writeText(text).then(
-          () => toast("Copié"),
-          () => toast("Copie impossible", true),
-        );
-        break;
-      }
       case "send":
         await doSend();
         break;
@@ -2062,8 +2217,25 @@ export function mountReview(
         break;
       case "sym": {
         const k = Number(a.dataset.sym);
+        S.symAt.delete(k);
         if (S.symOpen.has(k)) S.symOpen.delete(k);
         else S.symOpen.add(k);
+        renderDiff();
+        break;
+      }
+      case "sym-at": {
+        const fs = f !== null ? S.files[f] : undefined;
+        const i = Number(a.dataset.i);
+        const k = fs ? coverSym(fs, i) : null;
+        if (!fs || k === null) break;
+        const at = S.symAt.get(k);
+        if (S.symOpen.has(k) && at?.f === fs.idx && at.i === i) {
+          S.symOpen.delete(k);
+          S.symAt.delete(k);
+        } else {
+          S.symOpen.add(k);
+          S.symAt.set(k, { f: fs.idx, i });
+        }
         renderDiff();
         break;
       }
@@ -2099,18 +2271,29 @@ export function mountReview(
         const L = m ? diagramLayout(m.current.data, m.current.n, dg, S.arch.mode) : null;
         if (a.dataset.z === "fit" || !L) S.arch.zoom.delete(dg);
         else {
-          const box = [...app.querySelectorAll<HTMLElement>("[data-dgbox]")].find((b) => b.dataset.dgbox === dg);
-          const now = box?.querySelector("svg")?.getBoundingClientRect().width || L.width;
+          // Le zoom est une échelle (1 = taille naturelle) : en Changements, l'avant et l'après, de largeurs
+          // différentes, gardent les mêmes proportions. L'échelle actuelle se lit sur le premier schéma affiché.
+          const keys = S.arch.mode === "changes" ? [dgBoxKey(dg, "before"), dgBoxKey(dg, "after")] : [dgBoxKey(dg, S.arch.mode)];
+          const svg = keys.map((k) => [...app.querySelectorAll<HTMLElement>("[data-dgbox]")].find((b) => b.dataset.dgbox === k)?.querySelector("svg")).find(Boolean);
+          const natural = svg?.viewBox.baseVal.width || L.width;
+          const now = S.arch.zoom.get(dg) ?? (svg ? svg.getBoundingClientRect().width / natural : 1);
           const next = now * (a.dataset.z === "in" ? 1.25 : 0.8);
-          S.arch.zoom.set(dg, Math.round(Math.max(120, Math.min(L.width * 4, next))));
+          S.arch.zoom.set(dg, Math.max(120 / natural, Math.min(4, next)));
         }
         renderDoc();
         break;
       }
-      case "lightbox":
-        S.lightbox = { src: a.dataset.src!, alt: a.dataset.alt ?? "" };
+      case "lightbox": {
+        const m = S.data!.manifest?.current.data.media?.find((x) => x.id === a.dataset.media);
+        const shots = m ? lightboxShots(m, (mid) => api.mediaUrl(id, mid)) : [];
+        if (!shots.length) break;
+        S.lightbox = { shots, i: Math.max(0, shots.findIndex((s) => s.side === a.dataset.side)) };
         S.modal = "lightbox";
         renderLayer();
+        break;
+      }
+      case "lb-go":
+        showShot(Number(a.dataset.i));
         break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";
@@ -2229,11 +2412,23 @@ export function mountReview(
   function onScroll() {
     hideFbar();
     if (!diffEl) return;
-    const secs = diffEl.querySelectorAll<HTMLElement>(".file");
+    const els = diffEl.querySelectorAll<HTMLElement>(".cgroup, .file");
     let cf: number | null = null;
+    let first: number | null = null;
     const top = diffEl.scrollTop + 40;
-    for (const s of secs) if (s.offsetTop <= top) cf = Number(s.dataset.file);
-    if (cf === null && secs[0]) cf = Number(secs[0].dataset.file);
+    // L'en-tête d'un groupe appartient à son premier fichier : arrivé dessus, c'est ce fichier qui est courant.
+    let head: number | null = null;
+    for (const el of els) {
+      if (el.classList.contains("cgroup")) {
+        head = el.offsetTop;
+        continue;
+      }
+      const f = Number(el.dataset.file);
+      first ??= f;
+      if ((head ?? el.offsetTop) <= top) cf = f;
+      head = null;
+    }
+    if (cf === null) cf = first;
     if (cf !== null && cf !== S.curFile) {
       S.curFile = cf;
       renderTree();
@@ -2246,17 +2441,10 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
-    else if (el.matches(".gen")) {
-      S.general = el.value;
-      clearTimeout(previewTimer);
-      previewTimer = setTimeout(refreshPreview, 250);
-    } else if (el.id === "tfil") {
+    else if (el.id === "tfil") {
       S.filter = el.value;
       renderTree();
       renderDiff();
-    } else if (el.id === "scope-arch") {
-      S.scopeArch = (el as HTMLInputElement).checked;
-      renderLayer();
     }
   };
 
@@ -2286,13 +2474,17 @@ export function mountReview(
       if (field) tg.blur();
       return;
     }
+    if (S.modal === "lightbox" && (e.key === "ArrowLeft" || e.key === "ArrowRight") && (S.lightbox?.shots.length ?? 0) > 1) {
+      e.preventDefault();
+      showShot(S.lightbox!.i + (e.key === "ArrowRight" ? 1 : -1));
+      return;
+    }
     if (field) {
       if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         if (tg.closest("[data-composer]")) void saveComposer();
         else if (tg.closest(".reply")) void saveReply();
-        else if (S.modal === "send") void doSend();
-      } else if (e.altKey && /^[1-5]$/.test(e.key) && tg.closest("[data-composer]") && S.composer) {
+      } else if (e.altKey && /^[1-3]$/.test(e.key) && tg.closest("[data-composer]") && S.composer) {
         e.preventDefault();
         S.composer.kind = KIND_ORDER[Number(e.key) - 1]!;
         app.querySelectorAll<HTMLElement>("[data-composer] .kchip").forEach((b) => b.classList.toggle("on", b.dataset.kind === S.composer!.kind));
@@ -2381,7 +2573,7 @@ export function mountReview(
     },
     /** Un autre participant a écrit : on recharge, sauf si l'utilisateur est en train d'écrire. */
     onRemoteChange() {
-      const typing = !!S.composer || !!S.reply || S.modal === "send" || S.modal === "edit";
+      const typing = !!S.composer || !!S.reply || S.modal === "edit";
       if (typing) {
         S.stale = true;
         renderRefresh();

@@ -7,7 +7,7 @@ import { importMedia } from "./media.ts";
 import type {
   Actor, Comment, CommentAction, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
 } from "./model.ts";
-import { KINDS, VERDICTS } from "./model.ts";
+import { INPUT_KINDS, VERDICTS } from "./model.ts";
 import { resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
 import { newUid } from "./sync.ts";
@@ -594,8 +594,8 @@ export class Agents {
       issues.keys(c, p, ["path", "line", "endLine", "side", "target", "kind", "body", "suggestion"]);
       const before = issues.list.length;
       const kind = c.kind as Kind;
-      if (c.kind === undefined) issues.add(`${p}.kind`, `requis : ${KINDS.join(", ")}`);
-      else if (!KINDS.includes(kind)) issues.add(`${p}.kind`, `valeur attendue : ${KINDS.join(", ")} (reçu : ${show(c.kind)})`);
+      if (c.kind === undefined) issues.add(`${p}.kind`, `requis : ${INPUT_KINDS.join(", ")}`);
+      else if (!INPUT_KINDS.includes(kind)) issues.add(`${p}.kind`, `valeur attendue : ${INPUT_KINDS.join(", ")} (reçu : ${show(c.kind)})`);
       const suggestion = issues.text(c, "suggestion", `${p}.suggestion`, false);
       const body = issues.text(c, "body", `${p}.body`, suggestion === undefined)?.trim() ?? "";
       let input: { target?: ReturnType<typeof parseTarget>; path?: string; start?: number; end?: number; side?: Side } | null = null;

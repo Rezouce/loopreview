@@ -13,7 +13,7 @@ export type ArchSel = { type: "node"; diagram: string; id: string } | { type: "c
 
 export interface ArchState {
   mode: DiagramMode;
-  /** Largeur affichée de chaque schéma en pixels ; absent : ajustée à la boîte. */
+  /** Échelle de chaque schéma (1 = taille naturelle) ; absent : ajusté à la boîte. */
   zoom: Map<string, number>;
   sel: ArchSel | null;
 }
@@ -56,6 +56,9 @@ export function nodeBadge(threads: ThreadView[], diagram: string, n: DiagramNode
   return unresolvedOn(threads, { type: "node", diagram, id: n.id }) + (n.component ? unresolvedOn(threads, { type: "component", id: n.component }) : 0);
 }
 
+/** Boîte d'un schéma dans un mode : en Changements, l'avant et l'après ont chacun la leur (défilement mémorisé à part). */
+export const dgBoxKey = (diagramId: string, mode: DiagramMode) => `${diagramId}@${mode}`;
+
 export const statusPill = (s: keyof typeof STATUS_TEXT) => `<span class="pill st-${s}">${STATUS_TEXT[s]}</span>`;
 
 export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
@@ -74,16 +77,25 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
       ([k, l]) => `<button data-act="arch-mode" data-mode="${k}" class="${st.mode === k ? "on" : ""}">${l}</button>`,
     ).join("")}</div></div>`);
     diagrams.forEach((d, i) => {
-      const L = diagramLayout(m, mv.current.n, d.id, st.mode)!;
       const zoom = st.zoom.get(d.id) ?? null;
       const sel = st.sel?.type === "node" && st.sel.diagram === d.id ? { node: st.sel.id } : st.sel?.type === "component" ? { component: st.sel.id } : {};
-      const svg = L.nodes.length
-        ? diagramSVG(L, { uid: `dg${i}`, diagramId: d.id, mode: st.mode, badge: (n) => nodeBadge(threads, d.id, n), selected: sel, zoom })
-        : `<div class="pempty">Rien à afficher dans ce mode.</div>`;
+      const box = (mode: DiagramMode, empty: string) => {
+        const L = diagramLayout(m, mv.current.n, d.id, mode)!;
+        const svg = L.nodes.length
+          ? diagramSVG(L, { uid: `dg${i}-${mode}`, diagramId: d.id, mode, badge: (n) => nodeBadge(threads, d.id, n), selected: sel, zoom: zoom === null ? null : Math.round(zoom * L.width) })
+          : `<div class="pempty">${empty}</div>`;
+        return `<div class="dgbox" data-dgbox="${esc(dgBoxKey(d.id, mode))}">${svg}</div>`;
+      };
+      // Changements : l'avant et l'après côte à côte, chacun coloré par statut.
+      const body = st.mode === "changes"
+        ? `<div class="dgpair">${(["before", "after"] as const)
+            .map((mode) => `<div class="dgside"><div class="mlab">${mode === "before" ? "Avant" : "Après"}</div>${box(mode, mode === "before" ? "Rien avant ce changement." : "Plus rien après ce changement.")}</div>`)
+            .join("")}</div>`
+        : box(st.mode, "Rien à afficher dans ce mode.");
       parts.push(`<section class="card dgc"><div class="bh"><h3>${esc(d.title)}</h3><span class="sp"></span>
         <span class="zoom"><button class="ib" data-act="zoom" data-dg="${esc(d.id)}" data-z="out" title="Réduire" aria-label="Réduire">−</button><button class="ib" data-act="zoom" data-dg="${esc(d.id)}" data-z="in" title="Agrandir" aria-label="Agrandir">+</button><button class="ib${zoom === null ? " on" : ""}" data-act="zoom" data-dg="${esc(d.id)}" data-z="fit" title="Ajuster à la largeur">Ajuster</button></span></div>
         ${d.description ? `<div class="desc">${md(d.description)}</div>` : ""}
-        <div class="dgbox" data-dgbox="${esc(d.id)}">${svg}</div></section>`);
+        ${body}</section>`);
     });
     parts.push(`<div class="dleg">${(["added", "modified", "removed", "unchanged"] as const).map((s) => `<span class="lg s-${s}"><i></i>${STATUS_TEXT[s]}</span>`).join("")}
       <span class="mut">· cliquez un nœud pour le détail et les commentaires</span></div>`);

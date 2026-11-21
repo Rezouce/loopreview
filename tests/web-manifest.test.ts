@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
 import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
-import { classifyRef } from "../web/overview.ts";
+import { classifyRef, lightboxShots } from "../web/overview.ts";
 import { defaultTab, parseReviewHash, reviewHash } from "../web/route.ts";
 import { sameTarget, targetKey, targetOrder, targetTab } from "../web/targets.ts";
 
@@ -191,5 +191,25 @@ describe("interface : références et cibles", () => {
     ];
     expect(nodeBadge(threads, "domain", diagram.nodes[0]!)).toBe(2);
     expect(nodeBadge(threads, "domain", diagram.nodes[1]!)).toBe(0);
+  });
+});
+
+describe("interface : zoom sur les captures", () => {
+  const url = (mid: string) => `/media/${mid}`;
+
+  it("propose l'avant puis l'après quand la capture a les deux images", () => {
+    const shots = lightboxShots({ id: "code", title: "Onglet Code", before: "a1.png", after: "b2.png" }, url);
+    expect(shots).toEqual([
+      { side: "before", label: "Avant", src: "/media/a1.png", alt: "Onglet Code (avant)" },
+      { side: "after", label: "Après", src: "/media/b2.png", alt: "Onglet Code (après)" },
+    ]);
+  });
+
+  it("n'a qu'une image quand la capture n'a qu'un côté", () => {
+    expect(lightboxShots({ id: "x", title: "X", after: "b2.png" }, url).map((s) => s.side)).toEqual(["after"]);
+  });
+
+  it("laisse les vidéos hors du zoom", () => {
+    expect(lightboxShots({ id: "x", title: "X", before: "a1.png", after: "b2.mp4" }, url).map((s) => s.side)).toEqual(["before"]);
   });
 });
