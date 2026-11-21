@@ -6,7 +6,7 @@ import { extOf } from "../core/manifest.ts";
 import { MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
-import { ReviewError, Reviews, summarize } from "../core/reviews.ts";
+import { ReviewError, Reviews } from "../core/reviews.ts";
 import { Share } from "../core/share.ts";
 
 export interface ServerOptions {
@@ -115,7 +115,8 @@ export function createServer(opts: ServerOptions): LocalServer {
     const empty = { ...p, missing: true, branch: null as string | null, open: 0, needsHuman: 0, ready: 0 };
     if (!existsSync(p.path)) return empty;
     try {
-      const list = new Reviews(p.path).list().filter((r) => r.state === "open").map((r) => summarize(r));
+      const reviews = new Reviews(p.path);
+      const list = reviews.list().filter((r) => r.state === "open").map((r) => reviews.summary(r));
       return {
         ...p,
         missing: false,
@@ -165,11 +166,7 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/sync$/,
       handle: (e) => {
-        const share = new Share(e.reviews);
-        const remote = share.remote();
-        const pulled = remote ? share.pull({ remote }) : null;
-        const ids = e.reviews.list().map((r) => r.id);
-        const pushed = share.push(ids, remote ? { remote, fetched: true } : { noRemote: true });
+        const { remote, pulled, pushed } = new Share(e.reviews).sync();
         return {
           remote,
           imported: pulled?.imported.length ?? 0,

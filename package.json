@@ -7,7 +7,8 @@
     "lr": "dist/lr.js"
   },
   "files": [
-    "dist"
+    "dist",
+    "skills"
   ],
   "engines": {
     "node": ">=22"

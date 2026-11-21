@@ -83,7 +83,7 @@ export function storeMedia(file: string, mediaDir: string): string {
   return id;
 }
 
-/** Un média déjà enregistré (manifeste renvoyé après `lr describe --show`) reste tel quel. */
+/** Un média déjà enregistré (manifeste republié tel que le contexte le donne) reste tel quel. */
 export const isStoredMedia = (ref: string, mediaDir: string) => MEDIA_ID.test(ref) && existsSync(join(mediaDir, ref));
 
 /** Remplace les chemins des médias (relatifs à `baseDir`) par leurs identifiants, en copiant les fichiers. */

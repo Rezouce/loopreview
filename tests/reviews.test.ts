@@ -122,26 +122,31 @@ describe("Reviews", () => {
     expect(reviews.inbox(reviews.get(review.id), claude).rounds).toHaveLength(1);
 
     reviews.reply(review.id, t1.id, claude, { action: "resolve" });
-    reviews.reply(review.id, t2.id, human, { action: "resolve", body: "On garde le nom." });
-    reviews.submit(review.id, human, { verdict: "comment" });
     reviews.submit(review.id, claude, { verdict: "approve" });
+    // Un agent sans clé n'est pas un reviewer de la revue : son approbation ne compte pas.
     s = summarize(reviews.get(review.id));
-    expect(s.approvedBy).toEqual(["claude"]);
+    expect(s).toMatchObject({ approvedBy: [], readyForPr: false });
+    expect(s.notReady).toContain("aucun reviewer");
+    // Revue créée depuis l'interface : l'humain arbitre et approuve.
+    reviews.reply(review.id, t2.id, human, { action: "resolve", body: "On garde le nom." });
+    reviews.submit(review.id, human, { verdict: "approve" });
+    s = summarize(reviews.get(review.id));
+    expect(s.approvedBy).toEqual(["Humain Test"]);
     expect(s.readyForPr).toBe(true);
     expect(s.needsHuman).toBeNull();
     expect(() => reviews.submit(review.id, codex, { verdict: "approve", body: "x" })).toThrow(/propre revue/);
   });
 
-  it("annule l'approbation après un nouveau commit et signale la limite de rounds", () => {
+  it("annule l'approbation humaine après un nouveau commit", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex, maxRounds: 1 });
-    reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, kind: "nit", body: "ok" });
-    reviews.submit(review.id, claude, { verdict: "approve" });
+    reviews.addThread(review.id, human, { path: "src/app.ts", start: 1, kind: "nit", body: "ok" });
+    reviews.submit(review.id, human, { verdict: "approve" });
     expect(summarize(reviews.get(review.id)).readyForPr).toBe(true);
     repo.write("src/new.ts", "export const y = 2\n");
     repo.commit("more");
     const s = summarize(reviews.get(review.id));
     expect(s.readyForPr).toBe(false);
-    expect(s.needsHuman).toMatch(/limite de 1 rounds/);
+    expect(s.approvedBy).toEqual([]);
   });
 
   it("oublie « vu » quand le fichier change", () => {
@@ -163,7 +168,7 @@ describe("Reviews", () => {
     expect(md).toContain("### T1 · L1 · Suggestion");
     expect(md).toContain("```ts\nexport const x = 1\n```");
     expect(md).toContain("export const answer = 1");
-    expect(md).toContain("lr reply 1 T<n> --fixed");
+    expect(md).toContain("`lr publish --key <votre clé> --file reponse.json` avec `replies`");
   });
 
   it("supporte les écritures concurrentes sans perte", async () => {
@@ -255,12 +260,12 @@ describe("Reviews", () => {
   it("ne retire pas une approbation quand le relecteur envoie ensuite un simple commentaire", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     const t = reviews.addThread(review.id, codex, { path: "src/app.ts", start: 1, kind: "question", body: "OK pour toi ?" });
-    reviews.submit(review.id, claude, { verdict: "approve" });
+    reviews.submit(review.id, human, { verdict: "approve" });
     reviews.submit(review.id, codex);
-    reviews.reply(review.id, t.id, claude, { body: "Oui" });
-    reviews.submit(review.id, claude);
+    reviews.reply(review.id, t.id, human, { body: "Oui" });
+    reviews.submit(review.id, human);
     const s = summarize(reviews.get(review.id));
-    expect(s.approvedBy).toEqual(["claude"]);
+    expect(s.approvedBy).toEqual(["Humain Test"]);
     expect(s.readyForPr).toBe(true);
   });
 
@@ -280,6 +285,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0
 /** Manifeste de la branche feat de ces tests (src/app.ts a 31 lignes). */
 const manifestOf = (extra: Record<string, unknown> = {}) => ({
   version: 1,
+  review: "code",
   summary: "Change une ligne de l'application.",
   attention: [{ level: "unsure", text: "Pas sûr du nom." }],
   components: [
@@ -445,13 +451,13 @@ describe("Manifeste", () => {
     const md = reviews.roundFeedback(review.id, request.id);
     expect(md).toContain("# Revue d'architecture #1");
     expect(md).toContain("demande de revue d'architecture");
-    expect(md).toContain("--scope architecture --verdict approve|changes");
+    expect(md).toContain("Pour relire (reviewer) : lisez le manifeste");
 
     reviews.addThread(review.id, claude, { target: { type: "component", id: "app" }, body: "À découper" });
     const changes = reviews.submit(review.id, claude, { scope: "architecture" });
     expect(changes.verdict).toBe("changes");
     expect(arch()).toEqual({ state: "changes", by: ["claude"] });
-    expect(reviews.roundFeedback(review.id, changes.id)).toContain("lr submit 1 --scope architecture` pour redemander");
+    expect(reviews.roundFeedback(review.id, changes.id)).toContain("et le `manifest` corrigé");
     reviews.submit(review.id, human, { scope: "architecture", verdict: "approve" });
     expect(arch()).toEqual({ state: "changes", by: ["claude"] });
 
@@ -462,12 +468,8 @@ describe("Manifeste", () => {
     reviews.submit(review.id, human, { scope: "architecture", verdict: "comment", body: "RAS" });
     expect(arch()).toEqual({ state: "approved", by: ["claude"] });
 
-    // Ni la limite d'un round ni readyForPr ne voient ces rounds.
-    let s = summarize(reviews.get(review.id));
+    // Une approbation d'architecture ne rend pas la revue prête pour la PR.
+    const s = summarize(reviews.get(review.id));
     expect(s).toMatchObject({ round: 0, needsHuman: null, readyForPr: false, approvedBy: [] });
-    reviews.submit(review.id, claude, { verdict: "comment", body: "Code relu" });
-    s = summarize(reviews.get(review.id));
-    expect(s.round).toBe(1);
-    expect(s.needsHuman).toMatch(/limite de 1 rounds/);
   });
 });

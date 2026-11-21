@@ -17,6 +17,40 @@ export type CommentAction = "fixed" | "dispute" | "resolve" | "reopen";
 export interface Actor {
   name: string;
   agent: boolean;
+  /** Participant agent (owner ou reviewer) : son identifiant, donné par `lr`. Absent pour un humain. */
+  pid?: Uid;
+}
+
+export type ParticipantRole = "owner" | "reviewer";
+
+/** Raison de l'arrêt d'un reviewer : `lr stop-reviewing`, injoignable, ou revues relancées par l'humain. */
+export type StopReason = "stopped" | "unreachable" | "relaunched";
+
+/** Un agent qui participe à la revue. Partagé entre machines ; ses clés et son contact restent locaux. */
+export interface Participant {
+  pid: Uid;
+  role: ParticipantRole;
+  /** `--name`, sinon « owner » ou « reviewer N » (ordre d'arrivée). */
+  name: string;
+  agent: true;
+  joinedAt: string;
+  /** Un arrêt ne s'annule pas : la clé n'accepte plus que `lr resume`. */
+  stopped?: { at: string; reason: StopReason };
+}
+
+/** Moyen de prévenir un participant (`--notify`). `owner` : les notifications du reviewer vont à l'owner. */
+export type Notify = { kind: "url"; url: string } | { kind: "cmd"; command: string } | { kind: "owner" };
+
+/** Une clé de participant, dans `.git/loopreview/local.json` : jamais dans la revue ni dans le snapshot. */
+export interface LocalKey {
+  review: Uid;
+  pid: Uid;
+  notify: Notify;
+  delivery: { lastOk: string | null; lastError: string | null };
+}
+
+export interface LocalData {
+  keys: Record<string, LocalKey>;
 }
 
 /** Un état de la branche relue. Une nouvelle révision apparaît quand la tête de branche bouge. */
@@ -96,7 +130,11 @@ export interface Thread {
 export type RoundScope = "architecture";
 export const ROUND_SCOPES: RoundScope[] = ["architecture"];
 
-/** Une revue envoyée (un « round ») : publie d'un coup les brouillons de son auteur. */
+/**
+ * Une revue envoyée (un « round ») : publie d'un coup les brouillons de son auteur. Un round de
+ * l'owner (`role: "author"`, `author.pid` de l'owner) est une publication : `revision` est la
+ * révision publiée.
+ */
 export interface Round {
   id: number;
   uid: Uid;
@@ -112,9 +150,11 @@ export interface Round {
   commentRefs: [number, number][];
   /** Côté auteur : demande de revue d'architecture. Côté relecteur : verdict sur l'architecture. */
   scope?: RoundScope;
+  /** Round d'un reviewer : uid de la publication de l'owner relue (absent des rounds écrits avant). */
+  publication?: Uid;
 }
 
-/* ---------- Manifeste (lr describe) ---------- */
+/* ---------- Manifeste (lr publish) ---------- */
 
 export type AttentionLevel = "risk" | "unsure" | "breaking";
 export const ATTENTION_LEVELS: AttentionLevel[] = ["risk", "unsure", "breaking"];
@@ -193,8 +233,14 @@ export interface ManifestSymbol {
   tests: ManifestTest[];
 }
 
+/** `architecture` : revue anticipée, sans symboles ; `code` : la branche a au moins un commit. */
+export type ReviewType = "architecture" | "code";
+export const REVIEW_TYPES: ReviewType[] = ["architecture", "code"];
+
 export interface Manifest {
   version: 1;
+  /** Requis à l'envoi ; absent des manifestes enregistrés avant (lus comme `code`). */
+  review?: ReviewType;
   summary?: string;
   attention?: ManifestAttention[];
   media?: ManifestMedia[];
@@ -203,7 +249,7 @@ export interface Manifest {
   symbols?: ManifestSymbol[];
 }
 
-/** Une version du manifeste : on n'en modifie jamais une, `lr describe` en ajoute une. */
+/** Une version du manifeste : on n'en modifie jamais une, chaque publication de manifeste en ajoute une. */
 export interface ManifestVersion {
   n: number;
   uid: Uid;
@@ -237,7 +283,7 @@ export interface Review {
   metaAt?: string;
   /**
    * Branches telles que nommées à la création, partagées dans le snapshot. `head` et `base` restent
-   * locaux : ils suivent un renommage de branche ou `lr link` sur cette machine seulement.
+   * locaux : ils suivent un renommage de branche ou `lr publish --branch` sur cette machine seulement.
    */
   shared?: { head: string; base: string };
   revisions: Revision[];
@@ -245,10 +291,14 @@ export interface Review {
   rounds: Round[];
   /** Versions du manifeste, la dernière est la courante (absent des revues anciennes : lu comme []). */
   manifests: ManifestVersion[];
+  /** Agents de la revue : un owner, des reviewers (absent des revues anciennes : lu comme []). */
+  participants: Participant[];
+  /** Dernier « relancer les revues » de l'humain : ce qui précède ne compte plus pour l'approbation. */
+  relaunchedAt?: string;
   /** viewed[nom][chemin] = blob vu ; « vu » expire quand le fichier change. */
   viewed: Record<string, Record<string, string>>;
   /**
-   * Par participant, le dernier round des autres qu'il a reçu (lr wait, lr feedback) et le
+   * Par participant, le dernier round des autres qu'il a reçu (interface) et le
    * dernier qu'il a traité (reçu avant son envoi). Un round arrivé pendant qu'il travaillait
    * reste donc dans sa boîte de réception après son envoi.
    */
@@ -264,6 +314,17 @@ export interface ArchitectureState {
   by: string[];
 }
 
+/** État d'un reviewer agent, avec son dernier verdict sur la dernière publication. */
+export interface ReviewerInfo {
+  pid: Uid;
+  name: string;
+  state: "active" | StopReason;
+  /** Compte pour l'approbation : ni relancé, ni arrivé avant le dernier « relancer les revues ». */
+  counted: boolean;
+  /** Dernier verdict sur la dernière publication (`comment` seulement s'il n'y a que des commentaires). */
+  verdict: Verdict | null;
+}
+
 export interface ReviewSummary {
   id: number;
   uid: Uid;
@@ -273,7 +334,15 @@ export interface ReviewSummary {
   author: Actor;
   state: Review["state"];
   revision: number;
-  /** Nombre de revues envoyées par des relecteurs. */
+  /** Révision publiée par l'owner (la dernière s'il n'y a pas d'owner : revue créée depuis l'interface). */
+  published: number;
+  /** Commits entre la tête publiée et la tête courante de la branche. */
+  unpublishedCommits: number;
+  /** La branche ne contient plus la tête publiée (reset, rebase) : l'owner doit publier l'état actuel. */
+  publishedHeadLost: boolean;
+  /** La branche locale est en retard sur la tête publiée (rien n'est perdu : git pull). Bloque create-pr. */
+  branchBehind: boolean;
+  /** Nombre de publications de l'owner. */
   round: number;
   maxRounds: number;
   counts: Record<ThreadStatus, number>;
@@ -281,6 +350,10 @@ export interface ReviewSummary {
   approvedBy: string[];
   needsHuman: string | null;
   readyForPr: boolean;
+  /** Pourquoi la revue n'est pas prête pour la PR (null si elle l'est). */
+  notReady: string | null;
+  owner: { pid: Uid; name: string } | null;
+  reviewers: ReviewerInfo[];
   /** Revue d'architecture : dernière demande de l'auteur, puis verdicts des relecteurs après elle. */
   architecture: ArchitectureState;
   updatedAt: string;

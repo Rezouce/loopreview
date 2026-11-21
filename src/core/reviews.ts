@@ -7,7 +7,7 @@ import { groupFiles } from "./grouping.ts";
 import * as g from "./git.ts";
 import { mapRange } from "./linemap.ts";
 import {
-  componentsTouched, formatIssues, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue,
+  componentsTouched, formatIssues, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue, type ValidationResult,
 } from "./manifest.ts";
 import { importMedia, inspectMedia, isStoredMedia } from "./media.ts";
 import type {
@@ -16,6 +16,7 @@ import type {
   ThreadView, Verdict,
 } from "./model.ts";
 import { KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
+import { actorKey, decide, displayName, ownerOf, publications, publishedRevision, sameActor } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import { newUid } from "./sync.ts";
 
@@ -28,7 +29,7 @@ export class ReviewError extends Error {
   }
 }
 
-/** Manifeste refusé par `lr describe` : toutes les erreurs, avec leur chemin JSON. */
+/** Manifeste refusé par `lr publish` : toutes les erreurs, avec leur chemin JSON. */
 export class ManifestError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
     super(`Manifeste invalide (${errors.length} erreur${errors.length > 1 ? "s" : ""}) :\n${formatIssues(errors)}`, 400);
@@ -44,7 +45,7 @@ function revisionOf(r: Review, n: number | undefined): Revision {
   if (!rev) throw new ReviewError(`Révision inconnue : ${n} (la revue en a ${r.revisions.length}).`);
   return rev;
 }
-const same = (a: Actor, b: Actor) => a.name === b.name;
+const same = sameActor;
 const MAX_SNIPPET = 60;
 
 /** Métadonnées fusionnées « la plus récente gagne » entre machines (voir Review.metaAt). */
@@ -82,38 +83,44 @@ export function architectureState(r: Review): ArchitectureState {
   // reçoit un numéro local plus grand même s'il est plus ancien.
   const arch = r.rounds.filter((x) => x.scope === "architecture");
   const request = arch.findLastIndex((x) => x.role === "author");
-  const latest = new Map<string, Verdict>();
+  // Regroupé par pid (deux agents peuvent porter le même nom écrit), affiché avec le nom du participant.
+  const latest = new Map<string, { verdict: Verdict; name: string }>();
   arch.forEach((x, i) => {
-    if (x.role === "reviewer" && x.verdict !== "comment" && i > request) latest.set(x.author.name, x.verdict);
+    if (x.role === "reviewer" && x.verdict !== "comment" && i > request) latest.set(actorKey(x.author), { verdict: x.verdict, name: displayName(r, x.author) });
   });
-  const by = (v: Verdict) => [...latest].filter(([, x]) => x === v).map(([name]) => name);
+  const by = (v: Verdict) => [...latest.values()].filter((x) => x.verdict === v).map((x) => x.name);
   if (by("changes").length) return { state: "changes", by: by("changes") };
   if (by("approve").length) return { state: "approved", by: by("approve") };
   return { state: request >= 0 ? "requested" : "none", by: [] };
 }
 
-function roundActivity(x: Round): string {
+function roundActivity(r: Review, x: Round): string {
+  const who = displayName(r, x.author);
   if (x.scope === "architecture") {
-    return `${x.author.name} : ${x.role === "author" ? "demande de revue d'architecture" : `architecture, ${VERDICT_LABEL[x.verdict].toLowerCase()}`}`;
+    return `${who} : ${x.role === "author" ? "demande de revue d'architecture" : `architecture, ${VERDICT_LABEL[x.verdict].toLowerCase()}`}`;
   }
-  return `${x.author.name} : ${x.role === "author" ? "réponse" : VERDICT_LABEL[x.verdict].toLowerCase()}`;
+  return `${who} : ${x.role === "author" ? "réponse" : VERDICT_LABEL[x.verdict].toLowerCase()}`;
 }
 
-export function summarize(r: Review, branchMissing = false): ReviewSummary {
+/** Révisions arrivées après la révision publiée : à défaut du nombre exact de commits (git), au moins autant. */
+const unpublishedRevisions = (r: Review) => Math.max(0, lastRev(r).n - publishedRevision(r));
+
+/**
+ * Résumé d'une revue. Ce que seul le dépôt sait (branche introuvable, nombre exact de commits non
+ * publiés) vient de `Reviews.summary` ; sans lui, chaque révision non publiée compte pour un commit.
+ */
+export function summarize(
+  r: Review,
+  git: { branchMissing?: boolean; unpublishedCommits?: number; publishedHeadLost?: boolean; branchBehind?: boolean } = {},
+): ReviewSummary {
   const pub = r.threads.filter((t) => !t.draft);
   const counts = Object.fromEntries(THREAD_STATUSES.map((s) => [s, 0])) as Record<ThreadStatus, number>;
   for (const t of pub) counts[t.status]++;
   const blocking = pub.filter((t) => t.kind === "fix" && (t.status === "open" || t.status === "fixed")).length;
-  // Les rounds d'architecture ne comptent ni dans la limite de rounds ni pour l'approbation du code.
-  const reviewerRounds = r.rounds.filter((x) => x.role === "reviewer" && x.scope !== "architecture");
-  const rev = lastRev(r).n;
-  const latest = new Map<string, Round>();
-  // Comme sur GitHub, une revue « Commentaires » ne retire pas une approbation ni une demande de changements.
-  for (const x of reviewerRounds) if (x.verdict !== "comment") latest.set(x.author.name, x);
-  const approvedBy = [...latest.values()].filter((x) => x.verdict === "approve" && x.revision === rev).map((x) => x.author.name);
-  let needsHuman: string | null = null;
-  if (counts.disputed) needsHuman = `${counts.disputed} fil${counts.disputed > 1 ? "s" : ""} contesté${counts.disputed > 1 ? "s" : ""} à arbitrer`;
-  else if (reviewerRounds.length >= r.maxRounds && !approvedBy.length) needsHuman = `limite de ${r.maxRounds} rounds atteinte`;
+  const unpublished = git.unpublishedCommits ?? unpublishedRevisions(r);
+  const headLost = git.publishedHeadLost ?? false;
+  const d = decide(r, { blocking, disputed: counts.disputed, unpublished, headLost });
+  const owner = ownerOf(r);
   const last = r.rounds[r.rounds.length - 1];
   return {
     id: r.id,
@@ -123,18 +130,25 @@ export function summarize(r: Review, branchMissing = false): ReviewSummary {
     head: r.head,
     author: r.author,
     state: r.state,
-    revision: rev,
-    round: reviewerRounds.length,
+    revision: lastRev(r).n,
+    published: publishedRevision(r),
+    unpublishedCommits: unpublished,
+    publishedHeadLost: headLost,
+    branchBehind: git.branchBehind ?? false,
+    round: publications(r).length,
     maxRounds: r.maxRounds,
     counts,
     blocking,
-    approvedBy,
-    needsHuman: r.state === "open" ? needsHuman : null,
-    readyForPr: approvedBy.length > 0 && blocking === 0 && counts.disputed === 0,
+    approvedBy: d.approvedBy,
+    needsHuman: d.needsHuman,
+    readyForPr: d.ready,
+    notReady: d.notReady,
+    owner: owner ? { pid: owner.pid, name: owner.name } : null,
+    reviewers: d.reviewers,
     architecture: architectureState(r),
     updatedAt: r.updatedAt,
-    lastActivity: last ? roundActivity(last) : null,
-    branchMissing,
+    lastActivity: last ? roundActivity(r, last) : null,
+    branchMissing: git.branchMissing ?? false,
   };
 }
 
@@ -182,7 +196,7 @@ export interface ReplyInput {
   suggestion?: string;
 }
 
-type ThreadAnchor = Pick<Thread, "path" | "side" | "start" | "end" | "revision" | "sha" | "snippet" | "target">;
+export type ThreadAnchor = Pick<Thread, "path" | "side" | "start" | "end" | "revision" | "sha" | "snippet" | "target">;
 
 /** Ce qu'un participant n'a pas encore traité : rounds des autres et nouvelles révisions. */
 export interface Inbox {
@@ -217,9 +231,50 @@ export class Reviews {
     });
   }
 
-  /** Résumé, avec ce que seul le dépôt sait : la branche relue existe-t-elle ici ? */
+  /** Résumé, avec ce que seul le dépôt sait : la branche relue existe-t-elle ici, combien de commits ne sont pas publiés ? */
   summary(r: Review): ReviewSummary {
-    return summarize(r, r.state === "open" && !g.revParse(this.root, r.head));
+    const head = this.publishedHeadState(r);
+    return summarize(r, {
+      branchMissing: r.state === "open" && !g.revParse(this.root, r.head),
+      unpublishedCommits: this.unpublishedCommits(r),
+      publishedHeadLost: head === "diverged",
+      branchBehind: head === "behind",
+    });
+  }
+
+  /** Tête de la branche ici (sa dernière révision si la branche est introuvable ou la revue fermée). */
+  private branchHead(r: Review): string {
+    return (r.state === "open" ? g.revParse(this.root, r.head) : null) ?? lastRev(r).head;
+  }
+
+  /**
+   * Position de la branche locale par rapport à la tête publiée :
+   * - `same` / `ahead` : rien de perdu (`ahead` : commits pas encore publiés) ;
+   * - `behind` : la branche locale est en retard (pas encore mise à jour, ou reset en arrière) :
+   *   rien n'est perdu côté revue, il faut mettre la branche à jour (git pull) ;
+   * - `diverged` : ni ancêtre ni descendant (rebase, reset puis nouveaux commits) : ce que les
+   *   reviewers ont relu n'est plus ce que la PR contiendrait ;
+   * - `unknown` : commits absents ici.
+   */
+  publishedHeadState(r: Review): "same" | "ahead" | "behind" | "diverged" | "unknown" {
+    const from = revisionOf(r, publishedRevision(r)).head;
+    const to = this.branchHead(r);
+    if (from === to) return "same";
+    if (!g.hasCommit(this.root, from) || !g.hasCommit(this.root, to)) return "unknown";
+    if (g.isAncestor(this.root, from, to)) return "ahead";
+    return g.isAncestor(this.root, to, from) ? "behind" : "diverged";
+  }
+
+  /**
+   * Commits entre la tête publiée par l'owner et la tête de la branche (sa dernière révision si
+   * la branche est introuvable ici). Une branche ramenée sur la tête publiée n'a plus rien à publier.
+   */
+  unpublishedCommits(r: Review): number {
+    const from = revisionOf(r, publishedRevision(r)).head;
+    const to = this.branchHead(r);
+    if (from === to) return 0;
+    const n = g.hasCommit(this.root, from) && g.hasCommit(this.root, to) ? g.countCommits(this.root, from, to) : null;
+    return n ?? Math.max(1, lastRev(r).n - publishedRevision(r));
   }
 
   /**
@@ -275,10 +330,50 @@ export class Reviews {
       threads: [],
       rounds: [],
       manifests: [],
+      participants: [],
       viewed: {},
       nextId: 1,
     }));
     return { review, existing: false };
+  }
+
+  /**
+   * Crée une revue déjà complétée par `init` (owner, manifeste, première publication) en une seule
+   * écriture : une revue à moitié créée n'existe jamais. L'appelant a déjà vérifié la branche et la base.
+   */
+  create(input: { base: string; head: string; title: string; description: string; author: Actor }, init: (r: Review) => void): Review {
+    const headSha = g.revParse(this.root, input.head);
+    const baseSha = g.revParse(this.root, input.base);
+    if (!headSha) throw new ReviewError(`Référence inconnue : ${input.head}`, 404);
+    if (!baseSha) throw new ReviewError(`Référence inconnue : ${input.base}`, 404);
+    const mb = g.mergeBase(this.root, baseSha, headSha);
+    const now = iso();
+    return this.store.create((id) => {
+      const r: Review = {
+        id,
+        uid: newUid(),
+        title: input.title,
+        description: input.description,
+        base: input.base,
+        head: input.head,
+        author: input.author,
+        state: "open",
+        maxRounds: 5,
+        createdAt: now,
+        updatedAt: now,
+        metaAt: now,
+        shared: { head: input.head, base: input.base },
+        revisions: [{ n: 1, head: headSha, base: mb, at: now }],
+        threads: [],
+        rounds: [],
+        manifests: [],
+        participants: [],
+        viewed: {},
+        nextId: 1,
+      };
+      init(r);
+      return r;
+    });
   }
 
   /**
@@ -294,7 +389,7 @@ export class Reviews {
       // Déjà fusionnée dans la base : toute branche créée depuis la base contient ce commit, ce n'est
       // pas un renommage. Une branche déjà suivie par une autre revue ouverte n'est pas candidate non plus.
       // Base introuvable (PR empilées dont la base a été fusionnée puis supprimée) : impossible de
-      // savoir si la revue est fusionnée, on ne devine pas (lr link reste possible).
+      // savoir si la revue est fusionnée, on ne devine pas (lr publish --branch reste possible).
       const baseSha = g.revParse(this.root, r.base);
       if (!baseSha || g.isAncestor(this.root, lastHead, baseSha)) return r;
       const taken = new Set(this.list().filter((x) => x.id !== r.id && x.state === "open").map((x) => x.head));
@@ -314,6 +409,23 @@ export class Reviews {
     // Révision venue d'une autre machine alors que la branche locale est en retard (pas encore
     // récupérée) : ce n'est pas un nouvel état de la branche, rien à enregistrer.
     if (!g.hasCommit(this.root, last) || g.isAncestor(this.root, headSha, last)) return r;
+    const baseSha = g.revParse(this.root, r.base);
+    const mb = baseSha ? g.mergeBase(this.root, baseSha, headSha) : lastRev(r).base;
+    return this.store.update(id, (rr) => {
+      const l = lastRev(rr);
+      if (l.head !== headSha) rr.revisions.push({ n: l.n + 1, head: headSha, base: mb, at: iso() });
+      return rr;
+    });
+  }
+
+  /**
+   * L'owner publie la tête `headSha` : elle devient une révision même si elle est en arrière de la
+   * dernière (reset, rebase), cas que `sync` ignore pour ne pas confondre avec une branche en retard
+   * sur une révision importée.
+   */
+  recordHead(id: number, headSha: string): Review {
+    const r = this.sync(id);
+    if (lastRev(r).head === headSha) return r;
     const baseSha = g.revParse(this.root, r.base);
     const mb = baseSha ? g.mergeBase(this.root, baseSha, headSha) : lastRev(r).base;
     return this.store.update(id, (rr) => {
@@ -386,32 +498,40 @@ export class Reviews {
     const r = this.get(id);
     assertOpen(r);
     const rev = lastRev(r);
-    const mediaDir = this.store.mediaDir(id);
-    const warnings: ManifestIssue[] = [];
-    const counts = new Map<string, number | null>();
-    const { manifest, errors } = validateManifest(input, {
-      lineCount: (path) => {
-        if (!counts.has(path)) {
-          const content = g.showFile(this.root, rev.head, path);
-          counts.set(path, content === null ? null : g.fileLines(content).length);
-        }
-        return counts.get(path)!;
-      },
-      media: (ref, path) => {
-        if (isStoredMedia(ref, mediaDir)) return null;
-        const res = inspectMedia(resolve(baseDir, ref));
-        if (res.warning) warnings.push({ path, message: res.warning });
-        return res.error ?? null;
-      },
-    });
+    const { manifest, errors, warnings } = this.checkManifest(rev.head, input, baseDir, this.store.mediaDir(id));
     if (!manifest) throw new ManifestError(errors);
-    const data = importMedia(manifest, baseDir, mediaDir);
+    const data = importMedia(manifest, baseDir, this.store.mediaDir(id));
     const version = this.store.update(id, (rr) => {
       const v: ManifestVersion = { n: rr.manifests.length + 1, uid: newUid(), revision: rev.n, at: iso(), author: actor, data };
       rr.manifests.push(v);
       return v;
     });
     return { version, warnings };
+  }
+
+  /**
+   * Valide un manifeste sans rien enregistrer : lignes des symboles à la tête `head`, médias relatifs
+   * à `baseDir` (ou déjà enregistrés dans `mediaDir`). Avertissements : médias volumineux.
+   */
+  checkManifest(head: string, input: unknown, baseDir: string, mediaDir: string): ValidationResult & { warnings: ManifestIssue[] } {
+    const warnings: ManifestIssue[] = [];
+    const counts = new Map<string, number | null>();
+    const res = validateManifest(input, {
+      lineCount: (path) => {
+        if (!counts.has(path)) {
+          const content = g.showFile(this.root, head, path);
+          counts.set(path, content === null ? null : g.fileLines(content).length);
+        }
+        return counts.get(path)!;
+      },
+      media: (ref, path) => {
+        if (isStoredMedia(ref, mediaDir)) return null;
+        const m = inspectMedia(resolve(baseDir, ref));
+        if (m.warning) warnings.push({ path, message: m.warning });
+        return m.error ?? null;
+      },
+    });
+    return { ...res, warnings };
   }
 
   /** Version courante du manifeste, ou null. */
@@ -469,7 +589,7 @@ export class Reviews {
   }
 
   /** Ancrage d'un fil sur des lignes : le fichier et les lignes doivent exister dans la révision affichée. */
-  private lineAnchor(r: Review, input: ThreadInput): ThreadAnchor {
+  lineAnchor(r: Review, input: ThreadInput): ThreadAnchor {
     const rev = revisionOf(r, input.revision);
     const side: Side = input.side ?? "new";
     if (side !== "new" && side !== "old") throw new ReviewError(`Côté inconnu : ${side}`);
@@ -491,16 +611,22 @@ export class Reviews {
   }
 
   /** Ancrage d'un fil ciblé : la cible doit exister dans le manifeste courant. */
-  private targetAnchor(r: Review, input: ThreadInput): ThreadAnchor {
+  /**
+   * Ancrage d'un fil ciblé : la cible doit exister dans `m` (par défaut le manifeste courant ; pour
+   * un reviewer, celui de la publication qu'il a relue). Le texte d'un point d'attention est celui de
+   * cette version : si l'owner a déplacé le point depuis, le fil est « absent » au lieu de viser un
+   * autre point.
+   */
+  targetAnchor(r: Review, input: ThreadInput, m: ManifestVersion | null = currentManifest(r), revision = lastRev(r).n): ThreadAnchor {
     const target = toTarget(input.target);
     if (!target) throw new ReviewError(`Cible invalide : ${JSON.stringify(input.target)}.`);
     if (input.suggestion !== undefined) throw new ReviewError("Un fil sur le manifeste ne peut pas proposer de code.");
     if (input.quote) throw new ReviewError("Un fil sur le manifeste ne cite pas de code.");
-    const m = currentManifest(r);
-    if (!m) throw new ReviewError(`La revue #${r.id} n'a pas de manifeste : rien à cibler (lr describe).`, 404);
-    if (!targetExists(m.data, target)) throw new ReviewError(`Cible absente du manifeste courant (version ${m.n}) : ${JSON.stringify(target)}.`, 404);
+    if (!m) throw new ReviewError(`La revue #${r.id} n'a pas de manifeste : rien à cibler (l'owner le publie avec lr publish).`, 404);
+    const which = m === currentManifest(r) ? "du manifeste courant" : "du manifeste relu";
+    if (!targetExists(m.data, target)) throw new ReviewError(`Cible absente ${which} (version ${m.n}) : ${JSON.stringify(target)}.`, 404);
     if (target.type === "attention") target.text = m.data.attention![target.index]!.text;
-    return { path: "", side: "new", start: 0, end: 0, revision: lastRev(r).n, sha: "", snippet: [], target };
+    return { path: "", side: "new", start: 0, end: 0, revision, sha: "", snippet: [], target };
   }
 
   private thread(r: Review, tid: number): Thread {
@@ -641,7 +767,7 @@ export class Reviews {
       // Une demande de revue d'architecture se suffit à elle-même, même sans message.
       const request = scope === "architecture" && role === "author";
       if (request && !currentManifest(r)) {
-        throw new ReviewError(`Rien à relire : envoyez d'abord un manifeste (lr describe ${r.id} --file manifeste.json).`, 409);
+        throw new ReviewError(`Rien à relire : envoyez d'abord un manifeste (l'owner le publie avec lr publish).`, 409);
       }
       if (!request && !d.threads.length && !d.replies.length && !body && verdict === "comment") {
         throw new ReviewError("Rien à envoyer : aucun brouillon ni message.", 409);
@@ -691,7 +817,7 @@ export class Reviews {
   }
 
   /** Positions des fils dans une révision donnée (pour les messages aux agents). */
-  private placer(r: Review, n: number): Placer {
+  placer(r: Review, n: number): Placer {
     const rev = revisionOf(r, n);
     const cache = new Map<string, Map<string, FileDiff>>();
     const manifest = currentManifest(r)?.data ?? null;
@@ -709,7 +835,7 @@ export class Reviews {
     return { rounds, revision: rev.n > seenRev ? rev : null };
   }
 
-  /** Note les rounds remis à `actor` (lr wait, lr feedback) : son prochain envoi les marquera traités. */
+  /** Note les rounds remis à `actor` (interface) : son prochain envoi les marquera traités. */
   markDelivered(id: number, actor: Actor, rounds: Round[]): void {
     if (!rounds.length) return;
     this.store.update(id, (r) => {
@@ -788,15 +914,18 @@ export class Reviews {
 
     const cache = new Map<string, Map<string, FileDiff>>();
     const manifest = currentManifest(r)?.data ?? null;
+    // Les noms affichés des agents viennent de leur participant (renommé à la fusion s'il le fallait).
+    const named = <T extends { author: Actor }>(x: T): T => ({ ...x, author: { ...x.author, name: displayName(r, x.author) } });
     const threads: ThreadView[] = r.threads
       .filter((t) => !t.draft || same(t.author, me))
       .map((t) => ({
-        ...t,
-        comments: t.comments.filter((c) => !c.draft || same(c.author, me)),
+        ...named(t),
+        comments: t.comments.filter((c) => !c.draft || same(c.author, me)).map(named),
         pos: this.position(t, rev, files, cache, manifest),
       }));
 
-    const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...review } = r;
+    const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...rest } = r;
+    const review = { ...rest, author: named(r).author, rounds: r.rounds.map(named) };
     const d = this.drafts(r, me);
     const mv = this.manifestView(r, rev);
     const grouping = mv ? groupFiles(mv.current.data, mv.symbols, files) : null;

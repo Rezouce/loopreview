@@ -67,7 +67,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
   const components = m.components ?? [];
   if (!diagrams.length && !components.length) {
     parts.push(`<div class="empty"><h3>Pas d'architecture décrite</h3>Le manifeste courant ne décrit ni composants ni schémas.
-      L'agent auteur peut les ajouter avec <code class="mono">lr describe ${ctx.view.review.id} --file manifeste.json</code> (format dans <code class="mono">lr guide</code>).</div>`);
+      L'owner peut les ajouter en publiant un manifeste avec <code class="mono">lr publish --key &lt;clé&gt; --file p.json</code> (format dans le skill <code class="mono">loopreview-owner</code>, installé par <code class="mono">lr install-skills</code>).</div>`);
   }
   if (diagrams.length) {
     parts.push(`<div class="bh"><h2 class="sec">Schémas</h2><span class="sp"></span><div class="seg" role="group" aria-label="Mode d'affichage">${DIAGRAM_MODES.map(

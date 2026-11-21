@@ -1,5 +1,6 @@
+import { nameIn } from "./approval.ts";
 import { targetLabel, targetSection } from "./manifest.ts";
-import type { Actor, Comment, CommentAction, Kind, Manifest, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
+import type { Actor, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 /** Où se trouve un fil dans la révision du message (après commits et renommages). */
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
@@ -38,7 +39,8 @@ export const lineLabel = (t: Pick<Thread, "start" | "end" | "side">) =>
 const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
 
 export interface FeedbackInput {
-  review: Pick<Review, "id" | "title" | "base" | "head">;
+  /** `participants` : les noms affichés des agents viennent de leur participant (par pid). */
+  review: Pick<Review, "id" | "title" | "base" | "head"> & { participants?: Participant[] };
   author: Actor;
   role: Round["role"];
   verdict: Verdict;
@@ -63,8 +65,13 @@ export function renderFeedback(i: FeedbackInput): string {
   const id = i.review.id;
   const arch = i.scope === "architecture";
   out.push(`# ${arch ? "Revue d'architecture" : "Revue locale"} #${id} : ${i.review.title}`);
-  const what = i.role === "author" ? (arch ? "demande de revue d'architecture" : "réponse de l'auteur") : VERDICT_LABEL[i.verdict];
-  out.push(`${i.review.head} → ${i.review.base} · révision ${i.revision} · ${i.author.name}${i.author.agent ? " (agent)" : ""} · ${what}`);
+  // Un round de l'owner (agent avec pid) est une publication ; un auteur sans pid (revue créée depuis l'interface) répond.
+  const authorWhat = i.author.pid
+    ? `publication de l'owner${arch ? " (revue d'architecture)" : ""}`
+    : arch ? "demande de revue d'architecture" : "réponse de l'auteur";
+  const what = i.role === "author" ? authorWhat : VERDICT_LABEL[i.verdict];
+  const name = (a: Actor) => nameIn(i.review.participants, a);
+  out.push(`${i.review.head} → ${i.review.base} · révision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
   if (i.body.trim()) out.push("", i.body.trim());
 
   // Un fil ciblé est rangé sous sa section (`group`), dans l'ordre du manifeste ; un fil de code sous son fichier.
@@ -96,7 +103,7 @@ export function renderFeedback(i: FeedbackInput): string {
   for (const { thread: t, comment: c } of i.replies) {
     const pos = place(t);
     const title = c.action ? ACTION_LABEL[c.action] : "Réponse";
-    const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (fil de ${t.author.name})`];
+    const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (fil de ${name(t.author)})`];
     const root = t.comments[0]?.body.split("\n")[0];
     if (root) parts.push(`> ${root}`, "");
     if (c.body) parts.push(c.body);
@@ -115,25 +122,17 @@ export function renderFeedback(i: FeedbackInput): string {
   if (!items.length && !i.body.trim()) out.push("", "_Aucun commentaire._");
 
   out.push("", "---");
-  if (arch && i.role === "reviewer") {
+  if (i.role === "reviewer") {
     out.push(
-      `Pour répondre (auteur) : répondez aux fils avec \`lr reply ${id} T<n> …\`, mettez le manifeste à jour ` +
-        `(\`lr describe ${id} --file manifeste.json\`), puis \`lr submit ${id} --scope architecture\` pour redemander une revue d'architecture.`,
-    );
-  } else if (arch) {
-    out.push(
-      `Pour relire l'architecture (relecteur) : \`lr describe ${id} --show\`, commentez avec \`lr comment ${id} @component:<id> --body "…"\` ` +
-        `(ou @summary, @attention:<i>, @media:<id>, @node:<schéma>/<nœud>), puis \`lr submit ${id} --scope architecture --verdict approve|changes\`.`,
-    );
-  } else if (i.role === "reviewer") {
-    out.push(
-      `Pour répondre (auteur) : corrigez et committez, puis pour chaque fil \`lr reply ${id} T<n> --fixed\`, ` +
-        `\`lr reply ${id} T<n> --dispute --body "pourquoi"\` ou \`lr reply ${id} T<n> --body "…"\`. Terminez par \`lr submit ${id}\`.`,
+      `Pour répondre (owner) : ${arch ? "corrigez le manifeste" : "corrigez et committez"}, puis un seul ` +
+        `\`lr publish --key <votre clé> --file reponse.json\` avec \`replies\` (\`fixed\` et son \`commit\`, \`dispute\` et pourquoi, ` +
+        `ou une simple réponse)${arch ? " et le `manifest` corrigé" : ""}.`,
     );
   } else {
     out.push(
-      `Pour vérifier (relecteur) : \`lr diff ${id} --since-review\`, puis \`lr resolve ${id} T<n>\` ou ` +
-        `\`lr reopen ${id} T<n> --body "…"\`. Terminez par \`lr submit ${id} --verdict approve|changes\`.`,
+      `Pour relire (reviewer) : ${arch ? "lisez le manifeste" : "lisez le code de la révision publiée avec git"}, puis un seul ` +
+        `\`lr publish --key <votre clé> --file revue.json\` avec \`revision\`, \`verdict\` (approve, changes ou comment), ` +
+        `vos \`comments\` et vos \`replies\` (\`resolve\` ou \`reopen\`).`,
     );
   }
   return out.join("\n") + "\n";
