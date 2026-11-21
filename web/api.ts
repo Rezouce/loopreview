@@ -107,8 +107,8 @@ export function projectApi(pid: string) {
     /** Adresse d'un média du manifeste (images et vidéos, lecture partielle acceptée). */
     mediaUrl: (id: number, mediaId: string) => `${P}/reviews/${id}/media/${encodeURIComponent(mediaId)}`,
     feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
-    /** Décision humaine : approuver la dernière publication de l'owner. */
-    approve: (id: number, body = "") => call<Round>("POST", `${P}/reviews/${id}/approve`, { body }),
+    /** Décision humaine : approuver la publication affichée (refusé si l'owner a publié depuis). */
+    approve: (id: number, publication: string, body = "") => call<Round>("POST", `${P}/reviews/${id}/approve`, { publication, body }),
     /** Décision humaine : relancer les revues (les reviewers actuels ne comptent plus). */
     relaunch: (id: number) => call<{ relaunchedAt: string }>("POST", `${P}/reviews/${id}/relaunch`, {}),
     /** Aperçu de la PR, comme lr create-pr --dry-run. */

@@ -1,4 +1,4 @@
-import type { ParticipantView, ReviewView } from "../src/core/model.ts";
+import type { ParticipantView, ReviewSummary, ReviewView } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc, plural } from "./util.ts";
@@ -113,6 +113,21 @@ export function otherReasons(v: StatusView): string[] {
     .filter((x) => x !== "la revue est fermée");
 }
 
+/**
+ * Pourquoi la PR ne peut pas être créée d'ici alors que la règle d'approbation est satisfaite :
+ * branche introuvable ou en retard sur la tête publiée (null sinon). La revue n'est alors pas
+ * présentée comme prête.
+ */
+export function prBlocked(s: Pick<ReviewSummary, "branchMissing" | "branchBehind" | "state">): string | null {
+  if (s.state !== "open") return null;
+  if (s.branchMissing) return "la branche est introuvable, rattachez-la";
+  if (s.branchBehind) return "la branche locale est en retard sur la tête publiée, mettez-la à jour";
+  return null;
+}
+
+/** La revue est présentée comme prête pour la PR : la règle du §5, et une branche d'où la créer. */
+export const shownReady = (s: Pick<ReviewSummary, "readyForPr" | "branchMissing" | "branchBehind" | "state">) => s.readyForPr && !prBlocked(s);
+
 /** Tête publiée (celle de la dernière publication de l'owner). */
 const publishedHead = (v: StatusView) => v.review.revisions.find((x) => x.n === v.summary.published)?.head ?? "";
 
@@ -178,7 +193,11 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       ),
     );
   }
-  if (s.readyForPr) {
+  const blocked = prBlocked(s);
+  if (s.readyForPr && blocked) {
+    // Approuvée, mais la PR partirait d'une branche absente ou en retard : pas de bouton.
+    out.push(banner("info", "Approuvée", `par ${esc(s.approvedBy.join(", "))}, mais la PR ne peut pas être créée d'ici : ${esc(blocked)} (voir ci-dessus).`));
+  } else if (s.readyForPr) {
     out.push(
       banner(
         "success",
@@ -226,9 +245,11 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   if (v.drafts) return { ok: false, text: `Vous avez ${plural(v.drafts, "brouillon")} : envoyez-les avec votre revue ou supprimez-les avant d'approuver.` };
   const blockers = [
     ...(s.publishedHeadLost ? ["la branche ne contient plus la tête publiée"] : []),
-    ...(!s.publishedHeadLost && s.unpublishedCommits ? [unpublishedText(s.unpublishedCommits)] : []),
+    ...(!s.branchMissing && !s.publishedHeadLost && s.unpublishedCommits ? [unpublishedText(s.unpublishedCommits)] : []),
   ];
   if (blockers.length) return { ok: true, text: `Votre approbation vaudra pour la publication ${pub.n}, mais la revue ne sera pas prête : ${blockers.join(" ; ")}.` };
+  const blocked = prBlocked(s);
+  if (blocked) return { ok: true, text: `La publication ${pub.n} (révision ${pub.revision}) sera approuvée, mais la PR ne pourra pas être créée d'ici : ${blocked}. L'owner est prévenu.` };
   return { ok: true, text: `La publication ${pub.n} (révision ${pub.revision}) est approuvée et la revue devient prête pour la PR, quels que soient les fils ouverts. L'owner est prévenu.` };
 }
 

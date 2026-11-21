@@ -202,6 +202,13 @@ export function branchesContaining(cwd: string, sha: string): string[] {
   return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
+/** Références (sous les préfixes donnés, ex. refs/heads, refs/remotes) qui contiennent un commit. */
+export function refsContaining(cwd: string, sha: string, prefixes: string[]): string[] {
+  if (!hasCommit(cwd, sha)) return [];
+  const out = tryGit(cwd, ["for-each-ref", "--contains", sha, "--format=%(refname)", ...prefixes]);
+  return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
 export function remotes(cwd: string): string[] {
   return git(cwd, ["remote"]).split("\n").map((l) => l.trim()).filter(Boolean);
 }

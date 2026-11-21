@@ -554,6 +554,11 @@ export function mergeInto(r: Review, s: Snapshot): void {
   dedupeNames(r.participants);
   // Dernier « relancer les revues » : le plus récent gagne.
   if (theirs.relaunchedAt && (!r.relaunchedAt || theirs.relaunchedAt > r.relaunchedAt)) r.relaunchedAt = theirs.relaunchedAt;
+  // Un reviewer arrivé avant la relance (sur cette machine ou une autre) ne relit plus : il est
+  // arrêté comme s'il avait été là au moment de la relance (même date partout : fusion stable).
+  if (r.relaunchedAt) {
+    for (const p of r.participants) if (p.role === "reviewer" && !p.stopped && p.joinedAt < r.relaunchedAt) p.stopped = { at: r.relaunchedAt, reason: "relaunched" };
+  }
 
   // Révisions : union par sha de tête (et rang), numérotées dans l'ordre de `at`.
   const local = keyed(r.revisions);

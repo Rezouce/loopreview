@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.ts";
 import type { ParticipantView, ReviewSummary } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantsHTML, participantTone,
+  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantsHTML, participantTone, prBlocked, shownReady,
   type StatusView,
 } from "../web/status.ts";
 
@@ -59,7 +59,7 @@ const view = (o: { summary?: Partial<ReviewSummary>; participants?: ParticipantV
   me: { name: "Humain Test", agent: false },
   summary: summary({ state: o.state ?? "open", ...o.summary }),
   participants: o.participants ?? [participant({ role: "owner", name: "owner", pid: "pppppppppp" }), participant({})],
-  publication: { n: 1, revision: 1, review: o.architecture ? "architecture" : "code", at: "2026-11-20T10:00:00.000Z" },
+  publication: { uid: "pubpubpub1", n: 1, revision: 1, review: o.architecture ? "architecture" : "code", at: "2026-11-20T10:00:00.000Z" },
   drafts: o.drafts ?? 0,
   review: {
     id: 1,
@@ -109,6 +109,25 @@ describe("interface : bandeaux de l'état de la revue", () => {
     expect(titles(b)).toEqual(["Prête pour la PR"]);
     expect(b[0]).toContain('data-act="pr-open"');
     expect(b[0]).toContain("lr create-pr --key &lt;clé&gt;");
+  });
+
+  it("ne présente pas comme prête une revue dont la branche est introuvable ou en retard", () => {
+    const ready = { readyForPr: true, notReady: null, approvedBy: ["Humain Test"] };
+    for (const [extra, first, why] of [
+      [{ branchMissing: true }, "Branche introuvable", "la branche est introuvable"],
+      [{ branchBehind: true }, "Branche locale en retard", "en retard sur la tête publiée"],
+    ] as const) {
+      const v = view({ summary: { ...ready, ...extra } });
+      const b = bannersHTML(v, noLink);
+      expect(titles(b)).toEqual([first, "Approuvée"]);
+      expect(b.join("")).not.toContain('data-act="pr-open"');
+      expect(b[1]).toContain("la PR ne peut pas être créée d'ici");
+      expect(b[1]).toContain(why);
+      expect(shownReady(v.summary)).toBe(false);
+      expect(approveEffect(v).text).toContain("la PR ne pourra pas être créée d'ici");
+    }
+    expect(shownReady(view({ summary: ready }).summary)).toBe(true);
+    expect(prBlocked(summary())).toBeNull();
   });
 
   it("propose les branches locales d'une revue dont la branche a disparu, sans celles déjà suivies", () => {

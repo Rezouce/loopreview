@@ -13,11 +13,11 @@ import { importMedia, inspectMedia, isStoredMedia } from "./media.ts";
 import type {
   Actor, ArchitectureState, Comment, CommentAction, FileDiff, FileView, Hunk, Kind, Manifest, ManifestVersion, ManifestView,
   ParticipantView, Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
-  ThreadView, Verdict,
+  ThreadView, Uid, Verdict,
 } from "./model.ts";
 import { KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, decide, displayName, lastPublication, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+  actorKey, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import { newUid } from "./sync.ts";
@@ -426,8 +426,10 @@ export class Reviews {
     const last = lastRev(r).head;
     if (headSha === last) return r;
     // Révision venue d'une autre machine alors que la branche locale est en retard (pas encore
-    // récupérée) : ce n'est pas un nouvel état de la branche, rien à enregistrer.
-    if (!g.hasCommit(this.root, last) || g.isAncestor(this.root, headSha, last)) return r;
+    // récupérée) : ce n'est pas un nouvel état de la branche, rien à enregistrer. Sauf un reset
+    // local qui abandonne des commits jamais publiés (voir `abandoned`).
+    if (!g.hasCommit(this.root, last)) return r;
+    if (g.isAncestor(this.root, headSha, last) && !this.abandoned(r, headSha)) return r;
     const baseSha = g.revParse(this.root, r.base);
     const mb = baseSha ? g.mergeBase(this.root, baseSha, headSha) : lastRev(r).base;
     return this.store.update(id, (rr) => {
@@ -435,6 +437,24 @@ export class Reviews {
       if (l.head !== headSha) rr.revisions.push({ n: l.n + 1, head: headSha, base: mb, at: iso() });
       return rr;
     });
+  }
+
+  /**
+   * La branche a reculé sur `headSha` en abandonnant la dernière révision (`git reset` après des
+   * commits jamais publiés) : la tête courante devient une révision, sinon l'interface montrerait
+   * et ferait approuver des commits que la PR ne contiendra pas. À distinguer d'une branche locale
+   * simplement en retard sur une révision importée, qui ne crée rien. Les trois conditions :
+   * - la dernière révision n'est pas publiée (une révision importée l'est en général) ;
+   * - la tête courante contient encore la tête publiée (sinon : branche en retard, `branchBehind`) ;
+   * - aucune branche locale ni distante ne contient plus la dernière tête (des commits récupérés
+   *   par `git fetch` sont dans `refs/remotes` ; seul le reflog garde ceux d'un reset).
+   */
+  private abandoned(r: Review, headSha: string): boolean {
+    const published = publishedRevision(r);
+    if (lastRev(r).n <= published) return false;
+    const publishedHead = revisionOf(r, published).head;
+    if (!g.hasCommit(this.root, publishedHead) || !g.isAncestor(this.root, publishedHead, headSha)) return false;
+    return !g.refsContaining(this.root, lastRev(r).head, ["refs/heads", "refs/remotes"]).length;
   }
 
   /**
@@ -532,29 +552,40 @@ export class Reviews {
    * prête si cette publication est celle du code, sans commit non publié (règle du §5). Refusé sur une
    * revue d'architecture (un verdict humain n'y vaut pas pour le code) et quand l'humain a des
    * brouillons : ils partiraient avec, sans qu'il l'ait voulu.
+   *
+   * `publication` est l'uid de la publication que l'humain a sous les yeux : si l'owner a publié
+   * depuis (pendant la confirmation, ou depuis le dernier chargement de la page), l'approbation est
+   * refusée, car elle vaudrait pour un code que personne n'a relu. Tout est vérifié sous le verrou
+   * qui enregistre le round.
    */
-  approve(id: number, actor: Actor, body = ""): Round {
-    const r = this.get(id);
-    assertOpen(r);
+  approve(id: number, actor: Actor, publication: Uid, body = ""): Round {
     if (actor.agent || actor.pid) throw new ReviewError("Approuver est réservé à l'humain, depuis l'interface.", 403);
-    const pub = lastPublication(r);
-    if (!pub) throw new ReviewError(`La revue #${r.id} n'a pas de publication de l'owner : envoyez votre revue avec le verdict Approuver.`, 409);
-    if (pub.scope === "architecture") {
-      throw new ReviewError(
-        "La dernière publication est une revue d'architecture : une approbation humaine n'y vaut pas pour le code. " +
-          "Approuvez l'architecture depuis « Envoyer la revue » (case Revue d'architecture), ou relancez les revues.",
-        409,
-      );
-    }
-    const d = this.drafts(r, actor);
-    const n = d.threads.length + d.replies.length;
-    if (n) {
-      throw new ReviewError(
-        `Vous avez ${n} brouillon${n > 1 ? "s" : ""} : envoyez-les avec votre revue (Envoyer la revue, verdict Approuver) ou supprimez-les avant d'approuver.`,
-        409,
-      );
-    }
-    return this.submit(id, actor, { verdict: "approve", body });
+    this.get(id);
+    return this.submit(id, actor, { verdict: "approve", body }, (r) => {
+      const pubs = publications(r);
+      const pub = pubs.at(-1);
+      if (!pub) throw new ReviewError(`La revue #${r.id} n'a pas de publication de l'owner : envoyez votre revue avec le verdict Approuver.`, 409);
+      const seen = pubs.findIndex((x) => x.uid === publication);
+      if (seen < 0) throw new ReviewError(`Publication inconnue dans la revue #${r.id} : rechargez la page.`, 409);
+      if (seen !== pubs.length - 1) {
+        throw new ReviewError(`L'owner a publié depuis : relisez la publication ${pubs.length} avant d'approuver (vous avez vu la publication ${seen + 1}).`, 409);
+      }
+      if (pub.scope === "architecture") {
+        throw new ReviewError(
+          "La dernière publication est une revue d'architecture : une approbation humaine n'y vaut pas pour le code. " +
+            "Approuvez l'architecture depuis « Envoyer la revue » (case Revue d'architecture), ou relancez les revues.",
+          409,
+        );
+      }
+      const d = this.drafts(r, actor);
+      const n = d.threads.length + d.replies.length;
+      if (n) {
+        throw new ReviewError(
+          `Vous avez ${n} brouillon${n > 1 ? "s" : ""} : envoyez-les avec votre revue (Envoyer la revue, verdict Approuver) ou supprimez-les avant d'approuver.`,
+          409,
+        );
+      }
+    });
   }
 
   /**
@@ -870,11 +901,13 @@ export class Reviews {
     });
   }
 
-  submit(id: number, actor: Actor, input: SubmitInput = {}): Round {
+  /** `check` : contrôle supplémentaire, fait sous le verrou qui enregistre le round (voir `approve`). */
+  submit(id: number, actor: Actor, input: SubmitInput = {}, check?: (r: Review) => void): Round {
     this.get(id);
     const scope = checkScope(input.scope);
     return this.store.update(id, (r) => {
       assertOpen(r);
+      check?.(r);
       const role = this.role(r, actor);
       const verdict = input.verdict ?? this.defaultVerdict(r, actor);
       if (!VERDICTS.includes(verdict)) throw new ReviewError(`Verdict inconnu : ${verdict} (attendu : ${VERDICTS.join(", ")}).`);
@@ -1062,7 +1095,7 @@ export class Reviews {
       publication: (() => {
         const pubs = publications(r);
         const pub = pubs.at(-1);
-        return pub ? { n: pubs.length, revision: pub.revision, review: pub.scope === "architecture" ? "architecture" : "code", at: pub.at } : null;
+        return pub ? { uid: pub.uid, n: pubs.length, revision: pub.revision, review: pub.scope === "architecture" ? "architecture" : "code", at: pub.at } : null;
       })(),
     };
   }

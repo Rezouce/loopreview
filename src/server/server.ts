@@ -345,7 +345,8 @@ export function createServer(opts: ServerOptions): LocalServer {
       pattern: /^\/reviews\/(\d+)\/approve$/,
       handle: (e, m, b) => {
         const id = num(m[1]);
-        const round = e.reviews.approve(id, e.me, str(b.body) ?? "");
+        // La publication que l'humain a sous les yeux : refusée si l'owner a publié depuis.
+        const round = e.reviews.approve(id, e.me, req(b.publication, "publication"), str(b.body) ?? "");
         tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
         return round;
       },
@@ -357,7 +358,7 @@ export function createServer(opts: ServerOptions): LocalServer {
       handle: (e, m) => {
         const id = num(m[1]);
         const r = e.reviews.relaunch(id);
-        tell(e.project.id, e, id, { event: "relaunched", by: e.me.name });
+        tell(e.project.id, e, id, { event: "relaunched", by: e.me.name, at: r.relaunchedAt! });
         return { relaunchedAt: r.relaunchedAt };
       },
     },

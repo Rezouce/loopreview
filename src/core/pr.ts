@@ -54,6 +54,14 @@ export function branchPushed(root: string, branch: string): string | null {
  */
 export function planPr(reviews: Reviews, r: Review): PrPlan {
   const s = reviews.summary(r);
+  // Sans branche, ni upstream ni tête de PR : il faut d'abord la rattacher.
+  if (s.branchMissing) {
+    throw new ReviewError(
+      `La branche ${r.head} n'existe plus ici : rattachez la revue à une branche locale (onglet Activité de lr serve, ` +
+        "ou lr publish --key <clé> --file p.json --branch <branche>), puis créez la PR.",
+      409,
+    );
+  }
   // Rien n'est perdu, mais la PR partirait d'une branche qui n'a pas ce qui a été relu.
   if (s.branchBehind) {
     const head = r.revisions.find((x) => x.n === s.published)!.head;

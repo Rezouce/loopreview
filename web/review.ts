@@ -1,7 +1,7 @@
 import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView, Verdict } from "../src/core/model.ts";
 import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
-import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML } from "./status.ts";
+import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel, withFreshTests,
@@ -111,6 +111,8 @@ export function mountReview(
     link: null as { list: LinkCandidates | null; error: string | null } | null,
     /** Une décision humaine (approuver, relancer, rattacher, créer la PR) est en cours. */
     acting: false,
+    /** Élément qui avait le focus à l'ouverture de « Créer la PR ». */
+    prReturn: null as HTMLElement | null,
     lightbox: null as { src: string; alt: string } | null,
     verdict: "comment" as Verdict,
     /** Case « Revue d'architecture » de la fenêtre d'envoi. */
@@ -454,7 +456,7 @@ export function mountReview(
     const pills = [
       d.review.state === "closed" ? '<span class="pill">fermée</span>' : "",
       s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="activity" title="${esc(s.needsHuman)}">arbitrage nécessaire</button>` : "",
-      s.readyForPr ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Créer la PR depuis l\'onglet Activité">prête pour la PR</button>' : "",
+      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Créer la PR depuis l\'onglet Activité">prête pour la PR</button>' : "",
       alertPillsHTML(d),
       arch
         ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Revue d'architecture${s.architecture.by.length ? ` : ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
@@ -1206,9 +1208,12 @@ export function mountReview(
           <div class="mf"><span class="hint" style="margin:0">Créée avec gh (GitHub CLI), puis la revue est partagée.</span><span class="sp"></span><button class="btn" data-act="close">Annuler</button>
             <button class="btn pri" data-act="pr-create" ${pv.notPushed || S.acting ? "disabled" : ""}>${S.acting ? "Création…" : "Créer la PR"}</button></div>`;
       }
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-label="Créer la pull request" style="width:min(680px,100%)">
+      const keep = focusKey(el);
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Créer la pull request" tabindex="-1" style="width:min(680px,100%)">
         <div class="mh"><h3>Créer la pull request</h3><span class="mut" style="font-size:12px">${esc(d.review.head)} → ${esc(d.review.base)}</span><button class="x" data-act="close" aria-label="Fermer">✕</button></div>
         ${content}</div></div>`;
+      // Le focus entre dans la fenêtre et y reste d'un rendu à l'autre (aperçu chargé, création, échec).
+      focusModal(el, keep);
     } else if (S.modal === "lightbox" && S.lightbox) {
       el.innerHTML = `<div class="overlay lb" data-act="close" role="dialog" aria-label="${esc(S.lightbox.alt)}"><button class="x" data-act="close" aria-label="Fermer">✕</button>
         <img src="${esc(S.lightbox.src)}" alt="${esc(S.lightbox.alt)}"></div>`;
@@ -1686,9 +1691,49 @@ export function mountReview(
 
   function closeLayer() {
     if (S.modal === "pr" && S.acting) return;
+    const wasPr = S.modal === "pr";
     S.modal = null;
     S.pr = null;
     renderLayer();
+    if (wasPr) {
+      const back = S.prReturn?.isConnected ? S.prReturn : $('[data-act="pr-open"]');
+      S.prReturn = null;
+      back?.focus();
+    }
+  }
+
+  /* ---------- focus des fenêtres ---------- */
+
+  const FOCUSABLE = 'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled])';
+
+  /** L'élément de la fenêtre qui a le focus, désigné par son action et son texte (le rendu remplace les éléments). */
+  function focusKey(layer: HTMLElement): string | null {
+    const a = document.activeElement as HTMLElement | null;
+    return a && layer.contains(a) && a.dataset.act ? `${a.dataset.act}|${a.textContent}` : null;
+  }
+
+  /** Remet le focus sur le même élément qu'avant le rendu, sinon sur l'action principale, sinon sur la fenêtre. */
+  function focusModal(layer: HTMLElement, keep: string | null) {
+    const modal = layer.querySelector<HTMLElement>(".modal");
+    if (!modal) return;
+    const all = [...modal.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const same = keep ? all.find((b) => `${b.dataset.act}|${b.textContent}` === keep) : undefined;
+    // Pendant la création, le bouton est désactivé : le focus reste sur la fenêtre.
+    const target = same ?? (S.acting ? modal : (all.find((b) => b.classList.contains("pri")) ?? all.find((b) => b.closest(".mf")) ?? modal));
+    target.focus();
+  }
+
+  /** Tab et Maj+Tab restent dans la fenêtre « Créer la PR ». */
+  function trapTab(e: KeyboardEvent): boolean {
+    const modal = $(".modal");
+    if (S.modal !== "pr" || e.key !== "Tab" || !modal) return false;
+    const all = [...modal.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    e.preventDefault();
+    if (!all.length) return modal.focus(), true;
+    const i = all.indexOf(document.activeElement as HTMLElement);
+    const next = e.shiftKey ? (i <= 0 ? all.length - 1 : i - 1) : i < 0 || i === all.length - 1 ? 0 : i + 1;
+    all[next]!.focus();
+    return true;
   }
 
   /* ---------- décision humaine, PR, branche ---------- */
@@ -1717,7 +1762,8 @@ export function mountReview(
     const n = d.publication?.n;
     if (what === "approve") {
       if (!confirm(`Approuver la publication ${n} de l'owner ?\nVotre verdict l'emporte sur ceux des reviewers ; l'owner est prévenu.`)) return;
-      await act(() => api.approve(id), () => `Publication ${n} approuvée · owner prévenu`);
+      const uid = d.publication!.uid;
+      await act(() => api.approve(id, uid), () => `Publication ${n} approuvée · owner prévenu`);
     } else {
       const active = d.participants.filter((p) => p.role === "reviewer" && p.state === "active").length;
       const msg =
@@ -1731,6 +1777,8 @@ export function mountReview(
   }
 
   async function openPr() {
+    // Le focus revient au bouton d'origine à la fermeture (ou à son remplaçant après un rendu).
+    S.prReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     S.pr = { preview: null, error: null, created: null };
     S.modal = "pr";
     renderLayer();
@@ -2213,6 +2261,7 @@ export function mountReview(
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (trapTab(e)) return;
     const tg = e.target as HTMLElement;
     const field = tg.matches?.("textarea, input, select");
     if (e.key === "Escape") {

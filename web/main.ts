@@ -2,6 +2,7 @@ import type { ReviewSummary } from "../src/core/model.ts";
 import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo } from "./api.ts";
 import { mountReview } from "./review.ts";
 import { parseReviewHash } from "./route.ts";
+import { shownReady } from "./status.ts";
 import { toast, who } from "./ui.ts";
 import { ago, esc, plural } from "./util.ts";
 
@@ -291,8 +292,8 @@ function itemHTML(pid: string, s: ReviewSummary) {
       ? `<span class="pill k-warn" title="${esc(`La branche ${s.head} n'existe plus ici : ouvrez la revue (onglet Activité) pour la rattacher à une branche locale.`)}">branche introuvable</span>`
       : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">arbitrage nécessaire</span>` : "",
-    s.readyForPr ? '<span class="pill k-ok">prête pour la PR</span>' : "",
-    !s.readyForPr && s.approvedBy.length ? '<span class="pill k-info">approuvée</span>' : "",
+    shownReady(s) ? '<span class="pill k-ok">prête pour la PR</span>' : "",
+    !shownReady(s) && s.approvedBy.length ? '<span class="pill k-info">approuvée</span>' : "",
   ].join("");
   return `<a class="ritem" href="#/p/${pid}/r/${s.id}">
     <div class="t"><span>${esc(s.title)}</span><span class="mut" style="font-weight:400">#${s.id}</span>${badges}</div>

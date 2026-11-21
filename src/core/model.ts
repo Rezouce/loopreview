@@ -506,6 +506,6 @@ export interface ReviewView {
   hiddenTests: string[];
   /** Owner puis reviewers, dans l'ordre d'arrivée (vide pour une revue créée depuis l'interface). */
   participants: ParticipantView[];
-  /** Dernière publication de l'owner : numéro, révision, type de revue (null sans owner). */
-  publication: { n: number; revision: number; review: ReviewType; at: string } | null;
+  /** Dernière publication de l'owner : uid (à renvoyer pour approuver), numéro, révision, type de revue (null sans owner). */
+  publication: { uid: Uid; n: number; revision: number; review: ReviewType; at: string } | null;
 }

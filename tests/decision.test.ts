@@ -111,6 +111,8 @@ const ok = async (method: string, path: string, body?: unknown) => {
 };
 const view = () => ok("GET", `/reviews/${owner.review.id}`);
 const R = () => `/reviews/${owner.review.id}`;
+/** Le corps d'« Approuver » : la publication que montre la vue, comme le fait l'interface. */
+const seen = async () => ({ publication: (await view()).publication.uid });
 /** Le reviewer approuve la dernière publication, comme lr publish --key. */
 const reviewerApproves = () => {
   const ref = agents.key(reviewerKey);
@@ -136,7 +138,7 @@ describe("panneau des participants", () => {
 describe("décision humaine : approuver", () => {
   it("enregistre un round humain approve sur la dernière publication, rend la revue prête et prévient l'owner", async () => {
     expect((await view()).summary).toMatchObject({ readyForPr: false, notReady: "en attente de l'approbation de reviewer 1" });
-    const round = await ok("POST", `${R()}/approve`);
+    const round = await ok("POST", `${R()}/approve`, await seen());
     expect(round).toMatchObject({ verdict: "approve", role: "reviewer", author: { name: "Humain Test", agent: false } });
     const s = (await view()).summary;
     expect(s).toMatchObject({ readyForPr: true, approvedBy: ["Humain Test"] });
@@ -149,29 +151,89 @@ describe("décision humaine : approuver", () => {
   it("approuve sans rendre prête une revue qui a des commits non publiés", async () => {
     repo.write("b.ts", "b\n");
     repo.commit("pas encore publié");
-    await ok("POST", `${R()}/approve`);
+    await ok("POST", `${R()}/approve`, await seen());
     const s = (await view()).summary;
     expect(s.readyForPr).toBe(false);
     expect(s.notReady).toBe("1 commit pas encore publié par l'owner");
+  });
+
+  it("refuse d'approuver une publication dépassée : l'owner a publié depuis, rien n'est écrit", async () => {
+    const shown = await seen();
+    repo.write("b.ts", "b\n");
+    repo.commit("nouveau code");
+    agents.publish(agents.key(owner.key), { message: "Deuxième passe." }, scratch);
+    const file = join(reviews.store.reviewsDir, `${owner.review.id}.json`);
+    const before = readFileSync(file, "utf8");
+    const stale = await call("POST", `${R()}/approve`, shown);
+    expect(stale.status).toBe(409);
+    expect(stale.json.error).toContain("L'owner a publié depuis : relisez la publication 2");
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect((await call("POST", `${R()}/approve`, { publication: "zzzzzzzzzz" })).status).toBe(409);
+    expect((await call("POST", `${R()}/approve`, {})).status).toBe(400);
+    await local.deliveries();
+    expect(got("/owner")).toEqual([]);
+    // Avec la publication affichée maintenant, l'approbation passe.
+    await ok("POST", `${R()}/approve`, await seen());
+    expect((await view()).summary.readyForPr).toBe(true);
+  });
+
+  it("après un reset qui abandonne des commits non publiés, montre et fait approuver la tête courante", async () => {
+    const published = repo.git("rev-parse", "HEAD").trim();
+    repo.write("x.ts", "x\n");
+    const x = repo.commit("X, jamais publié");
+    let v = await view();
+    expect(v.review.revisions.at(-1).head).toBe(x);
+    expect(v.summary.unpublishedCommits).toBe(1);
+    repo.git("reset", "-q", "--hard", published);
+    v = await view();
+    // La tête courante redevient une révision : plus de X dans la vue ni dans les commits.
+    const last = v.review.revisions.at(-1);
+    expect(last).toMatchObject({ n: 3, head: published });
+    expect(v.commits.map((c: any) => c.sha)).toEqual([published]);
+    expect(v.files.map((f: any) => f.path)).toEqual(["a.ts"]);
+    expect(v.summary).toMatchObject({ unpublishedCommits: 0, revision: 3, published: 1 });
+    const round = await ok("POST", `${R()}/approve`, await seen());
+    expect(round.revision).toBe(3);
+    expect((await view()).summary.readyForPr).toBe(true);
+    // La branche disparaît ensuite : pas de commit non publié inventé, mais pas de PR d'ici.
+    repo.git("checkout", "-q", "main");
+    repo.git("branch", "-q", "-D", "feat");
+    v = await view();
+    expect(v.summary).toMatchObject({ branchMissing: true, unpublishedCommits: 0 });
+    expect(v.summary.notReady ?? "").not.toContain("pas encore publié");
+    const preview = await call("POST", `${R()}/pr/preview`);
+    expect(preview.status).toBe(409);
+    expect(preview.json.error).toContain("rattachez la revue à une branche locale");
+  });
+
+  it("ne crée pas de révision pour une branche en retard dont la dernière tête est encore sur une branche", async () => {
+    const published = repo.git("rev-parse", "HEAD").trim();
+    repo.write("x.ts", "x\n");
+    repo.commit("X");
+    await view();
+    repo.git("branch", "-q", "garde");
+    repo.git("reset", "-q", "--hard", published);
+    const v = await view();
+    expect(v.review.revisions).toHaveLength(2);
   });
 
   it("refuse sans en-tête, avec des brouillons, sur une revue fermée, d'architecture ou sans owner", async () => {
     expect((await call("POST", `${R()}/approve`, {}, {})).status).toBe(403);
 
     await ok("POST", `${R()}/threads`, { path: "a.ts", start: 3, kind: "question", body: "Pourquoi ?" });
-    const drafts = await call("POST", `${R()}/approve`);
+    const drafts = await call("POST", `${R()}/approve`, await seen());
     expect(drafts.status).toBe(409);
     expect(drafts.json.error).toContain("Vous avez 1 brouillon");
     await ok("DELETE", `${R()}/threads/1`);
 
     await ok("PATCH", R(), { state: "closed" });
-    const closed = await call("POST", `${R()}/approve`);
+    const closed = await call("POST", `${R()}/approve`, await seen());
     expect(closed.status).toBe(409);
     expect(closed.json.error).toContain("est fermée");
     await ok("PATCH", R(), { state: "open" });
 
     agents.publish(agents.key(owner.key), { manifest: { version: 1, review: "architecture", summary: "Plan." } }, scratch);
-    const arch = await call("POST", `${R()}/approve`);
+    const arch = await call("POST", `${R()}/approve`, await seen());
     expect(arch.status).toBe(409);
     expect(arch.json.error).toContain("revue d'architecture");
 
@@ -179,7 +241,7 @@ describe("décision humaine : approuver", () => {
     repo.write("c.ts", "c\n");
     repo.commit("autre");
     const ui = await ok("POST", "/reviews", { base: "main", head: "autre" });
-    const none = await call("POST", `/reviews/${ui.id}/approve`);
+    const none = await call("POST", `/reviews/${ui.id}/approve`, { publication: "aaaaaaaaaa" });
     expect(none.status).toBe(409);
     expect(none.json.error).toContain("pas de publication de l'owner");
   });
@@ -188,7 +250,7 @@ describe("décision humaine : approuver", () => {
 describe("décision humaine : relancer les revues", () => {
   it("arrête les reviewers (relancé), efface les verdicts et prévient l'owner", async () => {
     reviewerApproves();
-    await ok("POST", `${R()}/approve`);
+    await ok("POST", `${R()}/approve`, await seen());
     expect((await view()).summary.readyForPr).toBe(true);
     const res = await ok("POST", `${R()}/relaunch`);
     expect(typeof res.relaunchedAt).toBe("string");
@@ -243,7 +305,7 @@ describe("créer la PR", () => {
     expect(early.status).toBe(409);
     expect(early.json.error).toContain("n'est pas prête pour la PR : en attente de l'approbation de reviewer 1");
 
-    await ok("POST", `${R()}/approve`);
+    await ok("POST", `${R()}/approve`, await seen());
     const preview = await ok("POST", `${R()}/pr/preview`);
     expect(preview.command).toBe('gh pr create --base main --head feat --title "Export CSV" --body-file <corps>');
     expect(preview.body).toContain("Exporte la liste en CSV.");
@@ -281,8 +343,22 @@ describe("créer la PR", () => {
     }
   });
 
+  it("refuse une branche locale en retard sur la tête publiée, même approuvée", async () => {
+    const first = repo.git("rev-parse", "HEAD").trim();
+    repo.write("b.ts", "b\n");
+    repo.commit("deuxième");
+    agents.publish(agents.key(owner.key), { message: "Deuxième passe." }, scratch);
+    await ok("POST", `${R()}/approve`, await seen());
+    repo.git("reset", "-q", "--hard", first);
+    const v = await view();
+    expect(v.summary).toMatchObject({ branchBehind: true, readyForPr: true });
+    const preview = await call("POST", `${R()}/pr/preview`);
+    expect(preview.status).toBe(409);
+    expect(preview.json.error).toContain("en retard sur la tête publiée");
+  });
+
   it("l'aperçu n'écrit rien et ne signale aucun changement", async () => {
-    await ok("POST", `${R()}/approve`);
+    await ok("POST", `${R()}/approve`, await seen());
     const before = readFileSync(join(reviews.store.reviewsDir, `${owner.review.id}.json`), "utf8");
     await ok("POST", `${R()}/pr/preview`);
     expect(readFileSync(join(reviews.store.reviewsDir, `${owner.review.id}.json`), "utf8")).toBe(before);

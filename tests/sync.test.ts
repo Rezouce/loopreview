@@ -347,7 +347,8 @@ describe("participants et relance", () => {
     expect(s.threads[0]!.author).toEqual({ name: "reviewer 1", agent: true, pid: rev1.pid });
     expect(s.rounds[0]!.author.pid).toBe(rev1.pid);
     const b = reviewFromSnapshot(3, s);
-    expect(b.participants).toEqual([owner, rev1]);
+    // reviewer 1 est arrivé avant la relance : la lecture du snapshot l'arrête (relancé).
+    expect(b.participants).toEqual([owner, { ...rev1, stopped: { at: at(9), reason: "relaunched" } }]);
     expect(b.relaunchedAt).toBe(at(9));
     // Un snapshot écrit avant les participants se lit encore.
     const files = snapshotFiles(snap(review()));
