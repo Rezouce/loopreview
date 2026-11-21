@@ -5,6 +5,7 @@ import * as g from "../core/git.ts";
 import { extOf } from "../core/manifest.ts";
 import { MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
+import { shownReady } from "../core/approval.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
 import { Notifier, roundEvent, type DeliveryOptions, type ReviewEvent } from "../core/notify.ts";
 import { createPr, planPr, type GhRunner } from "../core/pr.ts";
@@ -151,7 +152,8 @@ export function createServer(opts: ServerOptions): LocalServer {
         branch: g.currentBranch(p.path),
         open: list.length,
         needsHuman: list.filter((s) => s.needsHuman).length,
-        ready: list.filter((s) => s.readyForPr).length,
+        // Même règle que l'interface : pas « prête » avec une branche introuvable ou en retard.
+        ready: list.filter(shownReady).length,
       };
     } catch {
       return empty;

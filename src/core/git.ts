@@ -209,6 +209,12 @@ export function refsContaining(cwd: string, sha: string, prefixes: string[]): st
   return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
+/** Commits par lesquels une référence est passée (son reflog), vide sans reflog (désactivé ou expiré). */
+export function reflog(cwd: string, ref: string): string[] {
+  const out = tryGit(cwd, ["reflog", "show", "--format=%H", ref, "--"]);
+  return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
+}
+
 export function remotes(cwd: string): string[] {
   return git(cwd, ["remote"]).split("\n").map((l) => l.trim()).filter(Boolean);
 }

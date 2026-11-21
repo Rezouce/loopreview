@@ -446,15 +446,22 @@ export class Reviews {
    * simplement en retard sur une révision importée, qui ne crée rien. Les trois conditions :
    * - la dernière révision n'est pas publiée (une révision importée l'est en général) ;
    * - la tête courante contient encore la tête publiée (sinon : branche en retard, `branchBehind`) ;
-   * - aucune branche locale ni distante ne contient plus la dernière tête (des commits récupérés
-   *   par `git fetch` sont dans `refs/remotes` ; seul le reflog garde ceux d'un reset).
+   * - la branche suivie est passée par la dernière tête (son reflog la contient) : elle a reculé,
+   *   c'est un reset local, même si ces commits sont restés sur une autre branche ou ont été
+   *   poussés. Une branche en retard sur une révision importée n'y est jamais allée.
+   * Sans reflog (désactivé, entrée expirée), on se rabat sur les références : aucune branche locale
+   * ni distante ne contient plus la dernière tête (des commits récupérés par `git fetch` sont dans
+   * `refs/remotes`).
    */
   private abandoned(r: Review, headSha: string): boolean {
     const published = publishedRevision(r);
     if (lastRev(r).n <= published) return false;
     const publishedHead = revisionOf(r, published).head;
     if (!g.hasCommit(this.root, publishedHead) || !g.isAncestor(this.root, publishedHead, headSha)) return false;
-    return !g.refsContaining(this.root, lastRev(r).head, ["refs/heads", "refs/remotes"]).length;
+    const last = lastRev(r).head;
+    const log = g.reflog(this.root, `refs/heads/${r.head}`);
+    if (log.length) return log.includes(last);
+    return !g.refsContaining(this.root, last, ["refs/heads", "refs/remotes"]).length;
   }
 
   /**

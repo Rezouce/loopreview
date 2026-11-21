@@ -1,5 +1,5 @@
 import { reviewTypeOf } from "./manifest.ts";
-import type { Actor, Participant, Review, ReviewerInfo, Round, Verdict } from "./model.ts";
+import type { Actor, Participant, Review, ReviewerInfo, ReviewSummary, Round, Verdict } from "./model.ts";
 
 /**
  * Règles de publication et d'approbation, sans accès à git : ce qui est publié, qui compte pour
@@ -68,8 +68,16 @@ export function onLastPublication(r: Review, x: Round): boolean {
   return x.revision >= publishedRevision(r);
 }
 
+/**
+ * Le reviewer a rejoint avant la dernière relance : la relance que sa machine connaissait à son
+ * arrivée (`knownRelaunch`, absente s'il n'y en avait pas) est plus ancienne. Jamais par `joinedAt` :
+ * les horloges des machines de l'humain et du reviewer peuvent différer.
+ */
+export const beforeRelaunch = (r: Pick<Review, "relaunchedAt">, p: Participant) =>
+  p.role === "reviewer" && !!r.relaunchedAt && (p.knownRelaunch ?? "") < r.relaunchedAt;
+
 /** Un reviewer compte pour l'approbation : ni relancé, ni arrivé avant le dernier « relancer les revues ». */
-export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && !(r.relaunchedAt && p.joinedAt < r.relaunchedAt);
+export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && !beforeRelaunch(r, p);
 
 /** Dernier verdict de `match` sur la dernière publication ; « Commentaires » ne remplace pas un verdict. */
 function lastVerdict(r: Review, match: (x: Round) => boolean): Verdict | null {
@@ -187,3 +195,18 @@ export function decide(
 
 /** Portée de la publication : celle du manifeste courant. */
 export const publicationScope = (r: Review) => (reviewTypeOf(r.manifests.at(-1)?.data) === "architecture" ? "architecture" : undefined);
+
+/**
+ * Pourquoi la PR ne peut pas être créée d'ici alors que la règle d'approbation est satisfaite :
+ * branche introuvable ou en retard sur la tête publiée (null sinon). La revue n'est alors pas
+ * présentée comme prête (interface, compteur des projets).
+ */
+export function prBlocked(s: Pick<ReviewSummary, "branchMissing" | "branchBehind" | "state">): string | null {
+  if (s.state !== "open") return null;
+  if (s.branchMissing) return "la branche est introuvable, rattachez-la";
+  if (s.branchBehind) return "la branche locale est en retard sur la tête publiée, mettez-la à jour";
+  return null;
+}
+
+/** La revue est présentée comme prête pour la PR : la règle du §5, et une branche d'où la créer. */
+export const shownReady = (s: Pick<ReviewSummary, "readyForPr" | "branchMissing" | "branchBehind" | "state">) => s.readyForPr && !prBlocked(s);

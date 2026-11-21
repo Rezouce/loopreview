@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { counted } from "../src/core/approval.ts";
 import type { Actor, Comment, CommentAction, Participant, Review, Round, Thread } from "../src/core/model.ts";
 import {
   contentKey, ensureShareFields, exportReview, mergeSnapshot, newUid, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson,
@@ -381,6 +382,37 @@ describe("participants et relance", () => {
     c.participants = [owner, rev1];
     expect(mergeSnapshot(ab, snap(c)).participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
     expect(mergeSnapshot(c, snap(ab)).participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
+  });
+
+  it("arrête à la fusion les reviewers que leur machine a fait rejoindre avant la relance, sans comparer d'horloges", () => {
+    // L'humain relance sur A à 10:09 (horloge de A). La machine B retarde : son reviewer rejoint à
+    // 10:08 selon elle, après avoir reçu la relance (knownRelaunch). Un autre, sur B, l'a précédée.
+    const a = review();
+    a.participants = [owner, rev1];
+    a.relaunchedAt = at(9);
+    const late: Participant = { ...rev2, joinedAt: at(8), knownRelaunch: at(9) };
+    const before: Participant = { pid: "prevepreve", role: "reviewer", name: "reviewer 3", agent: true, joinedAt: at(3) };
+    const b = review();
+    b.participants = [owner, late, before];
+    b.relaunchedAt = at(9);
+    // Exporté et relu avec le snapshot.
+    expect(parseSnapshot(snapshotFiles(snap(b))).review.participants.find((p) => p.pid === late.pid)!.knownRelaunch).toBe(at(9));
+    const ab = mergeSnapshot(a, snap(b));
+    const ba = mergeSnapshot(b, snap(a));
+    for (const m of [ab, ba]) {
+      const by = (pid: string) => m.participants.find((p) => p.pid === pid)!;
+      expect(by(late.pid).stopped).toBeUndefined();
+      expect(by(late.pid).knownRelaunch).toBe(at(9));
+      expect(counted(m, by(late.pid))).toBe(true);
+      expect(by(before.pid).stopped).toEqual({ at: at(9), reason: "relaunched" });
+      expect(by(rev1.pid).stopped).toEqual({ at: at(9), reason: "relaunched" });
+    }
+    expect(contentKey(ab)).toBe(contentKey(ba));
+    // Une relance plus récente que celle qu'il connaissait l'arrête, lui aussi.
+    const c = review();
+    c.participants = [owner];
+    c.relaunchedAt = at(12);
+    expect(mergeSnapshot(ab, snap(c)).participants.find((p) => p.pid === late.pid)!.stopped).toEqual({ at: at(12), reason: "relaunched" });
   });
 
   it("départage deux participants de même nom venus de deux machines, de la même façon partout", () => {

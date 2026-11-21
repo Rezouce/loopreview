@@ -1,4 +1,5 @@
-import type { ParticipantView, ReviewSummary, ReviewView } from "../src/core/model.ts";
+import { prBlocked, shownReady } from "../src/core/approval.ts";
+import type { ParticipantView, ReviewView } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc, plural } from "./util.ts";
@@ -113,20 +114,8 @@ export function otherReasons(v: StatusView): string[] {
     .filter((x) => x !== "la revue est fermée");
 }
 
-/**
- * Pourquoi la PR ne peut pas être créée d'ici alors que la règle d'approbation est satisfaite :
- * branche introuvable ou en retard sur la tête publiée (null sinon). La revue n'est alors pas
- * présentée comme prête.
- */
-export function prBlocked(s: Pick<ReviewSummary, "branchMissing" | "branchBehind" | "state">): string | null {
-  if (s.state !== "open") return null;
-  if (s.branchMissing) return "la branche est introuvable, rattachez-la";
-  if (s.branchBehind) return "la branche locale est en retard sur la tête publiée, mettez-la à jour";
-  return null;
-}
-
-/** La revue est présentée comme prête pour la PR : la règle du §5, et une branche d'où la créer. */
-export const shownReady = (s: Pick<ReviewSummary, "readyForPr" | "branchMissing" | "branchBehind" | "state">) => s.readyForPr && !prBlocked(s);
+/** Même règle que le serveur (compteur « prêtes » de la liste des projets). */
+export { prBlocked, shownReady };
 
 /** Tête publiée (celle de la dernière publication de l'owner). */
 const publishedHead = (v: StatusView) => v.review.revisions.find((x) => x.n === v.summary.published)?.head ?? "";

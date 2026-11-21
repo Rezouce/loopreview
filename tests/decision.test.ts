@@ -195,26 +195,49 @@ describe("décision humaine : approuver", () => {
     const round = await ok("POST", `${R()}/approve`, await seen());
     expect(round.revision).toBe(3);
     expect((await view()).summary.readyForPr).toBe(true);
+    const readyCount = async () => ((await (await fetch(base + "/api/projects")).json()) as any[])[0].ready;
+    expect(await readyCount()).toBe(1);
     // La branche disparaît ensuite : pas de commit non publié inventé, mais pas de PR d'ici.
     repo.git("checkout", "-q", "main");
     repo.git("branch", "-q", "-D", "feat");
     v = await view();
     expect(v.summary).toMatchObject({ branchMissing: true, unpublishedCommits: 0 });
+    // La liste des projets suit la même règle que l'interface : pas « prête » sans branche.
+    expect(await readyCount()).toBe(0);
     expect(v.summary.notReady ?? "").not.toContain("pas encore publié");
     const preview = await call("POST", `${R()}/pr/preview`);
     expect(preview.status).toBe(409);
     expect(preview.json.error).toContain("rattachez la revue à une branche locale");
   });
 
-  it("ne crée pas de révision pour une branche en retard dont la dernière tête est encore sur une branche", async () => {
+  it("crée aussi la révision quand les commits abandonnés restent sur une autre branche ou ont été poussés", async () => {
     const published = repo.git("rev-parse", "HEAD").trim();
     repo.write("x.ts", "x\n");
     repo.commit("X");
     await view();
-    repo.git("branch", "-q", "garde");
+    // Commits déplacés sur une autre branche avant le reset : le reflog de feat dit qu'elle a reculé.
+    repo.git("branch", "-q", "suite");
     repo.git("reset", "-q", "--hard", published);
-    const v = await view();
-    expect(v.review.revisions).toHaveLength(2);
+    let v = await view();
+    expect(v.review.revisions.at(-1)).toMatchObject({ n: 3, head: published });
+    expect(v.summary.unpublishedCommits).toBe(0);
+
+    // Reset après avoir poussé Y : même chose, sans attendre un push --force.
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.write("y.ts", "y\n");
+      repo.commit("Y");
+      repo.git("push", "-q", "-u", "origin", "feat");
+      expect((await view()).review.revisions).toHaveLength(4);
+      repo.git("reset", "-q", "--hard", published);
+      v = await view();
+      expect(v.review.revisions.at(-1)).toMatchObject({ n: 5, head: published });
+      expect(v.commits.map((c: any) => c.sha)).toEqual([published]);
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
   });
 
   it("refuse sans en-tête, avec des brouillons, sur une revue fermée, d'architecture ou sans owner", async () => {
@@ -267,6 +290,8 @@ describe("décision humaine : relancer les revues", () => {
     expect(() => reviewerApproves()).toThrow(/ne relisez plus/);
     // Un nouveau reviewer compte, lui.
     const fresh = agents.startReviewing(owner.review.uid, { kind: "url", url: hook("/reviewer2") });
+    // Il a rejoint en connaissant la relance : aucune horloge à comparer.
+    expect(fresh.participant.knownRelaunch).toBe(res.relaunchedAt);
     agents.publish(fresh, { publication: 1, verdict: "approve" }, scratch);
     expect((await view()).summary).toMatchObject({ readyForPr: true, approvedBy: ["reviewer 2"] });
   });

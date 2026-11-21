@@ -34,6 +34,11 @@ export interface Participant {
   name: string;
   agent: true;
   joinedAt: string;
+  /**
+   * Reviewer : la dernière relance que sa machine connaissait quand il a rejoint (absente : aucune).
+   * Il est antérieur à une relance si elle est plus récente que celle-ci, sans comparer d'horloges.
+   */
+  knownRelaunch?: string;
   /** Un arrêt ne s'annule pas : la clé n'accepte plus que `lr resume`. */
   stopped?: { at: string; reason: StopReason };
 }

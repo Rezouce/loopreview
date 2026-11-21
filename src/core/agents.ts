@@ -676,7 +676,8 @@ export class Agents {
       let n = wanted;
       if (n && taken.has(n.toLowerCase())) throw new ReviewError(`Le nom « ${n} » est déjà pris dans cette revue : choisissez-en un autre (--name).`, 409);
       for (let i = reviewersOf(r).length + 1; !n; i++) if (!taken.has(`reviewer ${i}`)) n = `reviewer ${i}`;
-      r.participants.push({ pid, role: "reviewer", name: n, agent: true, joinedAt: iso() });
+      // La relance connue ici à l'arrivée : ce reviewer n'est pas concerné par elle (voir beforeRelaunch).
+      r.participants.push({ pid, role: "reviewer", name: n, agent: true, joinedAt: iso(), ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}) });
     });
     const key = saveKey(this.store, r0.uid, pid, notify);
     return this.key(key);
