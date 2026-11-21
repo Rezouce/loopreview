@@ -31,6 +31,16 @@ export function publications(r: Review): Round[] {
 
 export const lastPublication = (r: Review): Round | null => publications(r).at(-1) ?? null;
 
+/**
+ * Publications qui comptent pour la limite de rounds : celles qui suivent le dernier « relancer les
+ * revues ». Relancer à la limite donne à l'owner et à ses nouveaux reviewers une nouvelle série de
+ * `maxRounds` publications, sinon la relance n'aurait aucun effet (l'humain devrait trancher à nouveau).
+ */
+export function limitedPublications(r: Review): number {
+  const pubs = publications(r);
+  return r.relaunchedAt ? pubs.filter((x) => x.at >= r.relaunchedAt!).length : pubs.length;
+}
+
 /** Révision publiée : celle de la dernière publication. Sans owner (revue créée depuis l'interface), la dernière révision. */
 export function publishedRevision(r: Review): number {
   return lastPublication(r)?.revision ?? r.revisions[r.revisions.length - 1]!.n;
@@ -170,7 +180,7 @@ export function decide(
     else if (gaveUp.length && human?.verdict !== "changes") {
       const why = (x: ReviewerInfo) => (x.state === "unreachable" ? `${x.name} est injoignable` : `${x.name} a arrêté`);
       needsHuman = `pas de consensus : ${gaveUp.map(why).join(", ")} sans approuver`;
-    } else if (publications(r).length >= r.maxRounds && reasons.length) needsHuman = `limite de ${r.maxRounds} publications atteinte`;
+    } else if (limitedPublications(r) >= r.maxRounds && reasons.length) needsHuman = `limite de ${r.maxRounds} publications atteinte`;
   }
   return { ready: !reasons.length, notReady: reasons.length ? reasons.join(" ; ") : null, needsHuman, approvedBy, reviewers };
 }

@@ -328,6 +328,29 @@ export interface ReviewerInfo {
   verdict: Verdict | null;
 }
 
+/**
+ * Un participant tel que l'interface l'affiche (panneau des participants). Ni clé ni contact : seulement
+ * si sa clé est sur cette machine, et le dernier échec d'envoi vers lui s'il y en a un.
+ */
+export interface ParticipantView {
+  pid: Uid;
+  role: ParticipantRole;
+  name: string;
+  joinedAt: string;
+  state: "active" | StopReason;
+  stoppedAt: string | null;
+  /** Reviewer : compte pour l'approbation (toujours vrai pour l'owner). */
+  counted: boolean;
+  /** Reviewer : dernier verdict sur la dernière publication (null pour l'owner). */
+  verdict: Verdict | null;
+  /** Sa clé est sur cette machine : il est prévenu d'ici. Sinon, par lr sync sur la sienne. */
+  here: boolean;
+  /** Reviewer en `--notify owner` : ses notifications passent par l'owner. */
+  relayed: boolean;
+  /** La dernière notification vers lui a échoué (effacé au succès suivant). */
+  lastError: { at: string; error: string } | null;
+}
+
 export interface ReviewSummary {
   id: number;
   uid: Uid;
@@ -481,4 +504,8 @@ export interface ReviewView {
   codeGroups: CodeGroup[] | null;
   /** Fichiers de test dont toutes les lignes modifiées sont dans des tests déclarés : masqués par composant. */
   hiddenTests: string[];
+  /** Owner puis reviewers, dans l'ordre d'arrivée (vide pour une revue créée depuis l'interface). */
+  participants: ParticipantView[];
+  /** Dernière publication de l'owner : numéro, révision, type de revue (null sans owner). */
+  publication: { n: number; revision: number; review: ReviewType; at: string } | null;
 }

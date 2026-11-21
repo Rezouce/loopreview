@@ -12,11 +12,13 @@ import {
 import { importMedia, inspectMedia, isStoredMedia } from "./media.ts";
 import type {
   Actor, ArchitectureState, Comment, CommentAction, FileDiff, FileView, Hunk, Kind, Manifest, ManifestVersion, ManifestView,
-  Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
+  ParticipantView, Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
   ThreadView, Verdict,
 } from "./model.ts";
 import { KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
-import { actorKey, decide, displayName, ownerOf, publications, publishedRevision, sameActor } from "./approval.ts";
+import {
+  actorKey, decide, displayName, lastPublication, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+} from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import { newUid } from "./sync.ts";
 
@@ -499,10 +501,108 @@ export class Reviews {
     if (!name || name.startsWith("-") || !g.readRef(this.root, `refs/heads/${name}`)) throw new ReviewError(`Branche locale inconnue : ${branch}`, 404);
     const r0 = this.get(id);
     if (name === r0.base) throw new ReviewError("La base et la branche relue sont identiques.");
+    const other = this.list().find((x) => x.id !== id && x.state === "open" && x.head === name);
+    if (other) throw new ReviewError(`${name} est déjà suivie par la revue #${other.id} (uid ${other.uid}).`, 409);
     this.store.update(id, (r) => {
       r.head = name;
     });
     return this.sync(id);
+  }
+
+  /**
+   * Branches locales auxquelles rattacher une revue (branche disparue, revue importée) : celles qui
+   * contiennent la tête publiée (ce qui a été relu) d'abord, puis les autres ; la base est exclue, une branche déjà
+   * suivie par une autre revue ouverte est marquée.
+   */
+  linkCandidates(id: number): { name: string; contains: boolean; takenBy: number | null }[] {
+    const r = this.store.require(id);
+    const containing = new Set(g.branchesContaining(this.root, revisionOf(r, publishedRevision(r)).head));
+    const taken = new Map(this.list().filter((x) => x.id !== id && x.state === "open").map((x) => [x.head, x.id]));
+    return g
+      .branches(this.root)
+      .filter((b) => b.name !== r.base)
+      .map((b) => ({ name: b.name, contains: containing.has(b.name), takenBy: taken.get(b.name) ?? null }))
+      .sort((a, b) => Number(b.contains) - Number(a.contains));
+  }
+
+  /* ---------- décision humaine (§5) ---------- */
+
+  /**
+   * « Approuver » : un round humain `approve` sur la dernière publication de l'owner. Il rend la revue
+   * prête si cette publication est celle du code, sans commit non publié (règle du §5). Refusé sur une
+   * revue d'architecture (un verdict humain n'y vaut pas pour le code) et quand l'humain a des
+   * brouillons : ils partiraient avec, sans qu'il l'ait voulu.
+   */
+  approve(id: number, actor: Actor, body = ""): Round {
+    const r = this.get(id);
+    assertOpen(r);
+    if (actor.agent || actor.pid) throw new ReviewError("Approuver est réservé à l'humain, depuis l'interface.", 403);
+    const pub = lastPublication(r);
+    if (!pub) throw new ReviewError(`La revue #${r.id} n'a pas de publication de l'owner : envoyez votre revue avec le verdict Approuver.`, 409);
+    if (pub.scope === "architecture") {
+      throw new ReviewError(
+        "La dernière publication est une revue d'architecture : une approbation humaine n'y vaut pas pour le code. " +
+          "Approuvez l'architecture depuis « Envoyer la revue » (case Revue d'architecture), ou relancez les revues.",
+        409,
+      );
+    }
+    const d = this.drafts(r, actor);
+    const n = d.threads.length + d.replies.length;
+    if (n) {
+      throw new ReviewError(
+        `Vous avez ${n} brouillon${n > 1 ? "s" : ""} : envoyez-les avec votre revue (Envoyer la revue, verdict Approuver) ou supprimez-les avant d'approuver.`,
+        409,
+      );
+    }
+    return this.submit(id, actor, { verdict: "approve", body });
+  }
+
+  /**
+   * « Relancer les revues » : ce qui précède ne compte plus pour l'approbation (verdicts des reviewers
+   * et de l'humain), les reviewers qui relisaient passent à `stopped.reason = "relaunched"` (un arrêt
+   * antérieur reste), et la limite de rounds repart de zéro. L'owner lance de nouveaux reviewers.
+   */
+  relaunch(id: number): Review {
+    this.get(id);
+    return this.store.update(id, (r) => {
+      assertOpen(r);
+      if (!ownerOf(r)) throw new ReviewError(`La revue #${r.id} n'a pas d'owner (créée depuis l'interface) : personne à qui demander de nouveaux reviewers.`, 409);
+      const now = iso();
+      r.relaunchedAt = now;
+      for (const p of reviewersOf(r)) p.stopped ??= { at: now, reason: "relaunched" };
+      return r;
+    });
+  }
+
+  /** Owner puis reviewers, avec leur état, leur verdict et ce que cette machine sait de leur contact (sans le contact). */
+  participantViews(r: Review): ParticipantView[] {
+    const infos = new Map(reviewerInfos(r).map((x) => [x.pid, x]));
+    const keys = new Map(
+      Object.values(this.store.readLocal().keys)
+        .filter((k) => k.review === r.uid)
+        .map((k) => [k.pid, k]),
+    );
+    const rank = (role: string) => (role === "owner" ? 0 : 1);
+    return [...(r.participants ?? [])]
+      .sort((a, b) => rank(a.role) - rank(b.role))
+      .map((p) => {
+        const k = keys.get(p.pid);
+        const info = infos.get(p.pid);
+        const d = k?.delivery;
+        return {
+          pid: p.pid,
+          role: p.role,
+          name: p.name,
+          joinedAt: p.joinedAt,
+          state: p.stopped?.reason ?? "active",
+          stoppedAt: p.stopped?.at ?? null,
+          counted: info?.counted ?? true,
+          verdict: info?.verdict ?? null,
+          here: !!k,
+          relayed: k?.notify.kind === "owner",
+          lastError: d?.lastError ? { at: d.lastErrorAt ?? "", error: d.lastError } : null,
+        };
+      });
   }
 
   /* ---------- manifeste ---------- */
@@ -958,6 +1058,12 @@ export class Reviews {
       manifest: mv,
       codeGroups: grouping?.groups ?? null,
       hiddenTests: grouping?.hiddenTests ?? [],
+      participants: this.participantViews(r),
+      publication: (() => {
+        const pubs = publications(r);
+        const pub = pubs.at(-1);
+        return pub ? { n: pubs.length, revision: pub.revision, review: pub.scope === "architecture" ? "architecture" : "code", at: pub.at } : null;
+      })(),
     };
   }
 

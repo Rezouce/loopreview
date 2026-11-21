@@ -1,5 +1,5 @@
 import {
-  lastPublication, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
+  lastPublication, limitedPublications, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
 import { ATTENTION_LABEL, formatIssues, parseTarget, type ManifestIssue } from "./manifest.ts";
@@ -294,7 +294,7 @@ export class Agents {
 
     const pubs = publications(r);
     const summary = this.reviews.summary(r);
-    if (pubs.length >= r.maxRounds && !summary.readyForPr) {
+    if (limitedPublications(r) >= r.maxRounds && !summary.readyForPr) {
       throw new ReviewError(`Limite de ${r.maxRounds} publications atteinte : l'humain doit trancher dans l'interface (lr serve).`, 409);
     }
 
