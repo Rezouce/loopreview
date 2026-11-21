@@ -113,7 +113,7 @@ function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
   return found;
 }
 
-const plural = (n: number, one: string, many = one + "s") => `${n} ${n > 1 ? many : one}`;
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const names = (l: { name: string }[]) => l.map((x) => x.name).join(", ");
 
 export interface Decision {

@@ -27,7 +27,7 @@ export class PublishError extends ReviewError {
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-const show = (v: unknown) => (v === undefined ? "absent" : JSON.stringify(v));
+const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
 const iso = () => new Date().toISOString();
 
 const CREATE_FIELDS = ["title", "base", "description", "manifest"];
@@ -67,7 +67,7 @@ class Issues {
     const v = o[key];
     if (v === undefined && !required) return undefined;
     if (typeof v !== "string" || (required && !v.trim())) {
-      this.add(path, `${required ? "non-empty " : ""}text expected (got: ${show(v)})`);
+      this.add(path, `expected ${required ? "a non-empty" : "a"} string (got: ${show(v)})`);
       return undefined;
     }
     return v;
@@ -77,11 +77,11 @@ class Issues {
     const v = o[key];
     if (v === undefined) return [];
     if (!Array.isArray(v)) {
-      this.add(key, "list expected");
+      this.add(key, "expected a list");
       return [];
     }
     const out: [Obj, string][] = [];
-    v.forEach((x, i) => (isObj(x) ? out.push([x, `${key}[${i}]`]) : this.add(`${key}[${i}]`, "object expected")));
+    v.forEach((x, i) => (isObj(x) ? out.push([x, `${key}[${i}]`]) : this.add(`${key}[${i}]`, "expected an object")));
     return out;
   }
   keys(o: Obj, path: string, allowed: string[]) {
@@ -94,7 +94,7 @@ class Issues {
 
 /** The JSON file sent to lr publish must be an object. */
 function payloadObject(payload: unknown): Obj {
-  if (!isObj(payload)) throw new PublishError([{ path: "", message: `JSON object expected (got: ${Array.isArray(payload) ? "a list" : show(payload)})` }]);
+  if (!isObj(payload)) throw new PublishError([{ path: "", message: `expected a JSON object (got: ${Array.isArray(payload) ? "a list" : show(payload)})` }]);
   return payload;
 }
 
@@ -386,14 +386,14 @@ export class Agents {
           `${p}.action`,
           action === "resolve" || action === "reopen"
             ? `${action} is for reviewers only; the owner replies with fixed, dispute or a plain reply`
-            : `expected value: fixed, dispute, or absent for a plain reply (got: ${show(action)})`,
+            : `expected one of: fixed, dispute, or none for a plain reply (got: ${show(action)})`,
         );
       }
       const body = issues.text(x, "body", `${p}.body`, action !== "fixed")?.trim() ?? "";
       let fixedIn: string | undefined;
       if (x.commit !== undefined) {
         if (action !== "fixed") issues.add(`${p}.commit`, "only with action: \"fixed\"");
-        else if (typeof x.commit !== "string" || !x.commit.trim()) issues.add(`${p}.commit`, `commit sha expected (got: ${show(x.commit)})`);
+        else if (typeof x.commit !== "string" || !x.commit.trim()) issues.add(`${p}.commit`, `expected a commit sha (got: ${show(x.commit)})`);
         else {
           const sha = g.revParse(this.root, x.commit.trim());
           if (!sha) issues.add(`${p}.commit`, `unknown commit: ${x.commit}`);
@@ -410,7 +410,7 @@ export class Agents {
   private threadRef(r: Review, v: unknown, path: string, seen: Set<number>, issues: Issues): number | null {
     const n = threadNumber(v);
     if (n === null) {
-      issues.add(path, `thread number expected, for example "T3" (got: ${show(v)})`);
+      issues.add(path, `expected a thread number, for example "T3" (got: ${show(v)})`);
       return null;
     }
     const t = r.threads.find((x) => x.id === n && !x.draft);
@@ -471,7 +471,7 @@ export class Agents {
       issues.add("publication", `unknown publication ${show(n)} (owner's publications: 1 to ${pubs.length}): use the one in your context (lr resume)`);
     } else pub = pubs[(n as number) - 1]!;
     if (o.verdict === undefined) issues.add("verdict", `required: ${VERDICTS.join(", ")}`);
-    else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `expected value: ${VERDICTS.join(", ")} (got: ${show(o.verdict)})`);
+    else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `expected one of: ${VERDICTS.join(", ")} (got: ${show(o.verdict)})`);
     // An approval only covers what the reviewer read: it must be on the latest publication.
     else if (pub && o.verdict === "approve" && n !== pubs.length) {
       issues.add("publication", `publication ${n} is stale: the latest is ${pubs.length}, read it with lr resume`);
@@ -596,22 +596,22 @@ export class Agents {
       const before = issues.list.length;
       const kind = c.kind as Kind;
       if (c.kind === undefined) issues.add(`${p}.kind`, `required: ${INPUT_KINDS.join(", ")}`);
-      else if (!INPUT_KINDS.includes(kind)) issues.add(`${p}.kind`, `expected value: ${INPUT_KINDS.join(", ")} (got: ${show(c.kind)})`);
+      else if (!INPUT_KINDS.includes(kind)) issues.add(`${p}.kind`, `expected one of: ${INPUT_KINDS.join(", ")} (got: ${show(c.kind)})`);
       const suggestion = issues.text(c, "suggestion", `${p}.suggestion`, false);
       const body = issues.text(c, "body", `${p}.body`, suggestion === undefined)?.trim() ?? "";
       let input: { target?: ReturnType<typeof parseTarget>; path?: string; start?: number; end?: number; side?: Side } | null = null;
       if (c.target !== undefined) {
         for (const k of ["path", "line", "endLine", "side", "suggestion"]) if (c[k] !== undefined) issues.add(`${p}.${k}`, "not applicable to a comment on the manifest (target)");
         const target = typeof c.target === "string" ? parseTarget(c.target) : null;
-        if (!target) issues.add(`${p}.target`, `target expected: @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node> (got: ${show(c.target)})`);
+        if (!target) issues.add(`${p}.target`, `expected a target: @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node> (got: ${show(c.target)})`);
         else input = { target };
       } else {
         const path = issues.text(c, "path", `${p}.path`, true);
         const line = c.line;
         const end = c.endLine ?? line;
-        if (!Number.isInteger(line) || (line as number) < 1) issues.add(`${p}.line`, `line number expected, from 1 (got: ${show(line)})`);
-        else if (!Number.isInteger(end) || (end as number) < (line as number)) issues.add(`${p}.endLine`, `line number expected, at least line (got: ${show(c.endLine)})`);
-        if (c.side !== undefined && c.side !== "new" && c.side !== "old") issues.add(`${p}.side`, `expected value: new or old (got: ${show(c.side)})`);
+        if (!Number.isInteger(line) || (line as number) < 1) issues.add(`${p}.line`, `expected a line number, starting at 1 (got: ${show(line)})`);
+        else if (!Number.isInteger(end) || (end as number) < (line as number)) issues.add(`${p}.endLine`, `expected a line number, at least line (got: ${show(c.endLine)})`);
+        if (c.side !== undefined && c.side !== "new" && c.side !== "old") issues.add(`${p}.side`, `expected one of: new, old (got: ${show(c.side)})`);
         if (c.path === undefined && c.line === undefined) issues.add(p, "path and line (code) or target (manifest) required");
         if (path) input = { path, start: line as number, end: end as number, side: (c.side as Side) ?? "new" };
       }
@@ -646,7 +646,7 @@ export class Agents {
           `${p}.action`,
           action === "fixed" || action === "dispute"
             ? `${action} is for the owner only; a reviewer replies with resolve, reopen or a plain reply`
-            : `expected value: resolve, reopen, or absent for a plain reply (got: ${show(action)})`,
+            : `expected one of: resolve, reopen, or none for a plain reply (got: ${show(action)})`,
         );
       }
       if (tid !== null && (action === "resolve" || action === "reopen")) {

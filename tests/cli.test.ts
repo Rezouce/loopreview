@@ -113,7 +113,7 @@ describe("CLI", () => {
     expect(bad.err).toContain("Publish rejected, nothing was saved (4 errors)");
     expect(bad.err).toContain("  - verdict: reviewers only (lr start-reviewing)");
     expect(bad.err).toContain("  - extra: unknown field");
-    expect(bad.err).toContain("  - title: non-empty text expected");
+    expect(bad.err).toContain("  - title: expected a non-empty string (got: missing)");
     expect(bad.err).toContain("  - manifest.review: expected one of: architecture, code");
     writeFileSync(join(scratch, "broken.json"), "{ title: 1");
     expect((await lr(repo.dir, "publish", "--file", join(scratch, "broken.json"), "--notify", NOTIFY)).err).toContain("unreadable JSON");

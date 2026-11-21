@@ -322,7 +322,7 @@ describe("lr publish: reviewer", () => {
     publish(r, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "x" }, { path: "src/csv.ts", line: 6, kind: "fix", body: "y" }] });
     publish(ownerRef(c), { replies: [{ thread: "T1", action: "fixed", body: "ok" }, { thread: "T2", action: "fixed", body: "ok" }] });
     expect(issues(() => publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", action: "resolve" }, { thread: "T2", action: "reopen" }] }))).toEqual([
-      { path: "replies[1].body", message: expect.stringContaining("non-empty text") },
+      { path: "replies[1].body", message: "expected a non-empty string (got: missing)" },
     ]);
     publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", action: "resolve" }, { thread: "T2", action: "reopen", body: "Still there." }] });
     expect(reviews.get(c.review.id).threads.map((t) => t.status)).toEqual(["resolved", "open"]);

@@ -65,10 +65,10 @@ export function renderFeedback(i: FeedbackInput): string {
   const id = i.review.id;
   const arch = i.scope === "architecture";
   out.push(`# ${arch ? "Architecture review" : "Local review"} #${id}: ${i.review.title}`);
-  // A round of the owner (agent with a pid) is a publication; an author without a pid (review created from the UI) replies.
+  // A round of the owner (agent with a pid) is a publication; a review created from the UI has a human owner, without a pid, who replies.
   const authorWhat = i.author.pid
     ? `owner publication${arch ? " (architecture review)" : ""}`
-    : arch ? "architecture review request" : "author's reply";
+    : arch ? "architecture review request" : "owner's reply";
   const what = i.role === "author" ? authorWhat : VERDICT_LABEL[i.verdict];
   const name = (a: Actor) => nameIn(i.review.participants, a);
   out.push(`${i.review.head} → ${i.review.base} · revision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
