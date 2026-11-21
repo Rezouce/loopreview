@@ -1,5 +1,5 @@
 import type { ReviewSummary } from "../src/core/model.ts";
-import { projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
+import { CLIENT_ID, projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
 import { mountReview } from "./review.ts";
 import { parseReviewHash } from "./route.ts";
 import { shownReady } from "./status.ts";
@@ -408,7 +408,9 @@ function connect() {
   const es = new EventSource("/api/events");
   es.addEventListener("update", () => void loadUpdate());
   es.addEventListener("change", (ev) => {
-    const { project, id } = JSON.parse((ev as MessageEvent).data) as { project: string | null; id: number | null };
+    const { project, id, origin } = JSON.parse((ev as MessageEvent).data) as { project: string | null; id: number | null; origin?: string | null };
+    // Écriture de cet onglet : il a déjà mis sa vue à jour, recharger toute la revue ne ferait que ralentir.
+    if (origin === CLIENT_ID) return;
     if (document.querySelector("body > div > .overlay")) return;
     if (current) {
       if (project === current.pid && (id === null || id === current.id)) current.view.onRemoteChange();

@@ -111,6 +111,26 @@ describe("API des revues", () => {
     expect(text).toContain(`"project":"${pid}"`);
     expect(text).toContain('"id":1');
   });
+  it("signale une écriture de l'interface une seule fois, avec l'onglet d'origine", async () => {
+    await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
+    const ctrl = new AbortController();
+    const res = await fetch(base + "/api/events", { signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    await reader.read();
+    await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 1, body: "depuis la page" }, { "x-loopreview": "1", "x-loopreview-client": "onglet1" });
+    let text = "";
+    // La surveillance du stockage voit aussi l'écriture : on lui laisse le temps de (ne pas) signaler.
+    const deadline = Date.now() + 600;
+    while (Date.now() < deadline) {
+      const chunk = await Promise.race([reader.read(), new Promise<null>((r) => setTimeout(() => r(null), deadline - Date.now()))]);
+      if (!chunk || chunk.done) break;
+      text += new TextDecoder().decode(chunk.value);
+    }
+    ctrl.abort();
+    expect(text).toContain(`"origin":"onglet1"`);
+    expect(text.split("event: change").length - 1).toBe(1);
+  });
+
   it("ne signale aucun changement pour un aperçu, qui n'écrit rien", async () => {
     await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
     const ctrl = new AbortController();
@@ -127,7 +147,7 @@ describe("API des revues", () => {
     }
     ctrl.abort();
     // Le premier événement vient de l'ajout de projet, pas de l'aperçu.
-    expect(text).toContain('data: {"project":null,"id":null}');
+    expect(text).toContain('data: {"project":null,"id":null,"origin":null}');
     expect(text).not.toContain('"id":1');
   });
 

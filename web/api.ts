@@ -3,10 +3,16 @@ import type { UpdateStatus } from "../src/core/update.ts";
 
 export type { UpdateStatus };
 
+/**
+ * Identifiant de cet onglet, envoyé avec chaque requête : le serveur le renvoie dans le signal de
+ * changement, et l'onglet ignore les signaux de ses propres écritures (il s'est déjà mis à jour).
+ */
+export const CLIENT_ID = Math.random().toString(36).slice(2, 12);
+
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
-    headers: { "x-loopreview": "1", ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+    headers: { "x-loopreview": "1", "x-loopreview-client": CLIENT_ID, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));

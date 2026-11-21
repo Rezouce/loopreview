@@ -118,6 +118,28 @@ export function userName(cwd: string): string {
   return out?.trim() || userInfo().username;
 }
 
+/*
+ * Résultats qui ne dépendent que de SHA complets, donc immuables : la vue d'une revue les redemande à
+ * chaque rechargement, et sous Windows chaque processus git coûte plusieurs dizaines de millisecondes.
+ * Cache borné, le plus ancien sort en premier.
+ */
+const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const memo = new Map<string, unknown>();
+const MEMO_MAX = 200;
+function remember<T>(key: string, compute: () => T): T {
+  if (memo.has(key)) {
+    const v = memo.get(key) as T;
+    memo.delete(key);
+    memo.set(key, v);
+    return v;
+  }
+  const v = compute();
+  memo.set(key, v);
+  if (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value!);
+  return v;
+}
+const immutable = (...shas: string[]) => shas.every((s) => FULL_SHA.test(s));
+
 export function diff(cwd: string, from: string, to: string, opts: { context?: number; paths?: string[] } = {}): string {
   const args = [
     "diff",
@@ -130,7 +152,7 @@ export function diff(cwd: string, from: string, to: string, opts: { context?: nu
     to,
   ];
   if (opts.paths?.length) args.push("--", ...opts.paths);
-  return git(cwd, args);
+  return immutable(from, to) ? remember(`${cwd}\0${args.join("\0")}`, () => git(cwd, args)) : git(cwd, args);
 }
 
 export function showFile(cwd: string, sha: string, path: string): string | null {
@@ -145,9 +167,17 @@ export function fileLines(content: string): string[] {
 }
 
 /** Nombre de lignes de plusieurs blobs, en un seul processus git. */
+const lineCounts = new Map<string, number>();
 export function blobLineCounts(cwd: string, blobs: string[]): Map<string, number> {
   const res = new Map<string, number>();
-  const wanted = [...new Set(blobs.filter((b) => b && !/^0+$/.test(b)))];
+  const all = [...new Set(blobs.filter((b) => b && !/^0+$/.test(b)))];
+  // Un blob complet ne change jamais : son nombre de lignes est gardé (borné comme le reste).
+  const wanted: string[] = [];
+  for (const b of all) {
+    const n = FULL_SHA.test(b) ? lineCounts.get(`${cwd}\0${b}`) : undefined;
+    if (n === undefined) wanted.push(b);
+    else res.set(b, n);
+  }
   if (!wanted.length) return res;
   const out = run(cwd, ["cat-file", "--batch"], wanted.join("\n") + "\n");
   let pos = 0;
@@ -165,12 +195,17 @@ export function blobLineCounts(cwd: string, blobs: string[]): Map<string, number
     for (const byte of body) if (byte === 10) count++;
     if (size > 0 && body[size - 1] !== 10) count++;
     res.set(sha, count);
+    if (FULL_SHA.test(sha)) {
+      lineCounts.set(`${cwd}\0${sha}`, count);
+      if (lineCounts.size > 20000) lineCounts.delete(lineCounts.keys().next().value!);
+    }
   }
   return res;
 }
 
 export function commitsBetween(cwd: string, from: string, to: string): CommitInfo[] {
-  const out = git(cwd, ["log", "--format=%H%x09%s%x09%an%x09%aI", `${from}..${to}`]);
+  const args = ["log", "--format=%H%x09%s%x09%an%x09%aI", `${from}..${to}`];
+  const out = immutable(from, to) ? remember(`${cwd}\0${args.join("\0")}`, () => git(cwd, args)) : git(cwd, args);
   return out
     .split("\n")
     .filter(Boolean)
@@ -181,8 +216,15 @@ export function commitsBetween(cwd: string, from: string, to: string): CommitInf
 }
 
 export function countCommits(cwd: string, from: string, to: string): number | null {
-  const out = tryGit(cwd, ["rev-list", "--count", `${from}..${to}`]);
-  return out === null ? null : Number(out.trim());
+  const args = ["rev-list", "--count", `${from}..${to}`];
+  // Un échec (commit absent) n'est pas gardé : il peut réussir après un fetch.
+  const key = `${cwd}\0${args.join("\0")}`;
+  const keep = immutable(from, to);
+  if (keep && memo.has(key)) return remember(key, () => 0);
+  const out = tryGit(cwd, args);
+  if (out === null) return null;
+  const n = Number(out.trim());
+  return keep ? remember(key, () => n) : n;
 }
 
 export function isAncestor(cwd: string, a: string, b: string): boolean {
@@ -190,9 +232,18 @@ export function isAncestor(cwd: string, a: string, b: string): boolean {
 }
 
 /** Le commit existe dans le dépôt (une revue importée peut citer des commits pas encore récupérés). */
+const knownCommits = new Set<string>();
 export function hasCommit(cwd: string, sha: string): boolean {
   if (!/^[0-9a-f]{4,64}$/.test(sha)) return false;
-  return tryGit(cwd, ["cat-file", "-e", `${sha}^{commit}`]) !== null;
+  // Seule la présence est gardée : un commit absent peut arriver au prochain fetch.
+  const key = `${cwd}\0${sha}`;
+  if (knownCommits.has(key)) return true;
+  const ok = tryGit(cwd, ["cat-file", "-e", `${sha}^{commit}`]) !== null;
+  if (ok && FULL_SHA.test(sha)) {
+    knownCommits.add(key);
+    if (knownCommits.size > 20000) knownCommits.clear();
+  }
+  return ok;
 }
 
 /** Branches locales qui contiennent un commit (vide si le commit est absent). */
