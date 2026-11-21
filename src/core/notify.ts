@@ -12,46 +12,46 @@ import type { LocalKey, Notify, Participant, ParticipantRole, Review, Round, Uid
 import type { Reviews } from "./reviews.ts";
 
 /**
- * Envoi des notifications (§10) : un POST JSON (`url:`), une commande lancée par le shell de la
- * plateforme (`cmd:`), ou un relais vers l'owner pour un reviewer éphémère (`owner`). Les contacts
- * sont dans local.json : seuls les participants dont la clé est sur cette machine sont prévenus
- * d'ici ; les autres le sont par `lr sync` sur leur machine.
+ * Sending notifications: a JSON POST (`url:`), a command run by the platform's shell (`cmd:`), or
+ * a relay to the owner for an ephemeral reviewer (`owner`). Contacts live in local.json: only the
+ * participants whose key is on this machine are notified from here; the others are notified by
+ * `lr sync` on their own machine.
  */
 
-/** Délai d'un envoi : réponse d'une url, ou temps après lequel une commande qui tourne encore a réussi. */
+/** Delivery timeout: the response of a url, or the time after which a command still running has succeeded. */
 export const DELIVERY_WAIT_MS = 10_000;
 
 export interface DeliveryOptions {
-  /** 10 s par défaut ; les tests le raccourcissent. */
+  /** 10 s by default; tests shorten it. */
   waitMs?: number;
 }
 
 export type NotifyEvent = "publication" | "review" | "stopped" | "unreachable" | "approved" | "relaunched" | "closed" | "reopened";
 
-/** Ce que reçoit le destinataire : le corps du POST, et le fichier `{file}` en Markdown. */
+/** What the recipient gets: the POST body, and the `{file}` file as Markdown. */
 export interface Notification {
   event: NotifyEvent;
   review: { id: number; uid: Uid; title: string };
   recipient: { pid: Uid; role: ParticipantRole; name: string };
-  /** Une ligne, avec la commande à lancer. */
+  /** One line, with the command to run. */
   message: string;
-  /** Le Markdown de `lr resume` pour ce destinataire. */
+  /** The `lr resume` Markdown for this recipient. */
   context: string;
   /**
-   * Reviewers en `--notify owner` (subagents éphémères) : l'owner reçoit l'événement pour eux et
-   * relance un subagent par reviewer avec sa clé (`lr resume --key …`).
+   * Reviewers on `--notify owner` (ephemeral subagents): the owner receives the event for them and
+   * relaunches one subagent per reviewer with its key (`lr resume --key …`).
    */
   relay?: { via: "owner"; reviewers: { pid: Uid; name: string; key: string; command: string }[] };
 }
 
 export type DeliveryResult = { ok: true } | { ok: false; error: string };
 
-/** Un contact qu'on joint directement (le relais `owner` passe par celui de l'owner). */
+/** A contact reached directly (the `owner` relay goes through the owner's contact). */
 export type DirectNotify = Exclude<Notify, { kind: "owner" }>;
 
-/* ---------- envoi bas niveau ---------- */
+/* ---------- low-level delivery ---------- */
 
-/** POST JSON : succès sur une réponse 2xx avant le délai. */
+/** JSON POST: success on a 2xx response before the timeout. */
 export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS): Promise<DeliveryResult> {
   return new Promise((resolve) => {
     let done = false;
@@ -65,24 +65,24 @@ export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS):
     try {
       u = new URL(url);
     } catch {
-      return resolve({ ok: false, error: `adresse invalide : ${url}` });
+      return resolve({ ok: false, error: `invalid address: ${url}` });
     }
     const data = Buffer.from(JSON.stringify(body), "utf8");
     const lib = u.protocol === "https:" ? https : http;
-    // Pas d'agent : aucune connexion gardée ouverte ne retient la commande après l'envoi.
+    // No agent: no kept-alive connection holds the command after the send.
     const rq = lib.request(u, {
       method: "POST",
       agent: false,
       headers: { "content-type": "application/json; charset=utf-8", "content-length": data.length, "user-agent": "loopreview" },
     });
     const timer = setTimeout(() => {
-      finish({ ok: false, error: `pas de réponse en ${seconds(waitMs)}` });
+      finish({ ok: false, error: `no response within ${seconds(waitMs)}` });
       rq.destroy();
     }, waitMs);
     rq.on("response", (rs) => {
       const code = rs.statusCode ?? 0;
-      finish(code >= 200 && code < 300 ? { ok: true } : { ok: false, error: `réponse HTTP ${code}` });
-      // Le code suffit : un corps sans fin (flux, long-polling) ne doit pas garder la socket, ni lr, en vie.
+      finish(code >= 200 && code < 300 ? { ok: true } : { ok: false, error: `HTTP response ${code}` });
+      // The status code is enough: an endless body (stream, long polling) must not keep the socket, or lr, alive.
       rs.on("error", () => {});
       rs.destroy();
       rq.destroy();
@@ -95,19 +95,19 @@ export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS):
 const seconds = (ms: number) => (ms >= 1000 && ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`);
 
 /**
- * Remplace `{message}` et `{file}` dans une commande, cités pour le shell de la plateforme. Les
- * valeurs passent toujours par l'environnement (`LR_MESSAGE`, `LR_FILE`), jamais dans la commande.
- * - sh : `"$LR_MESSAGE"` et `"$LR_FILE"`. sh n'analyse jamais à nouveau le résultat d'un
- *   développement : aucun contexte autour du marqueur ne peut exécuter la valeur.
- * - cmd.exe : `"%LR_MESSAGE%"`, la valeur passant par l'environnement. cmd.exe ne réinterprète pas
- *   le texte d'une variable développée, et entre guillemets `& | < > ^` restent littéraux ; la valeur
- *   ne contient donc aucun guillemet (remplacés par des apostrophes), seule façon d'empêcher d'en
- *   sortir, y compris quand la commande est un fichier .cmd qui relaie ses arguments (`%*`). Les
- *   barres obliques inverses finales sont doublées pour que le programme ne lise pas `\"`.
- *   La commande est écrite dans un fichier .cmd (voir `runCommand`) : ses `%` littéraux sont
- *   doublés (`%%`), pour garder le sens qu'ils avaient sur la ligne de commande.
- * Une commande que `commandProblem` refuse (marqueur collé ou cité, `^` ou guillemet non fermé
- * sous Windows) lève une erreur.
+ * Replaces `{message}` and `{file}` in a command, quoted for the platform's shell. The values
+ * always go through the environment (`LR_MESSAGE`, `LR_FILE`), never into the command.
+ * - sh: `"$LR_MESSAGE"` and `"$LR_FILE"`. sh never parses the result of an expansion again: no
+ *   context around the marker can execute the value.
+ * - cmd.exe: `"%LR_MESSAGE%"`, the value going through the environment. cmd.exe does not
+ *   reinterpret the text of an expanded variable, and inside quotes `& | < > ^` stay literal; so the
+ *   value contains no double quote (replaced with single quotes), the only way to stop it from
+ *   breaking out, including when the command is a .cmd file that passes on its arguments (`%*`).
+ *   Trailing backslashes are doubled so the program does not read `\"`.
+ *   The command is written to a .cmd file (see `runCommand`): its literal `%` are doubled (`%%`),
+ *   to keep the meaning they had on the command line.
+ * A command that `commandProblem` refuses (marker glued or quoted, `^` or unclosed quote on
+ * Windows) throws an error.
  */
 export function expandCommand(
   command: string,
@@ -116,7 +116,7 @@ export function expandCommand(
 ): { command: string; env: Record<string, string> } {
   const win = platform === "win32";
   const message = win ? values.message.replace(/"/g, "'").replace(/(\\+)$/, "$1$1") : values.message;
-  // LR_FILE toujours défini : une valeur héritée de l'environnement ne doit pas passer pour la nôtre.
+  // LR_FILE always set: a value inherited from the environment must not pass for ours.
   const env: Record<string, string> = { LR_MESSAGE: message, LR_FILE: values.file ?? "" };
   const quoted = (name: "message" | "file") => {
     const v = name === "message" ? "LR_MESSAGE" : "LR_FILE";
@@ -124,29 +124,28 @@ export function expandCommand(
   };
   const refused = commandProblem(command, platform);
   if (refused) throw new Error(refused);
-  // Les marqueurs ne contiennent pas de % : doubler d'abord ne touche pas aux variables de lr.
+  // Markers contain no %: doubling first does not touch lr's variables.
   const text = win ? command.replace(/%/g, "%%") : command;
   const out = text.replace(MARKER, (_m, before: string, name: "message" | "file") => before + quoted(name));
   return { command: out, env };
 }
 
-/** Dossier privé d'un envoi (fichier {file}, lanceur .cmd), retiré au bout d'un jour. */
+/** Private folder of one delivery ({file} file, .cmd launcher), removed after a day. */
 function deliveryDir(): string {
   sweepNotificationFiles();
   return mkdtempSync(join(tmpdir(), "lr-notify-"));
 }
 
 /**
- * Lance la commande par le shell sans attendre sa fin : succès si elle tourne encore après le délai
- * ou si elle sort avec 0 ; échec si elle sort avant avec un autre code ou ne démarre pas. Toute la
- * commande va au bout, même après la sortie de lr :
- * - POSIX : `sh -c` dans son propre groupe de processus (`detached`).
- * - Windows : sans `detached`, Node place l'enfant dans un job tué à la sortie de lr ; avec, il n'a
- *   plus de console et cmd.exe sort parfois avec 0xC000013A. La commande est donc écrite dans un
- *   fichier .cmd lancé par un cmd.exe petit-enfant (`cmd.exe /d /c cmd.exe /d /c <fichier>`) : le
- *   job le laisse partir, il garde la console et finit la commande ; l'extérieur transmet le code de
- *   sortie et peut mourir avec lr. Il ne lit que le chemin du fichier : il ne développe jamais
- *   `%LR_MESSAGE%`.
+ * Runs the command through the shell without waiting for it to end: success if it is still running
+ * after the timeout or exits with 0; failure if it exits earlier with another code or does not
+ * start. The whole command runs to the end, even after lr exits:
+ * - POSIX: `sh -c` in its own process group (`detached`).
+ * - Windows: without `detached`, Node puts the child in a job killed when lr exits; with it, the
+ *   child has no console and cmd.exe sometimes exits with 0xC000013A. So the command is written to a
+ *   .cmd file run by a grandchild cmd.exe (`cmd.exe /d /c cmd.exe /d /c <file>`): the job lets it
+ *   go, it keeps the console and finishes the command; the outer one passes on the exit code and
+ *   may die with lr. It only reads the file path: it never expands `%LR_MESSAGE%`.
  */
 export function runCommand(command: string, env: Record<string, string>, waitMs = DELIVERY_WAIT_MS, dir?: string): Promise<DeliveryResult> {
   return new Promise((resolve) => {
@@ -161,7 +160,7 @@ export function runCommand(command: string, env: Record<string, string>, waitMs 
         child = spawn(command, { shell: true, env: full, stdio: "ignore", detached: true });
       }
     } catch (e) {
-      return resolve({ ok: false, error: `la commande ne démarre pas : ${(e as Error).message}` });
+      return resolve({ ok: false, error: `the command does not start: ${(e as Error).message}` });
     }
     let done = false;
     const finish = (r: DeliveryResult) => {
@@ -171,38 +170,38 @@ export function runCommand(command: string, env: Record<string, string>, waitMs 
       resolve(r);
     };
     const timer = setTimeout(() => {
-      // Elle tourne encore : c'est un succès, et elle continue sans retenir lr.
+      // Still running: that is a success, and it carries on without holding lr.
       child.unref();
       finish({ ok: true });
     }, waitMs);
-    child.once("error", (e) => finish({ ok: false, error: `la commande ne démarre pas : ${e.message}` }));
+    child.once("error", (e) => finish({ ok: false, error: `the command does not start: ${e.message}` }));
     child.once("exit", (code, signal) =>
-      finish(code === 0 ? { ok: true } : { ok: false, error: signal ? `la commande a été arrêtée (${signal})` : `la commande est sortie avec le code ${code}` }),
+      finish(code === 0 ? { ok: true } : { ok: false, error: signal ? `the command was stopped (${signal})` : `the command exited with code ${code}` }),
     );
   });
 }
 
-/** Markdown de toute la notification (`{file}`). */
+/** Markdown of the whole notification (`{file}`). */
 export function notificationMarkdown(n: Notification): string {
   const o = [
-    `# LoopReview : notification (${n.event})`,
+    `# LoopReview: notification (${n.event})`,
     "",
-    `- Revue : #${n.review.id} « ${n.review.title} » · uid ${n.review.uid}`,
-    `- Destinataire : ${n.recipient.role} « ${n.recipient.name} » (pid ${n.recipient.pid})`,
+    `- Review: #${n.review.id} "${n.review.title}" · uid ${n.review.uid}`,
+    `- Recipient: ${n.recipient.role} "${n.recipient.name}" (pid ${n.recipient.pid})`,
   ];
-  for (const x of n.relay?.reviewers ?? []) o.push(`- Relais : « ${x.name} » est un subagent éphémère (--notify owner) : relancez un subagent avec \`${x.command}\``);
+  for (const x of n.relay?.reviewers ?? []) o.push(`- Relay: "${x.name}" is an ephemeral subagent (--notify owner): relaunch a subagent with \`${x.command}\``);
   o.push("", n.message, "", "---", "", n.context);
   return o.join("\n");
 }
 
-/** Envoie une notification par un contact direct (url ou cmd). */
+/** Sends a notification through a direct contact (url or cmd). */
 export async function deliver(notify: DirectNotify, n: Notification, opts: DeliveryOptions = {}): Promise<DeliveryResult> {
   const waitMs = opts.waitMs ?? DELIVERY_WAIT_MS;
   if (notify.kind === "url") return postJson(notify.url, n, waitMs);
-  // Contact enregistré avant ce contrôle : refusé à l'envoi plutôt que lancé sans protection.
+  // Contact saved before this check existed: refused at delivery rather than run unprotected.
   const refused = commandProblem(notify.command);
   if (refused) return { ok: false, error: refused };
-  // Fichiers laissés en place : la commande peut les lire après notre retour (retirés au bout d'un jour).
+  // Files left in place: the command may read them after we return (removed after a day).
   const wantsFile = notify.command.includes("{file}");
   const dir = wantsFile || process.platform === "win32" ? deliveryDir() : undefined;
   let file: string | null = null;
@@ -214,7 +213,7 @@ export async function deliver(notify: DirectNotify, n: Notification, opts: Deliv
   return runCommand(command, env, waitMs, dir);
 }
 
-/** Retire les fichiers {file} de plus d'un jour : leur commande a eu tout le temps de les lire. */
+/** Removes {file} files older than a day: their command had plenty of time to read them. */
 function sweepNotificationFiles() {
   try {
     const dir = tmpdir();
@@ -228,23 +227,23 @@ function sweepNotificationFiles() {
   } catch {}
 }
 
-/* ---------- événements ---------- */
+/* ---------- events ---------- */
 
-/** Un événement de la revue, et ce qu'il faut pour le décrire. */
+/** A review event, and what is needed to describe it. */
 export type ReviewEvent =
   | { event: "publication"; round: Round }
   | { event: "review"; round: Round }
   | { event: "stopped"; pid: Uid }
-  /** `error` : la raison de l'échec, quand il a eu lieu ici. */
+  /** `error`: the reason for the failure, when it happened here. */
   | { event: "unreachable"; pid: Uid; error?: string }
   | { event: "approved"; round: Round }
-  /** `at` : la date de la relance (`relaunchedAt`), qui identifie l'événement ; `by` absent quand elle vient d'une autre machine. */
+  /** `at`: the date of the relaunch (`relaunchedAt`), which identifies the event; `by` is absent when it comes from another machine. */
   | { event: "relaunched"; by?: string; at: string }
   | { event: "closed" | "reopened"; by: string };
 
 /**
- * L'événement d'un round : publication de l'owner, approbation d'un humain, ou revue. Null pour un
- * round de l'auteur d'une revue sans owner (créée depuis l'interface) : personne à prévenir.
+ * The event of a round: the owner's publication, a human's approval, or a reviewer's round. Null for
+ * a round by the creator of a review with no owner (created from the web UI): nobody to notify.
  */
 export function roundEvent(r: Review, round: Round): ReviewEvent | null {
   const owner = ownerOf(r);
@@ -252,23 +251,23 @@ export function roundEvent(r: Review, round: Round): ReviewEvent | null {
   return !round.author.pid && round.verdict === "approve" ? { event: "approved", round } : { event: "review", round };
 }
 
-/** Résultat d'un envoi, pour l'affichage. */
+/** Result of a delivery, for display. */
 export interface DeliveryReport {
   event: NotifyEvent;
   recipient: Notification["recipient"];
-  /** Contact utilisé (`owner (url:…)` pour un relais), null si aucun ici. */
+  /** Contact used (`owner (url:…)` for a relay), null if none here. */
   via: string | null;
-  /** `sent` ; `failed` ; `remote` : sa clé n'est pas sur cette machine (il est prévenu par lr sync sur la sienne). */
+  /** `sent`; `failed`; `remote`: their key is not on this machine (they are notified by lr sync on theirs). */
   status: "sent" | "failed" | "remote";
   error: string | null;
-  /** Reviewer injoignable : il ne relit plus, et l'owner en est prévenu (rapport suivant). */
+  /** Unreachable reviewer: they stop reviewing, and the owner is notified (next report). */
   stopped?: true;
 }
 
-/** Ce que les participants de chaque revue avaient avant un import : rounds, arrêts et dernière relance. */
+/** What the participants of each review had before an import: rounds, stops and latest relaunch. */
 export type Marks = Map<Uid, { rounds: Set<Uid>; stopped: Set<Uid>; relaunchedAt: string | null }>;
 
-/** Identifiant d'un événement pour `notified` : jamais deux fois le même au même destinataire. */
+/** Id of an event for `notified`: never the same one twice to the same recipient. */
 function eventId(e: ReviewEvent): string | null {
   if (e.event === "publication" || e.event === "review" || e.event === "approved") return e.round.uid;
   if (e.event === "stopped" || e.event === "unreachable") return `stopped:${e.pid}`;
@@ -288,14 +287,14 @@ export class Notifier {
     return this.reviews.store;
   }
 
-  /** Clé locale de chaque participant de la revue (pid → clé). */
+  /** Local key of each participant of the review (pid → key). */
   private localKeys(r: Review): Map<Uid, { key: string; local: LocalKey }> {
     const out = new Map<Uid, { key: string; local: LocalKey }>();
     for (const [key, local] of Object.entries(this.store.readLocal().keys)) if (local.review === r.uid) out.set(local.pid, { key, local });
     return out;
   }
 
-  /** Destinataires d'un événement (§10), sans son auteur. */
+  /** Recipients of an event, without whoever caused it. */
   private recipients(r: Review, e: ReviewEvent): Participant[] {
     const owner = ownerOf(r);
     const active = reviewersOf(r).filter((p) => !p.stopped);
@@ -311,52 +310,51 @@ export class Notifier {
     }
   }
 
-  /** La phrase de l'événement, sans l'en-tête de la revue. */
+  /** The event's sentence, without the review header. */
   private what(r: Review, e: ReviewEvent): string {
     const pubs = publications(r);
     const nameOf = (pid: Uid) => r.participants.find((p) => p.pid === pid)?.name ?? pid;
     switch (e.event) {
       case "publication": {
         const n = pubs.findIndex((x) => x.uid === e.round.uid) + 1;
-        return `${displayName(r, e.round.author)} a publié la publication ${n} (revue ${e.round.scope === "architecture" ? "architecture" : "code"}), à relire`;
+        return `${displayName(r, e.round.author)} published publication ${n} (${e.round.scope === "architecture" ? "architecture" : "code"} review), to review`;
       }
       case "review": {
-        const who = e.round.author.pid ? displayName(r, e.round.author) : `${e.round.author.name} (humain)`;
+        const who = e.round.author.pid ? displayName(r, e.round.author) : `${e.round.author.name} (human)`;
         const pub = e.round.publication ? pubs.findIndex((x) => x.uid === e.round.publication) + 1 : 0;
-        return `${who} a envoyé sa revue${pub ? ` de la publication ${pub}` : ""} : ${VERDICT_LABEL[e.round.verdict].toLowerCase()}`;
+        return `${who} sent their round${pub ? ` on publication ${pub}` : ""}: ${VERDICT_LABEL[e.round.verdict].toLowerCase()}`;
       }
       case "stopped": {
         const approved = r.rounds.some((x) => x.author.pid === e.pid && x.verdict === "approve" && onLastPublication(r, x));
-        return `${nameOf(e.pid)} ne relit plus${approved ? "" : ", sans avoir approuvé la dernière publication"}`;
+        return `${nameOf(e.pid)} stopped reviewing${approved ? "" : ", without approving the latest publication"}`;
       }
       case "unreachable":
-        return `${nameOf(e.pid)} est injoignable${e.error ? ` (${e.error})` : ""} et ne relit plus`;
+        return `${nameOf(e.pid)} is unreachable${e.error ? ` (${e.error})` : ""} and no longer reviews`;
       case "approved":
-        return `${e.round.author.name} (humain) a approuvé la revue`;
+        return `${e.round.author.name} (human) approved the review`;
       case "relaunched":
-        return `${e.by ? `${e.by} (humain)` : "L'humain (sur une autre machine)"} a relancé les revues : les reviewers actuels ne comptent plus, lancez-en de nouveaux`;
+        return `${e.by ? `${e.by} (human)` : "The human (on another machine)"} relaunched the reviewers: the current reviewers no longer count, start new ones`;
       case "closed":
-        return `${e.by} a fermé la revue`;
+        return `${e.by} closed the review`;
       case "reopened":
-        return `${e.by} a rouvert la revue`;
+        return `${e.by} reopened the review`;
     }
   }
 
-  /** Le contexte de `lr resume` du participant d'une clé (ou l'erreur qui l'empêche). */
+  /** The `lr resume` context of a key's participant (or the error that prevents it). */
   private context(r: Review, p: Participant, key: string, local: LocalKey): string {
     try {
       return buildContext(this.reviews, { key, review: r, participant: p, local } satisfies KeyRef).markdown;
     } catch (e) {
-      return `Contexte indisponible ici (${(e as Error).message}) : lancez lr resume --key ${key}.`;
+      return `Context unavailable here (${(e as Error).message}): run lr resume --key ${key}.`;
     }
   }
 
-  /** Note le résultat d'un envoi sur une clé, et l'événement comme reçu. */
   /**
-   * Réserve un événement pour ses destinataires, sous le verrou et avant tout envoi : ceux qui l'ont
-   * déjà (envoyé, ou en cours d'envoi par un autre lr : deux sync en même temps) sont écartés, les
-   * autres le notent tout de suite. Au plus une fois, même si l'envoi échoue ensuite. Un destinataire
-   * sans clé ici reste (il sera affiché « autre machine »).
+   * Reserves an event for its recipients, under the lock and before any delivery: those who already
+   * have it (sent, or being sent by another lr: two syncs at once) are left out, the others record it
+   * right away. At most once, even if the delivery then fails. A recipient with no key here stays
+   * (it will be shown as "another machine").
    */
   private reserve(wanted: Participant[], keys: Map<Uid, { key: string; local: LocalKey }>, id: string): Participant[] {
     return this.store.updateLocal((d) =>
@@ -371,6 +369,7 @@ export class Notifier {
     );
   }
 
+  /** Records the result of a delivery on a key. */
   private record(key: string, res: DeliveryResult) {
     const now = new Date().toISOString();
     this.store.updateLocal((d) => {
@@ -389,9 +388,9 @@ export class Notifier {
   }
 
   /**
-   * Envoie un événement à ses destinataires, en parallèle, après l'enregistrement. Un reviewer
-   * injoignable passe à `stopped.reason = "unreachable"` et l'owner en est prévenu ; un échec vers
-   * l'owner est noté dans sa clé (l'interface l'affiche) et le prochain événement réessaie.
+   * Sends an event to its recipients, in parallel, after saving. An unreachable reviewer moves to
+   * `stopped.reason = "unreachable"` and the owner is notified; a failure towards the owner is
+   * recorded in their key (the web UI shows it) and the next event retries.
    */
   async send(reviewId: number, e: ReviewEvent): Promise<DeliveryReport[]> {
     const r = this.review(reviewId);
@@ -401,7 +400,7 @@ export class Notifier {
     const wanted = this.recipients(r, e);
     const targets = id ? this.reserve(wanted, keys, id) : wanted;
     const ownerIsTarget = targets.some((p) => p.pid === owner?.pid);
-    const head = `LoopReview #${r.id} « ${oneLine(r.title)} »`;
+    const head = `LoopReview #${r.id} "${oneLine(r.title)}"`;
     const what = this.what(r, e);
 
     const review = { id: r.id, uid: r.uid, title: r.title };
@@ -409,7 +408,7 @@ export class Notifier {
     const relayed = targets.filter((p) => keys.get(p.pid)?.local.notify.kind === "owner");
     const unreachable: { pid: Uid; error: string }[] = [];
 
-    // Contact direct (url, cmd), ou aucun ici.
+    // Direct contact (url, cmd), or none here.
     const direct = async (p: Participant): Promise<DeliveryReport> => {
       const recipient = who(p);
       const mine = keys.get(p.pid);
@@ -418,14 +417,14 @@ export class Notifier {
         event: e.event,
         review,
         recipient,
-        message: oneLine(`${head} : ${what}. Reprenez avec : lr resume --key ${mine.key}`),
+        message: oneLine(`${head}: ${what}. Resume with: lr resume --key ${mine.key}`),
         context: this.context(r, p, mine.key, mine.local),
       };
       const res = await deliver(mine.local.notify as DirectNotify, n, this.opts);
       this.record(mine.key, res);
       const report: DeliveryReport = { event: e.event, recipient, via: notifyLabel(mine.local.notify), status: res.ok ? "sent" : "failed", error: res.ok ? null : res.error };
-      // Reviewer injoignable sur une publication à relire : il ne relit plus, et l'owner en sera prévenu.
-      // Un accusé de fermeture raté n'est pas une faute : seul l'échec est noté.
+      // Unreachable reviewer on a publication to review: they stop reviewing, and the owner will be notified.
+      // A failed closing notice is not a fault: only the failure is recorded.
       if (!res.ok && p.role === "reviewer" && e.event === "publication" && this.markUnreachable(r.id, p.pid)) {
         unreachable.push({ pid: p.pid, error: res.error });
         return { ...report, stopped: true };
@@ -434,8 +433,8 @@ export class Notifier {
     };
 
     /*
-     * Reviewers en --notify owner : une seule notification à l'owner, avec la clé de chacun, pour ne
-     * pas le réveiller plusieurs fois en même temps. Inutile si l'owner reçoit déjà l'événement.
+     * Reviewers on --notify owner: a single notification to the owner, with each one's key, so as not
+     * to wake them several times at once. Not needed if the owner already receives the event.
      */
     const relay = async (): Promise<DeliveryReport[]> => {
       if (!relayed.length || ownerIsTarget || !owner) return [];
@@ -445,19 +444,19 @@ export class Notifier {
         const key = keys.get(p.pid)!.key;
         return { pid: p.pid, name: p.name, key, command: `lr resume --key ${key}` };
       });
-      const list = reviewers.map((x) => `« ${x.name} » : ${x.command}`).join(" ; ");
+      const list = reviewers.map((x) => `"${x.name}": ${x.command}`).join("; ");
       const n: Notification = {
         event: e.event,
         review,
         recipient: who(owner),
         message: oneLine(
-          `${head} : ${what}. Pour ${reviewers.length > 1 ? "vos reviewers" : "votre reviewer"} en --notify owner, relancez un subagent par reviewer avec sa clé : ${list}`,
+          `${head}: ${what}. For ${reviewers.length > 1 ? "your reviewers" : "your reviewer"} on --notify owner, relaunch one subagent per reviewer with its key: ${list}`,
         ),
         context: this.context(r, owner, theirs.key, theirs.local),
         relay: { via: "owner", reviewers },
       };
       const res = await deliver(theirs.local.notify as DirectNotify, n, this.opts);
-      // Un relais raté est un owner injoignable : les reviewers, eux, n'y sont pour rien.
+      // A failed relay means an unreachable owner: the reviewers are not at fault.
       this.record(theirs.key, res);
       for (const x of reviewers) this.record(x.key, res);
       const via = `owner (${notifyLabel(theirs.local.notify)})`;
@@ -465,12 +464,12 @@ export class Notifier {
     };
 
     const reports = (await Promise.all([...targets.filter((p) => !relayed.includes(p)).map(async (p) => [await direct(p)]), relay()])).flat();
-    // L'owner apprend chaque reviewer injoignable, l'un après l'autre.
+    // The owner learns about each unreachable reviewer, one after the other.
     for (const x of unreachable) reports.push(...(await this.send(r.id, { event: "unreachable", ...x })));
     return reports;
   }
 
-  /** La revue à jour de sa branche ; telle qu'enregistrée si ses commits manquent ici (revue importée). */
+  /** The review up to date with its branch; as saved if its commits are missing here (imported review). */
   private review(id: number): Review {
     try {
       return this.reviews.get(id);
@@ -479,7 +478,7 @@ export class Notifier {
     }
   }
 
-  /** Arrête un reviewer injoignable (un arrêt antérieur reste). Vrai s'il relisait encore. */
+  /** Stops an unreachable reviewer (an earlier stop stays). True if they were still reviewing. */
   private markUnreachable(reviewId: number, pid: Uid): boolean {
     return this.store.update(reviewId, (r) => {
       const p = r.participants.find((x) => x.pid === pid);
@@ -491,7 +490,7 @@ export class Notifier {
 
   /* ---------- lr sync ---------- */
 
-  /** Rounds et arrêts connus de chaque revue, avant un import. */
+  /** Rounds and stops known for each review, before an import. */
   marks(): Marks {
     const m: Marks = new Map();
     for (const r of this.store.list()) {
@@ -505,9 +504,9 @@ export class Notifier {
   }
 
   /**
-   * Après un import : prévient les participants locaux des événements importés (publication de
-   * l'owner, revue, arrêt d'un reviewer) qu'ils n'ont pas encore reçus. Plusieurs publications
-   * importées d'un coup donnent une seule notification, la dernière ; les autres sont notées reçues.
+   * After an import: notifies local participants of the imported events (owner's publication,
+   * reviewer's round, a reviewer stopping) they have not received yet. Several publications imported
+   * at once give a single notification, the latest; the others are recorded as received.
    */
   async afterImport(before: Marks): Promise<DeliveryReport[]> {
     const jobs: Promise<DeliveryReport[]>[] = [];
@@ -524,12 +523,12 @@ export class Notifier {
           .filter((p) => p.stopped && p.stopped.reason !== "relaunched" && !known?.stopped.has(p.pid))
           .map((p): ReviewEvent => (p.stopped!.reason === "unreachable" ? { event: "unreachable", pid: p.pid } : { event: "stopped", pid: p.pid })),
       ];
-      // Relance importée : l'owner d'ici lance de nouveaux reviewers (une seule fois par relance, via `notified`).
+      // Imported relaunch: the owner here starts new reviewers (only once per relaunch, via `notified`).
       if (r.state === "open" && r.relaunchedAt && r.relaunchedAt !== known?.relaunchedAt) events.push({ event: "relaunched", at: r.relaunchedAt });
       const last = pubs.at(-1);
       const sent = last && r.state === "open" && last.uid === lastPublication(r)?.uid ? last : null;
       if (sent) events.unshift({ event: "publication", round: sent });
-      // Les publications plus anciennes sont dépassées : notées reçues, sans envoi.
+      // Older publications are superseded: recorded as received, not sent.
       const skipped = pubs.filter((x) => x !== sent).map((x) => x.uid);
       if (skipped.length) {
         this.store.updateLocal((d) => {
@@ -539,40 +538,40 @@ export class Notifier {
           }
         });
       }
-      // Les événements d'une même revue partent l'un après l'autre : un même agent n'est pas réveillé deux fois en même temps.
+      // Events of one review go out one after the other: the same agent is not woken twice at once.
       const id = r.id;
       jobs.push(
         events.reduce<Promise<DeliveryReport[]>>(async (acc, e) => [...(await acc), ...(await this.send(id, e))], Promise.resolve([])),
       );
     }
-    // Les participants d'ailleurs sont prévenus sur leur machine.
+    // Participants elsewhere are notified on their own machine.
     return (await Promise.all(jobs)).flat().filter((x) => x.status !== "remote");
   }
 }
 
-/** Une ligne par envoi, pour la sortie des commandes. */
+/** One line per delivery, for command output. */
 export function deliveryLines(reports: DeliveryReport[]): string {
   if (!reports.length) return "";
   const label: Record<NotifyEvent, string> = {
     publication: "publication",
-    review: "revue",
-    stopped: "arrêt",
-    unreachable: "reviewer injoignable",
-    approved: "approbation",
-    relaunched: "revues relancées",
-    closed: "fermeture",
-    reopened: "réouverture",
+    review: "round",
+    stopped: "stop",
+    unreachable: "unreachable reviewer",
+    approved: "approval",
+    relaunched: "reviewers relaunched",
+    closed: "closing",
+    reopened: "reopening",
   };
   const lines = reports.map((x) => {
-    const who = `${x.recipient.role} « ${x.recipient.name} »`;
+    const who = `${x.recipient.role} "${x.recipient.name}"`;
     const what =
       x.status === "sent"
-        ? `prévenu (${x.via})`
+        ? `notified (${x.via})`
         : x.status === "remote"
-          ? "sa clé est sur une autre machine : il sera prévenu par lr sync là-bas"
-          : `échec (${x.via}) : ${x.error}` +
-            (x.stopped ? ` ; ${x.recipient.name} est injoignable et ne relit plus` : x.recipient.role === "owner" || x.via?.startsWith("owner") ? " ; le prochain événement réessaiera" : "");
-    return `  ${label[x.event]} → ${who} : ${what}\n`;
+          ? "their key is on another machine: they will be notified by lr sync there"
+          : `failed (${x.via}): ${x.error}` +
+            (x.stopped ? `; ${x.recipient.name} is unreachable and no longer reviews` : x.recipient.role === "owner" || x.via?.startsWith("owner") ? "; the next event will retry" : "");
+    return `  ${label[x.event]} → ${who}: ${what}\n`;
   });
-  return `Notifications :\n${lines.join("")}`;
+  return `Notifications:\n${lines.join("")}`;
 }

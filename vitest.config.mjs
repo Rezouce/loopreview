@@ -1,9 +1,9 @@
-// Les tests de la CLI et des agents enchaînent beaucoup de commandes git : 5 s par défaut ne
-// suffisent pas toujours sur une machine chargée.
+// The CLI and agent tests run many git commands in a row: the default 5 s is not always
+// enough on a busy machine.
 export default {
   test: {
     testTimeout: 30_000,
-    // Un dossier temporaire par exécution, supprimé à la fin (tests/global-setup.ts).
+    // One temporary folder per run, deleted at the end (tests/global-setup.ts).
     globalSetup: ["tests/global-setup.ts"],
   },
 };

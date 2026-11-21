@@ -5,9 +5,9 @@ import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc, plural } from "./util.ts";
 
 /**
- * État de la revue côté agents, en fonctions pures : panneau des participants, son résumé compact,
- * bandeaux (branche, commits non publiés, owner injoignable, prête pour la PR) et décision humaine.
- * Les textes ne citent que des commandes qui existent (lr publish, lr resume --key, lr create-pr --key).
+ * State of the review on the agents' side, as pure functions: participants panel, its compact summary,
+ * banners (branch, unpublished commits, owner unreachable, ready for PR) and human decision.
+ * The texts only cite commands that exist (lr publish, lr resume --key, lr create-pr --key).
  */
 
 export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "publication" | "drafts"> & {
@@ -17,17 +17,17 @@ export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "p
 const short = (sha: string) => sha.slice(0, 8);
 
 const STATE_LABEL: Record<ParticipantView["state"], string> = {
-  active: "actif",
-  stopped: "arrêté",
-  unreachable: "injoignable",
-  relaunched: "relancé",
+  active: "active",
+  stopped: "stopped",
+  unreachable: "unreachable",
+  relaunched: "relaunched",
 };
 const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn" };
 
-/** État affiché : un owner dont la dernière notification a échoué est injoignable (il ne s'arrête jamais). */
+/** Shown state: an owner whose last notification failed is unreachable (it never stops). */
 export const shownState = (p: ParticipantView): ParticipantView["state"] => (p.role === "owner" && p.lastError ? "unreachable" : p.state);
 
-/** Couleur du point d'un participant dans le résumé compact : son verdict, sinon son état. */
+/** Color of a participant's dot in the compact summary: its verdict, otherwise its state. */
 export function participantTone(p: ParticipantView): "ok" | "fix" | "info" | "off" {
   if (shownState(p) === "unreachable") return "fix";
   if (p.state !== "active" || !p.counted) return "off";
@@ -37,101 +37,101 @@ export function participantTone(p: ParticipantView): "ok" | "fix" | "info" | "of
   return "info";
 }
 
-/** Une ligne de texte par participant (infobulle du résumé compact, lecteurs d'écran). */
+/** One line of text per participant (tooltip of the compact summary, screen readers). */
 export function participantLine(p: ParticipantView): string {
   const bits = [p.role === "owner" ? "owner" : "reviewer", STATE_LABEL[shownState(p)]];
-  if (p.role === "reviewer") bits.push(p.verdict ? VERDICT_LABEL[p.verdict].toLowerCase() : "pas de verdict sur la dernière publication");
-  if (p.role === "reviewer" && !p.counted && p.state !== "relaunched") bits.push("ne compte plus");
-  if (!p.here) bits.push("sa clé est sur une autre machine");
-  return `${p.name} : ${bits.join(", ")}`;
+  if (p.role === "reviewer") bits.push(p.verdict ? VERDICT_LABEL[p.verdict].toLowerCase() : "no verdict on the last publication");
+  if (p.role === "reviewer" && !p.counted && p.state !== "relaunched") bits.push("no longer counts");
+  if (!p.here) bits.push("its key is on another machine");
+  return `${p.name}: ${bits.join(", ")}`;
 }
 
-/** Résumé compact, visible depuis tous les onglets : un avatar par participant, avec la couleur de son verdict. */
+/** Compact summary, visible from every tab: one avatar per participant, in the color of its verdict. */
 export function participantChipsHTML(v: StatusView): string {
   if (!v.participants.length) return "";
   const title = v.participants.map(participantLine).join("\n");
-  return `<button class="pchips" data-act="tab" data-tab="activity" title="${esc(title)}" aria-label="Participants : ${esc(v.participants.map(participantLine).join(" ; "))}">${v.participants
+  return `<button class="pchips" data-act="tab" data-tab="activity" title="${esc(title)}" aria-label="Participants: ${esc(v.participants.map(participantLine).join("; "))}">${v.participants
     .map((p) => `<span class="pchip t-${participantTone(p)}">${avatar({ name: p.name, agent: true }, true)}</span>`)
     .join("")}</button>`;
 }
 
-/** Pastilles d'alerte du bandeau du haut : elles mènent à l'onglet Activité, où sont les bandeaux complets. */
+/** Alert pills of the top bar: they lead to the Activity tab, where the full banners are. */
 export function alertPillsHTML(v: StatusView): string {
   const s = v.summary;
   if (v.review.state !== "open") return "";
   const pill = (cls: string, text: string, title: string) =>
     `<button class="pill ${cls}" data-act="tab" data-tab="activity" title="${esc(title)}">${esc(text)}</button>`;
   return [
-    s.branchMissing ? pill("k-fix", "branche introuvable", `La branche ${v.review.head} n'existe plus ici : rattachez la revue à une branche locale.`) : "",
-    s.publishedHeadLost ? pill("k-fix", "tête publiée perdue", "La branche ne contient plus ce qui a été relu.") : "",
+    s.branchMissing ? pill("k-fix", "branch not found", `Branch ${v.review.head} no longer exists here: attach the review to a local branch.`) : "",
+    s.publishedHeadLost ? pill("k-fix", "published head lost", "The branch no longer contains what was reviewed.") : "",
     !s.branchMissing && !s.publishedHeadLost && s.unpublishedCommits > 0
-      ? pill("k-info", `${s.unpublishedCommits} non publié${s.unpublishedCommits > 1 ? "s" : ""}`, unpublishedText(s.unpublishedCommits))
+      ? pill("k-info", `${s.unpublishedCommits} unpublished`, unpublishedText(s.unpublishedCommits))
       : "",
   ].join("");
 }
 
-const unpublishedText = (n: number) => `${plural(n, "commit pas encore publié", "commits pas encore publiés")} par l'owner`;
+const unpublishedText = (n: number) => `${plural(n, "commit not yet published", "commits not yet published")} by the owner`;
 
-/** Panneau des participants (onglet Activité). */
+/** Participants panel (Activity tab). */
 export function participantsHTML(v: StatusView): string {
   if (!v.participants.length) return "";
   const rows = v.participants.map((p) => {
-    // Déjà échappées : chaque note est du HTML.
+    // Already escaped: each note is HTML.
     const notes: string[] = [];
     if (p.role === "owner" && v.publication) {
-      notes.push(esc(`publication ${v.publication.n} (revue ${v.publication.review}) · révision ${v.publication.revision} · ${ago(v.publication.at)}`));
+      notes.push(esc(`publication ${v.publication.n} (${v.publication.review} review) · revision ${v.publication.revision} · ${ago(v.publication.at)}`));
     }
-    if (p.role === "reviewer" && !p.counted && p.state !== "relaunched") notes.push("arrivé avant la relance : ne compte plus");
+    if (p.role === "reviewer" && !p.counted && p.state !== "relaunched") notes.push("joined before the relaunch: no longer counts");
     if (p.state !== "active" && p.stoppedAt) notes.push(esc(`${STATE_LABEL[p.state]} ${ago(p.stoppedAt)}`));
-    if (p.relayed) notes.push("subagent : ses notifications passent par l'owner");
-    if (!p.here) notes.push("sa clé est sur une autre machine : il y est prévenu par lr sync");
-    if (p.lastError) notes.push(`<span class="minus">contact injoignable : ${esc(p.lastError.error)}${p.lastError.at ? ` · ${ago(p.lastError.at)}` : ""}</span>`);
+    if (p.relayed) notes.push("subagent: its notifications go through the owner");
+    if (!p.here) notes.push("its key is on another machine: it is notified there by lr sync");
+    if (p.lastError) notes.push(`<span class="minus">contact unreachable: ${esc(p.lastError.error)}${p.lastError.at ? ` · ${ago(p.lastError.at)}` : ""}</span>`);
     const verdict =
       p.role === "owner"
         ? ""
         : p.verdict
           ? `<span class="pill ${VERDICT_CLASS[p.verdict]}">${VERDICT_LABEL[p.verdict]}</span>`
-          : '<span class="mut">pas de verdict sur la dernière publication</span>';
+          : '<span class="mut">no verdict on the last publication</span>';
     return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag">${p.role}</span>
       <span class="pill ${STATE_CLASS[shownState(p)]}">${STATE_LABEL[shownState(p)]}</span>${verdict}</div>
       ${notes.length ? `<div class="pl2">${notes.join(" · ")}</div>` : ""}</div>`;
   });
   const n = v.publication?.n;
-  return `<div class="card"><h2>Participants${n ? ` <span class="c">verdicts sur la publication ${n}</span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
+  return `<div class="card"><h2>Participants${n ? ` <span class="c">verdicts on publication ${n}</span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
 }
 
 /**
- * Raisons de `notReady` qui ne sont pas déjà dans un bandeau (commits non publiés, tête publiée
- * perdue, revue fermée) : le bandeau « Approuvée, mais pas prête » ne les répète pas.
+ * Reasons in `notReady` that are not already in a banner (unpublished commits, published head
+ * lost, review closed): the "Approved, but not ready" banner does not repeat them.
  */
 export function otherReasons(v: StatusView): string[] {
   const s = v.summary;
   return (s.notReady ?? "")
-    .split(" ; ")
+    .split("; ")
     .filter(Boolean)
-    .filter((x) => !/commits? pas encore publiés? par l'owner$/.test(x))
-    .filter((x) => !x.startsWith("la branche ne contient plus la tête publiée"))
-    .filter((x) => x !== "la revue est fermée");
+    .filter((x) => !/commits? not yet published by the owner$/.test(x))
+    .filter((x) => !x.startsWith("the branch no longer contains the published head"))
+    .filter((x) => x !== "the review is closed");
 }
 
-/** Même règle que le serveur (compteur « prêtes » de la liste des projets). */
+/** Same rule as the server ("ready" counter of the project list). */
 export { prBlocked, shownReady };
 
-/** Tête publiée (celle de la dernière publication de l'owner). */
+/** Published head (that of the owner's last publication). */
 const publishedHead = (v: StatusView) => v.review.revisions.find((x) => x.n === v.summary.published)?.head ?? "";
 
 export interface BannerOptions {
-  /** Branches proposées pour rattacher une revue dont la branche a disparu (null : en chargement). */
+  /** Branches offered to reattach a review whose branch disappeared (null: loading). */
   link: LinkCandidates | null;
   linkError: string | null;
   busy: boolean;
 }
 
 /**
- * Bandeaux de l'onglet Activité, dans un ordre stable : branche introuvable, tête publiée perdue,
- * branche en retard, commits non publiés (sans objet quand la branche a disparu : compté sur sa
- * dernière révision connue), owner injoignable, puis prête pour la PR (ou approuvée
- * mais pas prête). L'arbitrage humain a sa propre carte (`decisionHTML`).
+ * Banners of the Activity tab, in a stable order: branch not found, published head lost,
+ * branch behind, unpublished commits (irrelevant when the branch disappeared: counted on its
+ * last known revision), owner unreachable, then ready for PR (or approved but not
+ * ready). The human decision has its own card (`decisionHTML`).
  */
 export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
   const s = v.summary;
@@ -141,14 +141,14 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
     `<div class="banner" style="--kc:var(--${color})"><b>${title}</b><span>${text}</span>${extra}</div>`;
   if (open && s.branchMissing) out.push(linkBannerHTML(v, o));
   const head = publishedHead(v);
-  const pub = v.publication ? `la publication ${v.publication.n}` : "la dernière publication";
+  const pub = v.publication ? `publication ${v.publication.n}` : "the last publication";
   if (open && s.publishedHeadLost) {
     out.push(
       banner(
         "destructive",
-        "La branche ne contient plus ce qui a été relu",
-        `${esc(v.review.head)} a été réécrite (reset ou rebase) depuis ${pub} : son commit <code class="mono">${esc(short(head))}</code> n'y est plus. ` +
-          `Les verdicts portent sur un code que la PR ne contiendrait pas : l'owner doit publier l'état actuel (<code class="mono">lr publish</code>).`,
+        "The branch no longer contains what was reviewed",
+        `${esc(v.review.head)} was rewritten (reset or rebase) since ${pub}: its commit <code class="mono">${esc(short(head))}</code> is no longer there. ` +
+          `The verdicts apply to code the PR would not contain: the owner must publish the current state (<code class="mono">lr publish</code>).`,
       ),
     );
   }
@@ -156,9 +156,9 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
     out.push(
       banner(
         "warning",
-        "Branche locale en retard",
-        `${esc(v.review.head)} n'a pas encore le commit publié <code class="mono">${esc(short(head))}</code> : rien n'est perdu, mais la PR ne peut pas être créée d'ici. ` +
-          `Mettez la branche à jour : <code class="mono">git merge --ff-only ${esc(short(head))}</code> (ou <code class="mono">git pull</code>).`,
+        "Local branch behind",
+        `${esc(v.review.head)} does not have the published commit <code class="mono">${esc(short(head))}</code> yet: nothing is lost, but the PR cannot be created from here. ` +
+          `Update the branch: <code class="mono">git merge --ff-only ${esc(short(head))}</code> (or <code class="mono">git pull</code>).`,
       ),
     );
   }
@@ -167,104 +167,104 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       banner(
         "info",
         esc(unpublishedText(s.unpublishedCommits)),
-        `Ils ne sont ni notifiés ni relus tant que l'owner ne les publie pas (<code class="mono">lr publish</code>) : la revue ne peut pas être prête avant.`,
+        `They are neither notified nor reviewed until the owner publishes them (<code class="mono">lr publish</code>): the review cannot be ready before that.`,
       ),
     );
   }
-  // La dernière notification vers l'owner a échoué : il ne sait pas qu'une revue l'attend.
+  // The last notification to the owner failed: it does not know a review is waiting for it.
   if (s.ownerUnreachable) {
     const when = s.ownerUnreachable.at ? ` · ${ago(s.ownerUnreachable.at)}` : "";
     out.push(
       banner(
         "destructive",
-        "L'owner n'a pas pu être prévenu",
-        `${esc(s.ownerUnreachable.error)}${when}. Le prochain événement réessaiera ; l'owner peut aussi reprendre avec <code class="mono">lr resume --key &lt;clé&gt;</code>.`,
+        "The owner could not be notified",
+        `${esc(s.ownerUnreachable.error)}${when}. The next event will retry; the owner can also resume with <code class="mono">lr resume --key &lt;key&gt;</code>.`,
       ),
     );
   }
   const blocked = prBlocked(s);
   if (s.readyForPr && blocked) {
-    // Approuvée, mais la PR partirait d'une branche absente ou en retard : pas de bouton.
-    out.push(banner("info", "Approuvée", `par ${esc(s.approvedBy.join(", "))}, mais la PR ne peut pas être créée d'ici : ${esc(blocked)} (voir ci-dessus).`));
+    // Approved, but the PR would start from a missing or outdated branch: no button.
+    out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but the PR cannot be created from here: ${esc(blocked)} (see above).`));
   } else if (s.readyForPr) {
     out.push(
       banner(
         "success",
-        "Prête pour la PR",
-        `Approuvée par ${esc(s.approvedBy.join(", "))}. Créez-la d'ici, ou l'owner avec <code class="mono">lr create-pr --key &lt;clé&gt;</code>.`,
-        `<span class="sp"></span><button class="btn sm pri" data-act="pr-open" ${o.busy ? "disabled" : ""}>Créer la PR…</button>`,
+        "Ready for PR",
+        `Approved by ${esc(s.approvedBy.join(", "))}. Create it from here, or let the owner do it with <code class="mono">lr create-pr --key &lt;key&gt;</code>.`,
+        `<span class="sp"></span><button class="btn sm pri" data-act="pr-open" ${o.busy ? "disabled" : ""}>Create PR…</button>`,
       ),
     );
   } else if (s.approvedBy.length) {
-    // La raison vient de la règle d'approbation (summary.notReady), sans ce qu'un bandeau dit déjà.
+    // The reason comes from the approval rule (summary.notReady), minus what a banner already says.
     const rest = otherReasons(v);
-    out.push(banner("info", "Approuvée", `par ${esc(s.approvedBy.join(", "))}, mais pas encore prête${rest.length ? ` : ${esc(rest.join(" ; "))}` : " (voir ci-dessus)"}.`));
+    out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but not ready yet${rest.length ? `: ${esc(rest.join("; "))}` : " (see above)"}.`));
   }
   return out;
 }
 
-/** Bandeau d'une revue dont la branche a disparu : choisir la branche locale qui la remplace. */
+/** Banner of a review whose branch disappeared: pick the local branch that replaces it. */
 function linkBannerHTML(v: StatusView, o: BannerOptions): string {
-  const intro = `La branche <span class="br">${esc(v.review.head)}</span> n'existe plus ici (supprimée ou renommée). Rattachez la revue à la branche locale qui la remplace : elle la suivra désormais.`;
+  const intro = `Branch <span class="br">${esc(v.review.head)}</span> no longer exists here (deleted or renamed). Attach the review to the local branch that replaces it: the review will follow it from now on.`;
   let form: string;
   if (o.linkError) form = `<span class="minus">${esc(o.linkError)}</span>`;
-  else if (!o.link) form = '<span class="mut">Chargement des branches…</span>';
+  else if (!o.link) form = '<span class="mut">Loading branches…</span>';
   else {
     const usable = o.link.branches.filter((b) => b.takenBy === null);
     form = usable.length
-      ? `<select class="lsel" id="link-branch" aria-label="Branche locale">${o.link.branches
+      ? `<select class="lsel" id="link-branch" aria-label="Local branch">${o.link.branches
           .map(
             (b) =>
-              `<option value="${esc(b.name)}"${b.takenBy !== null ? " disabled" : ""}>${esc(b.name)}${b.contains ? " · contient la tête publiée" : ""}${b.takenBy !== null ? ` · suivie par #${b.takenBy}` : ""}</option>`,
+              `<option value="${esc(b.name)}"${b.takenBy !== null ? " disabled" : ""}>${esc(b.name)}${b.contains ? " · contains the published head" : ""}${b.takenBy !== null ? ` · followed by #${b.takenBy}` : ""}</option>`,
           )
-          .join("")}</select><button class="btn sm pri" data-act="link" ${o.busy ? "disabled" : ""}>Rattacher</button>`
-      : '<span class="mut">Aucune branche locale disponible : récupérez-la (<code class="mono">git fetch</code>, puis <code class="mono">git switch &lt;branche&gt;</code>) et rechargez.</span>';
+          .join("")}</select><button class="btn sm pri" data-act="link" ${o.busy ? "disabled" : ""}>Attach</button>`
+      : '<span class="mut">No local branch available: fetch it (<code class="mono">git fetch</code>, then <code class="mono">git switch &lt;branch&gt;</code>) and reload.</span>';
   }
-  return `<div class="banner wrap" style="--kc:var(--destructive)"><b>Branche introuvable</b><span>${intro}</span><div class="lform">${form}</div></div>`;
+  return `<div class="banner wrap" style="--kc:var(--destructive)"><b>Branch not found</b><span>${intro}</span><div class="lform">${form}</div></div>`;
 }
 
-/** Ce que ferait « Approuver », ou pourquoi c'est impossible. */
+/** What "Approve" would do, or why it is not possible. */
 export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   const s = v.summary;
   const pub = v.publication;
-  if (!pub) return { ok: false, text: "Aucune publication de l'owner à approuver." };
+  if (!pub) return { ok: false, text: "No publication from the owner to approve." };
   if (pub.review === "architecture") {
-    return { ok: false, text: "La dernière publication est une revue d'architecture : une approbation humaine n'y vaut pas pour le code. L'owner doit publier le code." };
+    return { ok: false, text: "The last publication is an architecture review: a human approval there does not count for the code. The owner must publish the code." };
   }
-  if (v.drafts) return { ok: false, text: `Vous avez ${plural(v.drafts, "brouillon")} : envoyez-les avec votre revue ou supprimez-les avant d'approuver.` };
+  if (v.drafts) return { ok: false, text: `You have ${plural(v.drafts, "draft")}: submit them with your round or delete them before approving.` };
   const blockers = [
-    ...(s.publishedHeadLost ? ["la branche ne contient plus la tête publiée"] : []),
+    ...(s.publishedHeadLost ? ["the branch no longer contains the published head"] : []),
     ...(!s.branchMissing && !s.publishedHeadLost && s.unpublishedCommits ? [unpublishedText(s.unpublishedCommits)] : []),
   ];
-  if (blockers.length) return { ok: true, text: `Votre approbation vaudra pour la publication ${pub.n}, mais la revue ne sera pas prête : ${blockers.join(" ; ")}.` };
+  if (blockers.length) return { ok: true, text: `Your approval will count for publication ${pub.n}, but the review will not be ready: ${blockers.join("; ")}.` };
   const blocked = prBlocked(s);
-  if (blocked) return { ok: true, text: `La publication ${pub.n} (révision ${pub.revision}) sera approuvée, mais la PR ne pourra pas être créée d'ici : ${blocked}. L'owner est prévenu.` };
-  return { ok: true, text: `La publication ${pub.n} (révision ${pub.revision}) est approuvée et la revue devient prête pour la PR, quels que soient les fils ouverts. L'owner est prévenu.` };
+  if (blocked) return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) will be approved, but the PR cannot be created from here: ${blocked}. The owner is notified.` };
+  return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) is approved and the review becomes ready for PR, whatever threads are open. The owner is notified.` };
 }
 
 /**
- * Carte de décision humaine. Mise en avant quand les agents attendent l'humain (`needsHuman`), et
- * proposée aussi quand la revue n'est simplement pas encore prête : l'humain peut trancher sans
- * attendre (approuver tout de suite, ou relancer des reviewers qui tournent en rond).
+ * Human decision card. Highlighted when the agents wait for the human (`needsHuman`), and also
+ * offered when the review is simply not ready yet: the human can decide without waiting
+ * (approve right away, or relaunch reviewers that go round in circles).
  */
 export function decisionHTML(v: StatusView, busy: boolean): string {
   const s = v.summary;
   if (v.review.state !== "open" || !v.publication || s.readyForPr) return "";
   const urgent = !!s.needsHuman;
   const a = approveEffect(v);
-  const title = urgent ? "Arbitrage humain nécessaire" : "Trancher sans attendre les agents";
+  const title = urgent ? "Human decision needed" : "Decide without waiting for the agents";
   const why = urgent
-    ? `${esc(s.needsHuman!)}. Les agents s'arrêtent ici : à vous de décider.`
-    : `Pas encore prête : ${esc(s.notReady ?? "")}. Vous pouvez trancher maintenant.`;
+    ? `${esc(s.needsHuman!)}. The agents stop here: it is up to you to decide.`
+    : `Not ready yet: ${esc(s.notReady ?? "")}. You can decide now.`;
   return `<div class="card decide${urgent ? " urgent" : ""}" style="--kc:var(--${urgent ? "warning" : "border"})"><h2>${title}</h2>
     <p class="dwhy">${why}</p>
     <div class="dopts">
-      <div class="dopt"><button class="btn${urgent ? " pri" : ""}" data-act="approve" ${a.ok && !busy ? "" : "disabled"}>Approuver</button><span class="mut">${esc(a.text)}</span></div>
-      <div class="dopt"><button class="btn" data-act="relaunch" ${busy ? "disabled" : ""}>Relancer les revues…</button><span class="mut">Les verdicts actuels ne comptent plus, les reviewers qui relisent s'arrêtent, et la limite de rounds repart de zéro. L'owner est prévenu pour lancer de nouveaux reviewers.</span></div>
+      <div class="dopt"><button class="btn${urgent ? " pri" : ""}" data-act="approve" ${a.ok && !busy ? "" : "disabled"}>Approve</button><span class="mut">${esc(a.text)}</span></div>
+      <div class="dopt"><button class="btn" data-act="relaunch" ${busy ? "disabled" : ""}>Relaunch reviewers…</button><span class="mut">The current verdicts no longer count, the reviewers still reviewing stop, and the round limit starts again from zero. The owner is notified to launch new reviewers.</span></div>
     </div></div>`;
 }
 
-/** Ce que fait le bouton d'envoi : son libellé, le verdict et la portée envoyés, sans fenêtre de confirmation. */
+/** What the submit button does: its label, the verdict and scope it sends, with no confirmation dialog. */
 export interface SendPlan {
   label: string;
   verdict?: Verdict;
@@ -272,16 +272,16 @@ export interface SendPlan {
 }
 
 /**
- * Bouton d'envoi d'une revue. L'auteur envoie ses réponses. Un relecteur qui a des commentaires en
- * brouillon (nouveaux fils, ou réponses autres que « résolu ») demande des changements ; sans
- * commentaire, il approuve (en envoyant ses éventuels « résolu »). Si l'auteur attend un avis sur
- * l'architecture, le verdict porte sur elle.
+ * Submit button of a round. The owner (`author`) sends its replies. A reviewer with draft comments
+ * (new threads, or replies other than "resolved") requests changes; with no comment, it approves
+ * (sending its "resolved" replies, if any). If the owner is waiting for an opinion on the
+ * architecture, the verdict applies to it.
  */
 export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor }): SendPlan {
-  if (o.author) return { label: "Envoyer la réponse" };
+  if (o.author) return { label: "Submit reply" };
   const mine = (a: Actor) => a.name === o.me.name;
   const commented = o.threads.some((t) => (t.draft && mine(t.author)) || t.comments.some((c) => c.draft && mine(c.author) && c.action !== "resolve"));
   const scope: RoundScope | undefined = o.archRequested ? "architecture" : undefined;
-  if (commented) return { label: scope ? "Envoyer la revue d'architecture" : "Envoyer la revue", verdict: "changes", scope };
-  return { label: scope ? "Approuver l'architecture" : "Approuver la revue", verdict: "approve", scope };
+  if (commented) return { label: scope ? "Submit architecture round" : "Submit round", verdict: "changes", scope };
+  return { label: scope ? "Approve architecture" : "Approve review", verdict: "approve", scope };
 }

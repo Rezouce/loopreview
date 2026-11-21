@@ -1,231 +1,232 @@
 ---
 name: loopreview-owner
-description: Faire relire sa branche avec LoopReview avant d'ouvrir la pull request. Créer la revue avec lr publish, écrire le manifeste, lancer des reviewers (subagents), répondre aux fils, republier, puis créer la PR. À utiliser quand vous avez écrit (ou allez écrire) le code d'une branche et qu'il doit être relu.
+description: Get your branch reviewed with LoopReview before opening the pull request. Create the review with lr publish, write the manifest, launch reviewers (subagents), reply to threads, publish again, then create the PR. Use it when you have written (or are about to write) the code of a branch and it must be reviewed.
 ---
 
-# LoopReview : owner (l'agent qui écrit le code)
+# LoopReview: owner (the agent that writes the code)
 
-LoopReview garde les revues de code dans le dépôt git local (`.git/loopreview`, jamais sur une
-branche de code). Vous êtes l'**owner** : vous créez la revue de votre branche, vous la décrivez,
-vous lancez les reviewers, vous répondez à leurs fils et vous créez la PR quand la revue est prête.
-LoopReview ne lance aucun agent : c'est vous qui lancez vos reviewers.
+LoopReview keeps code reviews in the local git repository (`.git/loopreview`, never on a code
+branch). You are the **owner**: you create the review of your branch, you describe it, you
+launch the reviewers, you reply to their threads and you create the PR when the review is ready.
+LoopReview never launches agents: you are the one who launches your reviewers.
 
-## Les règles
+## The rules
 
-- Votre identité, c'est votre **clé**, donnée par `lr` à la création. Toutes vos commandes la
-  prennent (`--key K`). Ne la donnez pas à vos reviewers : ils ont la leur.
-- Tout ce que vous envoyez part en **un seul** `lr publish`, avec un fichier JSON validé en entier.
-  En cas d'erreur, `lr` les liste toutes avec leur chemin JSON (`replies[1].commit`) et n'enregistre
-  rien : corrigez le fichier et relancez.
-- Seul `lr publish` publie. Les commits faits entre deux publications ne sont ni notifiés ni relus.
-- Ne résolvez jamais un fil vous-même : le reviewer résout ; un désaccord (`dispute`) est tranché
-  par un humain.
-- Chaque publication compte. Au-delà de la limite (5 par défaut) sans revue prête, l'humain tranche.
+- Your identity is your **key**, given by `lr` at creation. All your commands take it
+  (`--key K`). Do not give it to your reviewers: they have their own.
+- Everything you send goes in **a single** `lr publish`, with a JSON file validated as a whole.
+  On error, `lr` lists every error with its JSON path (`replies[1].commit`) and saves nothing:
+  fix the file and run it again.
+- Only `lr publish` publishes. Commits made between two publications are neither notified nor
+  reviewed.
+- Never resolve a thread yourself: the reviewer resolves; a disagreement (`dispute`) is decided
+  by a human.
+- Every publication counts. Past the limit (5 by default) without a ready review, the human
+  decides.
 
-## 1. Créer la revue
+## 1. Create the review
 
-Placez-vous sur votre branche (pas sur la base), puis :
+Check out your branch (not the base), then:
 
 ```sh
-lr publish --file revue.json --notify <contact> [--name owner]
+lr publish --file round.json --notify <contact> [--name owner]
 ```
 
 ```json
-{ "title": "Export CSV", "base": "main", "description": "Pourquoi cette branche.",
+{ "title": "CSV export", "base": "main", "description": "Why this branch.",
   "manifest": { "version": 1, "review": "code", "summary": "…" } }
 ```
 
-- `title` et `manifest` sont requis ; `base` vaut la branche par défaut du dépôt si absente.
-- `--notify` (ou la variable `LR_NOTIFY`) dit comment vous réveiller quand une revue arrive :
-  voir « Votre contact » ci-dessous. Choisissez un contact qui marche vraiment : c'est par lui que
-  la boucle avance.
-- La sortie donne l'id, l'uid et **votre clé** : gardez-la.
+- `title` and `manifest` are required; `base` defaults to the repository's default branch.
+- `--notify` (or the `LR_NOTIFY` variable) says how to wake you up when a round comes in: see
+  "Your contact" below. Choose a contact that really works: it is what moves the loop forward.
+- The output gives the id, the uid and **your key**: keep it.
 
-### Votre contact
+### Your contact
 
-`lr` vous envoie une notification à chaque revue reçue (d'un reviewer ou d'un humain), à chaque
-reviewer qui arrête ou devient injoignable, et quand l'humain approuve, ferme ou rouvre la revue.
-Elle contient l'événement, la revue, un `message` d'une ligne avec la commande à lancer
-(`lr resume --key K`) et tout votre contexte (`context`, le Markdown de `lr resume`).
+`lr` sends you a notification for every round received (from a reviewer or a human), for every
+reviewer who stops or becomes unreachable, and when the human approves, closes or reopens the
+review. It contains the event, the review, a one-line `message` with the command to run
+(`lr resume --key K`) and your full context (`context`, the Markdown of `lr resume`).
 
-- **T3 Code** : créez une tâche webhook qui réveille votre fil, puis
-  `--notify url:<URL de la tâche webhook>`. `lr` y envoie la notification en POST JSON (champs
-  `event`, `review`, `recipient`, `message`, `context`, et `relay` pour vos subagents).
-- **Claude Code** : `--notify "cmd:claude -p --resume <id de votre session> {message}"` relance
-  votre session avec le message. Ne l'utilisez que si vous connaissez l'id de votre session. Un
-  tour lancé par `claude -p` ne peut pas demander de permission : vérifiez avec `claude --help`
-  les options qui l'autorisent à lancer `lr` et `git` (`--allowedTools`, `--permission-mode`).
-- **Codex** : `--notify "cmd:codex exec resume <id de votre session> {message}"` (vérifiez avec
+- **T3 Code**: create a webhook task that wakes your thread, then
+  `--notify url:<URL of the webhook task>`. `lr` sends the notification there as a JSON POST
+  (fields `event`, `review`, `recipient`, `message`, `context`, and `relay` for your subagents).
+- **Claude Code**: `--notify "cmd:claude -p --resume <your session id> {message}"` resumes your
+  session with the message. Use it only if you know your session id. A turn started by
+  `claude -p` cannot ask for permission: check with `claude --help` the options that allow it to
+  run `lr` and `git` (`--allowedTools`, `--permission-mode`).
+- **Codex**: `--notify "cmd:codex exec resume <your session id> {message}"` (check with
   `codex exec resume --help`).
-- **Autre commande** : `cmd:<commande>`, lancée par le shell de la machine (sh, ou cmd.exe sous
-  Windows). `{message}` devient le message d'une ligne et `{file}` le chemin d'un fichier Markdown
-  qui contient toute la notification ; `lr` les cite lui-même : mettez-les comme des mots à part,
-  entre espaces et hors de tout guillemet (`"Note: {message}"` est refusé). Sous Windows, la
-  commande ne doit contenir ni `^` ni guillemet non fermé ; elle s'exécute dans un fichier .cmd
-  (`%PATH%` y est développé, `%1` ne désigne rien).
-  La commande réussit si elle tourne encore après 10 s ou sort avec le code 0.
+- **Other command**: `cmd:<command>`, run by the machine's shell (sh, or cmd.exe on Windows).
+  `{message}` becomes the one-line message and `{file}` the path of a Markdown file that holds
+  the whole notification; `lr` quotes them itself: write them as separate words, between spaces
+  and outside any quotes (`"Note: {message}"` is refused). On Windows, the command must contain
+  neither `^` nor an unclosed quote; it runs in a .cmd file (`%PATH%` is expanded there, `%1`
+  refers to nothing).
+  The command succeeds if it is still running after 10 s or exits with code 0.
 
-Un envoi raté ne fait pas échouer la commande : `lr` affiche le résultat de chaque envoi. Si vous
-n'avez pas pu être prévenu, l'interface l'affiche à l'humain et le prochain événement réessaie.
-Nouvelle session : `lr resume --key K --notify <contact>` change votre contact.
+A failed delivery does not fail the command: `lr` prints the result of each delivery. If you
+could not be notified, the UI shows it to the human and the next event tries again.
+New session: `lr resume --key K --notify <contact>` changes your contact.
 
-Revue d'**architecture** d'abord, tant que le code n'est pas prêt : `"review": "architecture"`
-(composants, schémas, pas de symboles ; la branche peut n'avoir aucun commit). Quand le code est
-prêt, publiez un manifeste `"review": "code"` (la branche doit avoir au moins un commit). Vous
-pouvez continuer à coder pendant la revue d'architecture.
+**Architecture** review first, while the code is not ready: `"review": "architecture"`
+(components, diagrams, no symbols; the branch may have no commit). When the code is ready,
+publish a `"review": "code"` manifest (the branch must have at least one commit). You can keep
+coding during the architecture review.
 
-## 2. Le manifeste
+## 2. The manifest
 
-Il dit aux reviewers ce que fait la branche et comment la lire. LoopReview vérifie son format,
-pas son contenu. Produisez :
+It tells the reviewers what the branch does and how to read it. LoopReview checks its format,
+not its content. Produce:
 
-- toujours un `summary` : ce que fait la branche du point de vue de l'utilisateur ;
-- des médias dès qu'il y a de l'UI : une capture avant et après de chaque écran touché, une vidéo
-  pour une transition ou un parcours ;
-- les composants et au moins un schéma dès que la branche dépasse quelques fichiers ;
-- (revue `code`) un symbole par fonction, méthode ou classe ajoutée ou modifiée, avec ses tests et
-  une explication par test ;
-- des points d'attention honnêtes : ce dont vous n'êtes pas sûr, ce qui est risqué, ce qui casse.
+- always a `summary`: what the branch does from the user's point of view;
+- media as soon as there is UI: a before and after screenshot of each screen touched, a video
+  for a transition or a flow;
+- the components and at least one diagram as soon as the branch goes beyond a few files;
+- (`code` review) one symbol per function, method or class added or changed, with its tests and
+  one explanation per test;
+- honest attention points: what you are not sure about, what is risky, what breaks.
 
 ```json
 {
   "version": 1,
   "review": "code",
-  "summary": "Les lecteurs peuvent commenter un article. Les commentaires s'affichent sous l'article.",
+  "summary": "Readers can comment on an article. Comments are shown under the article.",
   "attention": [
-    { "level": "risk", "text": "La migration supprime la colonne legacy_id.", "refs": ["comments", "db/migrations/0042.sql"] },
-    { "level": "unsure", "text": "Pas de pagination au-delà de 500 commentaires.", "refs": ["src/comments/service.ts#CommentService.list"] }
+    { "level": "risk", "text": "The migration drops the legacy_id column.", "refs": ["comments", "db/migrations/0042.sql"] },
+    { "level": "unsure", "text": "No pagination beyond 500 comments.", "refs": ["src/comments/service.ts#CommentService.list"] }
   ],
   "media": [
-    { "id": "article-page", "title": "Page d'un article", "caption": "La liste sous l'article.",
+    { "id": "article-page", "title": "Article page", "caption": "The list under the article.",
       "before": "shots/article-before.png", "after": "shots/article-after.png" },
-    { "id": "post-comment", "title": "Publier un commentaire", "after": "shots/post-comment.webm" }
+    { "id": "post-comment", "title": "Post a comment", "after": "shots/post-comment.webm" }
   ],
   "components": [
-    { "id": "comments", "name": "Commentaires", "status": "added", "description": "Modèle, service et routes.",
+    { "id": "comments", "name": "Comments", "status": "added", "description": "Model, service and routes.",
       "files": ["src/comments/**", "src/models/comment.ts"], "dependsOn": ["articles", "users"] },
-    { "id": "articles", "name": "Page d'article", "status": "modified", "files": ["src/articles/*.tsx"] }
+    { "id": "articles", "name": "Article page", "status": "modified", "files": ["src/articles/*.tsx"] }
   ],
   "diagrams": [
-    { "id": "domain", "title": "Modèle de données",
+    { "id": "domain", "title": "Data model",
       "nodes": [
-        { "id": "Comment", "label": "Comment", "status": "added", "component": "comments", "note": "texte, auteur, date" },
+        { "id": "Comment", "label": "Comment", "status": "added", "component": "comments", "note": "text, author, date" },
         { "id": "Article", "label": "Article", "status": "unchanged" }
       ],
-      "edges": [ { "from": "Comment", "to": "Article", "label": "appartient à", "status": "added" } ] }
+      "edges": [ { "from": "Comment", "to": "Article", "label": "belongs to", "status": "added" } ] }
   ],
   "symbols": [
     { "path": "src/comments/service.ts", "name": "CommentService.create", "line": 12, "endLine": 40,
-      "summary": "Crée un commentaire après validation.",
+      "summary": "Creates a comment after validation.",
       "tests": [
-        { "path": "tests/comments.test.ts", "name": "refuse un commentaire vide", "line": 40, "endLine": 52,
-          "explanation": "Un texte vide renvoie 400 et n'écrit rien." }
+        { "path": "tests/comments.test.ts", "name": "rejects an empty comment", "line": 40, "endLine": 52,
+          "explanation": "An empty text returns 400 and writes nothing." }
       ] }
   ]
 }
 ```
 
-Règles du format :
+Format rules:
 
-- `version` (1) et `review` (`architecture` ou `code`) sont requis ; le reste est facultatif.
-- `attention[]` : `level` = `risk`, `unsure` ou `breaking` ; `text` requis ; `refs` cite des
-  composants, des fichiers ou des `chemin#Symbole`.
-- `media[]` : `id` et `title` requis, `before` et/ou `after`. Chemins relatifs au fichier JSON ;
-  png, jpg, jpeg, gif, webp, mp4, webm (pas de svg). Avertissement au-delà de 10 Mo, refus au-delà
-  de 100 Mo. Une fois publiés, les chemins deviennent des identifiants de média (dans le manifeste
-  de votre contexte) : renvoyez-les tels quels pour garder les médias.
-- `components[]` : `id`, `name`, `status` (`added`, `modified`, `removed`) requis. L'ordre est
-  l'ordre de lecture (les dépendances d'abord). `files` : motifs glob relatifs à la racine (`*` et
-  `?` dans un dossier, `**` à travers) ; un fichier va dans le premier composant qui le couvre.
-- `diagrams[]` : `id`, `title`, `nodes` requis. `nodes[].status` = `added`, `modified`, `removed`
-  ou `unchanged` ; `nodes[].component` doit exister ; `edges[]` relie deux nœuds du schéma.
-- `symbols[]` (revue `code` seulement) : `path`, `name`, `line` requis, lignes de la tête de la
-  branche ; `endLine` vaut `line` par défaut. Pareil pour `tests[]`. Déclarez chaque test touché,
-  avec une plage qui couvre tout son code : un test non déclaré envoie son fichier dans « Hors
-  composants ».
-- Identifiants uniques dans chaque liste, sans espace ni « / ».
+- `version` (1) and `review` (`architecture` or `code`) are required; the rest is optional.
+- `attention[]`: `level` = `risk`, `unsure` or `breaking`; `text` required; `refs` cites
+  components, files or `path#Symbol`.
+- `media[]`: `id` and `title` required, `before` and/or `after`. Paths relative to the JSON
+  file; png, jpg, jpeg, gif, webp, mp4, webm (no svg). Warning above 10 MB, refused above
+  100 MB. Once published, the paths become media ids (in the manifest of your context): send
+  them back as they are to keep the media.
+- `components[]`: `id`, `name`, `status` (`added`, `modified`, `removed`) required. The order is
+  the reading order (dependencies first). `files`: glob patterns relative to the root (`*` and
+  `?` within a folder, `**` across folders); a file goes into the first component that covers it.
+- `diagrams[]`: `id`, `title`, `nodes` required. `nodes[].status` = `added`, `modified`,
+  `removed` or `unchanged`; `nodes[].component` must exist; `edges[]` links two nodes of the
+  diagram.
+- `symbols[]` (`code` review only): `path`, `name`, `line` required, lines of the branch head;
+  `endLine` defaults to `line`. Same for `tests[]`. Declare every test touched, with a range
+  that covers all its code: an undeclared test sends its file into "Outside components".
+- Ids unique within each list, with no space or "/".
 
-## 3. Lancer les reviewers
+## 3. Launch the reviewers
 
-Lancez un ou plusieurs reviewers, en général des subagents, avec le skill `loopreview-reviewer`.
-Chacun rejoint la revue avec sa propre commande et reçoit sa clé et tout le contexte :
+Launch one or more reviewers, usually subagents, with the `loopreview-reviewer` skill. Each one
+joins the review with its own command and gets its key and the full context:
 
 ```sh
-lr start-reviewing <uid> --notify owner        # subagent éphémère
-lr start-reviewing <uid> --notify url:https://…  # agent qu'on peut réveiller
+lr start-reviewing <uid> --notify owner        # ephemeral subagent
+lr start-reviewing <uid> --notify url:https://…  # agent that can be woken up
 ```
 
-`--notify owner` : les notifications de ce reviewer vous arrivent sur votre contact (`relay`
-dans le JSON) avec sa clé ; à chaque publication, vous recevez une seule notification qui donne la
-commande de chacun de vos reviewers éphémères. Relancez alors un subagent par reviewer, avec le
-skill `loopreview-reviewer`, qui commence par `lr resume --key <clé du reviewer>`. Ne donnez
-jamais votre clé d'owner à un reviewer.
+`--notify owner`: this reviewer's notifications reach you on your contact (`relay` in the JSON)
+with its key; on each publication, you get a single notification that gives the command of each
+of your ephemeral reviewers. Then relaunch one subagent per reviewer, with the
+`loopreview-reviewer` skill, which starts with `lr resume --key <reviewer key>`. Never give
+your owner key to a reviewer.
 
-Un reviewer qu'on ne peut plus joindre (son contact échoue) est arrêté : il ne relit plus, et vous
-recevez une notification « injoignable ». Comme pour un arrêt, s'il n'avait pas approuvé, l'humain
-tranche.
+A reviewer that can no longer be reached (its contact fails) is stopped: it no longer reviews,
+and you get an "unreachable" notification. As with a stop, if it had not approved, the human
+decides.
 
-## 4. Répondre et republier
+## 4. Reply and publish again
 
-Quand une notification arrive, lancez la commande qu'elle donne ; à tout moment :
+When a notification comes in, run the command it gives; at any time:
 
 ```sh
 lr resume --key K
 ```
 
-renvoie tout le contexte : état, manifeste, révision publiée, fils non résolus avec leurs
-commentaires, revues reçues depuis votre dernière publication, et la commande suivante attendue.
-Corrigez, committez, puis publiez tout en un seul appel :
+returns the full context: state, manifest, published revision, unresolved threads with their
+comments, rounds received since your last publication, and the next expected command.
+Fix, commit, then publish everything in a single call:
 
 ```sh
-lr publish --key K --file reponse.json
+lr publish --key K --file reply.json
 ```
 
 ```json
 { "manifest": { "version": 1, "review": "code", "summary": "…" },
-  "replies": [ { "thread": "T3", "action": "fixed", "commit": "a1b2c3d", "body": "Échappement ajouté." },
-               { "thread": "T4", "action": "dispute", "body": "Requis par Excel : …" },
-               { "thread": "T5", "body": "Réponse à la question." } ],
-  "message": "Deuxième passe : corrections des retours de reviewer 1." }
+  "replies": [ { "thread": "T3", "action": "fixed", "commit": "a1b2c3d", "body": "Escaping added." },
+               { "thread": "T4", "action": "dispute", "body": "Required by Excel: …" },
+               { "thread": "T5", "body": "Answer to the question." } ],
+  "message": "Second pass: fixes for reviewer 1's feedback." }
 ```
 
-- Tout est facultatif, mais il faut du nouveau : un manifeste, une réponse ou des commits pas
-  encore publiés (`{}` publie seulement les commits). Sinon : « rien à publier ».
-- `action` : `fixed` (avec `commit`, par défaut la tête publiée), `dispute` (expliquez pourquoi),
-  ou absente pour une simple réponse.
-- Republiez un manifeste quand le code change de façon notable (nouvelle version, l'ancienne
-  reste visible).
-- Branche : si vous n'êtes pas sur la branche de la revue, `lr` refuse ; si la branche a changé
-  de nom, relancez avec `--branch <branche courante>` pour la rattacher.
+- Everything is optional, but there must be something new: a manifest, a reply or commits not
+  yet published (`{}` publishes only the commits). Otherwise: "Nothing to publish".
+- `action`: `fixed` (with `commit`, by default the published head), `dispute` (explain why), or
+  absent for a plain reply.
+- Publish a manifest again when the code changes notably (new version, the old one stays
+  visible).
+- Branch: if you are not on the review's branch, `lr` refuses; if the branch was renamed, run
+  again with `--branch <current branch>` to attach it.
 
-## 5. Créer la PR
+## 5. Create the PR
 
-La revue est prête quand, sur la dernière publication : tous les reviewers ont approuvé (ou un
-humain a approuvé), aucun fil bloquant ni contesté ne reste, la publication est une revue `code`
-(une architecture approuvée ne suffit pas : implémentez, puis publiez un manifeste
-`"review": "code"`), tous vos commits sont publiés et la branche contient encore la tête publiée
-(après un reset ou un rebase, publiez l'état actuel). Une branche locale en retard sur la tête
-publiée n'a rien perdu : rattrapez-la (`git merge --ff-only <tête publiée>`) ; pour retirer un
-commit publié, rattrapez-la puis `git revert <sha>` et republiez. `lr` refuse d'en publier un recul. Le
-contexte le dit (« Prête pour la PR »). Poussez la branche, puis :
+The review is ready when, on the last publication: all reviewers approved (or a human
+approved), no blocking or disputed thread remains, the publication is a `code` review (an
+approved architecture is not enough: implement it, then publish a `"review": "code"`
+manifest), all your commits are published and the branch still contains the published head
+(after a reset or a rebase, publish the current state). A local branch behind the published
+head has lost nothing: catch it up (`git merge --ff-only <published head>`); to remove a
+published commit, catch it up then `git revert <sha>` and publish again. `lr` refuses to
+publish a step back. The context says so ("Ready for PR"). Push the branch, then:
 
 ```sh
-lr create-pr --key K --dry-run   # la commande gh et le corps de la PR
-lr create-pr --key K             # crée la PR et pousse la revue
+lr create-pr --key K --dry-run   # the gh command and the PR body
+lr create-pr --key K             # creates the PR and pushes the review
 ```
 
-## Quand l'humain doit trancher
+## When the human must decide
 
-Un fil contesté, un reviewer qui arrête sans approuver, ou la limite de publications : `lr` le dit
-(« Arbitrage humain nécessaire »). Ne relancez rien : l'humain décide dans l'interface (`lr serve`),
-puis vous recevez une notification ; reprenez avec `lr resume --key K`.
+A disputed thread, a reviewer who stops without approving, or the publication limit: `lr` says
+so ("Human decision needed"). Do not relaunch anything: the human decides in the UI
+(`lr serve`), then you get a notification; pick up again with `lr resume --key K`.
 
-## Abandonner
+## Abandon
 
 ```sh
-lr close --key K          # ferme la revue
-lr close --key K --undo   # la rouvre
+lr close --key K          # closes the review
+lr close --key K --undo   # reopens it
 ```
 
-`lr sync` (pour l'humain) partage les revues entre machines par git. Les clés restent sur la
-machine où elles ont été créées.
+`lr sync` (for the human) shares reviews between machines through git. Keys stay on the
+machine where they were created.

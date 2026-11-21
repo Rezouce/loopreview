@@ -1,44 +1,44 @@
-export const USAGE = `lr : revues de code locales entre deux branches, pour humains et agents.
+export const USAGE = `lr: local code reviews between two branches, for humans and agents.
 
-Usage : lr <commande> [options]
+Usage: lr <command> [options]
 
-Owner (l'agent qui écrit le code)
+Owner (the agent that writes the code)
   publish --file p.json --notify <contact> [--name n]
-                                   Crée la revue de la branche courante et renvoie votre clé d'owner
+                                   Creates the review of the current branch and returns your owner key
   publish --key K --file p.json [--branch b]
-                                   Publie : nouveau manifeste et/ou réponses aux fils, et les commits faits
-                                   depuis. --branch rattache la revue à la branche courante
-  close --key K [--undo]           Abandonne la revue, ou la rouvre
-  create-pr --key K [--dry-run]    Crée la pull request GitHub (gh) quand la revue est prête, puis pousse la revue
+                                   Publishes: new manifest and/or replies to threads, and the commits made
+                                   since. --branch attaches the review to the current branch
+  close --key K [--undo]           Abandons the review, or reopens it
+  create-pr --key K [--dry-run]    Creates the GitHub pull request (gh) when the review is ready, then pushes the review
 
 Reviewer
   start-reviewing <id> --notify <contact> [--name n]
-                                   Rejoint la revue : renvoie votre clé de reviewer et tout le contexte
-  publish --key K --file revue.json
-                                   Envoie votre revue en un seul appel : verdict, commentaires, réponses
-  stop-reviewing --key K           Vous ne relisez plus (ce n'est pas une approbation)
+                                   Joins the review: returns your reviewer key and the full context
+  publish --key K --file round.json
+                                   Sends your round in a single call: verdict, comments, replies
+  stop-reviewing --key K           You stop reviewing (this is not an approval)
 
-Tous les agents
+All agents
   resume --key K [--notify <contact>]
-                                   Tout le contexte du participant ; --notify change le contact
+                                   The participant's full context; --notify changes the contact
   install-skills [--for claude|codex] [--dir d]
-                                   Installe les skills owner et reviewer (mode d'emploi des agents)
+                                   Installs the owner and reviewer skills (the agents' instructions)
 
-Humains
-  serve [--port 4747] [--no-open]  Interface web sur http://127.0.0.1:<port>
-  sync [--remote origin]           Récupère puis pousse les revues partagées (refs/loopreview)
-  self-update [--force]            Met à jour LoopReview (npm install -g loopreview@latest), puis réinstalle
-                                   les skills ; --force réinstalle même si la version est déjà la dernière
+Humans
+  serve [--port 4747] [--no-open]  Web UI at http://127.0.0.1:<port>
+  sync [--remote origin]           Fetches then pushes the shared reviews (refs/loopreview)
+  self-update [--force]            Updates LoopReview (npm install -g loopreview@latest), then reinstalls
+                                   the skills; --force reinstalls even if the version is already the latest
 
   help, version
 
-Contact (--notify, ou la variable LR_NOTIFY), prévenu à chaque événement de la revue :
-url:<https://…> (POST JSON), cmd:<commande> (marqueurs {message} et {file}, cités par lr), ou
-owner (reviewer seulement : l'owner relance le subagent).
+Contact (--notify, or the LR_NOTIFY variable), told about every event of the review:
+url:<https://…> (POST JSON), cmd:<command> ({message} and {file} placeholders, quoted by lr), or
+owner (reviewer only: the owner relaunches the subagent).
 
-La clé vient de lr : elle désigne la revue et le participant. <id> est le numéro local (#3), l'uid
-de la revue ou un préfixe d'uid d'au moins 4 caractères. --json : même contenu, en JSON.
+The key comes from lr: it names the review and the participant. <id> is the local number (#3), the
+review's uid or a uid prefix of at least 4 characters. --json: same content, as JSON.
 
-lr serve vérifie une fois par jour si une nouvelle version est publiée sur npm (LR_NO_UPDATE_CHECK=1
-pour ne pas vérifier).
+lr serve checks once a day whether a new version is published on npm (LR_NO_UPDATE_CHECK=1
+to skip the check).
 `;

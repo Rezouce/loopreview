@@ -34,9 +34,9 @@ const code = await main(process.argv.slice(2), {
     const actual = await listen(local.server, port);
     const url = `http://127.0.0.1:${actual}/${project ? `#/p/${project}` : ""}`;
     const n = projects.list().length;
-    process.stdout.write(`LoopReview : ${url}  (${n} projet${n > 1 ? "s" : ""}, Ctrl+C pour arrêter)\n`);
+    process.stdout.write(`LoopReview: ${url}  (${n} project${n > 1 ? "s" : ""}, Ctrl+C to stop)\n`);
     if (open) openBrowser(url);
-    // Après l'adresse : l'annonce d'une nouvelle version vient en dessous.
+    // After the address: the new version notice comes below it.
     void updates?.start();
     await new Promise<void>((resolve) => {
       const stop = () => local.close().then(resolve);

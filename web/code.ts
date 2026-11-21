@@ -2,14 +2,14 @@ import type { CodeGroup, LinePosition, ManifestView, ReviewView, ThreadView } fr
 import { plural } from "./util.ts";
 
 /**
- * Onglet Code : affichage par composant ou par fichier, pastilles des symboles et tests déclarés.
- * Fonctions pures ; le rendu et l'état sont dans review.ts.
+ * Code tab: display by component or by file, pills of declared symbols and tests.
+ * Pure functions; rendering and state are in review.ts.
  */
 
 export type CodeMode = "components" | "files";
 export const CODE_MODE_KEY = "loopreview.codeMode";
 
-/** Choix enregistré dans le navigateur (null s'il n'y en a pas ou si le stockage est inaccessible). */
+/** Choice saved in the browser (null if there is none or if storage is not accessible). */
 export function readCodeMode(storage: () => Storage | undefined = () => globalThis.localStorage): CodeMode | null {
   try {
     const v = storage()?.getItem(CODE_MODE_KEY);
@@ -23,23 +23,23 @@ export function saveCodeMode(mode: CodeMode, storage: () => Storage | undefined 
   try {
     storage()?.setItem(CODE_MODE_KEY, mode);
   } catch {
-    /* navigation privée ou stockage bloqué : le choix vaut pour la page */
+    /* private browsing or blocked storage: the choice lasts for the page */
   }
 }
 
-/** Mode affiché : par composant par défaut quand le manifeste a des composants, sinon par fichier. */
+/** Displayed mode: by component by default when the manifest has components, otherwise by file. */
 export const effectiveMode = (stored: CodeMode | null, groups: CodeGroup[] | null): CodeMode => (groups ? (stored ?? "components") : "files");
 
-/** Une section de l'onglet Code : `id` undefined pour l'affichage par fichier (pas d'en-tête). */
+/** A section of the Code tab: `id` undefined for the by-file display (no header). */
 export interface CodeSection {
   id: string | null | undefined;
   paths: string[];
 }
 
 /**
- * Sections affichées, dans l'ordre. `paths` : chemins retenus par les filtres (texte, « Depuis ma
- * revue »), dans l'ordre du diff. Par composant, les tests masqués n'apparaissent pas et les groupes
- * vides après filtrage disparaissent.
+ * Displayed sections, in order. `paths`: paths kept by the filters (text, "Since my last
+ * round"), in diff order. By component, hidden tests do not appear and groups left empty by
+ * filtering disappear.
  */
 export function codeSections(view: Pick<ReviewView, "codeGroups">, mode: CodeMode, paths: string[]): CodeSection[] {
   if (mode === "files" || !view.codeGroups) return [{ id: undefined, paths }];
@@ -50,9 +50,9 @@ export function codeSections(view: Pick<ReviewView, "codeGroups">, mode: CodeMod
 type Grouping = Pick<ReviewView, "codeGroups" | "hiddenTests">;
 
 /**
- * En « Depuis ma revue », un test masqué modifié depuis la revue redevient visible, dans « Hors
- * composants » : sinon sa correction passerait inaperçue quand le fichier de son symbole n'a pas
- * bougé (le filtre retire alors le symbole et sa pastille). `fresh` : null hors de ce mode.
+ * In "Since my last round", a hidden test changed since that round becomes visible again, in
+ * "Outside components": otherwise its fix would go unnoticed when its symbol's file did not
+ * change (the filter then removes the symbol and its pill). `fresh`: null outside this mode.
  */
 export function withFreshTests(view: Grouping, fresh: Set<string> | null): Grouping {
   const back = fresh && view.codeGroups ? view.hiddenTests.filter((p) => fresh.has(p)) : [];
@@ -64,33 +64,33 @@ export function withFreshTests(view: Grouping, fresh: Set<string> | null): Group
   return { codeGroups: groups, hiddenTests: view.hiddenTests.filter((p) => !back.includes(p)) };
 }
 
-/** Le fichier est-il affiché dans ce mode (hors filtres) ? */
+/** Is the file shown in this mode (filters aside)? */
 export const fileShownIn = (view: Pick<ReviewView, "codeGroups" | "hiddenTests">, mode: CodeMode, path: string) =>
   mode === "files" || !view.codeGroups || !view.hiddenTests.includes(path);
 
-/** Fichiers rangés dans un composant : ceux de son groupe. */
+/** Files sorted into a component: those of its group. */
 export const groupPaths = (groups: CodeGroup[] | null, id: string) => groups?.find((g) => g.id === id)?.files ?? [];
 
-export const testsLabel = (n: number) => (n ? plural(n, "test") : "aucun test");
+export const testsLabel = (n: number) => (n ? plural(n, "test") : "no tests");
 
-/** Emplacement d'un test ou d'un symbole : `chemin:début-fin`. */
+/** Location of a test or a symbol: `path:start-end`. */
 export const placeOf = (p: LinePosition) => `${p.path}:${p.start}${p.end !== p.start ? `-${p.end}` : ""}`;
 
 /**
- * Ligne (côté nouveau) qui porte la pastille d'un symbole : sa première ligne si elle est affichée,
- * sinon la première ligne affichée de sa plage, sinon null. `shown` : numéros côté nouveau des
- * lignes affichées, dans l'ordre.
+ * Line (new side) that carries a symbol's pill: its first line if shown, otherwise the first
+ * shown line of its range, otherwise null. `shown`: new-side numbers of the shown lines, in
+ * order.
  */
 export function pillLine(p: LinePosition, shown: number[]): number | null {
   for (const n of shown) if (n >= p.start && n <= p.end) return n;
   return null;
 }
 
-/** Symboles déclarés dans un fichier : indices dans `manifest.symbols`. */
+/** Symbols declared in a file: indexes in `manifest.symbols`. */
 export const symbolsIn = (mv: ManifestView | null, path: string) =>
   (mv?.symbols ?? []).flatMap((s, k) => (s.path === path ? [k] : []));
 
-/** Test déclaré qui contient un fil de lignes (côté nouveau, positions courantes), ou null. */
+/** Declared test that contains a line thread (new side, current positions), or null. */
 export function testOfThread(mv: ManifestView | null, t: Pick<ThreadView, "target" | "pos">): { sym: number; test: number } | null {
   if (!mv || t.target || t.pos.side !== "new") return null;
   for (let k = 0; k < mv.symbols.length; k++) {

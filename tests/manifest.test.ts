@@ -9,36 +9,36 @@ import {
 import { importMedia, inspectMedia, MEDIA_MAX_BYTES, MEDIA_WARN_BYTES, sniff } from "../src/core/media.ts";
 import type { Manifest } from "../src/core/model.ts";
 
-/** L'exemple de la spec, avec des fichiers dont on connaît le nombre de lignes. */
+/** The reference example, with files whose line counts are known. */
 const EXAMPLE = {
   version: 1,
   review: "code",
-  summary: "Markdown court : ce que fait la PR, du point de vue de l'utilisateur.",
-  attention: [{ level: "risk", text: "La migration supprime la colonne legacy_id.", refs: ["comments", "db/migrations/0042.sql"] }],
+  summary: "Short Markdown: what the PR does, from the user's point of view.",
+  attention: [{ level: "risk", text: "The migration drops the legacy_id column.", refs: ["comments", "db/migrations/0042.sql"] }],
   media: [
-    { id: "article-page", title: "Page d'un article", caption: "La liste des commentaires.", before: "shots/a.png", after: "shots/b.png" },
-    { id: "post-comment", title: "Publier un commentaire", after: "shots/post.webm" },
+    { id: "article-page", title: "Article page", caption: "The list of comments.", before: "shots/a.png", after: "shots/b.png" },
+    { id: "post-comment", title: "Post a comment", after: "shots/post.webm" },
   ],
   components: [
     {
-      id: "comments", name: "Commentaires", status: "added", description: "Rôle du composant.",
+      id: "comments", name: "Comments", status: "added", description: "Role of the component.",
       files: ["src/comments/**", "src/models/comment.ts"], dependsOn: ["articles", "users"],
     },
   ],
   diagrams: [
     {
-      id: "domain", title: "Modèle de données", description: "Facultatif.",
+      id: "domain", title: "Data model", description: "Optional.",
       nodes: [
-        { id: "Comment", label: "Comment", status: "added", component: "comments", note: "texte, auteur, date" },
+        { id: "Comment", label: "Comment", status: "added", component: "comments", note: "text, author, date" },
         { id: "Article", label: "Article", status: "unchanged" },
       ],
-      edges: [{ from: "Comment", to: "Article", label: "appartient à" }],
+      edges: [{ from: "Comment", to: "Article", label: "belongs to" }],
     },
   ],
   symbols: [
     {
-      path: "src/comments/service.ts", name: "CommentService.create", line: 12, endLine: 40, summary: "Crée un commentaire.",
-      tests: [{ path: "tests/comments.test.ts", name: "refuse un commentaire vide", line: 40, explanation: "Erreur 400." }],
+      path: "src/comments/service.ts", name: "CommentService.create", line: 12, endLine: 40, summary: "Creates a comment.",
+      tests: [{ path: "tests/comments.test.ts", name: "rejects an empty comment", line: 40, explanation: "Error 400." }],
     },
     { path: "src/models/comment.ts", name: "Comment", line: 1 },
   ],
@@ -47,42 +47,42 @@ const EXAMPLE = {
 const env: ValidateEnv = {
   lineCount: (p) => ({ "src/comments/service.ts": 50, "tests/comments.test.ts": 60, "src/models/comment.ts": 10 })[p] ?? null,
   media: () => null,
-  // Les tests de forme ci-dessous n'écrivent pas `review` : il a son propre test.
+  // The shape tests below do not write `review`: it has its own test.
   requireReview: false,
 };
 const errorsOf = (m: unknown, e: ValidateEnv = env) => validateManifest(m, e).errors;
 const paths = (m: unknown, e: ValidateEnv = env) => errorsOf(m, e).map((x) => x.path);
 
-describe("validation du manifeste", () => {
-  it("accepte un manifeste réduit au résumé, ou à sa seule version", () => {
-    expect(validateManifest({ version: 1, review: "code", summary: "Ajoute l'export CSV." })).toEqual({
-      manifest: { version: 1, review: "code", summary: "Ajoute l'export CSV." },
+describe("manifest validation", () => {
+  it("accepts a manifest with only a summary, or only its version", () => {
+    expect(validateManifest({ version: 1, review: "code", summary: "Adds the CSV export." })).toEqual({
+      manifest: { version: 1, review: "code", summary: "Adds the CSV export." },
       errors: [],
     });
     expect(validateManifest({ version: 1, review: "architecture" }).errors).toEqual([]);
   });
 
-  it("exige le type de revue et refuse les symboles d'une revue d'architecture", () => {
-    expect(validateManifest({ version: 1 }).errors).toEqual([{ path: "review", message: "valeur attendue : architecture, code (reçu : absent)" }]);
+  it("requires the review type and rejects symbols in an architecture review", () => {
+    expect(validateManifest({ version: 1 }).errors).toEqual([{ path: "review", message: "expected one of: architecture, code (got: missing)" }]);
     expect(validateManifest({ version: 1, review: "design" }).errors.map((e) => e.path)).toEqual(["review"]);
     const arch = validateManifest({ ...EXAMPLE, review: "architecture" }, env).errors;
     expect(arch.map((e) => e.path)).toEqual(["symbols"]);
-    expect(arch[0]!.message).toContain("interdit dans une revue d'architecture");
-    // Un snapshot partagé lit les manifestes enregistrés avant le champ.
+    expect(arch[0]!.message).toContain("not allowed in an architecture review");
+    // A shared snapshot reads manifests saved before the field existed.
     expect(validateManifest({ version: 1, summary: "x" }, { requireReview: false }).errors).toEqual([]);
   });
 
-  it("accepte l'exemple complet et remplit les valeurs par défaut", () => {
+  it("accepts the full example and fills in the defaults", () => {
     const { manifest, errors } = validateManifest(EXAMPLE, env);
     expect(errors).toEqual([]);
     expect(manifest!.diagrams![0]!.edges![0]!.status).toBe("unchanged");
     expect(manifest!.symbols![0]!.tests[0]!.endLine).toBe(40);
     expect(manifest!.symbols![1]).toMatchObject({ endLine: 1, tests: [] });
-    // L'entrée n'est pas modifiée.
+    // The input is not modified.
     expect((EXAMPLE.symbols[1] as { endLine?: number }).endLine).toBeUndefined();
   });
 
-  it("refuse une racine qui n'est pas un objet, une mauvaise version et les champs inconnus", () => {
+  it("rejects a root that is not an object, a wrong version and unknown fields", () => {
     expect(paths([])).toEqual([""]);
     expect(paths(null)).toEqual([""]);
     expect(paths({ version: 2 })).toEqual(["version"]);
@@ -91,27 +91,27 @@ describe("validation du manifeste", () => {
     expect(paths({ version: 1, summary: 3 })).toEqual(["summary"]);
   });
 
-  it("vérifie les points d'attention", () => {
+  it("checks the attention points", () => {
     const e = errorsOf({ version: 1, attention: [{ level: "danger", text: "" }, { level: "risk", text: "ok", refs: [1] }, "x"] });
     expect(e.map((x) => x.path)).toEqual(["attention[2]", "attention[0].level", "attention[0].text", "attention[1].refs[0]"]);
     expect(e[1]!.message).toContain("risk, unsure, breaking");
     expect(paths({ version: 1, attention: {} })).toEqual(["attention"]);
   });
 
-  it("vérifie les médias : avant ou après, type, fichier lisible, identifiants uniques", () => {
+  it("checks the media: before or after, type, readable file, unique ids", () => {
     const media = [
       { id: "a", title: "A" },
       { id: "b", title: "B", after: "x.svg" },
       { id: "b", title: "C", before: "ok.png" },
       { id: "d e", title: "D", after: "bad.png" },
     ];
-    const e = errorsOf({ version: 1, review: "code", media }, { media: (ref) => (ref === "bad.png" ? "fichier introuvable" : null) });
+    const e = errorsOf({ version: 1, review: "code", media }, { media: (ref) => (ref === "bad.png" ? "file not found" : null) });
     expect(e.map((x) => x.path)).toEqual(["media[2].id", "media[0]", "media[1].after", "media[3].id", "media[3].after"]);
-    expect(e[2]!.message).toContain("type non accepté");
-    expect(e[4]!.message).toBe("fichier introuvable");
+    expect(e[2]!.message).toContain("file type not accepted");
+    expect(e[4]!.message).toBe("file not found");
   });
 
-  it("vérifie les composants", () => {
+  it("checks the components", () => {
     const components = [
       { id: "a", name: "A", status: "added", files: ["src/**", ""] },
       { id: "a", name: "", status: "changed", dependsOn: "b" },
@@ -125,7 +125,7 @@ describe("validation du manifeste", () => {
     ]);
   });
 
-  it("vérifie les schémas : nœuds requis, composant et extrémités connus", () => {
+  it("checks the diagrams: nodes required, known component and endpoints", () => {
     const diagrams = [
       {
         id: "d", title: "D",
@@ -144,7 +144,7 @@ describe("validation du manifeste", () => {
     ]);
   });
 
-  it("vérifie les lignes des symboles et des tests à la tête de branche", () => {
+  it("checks symbol and test lines at the branch head", () => {
     const symbols = [
       { path: "src/comments/service.ts", name: "A", line: 49, endLine: 51 },
       { path: "src/comments/service.ts", name: "B", line: 10, endLine: 5 },
@@ -161,18 +161,18 @@ describe("validation du manifeste", () => {
       "symbols[3].tests[0].line",
       "symbols[4].name",
     ]);
-    expect(e[0]!.message).toContain("50 lignes");
-    expect(e[2]!.message).toContain("n'existe pas");
-    expect(e[5]!.message).toContain("en double");
+    expect(e[0]!.message).toContain("(50 lines)");
+    expect(e[2]!.message).toContain("does not exist at the branch head");
+    expect(e[5]!.message).toContain("duplicate");
   });
 
-  it("liste toutes les erreurs d'un coup", () => {
+  it("lists every error at once", () => {
     const e = errorsOf({ version: 3, summary: 1, components: [{ id: "x" }] });
     expect(e.length).toBe(4);
   });
 });
 
-describe("motifs glob", () => {
+describe("glob patterns", () => {
   it.each([
     ["src/comments/**", "src/comments/a/b.ts", true],
     ["src/comments/**", "src/commentsx/a.ts", false],
@@ -188,11 +188,11 @@ describe("motifs glob", () => {
     ["src/(x)+.ts", "src/(x)+.ts", true],
     ["src/a.ts", "src/aats", false],
     ["./src/a.ts", "src/a.ts", true],
-  ])("%s sur %s : %s", (pattern, path, expected) => {
+  ])("%s on %s: %s", (pattern, path, expected) => {
     expect(matchGlob(pattern, path)).toBe(expected);
   });
 
-  it("range un fichier dans le premier composant qui le couvre", () => {
+  it("puts a file in the first component that covers it", () => {
     const components = [
       { id: "model", name: "M", status: "added" as const, files: ["src/models/**"] },
       { id: "all", name: "A", status: "modified" as const, files: ["src/**"] },
@@ -206,10 +206,10 @@ describe("motifs glob", () => {
   });
 });
 
-describe("cibles des fils", () => {
+describe("thread targets", () => {
   const m = validateManifest(EXAMPLE, env).manifest as Manifest;
 
-  it("lit et écrit les cibles de la CLI", () => {
+  it("parses and formats CLI targets", () => {
     for (const s of ["@summary", "@attention:0", "@media:article-page", "@component:comments", "@node:domain/Comment"]) {
       expect(formatTarget(parseTarget(s)!)).toBe(s);
     }
@@ -219,7 +219,7 @@ describe("cibles des fils", () => {
     }
   });
 
-  it("vérifie la forme reçue de l'API", () => {
+  it("checks the shape received from the API", () => {
     expect(toTarget({ type: "attention", index: 0, extra: 1 })).toEqual({ type: "attention", index: 0 });
     expect(toTarget({ type: "attention", index: "0" })).toBeNull();
     expect(toTarget({ type: "component", id: "" })).toBeNull();
@@ -227,25 +227,25 @@ describe("cibles des fils", () => {
     expect(toTarget("summary")).toBeNull();
   });
 
-  it("trouve la cible dans le manifeste et donne son titre", () => {
+  it("finds the target in the manifest and gives its title", () => {
     expect(targetExists(m, { type: "node", diagram: "domain", id: "Comment" })).toBe(true);
     expect(targetExists(m, { type: "attention", index: 1 })).toBe(false);
     expect(targetExists({ version: 1 }, { type: "summary" })).toBe(false);
     expect(targetExists(null, { type: "summary" })).toBe(false);
-    expect(targetLabel({ type: "component", id: "comments" }, m)).toBe("Composant « Commentaires »");
-    expect(targetLabel({ type: "node", diagram: "domain", id: "Comment" }, m)).toBe("Schéma « Modèle de données », nœud « Comment »");
-    expect(targetLabel({ type: "attention", index: 0 }, m)).toContain("Point d'attention 0 (risqué) : La migration");
-    expect(targetLabel({ type: "media", id: "gone" }, m)).toBe("Média gone (absent du manifeste courant)");
+    expect(targetLabel({ type: "component", id: "comments" }, m)).toBe('Component "Comments"');
+    expect(targetLabel({ type: "node", diagram: "domain", id: "Comment" }, m)).toBe('Diagram "Data model", node "Comment"');
+    expect(targetLabel({ type: "attention", index: 0 }, m)).toContain("Attention point 0 (risky): The migration");
+    expect(targetLabel({ type: "media", id: "gone" }, m)).toBe("Media gone (missing from the current manifest)");
   });
 
-  it("rend absent un fil sur un point d'attention supprimé ou déplacé, au lieu de le rattacher au point suivant", () => {
+  it("marks a thread on a removed or moved attention point as missing, instead of attaching it to the next point", () => {
     const text = m.attention![0]!.text;
     expect(targetExists(m, { type: "attention", index: 0, text })).toBe(true);
-    const moved = { ...m, attention: [{ level: "unsure" as const, text: "Un autre point" }, m.attention![0]!] };
+    const moved = { ...m, attention: [{ level: "unsure" as const, text: "Another point" }, m.attention![0]!] };
     expect(targetExists(moved, { type: "attention", index: 0, text })).toBe(false);
   });
 
-  it("nettoie les chemins des symboles, des tests et des références", () => {
+  it("normalizes the paths of symbols, tests and refs", () => {
     const { manifest } = validateManifest(
       {
         version: 1,
@@ -262,26 +262,26 @@ describe("cibles des fils", () => {
       { version: 1, review: "code", symbols: [{ path: "./src/a.ts", name: "f", line: 1 }, { path: "src/a.ts", name: "f", line: 2 }] },
       { lineCount: () => 10 },
     );
-    expect(dup.errors.map((e) => e.message)).toEqual(["symbole en double : src/a.ts#f"]);
+    expect(dup.errors.map((e) => e.message)).toEqual(["duplicate symbol: src/a.ts#f"]);
   });
 
-  it("titre d'un fil sur un point d'attention disparu : le texte enregistré, marqué absent", () => {
-    const label = targetLabel({ type: "attention", index: 0, text: "Ancien point" }, m);
-    expect(label).toBe("Point d'attention 0 : Ancien point (absent du manifeste courant)");
+  it("title of a thread on a vanished attention point: the saved text, marked missing", () => {
+    const label = targetLabel({ type: "attention", index: 0, text: "Old point" }, m);
+    expect(label).toBe("Attention point 0: Old point (missing from the current manifest)");
   });
 });
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4]);
 
-describe("médias", () => {
+describe("media", () => {
   let dir: string;
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), "lr-media-"));
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it("reconnaît les types d'après le contenu", () => {
+  it("detects types from the content", () => {
     expect(sniff(PNG)).toBe("png");
     expect(sniff(WEBM)).toBe("webm");
     expect(sniff(Buffer.from("GIF89a....."))).toBe("gif");
@@ -291,23 +291,23 @@ describe("médias", () => {
     expect(sniff(Buffer.from("<svg onload=alert(1)>"))).toBeNull();
   });
 
-  it("refuse un fichier absent, au mauvais type ou trop gros, et avertit au-delà de 10 Mo", () => {
+  it("rejects a missing, mistyped or too large file, and warns above 10 MB", () => {
     writeFileSync(join(dir, "a.png"), PNG);
     writeFileSync(join(dir, "fake.png"), "<html>");
     writeFileSync(join(dir, "photo.JPG"), Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
     expect(inspectMedia(join(dir, "a.png"))).toEqual({});
     expect(inspectMedia(join(dir, "photo.JPG"))).toEqual({});
-    expect(inspectMedia(join(dir, "nope.png")).error).toContain("introuvable");
-    expect(inspectMedia(join(dir, "fake.png")).error).toContain("n'est pas un fichier png");
+    expect(inspectMedia(join(dir, "nope.png")).error).toContain("file not found");
+    expect(inspectMedia(join(dir, "fake.png")).error).toContain("is not a png file");
     writeFileSync(join(dir, "big.png"), PNG);
     truncateSync(join(dir, "big.png"), MEDIA_WARN_BYTES + 1);
-    expect(inspectMedia(join(dir, "big.png")).warning).toContain("plus de 10 Mo");
+    expect(inspectMedia(join(dir, "big.png")).warning).toContain("over 10 MB");
     writeFileSync(join(dir, "huge.png"), PNG);
     truncateSync(join(dir, "huge.png"), MEDIA_MAX_BYTES + 1);
-    expect(inspectMedia(join(dir, "huge.png")).error).toContain("limite");
+    expect(inspectMedia(join(dir, "huge.png")).error).toContain("over the 100 MB limit");
   });
 
-  it("copie les fichiers sous leur empreinte et garde les identifiants déjà enregistrés", () => {
+  it("copies files under their hash and keeps ids already stored", () => {
     writeFileSync(join(dir, "a.png"), PNG);
     writeFileSync(join(dir, "b.webm"), WEBM);
     const store = join(dir, "store");
@@ -318,7 +318,7 @@ describe("médias", () => {
     expect(after).toMatch(/^[0-9a-f]{12}\.webm$/);
     expect(readFileSync(join(store, before!))).toEqual(PNG);
     expect(m.media![0]!.before).toBe("a.png");
-    // Renvoyé après `lr describe --show` : rien n'est recopié.
+    // Sent back after `lr describe --show`: nothing is copied again.
     rmSync(join(dir, "a.png"));
     expect(importMedia(out, dir, store).media![0]!.before).toBe(before);
     expect(existsSync(join(store, before!))).toBe(true);

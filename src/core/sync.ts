@@ -8,12 +8,12 @@ import type {
 import { KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
 
 /**
- * Partage entre machines, partie sans git : identifiants globaux, export d'une revue en snapshot
- * (ce qui part dans refs/loopreview/<uid>) et fusion d'un snapshot dans une revue locale.
+ * Sharing between machines, the part without git: global identifiers, export of a review as a
+ * snapshot (what goes into refs/loopreview/<uid>) and merge of a snapshot into a local review.
  *
- * Tout ce qui est publié ne fait que s'ajouter : fusionner revient à une union par uid. Les
- * numéros locaux (#3, T5, révision 2, round 12) ne quittent jamais la machine ; les références
- * passent par les uid et, pour les révisions, par le sha de tête.
+ * Everything published is only ever added: merging is a union by uid. Local numbers (#3, T5,
+ * revision 2, round 12) never leave the machine; references go through uids and, for revisions,
+ * through the head sha.
  */
 
 export class SyncError extends Error {}
@@ -21,7 +21,7 @@ export class SyncError extends Error {}
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 export const UID = /^[a-z2-7]{10}$/;
 
-/** 10 caractères base32 aléatoires (50 bits). */
+/** 10 random base32 characters (50 bits). */
 export function newUid(): Uid {
   const bytes = randomBytes(10);
   let s = "";
@@ -30,8 +30,8 @@ export function newUid(): Uid {
 }
 
 /**
- * Complète une revue enregistrée avant le partage : uid de la revue, des fils, des commentaires,
- * des rounds et des manifestes, branches partagées. Renvoie true si quelque chose a changé.
+ * Fills in a review saved before sharing existed: uids of the review, threads, comments, rounds
+ * and manifests, shared branches. Returns true if anything changed.
  */
 export function ensureShareFields(r: Review): boolean {
   let changed = false;
@@ -55,7 +55,7 @@ export function ensureShareFields(r: Review): boolean {
   return changed;
 }
 
-/* ---------- JSON stable ---------- */
+/* ---------- stable JSON ---------- */
 
 function sortKeys(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(sortKeys);
@@ -70,13 +70,13 @@ function sortKeys(v: unknown): unknown {
   return v;
 }
 
-/** JSON aux clés triées : une revue inchangée donne exactement les mêmes octets, donc le même arbre git. */
+/** JSON with sorted keys: an unchanged review gives exactly the same bytes, hence the same git tree. */
 export const stableJson = (v: unknown) => JSON.stringify(sortKeys(v), null, 1) + "\n";
 
-/** Comparaison par unités de code (jamais localeCompare : l'ordre doit être le même partout). */
+/** Comparison by code units (never localeCompare: the order must be the same everywhere). */
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/* ---------- format du snapshot ---------- */
+/* ---------- snapshot format ---------- */
 
 export interface SnapshotRevision {
   head: string;
@@ -96,7 +96,7 @@ export interface SnapshotReview {
   createdAt: string;
   metaAt: string;
   revisions: SnapshotRevision[];
-  /** Agents de la revue (absent des snapshots écrits avant : lu comme []). Jamais leurs clés ni leurs contacts. */
+  /** The review's agents (missing from snapshots written before them: read as []). Never their keys or contacts. */
   participants: Participant[];
   relaunchedAt?: string;
 }
@@ -117,7 +117,7 @@ export interface SnapshotThread {
   side: Side;
   start: number;
   end: number;
-  /** Sha de tête de la révision d'ancrage. */
+  /** Head sha of the anchor revision. */
   revision: string;
   sha: string;
   snippet: SnippetLine[];
@@ -126,7 +126,7 @@ export interface SnapshotThread {
   quote?: string;
   target?: ThreadTarget;
   createdAt: string;
-  /** Commentaires publiés seulement ; le premier porte le texte du fil. */
+  /** Published comments only; the first one holds the thread's text. */
   comments: SnapshotComment[];
 }
 
@@ -139,10 +139,10 @@ export interface SnapshotRound {
   at: string;
   revision: string;
   threads: Uid[];
-  /** [uid du fil, uid du commentaire]. */
+  /** [thread uid, comment uid]. */
   comments: [Uid, Uid][];
   scope?: RoundScope;
-  /** Round d'un reviewer : uid de la publication relue. */
+  /** A reviewer's round: uid of the publication it reviewed. */
   publication?: Uid;
 }
 
@@ -159,7 +159,7 @@ export interface Snapshot {
   threads: SnapshotThread[];
   rounds: SnapshotRound[];
   manifests: SnapshotManifest[];
-  /** Identifiants des médias cités par les manifestes. */
+  /** Ids of the media cited by the manifests. */
   media: string[];
 }
 
@@ -176,7 +176,7 @@ const participant = (p: Participant): Participant => ({
 });
 const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) || cmp(a.pid, b.pid);
 
-/** Premier commentaire en tête, puis les autres commentaires publiés par date (puis uid). */
+/** The first comment first, then the other published comments by date (then uid). */
 function publishedOrder(t: Thread): Comment[] {
   const pub = t.comments.filter((c) => !c.draft);
   const first = t.comments[0];
@@ -185,7 +185,7 @@ function publishedOrder(t: Thread): Comment[] {
 }
 const byAt = (a: { at: string; uid: string }, b: { at: string; uid: string }) => cmp(a.at, b.at) || cmp(a.uid, b.uid);
 
-/** Médias cités par une version de manifeste. */
+/** Media cited by a manifest version. */
 export function manifestMedia(m: Manifest): string[] {
   const ids = new Set<string>();
   for (const x of m.media ?? []) for (const ref of [x.before, x.after]) if (ref && MEDIA_ID.test(ref)) ids.add(ref);
@@ -193,8 +193,8 @@ export function manifestMedia(m: Manifest): string[] {
 }
 
 /**
- * Ce qui quitte la machine : jamais les brouillons (fils ou commentaires), ni `viewed`, ni `cursors`,
- * ni les numéros locaux. Le résultat ne dépend que du contenu partagé, pas de l'ordre local.
+ * What leaves the machine: never drafts (threads or comments), nor `viewed`, nor `cursors`, nor
+ * local numbers. The result depends only on the shared content, not on the local order.
  */
 export function exportReview(r: Review): Snapshot {
   const threads: SnapshotThread[] = r.threads
@@ -271,7 +271,7 @@ export function exportReview(r: Review): Snapshot {
   };
 }
 
-/** Fichiers JSON du snapshot (les médias s'y ajoutent sous media/<id>). */
+/** The snapshot's JSON files (media are added under media/<id>). */
 export function snapshotFiles(s: Snapshot): Map<string, string> {
   const files = new Map<string, string>();
   files.set("review.json", stableJson(s.review));
@@ -281,10 +281,10 @@ export function snapshotFiles(s: Snapshot): Map<string, string> {
   return files;
 }
 
-/** Empreinte du contenu partagé : deux revues de même empreinte ont le même snapshot. */
+/** Fingerprint of the shared content: two reviews with the same fingerprint have the same snapshot. */
 export const contentKey = (r: Review) => [...snapshotFiles(exportReview(r))].map(([p, c]) => `${p}\n${c}`).join("\n");
 
-/* ---------- lecture d'un snapshot reçu ---------- */
+/* ---------- reading a received snapshot ---------- */
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -294,42 +294,42 @@ const ACTIONS: CommentAction[] = ["fixed", "dispute", "resolve", "reopen"];
 class Reader {
   constructor(readonly file: string) {}
   fail(what: string): never {
-    throw new SyncError(`Snapshot invalide (${this.file}) : ${what}.`);
+    throw new SyncError(`Invalid snapshot (${this.file}): ${what}.`);
   }
   obj(v: unknown, what: string): Obj {
-    return isObj(v) ? v : this.fail(`${what} doit être un objet`);
+    return isObj(v) ? v : this.fail(`${what} must be an object`);
   }
   str(o: Obj, k: string, optional = false): string {
     const v = o[k];
     if (v === undefined && optional) return undefined as unknown as string;
-    return typeof v === "string" ? v : this.fail(`${k} doit être un texte`);
+    return typeof v === "string" ? v : this.fail(`${k} must be a string`);
   }
   int(o: Obj, k: string, min = 0): number {
     const v = o[k];
-    return Number.isInteger(v) && (v as number) >= min ? (v as number) : this.fail(`${k} doit être un entier`);
+    return Number.isInteger(v) && (v as number) >= min ? (v as number) : this.fail(`${k} must be an integer`);
   }
   uid(v: unknown, what = "uid"): Uid {
-    return typeof v === "string" && UID.test(v) ? v : this.fail(`${what} invalide`);
+    return typeof v === "string" && UID.test(v) ? v : this.fail(`invalid ${what}`);
   }
   sha(o: Obj, k: string): string {
     const v = o[k];
-    return typeof v === "string" && SHA.test(v) ? v : this.fail(`${k} doit être un sha`);
+    return typeof v === "string" && SHA.test(v) ? v : this.fail(`${k} must be a sha`);
   }
   oneOf<T extends string>(o: Obj, k: string, list: readonly T[], optional = false): T {
     const v = o[k];
     if (v === undefined && optional) return undefined as unknown as T;
-    return list.includes(v as T) ? (v as T) : this.fail(`${k} inconnu : ${JSON.stringify(v)}`);
+    return list.includes(v as T) ? (v as T) : this.fail(`unknown ${k}: ${JSON.stringify(v)}`);
   }
   actor(v: unknown): Actor {
     const o = this.obj(v, "author");
     const name = this.str(o, "name");
-    if (!name.trim()) this.fail("nom d'auteur vide");
-    return { name, agent: o.agent === true, ...(o.pid !== undefined ? { pid: this.uid(o.pid, "pid d'auteur") } : {}) };
+    if (!name.trim()) this.fail("empty author name");
+    return { name, agent: o.agent === true, ...(o.pid !== undefined ? { pid: this.uid(o.pid, "author pid") } : {}) };
   }
   participant(v: unknown): Participant {
     const o = this.obj(v, "participant");
     const name = this.str(o, "name");
-    if (!name.trim()) this.fail("nom de participant vide");
+    if (!name.trim()) this.fail("empty participant name");
     let stopped: Participant["stopped"];
     if (o.stopped !== undefined) {
       const s = this.obj(o.stopped, "stopped");
@@ -347,7 +347,7 @@ class Reader {
   }
   arr(o: Obj, k: string): unknown[] {
     const v = o[k];
-    return Array.isArray(v) ? v : this.fail(`${k} doit être une liste`);
+    return Array.isArray(v) ? v : this.fail(`${k} must be a list`);
   }
 }
 
@@ -360,7 +360,7 @@ function readReview(raw: unknown): SnapshotReview {
     const v = R.obj(x, "revision");
     return { head: R.sha(v, "head"), base: R.sha(v, "base"), at: R.str(v, "at") };
   });
-  if (!revisions.length) R.fail("aucune révision");
+  if (!revisions.length) R.fail("no revision");
   const participants = o.participants === undefined ? [] : R.arr(o, "participants").map((x) => R.participant(x));
   return {
     participants,
@@ -381,17 +381,17 @@ function readReview(raw: unknown): SnapshotReview {
 
 function readThread(file: string, raw: unknown): SnapshotThread {
   const R = new Reader(file);
-  const o = R.obj(raw, "fil");
+  const o = R.obj(raw, "thread");
   let target: ThreadTarget | undefined;
   if (o.target !== undefined) {
-    target = toTarget(o.target) ?? R.fail("cible invalide");
+    target = toTarget(o.target) ?? R.fail("invalid target");
     const text = (o.target as Obj).text;
     if (target.type === "attention" && typeof text === "string") target.text = text;
   }
   const comments = R.arr(o, "comments").map((x) => {
-    const c = R.obj(x, "commentaire");
+    const c = R.obj(x, "comment");
     return {
-      uid: R.uid(c.uid, "uid de commentaire"),
+      uid: R.uid(c.uid, "comment uid"),
       author: R.actor(c.author),
       body: R.str(c, "body"),
       at: R.str(c, "at"),
@@ -400,9 +400,9 @@ function readThread(file: string, raw: unknown): SnapshotThread {
       ...opt("suggestion", R.str(c, "suggestion", true)),
     };
   });
-  if (!comments.length) R.fail("fil sans commentaire");
+  if (!comments.length) R.fail("thread without a comment");
   const snippet = R.arr(o, "snippet").map((x) => {
-    const s = R.obj(x, "extrait");
+    const s = R.obj(x, "snippet");
     return { line: R.int(s, "line"), text: R.str(s, "text") };
   });
   return {
@@ -434,37 +434,37 @@ function readRound(file: string, raw: unknown): SnapshotRound {
     body: R.str(o, "body"),
     at: R.str(o, "at"),
     revision: R.sha(o, "revision"),
-    threads: R.arr(o, "threads").map((x) => R.uid(x, "uid de fil")),
+    threads: R.arr(o, "threads").map((x) => R.uid(x, "thread uid")),
     comments: R.arr(o, "comments").map((x): [Uid, Uid] => {
-      const pair: unknown[] = Array.isArray(x) && x.length === 2 ? x : R.fail("référence de commentaire invalide");
-      return [R.uid(pair[0], "uid de fil"), R.uid(pair[1], "uid de commentaire")];
+      const pair: unknown[] = Array.isArray(x) && x.length === 2 ? x : R.fail("invalid comment reference");
+      return [R.uid(pair[0], "thread uid"), R.uid(pair[1], "comment uid")];
     }),
     ...opt("scope", R.oneOf(o, "scope", ROUND_SCOPES, true)),
-    ...opt("publication", o.publication === undefined ? undefined : R.uid(o.publication, "uid de publication")),
+    ...opt("publication", o.publication === undefined ? undefined : R.uid(o.publication, "publication uid")),
   };
 }
 
 function readManifest(file: string, raw: unknown): SnapshotManifest {
   const R = new Reader(file);
-  const o = R.obj(raw, "manifeste");
+  const o = R.obj(raw, "manifest");
   const { manifest, errors } = validateManifest(o.data, {
-    media: (ref) => (MEDIA_ID.test(ref) ? null : "identifiant de média attendu"),
+    media: (ref) => (MEDIA_ID.test(ref) ? null : "expected a media id"),
     requireReview: false,
   });
-  if (!manifest) R.fail(`manifeste refusé (${errors[0]?.path || "racine"} : ${errors[0]?.message})`);
+  if (!manifest) R.fail(`manifest rejected (${errors[0]?.path || "root"}: ${errors[0]?.message})`);
   return { uid: R.uid(o.uid), revision: R.sha(o, "revision"), at: R.str(o, "at"), author: R.actor(o.author), data: o.data as Manifest };
 }
 
-/** Vérifie et lit les fichiers d'un snapshot (chemin → contenu JSON). Les médias sont lus à part. */
+/** Checks and reads a snapshot's files (path → JSON content). Media are read separately. */
 export function parseSnapshot(files: Map<string, string>, media: string[] = []): Snapshot {
   const json = (path: string) => {
     try {
       return JSON.parse(files.get(path)!);
     } catch {
-      throw new SyncError(`Snapshot invalide : ${path} n'est pas du JSON.`);
+      throw new SyncError(`Invalid snapshot: ${path} is not JSON.`);
     }
   };
-  if (!files.has("review.json")) throw new SyncError("Snapshot invalide : review.json manquant.");
+  if (!files.has("review.json")) throw new SyncError("Invalid snapshot: review.json is missing.");
   const s: Snapshot = { review: readReview(json("review.json")), threads: [], rounds: [], manifests: [], media: [] };
   for (const path of [...files.keys()].sort(cmp)) {
     const m = /^(threads|rounds|manifests)\/([a-z2-7]{10})\.json$/.exec(path);
@@ -474,20 +474,20 @@ export function parseSnapshot(files: Map<string, string>, media: string[] = []):
     else if (m[1] === "rounds") s.rounds.push(readRound(path, raw));
     else s.manifests.push(readManifest(path, raw));
     const last = m[1] === "threads" ? s.threads.at(-1)! : m[1] === "rounds" ? s.rounds.at(-1)! : s.manifests.at(-1)!;
-    if (last.uid !== m[2]) throw new SyncError(`Snapshot invalide : ${path} contient l'uid ${last.uid}.`);
+    if (last.uid !== m[2]) throw new SyncError(`Invalid snapshot: ${path} contains uid ${last.uid}.`);
   }
   s.media = media.filter((id) => MEDIA_ID.test(id)).sort(cmp);
   return s;
 }
 
-/* ---------- fusion ---------- */
+/* ---------- merge ---------- */
 
 const ACTION_STATUS: Record<CommentAction, ThreadStatus> = { fixed: "fixed", dispute: "disputed", resolve: "resolved", reopen: "open" };
 
 /**
- * Statut d'un fil recalculé à partir des actions publiées, dans l'ordre de `at` (départ « open »),
- * puis des brouillons locaux, dans leur ordre. Le statut d'avant chaque brouillon est mis à jour :
- * le supprimer rétablit bien le statut publié.
+ * A thread's status recomputed from the published actions, in `at` order (starting from "open"),
+ * then from the local drafts, in their order. The status before each draft is updated, so
+ * deleting the draft restores the published status.
  */
 export function recomputeStatus(t: Thread): void {
   const first = t.comments[0];
@@ -504,7 +504,7 @@ export function recomputeStatus(t: Thread): void {
   t.status = status;
 }
 
-/** Clé d'une révision : son sha de tête et son rang parmi les révisions de même tête (une branche peut revenir en arrière). */
+/** A revision's key: its head sha and its rank among the revisions with the same head (a branch can go back). */
 function keyed<T extends SnapshotRevision>(list: T[]): { key: string; rev: T }[] {
   const seen = new Map<string, number>();
   return [...list]
@@ -516,7 +516,7 @@ function keyed<T extends SnapshotRevision>(list: T[]): { key: string; rev: T }[]
     });
 }
 
-/** Révision active quand l'élément a été écrit : la dernière de cette tête avant `at`, sinon la première. */
+/** The revision active when the item was written: the last one with this head before `at`, otherwise the first. */
 function resolveRevision(revs: Revision[], sha: string, at: string): number {
   const same = revs.filter((v) => v.head === sha);
   if (!same.length) return revs.at(-1)!.n;
@@ -527,13 +527,13 @@ const metaKey = (m: { title: string; description: string; state: string; maxRoun
   stableJson([m.title, m.description, m.state, m.maxRounds]);
 
 /**
- * Fusionne un snapshot dans une revue locale (modifiée sur place). Idempotente et indépendante
- * de l'ordre : fusionner A puis B ou B puis A donne le même contenu partagé. Les brouillons
- * locaux, `viewed` et `cursors` sont conservés tels quels.
+ * Merges a snapshot into a local review (modified in place). Idempotent and order-independent:
+ * merging A then B or B then A gives the same shared content. Local drafts, `viewed` and
+ * `cursors` are kept as they are.
  */
 export function mergeInto(r: Review, s: Snapshot): void {
-  if (r.uid !== s.review.uid) throw new SyncError(`Snapshot de la revue ${s.review.uid}, pas de ${r.uid}.`);
-  // Métadonnées : la plus récente gagne ; à égalité, un ordre fixe départage.
+  if (r.uid !== s.review.uid) throw new SyncError(`Snapshot of review ${s.review.uid}, not ${r.uid}.`);
+  // Metadata: the most recent wins; on a tie, a fixed order decides.
   const mine = r.metaAt ?? r.createdAt;
   const theirs = s.review;
   if (theirs.metaAt > mine || (theirs.metaAt === mine && metaKey(theirs) > metaKey(r))) {
@@ -541,7 +541,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
   } else r.metaAt = mine;
   r.shared ??= { head: theirs.head, base: theirs.base };
 
-  // Participants : union par pid ; un arrêt ne s'annule pas, le plus ancien gagne.
+  // Participants: union by pid; a stop is never undone, the oldest one wins.
   const people = new Map((r.participants ??= []).map((p) => [p.pid, p]));
   for (const sp of theirs.participants) {
     const p = people.get(sp.pid);
@@ -555,16 +555,16 @@ export function mergeInto(r: Review, s: Snapshot): void {
   }
   r.participants.sort(byJoin);
   dedupeNames(r.participants);
-  // Dernier « relancer les revues » : le plus récent gagne.
+  // Last "Relaunch reviewers": the most recent wins.
   if (theirs.relaunchedAt && (!r.relaunchedAt || theirs.relaunchedAt > r.relaunchedAt)) r.relaunchedAt = theirs.relaunchedAt;
-  // Un reviewer arrivé avant la relance (sur cette machine ou une autre : sa machine ne la
-  // connaissait pas encore) ne relit plus : il est arrêté comme s'il avait été là au moment de la
-  // relance (même date partout : fusion stable).
+  // A reviewer that joined before the relaunch (on this machine or another one that did not know
+  // about it yet) no longer reviews: it is stopped as if it had been there at the time of the
+  // relaunch (same date everywhere: stable merge).
   if (r.relaunchedAt) {
     for (const p of r.participants) if (!p.stopped && beforeRelaunch(r, p)) p.stopped = { at: r.relaunchedAt, reason: "relaunched" };
   }
 
-  // Révisions : union par sha de tête (et rang), numérotées dans l'ordre de `at`.
+  // Revisions: union by head sha (and rank), numbered in `at` order.
   const local = keyed(r.revisions);
   const merged = new Map<string, SnapshotRevision>();
   for (const { key, rev } of [...local, ...keyed(theirs.revisions)]) {
@@ -580,7 +580,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
   for (const m of r.manifests) m.revision = re(m.revision);
   r.revisions = order.map(([, v], i) => ({ n: i + 1, head: v.head, base: v.base, at: v.at }));
 
-  // Fils et commentaires : union par uid. Un fil importé prend le numéro T suivant.
+  // Threads and comments: union by uid. An imported thread takes the next T number.
   const threads = new Map(r.threads.map((t) => [t.uid, t]));
   let nextT = r.threads.reduce((m, t) => Math.max(m, t.id), 0) + 1;
   for (const st of [...s.threads].sort((a, b) => cmp(a.createdAt, b.createdAt) || cmp(a.uid, b.uid))) {
@@ -622,14 +622,14 @@ export function mergeInto(r: Review, s: Snapshot): void {
         ...(sc.fixedIn ? { fixedIn: sc.fixedIn } : {}),
         ...(sc.suggestion !== undefined ? { suggestion: sc.suggestion } : {}),
       };
-      // Le premier commentaire du snapshot porte le texte du fil : il reste en tête.
+      // The snapshot's first comment holds the thread's text: it stays first.
       if (sc === st.comments[0] && !t.comments.length) t.comments.unshift(c);
       else t.comments.push(c);
     }
   }
   for (const t of r.threads) recomputeStatus(t);
 
-  // Rounds : union par uid, rangés par date.
+  // Rounds: union by uid, sorted by date.
   const rounds = new Set(r.rounds.map((x) => x.uid));
   const commentId = (tuid: Uid, cuid: Uid): [number, number] | null => {
     const t = threads.get(tuid);
@@ -655,7 +655,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
   }
   r.rounds.sort(byAt);
 
-  // Manifestes : union par uid, versions renumérotées dans l'ordre de `at`.
+  // Manifests: union by uid, versions renumbered in `at` order.
   const manifests = new Set(r.manifests.map((m) => m.uid));
   for (const sm of s.manifests) {
     if (manifests.has(sm.uid)) continue;
@@ -674,28 +674,28 @@ export function mergeInto(r: Review, s: Snapshot): void {
 }
 
 /**
- * Deux machines peuvent donner le même nom à deux participants (« reviewer 1 » de chaque côté).
- * Dans l'ordre d'arrivée, le plus récent prend un suffixe tiré de son pid : la règle ne dépend que
- * du contenu partagé, les deux machines convergent.
+ * Two machines can give the same name to two participants ("reviewer 1" on each side). In order
+ * of arrival, the most recent one takes a suffix drawn from its pid: the rule depends only on the
+ * shared content, so both machines converge.
  */
 export function dedupeNames(participants: Participant[]): void {
   const taken = new Set<string>();
   for (const p of participants) {
-    // 4 caractères du pid suffisent en pratique ; le pid entier, unique, en dernier recours.
+    // 4 characters of the pid are enough in practice; the whole pid, which is unique, as a last resort.
     if (taken.has(p.name.toLowerCase())) p.name = `${p.name} (${p.pid.slice(0, 4)})`;
     if (taken.has(p.name.toLowerCase())) p.name = `${p.name} (${p.pid})`;
     taken.add(p.name.toLowerCase());
   }
 }
 
-/** Variante pure : renvoie une copie fusionnée. */
+/** Pure variant: returns a merged copy. */
 export function mergeSnapshot(local: Review, s: Snapshot): Review {
   const r = structuredClone(local);
   mergeInto(r, s);
   return r;
 }
 
-/** Revue locale créée à partir d'un snapshot dont l'uid est inconnu ici. */
+/** A local review created from a snapshot whose uid is unknown here. */
 export function reviewFromSnapshot(id: number, s: Snapshot, now = new Date().toISOString()): Review {
   const m = s.review;
   const r: Review = {

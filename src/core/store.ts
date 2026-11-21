@@ -9,13 +9,13 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 export class StoreError extends Error {}
 
 /**
- * Stockage des revues dans <git-common-dir>/loopreview : jamais versionné, jamais poussé,
- * partagé entre les worktrees. Chaque écriture se fait sous verrou (plusieurs agents peuvent
- * écrire en même temps) puis par renommage atomique.
+ * Review storage in <git-common-dir>/loopreview: never versioned, never pushed, shared between
+ * worktrees. Every write happens under a lock (several agents can write at the same time) and
+ * then through an atomic rename.
  */
 export class Store {
   readonly reviewsDir: string;
-  /** Vrai pendant une écriture sous verrou (le verrou n'est pas réentrant). */
+  /** True during a write under the lock (the lock is not reentrant). */
   private locked = false;
 
   constructor(readonly dir: string) {
@@ -31,7 +31,7 @@ export class Store {
     return join(this.reviewsDir, `${id}.json`);
   }
 
-  /** Médias du manifeste d'une revue, nommés par identifiant de média. */
+  /** Manifest media of a review, named by media id. */
   mediaDir(id: number) {
     return join(this.dir, "media", String(id));
   }
@@ -48,8 +48,8 @@ export class Store {
   get(id: number): Review | null {
     const r = this.read(id);
     if (!r || !ensureShareFields(r)) return r;
-    // Revue enregistrée avant le partage : ses uid sont tirés une seule fois et enregistrés tout de
-    // suite, sinon deux lectures donneraient deux uid différents. Sous verrou, l'écriture en cours s'en charge.
+    // Review saved before sharing existed: its uids are drawn once and saved right away, otherwise
+    // two reads would give two different uids. Under the lock, the write in progress takes care of it.
     if (this.locked) return r;
     return this.withLock(() => {
       const fresh = this.read(id);
@@ -59,7 +59,7 @@ export class Store {
     });
   }
 
-  /** Revues dont l'uid commence par `prefix`. */
+  /** Reviews whose uid starts with `prefix`. */
   findByUid(prefix: string): Review[] {
     return this.list().filter((r) => r.uid.startsWith(prefix));
   }
@@ -68,7 +68,7 @@ export class Store {
     for (let attempt = 0; ; attempt++) {
       try {
         const r = JSON.parse(readFileSync(this.file(id), "utf8")) as Review;
-        // Revues enregistrées avant le manifeste, avant les participants.
+        // Reviews saved before manifests, before participants.
         r.manifests ??= [];
         r.participants ??= [];
         return r;
@@ -83,7 +83,7 @@ export class Store {
 
   require(id: number): Review {
     const r = this.get(id);
-    if (!r) throw new StoreError(`Revue #${id} introuvable.`);
+    if (!r) throw new StoreError(`Review #${id} not found.`);
     return r;
   }
 
@@ -103,7 +103,7 @@ export class Store {
     });
   }
 
-  /** Lit, modifie et réécrit une revue sous verrou. */
+  /** Reads, modifies and rewrites a review under the lock. */
   update<T>(id: number, fn: (r: Review) => T): T {
     return this.withLock(() => {
       const r = this.require(id);
@@ -114,13 +114,13 @@ export class Store {
     });
   }
 
-  /* ---------- local.json : clés et contacts des participants de cette machine ---------- */
+  /* ---------- local.json: keys and contacts of this machine's participants ---------- */
 
   get localFile() {
     return join(this.dir, "local.json");
   }
 
-  /** Clés de participants créées sur cette machine (jamais partagées). */
+  /** Participant keys created on this machine (never shared). */
   readLocal(): LocalData {
     try {
       const d = JSON.parse(readFileSync(this.localFile, "utf8")) as Partial<LocalData>;
@@ -131,7 +131,7 @@ export class Store {
     }
   }
 
-  /** Lit, modifie et réécrit local.json, sous le même verrou que les revues. */
+  /** Reads, modifies and rewrites local.json, under the same lock as the reviews. */
   updateLocal<T>(fn: (d: LocalData) => T): T {
     return this.withLock(() => {
       const d = this.readLocal();
@@ -141,7 +141,7 @@ export class Store {
     });
   }
 
-  /** Comme update, mais n'écrit que si `fn` renvoie true (rien à fusionner : la revue reste intacte). */
+  /** Like update, but only writes if `fn` returns true (nothing to merge: the review stays untouched). */
   modify(id: number, fn: (r: Review) => boolean): boolean {
     return this.withLock(() => {
       const r = this.require(id);
@@ -184,7 +184,7 @@ export class Store {
             continue;
           }
         } catch {}
-        if (Date.now() - started > 10_000) throw new StoreError(`Le stockage est verrouillé (${lock}).`);
+        if (Date.now() - started > 10_000) throw new StoreError(`The storage is locked (${lock}).`);
         sleep(15 + Math.random() * 20);
       }
     }

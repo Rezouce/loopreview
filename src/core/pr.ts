@@ -9,24 +9,24 @@ import { ReviewError, type Reviews } from "./reviews.ts";
 import { Share } from "./share.ts";
 
 /**
- * Création de la pull request GitHub (§7), commune à `lr create-pr` et au bouton « Créer la PR » de
- * l'interface : mêmes refus, même corps, même commande gh, puis partage de la revue.
+ * Creating the GitHub pull request, shared by `lr create-pr` and the web UI's "Create PR" button:
+ * same refusals, same body, same gh command, then sharing of the review.
  */
 
 export interface PrPlan {
   review: Review;
   summary: ReviewSummary;
-  /** Corps de la PR (Markdown). */
+  /** PR body (Markdown). */
   body: string;
-  /** Arguments de gh, sans le corps (`--body-file` est ajouté à la création). */
+  /** gh arguments, without the body (`--body-file` is added at creation). */
   args: string[];
-  /** La commande telle qu'affichée, avec `--body-file <corps>`. */
+  /** The command as displayed, with `--body-file <body>`. */
   command: string;
-  /** Pourquoi la branche n'est pas prête à servir de tête de PR (pas poussée, pas à jour), ou null. */
+  /** Why the branch is not ready to be the PR head (not pushed, not up to date), or null. */
   notPushed: string | null;
 }
 
-/** Lance gh : remplacé dans les tests, qui n'ont pas de GitHub. */
+/** Runs gh: replaced in tests, which have no GitHub. */
 export type GhRunner = (args: string[], cwd: string) => { status: number | null; stdout: string; stderr: string; error?: NodeJS.ErrnoException };
 
 export const runGh: GhRunner = (args, cwd) => {
@@ -34,58 +34,58 @@ export const runGh: GhRunner = (args, cwd) => {
   return { status: res.status, stdout: res.stdout ?? "", stderr: res.stderr ?? "", error: res.error as NodeJS.ErrnoException | undefined };
 };
 
-/** La branche est-elle poussée et à jour sur son upstream ? Sinon, la commande qui le fait. */
+/** Is the branch pushed and up to date on its upstream? If not, the command that does it. */
 export function branchPushed(root: string, branch: string): string | null {
   let upstream: string;
   try {
     upstream = g.git(root, ["rev-parse", "--abbrev-ref", `${branch}@{upstream}`]).trim();
   } catch (e) {
-    if (e instanceof g.GitError && e.status !== null) return `la branche ${branch} n'est pas poussée : git push -u origin ${branch}`;
+    if (e instanceof g.GitError && e.status !== null) return `the branch ${branch} is not pushed: git push -u origin ${branch}`;
     throw e;
   }
-  if (g.revParse(root, upstream) !== g.revParse(root, branch)) return `la branche ${branch} n'est pas à jour sur ${upstream} : git push`;
+  if (g.revParse(root, upstream) !== g.revParse(root, branch)) return `the branch ${branch} is not up to date on ${upstream}: git push`;
   return null;
 }
 
 /**
- * Ce que ferait la création de la PR : refus si la branche locale est en retard sur la tête publiée
- * ou si la revue n'est pas prête (règle du §5 : le message dit pourquoi). La branche non poussée
- * n'est pas un refus ici (l'aperçu la signale), seulement à la création.
+ * What creating the PR would do: refused if the local branch is behind the published head or if the
+ * review is not ready (the message says why). An unpushed branch is not a refusal here (the preview
+ * flags it), only at creation.
  */
 export function planPr(reviews: Reviews, r: Review): PrPlan {
   const s = reviews.summary(r);
-  // Sans branche, ni upstream ni tête de PR : il faut d'abord la rattacher.
+  // Without a branch, there is no upstream and no PR head: it must be linked first.
   if (s.branchMissing) {
     throw new ReviewError(
-      `La branche ${r.head} n'existe plus ici : rattachez la revue à une branche locale (onglet Activité de lr serve, ` +
-        "ou lr publish --key <clé> --file p.json --branch <branche>), puis créez la PR.",
+      `The branch ${r.head} no longer exists here: link the review to a local branch (Activity tab of lr serve, ` +
+        "or lr publish --key <key> --file p.json --branch <branch>), then create the PR.",
       409,
     );
   }
-  // Rien n'est perdu, mais la PR partirait d'une branche qui n'a pas ce qui a été relu.
+  // Nothing is lost, but the PR would start from a branch that lacks what was reviewed.
   if (s.branchBehind) {
     const head = r.revisions.find((x) => x.n === s.published)!.head;
-    throw new ReviewError(`La branche locale ${r.head} est en retard sur la tête publiée. ${behindAdvice(head)}`, 409);
+    throw new ReviewError(`The local branch ${r.head} is behind the published head. ${behindAdvice(head)}`, 409);
   }
-  if (!s.readyForPr) throw new ReviewError(`La revue #${r.id} n'est pas prête pour la PR : ${s.notReady}.`, 409);
+  if (!s.readyForPr) throw new ReviewError(`Review #${r.id} is not ready for PR: ${s.notReady}.`, 409);
   const args = ["pr", "create", "--base", r.base, "--head", r.head, "--title", r.title];
   return {
     review: r,
     summary: s,
     body: prBody(r, s),
     args,
-    command: `gh ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")} --body-file <corps>`,
+    command: `gh ${args.map((a) => (/\s/.test(a) ? JSON.stringify(a) : a)).join(" ")} --body-file <body>`,
     notPushed: branchPushed(reviews.root, r.head),
   };
 }
 
 export interface PrResult {
   url: string;
-  /** Partage de la revue après la PR : un échec est signalé, il n'annule pas la PR. */
+  /** Sharing of the review after the PR: a failure is reported, it does not cancel the PR. */
   share: { remote: string | null } | { error: string };
 }
 
-/** Crée la PR avec gh, puis pousse la revue (`Share.push`). */
+/** Creates the PR with gh, then pushes the review (`Share.push`). */
 export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrResult {
   const plan = planPr(reviews, r);
   if (plan.notPushed) throw new ReviewError(plan.notPushed, 409);
@@ -96,10 +96,10 @@ export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrR
   try {
     const res = gh([...plan.args, "--body-file", file], reviews.root);
     if (res.error?.code === "ENOENT") {
-      throw new ReviewError("gh (GitHub CLI) est introuvable : installez-le (https://cli.github.com), connectez-vous avec gh auth login, puis réessayez.", 503);
+      throw new ReviewError("gh (GitHub CLI) not found: install it (https://cli.github.com), sign in with gh auth login, then try again.", 503);
     }
-    if (res.error) throw new ReviewError(`Impossible de lancer gh : ${res.error.message}`, 503);
-    if (res.status !== 0) throw new ReviewError(res.stderr.trim() || "gh pr create a échoué.", 502);
+    if (res.error) throw new ReviewError(`Cannot run gh: ${res.error.message}`, 503);
+    if (res.status !== 0) throw new ReviewError(res.stderr.trim() || "gh pr create failed.", 502);
     url = res.stdout.trim().split("\n").pop()?.trim() ?? "";
   } finally {
     rmSync(dir, { recursive: true, force: true });

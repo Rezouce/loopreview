@@ -8,15 +8,15 @@ import { sameTarget, targetKey, targetOrder, targetTab } from "../web/targets.ts
 
 const diagram: ManifestDiagram = {
   id: "domain",
-  title: "Modèle",
+  title: "Model",
   nodes: [
-    { id: "Comment", label: "Comment", status: "added", component: "comments", note: "texte, auteur" },
+    { id: "Comment", label: "Comment", status: "added", component: "comments", note: "text, author" },
     { id: "Article", status: "modified" },
     { id: "User", status: "unchanged" },
     { id: "Legacy", label: "<b>Legacy</b>", status: "removed" },
   ],
   edges: [
-    { from: "Comment", to: "Article", label: "appartient à", status: "added" },
+    { from: "Comment", to: "Article", label: "belongs to", status: "added" },
     { from: "Article", to: "User", status: "unchanged" },
     { from: "Legacy", to: "Article", status: "removed" },
     { from: "Article", to: "Legacy", status: "unchanged" },
@@ -33,7 +33,7 @@ const manifest: ManifestView = {
     data: {
       version: 1,
       components: [
-        { id: "comments", name: "Commentaires", status: "added", files: ["src/comments/**"] },
+        { id: "comments", name: "Comments", status: "added", files: ["src/comments/**"] },
         { id: "articles", name: "Articles", status: "modified", files: ["src/**/*.ts"] },
       ],
       diagrams: [diagram],
@@ -50,20 +50,20 @@ const files = ["src/comments/service.ts", "src/comments/model.ts", "src/articles
 
 const thread = (target: ThreadView["target"], status: ThreadView["status"] = "open") => ({ target, status }) as ThreadView;
 
-describe("interface : adresses de la revue", () => {
-  it("lit l'onglet dans l'adresse", () => {
+describe("UI: review URLs", () => {
+  it("reads the tab from the URL", () => {
     expect(parseReviewHash("#/p/ab12/r/3")).toEqual({ pid: "ab12", id: 3, tab: null });
     expect(parseReviewHash("#/p/ab12/r/3/overview")?.tab).toBe("overview");
     expect(parseReviewHash("#/p/ab12/r/3/architecture")?.tab).toBe("architecture");
     expect(parseReviewHash("#/p/ab12/r/3/code")?.tab).toBe("code");
     expect(parseReviewHash("#/p/ab12/r/3/activity")?.tab).toBe("activity");
-    // Ancien nom de l'onglet Code.
+    // Former name of the Code tab.
     expect(parseReviewHash("#/p/ab12/r/3/files")?.tab).toBe("code");
     expect(parseReviewHash("#/p/ab12/r/3/nope")).toBeNull();
     expect(parseReviewHash("#/p/ab12")).toBeNull();
   });
 
-  it("écrit l'adresse et choisit l'onglet par défaut", () => {
+  it("writes the URL and picks the default tab", () => {
     expect(reviewHash("ab12", 3, "architecture")).toBe("#/p/ab12/r/3/architecture");
     expect(reviewHash("ab12", 3, null)).toBe("#/p/ab12/r/3");
     expect(defaultTab(true)).toBe("overview");
@@ -71,43 +71,43 @@ describe("interface : adresses de la revue", () => {
   });
 });
 
-describe("interface : schémas", () => {
-  it("ne mélange pas les placements de deux revues qui ont un schéma de même id", () => {
-    const other: ManifestDiagram = { id: diagram.id, title: "Autre", nodes: [{ id: "Seul", status: "added" }], edges: [] };
+describe("UI: diagrams", () => {
+  it("does not mix up the layouts of two reviews that have a diagram with the same id", () => {
+    const other: ManifestDiagram = { id: diagram.id, title: "Other", nodes: [{ id: "Alone", status: "added" }], edges: [] };
     const a = diagramLayout({ version: 1, diagrams: [diagram] }, 1, diagram.id, "changes")!;
     const b = diagramLayout({ version: 1, diagrams: [other] }, 1, diagram.id, "changes")!;
     expect(a).not.toBe(b);
-    expect(JSON.stringify(b)).toContain("Seul");
+    expect(JSON.stringify(b)).toContain("Alone");
     expect(JSON.stringify(b)).not.toContain("Comment");
   });
 
-  it("filtre les nœuds et les arêtes selon le mode", () => {
+  it("filters nodes and edges by mode", () => {
     const ids = (mode: "changes" | "before" | "after") => filterDiagram(diagram, mode).nodes.map((n) => n.id);
     expect(ids("changes")).toEqual(["Comment", "Article", "User", "Legacy"]);
     expect(ids("before")).toEqual(["Article", "User", "Legacy"]);
     expect(ids("after")).toEqual(["Comment", "Article", "User"]);
-    // Une arête disparaît avec son statut ou avec l'une de ses extrémités.
+    // An edge disappears with its status or with one of its ends.
     const edges = (mode: "changes" | "before" | "after") => filterDiagram(diagram, mode).edges.map((e) => `${e.from}>${e.to}`);
     expect(edges("before")).toEqual(["Article>User", "Legacy>Article", "Article>Legacy"]);
     expect(edges("after")).toEqual(["Comment>Article", "Article>User"]);
   });
 
-  it("dimensionne les nœuds d'après leurs textes, dans des bornes", () => {
+  it("sizes nodes from their texts, within bounds", () => {
     expect(nodeBox({ id: "a", status: "added" }).width).toBe(96);
-    const long = nodeBox({ id: "x", label: "Un libellé vraiment très long pour une seule boîte de schéma", status: "added" });
+    const long = nodeBox({ id: "x", label: "A really very long label for a single diagram box", status: "added" });
     expect(long.width).toBe(220);
     expect(long.label.endsWith("…")).toBe(true);
     expect(nodeBox({ id: "a", status: "added", note: "n" }).height).toBeGreaterThan(nodeBox({ id: "a", status: "added" }).height);
   });
 
-  it("prépare l'entrée du placement : tailles, libellés et statuts par défaut", () => {
-    const input = layoutInput({ ...diagram, edges: [{ from: "Comment", to: "Article", label: "appartient à" } as never] }, "changes");
+  it("prepares the layout input: sizes, labels and default statuses", () => {
+    const input = layoutInput({ ...diagram, edges: [{ from: "Comment", to: "Article", label: "belongs to" } as never] }, "changes");
     expect(input.nodes.map((n) => n.fullLabel)).toEqual(["Comment", "Article", "User", "<b>Legacy</b>"]);
-    expect(input.edges[0]).toMatchObject({ status: "unchanged", labelText: "appartient à", key: "e0", height: 16 });
+    expect(input.edges[0]).toMatchObject({ status: "unchanged", labelText: "belongs to", key: "e0", height: 16 });
     expect(input.edges[0]!.width).toBeGreaterThan(0);
   });
 
-  it("place les nœuds sans chevauchement et dans les bornes", () => {
+  it("places nodes without overlap and within bounds", () => {
     const L = layoutDiagram(layoutInput(diagram, "changes"));
     expect(L.nodes).toHaveLength(4);
     for (const n of L.nodes) {
@@ -125,7 +125,7 @@ describe("interface : schémas", () => {
     expect(layoutDiagram({ nodes: [], edges: [] })).toEqual({ width: 0, height: 0, nodes: [], edges: [] });
   });
 
-  it("dessine le SVG : statuts, pointillés en mode Changements, badges, échappement", () => {
+  it("draws the SVG: statuses, dashes in Changes mode, badges, escaping", () => {
     const L = layoutDiagram(layoutInput(diagram, "changes"));
     const svg = diagramSVG(L, { uid: "dg0", diagramId: "domain", mode: "changes", badge: (n) => (n.id === "Comment" ? 3 : 0), selected: { node: "Article" }, zoom: null });
     expect(svg).toContain('class="dn s-removed dash"');
@@ -140,16 +140,16 @@ describe("interface : schémas", () => {
     expect(before).toContain("width:500px");
   });
 
-  it("trace une courbe par les points de dagre", () => {
+  it("draws a curve through the dagre points", () => {
     expect(edgePath([])).toBe("");
     expect(edgePath([{ x: 0, y: 0 }, { x: 10, y: 10 }])).toBe("M0 0 L10 10");
     expect(edgePath([{ x: 0, y: 0 }, { x: 10, y: 10 }, { x: 20, y: 0 }])).toBe("M0 0 Q10 10 15 5 L20 0");
   });
 });
 
-describe("interface : références et cibles", () => {
-  it("relie une référence à un composant, un fichier ou un symbole", () => {
-    expect(classifyRef("comments", manifest, files)).toEqual({ kind: "component", id: "comments", name: "Commentaires" });
+describe("UI: references and targets", () => {
+  it("links a reference to a component, a file or a symbol", () => {
+    expect(classifyRef("comments", manifest, files)).toEqual({ kind: "component", id: "comments", name: "Comments" });
     expect(classifyRef("README.md", manifest, files)).toEqual({ kind: "file", path: "README.md" });
     expect(classifyRef("src/comments/service.ts#CommentService.create", manifest, files)).toEqual({
       kind: "file",
@@ -157,12 +157,12 @@ describe("interface : références et cibles", () => {
       line: 5,
       symbol: "CommentService.create",
     });
-    // Symbole inconnu : le fichier seul.
-    expect(classifyRef("src/comments/service.ts#Autre", manifest, files)).toEqual({ kind: "file", path: "src/comments/service.ts", symbol: "Autre" });
+    // Unknown symbol: the file alone.
+    expect(classifyRef("src/comments/service.ts#Other", manifest, files)).toEqual({ kind: "file", path: "src/comments/service.ts", symbol: "Other" });
     expect(classifyRef("db/absent.sql", manifest, files)).toEqual({ kind: "text" });
   });
 
-  it("identifie les cibles et leur onglet", () => {
+  it("identifies targets and their tab", () => {
     expect(targetKey({ type: "node", diagram: "d", id: "n" })).toBe("node:d/n");
     expect(sameTarget({ type: "attention", index: 1 }, { type: "attention", index: 1 })).toBe(true);
     expect(sameTarget({ type: "media", id: "a" }, { type: "component", id: "a" })).toBe(false);
@@ -175,13 +175,13 @@ describe("interface : références et cibles", () => {
     expect(targetOrder({ type: "component", id: "comments" }, m)).toBeLessThan(targetOrder({ type: "component", id: "articles" }, m));
   });
 
-  it("range les fichiers du diff dans le premier composant qui correspond", () => {
+  it("puts the diff files in the first matching component", () => {
     const comps = manifest.current.data.components;
     expect(componentFiles(comps, files, "comments").map((f) => f.path)).toEqual(["src/comments/service.ts", "src/comments/model.ts"]);
     expect(componentFiles(comps, files, "articles").map((f) => f.path)).toEqual(["src/articles/page.ts"]);
   });
 
-  it("compte les fils ouverts d'un nœud et de son composant", () => {
+  it("counts the open threads of a node and of its component", () => {
     const threads = [
       thread({ type: "node", diagram: "domain", id: "Comment" }),
       thread({ type: "component", id: "comments" }),
@@ -194,22 +194,22 @@ describe("interface : références et cibles", () => {
   });
 });
 
-describe("interface : zoom sur les captures", () => {
+describe("UI: screenshot zoom", () => {
   const url = (mid: string) => `/media/${mid}`;
 
-  it("propose l'avant puis l'après quand la capture a les deux images", () => {
-    const shots = lightboxShots({ id: "code", title: "Onglet Code", before: "a1.png", after: "b2.png" }, url);
+  it("offers before then after when the screenshot has both images", () => {
+    const shots = lightboxShots({ id: "code", title: "Code tab", before: "a1.png", after: "b2.png" }, url);
     expect(shots).toEqual([
-      { side: "before", label: "Avant", src: "/media/a1.png", alt: "Onglet Code (avant)" },
-      { side: "after", label: "Après", src: "/media/b2.png", alt: "Onglet Code (après)" },
+      { side: "before", label: "Before", src: "/media/a1.png", alt: "Code tab (before)" },
+      { side: "after", label: "After", src: "/media/b2.png", alt: "Code tab (after)" },
     ]);
   });
 
-  it("n'a qu'une image quand la capture n'a qu'un côté", () => {
+  it("has a single image when the screenshot has a single side", () => {
     expect(lightboxShots({ id: "x", title: "X", after: "b2.png" }, url).map((s) => s.side)).toEqual(["after"]);
   });
 
-  it("laisse les vidéos hors du zoom", () => {
+  it("leaves videos out of the zoom", () => {
     expect(lightboxShots({ id: "x", title: "X", before: "a1.png", after: "b2.mp4" }, url).map((s) => s.side)).toEqual(["before"]);
   });
 });

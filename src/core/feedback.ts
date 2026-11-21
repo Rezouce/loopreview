@@ -2,27 +2,27 @@ import { nameIn } from "./approval.ts";
 import { targetLabel, targetSection } from "./manifest.ts";
 import type { Actor, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
-/** Où se trouve un fil dans la révision du message (après commits et renommages). */
+/** Where a thread sits in the message's revision (after commits and renames). */
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
 const anchor: Placer = (t) => ({ path: t.path, start: t.start, end: t.end, side: t.side, outdated: false });
 
 export const KIND_LABEL: Record<Kind, string> = {
-  fix: "À corriger",
+  fix: "To fix",
   suggest: "Suggestion",
   question: "Question",
-  nit: "Détail",
-  praise: "Bien vu",
+  nit: "Nit",
+  praise: "Praise",
 };
 export const VERDICT_LABEL: Record<Verdict, string> = {
-  comment: "Commentaires",
-  approve: "Approuvé",
-  changes: "Changements demandés",
+  comment: "Comments",
+  approve: "Approved",
+  changes: "Changes requested",
 };
 export const ACTION_LABEL: Record<CommentAction, string> = {
-  fixed: "Marqué corrigé",
-  dispute: "Contesté",
-  resolve: "Résolu",
-  reopen: "Rouvert",
+  fixed: "Marked fixed",
+  dispute: "Disputed",
+  resolve: "Resolved",
+  reopen: "Reopened",
 };
 
 const LANG: Record<string, string> = {
@@ -34,12 +34,12 @@ const LANG: Record<string, string> = {
 export const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase() ?? ""] ?? "";
 
 export const lineLabel = (t: Pick<Thread, "start" | "end" | "side">) =>
-  (t.start === t.end ? `L${t.start}` : `L${t.start}-${t.end}`) + (t.side === "old" ? " (ancienne version)" : "");
+  (t.start === t.end ? `L${t.start}` : `L${t.start}-${t.end}`) + (t.side === "old" ? " (old version)" : "");
 
 const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
 
 export interface FeedbackInput {
-  /** `participants` : les noms affichés des agents viennent de leur participant (par pid). */
+  /** `participants`: the display names of agents come from their participant (by pid). */
   review: Pick<Review, "id" | "title" | "base" | "head"> & { participants?: Participant[] };
   author: Actor;
   role: Round["role"];
@@ -48,33 +48,33 @@ export interface FeedbackInput {
   revision: number;
   threads: Thread[];
   replies: { thread: Thread; comment: Comment }[];
-  /** Par défaut, l'ancrage d'origine du fil. */
+  /** By default, the thread's original anchor. */
   place?: Placer;
   scope?: RoundScope;
-  /** Manifeste courant : donne le titre des cibles des fils hors lignes. */
+  /** Current manifest: gives the title of the targets of threads not on code lines. */
   manifest?: Manifest | null;
 }
 
-/** Ordre des fils ciblés : celui du manifeste (résumé, points d'attention, médias, composants, schémas). */
+/** Order of targeted threads: that of the manifest (summary, attention points, media, components, diagrams). */
 const TARGET_RANK: Record<ThreadTarget["type"], number> = { summary: 0, attention: 1, media: 2, component: 3, node: 4 };
 const targetOrder = (t: ThreadTarget) => TARGET_RANK[t.type] * 10_000 + (t.type === "attention" ? t.index : 0);
 
-/** Le message Markdown qu'un agent reçoit pour une revue envoyée (ou à envoyer). */
+/** The Markdown message an agent receives for a round sent (or to be sent). */
 export function renderFeedback(i: FeedbackInput): string {
   const out: string[] = [];
   const id = i.review.id;
   const arch = i.scope === "architecture";
-  out.push(`# ${arch ? "Revue d'architecture" : "Revue locale"} #${id} : ${i.review.title}`);
-  // Un round de l'owner (agent avec pid) est une publication ; un auteur sans pid (revue créée depuis l'interface) répond.
+  out.push(`# ${arch ? "Architecture review" : "Local review"} #${id}: ${i.review.title}`);
+  // A round of the owner (agent with a pid) is a publication; an author without a pid (review created from the UI) replies.
   const authorWhat = i.author.pid
-    ? `publication de l'owner${arch ? " (revue d'architecture)" : ""}`
-    : arch ? "demande de revue d'architecture" : "réponse de l'auteur";
+    ? `owner publication${arch ? " (architecture review)" : ""}`
+    : arch ? "architecture review request" : "author's reply";
   const what = i.role === "author" ? authorWhat : VERDICT_LABEL[i.verdict];
   const name = (a: Actor) => nameIn(i.review.participants, a);
-  out.push(`${i.review.head} → ${i.review.base} · révision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
+  out.push(`${i.review.head} → ${i.review.base} · revision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
   if (i.body.trim()) out.push("", i.body.trim());
 
-  // Un fil ciblé est rangé sous sa section (`group`), dans l'ordre du manifeste ; un fil de code sous son fichier.
+  // A targeted thread goes under its section (`group`), in manifest order; a code thread under its file.
   type Item = { group: string; targeted: boolean; line: number; text: string };
   const items: Item[] = [];
   const place = i.place ?? anchor;
@@ -87,58 +87,58 @@ export function renderFeedback(i: FeedbackInput): string {
     const pos = place(t);
     const first = t.comments[0];
     const lang = langOf(t.path);
-    const parts = [`### T${t.id} · ${where(t, pos)} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (bloquant)" : ""}`];
-    if (pos.outdated) parts.push(`_Extrait de la révision ${t.revision} : ce code a changé depuis._`);
+    const parts = [`### T${t.id} · ${where(t, pos)} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (blocking)" : ""}`];
+    if (pos.outdated) parts.push(`_Excerpt from revision ${t.revision}: this code has changed since._`);
     if (t.snippet.length) {
       const code = t.snippet.map((s) => s.text).join("\n");
       parts.push(`${fence(code)}${lang}`, code, fence(code));
     }
-    if (t.quote) parts.push(`> « ${t.quote} »`, "");
+    if (t.quote) parts.push(`> "${t.quote}"`, "");
     if (first?.body) parts.push(first.body);
     if (first?.suggestion !== undefined) {
-      parts.push("", `Modification proposée (remplace ${lineLabel(pos)}) :`, `${fence(first.suggestion)}${lang}`, first.suggestion, fence(first.suggestion));
+      parts.push("", `Suggested change (replaces ${lineLabel(pos)}):`, `${fence(first.suggestion)}${lang}`, first.suggestion, fence(first.suggestion));
     }
     items.push({ ...slot(t, pos), text: parts.join("\n") });
   }
   for (const { thread: t, comment: c } of i.replies) {
     const pos = place(t);
-    const title = c.action ? ACTION_LABEL[c.action] : "Réponse";
-    const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (fil de ${name(t.author)})`];
+    const title = c.action ? ACTION_LABEL[c.action] : "Reply";
+    const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (thread by ${name(t.author)})`];
     const root = t.comments[0]?.body.split("\n")[0];
     if (root) parts.push(`> ${root}`, "");
     if (c.body) parts.push(c.body);
-    if (c.fixedIn) parts.push(`Corrigé dans ${c.fixedIn.slice(0, 10)}.`);
+    if (c.fixedIn) parts.push(`Fixed in ${c.fixedIn.slice(0, 10)}.`);
     if (c.suggestion !== undefined) parts.push("", `${fence(c.suggestion)}${langOf(t.path)}`, c.suggestion, fence(c.suggestion));
     items.push({ ...slot(t, pos), text: parts.join("\n") });
   }
-  // Vue d'ensemble, puis Architecture, puis les fichiers.
-  const sections = ["Vue d'ensemble", "Architecture"].filter((s) => items.some((x) => x.targeted && x.group === s));
+  // Overview, then Architecture, then the files.
+  const sections = ["Overview", "Architecture"].filter((s) => items.some((x) => x.targeted && x.group === s));
   const files = [...new Set(items.filter((x) => !x.targeted).map((x) => x.group))].sort();
   for (const [group, targeted] of [...sections.map((s) => [s, true] as const), ...files.map((p) => [p, false] as const)]) {
     out.push("", `## ${group}`);
     const list = items.filter((x) => x.group === group && x.targeted === targeted).sort((a, b) => a.line - b.line);
     for (const it of list) out.push("", it.text);
   }
-  if (!items.length && !i.body.trim()) out.push("", "_Aucun commentaire._");
+  if (!items.length && !i.body.trim()) out.push("", "_No comments._");
 
   out.push("", "---");
   if (i.role === "reviewer") {
     out.push(
-      `Pour répondre (owner) : ${arch ? "corrigez le manifeste" : "corrigez et committez"}, puis un seul ` +
-        `\`lr publish --key <votre clé> --file reponse.json\` avec \`replies\` (\`fixed\` et son \`commit\`, \`dispute\` et pourquoi, ` +
-        `ou une simple réponse)${arch ? " et le `manifest` corrigé" : ""}.`,
+      `To reply (owner): ${arch ? "fix the manifest" : "fix and commit"}, then a single ` +
+        `\`lr publish --key <your key> --file reply.json\` with \`replies\` (\`fixed\` and its \`commit\`, \`dispute\` and why, ` +
+        `or a plain reply)${arch ? " and the fixed `manifest`" : ""}.`,
     );
   } else {
     out.push(
-      `Pour relire (reviewer) : ${arch ? "lisez le manifeste" : "lisez le code de la révision publiée avec git"}, puis un seul ` +
-        `\`lr publish --key <votre clé> --file revue.json\` avec \`revision\`, \`verdict\` (approve, changes ou comment), ` +
-        `vos \`comments\` et vos \`replies\` (\`resolve\` ou \`reopen\`).`,
+      `To review (reviewer): ${arch ? "read the manifest" : "read the code of the published revision with git"}, then a single ` +
+        `\`lr publish --key <your key> --file round.json\` with \`publication\`, \`verdict\` (approve, changes or comment), ` +
+        `your \`comments\` and your \`replies\` (\`resolve\` or \`reopen\`).`,
     );
   }
   return out.join("\n") + "\n";
 }
 
-/** Rejoue un round publié à partir de l'état de la revue. */
+/** Replays a published round from the state of the review. */
 export function feedbackForRound(review: Review, round: Round, place?: Placer): string {
   const threads = review.threads.filter((t) => round.threadIds.includes(t.id));
   const replies = round.commentRefs

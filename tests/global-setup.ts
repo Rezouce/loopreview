@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /*
- * Tous les dossiers temporaires d'une exécution des tests (ceux des tests, et ceux que lr crée
- * lui-même : lr-notify-*, lr-pr-*…) vont dans un seul dossier, supprimé à la fin. Les processus
- * des tests sont lancés après cette mise en place et héritent des variables : os.tmpdir() les relit
- * à chaque appel.
+ * All the temporary folders of a test run (the tests' own, and those lr creates
+ * itself: lr-notify-*, lr-pr-*…) go into a single folder, deleted at the end. The test
+ * processes start after this setup and inherit the variables: os.tmpdir() reads them again
+ * on every call.
  */
 const VARS = ["TMPDIR", "TMP", "TEMP"] as const;
 

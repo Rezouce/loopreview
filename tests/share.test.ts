@@ -13,7 +13,7 @@ import { lines, lr, makeRepo, type Repo } from "./helpers.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
 const NOTIFY = "url:http://127.0.0.1:9/secret-hook";
-const humanB: Actor = { name: "Humain B", agent: false };
+const humanB: Actor = { name: "Human B", agent: false };
 
 let bare: string;
 let a: Repo;
@@ -22,12 +22,12 @@ let scratch: string;
 
 const gitIn = (dir: string, ...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
 
-/** Un clone de travail du dépôt nu, configuré comme makeRepo. */
+/** A working clone of the bare repository, configured like makeRepo. */
 function clone(): Repo {
   const dir = mkdtempSync(join(tmpdir(), "lr-clone-"));
   gitIn(dir, "clone", "-q", bare, ".");
   for (const [k, v] of [
-    ["user.name", "Humain B"],
+    ["user.name", "Human B"],
     ["user.email", "b@example.invalid"],
     ["commit.gpgsign", "false"],
     ["core.autocrlf", "false"],
@@ -70,7 +70,7 @@ afterEach(() => {
 
 const ok = async (dir: string, ...argv: string[]) => {
   const res = await lr(dir, ...argv);
-  if (res.code !== 0) throw new Error(`lr ${argv.join(" ")} : ${res.err}`);
+  if (res.code !== 0) throw new Error(`lr ${argv.join(" ")}: ${res.err}`);
   return res;
 };
 
@@ -81,7 +81,7 @@ const file = (data: unknown) => {
   return path;
 };
 
-/** Crée la revue de la branche courante de `repo` : clé de l'owner, id et uid. */
+/** Creates the review of the current branch of `repo`: owner key, id and uid. */
 async function create(repo: Repo, payload: Record<string, unknown> = {}) {
   const manifest = { version: 1, review: "code", summary: "Export CSV" };
   return (await ok(repo.dir, "publish", "--file", file({ title: "Export CSV", manifest, ...payload }), "--notify", NOTIFY, "--json")).json() as {
@@ -91,14 +91,14 @@ async function create(repo: Repo, payload: Record<string, unknown> = {}) {
   };
 }
 
-/** Revue sur A : manifeste avec média, un fil du reviewer, la réponse de l'owner. */
+/** Review on A: manifest with media, a reviewer thread, the owner's reply. */
 async function reviewOnA() {
   writeFileSync(join(scratch, "csv.png"), PNG);
-  const manifest = { version: 1, review: "code", summary: "Export CSV", media: [{ id: "csv", title: "Écran", after: "csv.png" }] };
+  const manifest = { version: 1, review: "code", summary: "Export CSV", media: [{ id: "csv", title: "Screen", after: "csv.png" }] };
   const owner = await create(a, { manifest });
   const reviewer = (await ok(a.dir, "start-reviewing", owner.uid, "--notify", "owner", "--json")).json().you.key as string;
-  await ok(a.dir, "publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Pas d'échappement" }] }));
-  await ok(a.dir, "publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", body: "Échappé" }] }));
+  await ok(a.dir, "publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping" }] }));
+  await ok(a.dir, "publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", body: "Escaped" }] }));
   return { ...owner, reviewer };
 }
 
@@ -111,11 +111,11 @@ const only = (repo: Repo) => {
 };
 const bareRef = (uid: string) => gitIn(bare, "rev-parse", "--verify", "--quiet", `refs/loopreview/${uid}`).trim();
 
-describe("partage entre deux clones", () => {
-  it("partage fils, rounds, manifeste, médias et participants, jamais les clés ni les contacts", async () => {
+describe("sharing between two clones", () => {
+  it("shares threads, rounds, manifest, media and participants, never keys or contacts", async () => {
     const { id, key, reviewer } = await reviewOnA();
-    // Un brouillon de l'humain reste sur A.
-    reviewsOf(a).addThread(id, { name: "Humain Test", agent: false }, { path: "src/csv.ts", start: 6, body: "Brouillon secret" });
+    // A human draft stays on A.
+    reviewsOf(a).addThread(id, { name: "Human Test", agent: false }, { path: "src/csv.ts", start: 6, body: "Secret draft" });
     const headBefore = a.git("rev-parse", "HEAD");
     const pushed = share(a).push([id]);
     expect(pushed.remote).toBe("origin");
@@ -131,16 +131,16 @@ describe("partage entre deux clones", () => {
     expect(tree.filter((p) => p.startsWith("manifests/"))).toHaveLength(1);
     expect(tree.filter((p) => p.startsWith("media/"))).toHaveLength(1);
     const json = tree.filter((p) => p.endsWith(".json")).map((p) => gitIn(bare, "show", `refs/loopreview/${uid}:${p}`)).join("\n");
-    expect(json).toContain("Pas d'échappement");
-    expect(json).not.toContain("Brouillon secret");
+    expect(json).toContain("No escaping");
+    expect(json).not.toContain("Secret draft");
     const meta = JSON.parse(gitIn(bare, "show", `refs/loopreview/${uid}:review.json`));
     expect(meta.participants.map((p: { role: string; name: string }) => [p.role, p.name])).toEqual([["owner", "owner"], ["reviewer", "reviewer 1"]]);
-    // Les clés (et leur secret) et les contacts restent dans local.json.
+    // Keys (and their secret) and contacts stay in local.json.
     for (const k of [key, reviewer]) expect(json).not.toContain(k.split(".")[2]);
     expect(json).not.toContain("secret-hook");
   }, 30_000);
 
-  it("importe la revue sur l'autre clone, à l'identique, sans les clés", async () => {
+  it("imports the review on the other clone, identical, without the keys", async () => {
     const { key } = await reviewOnA();
     share(a).push(reviewsOf(a).list().map((r) => r.id));
     const pulled = share(b).pull();
@@ -151,7 +151,7 @@ describe("partage entre deux clones", () => {
     expect(rb.uid).toBe(ra.uid);
     expect(contentKey(rb)).toBe(contentKey(ra));
     expect(rb.participants).toEqual(ra.participants);
-    expect(rb.threads.map((t) => [t.id, t.status, t.comments.map((c) => c.body)])).toEqual([[1, "fixed", ["Pas d'échappement", "Échappé"]]]);
+    expect(rb.threads.map((t) => [t.id, t.status, t.comments.map((c) => c.body)])).toEqual([[1, "fixed", ["No escaping", "Escaped"]]]);
     expect(rb.threads[0]!.author.pid).toBe(ra.participants[1]!.pid);
     expect(rb.rounds).toHaveLength(3);
     expect(rb.manifests).toHaveLength(1);
@@ -159,57 +159,57 @@ describe("partage entre deux clones", () => {
     expect(media).toHaveLength(1);
     expect(readFileSync(join(reviewsOf(b).store.mediaDir(rb.id), media[0]!))).toEqual(PNG);
     expect(reviewsOf(b).summary(rb)).toMatchObject({ round: 2, owner: { name: "owner" }, reviewers: [{ name: "reviewer 1" }] });
-    // La clé de l'owner ne vaut rien sur B.
-    expect((await lr(b.dir, "resume", "--key", key)).err).toContain("Clé inconnue ici : elle a été créée sur une autre machine ou dans un autre dépôt.");
-    // B rejoint la revue par son uid (ou un préfixe).
+    // The owner's key is worthless on B.
+    expect((await lr(b.dir, "resume", "--key", key)).err).toContain("Unknown key here: it was created on another machine or in another repository.");
+    // B joins the review by its uid (or a prefix).
     expect((await ok(b.dir, "start-reviewing", rb.uid.slice(0, 5), "--notify", "owner", "--json")).json().you.name).toBe("reviewer 2");
     expect(share(b).push([rb.id]).results[0]).toMatchObject({ written: true, pushed: true });
-    // Un second pull sur A récupère le reviewer de B.
+    // A second pull on A fetches B's reviewer.
     expect(share(a).pull().updated).toHaveLength(1);
     expect(only(a).participants.map((p) => p.name)).toEqual(["owner", "reviewer 1", "reviewer 2"]);
   }, 30_000);
 
-  it("fusionne des modifications concurrentes et converge", async () => {
+  it("merges concurrent changes and converges", async () => {
     const { id, reviewer } = await reviewOnA();
     share(a).push([id]);
     share(b).pull();
     const bid = only(b).id;
-    // A : le reviewer ouvre un fil et arrête. B : l'humain résout T1 et change le titre.
+    // A: the reviewer opens a thread and stops. B: the human resolves T1 and changes the title.
     await ok(a.dir, "publish", "--key", reviewer, "--file", file({
       publication: 2,
       verdict: "comment",
-      comments: [{ path: "src/csv.ts", line: 7, kind: "suggest", body: "Nom de variable" }],
-      replies: [{ thread: "T1", body: "Je regarde." }],
+      comments: [{ path: "src/csv.ts", line: 7, kind: "suggest", body: "Variable name" }],
+      replies: [{ thread: "T1", body: "Looking into it." }],
     }));
     await ok(a.dir, "stop-reviewing", "--key", reviewer);
     reviewsOf(b).reply(bid, 1, humanB, { action: "resolve", body: "OK" });
     reviewsOf(b).submit(bid, humanB);
-    reviewsOf(b).update(bid, { title: "Export CSV échappé" });
+    reviewsOf(b).update(bid, { title: "Escaped CSV export" });
 
     expect(share(a).push([id]).results[0]).toMatchObject({ pushed: true, merged: false });
     const second = share(b).push([bid]).results[0];
     expect(second).toMatchObject({ pushed: true, merged: true });
     const uid = only(b).uid;
-    // Commit de fusion : deux parents.
+    // Merge commit: two parents.
     expect(gitIn(bare, "rev-list", "--parents", "-n", "1", `refs/loopreview/${uid}`).trim().split(" ")).toHaveLength(3);
 
     expect(share(a).pull().updated).toHaveLength(1);
     const ra = only(a);
     const rb = only(b);
     expect(contentKey(ra)).toBe(contentKey(rb));
-    expect(ra.title).toBe("Export CSV échappé");
+    expect(ra.title).toBe("Escaped CSV export");
     expect(ra.threads.find((t) => t.id === 1)!.status).toBe("resolved");
     expect(ra.rounds).toHaveLength(5);
-    // L'arrêt du reviewer est arrivé sur B.
+    // The reviewer's stop reached B.
     expect(rb.participants[1]!.stopped).toMatchObject({ reason: "stopped" });
-    // A est à jour : pas de commit vide, rien à pousser.
+    // A is up to date: no empty commit, nothing to push.
     const ref = bareRef(uid);
     expect(share(a).push([id]).results[0]).toMatchObject({ written: false, pushed: false });
     expect(share(b).push([bid]).results[0]).toMatchObject({ written: false, pushed: false });
     expect(bareRef(uid)).toBe(ref);
   }, 60_000);
 
-  it("lr sync pousse toutes les revues, reste local sans remote et refuse un remote inconnu", async () => {
+  it("lr sync pushes every review, stays local without a remote and rejects an unknown remote", async () => {
     await reviewOnA();
     a.git("checkout", "-q", "-b", "feat2", "main");
     a.write("b.ts", "x\n");
@@ -222,38 +222,38 @@ describe("partage entre deux clones", () => {
       [true, true],
     ]);
     expect(gitIn(bare, "for-each-ref", "refs/loopreview").trim().split("\n")).toHaveLength(2);
-    expect((await ok(b.dir, "sync")).out).toContain("Récupéré de origin : 2 revues importées (#1, #2)");
-    expect((await lr(a.dir, "sync", "--remote", "nope")).err).toContain("Remote inconnu");
+    expect((await ok(b.dir, "sync")).out).toContain("Fetched from origin: 2 reviews imported (#1, #2)");
+    expect((await lr(a.dir, "sync", "--remote", "nope")).err).toContain("Unknown remote: nope");
     a.git("remote", "remove", "origin");
     const text = await ok(a.dir, "sync");
-    expect(text.out).toContain("Aucun remote origin");
-    expect(text.out).toContain("snapshot inchangé");
+    expect(text.out).toContain("No origin remote");
+    expect(text.out).toContain("snapshot unchanged");
   }, 30_000);
 
-  it("pousse les autres revues quand le snapshot distant de l'une est illisible", async () => {
+  it("pushes the other reviews when the remote snapshot of one is unreadable", async () => {
     await reviewOnA();
     a.git("checkout", "-q", "-b", "feat2", "main");
     a.write("b.ts", "x\n");
     a.commit("feat2");
     await create(a);
     const [first, second] = reviewsOf(a).list().sort((x, y) => x.id - y.id);
-    // Snapshot distant de la première revue, écrit par une version inconnue : illisible ici.
+    // Remote snapshot of the first review, written by an unknown version: unreadable here.
     const blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: bare, input: "{}", encoding: "utf8" }).trim();
     const tree = execFileSync("git", ["mktree"], { cwd: bare, input: `100644 blob ${blob}\treview.json\n`, encoding: "utf8" }).trim();
-    const commit = execFileSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit-tree", tree, "-m", "futur"], { cwd: bare, encoding: "utf8" }).trim();
+    const commit = execFileSync("git", ["-c", "user.name=x", "-c", "user.email=x@example.invalid", "commit-tree", tree, "-m", "future"], { cwd: bare, encoding: "utf8" }).trim();
     gitIn(bare, "update-ref", `refs/loopreview/${first!.uid}`, commit);
     const res = await lr(a.dir, "sync");
     expect(res.code).toBe(1);
-    expect(res.err).toContain(`#${first!.id} non poussée`);
-    expect(res.out).toContain(`#${second!.id} (${second!.uid}) : poussée vers origin`);
+    expect(res.err).toContain(`#${first!.id} not pushed`);
+    expect(res.out).toContain(`#${second!.id} (${second!.uid}): pushed to origin`);
     expect(gitIn(bare, "for-each-ref", `refs/loopreview/${second!.uid}`).trim()).not.toBe("");
   }, 30_000);
 });
 
-describe("lien revue-branche", () => {
+describe("review-branch link", () => {
   const listed = (repo: Repo) => reviewsOf(repo).summaries();
 
-  it("ne rattache pas une revue dont la base a disparu (PR empilées fusionnées)", async () => {
+  it("does not relink a review whose base is gone (merged stacked PRs)", async () => {
     await reviewOnA();
     a.git("checkout", "-q", "-b", "feat-b", "feat");
     a.write("c.ts", "y\n");
@@ -268,7 +268,7 @@ describe("lien revue-branche", () => {
     expect(reviewsOf(a).get(second).revisions).toHaveLength(1);
   }, 30_000);
 
-  it("ne rattache pas une revue à une branche déjà suivie par une autre revue ouverte (PR empilées)", async () => {
+  it("does not link a review to a branch already tracked by another open review (stacked PRs)", async () => {
     const { id } = await reviewOnA();
     a.git("checkout", "-q", "-b", "feat-b", "feat");
     a.write("c.ts", "y\n");
@@ -278,7 +278,7 @@ describe("lien revue-branche", () => {
     expect(listed(a).find((x) => x.id === id)).toMatchObject({ head: "feat", branchMissing: true });
   }, 30_000);
 
-  it("ne rattache pas une revue fusionnée à la prochaine branche créée depuis la base", async () => {
+  it("does not link a merged review to the next branch created from the base", async () => {
     const { id } = await reviewOnA();
     a.git("checkout", "-q", "main");
     a.git("merge", "-q", "--no-ff", "-m", "merge feat", "feat");
@@ -292,32 +292,32 @@ describe("lien revue-branche", () => {
     expect(created.id).not.toBe(id);
   }, 30_000);
 
-  it("suit une branche renommée, signale une branche introuvable et se rattache avec publish --branch", async () => {
+  it("follows a renamed branch, reports a branch not found and relinks with publish --branch", async () => {
     const { id, key } = await reviewOnA();
     a.git("branch", "-m", "feat", "feat-csv");
     expect(listed(a)[0]).toMatchObject({ head: "feat-csv", branchMissing: false });
     expect(only(a).head).toBe("feat-csv");
-    // Deux branches contiennent la dernière tête : ambigu.
+    // Two branches contain the last head: ambiguous.
     a.git("checkout", "-q", "main");
     a.git("branch", "-m", "feat-csv", "feat-x");
     a.git("branch", "feat-y", "feat-x");
     expect(listed(a)[0]).toMatchObject({ head: "feat-csv", branchMissing: true });
-    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}))).err).toContain("La revue suit feat-csv, vous êtes sur main : relancez avec --branch main");
-    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "feat-y")).err).toContain("vous êtes sur main");
-    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "main")).err).toContain("est la base");
+    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}))).err).toContain("The review tracks feat-csv, you are on main: run again with --branch main to link it.");
+    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "feat-y")).err).toContain("--branch feat-y: you are on main");
+    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "main")).err).toContain("--branch main is the review's base");
     a.git("checkout", "-q", "feat-y");
     const linked = await ok(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "feat-y");
-    expect(linked.out).toContain("revue rattachée à feat-y");
+    expect(linked.out).toContain("review attached to feat-y");
     expect(listed(a)[0]).toMatchObject({ head: "feat-y", branchMissing: false, revision: 1 });
-    // Un commit sur la branche rattachée crée une révision.
+    // A commit on the linked branch creates a revision.
     a.write("src/csv.ts", lines(21));
     a.commit("more");
     expect(reviewsOf(a).get(id).revisions).toHaveLength(2);
-    // Le nom partagé reste celui de la création.
+    // The shared name stays the one from creation.
     expect(only(a).shared).toEqual({ head: "feat", base: "main" });
   }, 30_000);
 
-  it("ne crée pas de révision quand la branche locale est en retard sur une révision importée", async () => {
+  it("creates no revision when the local branch is behind an imported revision", async () => {
     const { id, key } = await reviewOnA();
     a.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     a.commit("fix");
@@ -325,17 +325,17 @@ describe("lien revue-branche", () => {
     expect(reviewsOf(a).get(id).revisions).toHaveLength(2);
     share(a).push([id]);
     a.git("push", "-q", "origin", "feat");
-    // B n'a pas mis sa branche feat à jour : sa tête est l'ancienne révision.
+    // B has not updated its feat branch: its head is the old revision.
     share(b).pull();
     const rb = reviewsOf(b);
     expect(rb.get(only(b).id).revisions).toHaveLength(2);
-    // Commits présents (fetch fait) mais branche en retard : toujours rien de nouveau.
+    // Commits present (fetch done) but branch behind: still nothing new.
     b.git("fetch", "-q", "origin");
     expect(rb.get(only(b).id).revisions).toHaveLength(2);
     expect(rb.view(only(b).id, humanB).files).toHaveLength(1);
   }, 30_000);
 
-  it("affiche une revue importée sans ses commits : 409 pour la vue, la liste fonctionne", async () => {
+  it("shows an imported review without its commits: 409 for the view, the list works", async () => {
     a.git("checkout", "-q", "-b", "secret", "main");
     a.write("src/secret.ts", "export const s = 1\n");
     a.commit("secret");
@@ -344,7 +344,7 @@ describe("lien revue-branche", () => {
     share(b).pull();
     const rb = only(b);
     expect(listed(b)[0]).toMatchObject({ uid: rb.uid, branchMissing: true });
-    expect(reviewsOf(b).missingCommits(rb)).toBe("Les commits de cette revue sont absents : git fetch origin secret");
+    expect(reviewsOf(b).missingCommits(rb)).toBe("This review's commits are missing: git fetch origin secret");
     let err: unknown;
     try {
       reviewsOf(b).view(rb.id, humanB);
@@ -353,11 +353,11 @@ describe("lien revue-branche", () => {
     }
     expect(err).toBeInstanceOf(ReviewError);
     expect((err as ReviewError).status).toBe(409);
-    expect((err as ReviewError).message).toBe("Les commits de cette revue sont absents : git fetch origin secret");
-    // Le contexte d'un reviewer le signale aussi.
-    expect((await ok(b.dir, "start-reviewing", rb.uid, "--notify", "owner")).out).toContain("Les commits de cette revue sont absents");
+    expect((err as ReviewError).message).toBe("This review's commits are missing: git fetch origin secret");
+    // A reviewer's context reports it too.
+    expect((await ok(b.dir, "start-reviewing", rb.uid, "--notify", "owner")).out).toContain("This review's commits are missing");
 
-    // Même chose par l'API ; la liste du projet reste disponible.
+    // Same through the API; the project list stays available.
     const config = mkdtempSync(join(tmpdir(), "lr-config-"));
     const projects = new Projects(config);
     const pid = projects.add(b.dir).project.id;
@@ -368,7 +368,7 @@ describe("lien revue-branche", () => {
       expect(view.status).toBe(409);
       expect((await view.json()).error).toContain("git fetch origin secret");
       expect((await (await fetch(`${base}/reviews`)).json())[0]).toMatchObject({ branchMissing: true });
-      // Une fois la branche poussée par A et récupérée par B, la vue s'ouvre.
+      // Once the branch is pushed by A and fetched by B, the view opens.
       a.git("push", "-q", "origin", "secret");
       b.git("fetch", "-q", "origin", "secret:secret");
       expect((await fetch(`${base}/reviews/${rb.id}`)).status).toBe(200);
@@ -379,12 +379,12 @@ describe("lien revue-branche", () => {
   }, 30_000);
 });
 
-describe("identifiants", () => {
-  it("donne un uid stable aux revues anciennes et accepte uid ou préfixe", async () => {
+describe("ids", () => {
+  it("gives old reviews a stable uid and accepts a uid or a prefix", async () => {
     const { id } = await reviewOnA();
     const reviews = reviewsOf(a);
     const f = join(reviews.store.reviewsDir, `${id}.json`);
-    // Revue enregistrée avant le partage et les participants : ni uid ni participants.
+    // Review saved before sharing and participants existed: no uid, no participants.
     const old = JSON.parse(readFileSync(f, "utf8"));
     delete old.uid;
     delete old.shared;
@@ -406,9 +406,9 @@ describe("identifiants", () => {
     expect(reviews.resolveId(first.uid.slice(0, 4))).toBe(id);
     expect(reviews.resolveId(`#${id}`)).toBe(id);
     expect((await lr(a.dir, "start-reviewing", "abc", "--notify", "owner")).code).toBe(2);
-    expect((await lr(a.dir, "start-reviewing", "zzzzzz", "--notify", "owner")).err).toContain("Revue introuvable");
+    expect((await lr(a.dir, "start-reviewing", "zzzzzz", "--notify", "owner")).err).toContain("Review not found: zzzzzz");
 
-    // Préfixe partagé par deux revues : ambigu.
+    // Prefix shared by two reviews: ambiguous.
     a.git("checkout", "-q", "-b", "feat2", "main");
     a.write("b.ts", "x\n");
     a.commit("feat2");
@@ -417,12 +417,12 @@ describe("identifiants", () => {
     const r2 = JSON.parse(readFileSync(f2, "utf8"));
     r2.uid = first.uid.slice(0, 5) + "zzzzz";
     writeFileSync(f2, JSON.stringify(r2));
-    expect((await lr(a.dir, "start-reviewing", first.uid.slice(0, 5), "--notify", "owner")).err).toContain("ambigu");
+    expect((await lr(a.dir, "start-reviewing", first.uid.slice(0, 5), "--notify", "owner")).err).toContain("Ambiguous uid prefix");
   }, 30_000);
 });
 
-describe("Synchroniser depuis l'interface", () => {
-  it("fait pull puis push de toutes les revues", async () => {
+describe("Sync from the web UI", () => {
+  it("pulls then pushes every review", async () => {
     await reviewOnA();
     const config = mkdtempSync(join(tmpdir(), "lr-config-"));
     const projects = new Projects(config);
@@ -437,7 +437,7 @@ describe("Synchroniser depuis l'interface", () => {
       expect(existsSync(join(reviewsOf(b).store.reviewsDir, "1.json"))).toBe(true);
       a.git("remote", "remove", "origin");
       expect(await (await sync(pa)).json()).toMatchObject({ remote: null, pushed: 0, saved: 0 });
-      // Erreur git : renvoyée telle quelle pour le toast.
+      // Git error: sent back as is for the toast.
       b.git("remote", "set-url", "origin", join(scratch, "absent.git"));
       const bad = await sync(pb);
       expect(bad.status).toBe(400);

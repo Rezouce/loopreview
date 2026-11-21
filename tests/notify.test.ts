@@ -15,15 +15,15 @@ import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen } from "../src/server/server.ts";
 import { lines, lr, makeRepo, TEST_DELIVERY, type Repo } from "./helpers.ts";
 
-/* ---------- un serveur http de test qui reçoit les notifications ---------- */
+/* ---------- a test http server that receives the notifications ---------- */
 
 interface Hook {
   url: (path: string) => string;
-  /** Corps reçus, par chemin. */
+  /** Bodies received, by path. */
   got: (path: string) => Notification[];
-  /** Réponse de chaque chemin : un code HTTP, "hang" pour ne jamais répondre, "stream" pour 200 sans fin de corps (200 par défaut). */
+  /** Reply of each path: an HTTP code, "hang" to never reply, "stream" for 200 with a body that never ends (200 by default). */
   reply: Map<string, number | "hang" | "stream">;
-  /** Nombre de connexions fermées par chemin. */
+  /** Number of closed connections by path. */
   closed: (path: string) => number;
   close: () => Promise<void>;
 }
@@ -64,8 +64,8 @@ async function hookServer(): Promise<Hook> {
   };
 }
 
-const manifest = { version: 1, review: "code", summary: "Exporte la liste en CSV." };
-const human: Actor = { name: "Humain Test", agent: false };
+const manifest = { version: 1, review: "code", summary: "Exports the list as CSV." };
+const human: Actor = { name: "Human Test", agent: false };
 
 let hook: Hook;
 let scratch: string;
@@ -80,7 +80,7 @@ afterAll(async () => {
 beforeEach(() => {
   hook.reply.clear();
   scratch = mkdtempSync(join(tmpdir(), "lr-notify-test-"));
-  // Script de test : note ses arguments, le contenu de {file} et son pid, puis sort (0 ou 3) ou continue.
+  // Test script: writes down its arguments, the content of {file} and its pid, then exits (0 or 3) or keeps running.
   script = join(scratch, "hook.cjs");
   writeFileSync(
     script,
@@ -97,7 +97,7 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-/** Commande qui lance le script de test avec {message} et {file}. */
+/** Command that runs the test script with {message} and {file}. */
 const command = (mode: string, out: string) => `"${process.execPath}" "${script}" ${mode} "${out}" {message} {file}`;
 
 const notification = (message: string): Notification => ({
@@ -105,72 +105,72 @@ const notification = (message: string): Notification => ({
   review: { id: 1, uid: "aaaaaaaaaa", title: "Export" },
   recipient: { pid: "bbbbbbbbbb", role: "reviewer", name: "reviewer 1" },
   message,
-  context: "# Contexte\n\nTout le contexte.",
+  context: "# Context\n\nThe whole context.",
 });
 
-describe("envoi par url", () => {
-  it("réussit sur 2xx, échoue sur 500 et quand le délai est dépassé", async () => {
-    const n = notification("Une publication à relire.");
+describe("delivery by url", () => {
+  it("succeeds on 2xx, fails on 500 and when the delay is exceeded", async () => {
+    const n = notification("A publication to review.");
     expect(await deliver({ kind: "url", url: hook.url("/ok") }, n, { waitMs: 3000 })).toEqual({ ok: true });
     expect(hook.got("/ok")).toEqual([n]);
 
     hook.reply.set("/ko", 500);
-    expect(await deliver({ kind: "url", url: hook.url("/ko") }, n, { waitMs: 3000 })).toEqual({ ok: false, error: "réponse HTTP 500" });
+    expect(await deliver({ kind: "url", url: hook.url("/ko") }, n, { waitMs: 3000 })).toEqual({ ok: false, error: "HTTP response 500" });
 
-    hook.reply.set("/lent", "hang");
+    hook.reply.set("/slow", "hang");
     const t0 = Date.now();
-    expect(await deliver({ kind: "url", url: hook.url("/lent") }, n, { waitMs: 300 })).toEqual({ ok: false, error: "pas de réponse en 300 ms" });
+    expect(await deliver({ kind: "url", url: hook.url("/slow") }, n, { waitMs: 300 })).toEqual({ ok: false, error: "no response within 300 ms" });
     expect(Date.now() - t0).toBeLessThan(2500);
 
     const refused = await deliver({ kind: "url", url: "http://127.0.0.1:9/x" }, n, { waitMs: 3000 });
     expect(refused.ok).toBe(false);
   });
 
-  it("ferme la connexion dès le code reçu, même si le corps ne finit jamais", async () => {
-    hook.reply.set("/flux", "stream");
+  it("closes the connection as soon as the code arrives, even if the body never ends", async () => {
+    hook.reply.set("/stream", "stream");
     const t0 = Date.now();
-    expect(await deliver({ kind: "url", url: hook.url("/flux") }, notification("x"), { waitMs: 3000 })).toEqual({ ok: true });
+    expect(await deliver({ kind: "url", url: hook.url("/stream") }, notification("x"), { waitMs: 3000 })).toEqual({ ok: true });
     expect(Date.now() - t0).toBeLessThan(2500);
-    // Plus rien n'est ouvert côté lr : le serveur voit la connexion se fermer, et la commande peut se terminer.
-    await vi.waitFor(() => expect(hook.closed("/flux")).toBe(1), { timeout: 3000 });
+    // Nothing is left open on lr's side: the server sees the connection close, and the command can exit.
+    await vi.waitFor(() => expect(hook.closed("/stream")).toBe(1), { timeout: 3000 });
   });
 });
 
-describe("envoi par commande", () => {
-  it("réussit quand la commande sort avec 0, et lui passe {message} et {file}", async () => {
+describe("delivery by command", () => {
+  it("succeeds when the command exits with 0, and passes it {message} and {file}", async () => {
     const out = join(scratch, "ok.json");
-    const n = notification("Une publication à relire.");
+    const n = notification("A publication to review.");
     expect(await deliver({ kind: "cmd", command: command("ok", out) }, n, { waitMs: 10_000 })).toEqual({ ok: true });
     const got = JSON.parse(readFileSync(out, "utf8"));
-    expect(got.message).toBe("Une publication à relire.");
-    // {file} : toute la notification en Markdown, contexte compris.
-    expect(got.file).toContain("# LoopReview : notification (publication)");
-    expect(got.file).toContain("Destinataire : reviewer « reviewer 1 »");
-    expect(got.file).toContain("Une publication à relire.");
-    expect(got.file).toContain("Tout le contexte.");
+    expect(got.message).toBe("A publication to review.");
+    // {file}: the whole notification as Markdown, context included.
+    expect(got.file).toContain("# LoopReview: notification (publication)");
+    expect(got.file).toContain('Recipient: reviewer "reviewer 1"');
+    expect(got.file).toContain("A publication to review.");
+    expect(got.file).toContain("The whole context.");
   });
 
-  it("échoue quand la commande sort avec un autre code ou n'existe pas", async () => {
-    // Plusieurs fois : le code de sortie doit être stable (sous Windows, il passe par deux cmd.exe).
+  it("fails when the command exits with another code or does not exist", async () => {
+    // Several times: the exit code must be stable (on Windows, it goes through two cmd.exe).
     for (let i = 0; i < 5; i++) {
       const out = join(scratch, `fail-${i}.json`);
       expect(await deliver({ kind: "cmd", command: command("fail", out) }, notification("x"), { waitMs: 10_000 })).toEqual({
         ok: false,
-        error: "la commande est sortie avec le code 3",
+        error: "the command exited with code 3",
       });
       expect(existsSync(out)).toBe(true);
     }
-    const missing = await deliver({ kind: "cmd", command: "lr-commande-qui-n-existe-pas {message}" }, notification("x"), { waitMs: 10_000 });
+    const missing = await deliver({ kind: "cmd", command: "lr-command-that-does-not-exist {message}" }, notification("x"), { waitMs: 10_000 });
     expect(missing.ok).toBe(false);
   });
 
-  it.skipIf(process.platform !== "win32")("va au bout d'une commande composée après la sortie de lr (Windows)", async () => {
-    // Un vrai sous-processus qui appelle deliver puis sort : la suite de la commande doit quand même s'exécuter.
+  it.skipIf(process.platform !== "win32")("runs a compound command to the end after lr exits (Windows)", async () => {
+    // A real subprocess that calls deliver then exits: the rest of the command must still run.
     const bundle = join(scratch, "notify.mjs");
     buildSync({ entryPoints: [fileURLToPath(new URL("../src/core/notify.ts", import.meta.url))], bundle: true, platform: "node", format: "esm", outfile: bundle, logLevel: "silent" });
     const done = join(scratch, "done.txt");
     const pwned = join(scratch, "pwned-batch");
-    const n = notification(`titre & echo PWNED > ${pwned} & rem`);
+    const n = notification(`title & echo PWNED > ${pwned} & rem`);
     const cmd = `ping -n 13 127.0.0.1 >NUL & echo done 50%> "${done}" & echo {message} > "${done}.msg"`;
     const runner = join(scratch, "runner.mjs");
     writeFileSync(
@@ -195,7 +195,7 @@ describe("envoi par commande", () => {
     expect(existsSync(pwned)).toBe(false);
   }, 60_000);
 
-  it("réussit quand la commande tourne encore après le délai, sans l'attendre", async () => {
+  it("succeeds when the command is still running after the delay, without waiting for it", async () => {
     const out = join(scratch, "hang.json");
     const t0 = Date.now();
     expect(await deliver({ kind: "cmd", command: command("hang", out) }, notification("x"), { waitMs: 1000 })).toEqual({ ok: true });
@@ -205,18 +205,18 @@ describe("envoi par commande", () => {
     process.kill(pid);
   });
 
-  it("cite {message} pour le shell, sans injection possible (guillemets, $, %, &)", async () => {
+  it("quotes {message} for the shell, with no possible injection (quotes, $, %, &)", async () => {
     const out = join(scratch, "quote.json");
     const pwned = join(scratch, "pwned");
-    const message = `L'owner a dit "ok" : $HOME %PATH% 100% & echo x > ${pwned}1 ; touch ${pwned}2 $(touch ${pwned}3) \`touch ${pwned}4\` | ^ < fin\\`;
+    const message = `The owner's answer "ok": $HOME %PATH% 100% & echo x > ${pwned}1 ; touch ${pwned}2 $(touch ${pwned}3) \`touch ${pwned}4\` | ^ < end\\`;
     expect(await deliver({ kind: "cmd", command: command("ok", out) }, notification(message), { waitMs: 10_000 })).toEqual({ ok: true });
     const got = JSON.parse(readFileSync(out, "utf8"));
-    // cmd.exe ne sait pas citer un guillemet sans risque : il devient une apostrophe. Le reste arrive tel quel.
+    // cmd.exe cannot quote a double quote safely: it becomes an apostrophe. The rest arrives as is.
     expect(got.message).toBe(process.platform === "win32" ? message.replace(/"/g, "'") : message);
     for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`)).toBe(false);
   });
 
-  it("forme la commande de chaque plateforme : les valeurs passent par l'environnement", () => {
+  it("builds each platform's command: the values go through the environment", () => {
     const values = { message: `it's "ok" $HOME %PATH% & x\\`, file: "/tmp/n.md" };
     expect(expandCommand("notify {message} --file {file}", values, "linux")).toEqual({
       command: `notify "$LR_MESSAGE" --file "$LR_FILE"`,
@@ -226,52 +226,52 @@ describe("envoi par commande", () => {
       command: `notify "%LR_MESSAGE%" "%LR_FILE%"`,
       env: { LR_MESSAGE: `it's 'ok' $HOME %PATH% & x\\\\`, LR_FILE: "/tmp/n.md" },
     });
-    // Sous Windows, la commande est écrite dans un .cmd : ses % littéraux sont doublés, pas les marqueurs.
+    // On Windows, the command is written to a .cmd file: its literal % are doubled, not the markers.
     expect(expandCommand("echo 100% %PATH% {message}", values, "win32").command).toBe(`echo 100%% %%PATH%% "%LR_MESSAGE%"`);
     expect(expandCommand("echo 100% {message}", values, "linux").command).toBe(`echo 100% "$LR_MESSAGE"`);
-    // Sans {file} : LR_FILE vide, jamais une valeur héritée.
+    // Without {file}: LR_FILE is empty, never an inherited value.
     expect(expandCommand("notify {message}", { message: "x", file: null }, "linux").env).toEqual({ LR_MESSAGE: "x", LR_FILE: "" });
   });
 
-  it("refuse un marqueur collé, cité, ou une commande ambiguë pour cmd.exe, à l'enregistrement comme à l'envoi", async () => {
+  it("refuses a glued or quoted marker, or a command ambiguous for cmd.exe, when saving as well as when sending", async () => {
     const both = [
       `echo "Note: {message}"`,
       `echo "{message}"`,
       `notify --file '{file}'`,
       `echo x{message}`,
       `echo \\{message} '`,
-      // sh : \" ne ferme pas la chaîne ; cmd.exe : guillemet non fermé.
+      // sh: \" does not close the string; cmd.exe: unclosed quote.
       `echo "a\\" {message} "`,
     ];
     const onlySh = [`echo 'Note: {message} x'`, `echo it's {message}`];
     const onlyWin = [`echo '"' {message}`, `echo ^"x" {message}`, `echo ^ {message}`, `echo "a {message}`];
     const check = (c: string, platform: NodeJS.Platform, refused: boolean) => {
-      expect(commandProblem(c, platform) !== null, `${platform} : ${c}`).toBe(refused);
-      if (refused) expect(() => expandCommand(c, { message: "x", file: "/f" }, platform), `${platform} : ${c}`).toThrow();
+      expect(commandProblem(c, platform) !== null, `${platform}: ${c}`).toBe(refused);
+      if (refused) expect(() => expandCommand(c, { message: "x", file: "/f" }, platform), `${platform}: ${c}`).toThrow();
     };
     for (const c of both) for (const p of ["linux", "win32"] as const) check(c, p, true);
     for (const c of onlySh) (check(c, "linux", true), check(c, "win32", false));
     for (const c of onlyWin) check(c, "win32", true);
-    for (const c of [`echo {message}`, `echo "Note :" {message} '{x}' {file}`, `"C:\\Program Files\\n.exe" {message}`, `echo $'\\' {message} '`]) {
+    for (const c of [`echo {message}`, `echo "Note:" {message} '{x}' {file}`, `"C:\\Program Files\\n.exe" {message}`, `echo $'\\' {message} '`]) {
       check(c, "win32", false);
     }
-    expect(commandProblem(`echo "Note: {message} fin"`, "win32")).toContain("lr le cite lui-même. Mettez le marqueur nu");
-    expect(commandProblem(`echo x{message}`, "linux")).toContain("doit être un mot à part");
-    expect(commandProblem(`echo ^"x" {message}`, "win32")).toContain("sous Windows, n'utilisez ni ^ ni guillemets non fermés dans cmd:");
-    for (const c of both) expect(() => parseNotify(`cmd:${c}`, "owner"), c).toThrow(/^--notify : /);
-    // Contact enregistré avant ce contrôle : l'envoi échoue au lieu de lancer la commande.
-    const out = join(scratch, "jamais.json");
-    const res = await deliver({ kind: "cmd", command: `"${process.execPath}" "${script}" ok "${out}" "Note: {message} fin"` }, notification("x"), { waitMs: 5000 });
-    expect(res).toEqual({ ok: false, error: expect.stringContaining("{message} est dans une chaîne entre guillemets") });
+    expect(commandProblem(`echo "Note: {message} end"`, "win32")).toContain("lr quotes it itself. Put the marker bare");
+    expect(commandProblem(`echo x{message}`, "linux")).toContain("must be a separate word");
+    expect(commandProblem(`echo ^"x" {message}`, "win32")).toContain("on Windows, use neither ^ nor unclosed quotes in cmd:");
+    for (const c of both) expect(() => parseNotify(`cmd:${c}`, "owner"), c).toThrow(/^--notify: /);
+    // Contact saved before this check: the delivery fails instead of running the command.
+    const out = join(scratch, "never.json");
+    const res = await deliver({ kind: "cmd", command: `"${process.execPath}" "${script}" ok "${out}" "Note: {message} end"` }, notification("x"), { waitMs: 5000 });
+    expect(res).toEqual({ ok: false, error: expect.stringContaining("{message} is inside a quoted string") });
     expect(existsSync(out)).toBe(false);
   });
 
-  // Les contournements trouvés en revue : passés au vrai shell, ils sont refusés ou n'exécutent rien.
+  // The bypasses found in review: passed to the real shell, they are refused or run nothing.
   const bypasses = [`echo '"' {message}`, `echo ^"x" {message}`, `echo \\{message} '`, `echo $'\\' {message} '`];
 
-  it("n'exécute rien avec les contournements connus, par le shell de la plateforme", async () => {
+  it("runs nothing with the known bypasses, through the platform's shell", async () => {
     const pwned = join(scratch, "pwned-cmd");
-    const message = `titre & echo PWNED > ${pwned}1 & rem $(touch ${pwned}2) \`touch ${pwned}3\` ; touch ${pwned}4`;
+    const message = `title & echo PWNED > ${pwned}1 & rem $(touch ${pwned}2) \`touch ${pwned}3\` ; touch ${pwned}4`;
     for (const c of bypasses) {
       const res = await deliver({ kind: "cmd", command: c }, notification(message), { waitMs: 3000 });
       expect(res.ok === false || res.ok === true, c).toBe(true);
@@ -280,12 +280,12 @@ describe("envoi par commande", () => {
   });
 
   const hasSh = spawnSync("sh", ["-c", "exit 0"]).status === 0;
-  it.skipIf(!hasSh)("cite {message} et {file} pour sh, sans injection ($(…), backticks, &, %, guillemets)", () => {
+  it.skipIf(!hasSh)("quotes {message} and {file} for sh, with no injection ($(…), backticks, &, %, quotes)", () => {
     const slash = (p: string) => p.replace(/\\/g, "/");
     const out = slash(join(scratch, "sh.json"));
     const pwned = slash(join(scratch, "pwned-sh"));
-    const message = `L'owner "x" $(touch ${pwned}1) \`touch ${pwned}2\` & touch ${pwned}3 ; touch ${pwned}4 %PATH% $HOME fin\\`;
-    // Pas de guillemet : interdit dans un nom de fichier sous Windows.
+    const message = `The owner's "x" $(touch ${pwned}1) \`touch ${pwned}2\` & touch ${pwned}3 ; touch ${pwned}4 %PATH% $HOME end\\`;
+    // No double quote: not allowed in a file name on Windows.
     const file = slash(join(scratch, `n'ote $(touch ${pwned.split("/").pop()}5) & x.md`));
     writeFileSync(file, "# Notification\n");
     const template = `"${slash(process.execPath)}" "${slash(script)}" ok "${out}" {message} {file}`;
@@ -297,7 +297,7 @@ describe("envoi par commande", () => {
     for (const i of [1, 2, 3, 4, 5]) expect(existsSync(`${pwned}${i}`)).toBe(false);
   });
 
-  it.skipIf(!hasSh)("n'exécute rien avec les contournements connus, sous sh", () => {
+  it.skipIf(!hasSh)("runs nothing with the known bypasses, under sh", () => {
     const pwned = join(scratch, "pwned-sh-bypass").replace(/\\/g, "/");
     const message = `x $(touch ${pwned}1) \`touch ${pwned}2\` y ; touch ${pwned}3 & touch ${pwned}4`;
     const ran: string[] = [];
@@ -306,20 +306,20 @@ describe("envoi par commande", () => {
       try {
         expanded = expandCommand(c, { message, file: null }, "linux");
       } catch {
-        continue; // refusée
+        continue; // refused
       }
       ran.push(c);
       spawnSync("sh", ["-c", expanded.command], { cwd: scratch, env: { ...process.env, ...expanded.env } });
     }
-    // Celles qui passent le contrôle (lecture des guillemets correcte) s'exécutent sans effet.
+    // Those that pass the check (quotes read correctly) run without effect.
     expect(ran).toEqual([`echo '"' {message}`, `echo ^"x" {message}`, `echo $'\\' {message} '`]);
     for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`), `${pwned}${i}`).toBe(false);
   });
 });
 
-/* ---------- événements, sur une vraie revue ---------- */
+/* ---------- events, on a real review ---------- */
 
-describe("événements de la revue", () => {
+describe("review events", () => {
   let repo: Repo;
   let reviews: Reviews;
   let agents: Agents;
@@ -340,16 +340,16 @@ describe("événements de la revue", () => {
 
   const url = (path: string): Notify => ({ kind: "url", url: hook.url(path) });
   const create = (path: string): CreateResult => agents.create({ payload: { title: "Export CSV", manifest }, baseDir: scratch, notify: url(path) });
-  /** Un commit, puis une publication de l'owner, notifiée comme le fait lr publish. */
+  /** A commit, then an owner publication, notified as lr publish does. */
   const republish = async (c: CreateResult) => {
     repo.write("src/more.ts", `x ${Date.now()}\n`);
     repo.commit("more");
-    const res = agents.publish(agents.key(c.key), { message: "Deuxième passe." }, scratch);
+    const res = agents.publish(agents.key(c.key), { message: "Second pass." }, scratch);
     return { res, reports: await notifier.send(res.review.id, { event: "publication", round: res.round }) };
   };
   const local = (key: string) => reviews.store.readLocal().keys[key]!;
 
-  it("prévient les reviewers actifs d'une publication, avec leur clé et leur contexte", async () => {
+  it("notifies active reviewers of a publication, with their key and their context", async () => {
     const c = create("/e1/owner");
     const r = agents.startReviewing(c.review.uid, url("/e1/reviewer"));
     const { reports } = await republish(c);
@@ -358,16 +358,16 @@ describe("événements de la revue", () => {
     ]);
     const [n] = hook.got("/e1/reviewer");
     expect(n).toMatchObject({ event: "publication", review: { id: c.review.id, uid: c.review.uid, title: "Export CSV" }, recipient: { role: "reviewer", name: "reviewer 1" } });
-    expect(n!.message).toBe(`LoopReview #${c.review.id} « Export CSV » : owner a publié la publication 2 (revue code), à relire. Reprenez avec : lr resume --key ${r.key}`);
-    expect(n!.context).toContain(`clé \`${r.key}\``);
+    expect(n!.message).toBe(`LoopReview #${c.review.id} "Export CSV": owner published publication 2 (code review), to review. Resume with: lr resume --key ${r.key}`);
+    expect(n!.context).toContain(`key \`${r.key}\``);
     expect(n!.context).toContain("publication 2");
     expect(hook.got("/e1/owner")).toEqual([]);
     expect(local(r.key).delivery.lastOk).toBeTruthy();
-    // Le même événement ne part jamais deux fois.
+    // The same event is never sent twice.
     expect(await notifier.send(c.review.id, { event: "publication", round: reviews.get(c.review.id).rounds.at(-1)! })).toEqual([]);
   });
 
-  it("relaie à l'owner, en une notification, celles des reviewers en --notify owner, avec leur clé", async () => {
+  it("relays to the owner, in one notification, those of the reviewers on --notify owner, with their key", async () => {
     const c = create("/e2/owner");
     const r1 = agents.startReviewing(c.review.uid, { kind: "owner" });
     const r2 = agents.startReviewing(c.review.uid, { kind: "owner" });
@@ -386,13 +386,13 @@ describe("événements de la revue", () => {
       reviewers: [r1, r2].map((r) => ({ pid: r.participant.pid, name: r.participant.name, key: r.key, command: `lr resume --key ${r.key}` })),
     });
     expect(n.message).toBe(
-      `LoopReview #${c.review.id} « Export CSV » : owner a publié la publication 2 (revue code), à relire. Pour vos reviewers en --notify owner, ` +
-        `relancez un subagent par reviewer avec sa clé : « reviewer 1 » : lr resume --key ${r1.key} ; « reviewer 2 » : lr resume --key ${r2.key}`,
+      `LoopReview #${c.review.id} "Export CSV": owner published publication 2 (code review), to review. For your reviewers on --notify owner, ` +
+        `relaunch one subagent per reviewer with its key: "reviewer 1": lr resume --key ${r1.key}; "reviewer 2": lr resume --key ${r2.key}`,
     );
     expect(local(r1.key).notified).toEqual([reviews.get(c.review.id).rounds.at(-1)!.uid]);
   });
 
-  it("arrête un reviewer injoignable et prévient l'owner", async () => {
+  it("stops an unreachable reviewer and notifies the owner", async () => {
     hook.reply.set("/e3/reviewer", 500);
     const c = create("/e3/owner");
     const r = agents.startReviewing(c.review.uid, url("/e3/reviewer"));
@@ -402,56 +402,56 @@ describe("événements de la revue", () => {
       ["unreachable", "owner", "sent", false],
     ]);
     expect(reviews.get(c.review.id).participants.find((p) => p.pid === r.participant.pid)!.stopped).toMatchObject({ reason: "unreachable" });
-    expect(local(r.key).delivery.lastError).toBe("réponse HTTP 500");
+    expect(local(r.key).delivery.lastError).toBe("HTTP response 500");
     const [n] = hook.got("/e3/owner");
     expect(n).toMatchObject({ event: "unreachable", recipient: { role: "owner" } });
-    expect(n!.message).toContain("reviewer 1 est injoignable (réponse HTTP 500) et ne relit plus");
-    expect(reviews.summary(reviews.get(c.review.id)).needsHuman).toContain("reviewer 1 est injoignable");
-    // Un reviewer arrêté ne reçoit plus rien.
+    expect(n!.message).toContain("reviewer 1 is unreachable (HTTP response 500) and no longer reviews");
+    expect(reviews.summary(reviews.get(c.review.id)).needsHuman).toContain("reviewer 1 is unreachable");
+    // A stopped reviewer no longer receives anything.
     expect((await republish(c)).reports).toEqual([]);
   });
 
-  it("montre dans la vue un owner injoignable, puis l'efface au succès suivant", async () => {
+  it("shows an unreachable owner in the view, then clears it on the next success", async () => {
     hook.reply.set("/e4/owner", 500);
     const c = create("/e4/owner");
     const r1 = agents.startReviewing(c.review.uid, url("/e4/r1"));
     const r2 = agents.startReviewing(c.review.uid, url("/e4/r2"));
-    const res = agents.publish(agents.key(r1.key), { publication: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "question", body: "Pourquoi ?" }] }, scratch);
+    const res = agents.publish(agents.key(r1.key), { publication: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "question", body: "Why?" }] }, scratch);
     const reports = await notifier.send(c.review.id, { event: "review", round: res.round });
-    expect(reports).toEqual([expect.objectContaining({ event: "review", status: "failed", error: "réponse HTTP 500", recipient: expect.objectContaining({ role: "owner" }) })]);
-    expect(hook.got("/e4/owner")[0]!.message).toContain("reviewer 1 a envoyé sa revue de la publication 1 : commentaires");
+    expect(reports).toEqual([expect.objectContaining({ event: "review", status: "failed", error: "HTTP response 500", recipient: expect.objectContaining({ role: "owner" }) })]);
+    expect(hook.got("/e4/owner")[0]!.message).toContain("reviewer 1 sent their round on publication 1: comments");
     const s = reviews.summary(reviews.get(c.review.id));
-    expect(s.ownerUnreachable).toEqual({ at: expect.any(String), error: "réponse HTTP 500" });
-    expect(reviews.view(c.review.id, human).summary.ownerUnreachable?.error).toBe("réponse HTTP 500");
-    // Le reviewer n'est pas arrêté pour autant.
+    expect(s.ownerUnreachable).toEqual({ at: expect.any(String), error: "HTTP response 500" });
+    expect(reviews.view(c.review.id, human).summary.ownerUnreachable?.error).toBe("HTTP response 500");
+    // The reviewer is not stopped for all that.
     expect(s.reviewers.every((x) => x.state === "active")).toBe(true);
 
     hook.reply.set("/e4/owner", 204);
     agents.stopReviewing(agents.key(r2.key));
     expect(await notifier.send(c.review.id, { event: "stopped", pid: r2.participant.pid })).toEqual([expect.objectContaining({ event: "stopped", status: "sent" })]);
-    expect(hook.got("/e4/owner")[1]!.message).toContain("reviewer 2 ne relit plus, sans avoir approuvé la dernière publication");
+    expect(hook.got("/e4/owner")[1]!.message).toContain("reviewer 2 stopped reviewing, without approving the latest publication");
     expect(reviews.summary(reviews.get(c.review.id)).ownerUnreachable).toBeNull();
     expect(local(c.key).delivery).toMatchObject({ lastError: null, lastOk: expect.any(String) });
   });
 
-  it("n'arrête pas les reviewers relayés quand l'owner est injoignable, et note l'échec chez l'owner", async () => {
+  it("does not stop relayed reviewers when the owner is unreachable, and records the failure on the owner", async () => {
     hook.reply.set("/e5/owner", 500);
     const c = create("/e5/owner");
     const r1 = agents.startReviewing(c.review.uid, { kind: "owner" });
     const r2 = agents.startReviewing(c.review.uid, { kind: "owner" });
     const { reports, res } = await republish(c);
     expect(reports.map((x) => [x.recipient.name, x.status, x.error, x.stopped ?? false])).toEqual([
-      ["reviewer 1", "failed", "réponse HTTP 500", false],
-      ["reviewer 2", "failed", "réponse HTTP 500", false],
+      ["reviewer 1", "failed", "HTTP response 500", false],
+      ["reviewer 2", "failed", "HTTP response 500", false],
     ]);
     expect(hook.got("/e5/owner")).toHaveLength(1);
     const s = reviews.summary(reviews.get(c.review.id));
     expect(s.reviewers.map((x) => x.state)).toEqual(["active", "active"]);
-    expect(s.ownerUnreachable).toEqual({ at: expect.any(String), error: "réponse HTTP 500" });
+    expect(s.ownerUnreachable).toEqual({ at: expect.any(String), error: "HTTP response 500" });
     for (const r of [r1, r2]) expect(local(r.key).notified).toEqual([res.round.uid]);
   });
 
-  it("n'envoie qu'une fois un même événement envoyé deux fois en même temps", async () => {
+  it("sends only once the same event sent twice at the same time", async () => {
     hook.reply.set("/e6/reviewer", "hang");
     const c = create("/e6/owner");
     agents.startReviewing(c.review.uid, url("/e6/reviewer"));
@@ -460,31 +460,31 @@ describe("événements de la revue", () => {
     const res = agents.publish(agents.key(c.key), {}, scratch);
     const both = await Promise.all([1, 2].map(() => new Notifier(reviews, { waitMs: 500 }).send(c.review.id, { event: "publication", round: res.round })));
     expect(hook.got("/e6/reviewer")).toHaveLength(1);
-    // Le premier envoi échoue (pas de réponse) : il compte quand même, le second n'a rien envoyé.
+    // The first delivery fails (no response): it still counts, the second one sent nothing.
     expect(both.map((x) => x.filter((y) => y.event === "publication").length).sort()).toEqual([0, 1]);
   });
 
-  it("n'arrête pas un reviewer injoignable à la fermeture ni à la réouverture, sans seconde notification à l'owner", async () => {
+  it("does not stop an unreachable reviewer on closing or reopening, with no second notification to the owner", async () => {
     hook.reply.set("/e7/reviewer", 404);
     const c = create("/e7/owner");
     const r = agents.startReviewing(c.review.uid, url("/e7/reviewer"));
     reviews.setState(c.review.id, "closed");
-    const closed = await notifier.send(c.review.id, { event: "closed", by: "Humain Test" });
+    const closed = await notifier.send(c.review.id, { event: "closed", by: "Human Test" });
     expect(closed.map((x) => [x.event, x.recipient.role, x.status, x.stopped ?? false])).toEqual([
       ["closed", "owner", "sent", false],
       ["closed", "reviewer", "failed", false],
     ]);
-    expect(local(r.key).delivery.lastError).toBe("réponse HTTP 404");
+    expect(local(r.key).delivery.lastError).toBe("HTTP response 404");
     reviews.setState(c.review.id, "open");
-    expect((await notifier.send(c.review.id, { event: "reopened", by: "Humain Test" })).map((x) => x.recipient.role)).toEqual(["owner"]);
+    expect((await notifier.send(c.review.id, { event: "reopened", by: "Human Test" })).map((x) => x.recipient.role)).toEqual(["owner"]);
     expect(hook.got("/e7/owner").map((n) => n.event)).toEqual(["closed", "reopened"]);
     const s = reviews.summary(reviews.get(c.review.id));
     expect(s.reviewers[0]!.state).toBe("active");
     expect(s.needsHuman).toBeNull();
   });
 
-  it("cite le titre de la revue et le nom du participant dans {message}, sans injection", async () => {
-    const pwned = join(scratch, "pwned-titre");
+  it("quotes the review title and the participant's name in {message}, with no injection", async () => {
+    const pwned = join(scratch, "pwned-title");
     const title = `Export $(touch ${pwned}1) \`touch ${pwned}2\` & echo x > ${pwned}3 & rem %PATH% "q" 'a' ; touch ${pwned}4`;
     const name = `R "x" & ver & $(id) %OS% 'y' ; ls`;
     const ownerOut = join(scratch, "owner.json");
@@ -496,21 +496,21 @@ describe("événements de la revue", () => {
     const { reports } = await republish(c);
     expect(reports).toEqual([expect.objectContaining({ status: "sent" })]);
     expect(JSON.parse(readFileSync(reviewerOut, "utf8")).message).toBe(
-      shown(`LoopReview #${c.review.id} « ${title} » : owner a publié la publication 2 (revue code), à relire. Reprenez avec : lr resume --key ${r.key}`),
+      shown(`LoopReview #${c.review.id} "${title}": owner published publication 2 (code review), to review. Resume with: lr resume --key ${r.key}`),
     );
 
     const sent = agents.publish(agents.key(r.key), { publication: 2, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "question", body: "?" }] }, scratch);
     expect(await notifier.send(c.review.id, { event: "review", round: sent.round })).toEqual([expect.objectContaining({ status: "sent" })]);
     expect(JSON.parse(readFileSync(ownerOut, "utf8")).message).toBe(
-      shown(`LoopReview #${c.review.id} « ${title} » : ${name} a envoyé sa revue de la publication 2 : commentaires. Reprenez avec : lr resume --key ${c.key}`),
+      shown(`LoopReview #${c.review.id} "${title}": ${name} sent their round on publication 2: comments. Resume with: lr resume --key ${c.key}`),
     );
     for (const i of [1, 2, 3, 4]) expect(existsSync(`${pwned}${i}`)).toBe(false);
   });
 });
 
-/* ---------- la CLI : sortie des commandes et lr sync entre deux machines ---------- */
+/* ---------- the CLI: command output and lr sync between two machines ---------- */
 
-describe("lr publish et lr sync", () => {
+describe("lr publish and lr sync", () => {
   let bare: string;
   let a: Repo;
   let b: Repo;
@@ -529,7 +529,7 @@ describe("lr publish et lr sync", () => {
     a.git("push", "-q", "origin", "main", "feat");
     const dir = mkdtempSync(join(tmpdir(), "lr-clone-"));
     gitIn(dir, "clone", "-q", bare, ".");
-    for (const [k, v] of [["user.name", "Humain B"], ["user.email", "b@example.invalid"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) gitIn(dir, "config", k!, v!);
+    for (const [k, v] of [["user.name", "Human B"], ["user.email", "b@example.invalid"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) gitIn(dir, "config", k!, v!);
     gitIn(dir, "branch", "-q", "feat", "origin/feat");
     b = { dir, git: (...args) => gitIn(dir, ...args), write: () => {}, commit: () => "", cleanup: () => rmSync(dir, { recursive: true, force: true }) };
   });
@@ -551,43 +551,43 @@ describe("lr publish et lr sync", () => {
     return res.json();
   };
 
-  it("affiche le résultat de chaque envoi sans sortir en erreur", async () => {
+  it("prints the result of each delivery without exiting with an error", async () => {
     hook.reply.set("/c1/reviewer", 500);
     const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/c1/owner")}`);
     await json(a.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/c1/reviewer")}`);
     a.write("src/more.ts", "x\n");
     a.commit("more");
-    const res = await lr(a.dir, "publish", "--key", owner.key, "--file", file({ message: "Deuxième passe." }));
+    const res = await lr(a.dir, "publish", "--key", owner.key, "--file", file({ message: "Second pass." }));
     expect(res.code).toBe(0);
-    expect(res.out).toContain(`Notifications :\n  publication → reviewer « reviewer 1 » : échec (url:${hook.url("/c1/reviewer")}) : réponse HTTP 500 ; reviewer 1 est injoignable et ne relit plus\n`);
-    expect(res.out).toContain(`  reviewer injoignable → owner « owner » : prévenu (url:${hook.url("/c1/owner")})\n`);
-    expect(res.out).toContain("Arbitrage humain nécessaire : pas de consensus : reviewer 1 est injoignable sans approuver");
+    expect(res.out).toContain(`Notifications:\n  publication → reviewer "reviewer 1": failed (url:${hook.url("/c1/reviewer")}): HTTP response 500; reviewer 1 is unreachable and no longer reviews\n`);
+    expect(res.out).toContain(`  unreachable reviewer → owner "owner": notified (url:${hook.url("/c1/owner")})\n`);
+    expect(res.out).toContain("Human decision needed: no consensus: reviewer 1 is unreachable without approving");
   });
 
-  it("lr sync prévient les participants locaux des événements importés, une seule fois", async () => {
+  it("lr sync notifies local participants of imported events, only once", async () => {
     const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/s/owner")}`);
     expect((await json(a.dir, "sync")).notifications).toEqual([]);
     expect((await json(b.dir, "sync")).notifications).toEqual([]);
 
-    // Le reviewer est sur la machine B : sa revue ne peut pas prévenir l'owner d'ici.
+    // The reviewer is on machine B: their round cannot notify the owner from here.
     const reviewer = (await json(b.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/s/reviewer")}`)).you.key as string;
-    const sent = await json(b.dir, "publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Échapper." }] }));
+    const sent = await json(b.dir, "publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Escape it." }] }));
     expect(sent.notifications).toEqual([expect.objectContaining({ event: "review", status: "remote", recipient: expect.objectContaining({ role: "owner" }) })]);
     await json(b.dir, "sync");
     expect(hook.got("/s/owner")).toEqual([]);
 
-    // Sur A, lr sync importe la revue et en prévient l'owner, une fois.
+    // On A, lr sync imports the round and notifies the owner of it, once.
     const first = await json(a.dir, "sync");
     expect(first.notifications).toEqual([expect.objectContaining({ event: "review", status: "sent", recipient: expect.objectContaining({ role: "owner" }) })]);
     expect(hook.got("/s/owner").map((n) => n.event)).toEqual(["review"]);
-    expect(hook.got("/s/owner")[0]!.message).toContain("reviewer 1 a envoyé sa revue de la publication 1 : changements demandés");
+    expect(hook.got("/s/owner")[0]!.message).toContain("reviewer 1 sent their round on publication 1: changes requested");
     expect((await json(a.dir, "sync")).notifications).toEqual([]);
     expect(hook.got("/s/owner")).toHaveLength(1);
 
-    // L'owner publie sur A : le reviewer est prévenu au prochain lr sync de B, une fois.
+    // The owner publishes on A: the reviewer is notified at B's next lr sync, once.
     a.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',').escape()\n"));
     a.commit("fix");
-    const pub = await json(a.dir, "publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", body: "Échappé." }] }));
+    const pub = await json(a.dir, "publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", body: "Escaped." }] }));
     expect(pub.notifications).toEqual([expect.objectContaining({ event: "publication", status: "remote" })]);
     a.git("push", "-q", "origin", "feat");
     await json(a.dir, "sync");
@@ -596,24 +596,24 @@ describe("lr publish et lr sync", () => {
     const onB = await json(b.dir, "sync");
     expect(onB.notifications).toEqual([expect.objectContaining({ event: "publication", status: "sent", recipient: expect.objectContaining({ role: "reviewer" }) })]);
     expect(hook.got("/s/reviewer")).toHaveLength(1);
-    expect(hook.got("/s/reviewer")[0]!.message).toContain("owner a publié la publication 2");
+    expect(hook.got("/s/reviewer")[0]!.message).toContain("owner published publication 2");
     expect((await json(b.dir, "sync")).notifications).toEqual([]);
     expect(hook.got("/s/reviewer")).toHaveLength(1);
   }, 120_000);
 
-  /** Rattrape sur B la branche poussée par A (les commits publiés). */
+  /** Catches up on B with the branch pushed by A (the published commits). */
   const catchUp = () => {
     a.git("push", "-q", "origin", "feat");
     b.git("fetch", "-q", "origin");
     b.git("branch", "-q", "-f", "feat", "origin/feat");
   };
   const publishOnA = async (key: string, n: number) => {
-    a.write("src/more.ts", `passe ${n}\n`);
-    a.commit(`passe ${n}`);
-    return json(a.dir, "publish", "--key", key, "--file", file({ message: `Passe ${n}.` }));
+    a.write("src/more.ts", `pass ${n}\n`);
+    a.commit(`pass ${n}`);
+    return json(a.dir, "publish", "--key", key, "--file", file({ message: `Pass ${n}.` }));
   };
 
-  it("lr sync : plusieurs publications importées donnent une notification, et les arrêts importés préviennent l'owner", async () => {
+  it("lr sync: several imported publications give one notification, and imported stops notify the owner", async () => {
     hook.reply.set("/m/r2", 500);
     const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/m/owner")}`);
     await json(a.dir, "sync");
@@ -623,7 +623,7 @@ describe("lr publish et lr sync", () => {
     await json(b.dir, "sync");
     await json(a.dir, "sync");
 
-    // Deux publications sur A : une seule notification sur B, pour la dernière.
+    // Two publications on A: a single notification on B, for the last one.
     const p2 = await publishOnA(owner.key, 2);
     const p3 = await publishOnA(owner.key, 3);
     expect([p2, p3].map((p) => p.notifications.map((x: { status: string }) => x.status))).toEqual([["remote", "remote"], ["remote", "remote"]]);
@@ -635,11 +635,11 @@ describe("lr publish et lr sync", () => {
       ["publication", "reviewer 2", "failed"],
     ]);
     expect(onB.notifications[1].stopped).toBe(true);
-    expect(hook.got("/m/r1").map((n) => n.message)).toEqual([expect.stringContaining("owner a publié la publication 3")]);
+    expect(hook.got("/m/r1").map((n) => n.message)).toEqual([expect.stringContaining("owner published publication 3")]);
     const localB = JSON.parse(readFileSync(join(b.dir, ".git", "loopreview", "local.json"), "utf8")).keys[r1];
     expect(localB.notified).toEqual(expect.arrayContaining([p2.publication.uid, p3.publication.uid]));
 
-    // reviewer 1 arrête sur B ; reviewer 2 y est devenu injoignable. L'owner l'apprend au lr sync de A, une fois.
+    // reviewer 1 stops on B; reviewer 2 became unreachable there. The owner learns it at A's lr sync, once.
     expect((await json(b.dir, "stop-reviewing", "--key", r1)).notifications).toEqual([expect.objectContaining({ event: "stopped", status: "remote" })]);
     await json(b.dir, "sync");
     expect(hook.got("/m/owner")).toEqual([]);
@@ -649,17 +649,17 @@ describe("lr publish et lr sync", () => {
       ["unreachable", "sent"],
     ]);
     expect(hook.got("/m/owner").map((n) => n.message)).toEqual([
-      expect.stringContaining("reviewer 1 ne relit plus, sans avoir approuvé la dernière publication"),
-      expect.stringContaining("reviewer 2 est injoignable et ne relit plus"),
+      expect.stringContaining("reviewer 1 stopped reviewing, without approving the latest publication"),
+      expect.stringContaining("reviewer 2 is unreachable and no longer reviews"),
     ]);
     expect((await json(a.dir, "sync")).notifications).toEqual([]);
   }, 180_000);
 
-  it("lr sync : une relance faite ailleurs prévient l'owner une fois, et arrête les reviewers arrivés avant elle", async () => {
+  it("lr sync: a relaunch done elsewhere notifies the owner once, and stops the reviewers who joined before it", async () => {
     const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/rl/owner")}`);
     await json(a.dir, "sync");
     await json(b.dir, "sync");
-    // Ce reviewer rejoint sur A, et B ne le connaît pas encore au moment de la relance.
+    // This reviewer joins on A, and B does not know them yet at the time of the relaunch.
     const r = (await json(a.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/rl/r")}`)).you.key as string;
     const onB = new Reviews(b.dir);
     const relaunched = onB.relaunch(onB.resolveId(owner.uid)).relaunchedAt!;
@@ -667,25 +667,25 @@ describe("lr publish et lr sync", () => {
 
     const first = await json(a.dir, "sync");
     expect(first.notifications).toEqual([expect.objectContaining({ event: "relaunched", status: "sent", recipient: expect.objectContaining({ role: "owner" }) })]);
-    expect(hook.got("/rl/owner").map((n) => n.message)).toEqual([expect.stringContaining("L'humain (sur une autre machine) a relancé les revues")]);
+    expect(hook.got("/rl/owner").map((n) => n.message)).toEqual([expect.stringContaining("The human (on another machine) relaunched the reviewers")]);
     expect(hook.got("/rl/r")).toEqual([]);
     const onA = new Reviews(a.dir);
     const reviewer = onA.get(onA.resolveId(owner.uid)).participants.find((p) => p.role === "reviewer")!;
     expect(reviewer.stopped).toEqual({ at: relaunched, reason: "relaunched" });
-    expect((await lr(a.dir, "publish", "--key", r, "--file", file({ publication: 1, verdict: "approve" }))).err).toContain("ne relisez plus");
-    // Une fois seulement, et la machine B l'apprend aussi à son tour.
+    expect((await lr(a.dir, "publish", "--key", r, "--file", file({ publication: 1, verdict: "approve" }))).err).toContain("You are no longer reviewing");
+    // Only once, and machine B learns it too in turn.
     expect((await json(a.dir, "sync")).notifications).toEqual([]);
     expect(hook.got("/rl/owner")).toHaveLength(1);
     await json(b.dir, "sync");
     expect(onB.get(onB.resolveId(owner.uid)).participants.find((p) => p.role === "reviewer")!.stopped).toEqual({ at: relaunched, reason: "relaunched" });
   }, 120_000);
 
-  it("le bouton « Synchroniser » (POST /sync) prévient l'owner des revues importées", async () => {
+  it('the "Sync" button (POST /sync) notifies the owner of imported rounds', async () => {
     const owner = await json(a.dir, "publish", "--file", file({ title: "Export CSV", manifest }), "--notify", `url:${hook.url("/btn/owner")}`);
     await json(a.dir, "sync");
     await json(b.dir, "sync");
     const r = (await json(b.dir, "start-reviewing", owner.uid, "--notify", `url:${hook.url("/btn/r")}`)).you.key as string;
-    await json(b.dir, "publish", "--key", r, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Échapper." }] }));
+    await json(b.dir, "publish", "--key", r, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Escape it." }] }));
     await json(b.dir, "sync");
 
     const configDir = mkdtempSync(join(tmpdir(), "lr-config-"));
@@ -705,10 +705,10 @@ describe("lr publish et lr sync", () => {
   }, 120_000);
 });
 
-/* ---------- le serveur : revue, fermeture et réouverture par l'humain ---------- */
+/* ---------- the server: round, closing and reopening by the human ---------- */
 
-describe("notifications depuis l'interface", () => {
-  it("prévient l'owner d'une revue envoyée, d'une approbation et d'une fermeture par l'humain", async () => {
+describe("notifications from the web UI", () => {
+  it("notifies the owner of a round sent, an approval and a closing by the human", async () => {
     const repo = makeRepo();
     const configDir = mkdtempSync(join(tmpdir(), "lr-config-"));
     try {
@@ -730,19 +730,19 @@ describe("notifications depuis l'interface", () => {
         return res.json();
       };
       try {
-        await call("POST", `/reviews/${c.review.id}/threads`, { path: "a.ts", start: 3, kind: "question", body: "Pourquoi ?" });
+        await call("POST", `/reviews/${c.review.id}/threads`, { path: "a.ts", start: 3, kind: "question", body: "Why?" });
         await call("POST", `/reviews/${c.review.id}/submit`, { verdict: "comment" });
         await local.deliveries();
         const [n] = hook.got("/h/owner");
         expect(n).toMatchObject({ event: "review", recipient: { role: "owner", name: "owner" } });
-        expect(n!.message).toContain("Humain Test (humain) a envoyé sa revue : commentaires");
+        expect(n!.message).toContain("Human Test (human) sent their round: comments");
         expect(n!.message).toContain(`lr resume --key ${c.key}`);
 
         await call("POST", `/reviews/${c.review.id}/submit`, { verdict: "approve" });
         await local.deliveries();
         expect(hook.got("/h/owner")[1]).toMatchObject({ event: "approved" });
 
-        // Fermer : l'owner et les reviewers actifs ; rouvrir : l'owner.
+        // Closing: the owner and the active reviewers; reopening: the owner.
         await call("PATCH", `/reviews/${c.review.id}`, { state: "closed" });
         await local.deliveries();
         expect(hook.got("/h/owner")[2]).toMatchObject({ event: "closed" });
@@ -752,11 +752,11 @@ describe("notifications depuis l'interface", () => {
         expect(hook.got("/h/owner")[3]).toMatchObject({ event: "reopened" });
         expect(hook.got("/h/reviewer")).toHaveLength(1);
 
-        // Un owner injoignable apparaît dans la vue de l'interface.
+        // An unreachable owner shows up in the web UI's view.
         hook.reply.set("/h/owner", 503);
         await call("PATCH", `/reviews/${c.review.id}`, { state: "closed" });
         await local.deliveries();
-        expect((await call("GET", `/reviews/${c.review.id}`)).summary.ownerUnreachable).toMatchObject({ error: "réponse HTTP 503" });
+        expect((await call("GET", `/reviews/${c.review.id}`)).summary.ownerUnreachable).toMatchObject({ error: "HTTP response 503" });
       } finally {
         await local.close();
       }

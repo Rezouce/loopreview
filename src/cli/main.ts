@@ -25,20 +25,20 @@ export interface Io {
   out: (s: string) => void;
   err: (s: string) => void;
   stdin?: () => string;
-  /** Dossier personnel (~), où vivent ~/.claude et ~/.codex : injecté par les tests. */
+  /** Home folder (~), where ~/.claude and ~/.codex live: injected by tests. */
   home?: string;
   /**
-   * Lance le serveur web (injecté pour ne pas charger le serveur dans les tests de la CLI). Une fois
-   * le serveur à l'écoute, il appelle `updates.start()` (null : vérification désactivée).
+   * Starts the web server (injected so the CLI tests don't load the server). Once the server is
+   * listening, it calls `updates.start()` (null: check disabled).
    */
   serve?: (opts: { projects: Projects; me: Actor | undefined; port: number; open: boolean; project: string | null; updates: UpdateWatcher | null }) => Promise<void>;
-  /** Délais des notifications (les tests les raccourcissent). */
+  /** Notification delays (tests shorten them). */
   delivery?: DeliveryOptions;
-  /** Lance npm et le nouveau lr pour self-update (les tests le remplacent : aucune commande réelle). */
+  /** Runs npm and the new lr for self-update (tests replace it: no real command). */
   exec?: Exec;
-  /** Dossier du paquet installé, pour self-update (par défaut : celui qui contient ce code). */
+  /** Folder of the installed package, for self-update (default: the one that holds this code). */
   installDir?: string;
-  /** Horloge (vérification des mises à jour). */
+  /** Clock (update check). */
   now?: () => number;
 }
 
@@ -51,7 +51,7 @@ const COMMON = {
   help: { type: "boolean", short: "h" },
 } as const satisfies Opts;
 
-/** Options de chaque commande (en plus de --json et --help). Les skills ne citent que celles-ci. */
+/** Options of each command (on top of --json and --help). The skills cite only these. */
 export const COMMAND_OPTIONS = {
   publish: { key: { type: "string" }, file: { type: "string" }, notify: { type: "string" }, name: { type: "string" }, branch: { type: "string" } },
   "start-reviewing": { notify: { type: "string" }, name: { type: "string" } },
@@ -79,7 +79,7 @@ function parse<O extends Opts>(args: string[], options: O) {
 }
 
 const short = (sha: string) => sha.slice(0, 8);
-const plural = (n: number, one: string, many = one + "s") => `${n} ${n > 1 ? many : one}`;
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [cmd, ...rest] = argv;
@@ -93,7 +93,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return 0;
     }
     const handler = Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd] : undefined;
-    if (!handler) throw new UsageError(`Commande inconnue : ${cmd}. Commandes : ${COMMAND_NAMES.join(", ")}. Voir « lr help ».`);
+    if (!handler) throw new UsageError(`Unknown command: ${cmd}. Commands: ${COMMAND_NAMES.join(", ")}. See "lr help".`);
     if (rest.includes("--help") || rest.includes("-h")) {
       io.out(USAGE);
       return 0;
@@ -101,7 +101,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
     let reviews: Reviews | undefined;
     const ctx: Ctx = {
       io,
-      // Construit à la demande : « lr serve » et « lr install-skills » doivent marcher hors d’un dépôt.
+      // Built on demand: "lr serve" and "lr install-skills" must work outside a repository.
       get reviews() {
         return (reviews ??= new Reviews(io.cwd));
       },
@@ -117,11 +117,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
     return typeof code === "number" ? code : 0;
   } catch (e) {
     if (e instanceof UsageError) {
-      io.err(`lr : ${e.message}\n`);
+      io.err(`lr: ${e.message}\n`);
       return 2;
     }
     if (e instanceof ReviewError || e instanceof g.GitError || e instanceof Error) {
-      io.err(`lr : ${e.message}\n`);
+      io.err(`lr: ${e.message}\n`);
       return 1;
     }
     throw e;
@@ -140,7 +140,7 @@ type Handler = (args: string[], ctx: Ctx) => Promise<number | void> | number | v
 
 /* ---------- helpers ---------- */
 
-/** Ajoute le dépôt courant à la liste des projets de l’interface (silencieux hors d’un dépôt). */
+/** Adds the current repository to the UI's project list (silent outside a repository). */
 function registerCwd(ctx: Ctx): string | null {
   try {
     return ctx.projects.add(ctx.io.cwd).project.id;
@@ -154,10 +154,10 @@ function json(ctx: Ctx, data: unknown) {
 }
 
 function noPositionals(positionals: string[], usage: string) {
-  if (positionals.length) throw new UsageError(`Argument en trop : ${positionals[0]} (attendu : ${usage}).`);
+  if (positionals.length) throw new UsageError(`Extra argument: ${positionals[0]} (expected: ${usage}).`);
 }
 
-/** Le fichier JSON de lr publish (« - » : l'entrée standard). Les chemins des médias sont relatifs à son dossier. */
+/** The JSON file of lr publish ("-": standard input). Media paths are relative to its folder. */
 function readPayload(ctx: Ctx, file: string): { data: unknown; baseDir: string } {
   const fromStdin = file === "-";
   const path = fromStdin ? null : resolve(ctx.io.cwd, file);
@@ -165,72 +165,72 @@ function readPayload(ctx: Ctx, file: string): { data: unknown; baseDir: string }
   try {
     text = path ? readFileSync(path, "utf8") : (ctx.io.stdin?.() ?? readFileSync(0, "utf8"));
   } catch (e) {
-    throw new ReviewError(`Impossible de lire ${file} : ${(e as Error).message}`);
+    throw new ReviewError(`Cannot read ${file}: ${(e as Error).message}`);
   }
   try {
     return { data: JSON.parse(text.replace(/^﻿/, "")), baseDir: path ? dirname(path) : ctx.io.cwd };
   } catch (e) {
-    throw new ReviewError(`${file} : JSON illisible (${(e as Error).message}). Rien n'a été enregistré.`);
+    throw new ReviewError(`${file}: unreadable JSON (${(e as Error).message}). Nothing was saved.`);
   }
 }
 
 /**
- * Envoie les notifications d'un événement déjà enregistré. Une erreur imprévue (stockage verrouillé…)
- * est signalée sans faire échouer la commande : ce qu'elle a enregistré l'est.
+ * Sends the notifications of an event already saved. An unexpected error (storage locked…) is
+ * reported without failing the command: what it saved stays saved.
  */
 async function tell(ctx: Ctx, send: () => Promise<DeliveryReport[]>): Promise<DeliveryReport[]> {
   try {
     return await send();
   } catch (e) {
-    ctx.io.err(`lr : attention, notifications non envoyées : ${(e as Error).message}\n`);
+    ctx.io.err(`lr: warning, notifications not sent: ${(e as Error).message}\n`);
     return [];
   }
 }
 
-/** Contact : --notify, sinon LR_NOTIFY. */
+/** Contact: --notify, otherwise LR_NOTIFY. */
 const notifyOf = (ctx: Ctx, value: string | undefined, role: "owner" | "reviewer") => parseNotify(value ?? ctx.io.env.LR_NOTIFY, role);
 
 function warn(ctx: Ctx, warnings: { path: string; message: string }[]) {
-  for (const w of warnings) ctx.io.err(`lr : attention, ${w.path} : ${w.message}\n`);
+  for (const w of warnings) ctx.io.err(`lr: warning, ${w.path}: ${w.message}\n`);
 }
 
-/** État en deux lignes : prête ou pourquoi pas, arbitrage humain. */
+/** State in two lines: ready or why not, human decision. */
 function stateLines(s: ReviewSummary): string {
-  return `Prête pour la PR : ${s.readyForPr ? "oui" : `non (${s.notReady})`}\n` + (s.needsHuman ? `Arbitrage humain nécessaire : ${s.needsHuman}\n` : "");
+  return `Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}\n` + (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : "");
 }
 
 function nextLines(next: { text: string; command: string | null }): string {
-  return `\nProchaine étape : ${next.text}${next.command ? `\n  ${next.command}` : ""}\n`;
+  return `\nNext step: ${next.text}${next.command ? `\n  ${next.command}` : ""}\n`;
 }
 
-/** Dossier des skills livrés avec lr : à la racine du paquet (dist/lr.js comme src/cli/main.ts). */
+/** Folder of the skills shipped with lr: at the package root (for dist/lr.js as for src/cli/main.ts). */
 function skillsSource(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 5; i++) {
     if (existsSync(join(dir, "skills", "loopreview-owner", "SKILL.md"))) return join(dir, "skills");
     dir = dirname(dir);
   }
-  throw new ReviewError("Skills introuvables à côté de lr (dossier skills/ du paquet).");
+  throw new ReviewError("Skills not found next to lr (skills/ folder of the package).");
 }
 
 export const SKILLS = ["loopreview-owner", "loopreview-reviewer"];
 
-/* ---------- commandes ---------- */
+/* ---------- commands ---------- */
 
 const COMMANDS: Record<string, Handler> = {
   async serve(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.serve);
     noPositionals(positionals, "lr serve [--port 4747] [--no-open]");
     const io = ctx.io;
-    if (!io.serve) throw new Error("Serveur indisponible.");
+    if (!io.serve) throw new Error("Server unavailable.");
     const port = values.port ? Number(values.port) : 4747;
-    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Port invalide : ${values.port}`);
-    // Seul lr serve vérifie les mises à jour : les commandes des agents n'en parlent jamais.
+    if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
+    // Only lr serve checks for updates: agent commands never mention them.
     const updates = updateCheckDisabled(io.env)
       ? null
-      : new UpdateWatcher({ env: io.env, current: VERSION, now: io.now, announce: (u) => io.out(`Version ${u.latest} disponible : lr self-update\n`) });
+      : new UpdateWatcher({ env: io.env, current: VERSION, now: io.now, announce: (u) => io.out(`Version ${u.latest} available: lr self-update\n`) });
     try {
-      // Dans l'interface, c'est toujours un humain qui agit, avec l'identité user.name de git.
+      // In the UI, it is always a human who acts, with git's user.name identity.
       await io.serve({ projects: ctx.projects, me: undefined, port, open: !values["no-open"], project: registerCwd(ctx), updates });
     } finally {
       updates?.stop();
@@ -239,10 +239,10 @@ const COMMANDS: Record<string, Handler> = {
 
   async publish(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.publish);
-    noPositionals(positionals, "lr publish --key K --file p.json, ou lr publish --file p.json --notify <contact> pour créer la revue");
-    if (!values.file) throw new UsageError("--file est requis : le fichier JSON à publier (« - » pour l'entrée standard).");
+    noPositionals(positionals, "lr publish --key K --file p.json, or lr publish --file p.json --notify <contact> to create the review");
+    if (!values.file) throw new UsageError('--file is required: the JSON file to publish ("-" for standard input).');
     if (values.key === undefined) {
-      if (values.branch !== undefined) throw new UsageError("--branch s'utilise avec --key : il rattache une revue existante à la branche courante.");
+      if (values.branch !== undefined) throw new UsageError("--branch goes with --key: it attaches an existing review to the current branch.");
       const notify = notifyOf(ctx, values.notify, "owner");
       const { data, baseDir } = readPayload(ctx, values.file);
       const res = ctx.agents.create({ payload: data, baseDir, notify, name: values.name });
@@ -271,23 +271,23 @@ const COMMANDS: Record<string, Handler> = {
         });
       }
       ctx.io.out(
-        `Revue #${r.id} créée : ${r.head} → ${r.base}${res.baseDefaulted ? " (base : branche par défaut du dépôt)" : ""} · « ${r.title} » · uid ${r.uid}\n` +
-          `Publication 1/${r.maxRounds} : révision ${rev.n} (${short(rev.head)}), manifeste version ${m.n} (revue ${m.data.review}).\n\n` +
-          `Votre clé d'owner. Gardez-la : toutes vos commandes suivantes la prennent (--key), et personne d'autre ne doit l'utiliser.\n` +
+        `Review #${r.id} created: ${r.head} → ${r.base}${res.baseDefaulted ? " (base: the repository's default branch)" : ""} · "${r.title}" · uid ${r.uid}\n` +
+          `Publication 1/${r.maxRounds}: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n\n` +
+          `Your owner key. Keep it: all your next commands take it (--key), and no one else may use it.\n` +
           `  ${res.key}\n\n` +
-          `Prochaine étape : lancez un ou plusieurs reviewers (des subagents), chacun avec :\n` +
-          `  lr start-reviewing ${r.uid} --notify owner      (subagent éphémère : vous le relancerez avec lr resume)\n` +
-          `  lr start-reviewing ${r.uid} --notify <contact>  (agent joignable : url:… ou cmd:…)\n`,
+          `Next step: launch one or more reviewers (subagents), each with:\n` +
+          `  lr start-reviewing ${r.uid} --notify owner      (ephemeral subagent: you will relaunch it with lr resume)\n` +
+          `  lr start-reviewing ${r.uid} --notify <contact>  (reachable agent: url:… or cmd:…)\n`,
       );
       return;
     }
-    if (values.notify !== undefined) throw new UsageError("--notify ne sert qu'à créer la revue ; pour changer de contact : lr resume --key K --notify <contact>.");
-    if (values.name !== undefined) throw new UsageError("--name ne sert qu'à créer la revue (lr publish sans --key) ou à la rejoindre (lr start-reviewing).");
+    if (values.notify !== undefined) throw new UsageError("--notify is only for creating the review; to change the contact: lr resume --key K --notify <contact>.");
+    if (values.name !== undefined) throw new UsageError("--name is only for creating the review (lr publish without --key) or joining it (lr start-reviewing).");
     const ref = ctx.agents.key(values.key);
     const { data, baseDir } = readPayload(ctx, values.file);
     const res = ctx.agents.publish(ref, data, baseDir, { branch: values.branch });
     if (res.role === "owner") warn(ctx, res.warnings);
-    // Après l'enregistrement : publication de l'owner → reviewers actifs ; revue d'un reviewer → owner.
+    // After the write: owner publication → active reviewers; reviewer round → owner.
     const notifications = await tell(ctx, () => ctx.notifier.send(res.review.id, { event: res.role === "owner" ? "publication" : "review", round: res.round }));
     const after = ctx.agents.key(ref.key);
     const context = buildContext(ctx.reviews, after);
@@ -303,16 +303,16 @@ const COMMANDS: Record<string, Handler> = {
 
   "start-reviewing"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["start-reviewing"]);
-    if (positionals.length !== 1) throw new UsageError("Attendu : lr start-reviewing <id> --notify <contact> [--name n] (<id> : numéro, uid ou préfixe d'uid).");
+    if (positionals.length !== 1) throw new UsageError("Expected: lr start-reviewing <id> --notify <contact> [--name n] (<id>: number, uid or uid prefix).");
     const id = positionals[0]!;
-    if (!/^#?\d+$/.test(id) && !/^[a-z2-7]{4,10}$/i.test(id)) throw new UsageError(`Revue invalide : ${id} (attendu : un numéro, un uid ou un préfixe d'uid d'au moins 4 caractères).`);
+    if (!/^#?\d+$/.test(id) && !/^[a-z2-7]{4,10}$/i.test(id)) throw new UsageError(`Invalid review: ${id} (expected: a number, a uid or a uid prefix of at least 4 characters).`);
     const notify = notifyOf(ctx, values.notify, "reviewer");
     const ref = ctx.agents.startReviewing(id, notify, values.name);
     const context = buildContext(ctx.reviews, ref);
     if (values.json) return json(ctx, context.data);
     ctx.io.out(
-      `Vous relisez la revue #${ref.review.id} en tant que « ${ref.participant.name} ».\n` +
-        `Votre clé de reviewer. Gardez-la : toutes vos commandes suivantes la prennent (--key).\n  ${ref.key}\n\n` +
+      `You are reviewing review #${ref.review.id} as "${ref.participant.name}".\n` +
+        `Your reviewer key. Keep it: all your next commands take it (--key).\n  ${ref.key}\n\n` +
         context.markdown,
     );
   },
@@ -320,13 +320,13 @@ const COMMANDS: Record<string, Handler> = {
   resume(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.resume);
     noPositionals(positionals, "lr resume --key K [--notify <contact>]");
-    // Seul un --notify explicite change le contact : LR_NOTIFY, hérité d'une autre session, ne le remplace pas en silence.
+    // Only an explicit --notify changes the contact: LR_NOTIFY, inherited from another session, does not silently replace it.
     const key = ctx.agents.key(values.key);
     const notify = values.notify === undefined ? undefined : parseNotify(values.notify, key.participant.role);
     const ref = ctx.agents.resume(key.key, notify);
     const context = buildContext(ctx.reviews, ref);
     if (values.json) return json(ctx, context.data);
-    if (notify) ctx.io.out(`Contact mis à jour : ${context.data.you.notify}\n\n`);
+    if (notify) ctx.io.out(`Contact updated: ${context.data.you.notify}\n\n`);
     ctx.io.out(context.markdown);
   },
 
@@ -338,9 +338,9 @@ const COMMANDS: Record<string, Handler> = {
     const s = ctx.reviews.summary(ref.review);
     if (values.json) return json(ctx, { review: ref.review.id, name: ref.participant.name, stopped: ref.participant.stopped, summary: s, notifications });
     ctx.io.out(
-      `Vous ne relisez plus la revue #${ref.review.id} (« ${ref.participant.name} »). Votre clé n'accepte plus que lr resume.\n` +
+      `You are no longer reviewing review #${ref.review.id} ("${ref.participant.name}"). Your key now only accepts lr resume.\n` +
         deliveryLines(notifications) +
-        (s.needsHuman ? `Arbitrage humain nécessaire : ${s.needsHuman}\n` : ""),
+        (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : ""),
     );
   },
 
@@ -349,26 +349,26 @@ const COMMANDS: Record<string, Handler> = {
     noPositionals(positionals, "lr close --key K [--undo]");
     const r = ctx.agents.close(ctx.agents.key(values.key), !!values.undo);
     if (values.json) return json(ctx, ctx.reviews.summary(r));
-    ctx.io.out(`Revue #${r.id} ${values.undo ? "rouverte" : "fermée"}.\n`);
+    ctx.io.out(`Review #${r.id} ${values.undo ? "reopened" : "closed"}.\n`);
   },
 
   "create-pr"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["create-pr"]);
     noPositionals(positionals, "lr create-pr --key K [--dry-run]");
     const ref = ctx.agents.key(values.key);
-    if (ref.participant.role !== "owner") throw new ReviewError("create-pr est réservé à l'owner.", 403);
+    if (ref.participant.role !== "owner") throw new ReviewError("create-pr is for the owner only.", 403);
     const r = ref.review;
     if (values["dry-run"]) {
       const plan = planPr(ctx.reviews, r);
-      if (values.json) return json(ctx, { command: ["gh", ...plan.args, "--body-file", "<corps>"], body: plan.body, branchPushed: plan.notPushed === null });
-      ctx.io.out(`${plan.command}\n\n${plan.body}\n` + (plan.notPushed ? `\nAvant de la créer : ${plan.notPushed}\n` : ""));
+      if (values.json) return json(ctx, { command: ["gh", ...plan.args, "--body-file", "<body>"], body: plan.body, branchPushed: plan.notPushed === null });
+      ctx.io.out(`${plan.command}\n\n${plan.body}\n` + (plan.notPushed ? `\nBefore creating it: ${plan.notPushed}\n` : ""));
       return;
     }
-    // La PR existe : un échec du partage de la revue est signalé, pas annulé.
+    // The PR exists: a failure to share the review is reported, not rolled back.
     const { url, share } = createPr(ctx.reviews, r);
-    if ("error" in share) ctx.io.err(`lr : attention, PR créée mais revue non poussée : ${share.error} (relancez lr sync)\n`);
+    if ("error" in share) ctx.io.err(`lr: warning, PR created but review not pushed: ${share.error} (run lr sync again)\n`);
     if (values.json) return json(ctx, { url, share });
-    ctx.io.out(`Pull request créée : ${url}\n` + ("remote" in share ? (share.remote ? `Revue poussée vers ${share.remote}.\n` : "Revue enregistrée localement (aucun remote origin).\n") : ""));
+    ctx.io.out(`Pull request created: ${url}\n` + ("remote" in share ? (share.remote ? `Review pushed to ${share.remote}.\n` : "Review saved locally (no origin remote).\n") : ""));
   },
 
   async sync(args, ctx) {
@@ -376,30 +376,30 @@ const COMMANDS: Record<string, Handler> = {
     noPositionals(positionals, "lr sync [--remote origin]");
     const before = ctx.notifier.marks();
     const report = new Share(ctx.reviews).sync({ remote: values.remote });
-    // Les participants de cette machine apprennent ce qui est arrivé d'ailleurs (publication, revue, arrêt).
+    // The participants on this machine learn what came in from elsewhere (publication, round, stop).
     const notifications = await tell(ctx, () => ctx.notifier.afterImport(before));
-    const errors = [...(report.pulled?.errors ?? []).map((e) => `${e.uid} ignorée : ${e.message}`), ...report.pushed.errors.map((e) => `#${e.id} non poussée : ${e.message}`)];
+    const errors = [...(report.pulled?.errors ?? []).map((e) => `${e.uid} skipped: ${e.message}`), ...report.pushed.errors.map((e) => `#${e.id} not pushed: ${e.message}`)];
     if (values.json) json(ctx, { ...report, notifications });
     else {
       printSync(ctx, report);
       ctx.io.out(deliveryLines(notifications));
     }
-    for (const e of errors) ctx.io.err(`lr : ${e}\n`);
+    for (const e of errors) ctx.io.err(`lr: ${e}\n`);
     return errors.length ? 1 : 0;
   },
 
   "install-skills"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["install-skills"]);
     noPositionals(positionals, "lr install-skills [--for claude|codex] [--dir d]");
-    if (values.for !== undefined && values.dir !== undefined) throw new UsageError("--for et --dir s'excluent.");
-    if (values.for !== undefined && values.for !== "claude" && values.for !== "codex") throw new UsageError(`--for attend claude ou codex (reçu : ${values.for}).`);
+    if (values.for !== undefined && values.dir !== undefined) throw new UsageError("--for and --dir are mutually exclusive.");
+    if (values.for !== undefined && values.for !== "claude" && values.for !== "codex") throw new UsageError(`--for expects claude or codex (got: ${values.for}).`);
     const home = ctx.io.home ?? homedir();
     let targets: string[];
     if (values.dir !== undefined) targets = [resolve(ctx.io.cwd, values.dir)];
     else if (values.for) targets = [join(home, `.${values.for}`, "skills")];
     else {
       targets = [".claude", ".codex"].filter((d) => existsSync(join(home, d))).map((d) => join(home, d, "skills"));
-      if (!targets.length) throw new UsageError(`Ni ${join(home, ".claude")} ni ${join(home, ".codex")} n'existe : précisez --for claude|codex ou --dir <dossier>.`);
+      if (!targets.length) throw new UsageError(`Neither ${join(home, ".claude")} nor ${join(home, ".codex")} exists: specify --for claude|codex or --dir <folder>.`);
     }
     const src = skillsSource();
     const written: string[] = [];
@@ -414,7 +414,7 @@ const COMMANDS: Record<string, Handler> = {
     }
     rememberSkillTargets(ctx, targets);
     if (values.json) return json(ctx, { written });
-    ctx.io.out(`Skills installés :\n${written.map((w) => `  ${w}\n`).join("")}`);
+    ctx.io.out(`Skills installed:\n${written.map((w) => `  ${w}\n`).join("")}`);
   },
 
   async "self-update"(args, ctx) {
@@ -426,51 +426,51 @@ const COMMANDS: Record<string, Handler> = {
       if (!values.json) io.out(s);
     };
     const root = io.installDir ?? packageRoot();
-    if (!root) throw new ReviewError("Installation de LoopReview introuvable (aucun package.json à côté de lr).");
+    if (!root) throw new ReviewError("LoopReview installation not found (no package.json next to lr).");
     const mode = installMode(root, exec, io.env);
     if (mode.kind === "dev") {
       throw new ReviewError(
-        `${mode.root} est une installation de développement (clone git ou npm link) : lr self-update ne met à jour que l'installation npm globale.\n` +
-          `Pour mettre à jour ce dossier :\n  cd ${mode.root}\n  git pull\n  npm install\n  npm run build\npuis lr install-skills pour réinstaller les skills.`,
+        `${mode.root} is a development install (git clone or npm link): lr self-update only updates the global npm install.\n` +
+          `To update this folder:\n  cd ${mode.root}\n  git pull\n  npm install\n  npm run build\nthen lr install-skills to reinstall the skills.`,
       );
     }
     if (mode.kind === "local") {
       throw new ReviewError(
-        `lr tourne depuis ${mode.root}, pas depuis l'installation globale de npm (${mode.npmRoot}) : npm install -g ne le mettrait pas à jour.\n` +
-          `Installez LoopReview en global (npm install -g ${PACKAGE}), ou mettez à jour le projet qui le contient.`,
+        `lr runs from ${mode.root}, not from the global npm install (${mode.npmRoot}): npm install -g would not update it.\n` +
+          `Install LoopReview globally (npm install -g ${PACKAGE}), or update the project that contains it.`,
       );
     }
     const before = VERSION;
-    // La version vient de npm lui-même : même registre, proxy et authentification que l'installation.
+    // The version comes from npm itself: same registry, proxy and authentication as the install.
     let latest: string | null = null;
     try {
       latest = npmLatest(exec, io.env);
       writeCache(io.env, { checkedAt: new Date((io.now ?? Date.now)()).toISOString(), latest });
     } catch (e) {
-      if (!values.force) throw new ReviewError(`Dernière version inconnue (${(e as Error).message}) : vérifiez la configuration de npm (registre, proxy), ou relancez avec --force.`);
+      if (!values.force) throw new ReviewError(`Latest version unknown (${(e as Error).message}): check the npm configuration (registry, proxy), or run again with --force.`);
     }
     if (latest && !values.force && !isNewer(latest, before)) {
       if (values.json) return json(ctx, { updated: false, before, latest, after: before, skills: [] });
-      io.out(`LoopReview est à jour (version ${before}).\n`);
+      io.out(`LoopReview is up to date (version ${before}).\n`);
       return;
     }
-    say(`Mise à jour de LoopReview ${before} → ${latest ?? "latest"} : npm install -g ${PACKAGE}@latest\n`);
+    say(`Updating LoopReview ${before} → ${latest ?? "latest"}: npm install -g ${PACKAGE}@latest\n`);
     const res = npm(exec, ["install", "-g", `${PACKAGE}@latest`], io.env);
-    if (res.error || res.status !== 0) throw new ReviewError(`npm install -g ${PACKAGE}@latest a échoué : ${npmFailure(res)}`);
-    // Le nouveau binaire, lancé à part : le code en mémoire est celui de l'ancienne version.
+    if (res.error || res.status !== 0) throw new ReviewError(`npm install -g ${PACKAGE}@latest failed: ${npmFailure(res)}`);
+    // The new binary, run separately: the code in memory is the old version's.
     const bin = installedBin(mode.npmRoot);
     const v = exec(process.execPath, [bin, "--version"], { env: io.env });
     const after = v.status === 0 && !v.error && parseVersion(v.stdout.trim()) ? v.stdout.trim() : null;
-    // npm a réussi, mais la version installée n'est pas celle annoncée : ne pas crier victoire.
+    // npm succeeded, but the installed version is not the announced one: don't claim success.
     if (latest && isNewer(latest, before) && (!after || !isNewer(after, before))) {
       throw new ReviewError(
-        `npm install -g ${PACKAGE}@latest a réussi, mais ${bin} ${after ? `est toujours en version ${after}` : "ne donne pas sa version"} (npm annonçait ${latest}).\n` +
-          `Causes possibles : un registre ou un miroir en retard (npm config get registry), des droits insuffisants sur ${mode.npmRoot} ` +
-          `(terminal administrateur ou sudo), ou une installation de Node différente de celle du PATH. Rien d'autre n'a été changé.`,
+        `npm install -g ${PACKAGE}@latest succeeded, but ${bin} ${after ? `is still at version ${after}` : "does not report its version"} (npm announced ${latest}).\n` +
+          `Possible causes: a registry or mirror that is behind (npm config get registry), insufficient rights on ${mode.npmRoot} ` +
+          `(administrator terminal or sudo), or a Node install other than the one on the PATH. Nothing else was changed.`,
       );
     }
-    say(after === before ? `LoopReview réinstallé (version ${before})\n` : `LoopReview ${before} → ${after ?? "version inconnue"}\n`);
-    // Une cible dont le dossier parent a disparu (~/.codex supprimé…) n'est pas recréée.
+    say(after === before ? `LoopReview reinstalled (version ${before})\n` : `LoopReview ${before} → ${after ?? "unknown version"}\n`);
+    // A target whose parent folder is gone (~/.codex deleted…) is not recreated.
     const known = skillTargets(io.env);
     const gone = known.filter((dir) => !existsSync(dirname(dir)));
     if (gone.length) saveSkillTargets(io.env, known.filter((dir) => !gone.includes(dir)));
@@ -483,15 +483,15 @@ const COMMANDS: Record<string, Handler> = {
       });
     if (values.json) json(ctx, { updated: after !== before, before, latest, after, skills, removed: gone });
     else {
-      if (skills.length) io.out(`Skills réinstallés :\n${skills.map((s) => `  ${s.dir}${s.ok ? "" : ` : échec (${s.error})`}\n`).join("")}`);
-      else if (!gone.length) io.out("Aucun skill à réinstaller (lr install-skills pour les installer).\n");
-      if (gone.length) io.out(`Cibles ignorées et retirées de skills.json (dossier parent disparu) :\n${gone.map((d) => `  ${d}\n`).join("")}`);
+      if (skills.length) io.out(`Skills reinstalled:\n${skills.map((s) => `  ${s.dir}${s.ok ? "" : `: failed (${s.error})`}\n`).join("")}`);
+      else if (!gone.length) io.out("No skills to reinstall (lr install-skills to install them).\n");
+      if (gone.length) io.out(`Targets skipped and removed from skills.json (parent folder gone):\n${gone.map((d) => `  ${d}\n`).join("")}`);
     }
     return skills.every((s) => s.ok) ? 0 : 1;
   },
 };
 
-/** Cibles des skills déjà installés (~/.loopreview/skills.json). */
+/** Targets of the skills already installed (~/.loopreview/skills.json). */
 function skillTargets(env: Io["env"]): string[] {
   try {
     const d = JSON.parse(readFileSync(join(configDir(env), "skills.json"), "utf8"));
@@ -506,7 +506,7 @@ function saveSkillTargets(env: Io["env"], targets: string[]) {
   writeFileSync(join(dir, "skills.json"), JSON.stringify({ targets }, null, 1));
 }
 
-/** Cibles des skills installés, pour que lr self-update les réinstalle. */
+/** Targets of the installed skills, so that lr self-update reinstalls them. */
 function rememberSkillTargets(ctx: Ctx, targets: string[]) {
   saveSkillTargets(ctx.io.env, [...new Set([...skillTargets(ctx.io.env), ...targets])]);
 }
@@ -526,11 +526,11 @@ function ownerJson(res: OwnerPublishResult) {
 function ownerText(res: OwnerPublishResult, s: ReviewSummary): string {
   const rev = res.review.revisions.find((x) => x.n === res.round.revision)!;
   const parts = [
-    res.manifest ? `manifeste version ${res.manifest.n} (revue ${res.manifest.data.review})` : "",
-    res.replies ? plural(res.replies, "réponse") : "",
-    res.linked ? `revue rattachée à ${res.linked}` : "",
+    res.manifest ? `manifest version ${res.manifest.n} (${res.manifest.data.review} review)` : "",
+    res.replies ? plural(res.replies, "reply", "replies") : "",
+    res.linked ? `review attached to ${res.linked}` : "",
   ].filter(Boolean);
-  return `Publication ${s.round}/${s.maxRounds} enregistrée : révision ${rev.n} (${short(rev.head)})${parts.length ? ", " + parts.join(", ") : ""}.\n`;
+  return `Publication ${s.round}/${s.maxRounds} saved: revision ${rev.n} (${short(rev.head)})${parts.length ? ", " + parts.join(", ") : ""}.\n`;
 }
 
 function reviewerJson(res: ReviewerPublishResult) {
@@ -540,27 +540,27 @@ function reviewerJson(res: ReviewerPublishResult) {
 function reviewerText(res: ReviewerPublishResult): string {
   const t = res.threads;
   return (
-    `Revue envoyée : ${VERDICT_LABEL[res.round.verdict].toLowerCase()} sur la révision ${res.round.revision}, ` +
-    `${plural(t.length, "fil")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "réponse")}.\n`
+    `Round sent: ${VERDICT_LABEL[res.round.verdict].toLowerCase()} on revision ${res.round.revision}, ` +
+    `${plural(t.length, "thread")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "reply", "replies")}.\n`
   );
 }
 
 function printSync(ctx: Ctx, report: SyncReport) {
   const ids = (l: { id: number }[]) => (l.length ? ` (${l.map((x) => `#${x.id}`).join(", ")})` : "");
-  if (!report.remote) ctx.io.out("Aucun remote origin : snapshots enregistrés localement seulement (--remote <nom> pour en choisir un).\n");
+  if (!report.remote) ctx.io.out("No origin remote: snapshots saved locally only (--remote <name> to choose one).\n");
   if (report.pulled) {
     const p = report.pulled;
     ctx.io.out(
-      `Récupéré de ${p.remote} : ${plural(p.imported.length, "revue importée", "revues importées")}${ids(p.imported)}, ` +
-        `${plural(p.updated.length, "mise à jour", "mises à jour")}${ids(p.updated)}, ${plural(p.unchanged, "inchangée", "inchangées")}.\n`,
+      `Fetched from ${p.remote}: ${plural(p.imported.length, "review imported", "reviews imported")}${ids(p.imported)}, ` +
+        `${plural(p.updated.length, "updated", "updated")}${ids(p.updated)}, ${plural(p.unchanged, "unchanged", "unchanged")}.\n`,
     );
   }
   for (const x of report.pushed.results) {
     const what = [
-      x.merged ? `fusionnée avec ${report.remote}` : "",
-      x.pushed ? `poussée vers ${report.remote}` : report.remote ? "déjà à jour sur " + report.remote : x.written ? "snapshot enregistré" : "snapshot inchangé",
+      x.merged ? `merged with ${report.remote}` : "",
+      x.pushed ? `pushed to ${report.remote}` : report.remote ? "already up to date on " + report.remote : x.written ? "snapshot saved" : "snapshot unchanged",
     ].filter(Boolean);
-    ctx.io.out(`#${x.id} (${x.uid}) : ${what.join(", ")} · refs/loopreview/${x.uid} = ${short(x.commit)}\n`);
+    ctx.io.out(`#${x.id} (${x.uid}): ${what.join(", ")} · refs/loopreview/${x.uid} = ${short(x.commit)}\n`);
   }
 }
 

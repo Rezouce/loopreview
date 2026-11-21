@@ -1,7 +1,7 @@
 {
   "name": "loopreview",
   "version": "0.1.0",
-  "description": "Revues de code locales entre deux branches, pour les humains et les agents, avant la vraie pull request.",
+  "description": "Local code reviews between two branches, for humans and agents, before the real pull request.",
   "keywords": [
     "code-review",
     "review",

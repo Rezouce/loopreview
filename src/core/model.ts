@@ -1,9 +1,9 @@
-/** Données persistées et vues partagées entre la CLI, le serveur et l'interface web. */
+/** Persisted data and views shared between the CLI, the server and the web UI. */
 
 export type Kind = "fix" | "suggest" | "question" | "nit" | "praise";
-/** Types lisibles : « nit » et « praise » ne se créent plus, mais d'anciens fils (ou un dépôt partagé) peuvent en avoir. */
+/** Readable kinds: "nit" and "praise" are no longer created, but old threads (or a shared repository) can have them. */
 export const KINDS: Kind[] = ["fix", "suggest", "question", "nit", "praise"];
-/** Types qu'on peut donner à un nouveau commentaire. */
+/** Kinds that can be given to a new comment. */
 export const INPUT_KINDS: Kind[] = ["fix", "suggest", "question"];
 
 export type ThreadStatus = "open" | "fixed" | "disputed" | "resolved";
@@ -14,49 +14,49 @@ export const VERDICTS: Verdict[] = ["comment", "approve", "changes"];
 
 export type Side = "new" | "old";
 
-/** Action portée par un commentaire de fil : elle change le statut du fil. */
+/** Action carried by a thread comment: it changes the thread's status. */
 export type CommentAction = "fixed" | "dispute" | "resolve" | "reopen";
 
 export interface Actor {
   name: string;
   agent: boolean;
-  /** Participant agent (owner ou reviewer) : son identifiant, donné par `lr`. Absent pour un humain. */
+  /** Agent participant (owner or reviewer): its id, given by `lr`. Absent for a human. */
   pid?: Uid;
 }
 
 export type ParticipantRole = "owner" | "reviewer";
 
-/** Raison de l'arrêt d'un reviewer : `lr stop-reviewing`, injoignable, ou revues relancées par l'humain. */
+/** Why a reviewer stopped: `lr stop-reviewing`, unreachable, or reviewers relaunched by the human. */
 export type StopReason = "stopped" | "unreachable" | "relaunched";
 
-/** Un agent qui participe à la revue. Partagé entre machines ; ses clés et son contact restent locaux. */
+/** An agent that takes part in the review. Shared between machines; its keys and contact stay local. */
 export interface Participant {
   pid: Uid;
   role: ParticipantRole;
-  /** `--name`, sinon « owner » ou « reviewer N » (ordre d'arrivée). */
+  /** `--name`, otherwise "owner" or "reviewer N" (order of arrival). */
   name: string;
   agent: true;
   joinedAt: string;
   /**
-   * Reviewer : la dernière relance que sa machine connaissait quand il a rejoint (absente : aucune).
-   * Il est antérieur à une relance si elle est plus récente que celle-ci, sans comparer d'horloges.
+   * Reviewer: the last relaunch its machine knew when it joined (absent: none).
+   * It predates a relaunch if that relaunch is more recent than this one, without comparing clocks.
    */
   knownRelaunch?: string;
-  /** Un arrêt ne s'annule pas : la clé n'accepte plus que `lr resume`. */
+  /** A stop is never undone: the key only accepts `lr resume` afterwards. */
   stopped?: { at: string; reason: StopReason };
 }
 
-/** Moyen de prévenir un participant (`--notify`). `owner` : les notifications du reviewer vont à l'owner. */
+/** How to notify a participant (`--notify`). `owner`: the reviewer's notifications go to the owner. */
 export type Notify = { kind: "url"; url: string } | { kind: "cmd"; command: string } | { kind: "owner" };
 
-/** Une clé de participant, dans `.git/loopreview/local.json` : jamais dans la revue ni dans le snapshot. */
+/** A participant key, in `.git/loopreview/local.json`: never in the review nor in the snapshot. */
 export interface LocalKey {
   review: Uid;
   pid: Uid;
   notify: Notify;
-  /** Dernier envoi réussi, dernier échec (effacé au succès suivant). */
+  /** Last successful delivery, last failure (cleared on the next success). */
   delivery: { lastOk: string | null; lastError: string | null; lastErrorAt?: string | null };
-  /** Événements déjà notifiés à ce participant (uid de round, `stopped:<pid>`) : jamais deux fois. */
+  /** Events already notified to this participant (round uid, `stopped:<pid>`): never twice. */
   notified?: string[];
 }
 
@@ -64,17 +64,17 @@ export interface LocalData {
   keys: Record<string, LocalKey>;
 }
 
-/** Un état de la branche relue. Une nouvelle révision apparaît quand la tête de branche bouge. */
+/** A state of the reviewed branch. A new revision appears when the branch head moves. */
 export interface Revision {
   n: number;
-  /** Commit de tête de la branche relue. */
+  /** Head commit of the reviewed branch. */
   head: string;
-  /** merge-base entre la base et la tête. */
+  /** merge-base between the base and the head. */
   base: string;
   at: string;
 }
 
-/** Identifiant global (10 caractères base32) : le même sur toutes les machines, contrairement aux numéros locaux. */
+/** Global id (10 base32 characters): the same on every machine, unlike local numbers. */
 export type Uid = string;
 
 export interface Comment {
@@ -83,12 +83,12 @@ export interface Comment {
   author: Actor;
   body: string;
   at: string;
-  /** Brouillon : visible seulement par son auteur jusqu'à l'envoi de sa revue. */
+  /** Draft: visible only to its author until their round is sent. */
   draft: boolean;
   action?: CommentAction;
   fixedIn?: string;
   suggestion?: string;
-  /** Statut du fil avant l'action de ce commentaire : supprimer le brouillon le rétablit. */
+  /** Thread status before this comment's action: deleting the draft restores it. */
   prevStatus?: ThreadStatus;
 }
 
@@ -98,10 +98,10 @@ export interface SnippetLine {
 }
 
 /**
- * Cible d'un fil hors lignes : un bloc du manifeste plutôt qu'une plage de code.
- * `attention.index` est l'indice (à partir de 0) dans `manifest.attention` ; `attention.text` garde le
- * texte du point au moment du fil, pour qu'un point supprimé ou déplacé rende le fil « absent »
- * au lieu de le rattacher à un autre point.
+ * Target of a thread not on code lines: a manifest block rather than a code range.
+ * `attention.index` is the index (from 0) in `manifest.attention`; `attention.text` keeps the text
+ * of the point at the time of the thread, so that a deleted or moved point makes the thread
+ * "missing" instead of attaching it to another point.
  */
 export type ThreadTarget =
   | { type: "summary" }
@@ -115,14 +115,14 @@ export const TARGET_TYPES: ThreadTargetType[] = ["summary", "attention", "media"
 export interface Thread {
   id: number;
   uid: Uid;
-  /** Vide pour un fil ciblé (`target`), comme `sha` et `snippet` ; `start` et `end` valent alors 0. */
+  /** Empty for a targeted thread (`target`), like `sha` and `snippet`; `start` and `end` are then 0. */
   path: string;
   side: Side;
   start: number;
   end: number;
-  /** Révision à laquelle le fil a été ancré. */
+  /** Revision the thread was anchored to. */
   revision: number;
-  /** Commit dans lequel `start..end` est valable (tête pour side=new, merge-base pour side=old). */
+  /** Commit in which `start..end` is valid (head for side=new, merge-base for side=old). */
   sha: string;
   snippet: SnippetLine[];
   kind: Kind;
@@ -130,42 +130,42 @@ export interface Thread {
   draft: boolean;
   author: Actor;
   quote?: string;
-  /** Fil sur un bloc du manifeste (résumé, média, composant…) au lieu de lignes de code. */
+  /** Thread on a manifest block (summary, media, component…) instead of code lines. */
   target?: ThreadTarget;
-  /** Le premier commentaire porte le texte du fil. */
+  /** The first comment carries the thread's text. */
   comments: Comment[];
   createdAt: string;
 }
 
-/** Portée d'un round : absente pour une revue du code, "architecture" pour une revue anticipée du manifeste. */
+/** Scope of a round: absent for a code review, "architecture" for an early review of the manifest. */
 export type RoundScope = "architecture";
 export const ROUND_SCOPES: RoundScope[] = ["architecture"];
 
 /**
- * Une revue envoyée (un « round ») : publie d'un coup les brouillons de son auteur. Un round de
- * l'owner (`role: "author"`, `author.pid` de l'owner) est une publication : `revision` est la
- * révision publiée.
+ * A round sent by a participant: publishes its author's drafts in one go. A round of the owner
+ * (`role: "author"`, the owner's `author.pid`) is a publication: `revision` is the published
+ * revision.
  */
 export interface Round {
   id: number;
   uid: Uid;
   author: Actor;
-  /** "author" quand l'auteur de la branche répond, "reviewer" sinon. */
+  /** "author" when the branch's owner replies, "reviewer" otherwise. */
   role: "author" | "reviewer";
   verdict: Verdict;
   body: string;
   at: string;
   revision: number;
   threadIds: number[];
-  /** Réponses et actions publiées : [threadId, commentId]. */
+  /** Published replies and actions: [threadId, commentId]. */
   commentRefs: [number, number][];
-  /** Côté auteur : demande de revue d'architecture. Côté relecteur : verdict sur l'architecture. */
+  /** Owner side: architecture review request. Reviewer side: verdict on the architecture. */
   scope?: RoundScope;
-  /** Round d'un reviewer : uid de la publication de l'owner relue (absent des rounds écrits avant). */
+  /** Round of a reviewer: uid of the owner publication it reviewed (absent from rounds written before). */
   publication?: Uid;
 }
 
-/* ---------- Manifeste (lr publish) ---------- */
+/* ---------- Manifest (lr publish) ---------- */
 
 export type AttentionLevel = "risk" | "unsure" | "breaking";
 export const ATTENTION_LEVELS: AttentionLevel[] = ["risk", "unsure", "breaking"];
@@ -177,7 +177,7 @@ export const DIAGRAM_STATUSES: DiagramStatus[] = ["added", "modified", "removed"
 export interface ManifestAttention {
   level: AttentionLevel;
   text: string;
-  /** Identifiants de composants, chemins de fichiers ou `chemin#Symbole`. */
+  /** Component ids, file paths or `path#Symbol`. */
   refs?: string[];
 }
 
@@ -185,7 +185,7 @@ export interface ManifestMedia {
   id: string;
   title: string;
   caption?: string;
-  /** Identifiant de média (`<sha256-12>.<ext>`) une fois enregistré ; l'un des deux au moins. */
+  /** Media id (`<sha256-12>.<ext>`) once saved; at least one of the two. */
   before?: string;
   after?: string;
 }
@@ -195,9 +195,9 @@ export interface ManifestComponent {
   name: string;
   status: ChangeStatus;
   description?: string;
-  /** Motifs glob (`*`, `**`, `?`) relatifs à la racine du dépôt. */
+  /** Glob patterns (`*`, `**`, `?`) relative to the repository root. */
   files?: string[];
-  /** Composants du manifeste ou noms libres. */
+  /** Manifest components or free names. */
   dependsOn?: string[];
 }
 
@@ -213,7 +213,7 @@ export interface DiagramEdge {
   from: string;
   to: string;
   label?: string;
-  /** "unchanged" par défaut (rempli à l'enregistrement). */
+  /** "unchanged" by default (filled in on save). */
   status: DiagramStatus;
 }
 
@@ -229,7 +229,7 @@ export interface ManifestTest {
   path: string;
   name: string;
   line: number;
-  /** Vaut `line` par défaut (rempli à l'enregistrement). */
+  /** Defaults to `line` (filled in on save). */
   endLine: number;
   explanation?: string;
 }
@@ -240,17 +240,17 @@ export interface ManifestSymbol {
   line: number;
   endLine: number;
   summary?: string;
-  /** Vide si le symbole n'a aucun test (rempli à l'enregistrement). */
+  /** Empty if the symbol has no test (filled in on save). */
   tests: ManifestTest[];
 }
 
-/** `architecture` : revue anticipée, sans symboles ; `code` : la branche a au moins un commit. */
+/** `architecture`: early review, without symbols; `code`: the branch has at least one commit. */
 export type ReviewType = "architecture" | "code";
 export const REVIEW_TYPES: ReviewType[] = ["architecture", "code"];
 
 export interface Manifest {
   version: 1;
-  /** Requis à l'envoi ; absent des manifestes enregistrés avant (lus comme `code`). */
+  /** Required when sending; absent from manifests saved before (read as `code`). */
   review?: ReviewType;
   summary?: string;
   attention?: ManifestAttention[];
@@ -260,11 +260,11 @@ export interface Manifest {
   symbols?: ManifestSymbol[];
 }
 
-/** Une version du manifeste : on n'en modifie jamais une, chaque publication de manifeste en ajoute une. */
+/** A manifest version: one is never modified, each manifest publication adds one. */
 export interface ManifestVersion {
   n: number;
   uid: Uid;
-  /** Révision de la revue au moment de l'envoi : les lignes des symboles valent pour sa tête. */
+  /** Revision of the review when it was sent: the symbol lines are valid for its head. */
   revision: number;
   at: string;
   author: Actor;
@@ -272,15 +272,15 @@ export interface ManifestVersion {
 }
 
 export interface Review {
-  /** Numéro local : la même revue peut être #3 ici et #7 ailleurs. */
+  /** Local number: the same review can be #3 here and #7 elsewhere. */
   id: number;
-  /** Identifiant global, celui de refs/loopreview/<uid>. */
+  /** Global id, the one of refs/loopreview/<uid>. */
   uid: Uid;
   title: string;
   description: string;
-  /** Référence de base telle que saisie (ex. main). */
+  /** Base ref as typed (e.g. main). */
   base: string;
-  /** Référence relue (ex. feat/csv-export). */
+  /** Reviewed ref (e.g. feat/csv-export). */
   head: string;
   author: Actor;
   state: "open" | "closed";
@@ -288,57 +288,57 @@ export interface Review {
   createdAt: string;
   updatedAt: string;
   /**
-   * Dernière modification du titre, de la description, de l'état ou de maxRounds : à la fusion de
-   * deux machines, la plus récente gagne. Absent des revues anciennes : vaut createdAt.
+   * Last change of the title, description, state or maxRounds: when two machines are merged, the
+   * most recent wins. Absent from old reviews: defaults to createdAt.
    */
   metaAt?: string;
   /**
-   * Branches telles que nommées à la création, partagées dans le snapshot. `head` et `base` restent
-   * locaux : ils suivent un renommage de branche ou `lr publish --branch` sur cette machine seulement.
+   * Branches as named at creation, shared in the snapshot. `head` and `base` stay local: they
+   * follow a branch rename or `lr publish --branch` on this machine only.
    */
   shared?: { head: string; base: string };
   revisions: Revision[];
   threads: Thread[];
   rounds: Round[];
-  /** Versions du manifeste, la dernière est la courante (absent des revues anciennes : lu comme []). */
+  /** Manifest versions, the last one is the current one (absent from old reviews: read as []). */
   manifests: ManifestVersion[];
-  /** Agents de la revue : un owner, des reviewers (absent des revues anciennes : lu comme []). */
+  /** Agents of the review: one owner, reviewers (absent from old reviews: read as []). */
   participants: Participant[];
-  /** Dernier « relancer les revues » de l'humain : ce qui précède ne compte plus pour l'approbation. */
+  /** The human's last "Relaunch reviewers": what came before no longer counts for approval. */
   relaunchedAt?: string;
-  /** viewed[nom][chemin] = blob vu ; « vu » expire quand le fichier change. */
+  /** viewed[name][path] = viewed blob; "viewed" expires when the file changes. */
   viewed: Record<string, Record<string, string>>;
   /**
-   * Par participant, le dernier round des autres qu'il a reçu (interface) et le
-   * dernier qu'il a traité (reçu avant son envoi). Un round arrivé pendant qu'il travaillait
-   * reste donc dans sa boîte de réception après son envoi.
+   * Per participant, the last round from the others that it received (UI) and the last one it
+   * handled (received before it sent its own). A round that arrived while it was working therefore
+   * stays in its inbox after it sends.
    */
   cursors?: Record<string, { delivered: number; handled: number }>;
   nextId: number;
 }
 
-/* ---------- Vues calculées ---------- */
+/* ---------- Computed views ---------- */
 
 export interface ArchitectureState {
   state: "none" | "requested" | "approved" | "changes";
-  /** Relecteurs qui ont approuvé (state=approved) ou demandé des changements (state=changes). */
+  /** Reviewers who approved (state=approved) or requested changes (state=changes). */
   by: string[];
 }
 
-/** État d'un reviewer agent, avec son dernier verdict sur la dernière publication. */
+/** State of an agent reviewer, with its last verdict on the last publication. */
 export interface ReviewerInfo {
   pid: Uid;
   name: string;
   state: "active" | StopReason;
-  /** Compte pour l'approbation : ni relancé, ni arrivé avant le dernier « relancer les revues ». */
+  /** Counts for approval: neither relaunched, nor joined before the last "Relaunch reviewers". */
   counted: boolean;
-  /** Dernier verdict sur la dernière publication (`comment` seulement s'il n'y a que des commentaires). */
+  /** Last verdict on the last publication (`comment` only if there are only comments). */
   verdict: Verdict | null;
 }
 
 /**
- * Un participant tel que l'interface l'affiche (panneau des participants). Ni clé ni contact : seulement
- * si sa clé est sur cette machine, et le dernier échec d'envoi vers lui s'il y en a un.
+ * A participant as the UI shows it (participants panel). Neither key nor contact: only whether
+ * its key is on this machine, and the last delivery failure to it if there is one.
  */
 export interface ParticipantView {
   pid: Uid;
@@ -347,15 +347,15 @@ export interface ParticipantView {
   joinedAt: string;
   state: "active" | StopReason;
   stoppedAt: string | null;
-  /** Reviewer : compte pour l'approbation (toujours vrai pour l'owner). */
+  /** Reviewer: counts for approval (always true for the owner). */
   counted: boolean;
-  /** Reviewer : dernier verdict sur la dernière publication (null pour l'owner). */
+  /** Reviewer: last verdict on the last publication (null for the owner). */
   verdict: Verdict | null;
-  /** Sa clé est sur cette machine : il est prévenu d'ici. Sinon, par lr sync sur la sienne. */
+  /** Its key is on this machine: it is notified from here. Otherwise, through lr sync on its own. */
   here: boolean;
-  /** Reviewer en `--notify owner` : ses notifications passent par l'owner. */
+  /** Reviewer with `--notify owner`: its notifications go through the owner. */
   relayed: boolean;
-  /** La dernière notification vers lui a échoué (effacé au succès suivant). */
+  /** The last notification to it failed (cleared on the next success). */
   lastError: { at: string; error: string } | null;
 }
 
@@ -368,15 +368,15 @@ export interface ReviewSummary {
   author: Actor;
   state: Review["state"];
   revision: number;
-  /** Révision publiée par l'owner (la dernière s'il n'y a pas d'owner : revue créée depuis l'interface). */
+  /** Revision published by the owner (the last one if there is no owner: review created from the UI). */
   published: number;
-  /** Commits entre la tête publiée et la tête courante de la branche. */
+  /** Commits between the published head and the branch's current head. */
   unpublishedCommits: number;
-  /** La branche ne contient plus la tête publiée (reset, rebase) : l'owner doit publier l'état actuel. */
+  /** The branch no longer contains the published head (reset, rebase): the owner must publish the current state. */
   publishedHeadLost: boolean;
-  /** La branche locale est en retard sur la tête publiée (rien n'est perdu : git pull). Bloque create-pr. */
+  /** The local branch is behind the published head (nothing is lost: git pull). Blocks create-pr. */
   branchBehind: boolean;
-  /** Nombre de publications de l'owner. */
+  /** Number of owner publications. */
   round: number;
   maxRounds: number;
   counts: Record<ThreadStatus, number>;
@@ -384,17 +384,17 @@ export interface ReviewSummary {
   approvedBy: string[];
   needsHuman: string | null;
   readyForPr: boolean;
-  /** Pourquoi la revue n'est pas prête pour la PR (null si elle l'est). */
+  /** Why the review is not ready for the PR (null if it is). */
   notReady: string | null;
   owner: { pid: Uid; name: string } | null;
-  /** La dernière notification vers l'owner a échoué sur cette machine (effacé au succès suivant). */
+  /** The last notification to the owner failed on this machine (cleared on the next success). */
   ownerUnreachable: { at: string; error: string } | null;
   reviewers: ReviewerInfo[];
-  /** Revue d'architecture : dernière demande de l'auteur, puis verdicts des relecteurs après elle. */
+  /** Architecture review: the owner's last request, then the reviewers' verdicts after it. */
   architecture: ArchitectureState;
   updatedAt: string;
   lastActivity: string | null;
-  /** La branche relue n'existe plus ici et aucune branche locale unique ne contient sa dernière tête. */
+  /** The reviewed branch no longer exists here and no single local branch contains its last head. */
   branchMissing: boolean;
 }
 
@@ -431,20 +431,20 @@ export interface FileView extends FileDiff {
   lineCount: number;
   oldLineCount: number;
   viewed: boolean;
-  /** Lignes (côté nouveau) ajoutées ou modifiées depuis votre dernière revue. */
+  /** Lines (new side) added or changed since your last round. */
   fresh: number[];
   hasFresh: boolean;
 }
 
 export interface ThreadPosition {
   side: Side;
-  /** Chemin du fichier dans la révision courante (différent de `path` après un renommage). */
+  /** Path of the file in the current revision (different from `path` after a rename). */
   path: string;
   start: number;
   end: number;
-  /** Le code sous le fil a changé depuis son ancrage. */
+  /** The code under the thread has changed since it was anchored. */
   outdated: boolean;
-  /** Le fichier ne fait plus partie du diff. */
+  /** The file is no longer part of the diff. */
   missing: boolean;
 }
 
@@ -459,38 +459,38 @@ export interface CommitInfo {
   at: string;
 }
 
-/** Plage d'un symbole ou d'un test du manifeste, reportée dans la révision courante. */
+/** Range of a manifest symbol or test, mapped to the current revision. */
 export interface LinePosition {
   path: string;
   start: number;
   end: number;
-  /** Le code de la plage a changé depuis l'envoi du manifeste. */
+  /** The code of the range has changed since the manifest was sent. */
   outdated: boolean;
 }
 
 export interface SymbolPosition extends LinePosition {
-  /** Dans l'ordre de `symbols[i].tests`. */
+  /** In the order of `symbols[i].tests`. */
   tests: LinePosition[];
 }
 
 export interface ManifestView {
-  /** Version courante (la dernière). */
+  /** Current version (the last one). */
   current: ManifestVersion;
-  /** Nombre de versions envoyées. */
+  /** Number of versions sent. */
   versions: number;
-  /** Commits entre la tête de la révision décrite et la tête courante. */
+  /** Commits between the head of the described revision and the current head. */
   behind: number;
-  /** Positions courantes, dans l'ordre de `current.data.symbols`. */
+  /** Current positions, in the order of `current.data.symbols`. */
   symbols: SymbolPosition[];
-  /** Composants dont un fichier a changé depuis la révision décrite. */
+  /** Components with a file changed since the described revision. */
   changedComponents: string[];
 }
 
-/** Un groupe de l'onglet Code en mode « Par composant ». */
+/** A group of the Code tab in "By component" mode. */
 export interface CodeGroup {
-  /** Composant du manifeste, ou null pour « Hors composants » (toujours en dernier). */
+  /** Manifest component, or null for "Outside components" (always last). */
   id: string | null;
-  /** Chemins (côté nouveau, ancien pour un fichier supprimé), dans l'ordre du diff. */
+  /** Paths (new side, old side for a deleted file), in diff order. */
   files: string[];
 }
 
@@ -503,17 +503,17 @@ export interface ReviewView {
   commits: CommitInfo[];
   since: { revision: number; commits: number } | null;
   drafts: number;
-  /** Manifeste courant et ce qui en découle pour la révision courante ; null sans manifeste. */
+  /** Current manifest and what follows from it for the current revision; null without a manifest. */
   manifest: ManifestView | null;
   /**
-   * Fichiers du diff rangés par composant, dans l'ordre de lecture du manifeste, puis
-   * « Hors composants ». Null sans manifeste ou sans composant (affichage par fichier seulement).
+   * Diff files grouped by component, in the manifest's reading order, then "Outside components".
+   * Null without a manifest or without components (by-file view only).
    */
   codeGroups: CodeGroup[] | null;
-  /** Fichiers de test dont toutes les lignes modifiées sont dans des tests déclarés : masqués par composant. */
+  /** Test files whose changed lines are all inside declared tests: hidden in the by-component view. */
   hiddenTests: string[];
-  /** Owner puis reviewers, dans l'ordre d'arrivée (vide pour une revue créée depuis l'interface). */
+  /** Owner then reviewers, in order of arrival (empty for a review created from the UI). */
   participants: ParticipantView[];
-  /** Dernière publication de l'owner : uid (à renvoyer pour approuver), numéro, révision, type de revue (null sans owner). */
+  /** The owner's last publication: uid (to send back to approve), number, revision, review type (null without an owner). */
   publication: { uid: Uid; n: number; revision: number; review: ReviewType; at: string } | null;
 }

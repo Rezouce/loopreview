@@ -46,19 +46,19 @@ const call = (method: string, path: string, body?: unknown, headers: Record<stri
     body: body ? JSON.stringify(body) : undefined,
   });
 
-describe("API des revues", () => {
-  it("crée une revue, commente, prévisualise et envoie", async () => {
+describe("reviews API", () => {
+  it("creates a review, comments, previews and submits", async () => {
     const created = await (await call("POST", `${P}/reviews`, { base: "main", head: "feat" })).json();
     expect(created).toEqual({ id: 1, existing: false });
 
     const view = await (await call("GET", `${P}/reviews/1`)).json();
     expect(view.files[0]).toMatchObject({ path: "a.ts", additions: 1, deletions: 1, lineCount: 10 });
-    expect(view.me.name).toBe("Humain Test");
+    expect(view.me.name).toBe("Human Test");
 
-    const t = await (await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 3, kind: "question", body: "Pourquoi ?" })).json();
+    const t = await (await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 3, kind: "question", body: "Why?" })).json();
     expect(t.id).toBe(1);
     const prev = await (await call("POST", `${P}/reviews/1/preview`, { verdict: "comment" })).json();
-    expect(prev.markdown).toContain("Pourquoi ?");
+    expect(prev.markdown).toContain("Why?");
 
     const round = await (await call("POST", `${P}/reviews/1/submit`, { verdict: "comment" })).json();
     expect(round.threadIds).toEqual([1]);
@@ -69,7 +69,7 @@ describe("API des revues", () => {
     expect(file.lines[2]).toBe("line 3");
   });
 
-  it("refuse les écritures sans en-tête et les hôtes inconnus", async () => {
+  it("rejects writes without the header and unknown hosts", async () => {
     const r = await call("POST", `${P}/reviews`, { base: "main", head: "feat" }, {});
     expect(r.status).toBe(403);
     const status = await new Promise<number>((resolve, reject) => {
@@ -84,7 +84,7 @@ describe("API des revues", () => {
     expect(status).toBe(403);
   });
 
-  it("renvoie des erreurs lisibles", async () => {
+  it("returns readable errors", async () => {
     const r = await call("GET", `${P}/reviews/42`);
     expect(r.status).toBe(404);
     expect((await r.json()).error).toContain("#42");
@@ -94,7 +94,7 @@ describe("API des revues", () => {
     expect((await call("GET", "/api/p/0123456789/reviews")).status).toBe(404);
   });
 
-  it("prévient les pages ouvertes quand un agent écrit", async () => {
+  it("notifies open pages when an agent writes", async () => {
     await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
     const ctrl = new AbortController();
     const res = await fetch(base + "/api/events", { signal: ctrl.signal });
@@ -111,15 +111,15 @@ describe("API des revues", () => {
     expect(text).toContain(`"project":"${pid}"`);
     expect(text).toContain('"id":1');
   });
-  it("signale une écriture de l'interface une seule fois, avec l'onglet d'origine", async () => {
+  it("reports a write from the UI only once, with the origin tab", async () => {
     await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
     const ctrl = new AbortController();
     const res = await fetch(base + "/api/events", { signal: ctrl.signal });
     const reader = res.body!.getReader();
     await reader.read();
-    await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 1, body: "depuis la page" }, { "x-loopreview": "1", "x-loopreview-client": "onglet1" });
+    await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 1, body: "from the page" }, { "x-loopreview": "1", "x-loopreview-client": "tab1" });
     let text = "";
-    // La surveillance du stockage voit aussi l'écriture : on lui laisse le temps de (ne pas) signaler.
+    // The storage watcher also sees the write: give it time to (not) report it.
     const deadline = Date.now() + 600;
     while (Date.now() < deadline) {
       const chunk = await Promise.race([reader.read(), new Promise<null>((r) => setTimeout(() => r(null), deadline - Date.now()))]);
@@ -127,11 +127,11 @@ describe("API des revues", () => {
       text += new TextDecoder().decode(chunk.value);
     }
     ctrl.abort();
-    expect(text).toContain(`"origin":"onglet1"`);
+    expect(text).toContain(`"origin":"tab1"`);
     expect(text.split("event: change").length - 1).toBe(1);
   });
 
-  it("ne signale aucun changement pour un aperçu, qui n'écrit rien", async () => {
+  it("reports no change for a preview, which writes nothing", async () => {
     await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
     const ctrl = new AbortController();
     const res = await fetch(base + "/api/events", { signal: ctrl.signal });
@@ -146,22 +146,22 @@ describe("API des revues", () => {
       text += new TextDecoder().decode(value);
     }
     ctrl.abort();
-    // Le premier événement vient de l'ajout de projet, pas de l'aperçu.
+    // The first event comes from adding the project, not from the preview.
     expect(text).toContain('data: {"project":null,"id":null,"origin":null}');
     expect(text).not.toContain('"id":1');
   });
 
-  it("ouvre une revue au nom de l'agent qui a écrit la branche", async () => {
+  it("opens a review on behalf of the agent that wrote the branch", async () => {
     const created = await (await call("POST", `${P}/reviews`, { base: "main", head: "feat", author: { name: "codex", agent: true } })).json();
     const view = await (await call("GET", `${P}/reviews/${created.id}`)).json();
     expect(view.review.author).toEqual({ name: "codex", agent: true });
-    expect(view.me.name).toBe("Humain Test");
+    expect(view.me.name).toBe("Human Test");
     const bad = await call("POST", `${P}/reviews`, { base: "main", head: "feat", author: { name: " " } });
     expect(bad.status).toBe(400);
   });
 });
 
-describe("API du manifeste", () => {
+describe("manifest API", () => {
   const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3, 4]);
   let shots: string;
   let mediaId: string;
@@ -173,19 +173,19 @@ describe("API du manifeste", () => {
     const { version } = reviews.describe(1, { name: "codex", agent: true }, {
       version: 1,
       review: "code",
-      summary: "Change la ligne 3.",
-      media: [{ id: "shot", title: "Capture", after: "a.png" }],
-      components: [{ id: "core", name: "Cœur", status: "modified", files: ["*.ts"] }],
-      symbols: [{ path: "a.ts", name: "trois", line: 3 }],
+      summary: "Changes line 3.",
+      media: [{ id: "shot", title: "Screenshot", after: "a.png" }],
+      components: [{ id: "core", name: "Core", status: "modified", files: ["*.ts"] }],
+      symbols: [{ path: "a.ts", name: "three", line: 3 }],
     }, shots);
     mediaId = version.data.media![0]!.after!;
   });
   afterEach(() => rmSync(shots, { recursive: true, force: true }));
 
-  it("renvoie le manifeste dans la vue", async () => {
+  it("returns the manifest in the view", async () => {
     const view = await (await call("GET", `${P}/reviews/1`)).json();
     expect(view.manifest).toMatchObject({
-      current: { n: 1, revision: 1, author: { name: "codex" }, data: { summary: "Change la ligne 3." } },
+      current: { n: 1, revision: 1, author: { name: "codex" }, data: { summary: "Changes line 3." } },
       versions: 1,
       behind: 0,
       changedComponents: [],
@@ -195,7 +195,7 @@ describe("API du manifeste", () => {
     expect(view.summary.architecture).toEqual({ state: "none", by: [] });
   });
 
-  it("sert les médias avec leur type, nosniff et les requêtes partielles", async () => {
+  it("serves media with their type, nosniff and range requests", async () => {
     const res = await call("GET", `${P}/reviews/1/media/${mediaId}`);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toBe("image/png");
@@ -208,7 +208,7 @@ describe("API du manifeste", () => {
     expect(Buffer.from(await part.arrayBuffer())).toEqual(PNG.subarray(8, 12));
   });
 
-  it("refuse les identifiants de média mal formés ou inconnus", async () => {
+  it("rejects malformed or unknown media ids", async () => {
     for (const bad of ["..%2F..%2Freviews%2F1.json", "a.png", `${mediaId}.svg`, mediaId.replace(".png", ".svg"), "ABCDEF012345.png"]) {
       const r = await call("GET", `${P}/reviews/1/media/${bad}`);
       expect(r.status, bad).toBe(400);
@@ -219,34 +219,34 @@ describe("API du manifeste", () => {
     expect((await call("GET", `${P}/reviews/1/media/../../../a.ts`)).status).toBe(404);
   });
 
-  it("crée un fil ciblé et envoie une revue d'architecture", async () => {
-    const t = await call("POST", `${P}/reviews/1/threads`, { target: { type: "component", id: "core" }, kind: "question", body: "Pourquoi ici ?" });
+  it("creates a targeted thread and submits an architecture review", async () => {
+    const t = await call("POST", `${P}/reviews/1/threads`, { target: { type: "component", id: "core" }, kind: "question", body: "Why here?" });
     expect(t.status).toBe(200);
     expect(await t.json()).toMatchObject({ id: 1, path: "", start: 0, target: { type: "component", id: "core" } });
     expect((await call("POST", `${P}/reviews/1/threads`, { target: { type: "component", id: "nope" }, body: "x" })).status).toBe(404);
     expect((await call("POST", `${P}/reviews/1/threads`, { target: { type: "file" }, body: "x" })).status).toBe(400);
 
     const prev = await (await call("POST", `${P}/reviews/1/preview`, { scope: "architecture" })).json();
-    expect(prev.markdown).toContain("# Revue d'architecture #1");
-    expect(prev.markdown).toContain("## Architecture\n\n### T1 · Composant « Cœur » · Question");
+    expect(prev.markdown).toContain("# Architecture review #1: feat\n");
+    expect(prev.markdown).toContain('## Architecture\n\n### T1 · Component "Core" · Question');
     const round = await (await call("POST", `${P}/reviews/1/submit`, { verdict: "approve", scope: "architecture" })).json();
     expect(round).toMatchObject({ scope: "architecture", verdict: "approve" });
     const view = await (await call("GET", `${P}/reviews/1`)).json();
-    expect(view.summary).toMatchObject({ architecture: { state: "approved", by: ["Humain Test"] }, readyForPr: false });
+    expect(view.summary).toMatchObject({ architecture: { state: "approved", by: ["Human Test"] }, readyForPr: false });
     expect(view.threads[0].pos).toMatchObject({ missing: false });
     expect((await call("POST", `${P}/reviews/1/submit`, { scope: "x", body: "y" })).status).toBe(400);
   });
 });
 
-describe("API des projets", () => {
-  it("liste les projets avec leurs compteurs", async () => {
+describe("projects API", () => {
+  it("lists the projects with their counters", async () => {
     await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
     const list = await (await call("GET", "/api/projects")).json();
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: pid, missing: false, branch: "feat", open: 1, needsHuman: 0, ready: 0 });
   });
 
-  it("ajoute un dépôt depuis un sous-dossier, sans doublon, et refuse le reste", async () => {
+  it("adds a repository from a subfolder, without duplicates, and rejects the rest", async () => {
     const other = makeRepo();
     try {
       other.write("x.txt", "x\n");
@@ -260,7 +260,7 @@ describe("API des projets", () => {
 
       const notRepo = await call("POST", "/api/projects", { path: tmpdir() });
       expect(notRepo.status).toBe(400);
-      expect((await notRepo.json()).error).toContain("n'est pas un dépôt git");
+      expect((await notRepo.json()).error).toContain("is not a git repository.");
       expect((await call("POST", "/api/projects", { path: join(tmpdir(), "nope-lr-404") })).status).toBe(404);
 
       expect((await call("DELETE", `/api/projects/${added.project.id}`)).status).toBe(200);
@@ -270,14 +270,14 @@ describe("API des projets", () => {
     }
   });
 
-  it("parcourt les dossiers et repère les dépôts", async () => {
-    // Un dossier à lui : le résultat ne dépend pas du contenu du dossier temporaire du système.
+  it("browses folders and spots repositories", async () => {
+    // A folder of its own: the result does not depend on the content of the system temp folder.
     const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
-    // Les dossiers temporaires des tests vivent dans celui de l'exécution (tests/global-setup.ts).
+    // The tests' temp folders live inside the one of the run (tests/global-setup.ts).
     expect(basename(tmpdir())).toMatch(/^lr-tests-/);
     try {
       for (const d of ["b-plain", "a-plain", "z-repo/.git", ".cache", "node_modules"]) mkdirSync(join(root, d), { recursive: true });
-      writeFileSync(join(root, "fichier.txt"), "x");
+      writeFileSync(join(root, "file.txt"), "x");
       const listing = await (await call("GET", `/api/fs?path=${encodeURIComponent(root)}`)).json();
       expect(listing.dirs.map((d: { name: string; repo: boolean }) => [d.name, d.repo])).toEqual([
         ["z-repo", true],
@@ -295,12 +295,12 @@ describe("API des projets", () => {
     }
   });
 
-  it("trie avant de couper un gros dossier, et dit combien de dossiers manquent", () => {
+  it("sorts before truncating a big folder, and says how many folders are missing", () => {
     const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
     try {
       for (const d of ["a", "b", "c", "d", "zz-repo/.git"]) mkdirSync(join(root, d), { recursive: true });
       const listing = browse(root, 3);
-      // Le dépôt, dernier par ordre alphabétique, reste en tête malgré la coupe.
+      // The repository, last in alphabetical order, stays first despite the cut.
       expect(listing.dirs.map((d) => d.name)).toEqual(["zz-repo", "a", "b"]);
       expect(listing.hidden).toBe(2);
     } finally {

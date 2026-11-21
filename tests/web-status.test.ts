@@ -29,7 +29,7 @@ const summary = (o: Partial<ReviewSummary> = {}): ReviewSummary => ({
   approvedBy: [],
   needsHuman: null,
   readyForPr: false,
-  notReady: "en attente de l'approbation de reviewer 1",
+  notReady: "waiting for approval from reviewer 1",
   owner: { pid: "pppppppppp", name: "owner" },
   ownerUnreachable: null,
   reviewers: [],
@@ -56,7 +56,7 @@ const participant = (o: Partial<ParticipantView>): ParticipantView => ({
 });
 
 const view = (o: { summary?: Partial<ReviewSummary>; participants?: ParticipantView[]; drafts?: number; architecture?: boolean; state?: "open" | "closed" } = {}): StatusView => ({
-  me: { name: "Humain Test", agent: false },
+  me: { name: "Human Test", agent: false },
   summary: summary({ state: o.state ?? "open", ...o.summary }),
   participants: o.participants ?? [participant({ role: "owner", name: "owner", pid: "pppppppppp" }), participant({})],
   publication: { uid: "pubpubpub1", n: 1, revision: 1, review: o.architecture ? "architecture" : "code", at: "2026-11-20T10:00:00.000Z" },
@@ -76,112 +76,112 @@ const view = (o: { summary?: Partial<ReviewSummary>; participants?: ParticipantV
 const noLink = { link: null, linkError: null, busy: false };
 const titles = (list: string[]) => list.map((h) => /<b>(.*?)<\/b>/.exec(h)?.[1]);
 
-describe("interface : bandeaux de l'état de la revue", () => {
-  it("garde un ordre stable et ne répète pas dans « Approuvée » ce qu'un bandeau dit déjà", () => {
+describe("UI: review state banners", () => {
+  it('keeps a stable order and does not repeat in "Approved" what a banner already says', () => {
     const v = view({
       summary: {
         unpublishedCommits: 2,
-        ownerUnreachable: { at: "", error: "réponse HTTP 503" },
+        ownerUnreachable: { at: "", error: "HTTP response 503" },
         approvedBy: ["reviewer 1"],
-        notReady: "en attente de l'approbation de reviewer 2 ; 2 commits pas encore publiés par l'owner",
+        notReady: "waiting for approval from reviewer 2; 2 commits not yet published by the owner",
       },
     });
     const b = bannersHTML(v, noLink);
-    expect(titles(b)).toEqual(["2 commits pas encore publiés par l&#39;owner", "L'owner n'a pas pu être prévenu", "Approuvée"]);
+    expect(titles(b)).toEqual(["2 commits not yet published by the owner", "The owner could not be notified", "Approved"]);
     expect(b[0]).toContain("lr publish");
-    expect(b[2]).toContain("en attente de l&#39;approbation de reviewer 2.");
-    expect(b[2]).not.toContain("commits pas encore");
-    expect(otherReasons(v)).toEqual(["en attente de l'approbation de reviewer 2"]);
+    expect(b[2]).toContain("but not ready yet: waiting for approval from reviewer 2.");
+    expect(b[2]).not.toContain("commits not yet");
+    expect(otherReasons(v)).toEqual(["waiting for approval from reviewer 2"]);
   });
 
-  it("explique une tête publiée perdue sans compter de commits non publiés, et une branche en retard", () => {
+  it("explains a lost published head without counting unpublished commits, and a branch behind", () => {
     const lost = bannersHTML(view({ summary: { publishedHeadLost: true, unpublishedCommits: 3 } }), noLink);
-    expect(titles(lost)).toEqual(["La branche ne contient plus ce qui a été relu"]);
-    expect(lost[0]).toContain("reset ou rebase");
+    expect(titles(lost)).toEqual(["The branch no longer contains what was reviewed"]);
+    expect(lost[0]).toContain("reset or rebase");
     expect(lost[0]).toContain("11111111");
     const behind = bannersHTML(view({ summary: { branchBehind: true } }), noLink);
-    expect(titles(behind)).toEqual(["Branche locale en retard"]);
+    expect(titles(behind)).toEqual(["Local branch behind"]);
     expect(behind[0]).toContain("git merge --ff-only 11111111");
   });
 
-  it("propose « Créer la PR » quand la revue est prête", () => {
-    const b = bannersHTML(view({ summary: { readyForPr: true, notReady: null, approvedBy: ["Humain Test"] } }), noLink);
-    expect(titles(b)).toEqual(["Prête pour la PR"]);
+  it('offers "Create PR" when the review is ready', () => {
+    const b = bannersHTML(view({ summary: { readyForPr: true, notReady: null, approvedBy: ["Human Test"] } }), noLink);
+    expect(titles(b)).toEqual(["Ready for PR"]);
     expect(b[0]).toContain('data-act="pr-open"');
-    expect(b[0]).toContain("lr create-pr --key &lt;clé&gt;");
+    expect(b[0]).toContain("lr create-pr --key &lt;key&gt;");
   });
 
-  it("ne présente pas comme prête une revue dont la branche est introuvable ou en retard", () => {
-    const ready = { readyForPr: true, notReady: null, approvedBy: ["Humain Test"] };
+  it("does not show as ready a review whose branch is not found or behind", () => {
+    const ready = { readyForPr: true, notReady: null, approvedBy: ["Human Test"] };
     for (const [extra, first, why] of [
-      [{ branchMissing: true }, "Branche introuvable", "la branche est introuvable"],
-      [{ branchBehind: true }, "Branche locale en retard", "en retard sur la tête publiée"],
+      [{ branchMissing: true }, "Branch not found", "branch not found, reattach it"],
+      [{ branchBehind: true }, "Local branch behind", "the local branch is behind the published head"],
     ] as const) {
       const v = view({ summary: { ...ready, ...extra } });
       const b = bannersHTML(v, noLink);
-      expect(titles(b)).toEqual([first, "Approuvée"]);
+      expect(titles(b)).toEqual([first, "Approved"]);
       expect(b.join("")).not.toContain('data-act="pr-open"');
-      expect(b[1]).toContain("la PR ne peut pas être créée d'ici");
+      expect(b[1]).toContain("the PR cannot be created from here");
       expect(b[1]).toContain(why);
       expect(shownReady(v.summary)).toBe(false);
-      expect(approveEffect(v).text).toContain("la PR ne pourra pas être créée d'ici");
+      expect(approveEffect(v).text).toContain("will be approved, but the PR cannot be created from here");
     }
     expect(shownReady(view({ summary: ready }).summary)).toBe(true);
     expect(prBlocked(summary())).toBeNull();
   });
 
-  it("propose les branches locales d'une revue dont la branche a disparu, sans celles déjà suivies", () => {
-    // Les commits non publiés, comptés sur la dernière révision connue, ne font pas un second bandeau.
+  it("offers the local branches of a review whose branch disappeared, except those already tracked", () => {
+    // Unpublished commits, counted on the last known revision, do not make a second banner.
     const v = view({ summary: { branchMissing: true, unpublishedCommits: 1 } });
     expect(bannersHTML(v, noLink)).toHaveLength(1);
-    expect(bannersHTML(v, noLink)[0]).toContain("Chargement des branches");
+    expect(bannersHTML(v, noLink)[0]).toContain("Loading branches");
     const html = bannersHTML(v, {
-      link: { branches: [{ name: "feat/csv-v2", contains: true, takenBy: null }, { name: "autre", contains: false, takenBy: 4 }], current: "main" },
+      link: { branches: [{ name: "feat/csv-v2", contains: true, takenBy: null }, { name: "other", contains: false, takenBy: 4 }], current: "main" },
       linkError: null,
       busy: false,
     })[0]!;
-    expect(html).toContain('<option value="feat/csv-v2">feat/csv-v2 · contient la tête publiée</option>');
-    expect(html).toContain('<option value="autre" disabled>autre · suivie par #4</option>');
+    expect(html).toContain('<option value="feat/csv-v2">feat/csv-v2 · contains the published head</option>');
+    expect(html).toContain('<option value="other" disabled>other · followed by #4</option>');
     expect(html).toContain('data-act="link"');
     const none = bannersHTML(v, { link: { branches: [], current: null }, linkError: null, busy: false })[0]!;
-    expect(none).toContain("Aucune branche locale disponible");
+    expect(none).toContain("No local branch available");
     expect(bannersHTML(view({ summary: { branchMissing: true }, state: "closed" }), noLink)).toEqual([]);
   });
 
-  it("montre des pastilles d'alerte qui mènent à l'onglet Activité", () => {
-    expect(alertPillsHTML(view({ summary: { unpublishedCommits: 2 } }))).toContain(">2 non publiés</button>");
-    expect(alertPillsHTML(view({ summary: { unpublishedCommits: 2, branchMissing: true } }))).toMatch(/^<button[^>]*>branche introuvable<\/button>$/);
+  it("shows alert pills that lead to the Activity tab", () => {
+    expect(alertPillsHTML(view({ summary: { unpublishedCommits: 2 } }))).toContain(">2 unpublished</button>");
+    expect(alertPillsHTML(view({ summary: { unpublishedCommits: 2, branchMissing: true } }))).toMatch(/^<button[^>]*>branch not found<\/button>$/);
     expect(alertPillsHTML(view())).toBe("");
   });
 });
 
-describe("interface : décision humaine", () => {
-  it("met la décision en avant quand les agents attendent l'humain", () => {
-    const html = decisionHTML(view({ summary: { needsHuman: "pas de consensus : reviewer 1 a arrêté sans approuver" } }), false);
-    expect(html).toContain("Arbitrage humain nécessaire");
+describe("UI: human decision", () => {
+  it("highlights the decision when the agents wait for the human", () => {
+    const html = decisionHTML(view({ summary: { needsHuman: "no consensus: reviewer 1 stopped without approving" } }), false);
+    expect(html).toContain("Human decision needed");
     expect(html).toContain("urgent");
     expect(html).toMatch(/data-act="approve"\s*>/);
     expect(html).toContain('data-act="relaunch"');
   });
 
-  it("la propose aussi sans arbitrage, mais pas sur une revue prête, fermée ou sans publication", () => {
-    expect(decisionHTML(view(), false)).toContain("Trancher sans attendre les agents");
+  it("also offers it with no decision needed, but not on a review that is ready, closed or without a publication", () => {
+    expect(decisionHTML(view(), false)).toContain("Decide without waiting for the agents");
     expect(decisionHTML(view({ summary: { readyForPr: true, notReady: null } }), false)).toBe("");
     expect(decisionHTML(view({ state: "closed" }), false)).toBe("");
     expect(decisionHTML({ ...view(), publication: null }, false)).toBe("");
   });
 
-  it("dit ce que ferait « Approuver », ou pourquoi c'est impossible", () => {
-    expect(approveEffect(view())).toMatchObject({ ok: true, text: expect.stringContaining("devient prête pour la PR") });
-    expect(approveEffect(view({ summary: { unpublishedCommits: 1 } }))).toMatchObject({ ok: true, text: expect.stringContaining("ne sera pas prête : 1 commit pas encore publié") });
+  it('says what "Approve" would do, or why it is not possible', () => {
+    expect(approveEffect(view())).toMatchObject({ ok: true, text: expect.stringContaining("the review becomes ready for PR") });
+    expect(approveEffect(view({ summary: { unpublishedCommits: 1 } }))).toMatchObject({ ok: true, text: expect.stringContaining("the review will not be ready: 1 commit not yet published by the owner.") });
     expect(approveEffect(view({ architecture: true })).ok).toBe(false);
-    expect(approveEffect(view({ drafts: 2 }))).toMatchObject({ ok: false, text: expect.stringContaining("2 brouillons") });
+    expect(approveEffect(view({ drafts: 2 }))).toMatchObject({ ok: false, text: expect.stringContaining("You have 2 drafts") });
     expect(decisionHTML(view({ drafts: 2 }), false)).toMatch(/data-act="approve" disabled/);
   });
 });
 
-describe("interface : participants", () => {
-  it("affiche l'état, le verdict et ce que cette machine sait du contact", () => {
+describe("UI: participants", () => {
+  it("shows the state, the verdict and what this machine knows about the contact", () => {
     const html = participantsHTML(
       view({
         participants: [
@@ -193,16 +193,16 @@ describe("interface : participants", () => {
         ],
       }),
     );
-    expect(html).toContain("verdicts sur la publication 1");
-    expect(html).toMatch(/<b>owner<\/b>.*?injoignable.*?publication 1 \(revue code\).*?contact injoignable : ECONNREFUSED/s);
-    expect(html).toMatch(/<b>reviewer 1<\/b>.*?actif.*?Approuvé/s);
-    expect(html).toMatch(/<b>reviewer 2<\/b>.*?relancé/s);
-    expect(html).toMatch(/<b>reviewer 3<\/b>.*?sa clé est sur une autre machine/s);
-    expect(html).toMatch(/<b>reviewer 4<\/b>.*?Changements demandés.*?passent par l'owner/s);
+    expect(html).toContain("verdicts on publication 1");
+    expect(html).toMatch(/<b>owner<\/b>.*?unreachable.*?publication 1 \(code review\).*?contact unreachable: ECONNREFUSED/s);
+    expect(html).toMatch(/<b>reviewer 1<\/b>.*?active.*?Approved/s);
+    expect(html).toMatch(/<b>reviewer 2<\/b>.*?relaunched/s);
+    expect(html).toMatch(/<b>reviewer 3<\/b>.*?its key is on another machine/s);
+    expect(html).toMatch(/<b>reviewer 4<\/b>.*?Changes requested.*?go through the owner/s);
     expect(participantsHTML(view({ participants: [] }))).toBe("");
   });
 
-  it("résume les participants par la couleur de leur verdict", () => {
+  it("sums up the participants by the color of their verdict", () => {
     expect(participantTone(participant({ verdict: "approve" }))).toBe("ok");
     expect(participantTone(participant({ verdict: "changes" }))).toBe("fix");
     expect(participantTone(participant({ state: "stopped" }))).toBe("off");
@@ -213,8 +213,8 @@ describe("interface : participants", () => {
   });
 });
 
-describe("interface : commandes citées", () => {
-  it("ne cite que des commandes et des options de lr qui existent", () => {
+describe("UI: quoted commands", () => {
+  it("only quotes lr commands and options that exist", () => {
     const dir = fileURLToPath(new URL("../web/", import.meta.url));
     const uses: string[][] = [];
     for (const f of readdirSync(dir).filter((x) => x.endsWith(".ts"))) {
@@ -223,43 +223,43 @@ describe("interface : commandes citées", () => {
     }
     expect(uses.length).toBeGreaterThan(5);
     for (const [f, all, cmd, rest] of uses) {
-      expect(COMMAND_NAMES, `${f} : ${all}`).toContain(cmd);
+      expect(COMMAND_NAMES, `${f}: ${all}`).toContain(cmd);
       const allowed = [...Object.keys(COMMAND_OPTIONS[cmd as keyof typeof COMMAND_OPTIONS]), ...COMMON_OPTIONS];
-      for (const opt of rest!.match(/--[a-z-]+/g) ?? []) expect(allowed, `${f} : ${all}`).toContain(opt.slice(2));
+      for (const opt of rest!.match(/--[a-z-]+/g) ?? []) expect(allowed, `${f}: ${all}`).toContain(opt.slice(2));
     }
   });
 });
 
-describe("interface : bouton d'envoi", () => {
+describe("UI: submit button", () => {
   const me = { name: "alice", agent: false };
   const other = { name: "claude", agent: true };
   const thread = (o: { draft?: boolean; author?: typeof me; comments?: { draft: boolean; author: typeof me; action?: string }[] }) =>
     ({ draft: o.draft ?? false, author: o.author ?? other, comments: o.comments ?? [] }) as unknown as ThreadView;
 
-  it("approuve quand le relecteur n'a aucun commentaire", () => {
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({})], me })).toEqual({ label: "Approuver la revue", verdict: "approve", scope: undefined });
+  it("approves when the reviewer has no comment", () => {
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({})], me })).toEqual({ label: "Approve review", verdict: "approve", scope: undefined });
   });
 
-  it("demande des changements dès qu'il y a un commentaire en brouillon", () => {
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me })).toMatchObject({ label: "Envoyer la revue", verdict: "changes" });
+  it("requests changes as soon as there is a draft comment", () => {
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me })).toMatchObject({ label: "Submit round", verdict: "changes" });
     const reply = thread({ comments: [{ draft: true, author: me }] });
     expect(sendPlan({ author: false, archRequested: false, threads: [reply], me }).verdict).toBe("changes");
   });
 
-  it("approuve en envoyant les « résolu », qui ne sont pas des commentaires", () => {
+  it('approves while sending the "resolved" replies, which are not comments', () => {
     const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
     expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me }).verdict).toBe("approve");
   });
 
-  it("ignore les brouillons des autres", () => {
+  it("ignores the drafts of others", () => {
     expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: other })], me }).verdict).toBe("approve");
   });
 
-  it("porte sur l'architecture quand l'auteur l'a demandée", () => {
-    expect(sendPlan({ author: false, archRequested: true, threads: [], me })).toEqual({ label: "Approuver l'architecture", verdict: "approve", scope: "architecture" });
+  it("applies to the architecture when the owner asked for it", () => {
+    expect(sendPlan({ author: false, archRequested: true, threads: [], me })).toEqual({ label: "Approve architecture", verdict: "approve", scope: "architecture" });
   });
 
-  it("laisse l'auteur envoyer sa réponse, sans verdict", () => {
-    expect(sendPlan({ author: true, archRequested: true, threads: [thread({ draft: true, author: me })], me })).toEqual({ label: "Envoyer la réponse" });
+  it("lets the owner submit its reply, without a verdict", () => {
+    expect(sendPlan({ author: true, archRequested: true, threads: [thread({ draft: true, author: me })], me })).toEqual({ label: "Submit reply" });
   });
 });
