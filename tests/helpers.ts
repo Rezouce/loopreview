@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { afterAll } from "vitest";
 import { main, type Io } from "../src/cli/main.ts";
 
 export interface Repo {
@@ -35,8 +36,9 @@ export function makeRepo(): Repo {
   return { dir, git, write, commit, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
-/** Configuration isolée : les tests ne touchent jamais à ~/.loopreview. */
+/** Configuration isolée : les tests ne touchent jamais à ~/.loopreview. Supprimée à la fin du fichier. */
 export const CONFIG_DIR = mkdtempSync(join(tmpdir(), "lr-config-"));
+afterAll(() => rmSync(CONFIG_DIR, { recursive: true, force: true }));
 
 export const lines = (n: number, prefix = "line") => Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}`).join("\n") + "\n";
 

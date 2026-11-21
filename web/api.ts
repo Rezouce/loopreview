@@ -31,6 +31,8 @@ export interface DirListing {
   parent: string | null;
   repo: boolean;
   dirs: { name: string; path: string; repo: boolean }[];
+  /** Sous-dossiers non listés (dossier trop grand). */
+  hidden: number;
   roots: string[];
 }
 

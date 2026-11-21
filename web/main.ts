@@ -182,6 +182,10 @@ async function openAddProject() {
               )
               .join("")
           : '<div class="pempty">Aucun sous-dossier.</div>'
+      }${
+        listing.hidden
+          ? `<div class="pempty">${plural(listing.hidden, "autre dossier non affiché", "autres dossiers non affichés")} (les dépôts git sont listés en premier) : tapez le chemin pour y aller.</div>`
+          : ""
       }</div>`;
   };
 
