@@ -321,8 +321,8 @@ describe("lr publish : reviewer", () => {
     const r = join_(c);
     publish(r, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "x" }, { path: "src/csv.ts", line: 6, kind: "fix", body: "y" }] });
     publish(ownerRef(c), { replies: [{ thread: "T1", action: "fixed", body: "ok" }, { thread: "T2", action: "fixed", body: "ok" }] });
-    expect(issues(() => publish(r, { publication: 2, verdict: "approve", replies: [{ thread: "T2", action: "reopen" }] }))).toEqual([
-      { path: "replies[0].body", message: expect.stringContaining("texte non vide") },
+    expect(issues(() => publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", action: "resolve" }, { thread: "T2", action: "reopen" }] }))).toEqual([
+      { path: "replies[1].body", message: expect.stringContaining("texte non vide") },
     ]);
     publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", action: "resolve" }, { thread: "T2", action: "reopen", body: "Toujours là." }] });
     expect(reviews.get(c.review.id).threads.map((t) => t.status)).toEqual(["resolved", "open"]);
@@ -404,7 +404,10 @@ describe("approbation", () => {
     repo.git("reset", "-q", "--hard", "HEAD~1");
     let s = summary(r);
     expect(s).toMatchObject({ readyForPr: true, unpublishedCommits: 0, publishedHeadLost: false, branchBehind: true });
-    expect(buildContext(reviews, ownerRef(c)).data.next.command).toBe("git pull");
+    const published = reviews.get(c.review.id).revisions.find((x) => x.n === s.published)!.head;
+    expect(buildContext(reviews, ownerRef(c)).data.next.command).toBe(`git merge --ff-only ${published}`);
+    expect(refused(() => publish(ownerRef(c), { message: "Recul." }))).toContain(`git merge --ff-only ${published}`);
+    expect(refused(() => publish(ownerRef(c), { message: "Recul." }))).toContain("git revert <sha du commit> et lr publish");
     // Publier ferait reculer la revue : refusé.
     expect(refused(() => publish(ownerRef(c), { message: "Recul." }))).toContain("est en retard sur la tête publiée");
     // Divergence (reset puis un autre commit) : la tête publiée est perdue.
@@ -685,6 +688,49 @@ describe("round 2 : publication relue, réponses, changes, noms", () => {
     expect(summary(r1).notReady).toBe("reviewer 1 demande des changements ; en attente de l'approbation de reviewer 2 ; 1 fil bloquant");
     // Résoudre son dernier fil bloquant en gardant changes : refusé.
     expect(issues(() => publish(r1, { publication: 1, verdict: "changes", replies: [{ thread: "T1", action: "resolve" }] }))[0]!.path).toBe("verdict");
+  });
+
+  it("scénario A : un fil marqué corrigé doit recevoir une réaction, et approve ne laisse pas de fil bloquant", () => {
+    const c = create();
+    const r = join_(c);
+    publish(r, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Échapper." }] });
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
+    repo.commit("fix");
+    publish(ownerRef(c), { replies: [{ thread: "T1", action: "fixed", body: "Échappé." }] });
+    expect(issues(() => publish(r, { publication: 2, verdict: "approve" }))).toEqual([
+      { path: "replies", message: "T1 : l'owner l'a marqué corrigé, répondez-y : resolve, reopen ou une réponse" },
+      { path: "verdict", message: "approve laisse T1 bloquant : resolve s'il convient, sinon changes avec reopen" },
+    ]);
+    // Une simple réponse ne suffit pas pour approuver, ni pour demander des changements sans rouvrir.
+    expect(issues(() => publish(r, { publication: 2, verdict: "approve", replies: [{ thread: "T1", body: "Vu." }] })).map((e) => e.path)).toEqual(["verdict"]);
+    expect(issues(() => publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", body: "Vu." }] })).map((e) => e.path)).toEqual(["verdict"]);
+    publish(r, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
+    expect(summary(r).readyForPr).toBe(true);
+  });
+
+  it("scénario B : une réponse de l'owner doit recevoir une réaction, et changes ne compte que ce qui reste à traiter", () => {
+    const c = create();
+    const r = join_(c);
+    publish(r, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Échapper." }] });
+    publish(ownerRef(c), { replies: [{ thread: "T1", body: "Échapper quoi exactement ?" }] });
+    expect(issues(() => publish(r, { publication: 2, verdict: "changes", body: "Toujours." }))).toEqual([
+      { path: "replies", message: "T1 : l'owner y a répondu, répondez-y : resolve, reopen ou une réponse" },
+      { path: "verdict", message: "changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon utilisez comment" },
+    ]);
+    // Répondre au fil le remet à traiter par l'owner : changes est accepté.
+    publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", body: "Les virgules et les guillemets." }] });
+    const next = buildContext(reviews, ownerRef(c)).data.next;
+    expect(next.example).toMatchObject({ replies: [{ thread: "T1" }] });
+  });
+
+  it("refuse une revue vide sur la dernière publication", () => {
+    const c = create();
+    const r = join_(c);
+    expect(issues(() => publish(r, { publication: 1, verdict: "comment", body: "Vu." }))).toEqual([
+      { path: "verdict", message: "revue vide : approve, ou changes avec un commentaire fix, ou comment avec au moins un commentaire" },
+    ]);
+    publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@summary", kind: "question", body: "Pourquoi ?" }] });
+    expect(reviews.get(c.review.id).rounds.at(-1)!.verdict).toBe("comment");
   });
 
   it("affiche partout le nom du participant et regroupe les verdicts par pid", () => {

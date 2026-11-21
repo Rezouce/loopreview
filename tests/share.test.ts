@@ -175,7 +175,12 @@ describe("partage entre deux clones", () => {
     share(b).pull();
     const bid = only(b).id;
     // A : le reviewer ouvre un fil et arrête. B : l'humain résout T1 et change le titre.
-    await ok(a.dir, "publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "comment", comments: [{ path: "src/csv.ts", line: 7, kind: "nit", body: "Nom de variable" }] }));
+    await ok(a.dir, "publish", "--key", reviewer, "--file", file({
+      publication: 2,
+      verdict: "comment",
+      comments: [{ path: "src/csv.ts", line: 7, kind: "nit", body: "Nom de variable" }],
+      replies: [{ thread: "T1", body: "Je regarde." }],
+    }));
     await ok(a.dir, "stop-reviewing", "--key", reviewer);
     reviewsOf(b).reply(bid, 1, humanB, { action: "resolve", body: "OK" });
     reviewsOf(b).submit(bid, humanB);

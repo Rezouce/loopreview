@@ -4,7 +4,7 @@ import { notifyLabel, type KeyRef } from "./keys.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
 import type { ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
-import { STOP_LABEL } from "./agents.ts";
+import { behindAdvice, STOP_LABEL } from "./agents.ts";
 
 /**
  * Tout ce qu'un participant doit savoir, en un seul message (lr start-reviewing, lr resume) : état
@@ -268,9 +268,12 @@ function ownerNext(ref: KeyRef, s: ReviewSummary, threads: ContextThread[], revi
   const arch = review === "architecture";
   if (r.state !== "open") return { text: "La revue est fermée. Pour la rouvrir :", command: `lr close --key ${k} --undo`, file: null, example: null };
   if (s.branchBehind) {
+    const head = r.revisions.find((x) => x.n === s.published)!.head;
     return {
-      text: `La branche locale ${r.head} est en retard sur la tête publiée : rien n'est perdu, mettez-la à jour avant de continuer (lr publish et lr create-pr la refusent en retard) :`,
-      command: "git pull",
+      text:
+        `La branche locale ${r.head} est en retard sur la tête publiée : rien n'est perdu, mais lr publish et lr create-pr la refusent. ` +
+        `${behindAdvice(head)} Pour rattraper :`,
+      command: `git merge --ff-only ${head}`,
       file: null,
       example: null,
     };

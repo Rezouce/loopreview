@@ -321,7 +321,7 @@ export class Agents {
     if (headSha !== publishedHead && g.hasCommit(this.root, publishedHead) && g.isAncestor(this.root, headSha, publishedHead)) {
       throw new ReviewError(
         `La branche locale ${branch} (${headSha.slice(0, 8)}) est en retard sur la tête publiée (${publishedHead.slice(0, 8)}) : ` +
-          "publier maintenant ferait reculer la revue. Mettez la branche à jour (git pull), puis relancez.",
+          `publier maintenant ferait reculer la revue. ${behindAdvice(publishedHead)}`,
         409,
       );
     }
@@ -480,13 +480,11 @@ export class Agents {
     const revision = pub?.revision ?? null;
     const threads = this.reviewerComments(r, o, revision, pub ? manifestOfPublication(r, pub) : null, issues);
     const replies = this.reviewerReplies(r, p, o, issues);
-    // « changes » sans fil bloquant laisserait l'owner sans rien à corriger : la boucle s'arrêterait.
-    if (o.verdict === "changes" && pub) {
-      const mine = new Map(r.threads.filter((t) => !t.draft && t.kind === "fix" && t.author.pid === p.pid).map((t) => [t.id, t.status as string]));
-      for (const rep of replies) if (rep.action && mine.has(rep.thread)) mine.set(rep.thread, rep.action === "resolve" ? "resolved" : "open");
-      if (!threads.some((t) => t.kind === "fix") && ![...mine.values()].some((st) => st === "open" || st === "fixed")) {
-        issues.add("verdict", "changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon utilisez comment");
-      }
+    if (pub && VERDICTS.includes(o.verdict as Verdict)) {
+      // Ce que l'envoi contient, valide ou non : une erreur d'ancrage ne doit pas ajouter « revue vide ».
+      const sent = (k: string) => (Array.isArray(o[k]) ? (o[k] as unknown[]) : []);
+      const input = { newFix: sent("comments").some((c) => isObj(c) && c.kind === "fix"), empty: !sent("comments").length && !sent("replies").length };
+      this.checkLoop(r, p, o.verdict as Verdict, n === pubs.length, input, replies, issues);
     }
     issues.throwIfAny();
 
@@ -534,6 +532,59 @@ export class Agents {
       return { round, created };
     });
     return { role: "reviewer", review: this.reviews.get(r.id), round: res.round, threads: res.created, replies: replies.length };
+  }
+
+  /**
+   * Une revue de la dernière publication doit faire avancer la boucle, sinon owner et reviewer
+   * s'attendent l'un l'autre :
+   * - chacun des fils du reviewer qui attend sa réaction (l'owner l'a marqué corrigé, ou y a répondu
+   *   en dernier) reçoit `resolve`, `reopen` ou une réponse ;
+   * - `approve` ne laisse aucun de ses fils bloquants non résolu ;
+   * - `changes` laisse au moins un fil bloquant à traiter par l'owner : un nouveau `fix`, un fil
+   *   rouvert, ou un `fix` ouvert qui n'attend pas le reviewer (ou auquel il répond dans cet envoi) ;
+   * - `comment` contient au moins un commentaire ou une réponse.
+   * Sur une publication antérieure (contexte périmé), seule la règle de `changes` s'applique.
+   */
+  private checkLoop(
+    r: Review,
+    me: Participant,
+    verdict: Verdict,
+    last: boolean,
+    input: { newFix: boolean; empty: boolean },
+    replies: Reply[],
+    issues: Issues,
+  ) {
+    const ownerPid = ownerOf(r)?.pid;
+    const replied = new Map(replies.map((x) => [x.thread, x]));
+    const mine = r.threads.filter((t) => !t.draft && t.author.pid === me.pid && t.status !== "resolved");
+    const answered = (t: Thread) => t.comments.filter((c) => !c.draft).at(-1)?.author.pid === ownerPid;
+    for (const t of last ? mine : []) {
+      if (replied.has(t.id)) continue;
+      if (t.status === "fixed") issues.add("replies", `T${t.id} : l'owner l'a marqué corrigé, répondez-y : resolve, reopen ou une réponse`);
+      else if (answered(t)) issues.add("replies", `T${t.id} : l'owner y a répondu, répondez-y : resolve, reopen ou une réponse`);
+    }
+    // Statut de chacun de ses fils `fix` après cette revue.
+    const after = (t: Thread) => {
+      const a = replied.get(t.id)?.action;
+      return a === "resolve" ? "resolved" : a === "reopen" ? "open" : t.status;
+    };
+    const fixes = mine.filter((t) => t.kind === "fix");
+    if (verdict === "approve" && last) {
+      const left = fixes.filter((t) => after(t) === "open" || after(t) === "fixed");
+      if (left.length) {
+        issues.add(
+          "verdict",
+          `approve laisse ${left.map((t) => `T${t.id}`).join(", ")} bloquant${left.length > 1 ? "s" : ""} : resolve s'il convient, sinon changes avec reopen`,
+        );
+      }
+    } else if (verdict === "changes") {
+      const blocking =
+        input.newFix ||
+        fixes.some((t) => replied.get(t.id)?.action === "reopen" || (after(t) === "open" && (!answered(t) || replied.has(t.id))));
+      if (!blocking) issues.add("verdict", "changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon utilisez comment");
+    } else if (verdict === "comment" && last && input.empty) {
+      issues.add("verdict", "revue vide : approve, ou changes avec un commentaire fix, ou comment avec au moins un commentaire");
+    }
   }
 
   /** Nouveaux fils du reviewer, ancrés sur la révision publiée qu'il a relue (reportés ensuite comme tout fil). */
@@ -657,6 +708,19 @@ export class Agents {
     if (ref.review.state === want) throw new ReviewError(`La revue #${ref.review.id} est déjà ${undo ? "ouverte" : "fermée"}.`, 409);
     return this.reviews.setState(ref.review.id, want);
   }
+}
+
+/**
+ * Que faire d'une branche locale en retard sur la tête publiée : la rattraper (le commit publié est
+ * ici, `git merge --ff-only` marche même sans remote), ou annuler un commit publié sans réécrire
+ * l'historique (`git revert`), puis publier.
+ */
+export function behindAdvice(publishedHead: string): string {
+  return (
+    `Pour rattraper la tête publiée : git merge --ff-only ${publishedHead}. ` +
+    "Pour annuler un commit publié : rattrapez-la, puis git revert <sha du commit> et lr publish " +
+    "(sans réécrire l'historique). git pull convient aussi si la branche suit un remote à jour."
+  );
 }
 
 /** Le manifeste en vigueur à une publication : la dernière version enregistrée avec elle ou avant. */

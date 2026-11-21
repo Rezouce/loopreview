@@ -69,9 +69,11 @@ lr publish --key K --file revue.json
 - `publication` (requis) : le numéro de la publication de l'owner donné par votre contexte
   (« dernière : publication N »). Vos lignes se rapportent à sa révision et vos cibles à son
   manifeste ; si l'owner a publié depuis, `lr` reporte les lignes.
-- `verdict` (requis) : `approve`, `changes` ou `comment`. `changes` demande au moins un fil
-  bloquant à vous : un commentaire `kind: "fix"`, un de vos fils `fix` rouvert, ou un de vos fils
-  `fix` encore ouvert. Sinon, envoyez `comment`. `approve` n'est accepté que sur la
+- `verdict` (requis) : `approve`, `changes` ou `comment`. `approve` ne laisse aucun de vos fils
+  `fix` ouvert ou marqué corrigé : résolvez-les (`resolve`) s'ils conviennent, sinon `changes` avec
+  `reopen`. `changes` demande un fil bloquant que l'owner doit traiter : un commentaire
+  `kind: "fix"`, un de vos fils `fix` rouvert, ou un de vos fils `fix` ouvert. `comment` demande au
+  moins un commentaire ou une réponse. `approve` n'est accepté que sur la
   dernière publication : si l'owner a publié depuis votre contexte, `lr` refuse (« publication N
   périmée ») ; relisez avec `lr resume` avant d'approuver.
 - `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut ou
@@ -81,8 +83,9 @@ lr publish --key K --file revue.json
   `nit`, `praise`.
 - `replies[]` : `action` = `resolve` (le correctif convient), `reopen` (expliquez pourquoi), ou
   absente pour une simple réponse. Vous ne résolvez ou ne rouvrez que **vos** fils (le contexte
-  les marque) ; sur les fils des autres, une simple réponse seulement. Pas de fil à résoudre :
-  omettez `replies`.
+  les marque) ; sur les fils des autres, une simple réponse seulement. Chacun de vos fils que
+  l'owner a marqué corrigé, ou auquel il a répondu en dernier, doit recevoir `resolve`, `reopen`
+  ou une réponse : sinon `lr` refuse et liste ces fils. Pas de fil à traiter : omettez `replies`.
 - Mettez tous vos commentaires dans le même envoi : une revue par publication.
 
 Approuvez (`approve`) seulement quand plus rien de bloquant ne reste. La revue est prête quand

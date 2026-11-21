@@ -170,10 +170,20 @@ chemin JSON et n'enregistre rien (sortie 1).
   publication : « publication 1 périmée : la dernière est 2, relisez avec lr resume ». `changes` et
   `comment` restent acceptés sur une publication antérieure. Le round du reviewer enregistre l'uid
   de la publication relue (`Round.publication`, partagé dans le snapshot) : il ne compte que pour
-  cette publication, jamais pour une autre de même révision. `changes` est refusé si, après l'envoi,
-  le reviewer n'a aucun fil bloquant ouvert (`fix` ouvert ou corrigé selon l'owner, qu'il a ouvert ou
-  rouvert) : « changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ; sinon
-  utilisez comment ».
+  cette publication, jamais pour une autre de même révision.
+- Sur la dernière publication, une revue doit faire avancer la boucle (sinon owner et reviewer
+  s'attendent l'un l'autre) :
+  - chacun des fils du reviewer qui attend sa réaction (marqué `fixed` par l'owner, ou auquel l'owner
+    a répondu en dernier) reçoit `resolve`, `reopen` ou une réponse : « T1 : l'owner l'a marqué
+    corrigé, répondez-y : resolve, reopen ou une réponse » ;
+  - `approve` est refusé si un de ses fils `fix` reste ouvert ou corrigé selon l'owner après l'envoi :
+    « approve laisse T1 bloquant : resolve s'il convient, sinon changes avec reopen » ;
+  - `changes` exige un fil bloquant qui le reste après l'envoi et que l'owner doit traiter : un
+    nouveau `fix`, un fil rouvert, ou un `fix` ouvert qui n'attend pas le reviewer (ou auquel il
+    répond dans l'envoi) : « changes demande au moins un commentaire `fix` (ou un fil `fix` rouvert) ;
+    sinon utilisez comment ». Cette règle vaut aussi sur une publication antérieure ;
+  - `comment` sans commentaire ni réponse est refusé : « revue vide : approve, ou changes avec un
+    commentaire fix, ou comment avec au moins un commentaire ».
 - `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut) ou sur
   un bloc du manifeste (`target`, mêmes formes que la CLI actuelle : `@summary`, `@attention:<i>`,
   `@media:<id>`, `@component:<id>`, `@node:<schéma>/<nœud>`). `kind` requis.
@@ -228,8 +238,9 @@ Sur la dernière révision publiée, en ignorant tout ce qui précède le dernie
    ou un rebase : « la branche ne contient plus la tête publiée … : publiez l'état actuel »). L'owner
    peut alors republier l'état actuel. Une branche locale simplement en retard sur la tête publiée
    (la tête courante en est un ancêtre) n'a rien perdu : `branchBehind`, sans alerte de reset ;
-   `create-pr` et `publish` la refusent (« la branche locale est en retard sur la tête publiée :
-   git pull »).
+   `create-pr` et `publish` la refusent, en donnant la commande qui marche même sans remote :
+   `git merge --ff-only <tête publiée>` pour la rattraper, et pour annuler un commit publié, la
+   rattraper puis `git revert <sha>` et `lr publish` (sans réécrire l'historique).
 
 `notReady` distingue « reviewer 1 demande des changements » de « en attente de l'approbation de
 reviewer 2 ». Les noms affichés des agents viennent de leur participant (par `pid`), et les verdicts

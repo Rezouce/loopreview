@@ -170,7 +170,8 @@ humain a approuvé), aucun fil bloquant ni contesté ne reste, la publication es
 (une architecture approuvée ne suffit pas : implémentez, puis publiez un manifeste
 `"review": "code"`), tous vos commits sont publiés et la branche contient encore la tête publiée
 (après un reset ou un rebase, publiez l'état actuel). Une branche locale en retard sur la tête
-publiée n'a rien perdu : mettez-la à jour (`git pull`) ; `lr` refuse d'en publier un recul. Le
+publiée n'a rien perdu : rattrapez-la (`git merge --ff-only <tête publiée>`) ; pour retirer un
+commit publié, rattrapez-la puis `git revert <sha>` et republiez. `lr` refuse d'en publier un recul. Le
 contexte le dit (« Prête pour la PR »). Poussez la branche, puis :
 
 ```sh
