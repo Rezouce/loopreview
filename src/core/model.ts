@@ -1,7 +1,10 @@
 /** Données persistées et vues partagées entre la CLI, le serveur et l'interface web. */
 
 export type Kind = "fix" | "suggest" | "question" | "nit" | "praise";
+/** Types lisibles : « nit » et « praise » ne se créent plus, mais d'anciens fils (ou un dépôt partagé) peuvent en avoir. */
 export const KINDS: Kind[] = ["fix", "suggest", "question", "nit", "praise"];
+/** Types qu'on peut donner à un nouveau commentaire. */
+export const INPUT_KINDS: Kind[] = ["fix", "suggest", "question"];
 
 export type ThreadStatus = "open" | "fixed" | "disputed" | "resolved";
 export const THREAD_STATUSES: ThreadStatus[] = ["open", "fixed", "disputed", "resolved"];

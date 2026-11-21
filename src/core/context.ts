@@ -396,7 +396,7 @@ function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number
     text:
       `Relisez la publication ${publication} (commandes git ci-dessus), puis envoyez toute votre revue en un seul appel. ` +
       "`publication` est celle de ce contexte : vos lignes et vos cibles s'y rapportent. `verdict` : approve, changes ou comment " +
-      "(approve seulement sur la dernière publication). `kind` : fix (bloquant), suggest, question, nit, praise. " +
+      "(approve seulement sur la dernière publication). `kind` : fix (bloquant), suggest, question. " +
       "Vous ne résolvez (resolve) ou ne rouvrez (reopen) que vos propres fils ; une simple réponse est possible sur tous.",
     command: `lr publish --key ${k} --file revue.json`,
     file: "revue.json",

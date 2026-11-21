@@ -98,8 +98,8 @@ lr publish --key K --file revue.json
 - `comments[]` : sur du code (`path`, `line`, `endLine` facultatif, `side` = `new` par défaut ou
   `old` pour l'ancienne version, `suggestion` pour proposer le code de remplacement), ou sur un
   bloc du manifeste (`target` : `@summary`, `@attention:<i>`, `@media:<id>`, `@component:<id>`,
-  `@node:<schéma>/<nœud>`). `kind` requis : `fix` (à corriger, bloquant), `suggest`, `question`,
-  `nit`, `praise`.
+  `@node:<schéma>/<nœud>`). `kind` requis : `fix` (à corriger, bloquant), `suggest` ou
+  `question`.
 - `replies[]` : `action` = `resolve` (le correctif convient), `reopen` (expliquez pourquoi), ou
   absente pour une simple réponse. Vous ne résolvez ou ne rouvrez que **vos** fils (le contexte
   les marque) ; sur les fils des autres, une simple réponse seulement. Chacun de vos fils que
