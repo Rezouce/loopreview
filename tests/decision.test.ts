@@ -1,21 +1,17 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Agents, type CreateResult } from "../src/core/agents.ts";
-import type { Notification } from "../src/core/notify.ts";
 import type { GhRunner } from "../src/core/pr.ts";
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen, type LocalServer } from "../src/server/server.ts";
-import { lines, repoFixture, TEST_DELIVERY, type Repo } from "./helpers.ts";
+import { lines, recorder, repoFixture, type Recorder, type Repo } from "./helpers.ts";
 
-const received: { path: string; body: Notification }[] = [];
-let hookServer: http.Server;
-let hookPort = 0;
-const hook = (path: string) => `http://127.0.0.1:${hookPort}${path}`;
-const got = (path: string) => received.filter((x) => x.path === path).map((x) => x.body);
+let hooks: Recorder;
+const hook = (path: string) => hooks.url(path);
+const got = (path: string) => hooks.got(path);
 
 const featRepo = repoFixture((r) => {
   r.write("a.ts", lines(10));
@@ -24,26 +20,6 @@ const featRepo = repoFixture((r) => {
   r.write("a.ts", lines(10).replace("line 3\n", "line 3!\n"));
   r.commit("feat");
 });
-
-beforeAll(async () => {
-  hookServer = http.createServer((rq, rs) => {
-    const chunks: Buffer[] = [];
-    rq.on("data", (c: Buffer) => chunks.push(c));
-    rq.on("end", () => {
-      received.push({ path: rq.url ?? "/", body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
-      rs.writeHead(200);
-      rs.end();
-    });
-  });
-  hookPort = await listen(hookServer, 0);
-});
-afterAll(
-  () =>
-    new Promise<void>((resolve) => {
-      hookServer.close(() => resolve());
-      hookServer.closeAllConnections();
-    }),
-);
 
 const manifest = { version: 1, review: "code", summary: "Exports the list as CSV." };
 
@@ -61,7 +37,7 @@ let ghReply: ReturnType<GhRunner>;
 let ghCalls: { args: string[]; body: string | null }[];
 
 beforeEach(async () => {
-  received.length = 0;
+  hooks = recorder();
   repo = featRepo();
   scratch = mkdtempSync(join(tmpdir(), "lr-decision-"));
   reviews = new Reviews(repo.dir);
@@ -79,7 +55,7 @@ beforeEach(async () => {
     ghCalls.push({ args, body: file && existsSync(file) ? readFileSync(file, "utf8") : null });
     return ghReply;
   };
-  local = createServer({ projects, webDir: null, pollMs: 0, delivery: TEST_DELIVERY, gh });
+  local = createServer({ projects, webDir: null, pollMs: 0, delivery: hooks.delivery, gh });
   base = `http://127.0.0.1:${await listen(local.server, 0)}`;
 });
 afterEach(async () => {

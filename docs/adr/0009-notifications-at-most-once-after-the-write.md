@@ -5,6 +5,11 @@ back what was saved, and the web server sends notifications after its response, 
 take 10 s. Before any delivery, under the lock, each recipient records the event id in `notified`. A
 second lr (two syncs at once) skips it, and a failed delivery is not retried for that event.
 
+A write returns the events it produced, and the CLI and the web server hand them to one dispatcher. It
+queues them per review, reserves and records each recipient, and leaves the request's ref scope for the
+deliveries the web server runs after its response (ADR 0014). Who gets what is planned by a pure
+function; the delivery itself goes through an adapter: hooks in production, a recorder in tests.
+
 Who gets what:
 - A reviewer that cannot be reached for a publication stops (`unreachable`), and the owner is told.
   A failure towards the owner is recorded in their key, the UI shows it, and the next event retries.

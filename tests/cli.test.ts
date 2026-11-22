@@ -230,12 +230,12 @@ describe("CLI", () => {
 
   it("closes and reopens the review", async () => {
     const owner = await create();
-    expect((await ok("close", "--key", owner.key)).out).toBe("Review #1 closed.\n");
+    expect((await ok("close", "--key", owner.key)).out).toMatch(/^Review #1 closed\.\nNotifications:\n  closing → owner "owner": failed/);
     expect((await lr(repo.dir, "close", "--key", owner.key)).err).toContain("is already closed");
     expect((await lr(repo.dir, "start-reviewing", owner.uid, "--notify", "owner")).err).toContain("is closed");
     expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ message: "x" }))).err).toContain("is closed");
     expect((await ok("resume", "--key", owner.key)).out).toContain("lr close --key");
-    expect((await ok("close", "--key", owner.key, "--undo")).out).toBe("Review #1 reopened.\n");
+    expect((await ok("close", "--key", owner.key, "--undo")).out).toMatch(/^Review #1 reopened\.\nNotifications:\n  reopening → owner "owner": /);
   });
 
   it("create-pr --dry-run refuses a review that is not ready, then prints the command and the body", async () => {

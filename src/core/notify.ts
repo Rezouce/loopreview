@@ -4,12 +4,10 @@ import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { displayName, lastPublication, onLastPublication, ownerOf, publications, reviewersOf } from "./approval.ts";
-import { buildContext } from "./context.ts";
+import { displayName, onLastPublication, ownerOf, publications, reviewersOf } from "./approval.ts";
 import { VERDICT_LABEL } from "./feedback.ts";
-import { commandProblem, MARKER, notifyLabel, type KeyRef } from "./keys.ts";
+import { commandProblem, MARKER } from "./keys.ts";
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Round, Uid } from "./model.ts";
-import type { Reviews } from "./reviews.ts";
 
 export const DELIVERY_WAIT_MS = 10_000;
 
@@ -173,6 +171,13 @@ function sweepNotificationFiles() {
   } catch {}
 }
 
+export type Delivery = (notify: DirectNotify, n: Notification) => Promise<DeliveryResult>;
+
+export const hooks =
+  (opts: DeliveryOptions = {}): Delivery =>
+  (notify, n) =>
+    deliver(notify, n, opts);
+
 export type ReviewEvent =
   | { event: "publication"; round: Round }
   | { event: "review"; round: Round }
@@ -197,9 +202,7 @@ export interface DeliveryReport {
   stopped?: true;
 }
 
-export type Marks = Map<Uid, { rounds: Set<Uid>; stopped: Set<Uid>; relaunchedAt: string | null }>;
-
-function eventId(e: ReviewEvent): string | null {
+export function eventId(e: ReviewEvent): string | null {
   if (e.event === "publication" || e.event === "review" || e.event === "approved") return e.round.uid;
   if (e.event === "stopped" || e.event === "unreachable") return `stopped:${e.pid}`;
   if (e.event === "relaunched") return `relaunched:${e.at}`;
@@ -208,237 +211,112 @@ function eventId(e: ReviewEvent): string | null {
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
-export class Notifier {
-  constructor(
-    readonly reviews: Reviews,
-    readonly opts: DeliveryOptions = {},
-  ) {}
+export type LocalKeys = Map<Uid, { key: string; local: LocalKey }>;
 
-  private get store() {
-    return this.reviews.store;
+export function recipients(r: Review, e: ReviewEvent): Participant[] {
+  const owner = ownerOf(r);
+  const active = reviewersOf(r).filter((p) => !p.stopped);
+  switch (e.event) {
+    case "publication":
+      return active;
+    case "closed":
+      return [...(owner ? [owner] : []), ...active];
+    case "review":
+      return owner && e.round.author.pid !== owner.pid ? [owner] : [];
+    default:
+      return owner ? [owner] : [];
   }
+}
 
-  private localKeys(r: Review): Map<Uid, { key: string; local: LocalKey }> {
-    const out = new Map<Uid, { key: string; local: LocalKey }>();
-    for (const [key, local] of Object.entries(this.store.readLocal().keys)) if (local.review === r.uid) out.set(local.pid, { key, local });
-    return out;
-  }
-
-  private recipients(r: Review, e: ReviewEvent): Participant[] {
-    const owner = ownerOf(r);
-    const active = reviewersOf(r).filter((p) => !p.stopped);
-    switch (e.event) {
-      case "publication":
-        return active;
-      case "closed":
-        return [...(owner ? [owner] : []), ...active];
-      case "review":
-        return owner && e.round.author.pid !== owner.pid ? [owner] : [];
-      default:
-        return owner ? [owner] : [];
+function what(r: Review, e: ReviewEvent): string {
+  const pubs = publications(r);
+  const nameOf = (pid: Uid) => r.participants.find((p) => p.pid === pid)?.name ?? pid;
+  switch (e.event) {
+    case "publication": {
+      const n = pubs.findIndex((x) => x.uid === e.round.uid) + 1;
+      return `${displayName(r, e.round.author)} published publication ${n} (${e.round.scope === "architecture" ? "architecture" : "code"} review), to review`;
     }
-  }
-
-  private what(r: Review, e: ReviewEvent): string {
-    const pubs = publications(r);
-    const nameOf = (pid: Uid) => r.participants.find((p) => p.pid === pid)?.name ?? pid;
-    switch (e.event) {
-      case "publication": {
-        const n = pubs.findIndex((x) => x.uid === e.round.uid) + 1;
-        return `${displayName(r, e.round.author)} published publication ${n} (${e.round.scope === "architecture" ? "architecture" : "code"} review), to review`;
-      }
-      case "review": {
-        const who = e.round.author.pid ? displayName(r, e.round.author) : `${e.round.author.name} (human)`;
-        const pub = e.round.publication ? pubs.findIndex((x) => x.uid === e.round.publication) + 1 : 0;
-        return `${who} sent their round${pub ? ` on publication ${pub}` : ""}: ${VERDICT_LABEL[e.round.verdict].toLowerCase()}`;
-      }
-      case "stopped": {
-        const approved = r.rounds.some((x) => x.author.pid === e.pid && x.verdict === "approve" && onLastPublication(r, x));
-        return `${nameOf(e.pid)} stopped reviewing${approved ? "" : ", without approving the latest publication"}`;
-      }
-      case "unreachable":
-        return `${nameOf(e.pid)} is unreachable${e.error ? ` (${e.error})` : ""} and no longer reviews`;
-      case "approved":
-        return `${e.round.author.name} (human) approved the review`;
-      case "relaunched":
-        return `${e.by ? `${e.by} (human)` : "The human (on another machine)"} relaunched the reviewers: the current reviewers no longer count, start new ones`;
-      case "closed":
-        return `${e.by} closed the review`;
-      case "reopened":
-        return `${e.by} reopened the review`;
+    case "review": {
+      const who = e.round.author.pid ? displayName(r, e.round.author) : `${e.round.author.name} (human)`;
+      const pub = e.round.publication ? pubs.findIndex((x) => x.uid === e.round.publication) + 1 : 0;
+      return `${who} sent their round${pub ? ` on publication ${pub}` : ""}: ${VERDICT_LABEL[e.round.verdict].toLowerCase()}`;
     }
-  }
-
-  private context(r: Review, p: Participant, key: string, local: LocalKey): string {
-    try {
-      return buildContext(this.reviews, { key, review: r, participant: p, local } satisfies KeyRef).markdown;
-    } catch (e) {
-      return `Context unavailable here (${(e as Error).message}): run lr resume --key ${key}.`;
+    case "stopped": {
+      const approved = r.rounds.some((x) => x.author.pid === e.pid && x.verdict === "approve" && onLastPublication(r, x));
+      return `${nameOf(e.pid)} stopped reviewing${approved ? "" : ", without approving the latest publication"}`;
     }
+    case "unreachable":
+      return `${nameOf(e.pid)} is unreachable${e.error ? ` (${e.error})` : ""} and no longer reviews`;
+    case "approved":
+      return `${e.round.author.name} (human) approved the review`;
+    case "relaunched":
+      return `${e.by ? `${e.by} (human)` : "The human (on another machine)"} relaunched the reviewers: the current reviewers no longer count, start new ones`;
+    case "closed":
+      return `${e.by} closed the review`;
+    case "reopened":
+      return `${e.by} reopened the review`;
   }
+}
 
-  private reserve(wanted: Participant[], keys: Map<Uid, { key: string; local: LocalKey }>, id: string): Participant[] {
-    return this.store.updateLocal((d) =>
-      wanted.filter((p) => {
-        const key = keys.get(p.pid)?.key;
-        const k = key ? d.keys[key] : undefined;
-        if (!k) return true;
-        if ((k.notified ??= []).includes(id)) return false;
-        k.notified.push(id);
-        return true;
-      }),
-    );
-  }
+export type PlannedDelivery =
+  | { kind: "direct"; to: Participant; key: string; notify: DirectNotify; notification: Notification }
+  | { kind: "relay"; to: Participant; key: string; notify: DirectNotify; notification: Notification; relayed: { participant: Participant; key: string }[] }
+  | { kind: "remote"; to: Participant; via: string | null };
 
-  private record(key: string, res: DeliveryResult) {
-    const now = new Date().toISOString();
-    this.store.updateLocal((d) => {
-      const k = d.keys[key];
-      if (!k) return;
-      k.delivery ??= { lastOk: null, lastError: null };
-      if (res.ok) {
-        k.delivery.lastOk = now;
-        k.delivery.lastError = null;
-        delete k.delivery.lastErrorAt;
-      } else {
-        k.delivery.lastError = res.error;
-        k.delivery.lastErrorAt = now;
-      }
-    });
-  }
+export type ContextOf = (p: Participant, key: string, local: LocalKey) => string;
 
-  async send(reviewId: number, e: ReviewEvent): Promise<DeliveryReport[]> {
-    const r = this.review(reviewId);
-    const keys = this.localKeys(r);
-    const id = eventId(e);
-    const owner = ownerOf(r);
-    const wanted = this.recipients(r, e);
-    const targets = id ? this.reserve(wanted, keys, id) : wanted;
-    const ownerIsTarget = targets.some((p) => p.pid === owner?.pid);
-    const head = `LoopReview #${r.id} "${oneLine(r.title)}"`;
-    const what = this.what(r, e);
-
-    const review = { id: r.id, uid: r.uid, title: r.title };
-    const who = (p: Participant) => ({ pid: p.pid, role: p.role, name: p.name });
-    const relayed = targets.filter((p) => keys.get(p.pid)?.local.notify.kind === "owner");
-    const unreachable: { pid: Uid; error: string }[] = [];
-
-    const direct = async (p: Participant): Promise<DeliveryReport> => {
-      const recipient = who(p);
+export function planDeliveries(r: Review, e: ReviewEvent, targets: Participant[], keys: LocalKeys, context: ContextOf): PlannedDelivery[] {
+  const owner = ownerOf(r);
+  const head = `LoopReview #${r.id} "${oneLine(r.title)}"`;
+  const text = what(r, e);
+  const review = { id: r.id, uid: r.uid, title: r.title };
+  const who = (p: Participant) => ({ pid: p.pid, role: p.role, name: p.name });
+  const relayed = targets.filter((p) => keys.get(p.pid)?.local.notify.kind === "owner");
+  const out: PlannedDelivery[] = targets
+    .filter((p) => !relayed.includes(p))
+    .map((p): PlannedDelivery => {
       const mine = keys.get(p.pid);
-      if (!mine) return { event: e.event, recipient, via: null, status: "remote", error: null };
-      const n: Notification = {
-        event: e.event,
-        review,
-        recipient,
-        message: oneLine(`${head}: ${what}. Resume with: lr resume --key ${mine.key}`),
-        context: this.context(r, p, mine.key, mine.local),
+      if (!mine) return { kind: "remote", to: p, via: null };
+      return {
+        kind: "direct",
+        to: p,
+        key: mine.key,
+        notify: mine.local.notify as DirectNotify,
+        notification: {
+          event: e.event,
+          review,
+          recipient: who(p),
+          message: oneLine(`${head}: ${text}. Resume with: lr resume --key ${mine.key}`),
+          context: context(p, mine.key, mine.local),
+        },
       };
-      const res = await deliver(mine.local.notify as DirectNotify, n, this.opts);
-      this.record(mine.key, res);
-      const report: DeliveryReport = { event: e.event, recipient, via: notifyLabel(mine.local.notify), status: res.ok ? "sent" : "failed", error: res.ok ? null : res.error };
-      if (!res.ok && p.role === "reviewer" && e.event === "publication" && this.markUnreachable(r.id, p.pid)) {
-        unreachable.push({ pid: p.pid, error: res.error });
-        return { ...report, stopped: true };
-      }
-      return report;
-    };
-
-    const relay = async (): Promise<DeliveryReport[]> => {
-      if (!relayed.length || ownerIsTarget || !owner) return [];
-      const theirs = keys.get(owner.pid);
-      if (!theirs) return relayed.map((p) => ({ event: e.event, recipient: who(p), via: "owner", status: "remote", error: null }));
-      const reviewers = relayed.map((p) => {
-        const key = keys.get(p.pid)!.key;
-        return { pid: p.pid, name: p.name, key, command: `lr resume --key ${key}`, mission: p.mission ?? null };
-      });
-      const list = reviewers.map((x) => `"${x.name}": ${x.command}${x.mission ? ` (mission: ${x.mission})` : ""}`).join("; ");
-      const n: Notification = {
-        event: e.event,
-        review,
-        recipient: who(owner),
-        message: oneLine(
-          `${head}: ${what}. For ${reviewers.length > 1 ? "your reviewers" : "your reviewer"} on --notify owner, relaunch one subagent per reviewer with its key${reviewers.some((x) => x.mission) ? " and give it its mission" : ""}: ${list}`,
-        ),
-        context: this.context(r, owner, theirs.key, theirs.local),
-        relay: { via: "owner", reviewers },
-      };
-      const res = await deliver(theirs.local.notify as DirectNotify, n, this.opts);
-      this.record(theirs.key, res);
-      for (const x of reviewers) this.record(x.key, res);
-      const via = `owner (${notifyLabel(theirs.local.notify)})`;
-      return relayed.map((p) => ({ event: e.event, recipient: who(p), via, status: res.ok ? "sent" : "failed", error: res.ok ? null : res.error }));
-    };
-
-    const reports = (await Promise.all([...targets.filter((p) => !relayed.includes(p)).map(async (p) => [await direct(p)]), relay()])).flat();
-    for (const x of unreachable) reports.push(...(await this.send(r.id, { event: "unreachable", ...x })));
-    return reports;
-  }
-
-  private review(id: number): Review {
-    try {
-      return this.reviews.get(id);
-    } catch {
-      return this.store.require(id);
-    }
-  }
-
-  private markUnreachable(reviewId: number, pid: Uid): boolean {
-    return this.store.update(reviewId, (r) => {
-      const p = r.participants.find((x) => x.pid === pid);
-      if (!p || p.stopped) return false;
-      p.stopped = { at: new Date().toISOString(), reason: "unreachable" };
-      return true;
     });
-  }
-
-  marks(): Marks {
-    const m: Marks = new Map();
-    for (const r of this.store.list()) {
-      m.set(r.uid, {
-        rounds: new Set(r.rounds.map((x) => x.uid)),
-        stopped: new Set(r.participants.filter((p) => p.stopped).map((p) => p.pid)),
-        relaunchedAt: r.relaunchedAt ?? null,
-      });
-    }
-    return m;
-  }
-
-  async afterImport(before: Marks): Promise<DeliveryReport[]> {
-    const jobs: Promise<DeliveryReport[]>[] = [];
-    for (const r of this.store.list()) {
-      const keys = this.localKeys(r);
-      if (!keys.size) continue;
-      const known = before.get(r.uid);
-      const fresh = r.rounds.filter((x) => !known?.rounds.has(x.uid));
-      const owner = ownerOf(r);
-      const pubs = fresh.filter((x) => x.role === "author" && owner && x.author.pid === owner.pid);
-      const events: ReviewEvent[] = [
-        ...fresh.filter((x) => x.role === "reviewer").map((round) => roundEvent(r, round)!),
-        ...r.participants
-          .filter((p) => p.stopped && p.stopped.reason !== "relaunched" && !known?.stopped.has(p.pid))
-          .map((p): ReviewEvent => (p.stopped!.reason === "unreachable" ? { event: "unreachable", pid: p.pid } : { event: "stopped", pid: p.pid })),
-      ];
-      if (r.state === "open" && r.relaunchedAt && r.relaunchedAt !== known?.relaunchedAt) events.push({ event: "relaunched", at: r.relaunchedAt });
-      const last = pubs.at(-1);
-      const sent = last && r.state === "open" && last.uid === lastPublication(r)?.uid ? last : null;
-      if (sent) events.unshift({ event: "publication", round: sent });
-      const skipped = pubs.filter((x) => x !== sent).map((x) => x.uid);
-      if (skipped.length) {
-        this.store.updateLocal((d) => {
-          for (const { key } of keys.values()) {
-            const k = d.keys[key];
-            if (k) k.notified = [...new Set([...(k.notified ?? []), ...skipped])];
-          }
-        });
-      }
-      const id = r.id;
-      jobs.push(
-        events.reduce<Promise<DeliveryReport[]>>(async (acc, e) => [...(await acc), ...(await this.send(id, e))], Promise.resolve([])),
-      );
-    }
-    return (await Promise.all(jobs)).flat().filter((x) => x.status !== "remote");
-  }
+  if (!relayed.length || !owner || targets.some((p) => p.pid === owner.pid)) return out;
+  const theirs = keys.get(owner.pid);
+  if (!theirs) return [...out, ...relayed.map((p): PlannedDelivery => ({ kind: "remote", to: p, via: "owner" }))];
+  const reviewers = relayed.map((p) => {
+    const key = keys.get(p.pid)!.key;
+    return { pid: p.pid, name: p.name, key, command: `lr resume --key ${key}`, mission: p.mission ?? null };
+  });
+  const list = reviewers.map((x) => `"${x.name}": ${x.command}${x.mission ? ` (mission: ${x.mission})` : ""}`).join("; ");
+  out.push({
+    kind: "relay",
+    to: owner,
+    key: theirs.key,
+    notify: theirs.local.notify as DirectNotify,
+    relayed: relayed.map((p) => ({ participant: p, key: keys.get(p.pid)!.key })),
+    notification: {
+      event: e.event,
+      review,
+      recipient: who(owner),
+      message: oneLine(
+        `${head}: ${text}. For ${reviewers.length > 1 ? "your reviewers" : "your reviewer"} on --notify owner, relaunch one subagent per reviewer with its key${reviewers.some((x) => x.mission) ? " and give it its mission" : ""}: ${list}`,
+      ),
+      context: context(owner, theirs.key, theirs.local),
+      relay: { via: "owner", reviewers },
+    },
+  });
+  return out;
 }
 
 export function deliveryLines(reports: DeliveryReport[]): string {

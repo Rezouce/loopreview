@@ -7,18 +7,19 @@ import { MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
 import { shownReady } from "../core/approval.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
-import { Notifier, roundEvent, type DeliveryOptions, type ReviewEvent } from "../core/notify.ts";
+import { Dispatcher, type Events } from "../core/dispatch.ts";
+import type { Delivery } from "../core/notify.ts";
 import { createPr, planPr, type GhRunner } from "../core/pr.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
-import { Share } from "../core/share.ts";
 import type { UpdateStatus } from "../core/update.ts";
+import * as writes from "../core/writes.ts";
 
 export interface ServerOptions {
   projects: Projects;
   me?: Actor;
   webDir: string | null;
   pollMs?: number;
-  delivery?: DeliveryOptions;
+  delivery?: Delivery;
   gh?: GhRunner;
   updates?: { status(): UpdateStatus | null; subscribe(fn: () => void): () => void } | null;
   watch?: WatchDir;
@@ -61,6 +62,7 @@ interface Entry {
   reviews: Reviews;
   me: Actor;
   watcher: { close(): void } | null;
+  dispatcher: Dispatcher;
 }
 
 type Handler = (m: RegExpExecArray, body: any, url: URL) => unknown;
@@ -87,13 +89,12 @@ export function createServer(opts: ServerOptions): LocalServer {
   };
 
   const sending = new Set<Promise<void>>();
-  const tell = (pid: string, e: Entry, id: number, ev: ReviewEvent | null) => {
-    if (!ev) return;
-    const p = g
-      .outsideRefs(() => new Notifier(e.reviews, opts.delivery).send(id, ev))
+  const tell = (e: Entry, events: Events | Events[]) => {
+    const p = e.dispatcher
+      .later(events)
       .then(
         (reports) => {
-          if (reports.length) notify(pid, id);
+          if (reports.length && !Array.isArray(events)) notify(e.project.id, events.review);
         },
         (err) => console.error(err),
       )
@@ -128,7 +129,7 @@ export function createServer(opts: ServerOptions): LocalServer {
         timer ??= setTimeout(flush, 120);
       });
     } catch {}
-    const e: Entry = { project, reviews, me, watcher };
+    const e: Entry = { project, reviews, me, watcher, dispatcher: new Dispatcher(reviews, opts.delivery) };
     entries.set(pid, e);
     return e;
   }
@@ -188,14 +189,11 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/sync$/,
       handle: (e) => {
-        const notifier = new Notifier(e.reviews, opts.delivery);
-        const before = notifier.marks();
-        const { remote, pulled, pushed } = new Share(e.reviews).sync();
-        const p = g
-          .outsideRefs(() => notifier.afterImport(before))
-          .then(() => {}, (err) => console.error(err))
-          .finally(() => sending.delete(p));
-        sending.add(p);
+        const {
+          report: { remote, pulled, pushed },
+          events,
+        } = writes.sync(e.reviews);
+        tell(e, events);
         return {
           remote,
           imported: pulled?.imported.length ?? 0,
@@ -227,10 +225,7 @@ export function createServer(opts: ServerOptions): LocalServer {
       pattern: /^\/reviews\/(\d+)$/,
       handle: (e, m, b) => {
         const id = num(m[1]);
-        if ((b.state === "open" || b.state === "closed") && e.reviews.get(id).state !== b.state) {
-          e.reviews.setState(id, b.state);
-          tell(e.project.id, e, id, { event: b.state === "closed" ? "closed" : "reopened", by: e.me.name });
-        }
+        if (b.state === "open" || b.state === "closed") tell(e, writes.setState(e.reviews, id, b.state, e.me.name).events);
         e.reviews.update(id, {
           title: str(b.title),
           description: str(b.description),
@@ -323,9 +318,12 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/submit$/,
       handle: (e, m, b) => {
-        const id = num(m[1]);
-        const round = e.reviews.submit(id, e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body), scope: str(b.scope) as RoundScope | undefined });
-        tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
+        const { round, events } = writes.submit(e.reviews, num(m[1]), e.me, {
+          verdict: b.verdict as Verdict | undefined,
+          body: str(b.body),
+          scope: str(b.scope) as RoundScope | undefined,
+        });
+        tell(e, events);
         return round;
       },
     },
@@ -333,9 +331,8 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/approve$/,
       handle: (e, m, b) => {
-        const id = num(m[1]);
-        const round = e.reviews.approve(id, e.me, req(b.publication, "publication"), str(b.body) ?? "");
-        tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
+        const { round, events } = writes.approve(e.reviews, num(m[1]), e.me, req(b.publication, "publication"), str(b.body) ?? "");
+        tell(e, events);
         return round;
       },
     },
@@ -343,10 +340,9 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/relaunch$/,
       handle: (e, m) => {
-        const id = num(m[1]);
-        const r = e.reviews.relaunch(id);
-        tell(e.project.id, e, id, { event: "relaunched", by: e.me.name, at: r.relaunchedAt! });
-        return { relaunchedAt: r.relaunchedAt };
+        const { review, events } = writes.relaunch(e.reviews, num(m[1]), e.me.name);
+        tell(e, events);
+        return { relaunchedAt: review.relaunchedAt };
       },
     },
     {
