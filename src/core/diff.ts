@@ -24,7 +24,6 @@ function unquote(p: string): string {
 
 const stripPrefix = (p: string) => unquote(p).replace(/^[ab]\//, "");
 
-/** Paths of a "diff --git a/x b/y" line, for files without ---/+++ lines (binaries, modes). */
 function pathsFromHeader(rest: string): [string, string] {
   if (rest.startsWith('"')) {
     const m = /^("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*"|\S.*)$/.exec(rest);
@@ -38,7 +37,6 @@ function pathsFromHeader(rest: string): [string, string] {
   return m ? [m[1]!, m[2]!] : [rest, rest];
 }
 
-/** Parses the output of `git diff` (unified format). */
 export function parseDiff(text: string): FileDiff[] {
   const files: FileDiff[] = [];
   let f: FileDiff | null = null;
@@ -106,7 +104,6 @@ export function parseDiff(text: string): FileDiff[] {
   return files;
 }
 
-/** The hunks of a -U0 diff, by path (new path). */
 export function hunksByPath(text: string): Map<string, Hunk[]> {
   return new Map(parseDiff(text).map((f) => [f.path, f.hunks]));
 }

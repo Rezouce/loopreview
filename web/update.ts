@@ -1,14 +1,8 @@
 import type { UpdateStatus } from "./api.ts";
 import { esc } from "./util.ts";
 
-/*
- * "New version" banner on the project list. Discreet, can be closed for the session: it comes
- * back for a version newer than the one that was hidden.
- */
-
 const KEY = "lr-update-dismissed";
 
-/** Version hidden during this session (null if none, or storage unavailable). */
 export function dismissedVersion(storage: Pick<Storage, "getItem"> | null = session()): string | null {
   try {
     return storage?.getItem(KEY) ?? null;

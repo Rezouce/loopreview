@@ -4,12 +4,6 @@ import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc, plural } from "./util.ts";
 
-/**
- * State of the review on the agents' side, as pure functions: participants panel, its compact summary,
- * banners (branch, unpublished commits, owner unreachable, ready for PR) and human decision.
- * The texts only cite commands that exist (lr publish, lr resume --key, lr create-pr --key).
- */
-
 export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "publication" | "drafts"> & {
   review: Pick<ReviewView["review"], "id" | "state" | "head" | "base" | "revisions">;
 };
@@ -24,10 +18,8 @@ const STATE_LABEL: Record<ParticipantView["state"], string> = {
 };
 const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn" };
 
-/** Shown state: an owner whose last notification failed is unreachable (it never stops). */
 export const shownState = (p: ParticipantView): ParticipantView["state"] => (p.role === "owner" && p.lastError ? "unreachable" : p.state);
 
-/** Color of a participant's dot in the compact summary: its verdict, otherwise its state. */
 export function participantTone(p: ParticipantView): "ok" | "fix" | "info" | "off" {
   if (shownState(p) === "unreachable") return "fix";
   if (p.state !== "active" || !p.counted) return "off";
@@ -37,7 +29,6 @@ export function participantTone(p: ParticipantView): "ok" | "fix" | "info" | "of
   return "info";
 }
 
-/** One line of text per participant (tooltip of the compact summary, screen readers). */
 export function participantLine(p: ParticipantView): string {
   const bits = [p.role === "owner" ? "owner" : "reviewer", STATE_LABEL[shownState(p)]];
   if (p.role === "reviewer") bits.push(p.verdict ? VERDICT_LABEL[p.verdict].toLowerCase() : "no verdict on the last publication");
@@ -47,7 +38,6 @@ export function participantLine(p: ParticipantView): string {
   return `${p.name}: ${bits.join(", ")}`;
 }
 
-/** Compact summary, visible from every tab: one avatar per participant, in the color of its verdict. */
 export function participantChipsHTML(v: StatusView): string {
   if (!v.participants.length) return "";
   const title = v.participants.map(participantLine).join("\n");
@@ -56,7 +46,6 @@ export function participantChipsHTML(v: StatusView): string {
     .join("")}</button>`;
 }
 
-/** Alert pills of the top bar: they lead to the Activity tab, where the full banners are. */
 export function alertPillsHTML(v: StatusView): string {
   const s = v.summary;
   if (v.review.state !== "open") return "";
@@ -73,11 +62,9 @@ export function alertPillsHTML(v: StatusView): string {
 
 const unpublishedText = (n: number) => `${plural(n, "commit not yet published", "commits not yet published")} by the owner`;
 
-/** Participants panel (Activity tab). */
 export function participantsHTML(v: StatusView): string {
   if (!v.participants.length) return "";
   const rows = v.participants.map((p) => {
-    // Already escaped: each note is HTML.
     const notes: string[] = [];
     if (p.role === "owner" && v.publication) {
       notes.push(esc(`publication ${v.publication.n} (${v.publication.review} review) · revision ${v.publication.revision} · ${ago(v.publication.at)}`));
@@ -102,10 +89,6 @@ export function participantsHTML(v: StatusView): string {
   return `<div class="card"><h2>Participants${n ? ` <span class="c">verdicts on publication ${n}</span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
 }
 
-/**
- * Reasons in `notReady` that are not already in a banner (unpublished commits, published head
- * lost, review closed): the "Approved, but not ready" banner does not repeat them.
- */
 export function otherReasons(v: StatusView): string[] {
   const s = v.summary;
   return (s.notReady ?? "")
@@ -116,25 +99,16 @@ export function otherReasons(v: StatusView): string[] {
     .filter((x) => x !== "the review is closed");
 }
 
-/** Same rule as the server ("ready" counter of the project list). */
 export { prBlocked, shownReady };
 
-/** Published head (that of the owner's last publication). */
 const publishedHead = (v: StatusView) => v.review.revisions.find((x) => x.n === v.summary.published)?.head ?? "";
 
 export interface BannerOptions {
-  /** Branches offered to reattach a review whose branch disappeared (null: loading). */
   link: LinkCandidates | null;
   linkError: string | null;
   busy: boolean;
 }
 
-/**
- * Banners of the Activity tab, in a stable order: branch not found, published head lost,
- * branch behind, unpublished commits (irrelevant when the branch disappeared: counted on its
- * last known revision), owner unreachable, then ready for PR (or approved but not
- * ready). The human decision has its own card (`decisionHTML`).
- */
 export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
   const s = v.summary;
   const out: string[] = [];
@@ -173,7 +147,6 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       ),
     );
   }
-  // The last notification to the owner failed: it does not know a review is waiting for it.
   if (s.ownerUnreachable) {
     const when = s.ownerUnreachable.at ? ` · ${ago(s.ownerUnreachable.at)}` : "";
     out.push(
@@ -186,7 +159,6 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
   }
   const blocked = prBlocked(s);
   if (s.readyForPr && blocked) {
-    // Approved, but the PR would start from a missing or outdated branch: no button.
     out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but the PR cannot be created from here: ${esc(blocked)} (see above).`));
   } else if (s.readyForPr) {
     out.push(
@@ -198,14 +170,12 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       ),
     );
   } else if (s.approvedBy.length) {
-    // The reason comes from the approval rule (summary.notReady), minus what a banner already says.
     const rest = otherReasons(v);
     out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but not ready yet${rest.length ? `: ${esc(rest.join("; "))}` : " (see above)"}.`));
   }
   return out;
 }
 
-/** Banner of a review whose branch disappeared: pick the local branch that replaces it. */
 function linkBannerHTML(v: StatusView, o: BannerOptions): string {
   const intro = `Branch <span class="br">${esc(v.review.head)}</span> no longer exists here (deleted or renamed). Attach the review to the local branch that replaces it: the review will follow it from now on.`;
   let form: string;
@@ -225,7 +195,6 @@ function linkBannerHTML(v: StatusView, o: BannerOptions): string {
   return `<div class="banner wrap" style="--kc:var(--destructive)"><b>Branch not found</b><span>${intro}</span><div class="lform">${form}</div></div>`;
 }
 
-/** What "Approve" would do, or why it is not possible. */
 export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   const s = v.summary;
   const pub = v.publication;
@@ -244,11 +213,6 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) is approved and the review becomes ready for PR, whatever threads are open. The owner is notified.` };
 }
 
-/**
- * Human decision card. Highlighted when the agents wait for the human (`needsHuman`), and also
- * offered when the review is simply not ready yet: the human can decide without waiting
- * (approve right away, or relaunch reviewers that go round in circles).
- */
 export function decisionHTML(v: StatusView, busy: boolean): string {
   const s = v.summary;
   if (v.review.state !== "open" || !v.publication || s.readyForPr) return "";
@@ -266,19 +230,12 @@ export function decisionHTML(v: StatusView, busy: boolean): string {
     </div></div>`;
 }
 
-/** What the submit button does: its label, the verdict and scope it sends, with no confirmation dialog. */
 export interface SendPlan {
   label: string;
   verdict?: Verdict;
   scope?: RoundScope;
 }
 
-/**
- * Submit button of a round. The owner (`author`) sends its replies. A reviewer with draft comments
- * (new threads, or replies other than "resolved") requests changes; with no comment, it approves
- * (sending its "resolved" replies, if any). If the owner is waiting for an opinion on the
- * architecture, the verdict applies to it.
- */
 export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor }): SendPlan {
   if (o.author) return { label: "Submit reply" };
   const mine = (a: Actor) => a.name === o.me.name;

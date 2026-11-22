@@ -6,18 +6,21 @@ import { fileURLToPath } from "node:url";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS, SKILLS } from "../src/cli/main.ts";
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
-import { CONFIG_DIR, lines, lr, lrWith, makeRepo, type Repo } from "./helpers.ts";
+import { CONFIG_DIR, lines, lr, lrWith, repoFixture, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 let scratch: string;
 
+const csvRepo = repoFixture((r) => {
+  r.write("src/csv.ts", lines(20));
+  r.commit("init");
+  r.git("checkout", "-q", "-b", "feat/csv");
+  r.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
+  r.commit("feat: csv");
+});
+
 beforeEach(() => {
-  repo = makeRepo();
-  repo.write("src/csv.ts", lines(20));
-  repo.commit("init");
-  repo.git("checkout", "-q", "-b", "feat/csv");
-  repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
-  repo.commit("feat: csv");
+  repo = csvRepo();
   scratch = mkdtempSync(join(tmpdir(), "lr-cli-"));
 });
 afterEach(() => {
@@ -35,7 +38,6 @@ const manifest = {
 };
 
 let n = 0;
-/** Writes a JSON file to publish and returns its path. */
 function file(data: unknown): string {
   const path = join(scratch, `p${++n}.json`);
   writeFileSync(path, JSON.stringify(data));
@@ -48,12 +50,10 @@ const ok = async (...argv: string[]) => {
   return res;
 };
 
-/** Creates the review: returns its owner key, its uid and its id. */
 async function create(payload: unknown = { title: "Export CSV", manifest }) {
   return (await ok("publish", "--file", file(payload), "--notify", NOTIFY, "--json")).json() as { key: string; uid: string; id: number };
 }
 
-/** A reviewer joins the review: returns their key. */
 async function join_(uid: string, ...more: string[]): Promise<string> {
   return (await ok("start-reviewing", uid, "--notify", "owner", "--json", ...more)).json().you.key;
 }
@@ -66,7 +66,6 @@ describe("CLI", () => {
       expect(res.code, old).toBe(2);
       expect(res.err).toContain(`Unknown command: ${old}. Commands: publish, start-reviewing, resume, stop-reviewing, close, create-pr, install-skills`);
     }
-    // --as and --human no longer exist.
     expect((await lr(repo.dir, "publish", "--file", "x.json", "--as", "codex")).code).toBe(2);
     expect((await lr(repo.dir, "resume", "--human")).code).toBe(2);
     expect((await lr(repo.dir, "publish")).err).toContain("--file is required");
@@ -131,7 +130,6 @@ describe("CLI", () => {
     expect(start.out).toMatch(/git diff [0-9a-f]{40}\.\.[0-9a-f]{40}/);
     const reviewer = /reviewer key[^\n]*\n\s+(\S+)/.exec(start.out)![1]!;
 
-    // The reviewer sends their round in a single call.
     const sent = await ok("publish", "--key", reviewer, "--file", file({
       publication: 1,
       verdict: "changes",
@@ -145,7 +143,6 @@ describe("CLI", () => {
     expect(sent.out).toContain("Ready for PR: no");
     expect(sent.out).toContain(`lr resume --key ${reviewer}`);
 
-    // The owner resumes: they see the round and the expected command.
     const resumed = await ok("resume", "--key", owner.key);
     expect(resumed.out).toContain("## Rounds received since your last publication (1)");
     expect(resumed.out).toContain("### T1 · src/csv.ts L5 · To fix (blocking) · open");
@@ -161,7 +158,6 @@ describe("CLI", () => {
     expect(pub.out).toContain("Publication 2/5 saved: revision 2");
     expect(pub.out).toContain("2 replies");
 
-    // The reviewer resumes: diff since their round, thread moved down one line.
     const ctx = (await ok("resume", "--key", reviewer, "--json")).json();
     expect(ctx.published.lastReviewed.revision).toBe(1);
     expect(ctx.threads.find((t: { id: string }) => t.id === "T1")).toMatchObject({ status: "fixed", line: 6, outdated: true });
@@ -173,7 +169,6 @@ describe("CLI", () => {
     expect(done.summary).toMatchObject({ readyForPr: true, approvedBy: ["reviewer 1"] });
     expect(done.next.command).toBe(`lr create-pr --key ${owner.key}`);
 
-    // A reviewer who is done can stop; their key is then only good for resume.
     const stop = await ok("stop-reviewing", "--key", reviewer);
     expect(stop.out).toContain("now only accepts lr resume");
     expect((await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 2, verdict: "approve" }))).err).toContain("now only accepts lr resume");
@@ -202,7 +197,6 @@ describe("CLI", () => {
     expect(res.out).toContain("Contact updated: url:https://example.invalid/r");
     expect(res.out).toContain('- You: reviewer "checker"');
     expect((await ok("resume", "--key", reviewer, "--json")).json().you.notify).toBe("url:https://example.invalid/r");
-    // LR_NOTIFY does not change a contact silently.
     await lrWith({ env: { LR_NOTIFY: "cmd:x" } }, repo.dir, "resume", "--key", reviewer);
     expect((await ok("resume", "--key", reviewer, "--json")).json().you.notify).toBe("url:https://example.invalid/r");
     expect((await lr(repo.dir, "resume", "--key", owner.key, "--notify", "owner")).err).toContain("for reviewers only");
@@ -221,12 +215,10 @@ describe("CLI", () => {
     const again = (await ok("resume", "--key", key, "--json")).json();
     expect(again.you).toMatchObject({ name: "ui", mission: "Test the whole UI." });
     expect(again.reviewers).toEqual([expect.objectContaining({ name: "ui", mission: "Test the whole UI.", relaunch: null })]);
-    // Without --mission: the default text, and null in the JSON.
     const plain = (await ok("start-reviewing", owner.uid, "--notify", "owner", "--json")).json();
     expect(plain.you.mission).toBeNull();
     expect((await ok("resume", "--key", plain.you.key)).out).toContain("## Your mission\n\nNo mission given: review the whole branch");
 
-    // The owner: each reviewer with its mission and the command to relaunch it.
     const ctx = await ok("resume", "--key", owner.key);
     expect(ctx.out).toContain(`- **ui** · active · no verdict on the latest publication\n  Mission: Test the whole UI.\n  Relaunch: \`lr resume --key ${key}\``);
     expect((await ok("resume", "--key", owner.key, "--json")).json().reviewers.map((x: { relaunch: string }) => x.relaunch)).toEqual([
@@ -264,7 +256,6 @@ describe("CLI", () => {
         "---\nReviewed locally with LoopReview: 1 publication, 0 threads resolved, approved by reviewer 1.",
     );
     expect(dry.out).toContain("the branch feat/csv is not pushed");
-    // Without --dry-run, an unpushed branch is refused.
     expect((await lr(repo.dir, "create-pr", "--key", owner.key)).err).toContain("git push -u origin feat/csv");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--force")).code).toBe(2);
   });
@@ -277,19 +268,16 @@ describe("CLI", () => {
     await ok("publish", "--key", owner.key, "--file", file({ message: "Fix." }));
     await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve" }));
     expect((await ok("create-pr", "--key", owner.key, "--dry-run")).code).toBe(0);
-    // Local branch behind: nothing is lost, but neither PR nor publication.
     repo.git("reset", "-q", "--hard", "HEAD~1");
     const behind = (await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err;
     expect(behind).toContain(`The local branch feat/csv is behind the published head. To catch up with the published head: git merge --ff-only ${fixSha}.`);
     expect(behind).toContain("To undo a published commit: catch up first, then git revert <commit sha> and lr publish");
     expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ message: "Going back." }))).err).toContain("would move the review back");
-    // Divergence: the published head is lost.
     repo.write("src/csv.ts", lines(22));
     repo.commit("something else");
     const res = await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run");
     expect(res.code).toBe(1);
     expect(res.err).toMatch(/is not ready for PR: the branch no longer contains the published head \([0-9a-f]{8}, reset or rebase since the publication\): publish the current state/);
-    // The old revision field is refused with the instruction.
     const old = await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
     expect(old.err).toContain("revision: replaced by publication");
     expect((await ok("publish", "--key", owner.key, "--file", file({ message: "Current state." }))).out).toContain("Publication 3/5 saved: revision 3");
@@ -341,11 +329,9 @@ describe("skills", () => {
     try {
       mkdirSync(join(legacy, "loopreview-owner"), { recursive: true });
       writeFileSync(join(config, "skills.json"), JSON.stringify({ targets: [legacy] }));
-      // A local install leaves the old global target alone: a later self-update still migrates it.
       expect((await lrWith({ env, home }, scratch, "install-skills", "--local")).code).toBe(0);
       expect(existsSync(join(legacy, "loopreview-owner"))).toBe(true);
       expect(saved()).toContain(legacy);
-      // The call the published lr self-update makes with the new binary.
       const res = await lrWith({ env, home }, scratch, "install-skills", "--dir", legacy, "--json");
       expect(res.code, res.err).toBe(0);
       expect(res.json().written).toEqual(SKILLS.map((n) => join(agentsDir, n, "SKILL.md")));
@@ -376,12 +362,10 @@ describe("skills", () => {
 `);
 
       }
-      // An old version is overwritten.
       writeFileSync(join(dir, SKILLS[0]!, "old.md"), "x");
       await lrWith({ env, home }, repo.dir, "install-skills", "--dir", dir);
       expect(existsSync(join(dir, SKILLS[0]!, "old.md"))).toBe(false);
 
-      // Global (default): ~/.claude/skills for Claude Code, ~/.agents/skills for the other harnesses.
       mkdirSync(join(home, ".codex", "skills", "loopreview-owner"), { recursive: true });
       const global = await lrWith({ env, home }, scratch, "install-skills", "--json");
       expect(global.code, global.err).toBe(0);
@@ -389,7 +373,6 @@ describe("skills", () => {
       expect(global.json()).toEqual({
         scope: "global",
         written: homes.flatMap((h) => SKILLS.map((s) => join(h, s, "SKILL.md"))),
-        // The copy an earlier version left where Codex no longer looks is removed.
         removed: [join(home, ".codex", "skills", "loopreview-owner")],
       });
       for (const h of homes) expect(readFileSync(join(h, "loopreview-owner", "manifest.md"), "utf8")).toBe(readFileSync(join(root, "loopreview-owner", "manifest.md"), "utf8"));
@@ -398,7 +381,6 @@ describe("skills", () => {
     loopreview-owner
 `);
 
-      // Local: in the current folder.
       const project = join(scratch, "project");
       mkdirSync(project);
       const local = await lrWith({ env, home }, project, "install-skills", "--local");
@@ -406,7 +388,6 @@ describe("skills", () => {
       expect(local.out).toContain("Skills installed (local):");
       for (const d of [".claude", ".agents"]) expect(existsSync(join(project, d, "skills", "loopreview-reviewer", "SKILL.md"))).toBe(true);
 
-      // Mutually exclusive scopes, and the removed --for explains what replaced it.
       expect((await lrWith({ env, home }, scratch, "install-skills", "--local", "--global")).err).toContain("mutually exclusive");
       const old = await lrWith({ env, home }, scratch, "install-skills", "--for", "codex");
       expect(old.code).toBe(2);

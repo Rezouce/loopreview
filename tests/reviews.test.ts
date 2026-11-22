@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/model.ts";
 import { ManifestError, ReviewError, Reviews, summarize } from "../src/core/reviews.ts";
-import { lines, makeRepo, type Repo } from "./helpers.ts";
+import { lines, repoFixture, type Repo } from "./helpers.ts";
 
 const codex: Actor = { name: "codex", agent: true };
 const claude: Actor = { name: "claude", agent: true };
@@ -13,20 +13,34 @@ const human: Actor = { name: "Human Test", agent: false };
 let repo: Repo;
 let reviews: Reviews;
 
+const appRepo = repoFixture((r) => {
+  r.write("src/app.ts", lines(30));
+  r.commit("init");
+  r.git("checkout", "-q", "-b", "feat");
+  r.write("src/app.ts", lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
+  r.write("src/new.ts", "export const x = 1\n");
+  r.commit("feat: change");
+});
+
 beforeEach(() => {
-  repo = makeRepo();
-  repo.write("src/app.ts", lines(30));
-  repo.commit("init");
-  repo.git("checkout", "-q", "-b", "feat");
-  const content = lines(30).replace("line 10\n", "line 10 changed\nline 10b\n");
-  repo.write("src/app.ts", content);
-  repo.write("src/new.ts", "export const x = 1\n");
-  repo.commit("feat: change");
+  repo = appRepo();
   reviews = new Reviews(repo.dir);
 });
 afterEach(() => repo.cleanup());
 
 describe("Reviews", () => {
+  it("finds the repository root and keeps one storage for every worktree, or tells it is not a repository", () => {
+    const wt = join(mkdtempSync(join(tmpdir(), "lr-wt-")), "wt");
+    repo.git("worktree", "add", "-q", wt, "main");
+    mkdirSync(join(wt, "sub"));
+    const there = new Reviews(join(wt, "sub"));
+    expect(realpathSync(there.root)).toBe(realpathSync(wt));
+    expect(realpathSync(there.store.dir)).toBe(realpathSync(reviews.store.dir));
+    expect(realpathSync(reviews.store.dir)).toBe(realpathSync(join(repo.dir, ".git", "loopreview")));
+    const outside = mkdtempSync(join(tmpdir(), "lr-none-"));
+    expect(() => new Reviews(outside)).toThrow("This folder is not in a git repository.");
+  });
+
   it("opens a review, reuses the one already open and rejects a base equal to the head", () => {
     const { review, existing } = reviews.open({ base: "main", head: "feat", author: codex });
     expect(existing).toBe(false);
@@ -107,7 +121,6 @@ describe("Reviews", () => {
     reviews.submit(review.id, claude, { verdict: "changes" });
     expect(summarize(reviews.get(review.id)).blocking).toBe(2);
 
-    expect(reviews.inbox(reviews.get(review.id), codex).rounds).toHaveLength(1);
     reviews.reply(review.id, t1.id, codex, { action: "fixed", body: "Fixed" });
     reviews.reply(review.id, t2.id, codex, { action: "dispute", body: "The name is imposed by the API" });
     expect(() => reviews.reply(review.id, t2.id, codex, { action: "dispute" })).toThrow(/Explain why you dispute it/);
@@ -118,16 +131,12 @@ describe("Reviews", () => {
     let s = summarize(reviews.get(review.id));
     expect(s.counts).toMatchObject({ fixed: 1, disputed: 1 });
     expect(s.needsHuman).toBe("1 disputed thread to decide");
-    expect(reviews.inbox(reviews.get(review.id), codex).rounds).toHaveLength(0);
-    expect(reviews.inbox(reviews.get(review.id), claude).rounds).toHaveLength(1);
 
     reviews.reply(review.id, t1.id, claude, { action: "resolve" });
     reviews.submit(review.id, claude, { verdict: "approve" });
-    // An agent without a key is not a reviewer of the review: its approval does not count.
     s = summarize(reviews.get(review.id));
     expect(s).toMatchObject({ approvedBy: [], readyForPr: false });
     expect(s.notReady).toContain("no reviewer");
-    // Review created from the web UI: the human decides and approves.
     reviews.reply(review.id, t2.id, human, { action: "resolve", body: "We keep the name." });
     reviews.submit(review.id, human, { verdict: "approve" });
     s = summarize(reviews.get(review.id));
@@ -135,6 +144,24 @@ describe("Reviews", () => {
     expect(s.readyForPr).toBe(true);
     expect(s.needsHuman).toBeNull();
     expect(() => reviews.submit(review.id, codex, { verdict: "approve", body: "x" })).toThrow(/You cannot approve your own review/);
+  });
+
+  it("sends a round with the real time, its replies in the order they were written", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 10, kind: "fix", body: "Bug" });
+    reviews.submit(review.id, claude, { verdict: "changes" });
+    reviews.reply(review.id, t.id, human, { action: "resolve", body: "Fine" });
+    reviews.reply(review.id, t.id, human, { action: "reopen", body: "Not yet" });
+    const before = new Date().toISOString();
+    const round = reviews.submit(review.id, human);
+    expect(round.at >= before && round.at <= new Date().toISOString()).toBe(true);
+    const sent = reviews.get(review.id).threads[0]!;
+    expect(sent.comments.slice(1).map((c) => [c.body, c.at])).toEqual([
+      ["Fine", round.at],
+      ["Not yet", round.at],
+    ]);
+    expect(sent.comments[1]!.uid < sent.comments[2]!.uid).toBe(true);
+    expect(sent.status).toBe("open");
   });
 
   it("cancels the human approval after a new commit", () => {
@@ -183,7 +210,6 @@ describe("Reviews", () => {
 
   it("anchors a comment on the displayed revision when a commit arrives while typing", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
-    // The owner adds 10 lines at the top while the reviewer reads revision 1.
     repo.write("src/app.ts", lines(10, "head") + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
     repo.commit("more");
     const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: "This line", revision: 1 });
@@ -220,7 +246,6 @@ describe("Reviews", () => {
 
   it("gives agents the lines and the path of the message's revision", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
-    // Comment written on revision 1, sent after revision 2 shifted the code by 10 lines.
     repo.write("src/app.ts", lines(10, "head") + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
     repo.commit("more");
     const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: "Here", suggestion: "line 19!", revision: 1 });
@@ -230,7 +255,6 @@ describe("Reviews", () => {
     expect(md).toContain("### T1 · L30 · Suggestion");
     expect(md).toContain("Suggested change (replaces L30):");
 
-    // After a rename, the owner's reply is filed under the new path.
     repo.git("mv", "src/app.ts", "src/main.ts");
     repo.commit("rename");
     reviews.reply(review.id, t.id, codex, { body: "Seen" });
@@ -238,23 +262,6 @@ describe("Reviews", () => {
     const md2 = reviews.roundFeedback(review.id, answer.id);
     expect(md2).toContain("## src/main.ts");
     expect(md2).not.toContain("## src/app.ts");
-  });
-
-  it("keeps in the inbox a round that arrived while the owner was working", () => {
-    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
-    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 10, body: "To rework" });
-    reviews.submit(review.id, claude);
-    // The owner agent receives claude's round…
-    const first = reviews.inbox(reviews.get(review.id), codex).rounds;
-    expect(first.map((x) => x.author.name)).toEqual(["claude"]);
-    reviews.markDelivered(review.id, codex, first);
-    // …while it fixes things, a human sends another round.
-    reviews.addThread(review.id, human, { path: "src/app.ts", start: 20, kind: "fix", body: "Blocking" });
-    reviews.submit(review.id, human);
-    reviews.reply(review.id, t.id, codex, { body: "Fixed" });
-    reviews.submit(review.id, codex);
-    const left = reviews.inbox(reviews.get(review.id), codex).rounds;
-    expect(left.map((x) => x.author.name)).toEqual(["Human Test"]);
   });
 
   it("does not withdraw an approval when the reviewer then sends a plain comment", () => {
@@ -282,7 +289,6 @@ describe("Reviews", () => {
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 
-/** Manifest of these tests' feat branch (src/app.ts has 31 lines). */
 const manifestOf = (extra: Record<string, unknown> = {}) => ({
   version: 1,
   review: "code",
@@ -317,7 +323,6 @@ describe("Manifest", () => {
     expect(readFileSync(reviews.mediaFile(review.id, id))).toEqual(PNG);
     expect(existsSync(join(reviews.store.dir, "media", String(review.id), id))).toBe(true);
 
-    // The manifest sent back as is (lr describe --show) keeps its media.
     const again = reviews.describe(review.id, codex, reviews.manifest(review.id)!.data, tmpdir());
     expect(again.version.n).toBe(2);
     expect(again.version.data.media![0]!.after).toBe(id);
@@ -373,15 +378,12 @@ describe("Manifest", () => {
   it("groups the view's files by component and hides the tests covered by declared tests", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     expect(reviews.view(review.id, claude)).toMatchObject({ codeGroups: null, hiddenTests: [] });
-    // src/new.ts (one added line) is entirely in the declared test of "main": read from that symbol.
-    // "main" is on the changed lines of src/app.ts, otherwise its badge would not show.
     const symbols = [{ path: "src/app.ts", name: "main", line: 10, endLine: 12, tests: [{ path: "src/new.ts", name: "x is 1", line: 1 }] }];
     reviews.describe(review.id, codex, manifestOf({ symbols }), dir);
     let v = reviews.view(review.id, claude);
     expect(v.codeGroups).toEqual([{ id: "app", files: ["src/app.ts"] }]);
     expect(v.hiddenTests).toEqual(["src/new.ts"]);
 
-    // A line added outside the declared test: the test is no longer attached, it moves to outside components.
     repo.write("src/new.ts", "export const x = 1\nexport const y = 2\n");
     repo.write("config.json", "{}\n");
     repo.commit("more");
@@ -392,7 +394,6 @@ describe("Manifest", () => {
     ]);
     expect(v.hiddenTests).toEqual([]);
 
-    // Without components, no grouping.
     reviews.describe(review.id, codex, manifestOf({ components: undefined, diagrams: undefined }), dir);
     expect(reviews.view(review.id, claude)).toMatchObject({ codeGroups: null, hiddenTests: [] });
   });
@@ -407,7 +408,6 @@ describe("Manifest", () => {
     reviews.addThread(review.id, claude, { target: { type: "attention", index: 0 }, kind: "suggest", body: "Name OK" });
     reviews.addThread(review.id, claude, { target: { type: "summary" }, kind: "question", body: "Clear" });
     reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, kind: "suggest", body: "Line" });
-    // "Nit" and "Praise" can no longer be created: they gave the agent nothing more than a suggestion.
     expect(() => reviews.addThread(review.id, claude, { path: "src/app.ts", start: 1, kind: "nit", body: "x" })).toThrow(/Unknown kind: nit/);
     expect(() => reviews.addThread(review.id, claude, { target: { type: "summary" }, kind: "praise", body: "x" })).toThrow(/Unknown kind: praise/);
     expect(() => reviews.addThread(review.id, claude, { target: { type: "component", id: "nope" }, body: "x" })).toThrow(/Target missing in the current manifest/);
@@ -425,7 +425,6 @@ describe("Manifest", () => {
     const round = reviews.submit(review.id, claude);
     expect(summarize(reviews.get(review.id)).blocking).toBe(1);
 
-    // A manifest without the "new" component makes its thread "missing".
     reviews.describe(review.id, codex, manifestOf({ components: [{ id: "app", name: "Application", status: "modified" }] }), dir);
     const pos = (tid: number) => reviews.view(review.id, codex).threads.find((t) => t.id === tid)!.pos;
     expect(pos(comp.id)).toMatchObject({ path: "", start: 0, missing: true, outdated: false });
@@ -438,7 +437,6 @@ describe("Manifest", () => {
 
   it("creates general threads on the whole review, manifest or not, filed first in the message", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
-    // No manifest: the whole review is still a target, and never "missing".
     const g = reviews.addThread(review.id, claude, { target: { type: "review" }, kind: "fix", body: "The page freezes when scrolling." });
     expect(g).toMatchObject({ path: "", start: 0, end: 0, sha: "", snippet: [], target: { type: "review" }, kind: "fix" });
     expect(reviews.view(review.id, claude).threads[0]!.pos).toMatchObject({ missing: false, outdated: false });
@@ -457,7 +455,6 @@ describe("Manifest", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     reviews.submit(review.id, claude);
     expect(summarize(reviews.get(review.id))).toMatchObject({ blocking: 1, counts: { open: 4 } });
-    // A new manifest does not touch them.
     reviews.describe(review.id, codex, manifestOf({ summary: "Another summary." }), dir);
     expect(reviews.view(review.id, codex).threads.find((t) => t.id === 1)!.pos.missing).toBe(false);
   });
@@ -474,9 +471,6 @@ describe("Manifest", () => {
     expect(arch()).toEqual({ state: "requested", by: [] });
     expect(summarize(reviews.get(review.id)).lastActivity).toBe("codex: architecture review request");
 
-    // The reviewer receives the request like any other round, with its header.
-    const inbox = reviews.inbox(reviews.get(review.id), claude).rounds;
-    expect(inbox.map((x) => x.id)).toEqual([request.id]);
     const md = reviews.roundFeedback(review.id, request.id);
     expect(md).toContain("# Architecture review #1: feat: change");
     expect(md).toContain("architecture review request");
@@ -490,14 +484,12 @@ describe("Manifest", () => {
     reviews.submit(review.id, human, { scope: "architecture", verdict: "approve" });
     expect(arch()).toEqual({ state: "changes", by: ["claude"] });
 
-    // A new request starts from scratch.
     reviews.submit(review.id, codex, { scope: "architecture" });
     expect(arch().state).toBe("requested");
     reviews.submit(review.id, claude, { scope: "architecture", verdict: "approve" });
     reviews.submit(review.id, human, { scope: "architecture", verdict: "comment", body: "Nothing to report" });
     expect(arch()).toEqual({ state: "approved", by: ["claude"] });
 
-    // An architecture approval does not make the review ready for PR.
     const s = summarize(reviews.get(review.id));
     expect(s).toMatchObject({ round: 0, needsHuman: null, readyForPr: false, approvedBy: [] });
   });

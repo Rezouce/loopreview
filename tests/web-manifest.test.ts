@@ -57,7 +57,6 @@ describe("UI: review URLs", () => {
     expect(parseReviewHash("#/p/ab12/r/3/architecture")?.tab).toBe("architecture");
     expect(parseReviewHash("#/p/ab12/r/3/code")?.tab).toBe("code");
     expect(parseReviewHash("#/p/ab12/r/3/activity")?.tab).toBe("activity");
-    // Former name of the Code tab.
     expect(parseReviewHash("#/p/ab12/r/3/files")?.tab).toBe("code");
     expect(parseReviewHash("#/p/ab12/r/3/nope")).toBeNull();
     expect(parseReviewHash("#/p/ab12")).toBeNull();
@@ -86,7 +85,6 @@ describe("UI: diagrams", () => {
     expect(ids("changes")).toEqual(["Comment", "Article", "User", "Legacy"]);
     expect(ids("before")).toEqual(["Article", "User", "Legacy"]);
     expect(ids("after")).toEqual(["Comment", "Article", "User"]);
-    // An edge disappears with its status or with one of its ends.
     const edges = (mode: "changes" | "before" | "after") => filterDiagram(diagram, mode).edges.map((e) => `${e.from}>${e.to}`);
     expect(edges("before")).toEqual(["Article>User", "Legacy>Article", "Article>Legacy"]);
     expect(edges("after")).toEqual(["Comment>Article", "Article>User"]);
@@ -157,7 +155,6 @@ describe("UI: references and targets", () => {
       line: 5,
       symbol: "CommentService.create",
     });
-    // Unknown symbol: the file alone.
     expect(classifyRef("src/comments/service.ts#Other", manifest, files)).toEqual({ kind: "file", path: "src/comments/service.ts", symbol: "Other" });
     expect(classifyRef("db/absent.sql", manifest, files)).toEqual({ kind: "text" });
   });
@@ -197,7 +194,6 @@ describe("UI: references and targets", () => {
     expect(html).toContain("Comment on the whole review");
     expect(html).toContain('<div class="tblock">T1</div>');
     expect(html).not.toContain("Findings with no code line");
-    // Without threads: no counter, and what the block is for.
     const empty = generalHTML([], () => "");
     expect(empty).toContain("<h2>General</h2>");
     expect(empty).toContain("Findings with no code line: a bug seen while testing the UI, a performance measure");

@@ -4,37 +4,20 @@ import type {
 } from "./model.ts";
 import { ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
 
-/**
- * A review's manifest (lr publish): format validation, component glob patterns, targets of
- * threads not anchored to lines, and mapping of symbol lines. Module without disk access: the
- * UI can import it.
- */
-
 export const MEDIA_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"] as const;
-/** Id of a stored media file: the first 12 characters of its sha256, then the extension. */
 export const MEDIA_ID = /^[0-9a-f]{12}\.(png|jpe?g|gif|webp|mp4|webm)$/;
-/** Manifest ids: no spaces and no "/" (separator in @node:<diagram>/<node>). */
 const ID = /^[^\s/]+$/;
 
 export const extOf = (path: string) => /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
 
-/* ---------- validation ---------- */
-
 export interface ManifestIssue {
-  /** JSON path of the faulty value (`components[2].files`), empty for the root. */
   path: string;
   message: string;
 }
 
 export interface ValidateEnv {
-  /** Line count of a file at the branch head, null if it does not exist there. */
   lineCount?: (path: string) => number | null;
-  /** Checks a media file (`before` / `after`): an error message, or null if it is fine. */
   media?: (ref: string, path: string) => string | null;
-  /**
-   * `review` is required when publishing (the default). Shared snapshots read it without
-   * requiring it: a manifest saved before this field existed can still be imported.
-   */
   requireReview?: boolean;
 }
 
@@ -80,7 +63,6 @@ class Check {
     });
   }
 
-  /** Walks a list of objects; returns the items that are objects, with their path. */
   list(o: Obj, key: string, p: string, required = false): [Obj, string][] {
     const v = o[key];
     if (v === undefined && !required) return [];
@@ -107,7 +89,6 @@ class Check {
     }
   }
 
-  /** `line` and `endLine`: integers, in order, within the bounds of the file at the branch head. */
   lines(o: Obj, p: string, env: ValidateEnv) {
     const line = o.line;
     const end = o.endLine ?? line;
@@ -124,25 +105,20 @@ class Check {
 }
 
 export interface ValidationResult {
-  /** The normalized manifest (defaults filled in), or null if there are errors. */
   manifest: Manifest | null;
   errors: ManifestIssue[];
 }
 
-/** Validates the manifest's format (not its content) and lists every error at once. */
 export function validateManifest(raw: unknown, env: ValidateEnv = {}): ValidationResult {
   const c = new Check();
   if (!isObj(raw)) {
     c.add("", "the manifest must be a JSON object");
     return { manifest: null, errors: c.errors };
   }
-  // Paths are cleaned before the checks: git does not find "src\a.ts", and "./a.ts#f" must be
-  // recognized as a duplicate of "a.ts#f".
   const input = cleanInputPaths(raw);
   c.keys(input, "", ["version", "review", "summary", "attention", "media", "components", "diagrams", "symbols"]);
   if (input.version !== 1) c.add("version", `expected version: 1 (got: ${show(input.version)})`);
   c.oneOf(input, "review", "", REVIEW_TYPES, env.requireReview !== false);
-  // Architecture review: the code is not ready, its symbols have no lines to review yet.
   if (input.review === "architecture" && input.symbols !== undefined) {
     c.add("symbols", "not allowed in an architecture review: publish the symbols with the code review (review: \"code\")");
   }
@@ -246,7 +222,6 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
   return { manifest: normalize(input as unknown as Manifest), errors: [] };
 }
 
-/** Fills in the defaults: `endLine` = `line`, `tests` = [], `edges[].status` = "unchanged". */
 function normalize(input: Manifest): Manifest {
   const m = structuredClone(input);
   for (const d of m.diagrams ?? []) for (const e of d.edges ?? []) e.status ??= "unchanged";
@@ -258,7 +233,6 @@ function normalize(input: Manifest): Manifest {
   return m;
 }
 
-/** Copy of the raw input with cleaned paths, assuming nothing about its shape (it is not validated yet). */
 function cleanInputPaths(input: Record<string, unknown>): Record<string, unknown> {
   const out = structuredClone(input);
   const fix = (o: unknown) => {
@@ -276,24 +250,16 @@ function cleanInputPaths(input: Record<string, unknown>): Record<string, unknown
   return out;
 }
 
-/** The path as git writes it in a diff ("./a\b" becomes "a/b"): otherwise line mapping and links do not find it. */
 function cleanPath(p: string): string {
   return p.replace(/\\/g, "/").replace(/^(\.\/)+/, "");
 }
 
-/** A manifest's review type: a manifest saved before the `review` field existed counts as `code`. */
 export const reviewTypeOf = (m: Manifest | null | undefined): ReviewType => m?.review ?? "code";
 
 export const formatIssues = (errors: ManifestIssue[]) => errors.map((e) => `  - ${e.path || "(root)"}: ${e.message}`).join("\n");
 
-/* ---------- glob patterns ---------- */
-
 const globCache = new Map<string, RegExp>();
 
-/**
- * Glob pattern to regular expression: `*` and `?` stay within a segment, `**` crosses folders
- * (`a/**\/b` also covers `a/b`). A pattern ending with "/" covers the whole folder.
- */
 export function globToRegExp(pattern: string): RegExp {
   const cached = globCache.get(pattern);
   if (cached) return cached;
@@ -319,21 +285,16 @@ export function globToRegExp(pattern: string): RegExp {
 
 export const matchGlob = (pattern: string, path: string) => globToRegExp(pattern).test(path);
 
-/** A file's component: the first one with a matching pattern. */
 export function componentOf(components: ManifestComponent[] | undefined, path: string): string | null {
   for (const c of components ?? []) if ((c.files ?? []).some((f) => matchGlob(f, path))) return c.id;
   return null;
 }
 
-/** Components touched by a list of changed files, in manifest order. */
 export function componentsTouched(components: ManifestComponent[] | undefined, paths: string[]): string[] {
   const hit = new Set(paths.map((p) => componentOf(components, p)).filter((x): x is string => !!x));
   return (components ?? []).map((c) => c.id).filter((id) => hit.has(id));
 }
 
-/* ---------- targets of threads not anchored to lines ---------- */
-
-/** Checks the shape of a received target (API, CLI) and keeps only the useful fields. */
 export function toTarget(v: unknown): ThreadTarget | null {
   if (!isObj(v)) return null;
   const s = (x: unknown) => (typeof x === "string" && x.trim() ? x : null);
@@ -354,10 +315,8 @@ export function toTarget(v: unknown): ThreadTarget | null {
   }
 }
 
-/** The targets an agent can write, for error messages. */
 export const TARGET_SYNTAX = "@review (the whole review), @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node>";
 
-/** Reads a target written for the CLI: @review, @summary, @attention:<i>, @media:<id>, @component:<id>, @node:<diagram>/<node>. */
 export function parseTarget(s: string): ThreadTarget | null {
   const m = /^@(review|summary|attention|media|component|node)(?::(.+))?$/.exec(s.trim());
   if (!m) return null;
@@ -388,7 +347,6 @@ export function formatTarget(t: ThreadTarget): string {
 }
 
 function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
-  // The whole review does not depend on the manifest: it always exists.
   if (t.type === "review") return { review: true };
   if (!m) return null;
   switch (t.type) {
@@ -412,7 +370,6 @@ function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
 
 export const targetExists = (m: Manifest | null | undefined, t: ThreadTarget) => resolveTarget(m, t) !== null;
 
-/** Section of the Markdown message where a targeted thread goes ("General": the whole review). */
 export type TargetSection = "General" | "Overview" | "Architecture";
 export const TARGET_SECTIONS: TargetSection[] = ["General", "Overview", "Architecture"];
 export const targetSection = (t: ThreadTarget): TargetSection =>
@@ -424,7 +381,6 @@ const clip = (s: string, n = 80) => {
   return line.length > n ? line.slice(0, n - 1) + "…" : line;
 };
 
-/** Readable title of a target, from the current manifest. */
 export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): string {
   const absent = " (missing from the current manifest)";
   switch (t.type) {
@@ -453,18 +409,11 @@ export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): st
   }
 }
 
-/* ---------- line mapping ---------- */
-
-/**
- * Current positions of the symbols and their tests. `changes`: diff -U0 between the head of the
- * described revision and the current head, indexed by old path (empty if nothing moved).
- */
 export function mapSymbols(m: Manifest, changes: Map<string, FileDiff>): SymbolPosition[] {
   const place = (path: string, line: number, endLine: number): LinePosition => {
     const change = changes.get(path);
     if (!change) return { path, start: line, end: endLine, outdated: false };
     const r = mapRange(change.hunks, line, endLine);
-    // A file deleted since then keeps its path; all its lines then count as "changed".
     return { path: change.status === "deleted" ? path : change.path, start: r.start, end: r.end, outdated: r.outdated };
   };
   return (m.symbols ?? []).map((s) => ({

@@ -36,7 +36,6 @@ const code = await main(process.argv.slice(2), {
     const n = projects.list().length;
     process.stdout.write(`LoopReview: ${url}  (${n} project${n === 1 ? "" : "s"}, Ctrl+C to stop)\n`);
     if (open) openBrowser(url);
-    // After the address: the new version notice comes below it.
     void updates?.start();
     await new Promise<void>((resolve) => {
       const stop = () => local.close().then(resolve);

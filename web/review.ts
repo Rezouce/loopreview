@@ -1,10 +1,12 @@
 import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
-  codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel, withFreshTests,
+  codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
+  withFreshTests,
   type CodeMode,
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
@@ -31,15 +33,12 @@ interface FileState {
   items: Item[];
   pair: Map<number, number>;
   wcache: Map<number, [number, number] | null>;
-  /** Highlighted code of each line: highlighting is most of the cost of a render. */
   hcache: Map<number, string>;
   full: string[] | null;
   expanded: Set<number>;
   anchors: Map<number, ThreadView[]>;
   outside: ThreadView[];
-  /** Pills of the declared symbols: shown line -> indices in manifest.symbols. */
   syms: Map<number, number[]>;
-  /** Declared symbols that contain each shown line (new side): the "n tests" pill on hover. */
   cover: Map<number, number[]>;
 }
 
@@ -52,18 +51,14 @@ interface Composer {
   sugg: string | null;
   quote: string;
   editId?: number;
-  /** Position of the edited thread (the selection is only used on creation). */
   pos?: { side: "new" | "old"; start: number; end: number };
-  /** Thread on a manifest block: f, a and b are then -1. */
   target?: ThreadTarget;
-  /** Thread on the range of a declared test, from a symbol panel: f, a and b are then -1. */
   test?: { key: string; path: string; start: number; end: number };
   error?: string;
 }
 
 export type { Tab } from "./route.ts";
 
-const LARGE = 800;
 const ARCH_PILL: Record<ReviewView["summary"]["architecture"]["state"], [string, string] | null> = {
   none: null,
   requested: ["k-warn", "architecture: review requested"],
@@ -76,7 +71,6 @@ export function mountReview(
   root: HTMLElement,
   ctx: { pid: string; projectName: string; api: ProjectApi },
   id: number,
-  /** null: the overview if there is a manifest, otherwise the code. */
   initialTab: Tab | null,
   navigate: (hash: string) => void,
 ) {
@@ -90,13 +84,9 @@ export function mountReview(
     wrap: true,
     since: false,
     filter: "",
-    /** Grouping chosen in this browser (null: by component if there are components). */
     mode: readCodeMode(),
-    /** Open symbol panels (indices in manifest.symbols) and expanded test code ("k:j"). */
     symOpen: new Set<number>(),
-    /** Symbol panel opened from a line (hover): shown under that line rather than under the symbol's first line. */
     symAt: new Map<number, { f: number; i: number }>(),
-    /** Line comment being saved: shown at once in its place, replaced on reload. */
     sending: null as { f: number; b: number; text: string; kind: Kind } | null,
     testOpen: new Set<string>(),
     manifestN: 0,
@@ -113,18 +103,12 @@ export function mountReview(
     panel: false,
     panelTab: "all" as "all" | "mine" | "todo",
     modal: null as null | "help" | "edit" | "lightbox" | "pr",
-    /** "Create PR" dialog: preview (lr create-pr --dry-run), then result. */
     pr: null as { preview: PrPreview | null; error: string | null; created: PrCreated | null } | null,
-    /** Branch gone: local branches offered (loaded on demand). */
     link: null as { list: LinkCandidates | null; error: string | null } | null,
-    /** A human decision (approve, relaunch, relink, create the PR) is in progress. */
     acting: false,
-    /** Element that had focus when "Create PR" was opened. */
     prReturn: null as HTMLElement | null,
-    /** Zoom on a screenshot: its images (before, after) and the one shown. */
     lightbox: null as { shots: LightboxShot[]; i: number } | null,
     arch: { mode: "changes" as DiagramMode, zoom: new Map(), sel: null } as ArchState,
-    /** Current thread of the n / p navigation in the overview and the architecture. */
     tcur: null as number | null,
     curFile: 0,
     wide: false,
@@ -152,8 +136,6 @@ export function mountReview(
   const fbar = $("#fbar")!;
   let diffEl: HTMLElement | null = null;
 
-  /* ---------- data ---------- */
-
   const me = () => S.data!.me;
   const isAuthor = () => !!S.data && S.data.review.author.name === S.data.me.name;
   const threads = () => S.data?.threads ?? [];
@@ -167,7 +149,6 @@ export function mountReview(
       S.data = await api.view(id);
     } catch (e) {
       const msg = (e as Error).message;
-      // Review imported from another machine: its commits have not been fetched yet.
       const title = msg.startsWith("This review's commits are missing") ? "Commits missing" : "Review not found";
       $("#body")!.innerHTML = `<div class="empty"><h3>${title}</h3>${esc(msg)}<p><a href="${base}">Back to the list</a></p></div>`;
       $("#top")!.innerHTML = "";
@@ -177,7 +158,6 @@ export function mountReview(
     S.sending = null;
     if (S.tab === null) S.tab = defaultTab(!!S.data.manifest);
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
-    // A new manifest version renumbers the symbols: open panels close.
     const mn = S.data.manifest?.current.n ?? 0;
     if (mn !== S.manifestN) {
       S.manifestN = mn;
@@ -191,7 +171,7 @@ export function mountReview(
       const same = old && old.f.newBlob === f.newBlob && old.f.oldBlob === f.oldBlob;
       if (!S.known.has(f.path)) {
         S.known.add(f.path);
-        if (f.viewed || f.generated || f.additions + f.deletions > LARGE) S.collapsed.add(f.path);
+        if (f.viewed || f.generated || f.additions + f.deletions > LARGE_DIFF_LINES) S.collapsed.add(f.path);
       }
       const fs: FileState = {
         idx,
@@ -272,7 +252,6 @@ export function mountReview(
         k = Math.max(a, k + 1);
       } else k++;
     }
-    // Same lines as before (reload with the file unchanged): the highlighting stays valid.
     const unchanged = fs.rows.length === rows.length && rows.every((r, k) => r.t === fs.rows[k]!.t && r.text === fs.rows[k]!.text);
     fs.rows = rows;
     fs.items = items;
@@ -280,14 +259,12 @@ export function mountReview(
     if (!unchanged) {
       fs.wcache = new Map();
       fs.hcache = new Map();
-      // The lines moved: a panel opened from a line goes back under the first line of its symbol.
       for (const [k, at] of S.symAt) if (at.f === fs.idx) S.symAt.delete(k);
     }
     placeThreads(fs);
     placeSymbols(fs);
   }
 
-  /** Pill of each declared symbol of the file: on its first shown line (new side). */
   function placeSymbols(fs: FileState) {
     fs.syms = new Map();
     fs.cover = new Map();
@@ -310,12 +287,10 @@ export function mountReview(
         fs.cover.set(r, [...(fs.cover.get(r) ?? []), k]);
       }
     }
-    // Nested symbols (method in a class): the smallest first.
     const size = (k: number) => mv.symbols[k]!.end - mv.symbols[k]!.start;
     for (const ks of fs.cover.values()) ks.sort((a, b) => size(a) - size(b));
   }
 
-  /** Symbol whose tests a line shows: the smallest that has some, otherwise the smallest. */
   function coverSym(fs: FileState, i: number): number | null {
     const ks = fs.cover.get(i);
     if (!ks?.length) return null;
@@ -323,7 +298,6 @@ export function mountReview(
     return ks.find((k) => syms[k]!.tests.length) ?? ks[0]!;
   }
 
-  /** "n tests" pill of a line, visible on hover (like the "+" to comment). */
   function coverHTML(fs: FileState, i: number) {
     const k = coverSym(fs, i);
     if (k === null) return "";
@@ -367,7 +341,6 @@ export function mountReview(
     return null;
   }
 
-  /** Revision shown on screen (the page does not reload while typing). */
   function shownRevision() {
     return S.data!.review.revisions.at(-1)!.n;
   }
@@ -380,7 +353,6 @@ export function mountReview(
     fullCache.set(key, fs.full);
   }
 
-  /** Expands the context gaps that contain a thread. */
   async function autoExpand() {
     let changed = false;
     for (const fs of S.files) {
@@ -402,21 +374,16 @@ export function mountReview(
     }
   }
 
-  /* ---------- rendering ---------- */
-
   function layout() {
     const w = app.clientWidth;
     S.wide = w >= 1180;
     app.classList.toggle("narrow", w < 700);
   }
 
-  /** Grouping shown: by component only if the manifest has components. */
   const mode = (): CodeMode => effectiveMode(S.mode, S.data?.codeGroups ?? null);
 
-  /** Grouping in effect: the view's, plus the hidden tests changed since my last round in "Since my last round" mode. */
   const grouping = () => withFreshTests(S.data!, S.since ? new Set(S.files.filter((fs) => fs.f.hasFresh).map((fs) => fs.f.path)) : null);
 
-  /** Sections of the Code tab in display order (one group per component, or a single one by file). */
   function sections(): { id: string | null | undefined; files: FileState[] }[] {
     const q = S.filter.toLowerCase();
     const vis = S.files.filter((fs) => (!S.since || fs.f.hasFresh) && (!q || fs.f.path.toLowerCase().includes(q)));
@@ -425,31 +392,23 @@ export function mountReview(
     return codeSections(grouping(), mode(), [...byPath.keys()]).map((sec) => ({ id: sec.id, files: sec.paths.map((p) => byPath.get(p)!) }));
   }
 
-  /** Shown files, in screen order: keyboard navigation follows it. */
   function visibleFiles() {
     return sections().flatMap((sec) => sec.files);
   }
 
-  /** The file is shown in the diff of the current mode (a test read from its symbols is not, by component). */
   const shownInDiff = (path: string) => S.files.some((fs) => fs.f.path === path) && (!S.data || fileShownIn(grouping(), mode(), path));
 
-  /** Symbols whose pill is shown (file visible in this mode, line present). */
   function placedSymbols() {
     const out = new Set<number>();
     for (const fs of S.files) if (shownInDiff(fs.f.path)) for (const ks of fs.syms.values()) ks.forEach((k) => out.add(k));
     return out;
   }
 
-  /**
-   * Thread shown in a test panel: on the range of a declared test, when the test file is not shown
-   * in the diff (hidden by component, or unchanged) and the symbol's pill is.
-   */
   function panelSpot(t: ThreadView, placed = placedSymbols()) {
     const at = testOfThread(S.data?.manifest ?? null, t);
     return at && !shownInDiff(t.pos.path) && placed.has(at.sym) ? at : null;
   }
 
-  /** Tab shown at the last render(): the scroll is kept as long as it does not change. */
   let shownTab: Tab | null = null;
 
   function render() {
@@ -457,7 +416,6 @@ export function mountReview(
     renderTop();
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "overview" || S.tab === "architecture") ? docScroll() : null;
-    // Already on the code: the tree, the diff and their scroll are kept, only the changed files are redrawn.
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
     shownTab = S.tab;
     if (S.tab === "activity") {
@@ -590,10 +548,8 @@ export function mountReview(
     return S.data?.manifest?.current.data.components?.find((c) => c.id === id)?.name ?? id;
   }
 
-  /** Header of a group in By component mode. */
   function groupHeadHTML(id: string | null, shown: number) {
     const d = S.data!;
-    // Grouping in effect: in "Since my last round", the tests put back in Outside components count too.
     const groups = grouping().codeGroups;
     const total = id === null ? (groups?.find((g) => g.id === null)?.files.length ?? shown) : groupPaths(groups, id).length;
     const count = `<span class="mut">${shown < total ? `${shown} / ${total} files` : plural(total, "file")}</span>`;
@@ -645,11 +601,6 @@ export function mountReview(
     syncSel();
   }
 
-  /**
-   * Shown diff: one element per block (group header, file, end notes), with the HTML that produced
-   * it. A render replaces only the blocks whose HTML changed: ticking "Viewed" or opening a
-   * comment rebuilds one file, not the thousands of lines of the others.
-   */
   let shownBlocks: { box: HTMLElement; list: { key: string; html: string; el: Element }[] } | null = null;
   function patchDiff(box: HTMLElement, blocks: [string, string][]) {
     const prev = shownBlocks?.box === box ? shownBlocks.list : null;
@@ -673,9 +624,6 @@ export function mountReview(
     });
   }
 
-  /* ---------- declared symbols and tests ---------- */
-
-  /** Code of the test files, by revision head and path: null if the file cannot be read. */
   const testCode = new Map<string, string[] | null>();
   const testKey = (path: string) => `${S.data!.review.revisions.at(-1)!.head}:${path}`;
 
@@ -742,7 +690,6 @@ export function mountReview(
       ${tests.join("") || '<div class="stest mut">The manifest links no test to this symbol.</div>'}</div>`;
   }
 
-  /** Lines start..end of a test, highlighted; the lines added by the review are marked. */
   function testCodeHTML(p: LinePosition) {
     const lines = testCode.get(testKey(p.path));
     if (lines === undefined) return '<div class="tcode tmsg">Loading…</div>';
@@ -788,11 +735,9 @@ export function mountReview(
     saveCodeMode(m);
     const cur = S.cur ? S.files[S.cur.f] : undefined;
     render();
-    // The order changes: the current line stays in view if its file is still shown.
     if (cur && shownInDiff(cur.f.path)) scrollToEl(curEl(), 80, true);
   }
 
-  /** "Read the code" of a component: By component mode, on its group header. */
   function gotoGroup(gid: string | null) {
     const sec = sections().find((x) => x.id === gid);
     const fs = sec?.files[0];
@@ -807,7 +752,6 @@ export function mountReview(
     const paths = componentPaths(d, cid);
     if (!paths.length) return toast("No file of the diff matches this component.");
     if (!d.codeGroups) return gotoCode(paths[0]!);
-    // Session choice, without changing the saved one: the link explicitly asks for this group.
     S.mode = "components";
     S.filter = "";
     if (S.since && !paths.some((p) => S.files.find((x) => x.f.path === p)?.f.hasFresh)) S.since = false;
@@ -838,7 +782,6 @@ export function mountReview(
         const outside = fs.outside.length
           ? `<div class="outside"><div class="olabel">Threads outside the shown lines</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
           : "";
-        // A new or deleted file has only one side: it takes the full width, even side by side.
         const oneSide = f.status === "added" || f.status === "deleted";
         body = outside + (S.view === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
       }
@@ -855,7 +798,6 @@ export function mountReview(
   const inSel = (f: number, i: number) => !!S.sel && S.sel.f === f && i >= S.sel.a && i <= S.sel.b;
   function rcls(fs: FileState, i: number) {
     const r = fs.rows[i]!;
-    // "sel" and "cur" are set by syncSel after the render: a file's HTML does not change when the cursor moves.
     let s = "";
     if (r.fresh) s += " fresh";
     if (S.since && r.t !== " " && !r.fresh) s += " dim";
@@ -952,7 +894,6 @@ export function mountReview(
     return h;
   }
 
-  /** An old "Detail" or "Good catch" is edited as a suggestion: these kinds are no longer created. */
   const editableKind = (k: Kind): Kind => (KIND_ORDER.includes(k) ? k : "suggest");
 
   const manifestData = () => S.data?.manifest?.current.data ?? null;
@@ -971,19 +912,13 @@ export function mountReview(
   function composerHTML() {
     const c = S.composer!;
     if (c.target) return renderComposer(c, me(), targetShort(c.target, manifestData()), null);
-    // Declared test (or file outside the diff): no code suggestion, since there are no shown lines to replace.
     if (c.test) return renderComposer(c, me(), `${c.test.path.split("/").pop()!} · ${lineLabel({ ...c.test, side: "new" })}`, null);
     const fs = S.files[c.f]!;
     const pos = c.pos ?? selToInput(fs, c.a, c.b);
     return renderComposer(c, me(), `${fs.f.path.split("/").pop()!} · ${lineLabel(pos)}`, lineLabel(pos));
   }
 
-  /* ---------- overview and architecture ---------- */
-
-  /** Threads of a manifest block, followed by the form if it is open on that block. */
   function blockHTML(target: ThreadTarget) {
-    // A thread whose target is gone (attention point removed or moved) goes in the section of
-    // missing blocks, not under the block that now holds the same index.
     const list = threadsOn(threads(), target).filter((t) => !t.pos.missing);
     const c = S.composer;
     const composing = !!c?.target && c.editId === undefined && sameTarget(c.target, target);
@@ -1005,7 +940,6 @@ export function mountReview(
     mediaUrl: (mid) => api.mediaUrl(id, mid),
   });
 
-  /** Captures the tab's scroll (page, diagrams, panel) and returns a way to restore it. */
   function docScroll(): () => void {
     const top = $("#doc")?.scrollTop ?? 0;
     const sel = S.arch.sel ? targetKey(S.arch.sel) : "";
@@ -1027,7 +961,6 @@ export function mountReview(
     const doc = $("#doc");
     if (!doc || !S.data) return;
     const restore = docScroll();
-    // The general threads (whole review) do not need a manifest: their block stays above the explanation.
     if (!S.data.manifest && S.tab === "overview") doc.innerHTML = `<div class="inner">${generalHTML(threads(), blockHTML)}${noManifestHTML(id, "The rest of the overview")}</div>`;
     else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
     else if (S.tab === "overview") doc.innerHTML = overviewHTML(bctx());
@@ -1045,7 +978,6 @@ export function mountReview(
     p.innerHTML = html;
   }
 
-  /** After an action on a thread: redraws the current tab. */
   function renderMain() {
     if (S.tab === "code") renderDiff();
     else if (S.tab === "overview" || S.tab === "architecture") renderDoc();
@@ -1077,7 +1009,6 @@ export function mountReview(
         ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
         <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
-    // Targeted threads first (the whole review, then the manifest blocks in their order), then the files.
     for (const section of TARGET_SECTIONS) {
       const group = list.filter((t) => t.target && targetSection(t.target) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
       if (group.length) h += `<div class="pgroup sans">${section}</div>${group.map(item).join("")}`;
@@ -1100,7 +1031,6 @@ export function mountReview(
     if (!st) return;
     if (S.tab === "overview" || S.tab === "architecture") {
       const t = S.tcur !== null ? threads().find((x) => x.id === S.tcur) : undefined;
-      // Counted on the data: on the architecture, threads are in the DOM only while the panel is open.
       const tab = S.tab;
       const n = threads().filter((x) => x.target && targetTab(x.target) === tab).length;
       st.innerHTML = `<span><kbd>n</kbd><kbd>p</kbd> next / previous thread</span>${S.tab === "architecture" ? "<span><kbd>Esc</kbd> close the panel</span>" : ""}<span><kbd>?</kbd> help</span>
@@ -1138,15 +1068,12 @@ export function mountReview(
     renderStatus();
   }
 
-  /* ---------- activity ---------- */
-
   function renderActivity() {
     const el = $("#activity");
     if (!el) return;
     const d = S.data!;
     const s = d.summary;
     const r = d.review;
-    // Branch gone: the branches offered to relink it load on first view.
     if (s.branchMissing && r.state === "open" && !S.link) {
       S.link = { list: null, error: null };
       api.linkCandidates(id).then(
@@ -1225,8 +1152,6 @@ export function mountReview(
       ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }
 
-  /* ---------- layers: submit, help, edit ---------- */
-
   function renderLayer() {
     const el = $("#layer")!;
     if (!S.modal || !S.data) {
@@ -1278,11 +1203,9 @@ export function mountReview(
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Create the pull request" tabindex="-1" style="width:min(680px,100%)">
         <div class="mh"><h3>Create the pull request</h3><span class="mut" style="font-size:12px">${esc(d.review.head)} → ${esc(d.review.base)}</span><button class="x" data-act="close" aria-label="Close">✕</button></div>
         ${content}</div></div>`;
-      // Focus enters the dialog and stays there from one render to the next (preview loaded, creation, failure).
       focusModal(el, keep);
     } else if (S.modal === "lightbox" && S.lightbox) {
       const { shots, i } = S.lightbox;
-      // Before/after: all images are in the page, only the current one is visible, to switch without delay.
       const nav = shots.length > 1
         ? `<div class="lbnav" data-act="lb-nav"><div class="seg" role="group" aria-label="Compare">${shots
             .map((s, k) => `<button data-act="lb-go" data-i="${k}" class="${k === i ? "on" : ""}" aria-pressed="${k === i}">${s.label}</button>`)
@@ -1310,8 +1233,6 @@ export function mountReview(
       });
     }
   }
-
-  /* ---------- actions ---------- */
 
   function scrollToEl(el: Element | null, pad = 70, center = false) {
     if (!el || !diffEl) return;
@@ -1372,7 +1293,6 @@ export function mountReview(
     if (!c) return;
     const ta = c.querySelector<HTMLTextAreaElement>(code ? ".code-ta" : ".main-ta");
     if (ta) {
-      // No automatic scroll: it could jump elsewhere and change the current file; scrollToEl handles it.
       ta.focus({ preventScroll: true });
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }
@@ -1387,13 +1307,11 @@ export function mountReview(
     renderStatus();
   }
 
-  /** The architecture panel changes subject: an empty form on the old one goes away with it. */
   function dropIdleComposer() {
     const c = S.composer;
     if (c?.target && c.editId === undefined && !c.text.trim()) S.composer = null;
   }
 
-  /** "Comment" on a manifest block. Architecture threads live in the panel, which opens on the target. */
   function openTargetComposer(target: ThreadTarget) {
     if (S.data?.review.state === "closed") return toast("The review is closed.", true);
     if (target.type === "node" || target.type === "component") {
@@ -1401,7 +1319,6 @@ export function mountReview(
       const m = manifestData();
       const nodeComp =
         sel?.type === "node" ? m?.diagrams?.find((d) => d.id === sel.diagram)?.nodes.find((n) => n.id === sel.id)?.component : undefined;
-      // A node's panel also shows its component: it stays open in that case.
       if (!sel || !(sameTarget(sel, target) || (target.type === "component" && nodeComp === target.id))) S.arch.sel = target;
     }
     S.composer = { f: -1, a: -1, b: -1, target, kind: S.lastKind, text: "", sugg: null, quote: "" };
@@ -1422,7 +1339,6 @@ export function mountReview(
       return;
     }
     S.busy = true;
-    // Line comment: the editor closes and the comment shows at once; a failure reopens the editor.
     const instant = c.editId === undefined && !c.target && !c.test;
     if (instant) {
       S.sending = { f: c.f, b: c.b, text: c.text, kind: c.kind };
@@ -1446,21 +1362,17 @@ export function mountReview(
           body: c.text,
           ...(c.sugg !== null ? { suggestion: c.sugg } : {}),
           ...(c.quote ? { quote: c.quote } : {}),
-          // Anchors the thread on the shown revision, even if a commit arrived while typing.
           revision: shownRevision(),
         });
       }
       S.lastKind = c.kind;
-      // Another editor may have opened during the save (line comment): only this one is closed.
       if (S.composer === c) {
         S.composer = null;
         S.sel = null;
       }
-      // Typing in progress in another editor: which field, and where the cursor was.
       const el = document.activeElement;
       const field = el instanceof HTMLTextAreaElement && el.closest("[data-composer]") ? { el, code: el.classList.contains("code-ta"), a: el.selectionStart, b: el.selectionEnd } : null;
       await load();
-      // The reload may have redrawn its file: the cursor is put back in the same place, otherwise left alone.
       if (field && !field.el.isConnected && S.composer) {
         const ta = $<HTMLTextAreaElement>(`[data-composer] ${field.code ? ".code-ta" : ".main-ta"}`);
         if (ta) {
@@ -1478,7 +1390,6 @@ export function mountReview(
         renderMain();
         focusComposer(false);
       } else {
-        // Another editor is open: it is not overwritten, the rejected text stays in the message.
         renderMain();
         toast(`Comment not added (${msg}): "${c.text.slice(0, 80)}${c.text.length > 80 ? "…" : ""}"`, true);
       }
@@ -1525,7 +1436,6 @@ export function mountReview(
     const fs = S.files[f];
     if (!fs) return;
     const now = !fs.f.viewed;
-    // Shown at once; a failure restores the previous state.
     api.viewed(id, fs.f.path, now ? (fs.f.newBlob ?? fs.f.oldBlob) : null).catch((e: Error) => {
       if (fs.f.viewed !== now) return;
       fs.f.viewed = !now;
@@ -1647,7 +1557,6 @@ export function mountReview(
     openComposer({ ...s, kind, sugg });
   }
 
-  /** Switches tab without waiting for the hashchange event (setTab will do nothing more). */
   function go(tab: Tab) {
     S.tab = tab;
     navigate(reviewHash(ctx.pid, id, tab));
@@ -1662,7 +1571,6 @@ export function mountReview(
     el.classList.add("flash");
   }
 
-  /** Targeted thread: its tab, and for the architecture the panel of its node or component. */
   function jumpToTarget(t: ThreadView & { target: ThreadTarget }) {
     if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing) S.arch.sel = t.target;
     if (!S.wide) S.panel = false;
@@ -1672,12 +1580,10 @@ export function mountReview(
     reveal($(`#t${t.id}`));
   }
 
-  /** Opens the Code tab on a file, and on a line (new side) if it is known. */
   async function gotoCode(path: string, line?: number) {
     const fs = S.files.find((x) => x.f.path === path);
     if (!fs) return toast(`${path} is not part of the diff.`, true);
     if (!shownInDiff(path)) {
-      // Test read from its symbols: switch to the by-file view, which shows it.
       S.mode = "files";
       toast("Test file read from its symbols: by-file view.");
     }
@@ -1691,13 +1597,10 @@ export function mountReview(
       if (i < 0) {
         for (const it of fs.items) {
           if (!("gap" in it) || line < it.gap.newFrom || line > it.gap.newTo) continue;
-          try {
-            await loadFull(fs);
+          if (await loadOrTell(() => loadFull(fs), (m) => toast(m, true), `Could not load ${path} to show line ${line}`)) {
             fs.expanded.add(it.gap.id);
             build(fs);
             i = rowAt();
-          } catch {
-            /* the file stays open at the top */
           }
           break;
         }
@@ -1722,7 +1625,6 @@ export function mountReview(
     el?.scrollIntoView({ block: "center" });
   }
 
-  /** n / p in the overview and the architecture: next or previous thread, in page order. */
   function threadStep(d: number) {
     const els = [...app.querySelectorAll<HTMLElement>("#body .thread[data-tid]")];
     if (!els.length) return toast("No threads in this tab.");
@@ -1741,7 +1643,6 @@ export function mountReview(
     S.filter = "";
     const spot = panelSpot(t);
     if (spot) {
-      // Thread on a test read from its symbol: open the symbol panel and the test's code.
       const mv = S.data!.manifest!;
       S.symOpen.add(spot.sym);
       S.testOpen.add(`${spot.sym}:${spot.test}`);
@@ -1755,8 +1656,7 @@ export function mountReview(
       S.collapsed.delete(fs.f.path);
       if (S.since && !fs.f.hasFresh) S.since = false;
       const g = gapOf(fs, t);
-      if (g) {
-        await loadFull(fs);
+      if (g && (await loadOrTell(() => loadFull(fs), (m) => toast(m, true), `Could not load ${fs.f.path} to show T${tid}`))) {
         fs.expanded.add(g.id);
         build(fs);
       }
@@ -1768,14 +1668,9 @@ export function mountReview(
     el?.classList.add("flash");
   }
 
-  /** Submit button: its label and what it sends depend on the drafts (see sendPlan). */
   const plan = () =>
     sendPlan({ author: isAuthor(), archRequested: S.data!.summary.architecture.state === "requested", threads: threads(), me: me() });
 
-  /**
-   * Shows the current editor wherever it is (other tab, collapsed file, closed architecture panel),
-   * focuses it and returns its location, for the message.
-   */
   function revealComposer(c: Composer): string {
     let where = "";
     if (c.target) {
@@ -1787,7 +1682,6 @@ export function mountReview(
     } else {
       const mv = S.data!.manifest;
       const sym = c.test?.key ? Number(c.test.key.split(":")[0]) : null;
-      // Comment on a test: it lives in its symbol's panel, in the symbol's file.
       if (sym !== null && mv) S.symOpen.add(sym);
       const fs = sym !== null && mv ? S.files.find((x) => x.f.path === mv.symbols[sym]!.path) : c.f >= 0 ? S.files[c.f] : undefined;
       if (fs) S.collapsed.delete(fs.f.path);
@@ -1800,11 +1694,9 @@ export function mountReview(
     return where;
   }
 
-  /** Direct submit, without a dialog: comments request changes, none approves. */
   async function doSend() {
     if (!S.data) return;
     if (S.busy) return toast("A save is in progress: try again in a moment.");
-    // Without a confirmation dialog, a comment or reply still being typed would be left out.
     const c = S.composer;
     if (c && (c.text.trim() || c.sugg?.trim())) {
       toast(`A comment is being typed (${revealComposer(c)}): add it (Ctrl+Enter) or cancel it before submitting.`, true);
@@ -1820,7 +1712,6 @@ export function mountReview(
     S.busy = true;
     hideFbar();
     const p = plan();
-    // Disabled only while submitting: the reload that follows redraws the buttons.
     const buttons = app.querySelectorAll<HTMLButtonElement>('[data-act="send"]');
     buttons.forEach((b) => (b.disabled = true));
     try {
@@ -1846,7 +1737,6 @@ export function mountReview(
     }
   }
 
-  /** Before/after zoom: shows another image without rebuilding the dialog (the images stay loaded). */
   function showShot(i: number) {
     const lb = S.lightbox;
     if (S.modal !== "lightbox" || !lb) return;
@@ -1874,28 +1764,22 @@ export function mountReview(
     }
   }
 
-  /* ---------- dialog focus ---------- */
-
   const FOCUSABLE = 'button:not([disabled]), a[href], select:not([disabled]), textarea:not([disabled]), input:not([disabled])';
 
-  /** The dialog element that has focus, identified by its action and its text (the render replaces the elements). */
   function focusKey(layer: HTMLElement): string | null {
     const a = document.activeElement as HTMLElement | null;
     return a && layer.contains(a) && a.dataset.act ? `${a.dataset.act}|${a.textContent}` : null;
   }
 
-  /** Puts the focus back on the same element as before the render, otherwise on the main action, otherwise on the dialog. */
   function focusModal(layer: HTMLElement, keep: string | null) {
     const modal = layer.querySelector<HTMLElement>(".modal");
     if (!modal) return;
     const all = [...modal.querySelectorAll<HTMLElement>(FOCUSABLE)];
     const same = keep ? all.find((b) => `${b.dataset.act}|${b.textContent}` === keep) : undefined;
-    // During creation, the button is disabled: the focus stays on the dialog.
     const target = same ?? (S.acting ? modal : (all.find((b) => b.classList.contains("pri")) ?? all.find((b) => b.closest(".mf")) ?? modal));
     target.focus();
   }
 
-  /** Tab and Shift+Tab stay inside the "Create PR" dialog. */
   function trapTab(e: KeyboardEvent): boolean {
     const modal = $(".modal");
     if (S.modal !== "pr" || e.key !== "Tab" || !modal) return false;
@@ -1908,9 +1792,6 @@ export function mountReview(
     return true;
   }
 
-  /* ---------- human decision, PR, branch ---------- */
-
-  /** Runs a human action, one at a time; the view is reloaded after. */
   async function act<T>(run: () => Promise<T>, done: (res: T) => string): Promise<boolean> {
     if (S.acting) return false;
     S.acting = true;
@@ -1949,7 +1830,6 @@ export function mountReview(
   }
 
   async function openPr() {
-    // Focus returns to the original button on close (or to its replacement after a render).
     S.prReturn = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     S.pr = { preview: null, error: null, created: null };
     S.modal = "pr";
@@ -1986,8 +1866,6 @@ export function mountReview(
     const ok = await act(() => api.link(id, branch), (res) => `Review relinked to ${res.head}`);
     if (ok) S.link = null;
   }
-
-  /* ---------- events ---------- */
 
   const onClick = async (e: MouseEvent) => {
     const a = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
@@ -2093,7 +1971,6 @@ export function mountReview(
             f: fs?.idx ?? -1,
             a: i,
             b: i,
-            // Thread on a test outside the diff (symbol panel): the label comes from its position.
             ...(fs ? {} : { test: { key: "", path: t.pos.path, start: t.pos.start, end: t.pos.end } }),
             kind: editableKind(t.kind),
             text: t.comments[0]?.body ?? "",
@@ -2196,9 +2073,7 @@ export function mountReview(
         let target: ThreadTarget | null = null;
         try {
           target = toTarget(JSON.parse(a.dataset.target ?? "null"));
-        } catch {
-          /* unreadable target: ignored */
-        }
+        } catch {}
         if (target) openTargetComposer(target);
         break;
       }
@@ -2273,8 +2148,6 @@ export function mountReview(
         const L = m ? diagramLayout(m.current.data, m.current.n, dg, S.arch.mode) : null;
         if (a.dataset.z === "fit" || !L) S.arch.zoom.delete(dg);
         else {
-          // The zoom is a scale (1 = natural size): in Changes, the before and after, of different widths,
-          // keep the same proportions. The current scale is read from the first diagram shown.
           const keys = S.arch.mode === "changes" ? [dgBoxKey(dg, "before"), dgBoxKey(dg, "after")] : [dgBoxKey(dg, S.arch.mode)];
           const svg = keys.map((k) => [...app.querySelectorAll<HTMLElement>("[data-dgbox]")].find((b) => b.dataset.dgbox === k)?.querySelector("svg")).find(Boolean);
           const natural = svg?.viewBox.baseVal.width || L.width;
@@ -2299,7 +2172,6 @@ export function mountReview(
         break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";
-        // Closing notifies the owner and the active reviewers, reopening notifies the owner.
         const agents = S.data!.participants.length > 0;
         if (closing && !confirm(`Close review #${id}?${agents ? "\nThe owner and the active reviewers are notified and stop." : ""}`)) break;
         try {
@@ -2418,7 +2290,6 @@ export function mountReview(
     let cf: number | null = null;
     let first: number | null = null;
     const top = diffEl.scrollTop + 40;
-    // A group header belongs to its first file: once on it, that file is the current one.
     let head: number | null = null;
     for (const el of els) {
       if (el.classList.contains("cgroup")) {
@@ -2499,7 +2370,6 @@ export function mountReview(
       renderLayer();
     };
     if (S.tab === "overview" || S.tab === "architecture") {
-      // A diagram node (SVG) and a component card have no native keyboard click.
       if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
         e.preventDefault();
         tg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2566,14 +2436,12 @@ export function mountReview(
   void load(true);
 
   return {
-    /** null: address without a suffix (the overview if there is a manifest, otherwise the code). */
     setTab(tab: Tab | null) {
       const next = tab ?? (S.data ? defaultTab(!!S.data.manifest) : null);
       if (S.tab === next) return;
       S.tab = next;
       render();
     },
-    /** Another participant wrote: reload, unless the user is typing. */
     onRemoteChange() {
       const typing = !!S.composer || !!S.reply || S.modal === "edit";
       if (typing) {

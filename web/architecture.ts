@@ -6,36 +6,23 @@ import { staleBanner } from "./overview.ts";
 import { commentBtn, unresolvedOn, type BlockCtx } from "./targets.ts";
 import { esc, md, plural } from "./util.ts";
 
-/** Architecture tab: diagrams, components, panel of the chosen node or component. */
-
-/** Selection: a node of a diagram or a component (same shapes as thread targets). */
 export type ArchSel = { type: "node"; diagram: string; id: string } | { type: "component"; id: string };
 
 export interface ArchState {
   mode: DiagramMode;
-  /** Scale of each diagram (1 = natural size); absent: fitted to the box. */
   zoom: Map<string, number>;
   sel: ArchSel | null;
 }
 
-/** Diff files sorted into a component: the first component with a matching pattern. */
 export function componentFiles(components: ManifestComponent[] | undefined, files: FileView[], id: string): FileView[] {
   return files.filter((f) => componentOf(components, f.path) === id);
 }
 
-/**
- * Diff paths of a component, as the Code tab sorts them: its group (tests read from their
- * symbols and unattached tests are not in it), or its patterns when there is no grouping.
- */
 export function componentPaths(view: Pick<ReviewView, "codeGroups" | "files" | "manifest">, id: string): string[] {
   if (view.codeGroups) return groupPaths(view.codeGroups, id);
   return componentFiles(view.manifest?.current.data.components, view.files, id).map((f) => f.path);
 }
 
-/**
- * Layouts cached per manifest object (so per review and per load), then per diagram and mode.
- * A key on the version alone would mix up two reviews that have a diagram with the same id.
- */
 const layouts = new WeakMap<Manifest, Map<string, DiagramLayout>>();
 export function diagramLayout(m: Manifest, _version: number, diagramId: string, mode: DiagramMode): DiagramLayout | null {
   const d = m.diagrams?.find((x) => x.id === diagramId);
@@ -51,12 +38,10 @@ export function diagramLayout(m: Manifest, _version: number, diagramId: string, 
   return L;
 }
 
-/** Unresolved threads on a node or on its component. */
 export function nodeBadge(threads: ThreadView[], diagram: string, n: DiagramNode): number {
   return unresolvedOn(threads, { type: "node", diagram, id: n.id }) + (n.component ? unresolvedOn(threads, { type: "component", id: n.component }) : 0);
 }
 
-/** Box of a diagram in a mode: in Changes, before and after each have their own (scroll remembered separately). */
 export const dgBoxKey = (diagramId: string, mode: DiagramMode) => `${diagramId}@${mode}`;
 
 export const statusPill = (s: keyof typeof STATUS_TEXT) => `<span class="pill st-${s}">${STATUS_TEXT[s]}</span>`;
@@ -86,7 +71,6 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
           : `<div class="pempty">${empty}</div>`;
         return `<div class="dgbox" data-dgbox="${esc(dgBoxKey(d.id, mode))}">${svg}</div>`;
       };
-      // Changes: before and after side by side, each colored by status.
       const body = st.mode === "changes"
         ? `<div class="dgpair">${(["before", "after"] as const)
             .map((mode) => `<div class="dgside"><div class="mlab">${mode === "before" ? "Before" : "After"}</div>${box(mode, mode === "before" ? "Nothing before this change." : "Nothing left after this change.")}</div>`)
@@ -106,7 +90,6 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
         const n = componentPaths(ctx.view, c.id).length;
         const open = unresolvedOn(threads, { type: "component", id: c.id });
         const on = st.sel?.type === "component" && st.sel.id === c.id;
-        // The whole card opens the details, which hold "Read the code" and "Comment".
         return `<div class="comp${on ? " on" : ""}" id="comp-${esc(c.id)}" data-act="comp" data-id="${esc(c.id)}" role="button" tabindex="0" aria-pressed="${on}"><div class="ch"><span class="mut">${i + 1}</span><span class="cname">${esc(c.name)}</span>
           ${statusPill(c.status)}${mv.changedComponents.includes(c.id) ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>' : ""}
           <span class="sp"></span><span class="mut">${plural(n, "file")}${open ? ` · ${plural(open, "thread")}` : ""}</span></div>
@@ -135,7 +118,6 @@ function componentHTML(ctx: BlockCtx, c: ManifestComponent) {
     <div class="kv"><span class="k">Diff files</span><span>${files.length ? files.map((f) => `<button class="ref rf" data-act="ref-file" data-path="${esc(f)}">${esc(f)}</button>`).join("") : '<span class="mut">none</span>'}</span></div></div>`;
 }
 
-/** Panel of the selected node or component. */
 export function archPanelHTML(ctx: BlockCtx, sel: ArchSel): string {
   const m = ctx.manifest.current.data;
   let title = "";

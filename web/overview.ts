@@ -3,12 +3,6 @@ import { ATTENTION_LABEL, extOf } from "../src/core/manifest.ts";
 import { commentBtn, REVIEW_TARGET, unresolvedOn, type BlockCtx } from "./targets.ts";
 import { ago, esc, md, plural } from "./util.ts";
 
-/** Overview tab: general threads (the whole review), summary, attention points, screenshots and videos. */
-
-/**
- * "General" block, at the top of the Overview tab, manifest or not: threads on the whole review
- * (a finding with no code line: a bug seen while testing the UI, a performance measure).
- */
 export function generalHTML(threads: ThreadView[], block: (target: ThreadTarget) => string): string {
   const open = unresolvedOn(threads, REVIEW_TARGET);
   const list = block(REVIEW_TARGET);
@@ -21,10 +15,6 @@ export type RefTarget =
   | { kind: "file"; path: string; line?: number; symbol?: string }
   | { kind: "text" };
 
-/**
- * Where a reference of an attention point leads: a manifest component (Architecture),
- * a diff file, possibly a declared symbol (Code), otherwise nowhere.
- */
 export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView, "path">[]): RefTarget {
   const comp = mv.current.data.components?.find((c) => c.id === ref);
   if (comp) return { kind: "component", id: comp.id, name: comp.name };
@@ -33,7 +23,6 @@ export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView,
   const symbol = hash >= 0 ? ref.slice(hash + 1) : undefined;
   const symbols = mv.current.data.symbols ?? [];
   const k = symbol ? symbols.findIndex((s) => s.path === path && s.name === symbol) : -1;
-  // The symbol's lines are mapped onto the current revision, and so is the path (rename).
   const pos = k >= 0 ? mv.symbols[k] : undefined;
   const current = pos?.path ?? path;
   if (!files.some((f) => f.path === current)) return { kind: "text" };
@@ -49,7 +38,6 @@ export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "pa
   return `<code class="ref" title="Missing from the current diff">${esc(ref)}</code>`;
 }
 
-/** Staleness banner: the manifest describes an older revision. */
 export function staleBanner(mv: ManifestView) {
   if (mv.behind <= 0) return "";
   return `<div class="banner" style="--kc:var(--warning)"><b>Described at revision ${mv.current.revision}</b><span>${plural(mv.behind, "commit")} since. The content may no longer match the code.</span></div>`;
@@ -68,7 +56,6 @@ export interface LightboxShot {
   alt: string;
 }
 
-/** Images of a screenshot that the zoom lets you browse: before then after, without the videos. */
 export function lightboxShots(m: ManifestMedia, mediaUrl: (mediaId: string) => string): LightboxShot[] {
   return (["before", "after"] as const).flatMap((side) => {
     const mid = m[side];

@@ -5,7 +5,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import * as g from "./git.ts";
 import { ReviewError } from "./reviews.ts";
 
-/** A git repository tracked by LoopReview. Reviews stay in the repository; this is only an index. */
 export interface Project {
   id: string;
   name: string;
@@ -13,14 +12,12 @@ export interface Project {
   addedAt: string;
 }
 
-/** The user's config folder (LR_HOME changes it, in tests for instance). */
 export function configDir(env: Record<string, string | undefined> = process.env): string {
   return env.LR_HOME || join(homedir(), ".loopreview");
 }
 
 const expand = (p: string) => resolve(p.trim().replace(/^~(?=$|[\\/])/, homedir()));
 
-/** Stable id: a repository and its worktrees share the same common git folder, hence the same project. */
 export function projectId(gitCommonDir: string): string {
   let key = resolve(gitCommonDir);
   if (process.platform === "win32") key = key.toLowerCase();
@@ -53,7 +50,6 @@ export class Projects {
     return p;
   }
 
-  /** Registers the repository that contains `path` (any subfolder works). */
   add(path: string): { project: Project; existing: boolean } {
     if (!path.trim()) throw new ReviewError("Enter the repository path.");
     const abs = expand(path);
@@ -92,15 +88,12 @@ export interface DirListing {
   parent: string | null;
   repo: boolean;
   dirs: { name: string; path: string; repo: boolean }[];
-  /** Subfolders not listed beyond BROWSE_LIMIT (repositories first, then by name). */
   hidden: number;
   roots: string[];
 }
 
-/** Maximum number of subfolders returned to the UI. */
 export const BROWSE_LIMIT = 1000;
 
-/** A folder's content, to pick a repository from the UI. */
 export function browse(path?: string, limit = BROWSE_LIMIT): DirListing {
   const dir = path?.trim() ? expand(path) : homedir();
   if (!existsSync(dir)) throw new ReviewError(`Folder not found: ${dir}`, 404);
@@ -110,7 +103,6 @@ export function browse(path?: string, limit = BROWSE_LIMIT): DirListing {
   } catch (e) {
     throw new ReviewError(`Could not read: ${(e as Error).message}`, 403);
   }
-  // Full sort before cutting: the repositories of a big folder stay at the top of the list.
   const all = entries
     .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !d.name.startsWith("$") && d.name !== "node_modules")
     .map((d) => {

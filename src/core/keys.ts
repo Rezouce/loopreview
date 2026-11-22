@@ -3,23 +3,12 @@ import { ReviewError } from "./reviews.ts";
 import type { Store } from "./store.ts";
 import { newUid } from "./sync.ts";
 
-/**
- * Participant keys: `<review uid>.<pid>.<secret>`. The key names both the review and the
- * participant; it lives in .git/loopreview/local.json, never in the review nor in the snapshot.
- * It is not a security secret: it is an identifier that `lr` hands out and that the agent can
- * neither invent nor mix up with someone else's.
- */
-
 export const KEY = /^([a-z2-7]{10})\.([a-z2-7]{10})\.([a-z2-7]{10})$/;
 
 export const newKey = (review: Uid, pid: Uid) => `${review}.${pid}.${newUid()}`;
 
 const NOTIFY_FORMS = "url:<https://…>, cmd:<command>";
 
-/**
- * Reads a `--notify` contact (or LR_NOTIFY). `owner` is only allowed for reviewers: the owner must
- * be reachable directly, otherwise nobody restarts the loop.
- */
 export function parseNotify(raw: string | undefined, role: ParticipantRole): Notify {
   const forms = role === "reviewer" ? `${NOTIFY_FORMS} or owner (ephemeral subagent: the owner relaunches it)` : NOTIFY_FORMS;
   const s = raw?.trim();
@@ -48,21 +37,8 @@ export function parseNotify(raw: string | undefined, role: ParticipantRole): Not
   throw new ReviewError(`Invalid --notify contact: ${s} (expected: ${forms}).`);
 }
 
-/** A standalone marker: at the start or after a space, at the end or before a space. */
 export const MARKER = /(^|[ \t])\{(message|file)\}(?=[ \t]|$)/g;
 
-/**
- * What makes a `cmd:` command dangerous or wrong for the platform's shell, or null.
- *
- * - Everywhere: `{message}` and `{file}` are separate words (`x{message}`, `\{message}`, `'{file}'`
- *   are refused).
- * - sh: lr replaces them with `"$LR_MESSAGE"` and `"$LR_FILE"`. sh never parses the result of an
- *   expansion again: whatever the context, the value is not executed. A marker inside a quoted
- *   string (`"Note: {message}"`) is refused anyway, because it would not expand as intended.
- * - cmd.exe: `%LR_MESSAGE%` is expanded before parsing, so the protection relies on the quotes lr
- *   puts around it. The command must therefore contain no `^` (which changes what a quote means) and
- *   no unclosed quote, and the marker must be outside quotes (only `"` counts, not `'`).
- */
 export function commandProblem(command: string, platform: NodeJS.Platform = process.platform): string | null {
   const example = "for example cmd:notify-send LoopReview {message}";
   const isolated = new Set<number>();
@@ -75,7 +51,6 @@ export function commandProblem(command: string, platform: NodeJS.Platform = proc
   const win = platform === "win32";
   if (win && command.includes("^")) return `on Windows, use neither ^ nor unclosed quotes in cmd: (${command.slice(0, 120)}).`;
   if (win && (command.match(/"/g)?.length ?? 0) % 2) return `on Windows, use neither ^ nor unclosed quotes in cmd: (${command.slice(0, 120)}).`;
-  // Reading quotes: cmd.exe only knows "; sh also knows ' and \ (outside single quotes).
   let q: '"' | "'" | null = null;
   for (let i = 0; i < command.length; i++) {
     const c = command[i]!;
@@ -95,7 +70,6 @@ export function commandProblem(command: string, platform: NodeJS.Platform = proc
 
 export const notifyLabel = (n: Notify) => (n.kind === "url" ? `url:${n.url}` : n.kind === "cmd" ? `cmd:${n.command}` : "owner");
 
-/** What a key names here: the review, the participant and their contact. */
 export interface KeyRef {
   key: string;
   review: Review;
@@ -103,7 +77,6 @@ export interface KeyRef {
   local: LocalKey;
 }
 
-/** Finds the review and the participant of a key, or explains why it is not valid here. */
 export function resolveKey(store: Store, key: string | undefined): Omit<KeyRef, "review"> & { reviewId: number } {
   const k = key?.trim() ?? "";
   if (!k) throw new ReviewError("--key is required: the key lr gave you (lr publish at creation, lr start-reviewing for a reviewer).");
@@ -119,7 +92,6 @@ export function resolveKey(store: Store, key: string | undefined): Omit<KeyRef, 
   return { key: k, reviewId: review.id, participant, local };
 }
 
-/** Saves a new participant's key in local.json. */
 export function saveKey(store: Store, review: Uid, pid: Uid, notify: Notify): string {
   const key = newKey(review, pid);
   store.updateLocal((d) => {
@@ -128,7 +100,6 @@ export function saveKey(store: Store, review: Uid, pid: Uid, notify: Notify): st
   return key;
 }
 
-/** Notes that a reviewer's key started a run for this publication (see `LocalKey.ranFor`). */
 export function markRun(store: Store, key: string, publication: Uid | undefined): void {
   if (!publication) return;
   store.updateLocal((d) => {
@@ -137,7 +108,6 @@ export function markRun(store: Store, key: string, publication: Uid | undefined)
   });
 }
 
-/** Updates a key's contact (the agent changed session). */
 export function updateNotify(store: Store, key: string, notify: Notify): void {
   store.updateLocal((d) => {
     const k = d.keys[key];

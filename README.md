@@ -111,6 +111,9 @@ lr install-skills --local   # for this project only: ./.claude/skills and ./.age
 lr install-skills --dir d   # only in d
 ```
 
+`--dir ~/.codex/skills`, which an earlier `lr self-update` still passes to the new version, installs
+into `~/.agents/skills` instead.
+
 `lr self-update` reinstalls them wherever they were installed. Copies that an earlier version left
 in `~/.codex/skills` are removed: Codex now reads `~/.agents/skills`.
 

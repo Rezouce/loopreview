@@ -20,7 +20,7 @@ import {
   actorKey, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
-import { newUid } from "./sync.ts";
+import { newUid, stamped } from "./sync.ts";
 
 export class ReviewError extends Error {
   constructor(
@@ -31,7 +31,6 @@ export class ReviewError extends Error {
   }
 }
 
-/** Manifest rejected by `lr publish`: all the errors, with their JSON path. */
 export class ManifestError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
     super(`Invalid manifest (${errors.length} error${errors.length > 1 ? "s" : ""}):\n${formatIssues(errors)}`, 400);
@@ -40,7 +39,6 @@ export class ManifestError extends ReviewError {
 
 const iso = () => new Date().toISOString();
 const lastRev = (r: Review): Revision => r.revisions[r.revisions.length - 1]!;
-/** A specific revision (the one a reviewer was looking at), or the last one. */
 function revisionOf(r: Review, n: number | undefined): Revision {
   if (n === undefined) return lastRev(r);
   const rev = r.revisions.find((x) => x.n === n);
@@ -50,17 +48,9 @@ function revisionOf(r: Review, n: number | undefined): Revision {
 const same = sameActor;
 const MAX_SNIPPET = 60;
 
-/** Metadata merged "most recent wins" between machines (see Review.metaAt). */
 const metaOf = (r: Review) => JSON.stringify([r.title, r.description, r.state, r.maxRounds]);
 function touchMeta(r: Review, before: string) {
   if (metaOf(r) !== before) r.metaAt = iso();
-}
-
-/** Last round handled by `actor`. Without tracking (human in the UI, old review): everything before their last round. */
-function handledCursor(r: Review, actor: Actor): number {
-  const c = r.cursors?.[actor.name];
-  if (c) return c.handled;
-  return r.rounds.filter((x) => same(x.author, actor)).at(-1)?.id ?? 0;
 }
 
 function checkScope(scope: unknown): RoundScope | undefined {
@@ -75,17 +65,9 @@ function assertOpen(r: Review) {
 
 const currentManifest = (r: Review): ManifestVersion | null => r.manifests?.at(-1) ?? null;
 
-/**
- * State of the architecture review: the owner's last request, then the last verdict (other than
- * "Comments") of each reviewer after it. A changes request wins.
- * Without a request, architecture verdicts sent unprompted still count.
- */
 export function architectureState(r: Review): ArchitectureState {
-  // Array order (sorted by date), not numbers: a round imported from another machine gets a
-  // larger local number even if it is older.
   const arch = r.rounds.filter((x) => x.scope === "architecture");
   const request = arch.findLastIndex((x) => x.role === "author");
-  // Grouped by pid (two agents can have the same written name), shown with the participant's name.
   const latest = new Map<string, { verdict: Verdict; name: string }>();
   arch.forEach((x, i) => {
     if (x.role === "reviewer" && x.verdict !== "comment" && i > request) latest.set(actorKey(x.author), { verdict: x.verdict, name: displayName(r, x.author) });
@@ -104,13 +86,8 @@ function roundActivity(r: Review, x: Round): string {
   return `${who}: ${x.role === "author" ? "reply" : VERDICT_LABEL[x.verdict].toLowerCase()}`;
 }
 
-/** Revisions that arrived after the published revision: lacking the exact number of commits (git), at least as many. */
 const unpublishedRevisions = (r: Review) => Math.max(0, lastRev(r).n - publishedRevision(r));
 
-/**
- * Summary of a review. What only the repository knows (branch not found, exact number of
- * unpublished commits) comes from `Reviews.summary`; without it, each unpublished revision counts as one commit.
- */
 export function summarize(
   r: Review,
   git: {
@@ -118,7 +95,6 @@ export function summarize(
     unpublishedCommits?: number;
     publishedHeadLost?: boolean;
     branchBehind?: boolean;
-    /** Last failure of a notification to the owner, from local.json (this machine). */
     ownerUnreachable?: { at: string; error: string } | null;
   } = {},
 ): ReviewSummary {
@@ -172,7 +148,6 @@ export interface OpenInput {
 }
 
 export interface ThreadInput {
-  /** Required for a thread on code; ignored (like `side`, `start`, `end`, `revision`) for a targeted thread. */
   path?: string;
   side?: Side;
   start?: number;
@@ -181,9 +156,7 @@ export interface ThreadInput {
   body: string;
   suggestion?: string;
   quote?: string;
-  /** Revision displayed when the comment was written (default: the last one). */
   revision?: number;
-  /** Thread on a block of the current manifest. Shape checked here: the API passes it on as is. */
   target?: ThreadTarget;
 }
 
@@ -195,7 +168,6 @@ export interface SubmitInput {
 
 export interface DescribeResult {
   version: ManifestVersion;
-  /** Large media (over 10 MB), with their JSON path. */
   warnings: ManifestIssue[];
 }
 
@@ -208,22 +180,15 @@ export interface ReplyInput {
 
 export type ThreadAnchor = Pick<Thread, "path" | "side" | "start" | "end" | "revision" | "sha" | "snippet" | "target">;
 
-/** What a participant has not handled yet: the others' rounds and new revisions. */
-export interface Inbox {
-  rounds: Round[];
-  revision: Revision | null;
-}
-
 export class Reviews {
   readonly root: string;
   readonly store: Store;
 
   constructor(cwd: string, store?: Store) {
-    this.root = g.repoRoot(cwd);
-    this.store = store ?? Store.forRepo(this.root);
+    const dirs = g.repoDirs(cwd);
+    this.root = dirs.root;
+    this.store = store ?? Store.inGitDir(dirs.common);
   }
-
-  /* ---------- reviews ---------- */
 
   list(): Review[] {
     return this.store.list();
@@ -234,26 +199,24 @@ export class Reviews {
       let s = r;
       try {
         s = this.sync(r.id);
-      } catch {
-        // An imported review whose commits are missing must stay listed.
-      }
+      } catch {}
       return this.summary(s);
     });
   }
 
-  /** Summary, with what only the repository knows: does the reviewed branch exist here, how many commits are unpublished? */
   summary(r: Review): ReviewSummary {
-    const head = this.publishedHeadState(r);
+    const branch = r.state === "open" ? g.revParse(this.root, r.head) : null;
+    const to = branch ?? lastRev(r).head;
+    const head = this.publishedHeadState(r, to);
     return summarize(r, {
-      branchMissing: r.state === "open" && !g.revParse(this.root, r.head),
-      unpublishedCommits: this.unpublishedCommits(r),
+      branchMissing: r.state === "open" && !branch,
+      unpublishedCommits: this.unpublishedCommits(r, to),
       publishedHeadLost: head === "diverged",
       branchBehind: head === "behind",
       ownerUnreachable: this.ownerUnreachable(r),
     });
   }
 
-  /** Did the last notification to the owner fail? (its key is in local.json, on this machine) */
   ownerUnreachable(r: Review): { at: string; error: string } | null {
     const owner = ownerOf(r);
     if (!owner) return null;
@@ -261,45 +224,25 @@ export class Reviews {
     return d?.lastError ? { at: d.lastErrorAt ?? "", error: d.lastError } : null;
   }
 
-  /** Head of the branch here (its last revision if the branch is not found or the review is closed). */
   private branchHead(r: Review): string {
     return (r.state === "open" ? g.revParse(this.root, r.head) : null) ?? lastRev(r).head;
   }
 
-  /**
-   * Position of the local branch relative to the published head:
-   * - `same` / `ahead`: nothing lost (`ahead`: commits not yet published);
-   * - `behind`: the local branch is behind (not updated yet, or reset backward): nothing is
-   *   lost on the review side, the branch must be updated (git pull);
-   * - `diverged`: neither ancestor nor descendant (rebase, reset then new commits): what the
-   *   reviewers reviewed is no longer what the PR would contain;
-   * - `unknown`: commits missing here.
-   */
-  publishedHeadState(r: Review): "same" | "ahead" | "behind" | "diverged" | "unknown" {
+  publishedHeadState(r: Review, to = this.branchHead(r)): "same" | "ahead" | "behind" | "diverged" | "unknown" {
     const from = revisionOf(r, publishedRevision(r)).head;
-    const to = this.branchHead(r);
     if (from === to) return "same";
     if (!g.hasCommit(this.root, from) || !g.hasCommit(this.root, to)) return "unknown";
     if (g.isAncestor(this.root, from, to)) return "ahead";
     return g.isAncestor(this.root, to, from) ? "behind" : "diverged";
   }
 
-  /**
-   * Commits between the head published by the owner and the branch head (its last revision if
-   * the branch is not found here). A branch brought back to the published head has nothing left to publish.
-   */
-  unpublishedCommits(r: Review): number {
+  unpublishedCommits(r: Review, to = this.branchHead(r)): number {
     const from = revisionOf(r, publishedRevision(r)).head;
-    const to = this.branchHead(r);
     if (from === to) return 0;
     const n = g.hasCommit(this.root, from) && g.hasCommit(this.root, to) ? g.countCommits(this.root, from, to) : null;
     return n ?? Math.max(1, lastRev(r).n - publishedRevision(r));
   }
 
-  /**
-   * Local number of a review designated by its number (#3), its uid or an unambiguous uid
-   * prefix (at least 4 characters).
-   */
   resolveId(ref: string): number {
     const s = ref.trim().replace(/^#/, "");
     if (/^\d+$/.test(s) && this.store.get(Number(s))) return Number(s);
@@ -324,7 +267,6 @@ export class Reviews {
     if (!baseSha) throw new ReviewError(`Unknown ref: ${base}`, 404);
     const existing = this.list().find((r) => r.state === "open" && r.head === head && r.base === base);
     if (existing) return { review: this.sync(existing.id), existing: true };
-    // A branch with no commit is accepted: the architecture review can come before the code.
     const mb = g.mergeBase(this.root, baseSha, headSha);
     const commits = g.commitsBetween(this.root, mb, headSha);
     const title = input.title?.trim() || commits[commits.length - 1]?.subject || head;
@@ -356,10 +298,6 @@ export class Reviews {
     return { review, existing: false };
   }
 
-  /**
-   * Creates a review already filled in by `init` (owner, manifest, first publication) in a single
-   * write: a half-created review never exists. The caller has already checked the branch and the base.
-   */
   create(input: { base: string; head: string; title: string; description: string; author: Actor }, init: (r: Review) => void): Review {
     const headSha = g.revParse(this.root, input.head);
     const baseSha = g.revParse(this.root, input.base);
@@ -395,20 +333,12 @@ export class Reviews {
     });
   }
 
-  /**
-   * Records a new revision if the reviewed branch moved. If the branch no longer exists
-   * (renamed), the review follows the only local branch that contains its last head.
-   */
   sync(id: number): Review {
     let r = this.store.require(id);
     if (r.state !== "open") return r;
     let headSha = g.revParse(this.root, r.head);
     if (!headSha) {
       const lastHead = lastRev(r).head;
-      // Already merged into the base: any branch created from the base contains this commit, it is
-      // not a rename. A branch already tracked by another open review is not a candidate either.
-      // Base not found (stacked PRs whose base was merged then deleted): there is no way to know
-      // whether the review is merged, so no guessing (lr publish --branch remains possible).
       const baseSha = g.revParse(this.root, r.base);
       if (!baseSha || g.isAncestor(this.root, lastHead, baseSha)) return r;
       const taken = new Set(this.list().filter((x) => x.id !== r.id && x.state === "open").map((x) => x.head));
@@ -425,9 +355,6 @@ export class Reviews {
     }
     const last = lastRev(r).head;
     if (headSha === last) return r;
-    // Revision from another machine while the local branch is behind (not fetched yet): it is
-    // not a new state of the branch, nothing to record. Except a local reset that abandons
-    // commits never published (see `abandoned`).
     if (!g.hasCommit(this.root, last)) return r;
     if (g.isAncestor(this.root, headSha, last) && !this.abandoned(r, headSha)) return r;
     const baseSha = g.revParse(this.root, r.base);
@@ -439,20 +366,6 @@ export class Reviews {
     });
   }
 
-  /**
-   * The branch moved back to `headSha`, abandoning the last revision (`git reset` after commits
-   * never published): the current head becomes a revision, otherwise the UI would show commits
-   * the PR will not contain and have them approved. Not to be confused with a local branch simply
-   * behind an imported revision, which creates nothing. The three conditions:
-   * - the last revision is not published (an imported revision usually is);
-   * - the current head still contains the published head (otherwise: branch behind, `branchBehind`);
-   * - the followed branch went through the last head (its reflog contains it): it moved back,
-   *   it is a local reset, even if those commits stayed on another branch or were pushed. A
-   *   branch behind an imported revision never went there.
-   * Without a reflog (disabled, expired entry), fall back on refs: no local or remote branch
-   * contains the last head any more (commits fetched by `git fetch` are in
-   * `refs/remotes`).
-   */
   private abandoned(r: Review, headSha: string): boolean {
     const published = publishedRevision(r);
     if (lastRev(r).n <= published) return false;
@@ -464,11 +377,6 @@ export class Reviews {
     return !g.refsContaining(this.root, last, ["refs/heads", "refs/remotes"]).length;
   }
 
-  /**
-   * The owner publishes the head `headSha`: it becomes a revision even if it is behind the last
-   * one (reset, rebase), a case `sync` ignores so as not to confuse it with a branch behind an
-   * imported revision.
-   */
   recordHead(id: number, headSha: string): Review {
     const r = this.sync(id);
     if (lastRev(r).head === headSha) return r;
@@ -488,12 +396,6 @@ export class Reviews {
       if (e instanceof StoreError) throw new ReviewError(e.message, 404);
       throw e;
     }
-  }
-
-  /** The open review on a branch (for commands run without a number). */
-  findForBranch(branch: string | null): Review | null {
-    if (!branch) return null;
-    return this.list().find((r) => r.state === "open" && r.head === branch) ?? null;
   }
 
   update(id: number, patch: { title?: string; description?: string; maxRounds?: number }): Review {
@@ -522,7 +424,6 @@ export class Reviews {
     });
   }
 
-  /** Attaches the review to another local branch (renamed branch, imported review). */
   link(id: number, branch: string): Review {
     const name = branch.trim();
     if (!name || name.startsWith("-") || !g.readRef(this.root, `refs/heads/${name}`)) throw new ReviewError(`Unknown local branch: ${branch}`, 404);
@@ -536,11 +437,6 @@ export class Reviews {
     return this.sync(id);
   }
 
-  /**
-   * Local branches a review can be attached to (branch gone, imported review): those that contain
-   * the published head (what was reviewed) first, then the others; the base is excluded, a branch
-   * already tracked by another open review is marked.
-   */
   linkCandidates(id: number): { name: string; contains: boolean; takenBy: number | null }[] {
     const r = this.store.require(id);
     const containing = new Set(g.branchesContaining(this.root, revisionOf(r, publishedRevision(r)).head));
@@ -552,19 +448,6 @@ export class Reviews {
       .sort((a, b) => Number(b.contains) - Number(a.contains));
   }
 
-  /* ---------- human decision ---------- */
-
-  /**
-   * "Approve": a human `approve` round on the owner's last publication. It makes the review ready
-   * if that publication is the code one, with no unpublished commit (the approval rule). Refused on
-   * an architecture review (a human verdict there does not count for the code) and when the human
-   * has drafts: they would go out with it, without the human meaning to.
-   *
-   * `publication` is the uid of the publication the human is looking at: if the owner has published
-   * since (during the confirmation, or since the page was last loaded), the approval is refused,
-   * because it would count for code nobody has reviewed. Everything is checked under the lock that
-   * records the round.
-   */
   approve(id: number, actor: Actor, publication: Uid, body = ""): Round {
     if (actor.agent || actor.pid) throw new ReviewError("Approving is reserved for the human, from the UI.", 403);
     this.get(id);
@@ -595,11 +478,6 @@ export class Reviews {
     });
   }
 
-  /**
-   * "Relaunch reviewers": what came before no longer counts for approval (verdicts of the reviewers
-   * and of the human), the reviewers who were reviewing move to `stopped.reason = "relaunched"` (an
-   * earlier stop stays), and the round limit starts again from zero. The owner launches new reviewers.
-   */
   relaunch(id: number): Review {
     this.get(id);
     return this.store.update(id, (r) => {
@@ -612,7 +490,6 @@ export class Reviews {
     });
   }
 
-  /** Owner then reviewers, with their state, their verdict and what this machine knows about their contact (without the contact). */
   participantViews(r: Review): ParticipantView[] {
     const infos = new Map(reviewerInfos(r).map((x) => [x.pid, x]));
     const keys = new Map(
@@ -644,12 +521,6 @@ export class Reviews {
       });
   }
 
-  /* ---------- manifest ---------- */
-
-  /**
-   * Validates a manifest, copies its media (paths relative to `baseDir`) and saves it as a new
-   * version, anchored to the current revision.
-   */
   describe(id: number, actor: Actor, input: unknown, baseDir: string): DescribeResult {
     const r = this.get(id);
     assertOpen(r);
@@ -665,11 +536,7 @@ export class Reviews {
     return { version, warnings };
   }
 
-  /**
-   * Validates a manifest without saving anything: symbol lines at the head `head`, media relative
-   * to `baseDir` (or already saved in `mediaDir`). Warnings: large media.
-   */
-  checkManifest(head: string, input: unknown, baseDir: string, mediaDir: string): ValidationResult & { warnings: ManifestIssue[] } {
+  checkManifest(head: string, input: unknown, baseDir: string, mediaDir: string | null): ValidationResult & { warnings: ManifestIssue[] } {
     const warnings: ManifestIssue[] = [];
     const counts = new Map<string, number | null>();
     const res = validateManifest(input, {
@@ -681,7 +548,7 @@ export class Reviews {
         return counts.get(path)!;
       },
       media: (ref, path) => {
-        if (isStoredMedia(ref, mediaDir)) return null;
+        if (mediaDir && isStoredMedia(ref, mediaDir)) return null;
         const m = inspectMedia(resolve(baseDir, ref));
         if (m.warning) warnings.push({ path, message: m.warning });
         return m.error ?? null;
@@ -690,12 +557,10 @@ export class Reviews {
     return { ...res, warnings };
   }
 
-  /** Current version of the manifest, or null. */
   manifest(id: number): ManifestVersion | null {
     return currentManifest(this.get(id));
   }
 
-  /** File of a saved media. The id is checked before any disk access. */
   mediaFile(id: number, mediaId: string): string {
     if (!MEDIA_ID.test(mediaId)) throw new ReviewError(`Invalid media id: ${mediaId.slice(0, 80)}`, 400);
     this.get(id);
@@ -703,8 +568,6 @@ export class Reviews {
     if (!existsSync(file)) throw new ReviewError(`Media ${mediaId} not found.`, 404);
     return file;
   }
-
-  /* ---------- threads and comments ---------- */
 
   addThread(id: number, actor: Actor, input: ThreadInput): Thread {
     const r = this.get(id);
@@ -717,7 +580,6 @@ export class Reviews {
     const now = iso();
     return this.store.update(id, (rr) => {
       const t: Thread = {
-        // Threads have their own numbering (T1, T2…), easier to read than the global counter.
         id: rr.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
         uid: newUid(),
         ...anchor,
@@ -744,7 +606,6 @@ export class Reviews {
     });
   }
 
-  /** Anchor of a thread on lines: the file and the lines must exist in the displayed revision. */
   lineAnchor(r: Review, input: ThreadInput): ThreadAnchor {
     const rev = revisionOf(r, input.revision);
     const side: Side = input.side ?? "new";
@@ -766,12 +627,6 @@ export class Reviews {
     return { path, side, start, end, revision: rev.n, sha, snippet };
   }
 
-  /**
-   * Anchor of a targeted thread: the whole review (always there, manifest or not), or a block that
-   * must exist in `m` (by default the current manifest; for a reviewer, the one of the publication
-   * it reviewed). The text of an attention point is the one of that version: if the owner has moved
-   * the point since, the thread is "missing" instead of pointing at another point.
-   */
   targetAnchor(r: Review, input: ThreadInput, m: ManifestVersion | null = currentManifest(r), revision = lastRev(r).n): ThreadAnchor {
     const target = toTarget(input.target);
     if (!target) throw new ReviewError(`Invalid target: ${JSON.stringify(input.target)}.`);
@@ -861,8 +716,6 @@ export class Reviews {
       const c = t.comments[i];
       if (!c || i === 0) throw new ReviewError("Comment not found.", 404);
       if (!c.draft || !same(c.author, actor)) throw new ReviewError("Only your drafts can be deleted.", 403);
-      // Also undoes the status change. If a more recent action exists, it inherits the previous
-      // status: deleting it in turn does bring back the starting point.
       if (c.action && c.prevStatus) {
         const next = t.comments.slice(i + 1).find((x) => x.action);
         if (next) next.prevStatus = c.prevStatus;
@@ -872,7 +725,6 @@ export class Reviews {
     });
   }
 
-  /** A participant's drafts: new threads and replies. */
   drafts(r: Review, actor: Actor) {
     const threads = r.threads.filter((t) => t.draft && same(t.author, actor));
     const replies: { thread: Thread; comment: Comment }[] = [];
@@ -910,7 +762,6 @@ export class Reviews {
     });
   }
 
-  /** `check`: extra check, done under the lock that records the round (see `approve`). */
   submit(id: number, actor: Actor, input: SubmitInput = {}, check?: (r: Review) => void): Round {
     this.get(id);
     const scope = checkScope(input.scope);
@@ -923,7 +774,6 @@ export class Reviews {
       if (role === "author" && verdict === "approve") throw new ReviewError("You cannot approve your own review.", 403);
       const body = (input.body ?? "").trim();
       const d = this.drafts(r, actor);
-      // An architecture review request stands on its own, even without a message.
       const request = scope === "architecture" && role === "author";
       if (request && !currentManifest(r)) {
         throw new ReviewError(`Nothing to review: send a manifest first (the owner publishes it with lr publish).`, 409);
@@ -931,17 +781,14 @@ export class Reviews {
       if (!request && !d.threads.length && !d.replies.length && !body && verdict === "comment") {
         throw new ReviewError("Nothing to send: no draft and no message.", 409);
       }
-      // One millisecond apart between comments published together: on every machine, the order by
-      // date (which sets the thread statuses) stays the order of writing.
-      const t0 = Date.now();
-      let k = 0;
-      const stamp = () => new Date(t0 + k++).toISOString();
-      for (const t of d.threads) {
-        t.draft = false;
-        for (const c of t.comments) if (same(c.author, actor)) Object.assign(c, { draft: false, at: stamp() });
-      }
-      for (const { comment } of d.replies) Object.assign(comment, { draft: false, at: stamp() });
-      const now = new Date(t0).toISOString();
+      const now = stamped((stamp) => {
+        for (const t of d.threads) {
+          t.draft = false;
+          for (const c of t.comments) if (same(c.author, actor)) stamp.ordered(Object.assign(c, { draft: false, at: stamp.at }));
+        }
+        for (const { comment } of d.replies) stamp.ordered(Object.assign(comment, { draft: false, at: stamp.at }));
+        return stamp.at;
+      });
       const round: Round = {
         id: r.nextId++,
         uid: newUid(),
@@ -956,9 +803,6 @@ export class Reviews {
         ...(scope ? { scope } : {}),
       };
       r.rounds.push(round);
-      // Only the rounds delivered before this round are handled; those that arrived in the meantime stay to be read.
-      const c = r.cursors?.[actor.name];
-      if (c) c.handled = Math.max(c.handled, c.delivered);
       return round;
     });
   }
@@ -970,37 +814,15 @@ export class Reviews {
     return this.feedback(r, round);
   }
 
-  /** Message of a round, with the lines of the revision it was sent on. */
   feedback(r: Review, round: Round): string {
     return feedbackForRound(r, round, this.placer(r, round.revision));
   }
 
-  /** Positions of the threads in a given revision (for the messages to agents). */
   placer(r: Review, n: number): Placer {
     const rev = revisionOf(r, n);
     const cache = new Map<string, Map<string, FileDiff>>();
     const manifest = currentManifest(r)?.data ?? null;
     return (t) => this.position(t, rev, [], cache, manifest);
-  }
-
-  /** The others' rounds that `actor` has not handled yet, and the revision that arrived since its last round. */
-  inbox(r: Review, actor: Actor): Inbox {
-    const mine = r.rounds.filter((x) => same(x.author, actor));
-    const myLast = mine[mine.length - 1];
-    const handled = handledCursor(r, actor);
-    const rounds = r.rounds.filter((x) => !same(x.author, actor) && x.id > handled);
-    const seenRev = myLast?.revision ?? (same(r.author, actor) ? lastRev(r).n : 1);
-    const rev = lastRev(r);
-    return { rounds, revision: rev.n > seenRev ? rev : null };
-  }
-
-  /** Records the rounds delivered to `actor` (UI): its next round will mark them handled. */
-  markDelivered(id: number, actor: Actor, rounds: Round[]): void {
-    if (!rounds.length) return;
-    this.store.update(id, (r) => {
-      const c = ((r.cursors ??= {})[actor.name] ??= { delivered: 0, handled: handledCursor(r, actor) });
-      c.delivered = Math.max(c.delivered, ...rounds.map((x) => x.id));
-    });
   }
 
   setViewed(id: number, actor: Actor, path: string, blob: string | null): void {
@@ -1010,8 +832,6 @@ export class Reviews {
       else delete mine[path];
     });
   }
-
-  /* ---------- views ---------- */
 
   fileLines(id: number, path: string, side: Side, revision?: number): string[] {
     const r = this.get(id);
@@ -1026,7 +846,6 @@ export class Reviews {
     return parseDiff(g.diff(this.root, rev.base, rev.head));
   }
 
-  /** Are the commits of the current revision in this repository? Otherwise, how to fetch them. */
   missingCommits(r: Review): string | null {
     const rev = lastRev(r);
     if (g.hasCommit(this.root, rev.head) && g.hasCommit(this.root, rev.base)) return null;
@@ -1073,7 +892,6 @@ export class Reviews {
 
     const cache = new Map<string, Map<string, FileDiff>>();
     const manifest = currentManifest(r)?.data ?? null;
-    // Agents' display names come from their participant (renamed on merge if needed).
     const named = <T extends { author: Actor }>(x: T): T => ({ ...x, author: { ...x.author, name: displayName(r, x.author) } });
     const threads: ThreadView[] = r.threads
       .filter((t) => !t.draft || same(t.author, me))
@@ -1109,7 +927,6 @@ export class Reviews {
     };
   }
 
-  /** Current manifest mapped to revision `rev`: symbols, age, components changed since. */
   manifestView(r: Review, rev: Revision): ManifestView | null {
     const current = currentManifest(r);
     if (!current) return null;
@@ -1117,7 +934,6 @@ export class Reviews {
     let changes = new Map<string, FileDiff>();
     let touched: string[] = [];
     let behind = 0;
-    // Without the commits (imported review), the manifest is shown as sent.
     if (from !== rev.head && g.hasCommit(this.root, from) && g.hasCommit(this.root, rev.head)) {
       const diff = parseDiff(g.diff(this.root, from, rev.head, { context: 0 }));
       changes = new Map(diff.map((f) => [f.oldPath, f]));
@@ -1133,7 +949,6 @@ export class Reviews {
     };
   }
 
-  /** Position of a thread in the current revision. A targeted thread has no lines: only the existence of its target counts. */
   position(
     t: Thread,
     rev: Revision,
@@ -1152,7 +967,6 @@ export class Reviews {
       changes = new Map(parseDiff(g.diff(this.root, t.sha, target, { context: 0 })).map((f) => [f.oldPath, f]));
       cache.set(key, changes);
     }
-    // The file may have been renamed between the thread's anchoring and the current revision.
     const change = changes.get(t.path);
     const path = change && change.status !== "deleted" ? change.path : t.path;
     const m = mapRange(change?.hunks ?? [], t.start, t.end);

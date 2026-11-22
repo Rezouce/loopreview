@@ -11,48 +11,27 @@ import { commandProblem, MARKER, notifyLabel, type KeyRef } from "./keys.ts";
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Round, Uid } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 
-/**
- * Sending notifications: a JSON POST (`url:`), a command run by the platform's shell (`cmd:`), or
- * a relay to the owner for an ephemeral reviewer (`owner`). Contacts live in local.json: only the
- * participants whose key is on this machine are notified from here; the others are notified by
- * `lr sync` on their own machine.
- */
-
-/** Delivery timeout: the response of a url, or the time after which a command still running has succeeded. */
 export const DELIVERY_WAIT_MS = 10_000;
 
 export interface DeliveryOptions {
-  /** 10 s by default; tests shorten it. */
   waitMs?: number;
 }
 
 export type NotifyEvent = "publication" | "review" | "stopped" | "unreachable" | "approved" | "relaunched" | "closed" | "reopened";
 
-/** What the recipient gets: the POST body, and the `{file}` file as Markdown. */
 export interface Notification {
   event: NotifyEvent;
   review: { id: number; uid: Uid; title: string };
   recipient: { pid: Uid; role: ParticipantRole; name: string };
-  /** One line, with the command to run. */
   message: string;
-  /** The `lr resume` Markdown for this recipient. */
   context: string;
-  /**
-   * Reviewers on `--notify owner` (ephemeral subagents): the owner receives the event for them and
-   * relaunches one subagent per reviewer with its key (`lr resume --key …`), and gives it its
-   * `mission` (`--mission`, null: the whole branch).
-   */
   relay?: { via: "owner"; reviewers: { pid: Uid; name: string; key: string; command: string; mission: string | null }[] };
 }
 
 export type DeliveryResult = { ok: true } | { ok: false; error: string };
 
-/** A contact reached directly (the `owner` relay goes through the owner's contact). */
 export type DirectNotify = Exclude<Notify, { kind: "owner" }>;
 
-/* ---------- low-level delivery ---------- */
-
-/** JSON POST: success on a 2xx response before the timeout. */
 export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS): Promise<DeliveryResult> {
   return new Promise((resolve) => {
     let done = false;
@@ -70,7 +49,6 @@ export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS):
     }
     const data = Buffer.from(JSON.stringify(body), "utf8");
     const lib = u.protocol === "https:" ? https : http;
-    // No agent: no kept-alive connection holds the command after the send.
     const rq = lib.request(u, {
       method: "POST",
       agent: false,
@@ -83,7 +61,6 @@ export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS):
     rq.on("response", (rs) => {
       const code = rs.statusCode ?? 0;
       finish(code >= 200 && code < 300 ? { ok: true } : { ok: false, error: `HTTP response ${code}` });
-      // The status code is enough: an endless body (stream, long polling) must not keep the socket, or lr, alive.
       rs.on("error", () => {});
       rs.destroy();
       rq.destroy();
@@ -95,21 +72,6 @@ export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS):
 
 const seconds = (ms: number) => (ms >= 1000 && ms % 1000 === 0 ? `${ms / 1000} s` : `${ms} ms`);
 
-/**
- * Replaces `{message}` and `{file}` in a command, quoted for the platform's shell. The values
- * always go through the environment (`LR_MESSAGE`, `LR_FILE`), never into the command.
- * - sh: `"$LR_MESSAGE"` and `"$LR_FILE"`. sh never parses the result of an expansion again: no
- *   context around the marker can execute the value.
- * - cmd.exe: `"%LR_MESSAGE%"`, the value going through the environment. cmd.exe does not
- *   reinterpret the text of an expanded variable, and inside quotes `& | < > ^` stay literal; so the
- *   value contains no double quote (replaced with single quotes), the only way to stop it from
- *   breaking out, including when the command is a .cmd file that passes on its arguments (`%*`).
- *   Trailing backslashes are doubled so the program does not read `\"`.
- *   The command is written to a .cmd file (see `runCommand`): its literal `%` are doubled (`%%`),
- *   to keep the meaning they had on the command line.
- * A command that `commandProblem` refuses (marker glued or quoted, `^` or unclosed quote on
- * Windows) throws an error.
- */
 export function expandCommand(
   command: string,
   values: { message: string; file: string | null },
@@ -117,7 +79,6 @@ export function expandCommand(
 ): { command: string; env: Record<string, string> } {
   const win = platform === "win32";
   const message = win ? values.message.replace(/"/g, "'").replace(/(\\+)$/, "$1$1") : values.message;
-  // LR_FILE always set: a value inherited from the environment must not pass for ours.
   const env: Record<string, string> = { LR_MESSAGE: message, LR_FILE: values.file ?? "" };
   const quoted = (name: "message" | "file") => {
     const v = name === "message" ? "LR_MESSAGE" : "LR_FILE";
@@ -125,29 +86,16 @@ export function expandCommand(
   };
   const refused = commandProblem(command, platform);
   if (refused) throw new Error(refused);
-  // Markers contain no %: doubling first does not touch lr's variables.
   const text = win ? command.replace(/%/g, "%%") : command;
   const out = text.replace(MARKER, (_m, before: string, name: "message" | "file") => before + quoted(name));
   return { command: out, env };
 }
 
-/** Private folder of one delivery ({file} file, .cmd launcher), removed after a day. */
 function deliveryDir(): string {
   sweepNotificationFiles();
   return mkdtempSync(join(tmpdir(), "lr-notify-"));
 }
 
-/**
- * Runs the command through the shell without waiting for it to end: success if it is still running
- * after the timeout or exits with 0; failure if it exits earlier with another code or does not
- * start. The whole command runs to the end, even after lr exits:
- * - POSIX: `sh -c` in its own process group (`detached`).
- * - Windows: without `detached`, Node puts the child in a job killed when lr exits; with it, the
- *   child has no console and cmd.exe sometimes exits with 0xC000013A. So the command is written to a
- *   .cmd file run by a grandchild cmd.exe (`cmd.exe /d /c cmd.exe /d /c <file>`): the job lets it
- *   go, it keeps the console and finishes the command; the outer one passes on the exit code and
- *   may die with lr. It only reads the file path: it never expands `%LR_MESSAGE%`.
- */
 export function runCommand(command: string, env: Record<string, string>, waitMs = DELIVERY_WAIT_MS, dir?: string): Promise<DeliveryResult> {
   return new Promise((resolve) => {
     let child: ReturnType<typeof spawn>;
@@ -171,7 +119,6 @@ export function runCommand(command: string, env: Record<string, string>, waitMs 
       resolve(r);
     };
     const timer = setTimeout(() => {
-      // Still running: that is a success, and it carries on without holding lr.
       child.unref();
       finish({ ok: true });
     }, waitMs);
@@ -182,7 +129,6 @@ export function runCommand(command: string, env: Record<string, string>, waitMs 
   });
 }
 
-/** Markdown of the whole notification (`{file}`). */
 export function notificationMarkdown(n: Notification): string {
   const o = [
     `# LoopReview: notification (${n.event})`,
@@ -198,14 +144,11 @@ export function notificationMarkdown(n: Notification): string {
   return o.join("\n");
 }
 
-/** Sends a notification through a direct contact (url or cmd). */
 export async function deliver(notify: DirectNotify, n: Notification, opts: DeliveryOptions = {}): Promise<DeliveryResult> {
   const waitMs = opts.waitMs ?? DELIVERY_WAIT_MS;
   if (notify.kind === "url") return postJson(notify.url, n, waitMs);
-  // Contact saved before this check existed: refused at delivery rather than run unprotected.
   const refused = commandProblem(notify.command);
   if (refused) return { ok: false, error: refused };
-  // Files left in place: the command may read them after we return (removed after a day).
   const wantsFile = notify.command.includes("{file}");
   const dir = wantsFile || process.platform === "win32" ? deliveryDir() : undefined;
   let file: string | null = null;
@@ -217,7 +160,6 @@ export async function deliver(notify: DirectNotify, n: Notification, opts: Deliv
   return runCommand(command, env, waitMs, dir);
 }
 
-/** Removes {file} files older than a day: their command had plenty of time to read them. */
 function sweepNotificationFiles() {
   try {
     const dir = tmpdir();
@@ -231,47 +173,32 @@ function sweepNotificationFiles() {
   } catch {}
 }
 
-/* ---------- events ---------- */
-
-/** A review event, and what is needed to describe it. */
 export type ReviewEvent =
   | { event: "publication"; round: Round }
   | { event: "review"; round: Round }
   | { event: "stopped"; pid: Uid }
-  /** `error`: the reason for the failure, when it happened here. */
   | { event: "unreachable"; pid: Uid; error?: string }
   | { event: "approved"; round: Round }
-  /** `at`: the date of the relaunch (`relaunchedAt`), which identifies the event; `by` is absent when it comes from another machine. */
   | { event: "relaunched"; by?: string; at: string }
   | { event: "closed" | "reopened"; by: string };
 
-/**
- * The event of a round: the owner's publication, a human's approval, or a reviewer's round. Null for
- * a round by the creator of a review with no owner (created from the web UI): nobody to notify.
- */
 export function roundEvent(r: Review, round: Round): ReviewEvent | null {
   const owner = ownerOf(r);
   if (round.role === "author") return owner && round.author.pid === owner.pid ? { event: "publication", round } : null;
   return !round.author.pid && round.verdict === "approve" ? { event: "approved", round } : { event: "review", round };
 }
 
-/** Result of a delivery, for display. */
 export interface DeliveryReport {
   event: NotifyEvent;
   recipient: Notification["recipient"];
-  /** Contact used (`owner (url:…)` for a relay), null if none here. */
   via: string | null;
-  /** `sent`; `failed`; `remote`: their key is not on this machine (they are notified by lr sync on theirs). */
   status: "sent" | "failed" | "remote";
   error: string | null;
-  /** Unreachable reviewer: they stop reviewing, and the owner is notified (next report). */
   stopped?: true;
 }
 
-/** What the participants of each review had before an import: rounds, stops and latest relaunch. */
 export type Marks = Map<Uid, { rounds: Set<Uid>; stopped: Set<Uid>; relaunchedAt: string | null }>;
 
-/** Id of an event for `notified`: never the same one twice to the same recipient. */
 function eventId(e: ReviewEvent): string | null {
   if (e.event === "publication" || e.event === "review" || e.event === "approved") return e.round.uid;
   if (e.event === "stopped" || e.event === "unreachable") return `stopped:${e.pid}`;
@@ -291,14 +218,12 @@ export class Notifier {
     return this.reviews.store;
   }
 
-  /** Local key of each participant of the review (pid → key). */
   private localKeys(r: Review): Map<Uid, { key: string; local: LocalKey }> {
     const out = new Map<Uid, { key: string; local: LocalKey }>();
     for (const [key, local] of Object.entries(this.store.readLocal().keys)) if (local.review === r.uid) out.set(local.pid, { key, local });
     return out;
   }
 
-  /** Recipients of an event, without whoever caused it. */
   private recipients(r: Review, e: ReviewEvent): Participant[] {
     const owner = ownerOf(r);
     const active = reviewersOf(r).filter((p) => !p.stopped);
@@ -314,7 +239,6 @@ export class Notifier {
     }
   }
 
-  /** The event's sentence, without the review header. */
   private what(r: Review, e: ReviewEvent): string {
     const pubs = publications(r);
     const nameOf = (pid: Uid) => r.participants.find((p) => p.pid === pid)?.name ?? pid;
@@ -345,7 +269,6 @@ export class Notifier {
     }
   }
 
-  /** The `lr resume` context of a key's participant (or the error that prevents it). */
   private context(r: Review, p: Participant, key: string, local: LocalKey): string {
     try {
       return buildContext(this.reviews, { key, review: r, participant: p, local } satisfies KeyRef).markdown;
@@ -354,12 +277,6 @@ export class Notifier {
     }
   }
 
-  /**
-   * Reserves an event for its recipients, under the lock and before any delivery: those who already
-   * have it (sent, or being sent by another lr: two syncs at once) are left out, the others record it
-   * right away. At most once, even if the delivery then fails. A recipient with no key here stays
-   * (it will be shown as "another machine").
-   */
   private reserve(wanted: Participant[], keys: Map<Uid, { key: string; local: LocalKey }>, id: string): Participant[] {
     return this.store.updateLocal((d) =>
       wanted.filter((p) => {
@@ -373,7 +290,6 @@ export class Notifier {
     );
   }
 
-  /** Records the result of a delivery on a key. */
   private record(key: string, res: DeliveryResult) {
     const now = new Date().toISOString();
     this.store.updateLocal((d) => {
@@ -391,11 +307,6 @@ export class Notifier {
     });
   }
 
-  /**
-   * Sends an event to its recipients, in parallel, after saving. An unreachable reviewer moves to
-   * `stopped.reason = "unreachable"` and the owner is notified; a failure towards the owner is
-   * recorded in their key (the web UI shows it) and the next event retries.
-   */
   async send(reviewId: number, e: ReviewEvent): Promise<DeliveryReport[]> {
     const r = this.review(reviewId);
     const keys = this.localKeys(r);
@@ -412,7 +323,6 @@ export class Notifier {
     const relayed = targets.filter((p) => keys.get(p.pid)?.local.notify.kind === "owner");
     const unreachable: { pid: Uid; error: string }[] = [];
 
-    // Direct contact (url, cmd), or none here.
     const direct = async (p: Participant): Promise<DeliveryReport> => {
       const recipient = who(p);
       const mine = keys.get(p.pid);
@@ -427,8 +337,6 @@ export class Notifier {
       const res = await deliver(mine.local.notify as DirectNotify, n, this.opts);
       this.record(mine.key, res);
       const report: DeliveryReport = { event: e.event, recipient, via: notifyLabel(mine.local.notify), status: res.ok ? "sent" : "failed", error: res.ok ? null : res.error };
-      // Unreachable reviewer on a publication to review: they stop reviewing, and the owner will be notified.
-      // A failed closing notice is not a fault: only the failure is recorded.
       if (!res.ok && p.role === "reviewer" && e.event === "publication" && this.markUnreachable(r.id, p.pid)) {
         unreachable.push({ pid: p.pid, error: res.error });
         return { ...report, stopped: true };
@@ -436,10 +344,6 @@ export class Notifier {
       return report;
     };
 
-    /*
-     * Reviewers on --notify owner: a single notification to the owner, with each one's key, so as not
-     * to wake them several times at once. Not needed if the owner already receives the event.
-     */
     const relay = async (): Promise<DeliveryReport[]> => {
       if (!relayed.length || ownerIsTarget || !owner) return [];
       const theirs = keys.get(owner.pid);
@@ -460,7 +364,6 @@ export class Notifier {
         relay: { via: "owner", reviewers },
       };
       const res = await deliver(theirs.local.notify as DirectNotify, n, this.opts);
-      // A failed relay means an unreachable owner: the reviewers are not at fault.
       this.record(theirs.key, res);
       for (const x of reviewers) this.record(x.key, res);
       const via = `owner (${notifyLabel(theirs.local.notify)})`;
@@ -468,12 +371,10 @@ export class Notifier {
     };
 
     const reports = (await Promise.all([...targets.filter((p) => !relayed.includes(p)).map(async (p) => [await direct(p)]), relay()])).flat();
-    // The owner learns about each unreachable reviewer, one after the other.
     for (const x of unreachable) reports.push(...(await this.send(r.id, { event: "unreachable", ...x })));
     return reports;
   }
 
-  /** The review up to date with its branch; as saved if its commits are missing here (imported review). */
   private review(id: number): Review {
     try {
       return this.reviews.get(id);
@@ -482,7 +383,6 @@ export class Notifier {
     }
   }
 
-  /** Stops an unreachable reviewer (an earlier stop stays). True if they were still reviewing. */
   private markUnreachable(reviewId: number, pid: Uid): boolean {
     return this.store.update(reviewId, (r) => {
       const p = r.participants.find((x) => x.pid === pid);
@@ -492,9 +392,6 @@ export class Notifier {
     });
   }
 
-  /* ---------- lr sync ---------- */
-
-  /** Rounds and stops known for each review, before an import. */
   marks(): Marks {
     const m: Marks = new Map();
     for (const r of this.store.list()) {
@@ -507,11 +404,6 @@ export class Notifier {
     return m;
   }
 
-  /**
-   * After an import: notifies local participants of the imported events (owner's publication,
-   * reviewer's round, a reviewer stopping) they have not received yet. Several publications imported
-   * at once give a single notification, the latest; the others are recorded as received.
-   */
   async afterImport(before: Marks): Promise<DeliveryReport[]> {
     const jobs: Promise<DeliveryReport[]>[] = [];
     for (const r of this.store.list()) {
@@ -527,12 +419,10 @@ export class Notifier {
           .filter((p) => p.stopped && p.stopped.reason !== "relaunched" && !known?.stopped.has(p.pid))
           .map((p): ReviewEvent => (p.stopped!.reason === "unreachable" ? { event: "unreachable", pid: p.pid } : { event: "stopped", pid: p.pid })),
       ];
-      // Imported relaunch: the owner here starts new reviewers (only once per relaunch, via `notified`).
       if (r.state === "open" && r.relaunchedAt && r.relaunchedAt !== known?.relaunchedAt) events.push({ event: "relaunched", at: r.relaunchedAt });
       const last = pubs.at(-1);
       const sent = last && r.state === "open" && last.uid === lastPublication(r)?.uid ? last : null;
       if (sent) events.unshift({ event: "publication", round: sent });
-      // Older publications are superseded: recorded as received, not sent.
       const skipped = pubs.filter((x) => x !== sent).map((x) => x.uid);
       if (skipped.length) {
         this.store.updateLocal((d) => {
@@ -542,18 +432,15 @@ export class Notifier {
           }
         });
       }
-      // Events of one review go out one after the other: the same agent is not woken twice at once.
       const id = r.id;
       jobs.push(
         events.reduce<Promise<DeliveryReport[]>>(async (acc, e) => [...(await acc), ...(await this.send(id, e))], Promise.resolve([])),
       );
     }
-    // Participants elsewhere are notified on their own machine.
     return (await Promise.all(jobs)).flat().filter((x) => x.status !== "remote");
   }
 }
 
-/** One line per delivery, for command output. */
 export function deliveryLines(reports: DeliveryReport[]): string {
   if (!reports.length) return "";
   const label: Record<NotifyEvent, string> = {

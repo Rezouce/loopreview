@@ -25,20 +25,11 @@ export interface Io {
   out: (s: string) => void;
   err: (s: string) => void;
   stdin?: () => string;
-  /** Home folder (~), where ~/.claude and ~/.codex live: injected by tests. */
   home?: string;
-  /**
-   * Starts the web server (injected so the CLI tests don't load the server). Once the server is
-   * listening, it calls `updates.start()` (null: check disabled).
-   */
   serve?: (opts: { projects: Projects; me: Actor | undefined; port: number; open: boolean; project: string | null; updates: UpdateWatcher | null }) => Promise<void>;
-  /** Notification delays (tests shorten them). */
   delivery?: DeliveryOptions;
-  /** Runs npm and the new lr for self-update (tests replace it: no real command). */
   exec?: Exec;
-  /** Folder of the installed package, for self-update (default: the one that holds this code). */
   installDir?: string;
-  /** Clock (update check). */
   now?: () => number;
 }
 
@@ -51,7 +42,6 @@ const COMMON = {
   help: { type: "boolean", short: "h" },
 } as const satisfies Opts;
 
-/** Options of each command (on top of --json and --help). The skills cite only these. */
 export const COMMAND_OPTIONS = {
   publish: { key: { type: "string" }, file: { type: "string" }, notify: { type: "string" }, name: { type: "string" }, branch: { type: "string" } },
   "start-reviewing": { notify: { type: "string" }, name: { type: "string" }, mission: { type: "string" } },
@@ -101,7 +91,6 @@ export async function main(argv: string[], io: Io): Promise<number> {
     let reviews: Reviews | undefined;
     const ctx: Ctx = {
       io,
-      // Built on demand: "lr serve" and "lr install-skills" must work outside a repository.
       get reviews() {
         return (reviews ??= new Reviews(io.cwd));
       },
@@ -113,7 +102,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       },
       projects: new Projects(configDir(io.env)),
     };
-    const code = await handler(rest, ctx);
+    const code = await (cmd === "serve" ? handler(rest, ctx) : g.sameRefs(() => handler(rest, ctx)));
     return typeof code === "number" ? code : 0;
   } catch (e) {
     if (e instanceof UsageError) {
@@ -138,9 +127,6 @@ interface Ctx {
 
 type Handler = (args: string[], ctx: Ctx) => Promise<number | void> | number | void;
 
-/* ---------- helpers ---------- */
-
-/** Adds the current repository to the UI's project list (silent outside a repository). */
 function registerCwd(ctx: Ctx): string | null {
   try {
     return ctx.projects.add(ctx.io.cwd).project.id;
@@ -157,7 +143,6 @@ function noPositionals(positionals: string[], usage: string) {
   if (positionals.length) throw new UsageError(`Extra argument: ${positionals[0]} (expected: ${usage}).`);
 }
 
-/** The JSON file of lr publish ("-": standard input). Media paths are relative to its folder. */
 function readPayload(ctx: Ctx, file: string): { data: unknown; baseDir: string } {
   const fromStdin = file === "-";
   const path = fromStdin ? null : resolve(ctx.io.cwd, file);
@@ -174,10 +159,6 @@ function readPayload(ctx: Ctx, file: string): { data: unknown; baseDir: string }
   }
 }
 
-/**
- * Sends the notifications of an event already saved. An unexpected error (storage locked…) is
- * reported without failing the command: what it saved stays saved.
- */
 async function tell(ctx: Ctx, send: () => Promise<DeliveryReport[]>): Promise<DeliveryReport[]> {
   try {
     return await send();
@@ -187,14 +168,12 @@ async function tell(ctx: Ctx, send: () => Promise<DeliveryReport[]>): Promise<De
   }
 }
 
-/** Contact: --notify, otherwise LR_NOTIFY. */
 const notifyOf = (ctx: Ctx, value: string | undefined, role: "owner" | "reviewer") => parseNotify(value ?? ctx.io.env.LR_NOTIFY, role);
 
 function warn(ctx: Ctx, warnings: { path: string; message: string }[]) {
   for (const w of warnings) ctx.io.err(`lr: warning, ${w.path}: ${w.message}\n`);
 }
 
-/** State in two lines: ready or why not, human decision. */
 function stateLines(s: ReviewSummary): string {
   return `Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}\n` + (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : "");
 }
@@ -203,7 +182,6 @@ function nextLines(next: { text: string; command: string | null }): string {
   return `\nNext step: ${next.text}${next.command ? `\n  ${next.command}` : ""}\n`;
 }
 
-/** Folder of the skills shipped with lr: at the package root (for dist/lr.js as for src/cli/main.ts). */
 function skillsSource(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 5; i++) {
@@ -215,8 +193,6 @@ function skillsSource(): string {
 
 export const SKILLS = ["loopreview-owner", "loopreview-reviewer"];
 
-/* ---------- commands ---------- */
-
 const COMMANDS: Record<string, Handler> = {
   async serve(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.serve);
@@ -225,12 +201,10 @@ const COMMANDS: Record<string, Handler> = {
     if (!io.serve) throw new Error("Server unavailable.");
     const port = values.port ? Number(values.port) : 4747;
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
-    // Only lr serve checks for updates: agent commands never mention them.
     const updates = updateCheckDisabled(io.env)
       ? null
       : new UpdateWatcher({ env: io.env, current: VERSION, now: io.now, announce: (u) => io.out(`Version ${u.latest} available: lr self-update\n`) });
     try {
-      // In the UI, it is always a human who acts, with git's user.name identity.
       await io.serve({ projects: ctx.projects, me: undefined, port, open: !values["no-open"], project: registerCwd(ctx), updates });
     } finally {
       updates?.stop();
@@ -288,7 +262,6 @@ const COMMANDS: Record<string, Handler> = {
     const { data, baseDir } = readPayload(ctx, values.file);
     const res = ctx.agents.publish(ref, data, baseDir, { branch: values.branch });
     if (res.role === "owner") warn(ctx, res.warnings);
-    // After the write: owner publication → active reviewers; reviewer round → owner.
     const notifications = await tell(ctx, () => ctx.notifier.send(res.review.id, { event: res.role === "owner" ? "publication" : "review", round: res.round }));
     const after = ctx.agents.key(ref.key);
     const context = buildContext(ctx.reviews, after);
@@ -321,7 +294,6 @@ const COMMANDS: Record<string, Handler> = {
   resume(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.resume);
     noPositionals(positionals, "lr resume --key K [--notify <contact>]");
-    // Only an explicit --notify changes the contact: LR_NOTIFY, inherited from another session, does not silently replace it.
     const key = ctx.agents.key(values.key);
     const notify = values.notify === undefined ? undefined : parseNotify(values.notify, key.participant.role);
     const ref = ctx.agents.resume(key.key, notify);
@@ -365,7 +337,6 @@ const COMMANDS: Record<string, Handler> = {
       ctx.io.out(`${plan.command}\n\n${plan.body}\n` + (plan.notPushed ? `\nBefore creating it: ${plan.notPushed}\n` : ""));
       return;
     }
-    // The PR exists: a failure to share the review is reported, not rolled back.
     const { url, share } = createPr(ctx.reviews, r);
     if ("error" in share) ctx.io.err(`lr: warning, PR created but review not pushed: ${share.error} (run lr sync again)\n`);
     if (values.json) return json(ctx, { url, share });
@@ -377,7 +348,6 @@ const COMMANDS: Record<string, Handler> = {
     noPositionals(positionals, "lr sync [--remote origin]");
     const before = ctx.notifier.marks();
     const report = new Share(ctx.reviews).sync({ remote: values.remote });
-    // The participants on this machine learn what came in from elsewhere (publication, round, stop).
     const notifications = await tell(ctx, () => ctx.notifier.afterImport(before));
     const errors = [...(report.pulled?.errors ?? []).map((e) => `${e.uid} skipped: ${e.message}`), ...report.pushed.errors.map((e) => `#${e.id} not pushed: ${e.message}`)];
     if (values.json) json(ctx, { ...report, notifications });
@@ -404,8 +374,6 @@ const COMMANDS: Record<string, Handler> = {
     const home = ctx.io.home ?? homedir();
     const scope = values.dir !== undefined ? "dir" : values.local ? "local" : "global";
     const dir = values.dir === undefined ? null : resolve(ctx.io.cwd, values.dir);
-    // An earlier lr self-update asks the new binary for --dir ~/.codex/skills, a folder Codex no
-    // longer reads: install into ~/.agents/skills instead, and retire the old target.
     const legacy = dir !== null && samePath(dir, legacySkillDir(home));
     const targets = dir === null ? skillHomes(scope === "local" ? ctx.io.cwd : home) : [legacy ? join(home, ".agents", "skills") : dir];
     const src = skillsSource();
@@ -460,7 +428,6 @@ ${removed.map((d) => `  ${d}
       );
     }
     const before = VERSION;
-    // The version comes from npm itself: same registry, proxy and authentication as the install.
     let latest: string | null = null;
     try {
       latest = npmLatest(exec, io.env);
@@ -476,11 +443,9 @@ ${removed.map((d) => `  ${d}
     say(`Updating LoopReview ${before} → ${latest ?? "latest"}: npm install -g ${PACKAGE}@latest\n`);
     const res = npm(exec, ["install", "-g", `${PACKAGE}@latest`], io.env);
     if (res.error || res.status !== 0) throw new ReviewError(`npm install -g ${PACKAGE}@latest failed: ${npmFailure(res)}`);
-    // The new binary, run separately: the code in memory is the old version's.
     const bin = installedBin(mode.npmRoot);
     const v = exec(process.execPath, [bin, "--version"], { env: io.env });
     const after = v.status === 0 && !v.error && parseVersion(v.stdout.trim()) ? v.stdout.trim() : null;
-    // npm succeeded, but the installed version is not the announced one: don't claim success.
     if (latest && isNewer(latest, before) && (!after || !isNewer(after, before))) {
       throw new ReviewError(
         `npm install -g ${PACKAGE}@latest succeeded, but ${bin} ${after ? `is still at version ${after}` : "does not report its version"} (npm announced ${latest}).\n` +
@@ -489,8 +454,6 @@ ${removed.map((d) => `  ${d}
       );
     }
     say(after === before ? `LoopReview reinstalled (version ${before})\n` : `LoopReview ${before} → ${after ?? "unknown version"}\n`);
-    // A target whose parent folder is gone (~/.codex deleted…) is not recreated.
-    // ~/.codex/skills (earlier versions of lr) becomes ~/.agents/skills, which Codex reads now.
     const home = io.home ?? homedir();
     const legacy = legacySkillDir(home);
     const remembered = skillTargets(io.env);
@@ -521,19 +484,12 @@ ${removed.map((d) => `  ${d}
   },
 };
 
-/**
- * Where the skills go so that every harness finds them, under a home folder (global) or the
- * current folder (local): `.claude/skills` for Claude Code (OpenCode and Cursor read it too), and
- * `.agents/skills`, the shared location of Codex, Gemini CLI, OpenCode, Cursor and others.
- */
 function skillHomes(base: string): string[] {
   return [join(base, ".claude", "skills"), join(base, ".agents", "skills")];
 }
 
-/** Codex used to read ~/.codex/skills: earlier versions of lr installed there. */
 const legacySkillDir = (home: string) => join(home, ".codex", "skills");
 
-/** Removes the copies an earlier lr left in ~/.codex/skills, so no stale skill stays around. */
 function removeLegacySkills(home: string): string[] {
   const removed: string[] = [];
   for (const name of SKILLS) {
@@ -546,7 +502,6 @@ function removeLegacySkills(home: string): string[] {
   return removed;
 }
 
-/** Targets of the skills already installed (~/.loopreview/skills.json). */
 function skillTargets(env: Io["env"]): string[] {
   try {
     const d = JSON.parse(readFileSync(join(configDir(env), "skills.json"), "utf8"));
@@ -561,13 +516,11 @@ function saveSkillTargets(env: Io["env"], targets: string[]) {
   writeFileSync(join(dir, "skills.json"), JSON.stringify({ targets }, null, 1));
 }
 
-/** Targets of the installed skills, so that lr self-update reinstalls them. */
 function rememberSkillTargets(ctx: Ctx, targets: string[], retired: string | null) {
   const kept = skillTargets(ctx.io.env).filter((t) => retired === null || !samePath(t, retired));
   saveSkillTargets(ctx.io.env, [...new Set([...kept, ...targets])]);
 }
 
-/** Two absolute paths name the same folder (case-insensitive on Windows and macOS). */
 function samePath(a: string, b: string): boolean {
   const norm = (p: string) => (process.platform === "linux" ? resolve(p) : resolve(p).toLowerCase());
   return norm(a) === norm(b);

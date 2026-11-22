@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { browse, Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen, type LocalServer } from "../src/server/server.ts";
-import { lines, makeRepo, type Repo } from "./helpers.ts";
+import { lines, makeRepo, repoFixture, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 let local: LocalServer;
@@ -17,13 +17,16 @@ let configDir: string;
 let pid: string;
 let P: string;
 
+const featRepo = repoFixture((r) => {
+  r.write("a.ts", lines(10));
+  r.commit("init");
+  r.git("checkout", "-q", "-b", "feat");
+  r.write("a.ts", lines(10).replace("line 3\n", "line 3!\n"));
+  r.commit("feat");
+});
+
 beforeEach(async () => {
-  repo = makeRepo();
-  repo.write("a.ts", lines(10));
-  repo.commit("init");
-  repo.git("checkout", "-q", "-b", "feat");
-  repo.write("a.ts", lines(10).replace("line 3\n", "line 3!\n"));
-  repo.commit("feat");
+  repo = featRepo();
   reviews = new Reviews(repo.dir);
   configDir = mkdtempSync(join(tmpdir(), "lr-config-"));
   projects = new Projects(configDir);
@@ -111,24 +114,56 @@ describe("reviews API", () => {
     expect(text).toContain(`"project":"${pid}"`);
     expect(text).toContain('"id":1');
   });
-  it("reports a write from the UI only once, with the origin tab", async () => {
-    await call("POST", `${P}/reviews`, { base: "main", head: "feat" });
-    const ctrl = new AbortController();
-    const res = await fetch(base + "/api/events", { signal: ctrl.signal });
-    const reader = res.body!.getReader();
-    await reader.read();
-    await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 1, body: "from the page" }, { "x-loopreview": "1", "x-loopreview-client": "tab1" });
-    let text = "";
-    // The storage watcher also sees the write: give it time to (not) report it.
-    const deadline = Date.now() + 600;
-    while (Date.now() < deadline) {
-      const chunk = await Promise.race([reader.read(), new Promise<null>((r) => setTimeout(() => r(null), deadline - Date.now()))]);
-      if (!chunk || chunk.done) break;
-      text += new TextDecoder().decode(chunk.value);
+  it("reports a write from the UI only once, with the origin tab, and a write from elsewhere without one", async () => {
+    const watched: ((file: string) => void)[] = [];
+    const fake = createServer({ projects, webDir: null, pollMs: 0, watch: (_dir, onFile) => (watched.push(onFile), { close: () => {} }) });
+    const at = `http://127.0.0.1:${await listen(fake.server, 0)}`;
+    try {
+      const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+        fetch(at + path, { method: "POST", headers: { "content-type": "application/json", "x-loopreview": "1", ...headers }, body: JSON.stringify(body) });
+      await post(`${P}/reviews`, { base: "main", head: "feat" });
+      const ctrl = new AbortController();
+      const reader = (await fetch(at + "/api/events", { signal: ctrl.signal })).body!.getReader();
+      await reader.read();
+      let n = 0;
+      const until = async () => {
+        const mark = `mark${n++}`;
+        fake.flushChanges();
+        fake.notify(mark, null);
+        let text = "";
+        while (!text.includes(`"project":"${mark}"`)) text += new TextDecoder().decode((await reader.read()).value);
+        return text.split("event: change").slice(1, -1);
+      };
+      await post(`${P}/reviews/1/threads`, { path: "a.ts", start: 1, body: "from the page" }, { "x-loopreview-client": "tab1" });
+      for (const w of watched) w("1.json");
+      expect(await until()).toEqual([`
+data: {"project":"${pid}","id":1,"origin":"tab1"}
+
+`]);
+      reviews.addThread(1, { name: "claude", agent: true }, { path: "a.ts", start: 2, body: "via CLI" });
+      for (const w of watched) w("1.json");
+      expect(await until()).toEqual([`
+data: {"project":"${pid}","id":1,"origin":null}
+
+`]);
+      reviews.addThread(1, { name: "claude", agent: true }, { path: "a.ts", start: 3, body: "via CLI, just before the page" });
+      for (const w of watched) w("1.json");
+      await post(`${P}/reviews/1/threads`, { path: "a.ts", start: 4, body: "from the page" }, { "x-loopreview-client": "tab1" });
+      for (const w of watched) w("1.json");
+      expect(await until()).toEqual([
+        `
+data: {"project":"${pid}","id":1,"origin":"tab1"}
+
+`,
+        `
+data: {"project":"${pid}","id":1,"origin":null}
+
+`,
+      ]);
+      ctrl.abort();
+    } finally {
+      await fake.close();
     }
-    ctrl.abort();
-    expect(text).toContain(`"origin":"tab1"`);
-    expect(text.split("event: change").length - 1).toBe(1);
   });
 
   it("reports no change for a preview, which writes nothing", async () => {
@@ -146,7 +181,6 @@ describe("reviews API", () => {
       text += new TextDecoder().decode(value);
     }
     ctrl.abort();
-    // The first event comes from adding the project, not from the preview.
     expect(text).toContain('data: {"project":null,"id":null,"origin":null}');
     expect(text).not.toContain('"id":1');
   });
@@ -285,9 +319,7 @@ describe("projects API", () => {
   });
 
   it("browses folders and spots repositories", async () => {
-    // A folder of its own: the result does not depend on the content of the system temp folder.
     const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
-    // The tests' temp folders live inside the one of the run (tests/global-setup.ts).
     expect(basename(tmpdir())).toMatch(/^lr-tests-/);
     try {
       for (const d of ["b-plain", "a-plain", "z-repo/.git", ".cache", "node_modules"]) mkdirSync(join(root, d), { recursive: true });
@@ -314,7 +346,6 @@ describe("projects API", () => {
     try {
       for (const d of ["a", "b", "c", "d", "zz-repo/.git"]) mkdirSync(join(root, d), { recursive: true });
       const listing = browse(root, 3);
-      // The repository, last in alphabetical order, stays first despite the cut.
       expect(listing.dirs.map((d) => d.name)).toEqual(["zz-repo", "a", "b"]);
       expect(listing.hidden).toBe(2);
     } finally {

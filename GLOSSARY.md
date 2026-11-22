@@ -25,7 +25,8 @@ user through the owner and kept with the reviewer across publications.
 _Avoid_: brief, focus
 
 **Key**:
-The secret `lr` gives a participant; it names both the review and the participant.
+The identifier `lr` gives a participant; it names both the review and the participant. It is not a
+security secret, but no one can invent or mix it up.
 
 **Contact**:
 How `lr` wakes a participant when something happens in the review: a URL, a command, or the owner

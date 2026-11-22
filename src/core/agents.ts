@@ -10,15 +10,8 @@ import type {
 import { INPUT_KINDS, VERDICTS } from "./model.ts";
 import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
-import { newUid } from "./sync.ts";
+import { newUid, stamped, type Stamp } from "./sync.ts";
 
-/**
- * What agents do, identified by their key: create the review (owner), publish (owner: manifest,
- * replies, commits; reviewer: comments, replies, verdict), join, stop, close. Each round is
- * validated in full before anything is written.
- */
-
-/** Rejected publish: every error, with its JSON path. Nothing is saved. */
 export class PublishError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
     super(`Publish rejected, nothing was saved (${errors.length} error${errors.length > 1 ? "s" : ""}):\n${formatIssues(errors)}`, 400);
@@ -39,13 +32,11 @@ const OWNER_ONLY = ["manifest", "message"];
 
 type Form = "create" | "owner" | "reviewer";
 
-/** Errors collected with their JSON path. */
 class Issues {
   readonly list: ManifestIssue[] = [];
   add(path: string, message: string) {
     this.list.push({ path, message });
   }
-  /** Unknown fields, or fields reserved for the other role: the error says which. */
   fields(o: Obj, form: Form) {
     const allowed = form === "create" ? CREATE_FIELDS : form === "owner" ? OWNER_FIELDS : REVIEWER_FIELDS;
     for (const k of Object.keys(o)) {
@@ -72,7 +63,6 @@ class Issues {
     }
     return v;
   }
-  /** List of objects: returns the valid items with their path. */
   objects(o: Obj, key: string): [Obj, string][] {
     const v = o[key];
     if (v === undefined) return [];
@@ -92,13 +82,11 @@ class Issues {
   }
 }
 
-/** The JSON file sent to lr publish must be an object. */
 function payloadObject(payload: unknown): Obj {
   if (!isObj(payload)) throw new PublishError([{ path: "", message: `expected a JSON object (got: ${Array.isArray(payload) ? "a list" : show(payload)})` }]);
   return payload;
 }
 
-/** "T3", "t3", "3" or 3: thread number. */
 function threadNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isInteger(v) && v > 0 ? v : null;
   const m = typeof v === "string" ? /^[Tt]?(\d+)$/.exec(v.trim()) : null;
@@ -109,13 +97,6 @@ const prefixed = (prefix: string, issues: ManifestIssue[]) => issues.map((e) => 
 
 const actorOf = (p: Participant): Actor => ({ name: p.name, agent: true, pid: p.pid });
 
-/** One millisecond between items written together: ordering by date stays the order of writing. */
-function stamper() {
-  const t0 = Date.now();
-  let k = 0;
-  return () => new Date(t0 + k++).toISOString();
-}
-
 const NAME_MAX = 60;
 function checkName(name: string | undefined): string | undefined {
   if (name === undefined) return undefined;
@@ -125,7 +106,6 @@ function checkName(name: string | undefined): string | undefined {
 }
 
 export const MISSION_MAX = 2000;
-/** `--mission`: optional, but never empty; set once, when the reviewer joins. */
 function checkMission(mission: string | undefined): string | undefined {
   if (mission === undefined) return undefined;
   const m = mission.trim();
@@ -152,7 +132,6 @@ export interface CreateResult {
   review: Review;
   participant: Participant;
   key: string;
-  /** Base taken by default (the repository's default branch): shown in the output. */
   baseDefaulted: boolean;
   warnings: ManifestIssue[];
 }
@@ -163,7 +142,6 @@ export interface OwnerPublishResult {
   round: Round;
   manifest: ManifestVersion | null;
   replies: number;
-  /** Branch linked by --branch. */
   linked: string | null;
   warnings: ManifestIssue[];
 }
@@ -187,16 +165,12 @@ export class Agents {
     return this.reviews.root;
   }
 
-  /** The review (up to date with its branch) and the participant of a key. */
   key(key: string | undefined): KeyRef {
     const k = resolveKey(this.store, key);
     const review = this.reviews.get(k.reviewId);
     return { key: k.key, review, participant: review.participants.find((p) => p.pid === k.participant.pid)!, local: k.local };
   }
 
-  /* ---------- creation ---------- */
-
-  /** lr publish without a key: creates the review of the current branch, its owner and its first publication. */
   create(input: { payload: unknown; baseDir: string; notify: Notify; name?: string }): CreateResult {
     const name = checkName(input.name) ?? "owner";
     const o = payloadObject(input.payload);
@@ -229,8 +203,7 @@ export class Agents {
     let manifest: Manifest | null = null;
     let warnings: ManifestIssue[] = [];
     if (o.manifest !== undefined) {
-      // No media folder yet: no media id is saved yet (numbers start at 1).
-      const res = this.reviews.checkManifest(headSha, o.manifest, input.baseDir, this.store.mediaDir(0));
+      const res = this.reviews.checkManifest(headSha, o.manifest, input.baseDir, null);
       warnings = prefixed("manifest", res.warnings);
       issues.list.push(...prefixed("manifest", res.errors));
       manifest = res.manifest;
@@ -263,7 +236,6 @@ export class Agents {
     return { review, participant, key, baseDefaulted: !baseGiven, warnings };
   }
 
-  /** `review: "code"`: the branch must have at least one commit relative to the base. */
   private checkCodeHasCommits(m: Manifest, baseSha: string, headSha: string, base: string, issues: Issues) {
     if (m.review !== "code") return;
     const mb = g.mergeBase(this.root, baseSha, headSha);
@@ -272,10 +244,10 @@ export class Agents {
     }
   }
 
-  /* ---------- publishing with a key ---------- */
-
   publish(ref: KeyRef, payload: unknown, baseDir: string, opts: { branch?: string } = {}): OwnerPublishResult | ReviewerPublishResult {
-    return ref.participant.role === "owner" ? this.publishOwner(ref, payload, baseDir, opts) : this.publishReviewer(ref, payload, opts);
+    return g.sameRefs(() =>
+      ref.participant.role === "owner" ? this.publishOwner(ref, payload, baseDir, opts) : this.publishReviewer(ref, payload, opts),
+    );
   }
 
   private publishOwner(ref: KeyRef, payload: unknown, baseDir: string, opts: { branch?: string }): OwnerPublishResult {
@@ -326,8 +298,6 @@ export class Agents {
     issues.throwIfAny();
 
     const publishedHead = r.revisions.find((x) => x.n === publishedRevision(r))!.head;
-    // Local branch behind the published head (not updated yet, or reset backwards):
-    // publishing would move the review back to code already superseded.
     if (headSha !== publishedHead && g.hasCommit(this.root, publishedHead) && g.isAncestor(this.root, headSha, publishedHead)) {
       throw new ReviewError(
         `The local branch ${branch} (${headSha.slice(0, 8)}) is behind the published head (${publishedHead.slice(0, 8)}): ` +
@@ -349,17 +319,15 @@ export class Agents {
       r = this.reviews.link(r.id, branch);
       linked = branch;
     }
-    // The published head is the branch's head, even when it went backwards (reset, rebase).
     r = this.reviews.recordHead(r.id, headSha);
     const rev = r.revisions[r.revisions.length - 1]!;
     const data = manifest ? importMedia(manifest, baseDir, this.store.mediaDir(r.id)) : null;
     const actor = actorOf(ref.participant);
-    const res = this.store.update(r.id, (rr) => {
+    const res = this.store.update(r.id, (rr) => stamped((stamp) => {
       if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
-      const stamp = stamper();
       let version: ManifestVersion | null = null;
       if (data) {
-        version = { n: rr.manifests.length + 1, uid: newUid(), revision: rev.n, at: stamp(), author: actor, data };
+        version = { n: rr.manifests.length + 1, uid: newUid(), revision: rev.n, at: stamp.at, author: actor, data };
         rr.manifests.push(version);
       }
       const commentRefs = this.applyReplies(rr, actor, replies, stamp);
@@ -371,7 +339,7 @@ export class Agents {
         role: "author",
         verdict: "comment",
         body: message,
-        at: stamp(),
+        at: stamp.at,
         revision: rev.n,
         threadIds: [],
         commentRefs,
@@ -379,11 +347,10 @@ export class Agents {
       };
       rr.rounds.push(round);
       return { round, version };
-    });
+    }));
     return { role: "owner", review: this.reviews.get(r.id), round: res.round, manifest: res.version, replies: replies.length, linked, warnings };
   }
 
-  /** Owner replies: `fixed` (with `commit`), `dispute`, or a plain reply. */
   private ownerReplies(r: Review, o: Obj, headSha: string, issues: Issues): Reply[] {
     const out: Reply[] = [];
     const seen = new Set<number>();
@@ -416,7 +383,6 @@ export class Agents {
     return out;
   }
 
-  /** A published thread of the review, cited only once in `replies`. */
   private threadRef(r: Review, v: unknown, path: string, seen: Set<number>, issues: Issues): number | null {
     const n = threadNumber(v);
     if (n === null) {
@@ -436,23 +402,21 @@ export class Agents {
     return n;
   }
 
-  /** Adds the replies (published right away) and changes the threads' status. */
-  private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: () => string): [number, number][] {
+  private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: Stamp): [number, number][] {
     const refs: [number, number][] = [];
     for (const rep of replies) {
       const t = rr.threads.find((x) => x.id === rep.thread);
       if (!t) throw new ReviewError(`Thread T${rep.thread} not found.`, 404);
-      const c: Comment = {
+      const c: Comment = stamp.ordered({
         id: rr.nextId++,
-        uid: newUid(),
+        uid: "",
         author: actor,
         body: rep.body,
-        at: stamp(),
+        at: stamp.at,
         draft: false,
         ...(rep.action ? { action: rep.action } : {}),
         ...(rep.fixedIn ? { fixedIn: rep.fixedIn } : {}),
-      };
-      // The human's drafts stay after the published comments.
+      });
       const firstDraft = t.comments.findIndex((x, i) => i > 0 && x.draft);
       if (firstDraft < 0) t.comments.push(c);
       else t.comments.splice(firstDraft, 0, c);
@@ -472,7 +436,6 @@ export class Agents {
     const issues = new Issues();
     issues.fields(o, "reviewer");
 
-    // The reviewed publication sets everything: the revision of the lines, the manifest of the targets, the scope of the verdict.
     const pubs = publications(r);
     let pub: Round | null = null;
     const n = o.publication;
@@ -482,7 +445,6 @@ export class Agents {
     } else pub = pubs[(n as number) - 1]!;
     if (o.verdict === undefined) issues.add("verdict", `required: ${VERDICTS.join(", ")}`);
     else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `expected one of: ${VERDICTS.join(", ")} (got: ${show(o.verdict)})`);
-    // An approval only covers what the reviewer read: it must be on the latest publication.
     else if (pub && o.verdict === "approve" && n !== pubs.length) {
       issues.add("publication", `publication ${n} is stale: the latest is ${pubs.length}, read it with lr resume`);
     }
@@ -491,7 +453,6 @@ export class Agents {
     const threads = this.reviewerComments(r, o, revision, pub ? manifestOfPublication(r, pub) : null, issues);
     const replies = this.reviewerReplies(r, p, o, issues);
     if (pub && VERDICTS.includes(o.verdict as Verdict)) {
-      // What the round contains, valid or not: an anchoring error must not add "empty round".
       const sent = (k: string) => (Array.isArray(o[k]) ? (o[k] as unknown[]) : []);
       const input = { newFix: sent("comments").some((c) => isObj(c) && c.kind === "fix"), empty: !sent("comments").length && !sent("replies").length };
       this.checkLoop(r, p, o.verdict as Verdict, n === pubs.length, input, replies, issues);
@@ -500,26 +461,24 @@ export class Agents {
 
     const actor = actorOf(p);
     const scope = pub!.scope;
-    const res = this.store.update(r.id, (rr) => {
+    const res = this.store.update(r.id, (rr) => stamped((stamp) => {
       if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
       if (rr.participants.find((x) => x.pid === p.pid)?.stopped) throw new ReviewError("You are no longer reviewing this review.", 409);
-      const stamp = stamper();
       const created: Thread[] = [];
       for (const nt of threads) {
-        const at = stamp();
-        const t: Thread = {
+        const t: Thread = stamp.ordered({
           id: rr.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
-          uid: newUid(),
+          uid: "",
           ...nt.anchor,
           kind: nt.kind,
           status: "open",
           draft: false,
           author: actor,
           comments: [
-            { id: rr.nextId++, uid: newUid(), author: actor, body: nt.body, at, draft: false, ...(nt.suggestion !== undefined ? { suggestion: nt.suggestion } : {}) },
+            stamp.ordered({ id: rr.nextId++, uid: "", author: actor, body: nt.body, at: stamp.at, draft: false, ...(nt.suggestion !== undefined ? { suggestion: nt.suggestion } : {}) }),
           ],
-          createdAt: at,
-        };
+          createdAt: stamp.at,
+        });
         rr.threads.push(t);
         created.push(t);
       }
@@ -531,7 +490,7 @@ export class Agents {
         role: "reviewer",
         verdict: o.verdict as Verdict,
         body,
-        at: stamp(),
+        at: stamp.at,
         revision: revision!,
         publication: pub!.uid,
         threadIds: created.map((t) => t.id),
@@ -540,22 +499,10 @@ export class Agents {
       };
       rr.rounds.push(round);
       return { round, created };
-    });
+    }));
     return { role: "reviewer", review: this.reviews.get(r.id), round: res.round, threads: res.created, replies: replies.length };
   }
 
-  /**
-   * A round on the latest publication must move the loop forward, otherwise owner and reviewer
-   * wait for each other:
-   * - each of the reviewer's threads waiting for their reaction (the owner marked it fixed, or
-   *   replied last) gets `resolve`, `reopen` or a reply;
-   * - `approve` leaves none of their blocking threads unresolved;
-   * - `changes` leaves at least one blocking thread for the owner to handle: a new `fix`, a
-   *   reopened thread, or an open `fix` that is not waiting for the reviewer (or that they reply to
-   *   in this round);
-   * - `comment` contains at least one comment or one reply.
-   * On an earlier publication (stale context), only the `changes` rule applies.
-   */
   private checkLoop(
     r: Review,
     me: Participant,
@@ -574,7 +521,6 @@ export class Agents {
       if (t.status === "fixed") issues.add("replies", `T${t.id}: the owner marked it fixed, reply to it: resolve, reopen or a reply`);
       else if (answered(t)) issues.add("replies", `T${t.id}: the owner replied to it, reply to it: resolve, reopen or a reply`);
     }
-    // Status of each of their `fix` threads after this round.
     const after = (t: Thread) => {
       const a = replied.get(t.id)?.action;
       return a === "resolve" ? "resolved" : a === "reopen" ? "open" : t.status;
@@ -598,7 +544,6 @@ export class Agents {
     }
   }
 
-  /** The reviewer's new threads, anchored to the published revision they reviewed (carried forward afterwards like any thread). */
   private reviewerComments(r: Review, o: Obj, revision: number | null, manifest: ManifestVersion | null, issues: Issues): NewThread[] {
     const out: NewThread[] = [];
     for (const [c, p] of issues.objects(o, "comments")) {
@@ -625,7 +570,6 @@ export class Agents {
         if (c.path === undefined && c.line === undefined) issues.add(p, "path and line (code) or target (@review for the whole review, or a manifest block) required");
         if (path) input = { path, start: line as number, end: end as number, side: (c.side as Side) ?? "new" };
       }
-      // The anchor (file, lines, target) is only checked once the shape is right and the revision is known.
       if (issues.list.length !== before || !input || revision === null) continue;
       try {
         const anchor = input.target
@@ -640,10 +584,6 @@ export class Agents {
     return out;
   }
 
-  /**
-   * Reviewer replies: `resolve`, `reopen` (with the reason), or a plain reply. They only resolve or
-   * reopen their own threads; they can reply to any. (The human, in the web UI, resolves anything.)
-   */
   private reviewerReplies(r: Review, me: Participant, o: Obj, issues: Issues): Reply[] {
     const out: Reply[] = [];
     const seen = new Set<number>();
@@ -671,49 +611,47 @@ export class Agents {
     return out;
   }
 
-  /* ---------- participants ---------- */
-
-  /** lr start-reviewing: a new reviewer joins the review and gets their key. */
   startReviewing(ref: string, notify: Notify, name?: string, mission?: string): KeyRef {
-    const wanted = checkName(name);
-    const focus = checkMission(mission);
-    const r0 = this.reviews.get(this.reviews.resolveId(ref));
-    if (r0.state !== "open") throw new ReviewError(`Review #${r0.id} is closed: nothing to review.`, 409);
-    if (!ownerOf(r0)) {
-      throw new ReviewError(`Review #${r0.id} has no owner (created from the web UI): no publication to review. The owner creates their review with lr publish.`, 409);
-    }
-    const pid = newUid();
-    this.store.update(r0.id, (r) => {
-      const taken = new Set(r.participants.map((x) => x.name.toLowerCase()));
-      let n = wanted;
-      if (n && taken.has(n.toLowerCase())) throw new ReviewError(`The name "${n}" is already taken in this review: choose another one (--name).`, 409);
-      for (let i = reviewersOf(r).length + 1; !n; i++) if (!taken.has(`reviewer ${i}`)) n = `reviewer ${i}`;
-      // The relaunch known here on arrival: it does not concern this reviewer (see beforeRelaunch).
-      r.participants.push({
-        pid,
-        role: "reviewer",
-        name: n,
-        agent: true,
-        joinedAt: iso(),
-        ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}),
-        ...(focus ? { mission: focus } : {}),
+    return g.sameRefs(() => {
+      const wanted = checkName(name);
+      const focus = checkMission(mission);
+      const r0 = this.reviews.get(this.reviews.resolveId(ref));
+      if (r0.state !== "open") throw new ReviewError(`Review #${r0.id} is closed: nothing to review.`, 409);
+      if (!ownerOf(r0)) {
+        throw new ReviewError(`Review #${r0.id} has no owner (created from the web UI): no publication to review. The owner creates their review with lr publish.`, 409);
+      }
+      const pid = newUid();
+      this.store.update(r0.id, (r) => {
+        const taken = new Set(r.participants.map((x) => x.name.toLowerCase()));
+        let n = wanted;
+        if (n && taken.has(n.toLowerCase())) throw new ReviewError(`The name "${n}" is already taken in this review: choose another one (--name).`, 409);
+        for (let i = reviewersOf(r).length + 1; !n; i++) if (!taken.has(`reviewer ${i}`)) n = `reviewer ${i}`;
+        r.participants.push({
+          pid,
+          role: "reviewer",
+          name: n,
+          agent: true,
+          joinedAt: iso(),
+          ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}),
+          ...(focus ? { mission: focus } : {}),
+        });
       });
+      const key = saveKey(this.store, r0.uid, pid, notify);
+      markRun(this.store, key, lastPublication(this.reviews.get(r0.id))?.uid);
+      return this.key(key);
     });
-    const key = saveKey(this.store, r0.uid, pid, notify);
-    markRun(this.store, key, lastPublication(this.reviews.get(r0.id))?.uid);
-    return this.key(key);
   }
 
-  /** lr resume: reads the key again; a new contact replaces the old one. */
   resume(key: string | undefined, notify?: Notify): KeyRef {
-    const ref = this.key(key);
-    if (ref.participant.role === "reviewer") markRun(this.store, ref.key, lastPublication(ref.review)?.uid);
-    if (!notify) return ref;
-    updateNotify(this.store, ref.key, notify);
-    return this.key(ref.key);
+    return g.sameRefs(() => {
+      const ref = this.key(key);
+      if (ref.participant.role === "reviewer") markRun(this.store, ref.key, lastPublication(ref.review)?.uid);
+      if (!notify) return ref;
+      updateNotify(this.store, ref.key, notify);
+      return this.key(ref.key);
+    });
   }
 
-  /** lr stop-reviewing: the reviewer stops reviewing. This is not an approval. */
   stopReviewing(ref: KeyRef): KeyRef {
     if (ref.participant.role !== "reviewer") throw new ReviewError("stop-reviewing is for reviewers only: the owner abandons the review with lr close --key <key>.", 403);
     if (ref.participant.stopped) throw new ReviewError(`You already stopped reviewing this review (${STOP_LABEL[ref.participant.stopped.reason]}).`, 409);
@@ -724,7 +662,6 @@ export class Agents {
     return this.key(ref.key);
   }
 
-  /** lr close: the owner abandons the review, or reopens it (--undo). */
   close(ref: KeyRef, undo: boolean): Review {
     if (ref.participant.role !== "owner") throw new ReviewError("close is for the owner only: a reviewer who stops reviewing uses lr stop-reviewing.", 403);
     const want = undo ? "open" : "closed";
@@ -733,11 +670,6 @@ export class Agents {
   }
 }
 
-/**
- * What to do with a local branch behind the published head: catch it up (the published commit is
- * here, `git merge --ff-only` works even without a remote), or undo a published commit without
- * rewriting history (`git revert`), then publish.
- */
 export function behindAdvice(publishedHead: string): string {
   return (
     `To catch up with the published head: git merge --ff-only ${publishedHead}. ` +
@@ -746,7 +678,6 @@ export function behindAdvice(publishedHead: string): string {
   );
 }
 
-/** The manifest in force at a publication: the latest version saved with it or before. */
 export function manifestOfPublication(r: Review, pub: Round): ManifestVersion | null {
   return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
 }
@@ -755,7 +686,6 @@ const STATUS_AFTER = { fixed: "fixed", dispute: "disputed", resolve: "resolved",
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** Body of the GitHub pull request: description, manifest summary and attention points, outcome of the review. */
 export function prBody(r: Review, s: ReviewSummary): string {
   const m = r.manifests.at(-1)?.data;
   const parts: string[] = [];

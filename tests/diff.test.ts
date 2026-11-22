@@ -82,7 +82,6 @@ describe("parseDiff", () => {
     expect(files[2]!.hunks[0]).toMatchObject({ oldStart: 1, oldCount: 1, newStart: 0, newCount: 0 });
   });
 
-  // The accented name is the point: git quotes non-ASCII paths as octal UTF-8 bytes.
   it("decodes quoted paths", () => {
     const quoted = `diff --git "a/caf\\303\\251.txt" "b/caf\\303\\251.txt"\nindex 1..2 100644\nBinary files "a/caf\\303\\251.txt" and "b/caf\\303\\251.txt" differ\n`;
     expect(parseDiff(quoted)[0]!.path).toBe("café.txt");
