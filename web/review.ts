@@ -1,4 +1,4 @@
-import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
@@ -6,11 +6,12 @@ import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts"
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
-  codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
+  codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, placeOf, readCodeMode, saveCodeMode, testOfThread, testsLabel,
   withFreshTests,
   type CodeMode,
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
+import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
 import { generalHTML, type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
 import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
@@ -18,29 +19,13 @@ import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as re
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
 
-type Row = DiffLine & { fresh: boolean };
-interface Gap {
-  id: number;
-  newFrom: number;
-  newTo: number;
-  oldFrom: number;
-}
-type Item = { row: number } | { gap: Gap };
-
-interface FileState {
+interface FileState extends FileDiffModel {
   idx: number;
   f: FileView;
-  rows: Row[];
-  items: Item[];
-  pair: Map<number, number>;
   wcache: Map<number, [number, number] | null>;
   hcache: Map<number, string>;
   full: string[] | null;
   expanded: Set<number>;
-  anchors: Map<number, ThreadView[]>;
-  outside: ThreadView[];
-  syms: Map<number, number[]>;
-  cover: Map<number, number[]>;
 }
 
 interface Composer {
@@ -212,134 +197,22 @@ export function mountReview(
   }
 
   function build(fs: FileState) {
-    const f = fs.f;
-    const rows: Row[] = [];
-    const items: Item[] = [];
-    const fresh = new Set(f.fresh);
-    const push = (r: Row) => {
-      items.push({ row: rows.length });
-      rows.push(r);
-    };
-    const withGaps = f.status === "modified" || f.status === "renamed";
-    let pn = 0;
-    let po = 0;
-    const gap = (gid: number, newFrom: number, newTo: number, oldFrom: number) => {
-      if (!withGaps || newTo < newFrom) return;
-      if (fs.expanded.has(gid) && fs.full) {
-        for (let k = 0; k <= newTo - newFrom; k++) {
-          push({ t: " ", o: oldFrom + k, n: newFrom + k, text: fs.full[newFrom + k - 1] ?? "", fresh: fresh.has(newFrom + k) });
-        }
-      } else items.push({ gap: { id: gid, newFrom, newTo, oldFrom } });
-    };
-    f.hunks.forEach((h, hi) => {
-      const firstNew = h.newCount === 0 ? h.newStart + 1 : h.newStart;
-      gap(hi, pn + 1, firstNew - 1, po + 1);
-      for (const l of h.lines) push({ ...l, fresh: l.n !== null && fresh.has(l.n) });
-      pn = h.newCount === 0 ? h.newStart : h.newStart + h.newCount - 1;
-      po = h.oldCount === 0 ? h.oldStart : h.oldStart + h.oldCount - 1;
-    });
-    if (f.hunks.length) gap(f.hunks.length, pn + 1, f.lineCount, po + 1);
-    const pair = new Map<number, number>();
-    for (let k = 0; k < rows.length; ) {
-      if (rows[k]!.t === "-") {
-        let d = k;
-        while (d < rows.length && rows[d]!.t === "-") d++;
-        let a = d;
-        while (a < rows.length && rows[a]!.t === "+") a++;
-        for (let m = 0; m < Math.min(d - k, a - d); m++) {
-          pair.set(k + m, d + m);
-          pair.set(d + m, k + m);
-        }
-        k = Math.max(a, k + 1);
-      } else k++;
-    }
-    const unchanged = fs.rows.length === rows.length && rows.every((r, k) => r.t === fs.rows[k]!.t && r.text === fs.rows[k]!.text);
-    fs.rows = rows;
-    fs.items = items;
-    fs.pair = pair;
-    if (!unchanged) {
+    const m = fileDiffModel(fs.f, fs.full, fs.expanded, threads(), S.data?.manifest ?? null);
+    if (!sameRows(fs.rows, m.rows)) {
       fs.wcache = new Map();
       fs.hcache = new Map();
       for (const [k, at] of S.symAt) if (at.f === fs.idx) S.symAt.delete(k);
     }
-    placeThreads(fs);
-    placeSymbols(fs);
-  }
-
-  function placeSymbols(fs: FileState) {
-    fs.syms = new Map();
-    fs.cover = new Map();
-    const mv = S.data?.manifest ?? null;
-    if (!mv || fs.f.status === "deleted") return;
-    const rowOfLine = new Map<number, number>();
-    fs.rows.forEach((r, i) => {
-      if (r.t !== "-" && r.n !== null && !rowOfLine.has(r.n)) rowOfLine.set(r.n, i);
-    });
-    const shown = [...rowOfLine.keys()];
-    for (const k of symbolsIn(mv, fs.f.path)) {
-      const line = pillLine(mv.symbols[k]!, shown);
-      if (line === null) continue;
-      const i = rowOfLine.get(line)!;
-      fs.syms.set(i, [...(fs.syms.get(i) ?? []), k]);
-      const p = mv.symbols[k]!;
-      for (const n of shown) {
-        if (n < p.start || n > p.end) continue;
-        const r = rowOfLine.get(n)!;
-        fs.cover.set(r, [...(fs.cover.get(r) ?? []), k]);
-      }
-    }
-    const size = (k: number) => mv.symbols[k]!.end - mv.symbols[k]!.start;
-    for (const ks of fs.cover.values()) ks.sort((a, b) => size(a) - size(b));
-  }
-
-  function coverSym(fs: FileState, i: number): number | null {
-    const ks = fs.cover.get(i);
-    if (!ks?.length) return null;
-    const syms = S.data!.manifest!.current.data.symbols!;
-    return ks.find((k) => syms[k]!.tests.length) ?? ks[0]!;
+    Object.assign(fs, m);
   }
 
   function coverHTML(fs: FileState, i: number) {
-    const k = coverSym(fs, i);
+    const k = coverSym(fs, i, S.data!.manifest!);
     if (k === null) return "";
     const s = S.data!.manifest!.current.data.symbols![k]!;
     const at = S.symAt.get(k);
     const on = S.symOpen.has(k) && !!at && at.f === fs.idx && at.i === i;
     return `<button class="addt${s.tests.length ? "" : " none"}${on ? " on" : ""}" data-act="sym-at" data-f="${fs.idx}" data-i="${i}" title="Tests of ${esc(s.name)}">${ICON_T}${testsLabel(s.tests.length)}</button>`;
-  }
-
-  function rowOf(fs: FileState, t: ThreadView): number {
-    const line = t.pos.end;
-    return t.pos.side === "new"
-      ? fs.rows.findIndex((r) => r.n === line && r.t !== "-")
-      : fs.rows.findIndex((r) => r.o === line && r.t !== "+");
-  }
-
-  function threadsOf(fs: FileState) {
-    return threads().filter((t) => !t.pos.missing && t.pos.path === (t.side === "new" ? fs.f.path : fs.f.oldPath));
-  }
-
-  function placeThreads(fs: FileState) {
-    fs.anchors = new Map();
-    fs.outside = [];
-    for (const t of threadsOf(fs)) {
-      const i = rowOf(fs, t);
-      if (i >= 0) {
-        const list = fs.anchors.get(i) ?? [];
-        list.push(t);
-        fs.anchors.set(i, list);
-      } else fs.outside.push(t);
-    }
-  }
-
-  function gapOf(fs: FileState, t: ThreadView): Gap | null {
-    for (const it of fs.items) {
-      if (!("gap" in it)) continue;
-      const g = it.gap;
-      const from = t.pos.side === "new" ? g.newFrom : g.oldFrom;
-      if (t.pos.end >= from && t.pos.end <= from + (g.newTo - g.newFrom)) return g;
-    }
-    return null;
   }
 
   function shownRevision() {
@@ -527,7 +400,7 @@ export function mountReview(
           h += `<div class="tdir" title="${esc(dir || "root")}">${esc(dir || "root")}</div>`;
           last = dir;
         }
-        const c = threadsOf(fs).filter((t) => t.status !== "resolved").length;
+        const c = threadsOf(fs.f, threads()).filter((t) => t.status !== "resolved").length;
         const stCls = f.status === "added" ? " st-a" : f.status === "deleted" ? " st-d" : "";
         h += `<button class="tf${f.viewed ? " viewed" : ""}${S.curFile === fs.idx ? " on" : ""}" data-act="goto" data-f="${fs.idx}" title="${esc(f.path)}">
           <span class="ck">${f.viewed ? "✓" : ""}</span><span class="tn${stCls}">${esc(name)}</span>
@@ -764,7 +637,7 @@ export function mountReview(
   function fileHTML(fs: FileState) {
     const f = fs.f;
     const col = S.collapsed.has(f.path);
-    const c = threadsOf(fs).filter((t) => t.status !== "resolved").length;
+    const c = threadsOf(fs.f, threads()).filter((t) => t.status !== "resolved").length;
     const parts = f.path.split("/");
     const name = parts.pop()!;
     const dir = parts.length ? parts.join("/") + "/" : "";
@@ -1247,28 +1120,6 @@ export function mountReview(
     else if (er.bottom > dr.bottom - 24) diffEl.scrollTop += er.bottom - dr.bottom + Math.min(pad, dr.height / 3);
   }
 
-  function selToInput(fs: FileState, a: number, b: number) {
-    const end = fs.rows[b]!;
-    const sd = end.t === "-" ? ("old" as const) : ("new" as const);
-    const e = (sd === "old" ? end.o : end.n)!;
-    let start = e;
-    for (let i = a; i <= b; i++) {
-      const r = fs.rows[i]!;
-      const v = sd === "old" ? (r.t !== "+" ? r.o : null) : r.t !== "-" ? r.n : null;
-      if (v !== null) {
-        start = v;
-        break;
-      }
-    }
-    return { side: sd, start, end: e };
-  }
-
-  function defaultSugg(fs: FileState, a: number, b: number) {
-    const out: string[] = [];
-    for (let i = a; i <= b; i++) if (fs.rows[i]!.t !== "-") out.push(fs.rows[i]!.text);
-    return out.join("\n");
-  }
-
   function hideFbar() {
     fbar.hidden = true;
     S.pending = null;
@@ -1652,7 +1503,7 @@ export function mountReview(
       if (S.since && sf && !sf.f.hasFresh) S.since = false;
       await loadTestCode(mv.symbols[spot.sym]!.tests[spot.test]!.path);
     }
-    const fs = spot ? undefined : S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath));
+    const fs = spot ? undefined : S.files.find((x) => isOnFile(x.f, t));
     if (fs) {
       S.collapsed.delete(fs.f.path);
       if (S.since && !fs.f.hasFresh) S.since = false;
@@ -1966,7 +1817,7 @@ export function mountReview(
           renderMain();
           focusComposer(false);
         } else if (t) {
-          const fs = S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath));
+          const fs = S.files.find((x) => isOnFile(x.f, t));
           const i = fs ? rowOf(fs, t) : -1;
           S.composer = {
             f: fs?.idx ?? -1,
@@ -2104,7 +1955,7 @@ export function mountReview(
       case "sym-at": {
         const fs = f !== null ? S.files[f] : undefined;
         const i = Number(a.dataset.i);
-        const k = fs ? coverSym(fs, i) : null;
+        const k = fs ? coverSym(fs, i, S.data!.manifest!) : null;
         if (!fs || k === null) break;
         const at = S.symAt.get(k);
         if (S.symOpen.has(k) && at?.f === fs.idx && at.i === i) {
@@ -2246,7 +2097,7 @@ export function mountReview(
     hoverT = tid;
     diffEl.querySelectorAll(".trng").forEach((x) => x.classList.remove("trng"));
     const t = tid !== null ? threads().find((x) => x.id === tid) : undefined;
-    const fs = t ? S.files.find((x) => t.pos.path === (t.side === "new" ? x.f.path : x.f.oldPath)) : undefined;
+    const fs = t ? S.files.find((x) => isOnFile(x.f, t)) : undefined;
     if (!t || !fs) return;
     diffEl.querySelectorAll<HTMLElement>(`[data-f="${fs.idx}"][data-i]`).forEach((el) => {
       const r = fs.rows[Number(el.dataset.i)];
