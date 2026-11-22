@@ -119,7 +119,6 @@ describe("reviews API", () => {
     await reader.read();
     await call("POST", `${P}/reviews/1/threads`, { path: "a.ts", start: 1, body: "from the page" }, { "x-loopreview": "1", "x-loopreview-client": "tab1" });
     let text = "";
-    // The storage watcher also sees the write: give it time to (not) report it.
     const deadline = Date.now() + 600;
     while (Date.now() < deadline) {
       const chunk = await Promise.race([reader.read(), new Promise<null>((r) => setTimeout(() => r(null), deadline - Date.now()))]);
@@ -146,7 +145,6 @@ describe("reviews API", () => {
       text += new TextDecoder().decode(value);
     }
     ctrl.abort();
-    // The first event comes from adding the project, not from the preview.
     expect(text).toContain('data: {"project":null,"id":null,"origin":null}');
     expect(text).not.toContain('"id":1');
   });
@@ -285,9 +283,7 @@ describe("projects API", () => {
   });
 
   it("browses folders and spots repositories", async () => {
-    // A folder of its own: the result does not depend on the content of the system temp folder.
     const root = mkdtempSync(join(tmpdir(), "lr-browse-"));
-    // The tests' temp folders live inside the one of the run (tests/global-setup.ts).
     expect(basename(tmpdir())).toMatch(/^lr-tests-/);
     try {
       for (const d of ["b-plain", "a-plain", "z-repo/.git", ".cache", "node_modules"]) mkdirSync(join(root, d), { recursive: true });
@@ -314,7 +310,6 @@ describe("projects API", () => {
     try {
       for (const d of ["a", "b", "c", "d", "zz-repo/.git"]) mkdirSync(join(root, d), { recursive: true });
       const listing = browse(root, 3);
-      // The repository, last in alphabetical order, stays first despite the cut.
       expect(listing.dirs.map((d) => d.name)).toEqual(["zz-repo", "a", "b"]);
       expect(listing.hidden).toBe(2);
     } finally {

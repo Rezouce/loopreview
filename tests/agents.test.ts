@@ -48,7 +48,6 @@ const fresh = (ref: KeyRef) => agents.key(ref.key);
 const publish = (ref: KeyRef, payload: unknown, opts: { branch?: string } = {}) => agents.publish(fresh(ref), payload, scratch, opts);
 const summary = (ref: KeyRef) => reviews.summary(reviews.get(ref.review.id));
 
-/** The errors of a refused publication, with their JSON path. */
 function issues(fn: () => unknown): { path: string; message: string }[] {
   try {
     fn();
@@ -77,7 +76,6 @@ describe("keys and contacts", () => {
     const local = JSON.parse(readFileSync(reviews.store.localFile, "utf8"));
     expect(local.keys[c.key]).toEqual({ review: c.review.uid, pid: c.participant.pid, notify, delivery: { lastOk: null, lastError: null } });
     expect(c.review.participants).toEqual([expect.objectContaining({ role: "owner", name: "owner", agent: true, pid: c.participant.pid })]);
-    // The review never contains the key or the contact.
     expect(readFileSync(join(reviews.store.reviewsDir, `${c.review.id}.json`), "utf8")).not.toContain(c.key.split(".")[2]);
     expect(readFileSync(join(reviews.store.reviewsDir, `${c.review.id}.json`), "utf8")).not.toContain("127.0.0.1:9");
   });
@@ -89,19 +87,16 @@ describe("keys and contacts", () => {
     expect(refused(() => agents.key(`${c.review.uid}.${c.participant.pid}.aaaaaaaaaa`))).toBe(
       "Unknown key here: it was created on another machine or in another repository (run lr from inside the repository of the review).",
     );
-    // Second review, on another branch.
     repo.git("checkout", "-q", "-b", "feat/b", "main");
     repo.write("b.ts", "b\n");
     repo.commit("b");
     const other = create({ title: "B", manifest });
     reviews.store.updateLocal((d) => {
-      // An entry that ties review A to the participant of review B.
       d.keys[`${c.review.uid}.${other.participant.pid}.bbbbbbbbbb`] = { review: c.review.uid, pid: other.participant.pid, notify, delivery: { lastOk: null, lastError: null } };
       d.keys[`${c.review.uid}.${c.participant.pid}.cccccccccc`] = { review: other.review.uid, pid: c.participant.pid, notify, delivery: { lastOk: null, lastError: null } };
     });
     expect(refused(() => agents.key(`${c.review.uid}.${other.participant.pid}.bbbbbbbbbb`))).toContain("Key of another review");
     expect(refused(() => agents.key(`${c.review.uid}.${c.participant.pid}.cccccccccc`))).toContain("Inconsistent key");
-    // Each key names its review: B's key never publishes into A.
     expect(agents.key(other.key).review.id).toBe(other.review.id);
   });
 
@@ -169,7 +164,6 @@ describe("review type", () => {
     repo.git("checkout", "-q", "-b", "plan", "main");
     const errs = issues(() => create({ title: "Plan", manifest }));
     expect(errs).toEqual([{ path: "manifest.review", message: expect.stringContaining("the branch has no commit relative to main") }]);
-    // An architecture review comes before the code; the publication keeps its scope.
     const c = create({ title: "Plan", manifest: { ...manifest, review: "architecture" } });
     expect(c.review.rounds[0]!.scope).toBe("architecture");
     expect(summary(ownerRef(c)).notReady).toContain("architecture review");
@@ -262,7 +256,6 @@ describe("lr publish: reviewer", () => {
   it("anchors comments on the reviewed published revision and carries them over after a publication", () => {
     const c = create();
     const r = join_(c);
-    // The owner adds ten lines at the top and publishes while the reviewer reads revision 1.
     repo.write("src/csv.ts", lines(10, "head") + lines(20).replace("line 5\n", "line 5 = join(',')\n"));
     repo.commit("head");
     publish(ownerRef(c), { message: "Header." });
@@ -273,7 +266,6 @@ describe("lr publish: reviewer", () => {
     expect(t.snippet).toEqual([{ line: 5, text: "line 5 = join(',')" }]);
     const ctx = buildContext(reviews, fresh(r)).data;
     expect(ctx.threads[0]).toMatchObject({ id: "T1", path: "src/csv.ts", line: 15, endLine: 15, outdated: false });
-    // A verdict on an old revision does not count for the last publication.
     expect(summary(r).reviewers[0]).toMatchObject({ name: "reviewer 1", verdict: null });
   });
 
@@ -301,7 +293,6 @@ describe("lr publish: reviewer", () => {
       "publication", "verdict", "comments[4]", "comments[0].line", "comments[1].kind", "comments[2].target", "comments[3].line", "replies[0].thread", "replies[0].action",
     ]);
     expect(errs[0]!.message).toContain("unknown publication 2 (owner's publications: 1 to 1)");
-    // File missing from the reviewed revision: the anchoring says so, with the comment's path.
     expect(issues(() => publish(r, { publication: 1, verdict: "comment", comments: [{ path: "src/nope.ts", line: 1, kind: "suggest", body: "x" }] }))).toEqual([
       { path: "comments[0]", message: "src/nope.ts does not exist in feat/csv" },
     ]);
@@ -346,19 +337,15 @@ describe("approval", () => {
     expect(summary(r1)).toMatchObject({ readyForPr: false, approvedBy: ["reviewer 1"], notReady: "waiting for approval from checker" });
     publish(r2, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "x" }] });
     publish(r2, { publication: 1, verdict: "comment", replies: [{ thread: "T1", body: "clarification" }] });
-    // "Comments" does not replace a verdict.
     expect(summary(r1).reviewers.map((x) => x.verdict)).toEqual(["approve", "changes"]);
     publish(r2, { publication: 1, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
     expect(summary(r1)).toMatchObject({ readyForPr: true, notReady: null, approvedBy: ["reviewer 1", "checker"], needsHuman: null });
 
-    // An unpublished commit blocks.
     repo.write("src/csv.ts", lines(21));
     repo.commit("more");
     expect(summary(r1)).toMatchObject({ readyForPr: false, unpublishedCommits: 1, notReady: "1 commit not yet published by the owner" });
-    // A new publication asks for new approvals.
     publish(ownerRef(c), {});
     expect(summary(r1)).toMatchObject({ readyForPr: false, approvedBy: [], notReady: "waiting for approval from reviewer 1, checker" });
-    // An approval from a stale context is refused; changes and comment are still accepted.
     expect(issues(() => publish(r1, { publication: 1, verdict: "approve" }))).toEqual([
       { path: "publication", message: "publication 1 is stale: the latest is 2, read it with lr resume" },
     ]);
@@ -368,7 +355,6 @@ describe("approval", () => {
   });
 
   it("refuses an approval of a publication republished without a commit since the reviewer's context", () => {
-    // Publication 1: architecture. Publication 2: the code, on the same head.
     const c = create({ title: "x", manifest: { ...manifest, review: "architecture" } });
     const r = join_(c);
     publish(ownerRef(c), { manifest });
@@ -386,7 +372,6 @@ describe("approval", () => {
     const r = join_(c);
     publish(r, { publication: 1, verdict: "approve" });
     expect(summary(r).architecture.state).toBe("approved");
-    // The human approves without ticking "Architecture review" (unticked once the architecture is approved).
     reviews.submit(c.review.id, human, { verdict: "approve" });
     const s = summary(r);
     expect(s).toMatchObject({ readyForPr: false, approvedBy: ["reviewer 1"] });
@@ -401,7 +386,6 @@ describe("approval", () => {
     publish(ownerRef(c), { message: "Fix." });
     publish(r, { publication: 2, verdict: "approve" });
     expect(summary(r).readyForPr).toBe(true);
-    // Branch behind (not updated yet, or reset backward): nothing is lost, no reset warning.
     repo.git("reset", "-q", "--hard", "HEAD~1");
     let s = summary(r);
     expect(s).toMatchObject({ readyForPr: true, unpublishedCommits: 0, publishedHeadLost: false, branchBehind: true });
@@ -409,9 +393,7 @@ describe("approval", () => {
     expect(buildContext(reviews, ownerRef(c)).data.next.command).toBe(`git merge --ff-only ${published}`);
     expect(refused(() => publish(ownerRef(c), { message: "Going back." }))).toContain(`git merge --ff-only ${published}`);
     expect(refused(() => publish(ownerRef(c), { message: "Going back." }))).toContain("git revert <commit sha> and lr publish");
-    // Publishing would move the review back: refused.
     expect(refused(() => publish(ownerRef(c), { message: "Going back." }))).toContain("is behind the published head");
-    // Divergence (reset then another commit): the published head is lost.
     repo.write("src/csv.ts", lines(22));
     repo.commit("something else");
     s = summary(r);
@@ -419,7 +401,6 @@ describe("approval", () => {
     expect(s.notReady).toContain("the branch no longer contains the published head");
     expect(s.notReady).toContain("publish the current state");
     expect(buildContext(reviews, ownerRef(c)).data.next.command).toBe(`lr publish --key ${c.key} --file publication.json`);
-    // Republishing the current state is accepted: a new revision, on the current head.
     const res = publish(ownerRef(c), { message: "New version." });
     const head = repo.git("rev-parse", "HEAD").trim();
     expect(res.review.revisions.find((x) => x.n === res.round.revision)!.head).toBe(head);
@@ -443,10 +424,8 @@ describe("approval", () => {
     const c = create();
     const r = join_(c);
     publish(r, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "x" }] });
-    // The human, in the web UI, approves despite the blocking thread.
     reviews.submit(c.review.id, human, { verdict: "approve" });
     expect(summary(r)).toMatchObject({ readyForPr: true, approvedBy: ["Human Test"], blocking: 1 });
-    // Then requests changes while the reviewer approves.
     publish(r, { publication: 1, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
     reviews.submit(c.review.id, human, { verdict: "changes", body: "No." });
     expect(summary(r)).toMatchObject({ readyForPr: false, notReady: "Human Test (human) requested changes" });
@@ -457,7 +436,6 @@ describe("approval", () => {
     const r = join_(c);
     publish(r, { publication: 1, verdict: "approve" });
     expect(summary(r).readyForPr).toBe(true);
-    // "Relaunch reviewers" (web UI): the state it records.
     const at = new Date(Date.now() + 5).toISOString();
     reviews.store.update(c.review.id, (rv) => {
       rv.relaunchedAt = at;
@@ -492,7 +470,6 @@ describe("start-reviewing and resume", () => {
     expect(ctx.data.next.example).toMatchObject({ publication: 1, verdict: "changes" });
 
     publish(r, { publication: 1, verdict: "changes", body: "One point.", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] });
-    // An ephemeral reviewer cannot be woken: it ends its turn, the owner relaunches it.
     expect(buildContext(reviews, fresh(r)).data.next.text).toContain("End your turn: you are an ephemeral reviewer (--notify owner)");
     const o = ownerRef(c);
     ctx = buildContext(reviews, o);
@@ -504,7 +481,6 @@ describe("start-reviewing and resume", () => {
     expect(ctx.data.next.command).toBe(`lr publish --key ${o.key} --file reply.json`);
     expect(ctx.data.next.example).toMatchObject({ replies: [{ thread: "T1", action: "fixed" }] });
 
-    // The reviewer has reviewed: after a new publication, they get the diff since their round.
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fix = repo.commit("fix");
     publish(o, { replies: [{ thread: "T1", action: "fixed", body: "Escaped." }], message: "Fix." });
@@ -536,12 +512,10 @@ describe("reviewed publication, reviewer's threads and architecture", () => {
     const v1 = { ...manifest, attention: [{ level: "risk", text: "A" }, { level: "unsure", text: "B" }] };
     const c = create({ title: "x", manifest: v1 });
     const r = join_(c);
-    // The owner republishes the manifest with the points swapped while the reviewer reads publication 1.
     publish(ownerRef(c), { manifest: { ...v1, attention: [v1.attention[1], v1.attention[0]] } });
     publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@attention:0", kind: "question", body: "About A." }] });
     const t = reviews.get(c.review.id).threads[0]!;
     expect(t.target).toEqual({ type: "attention", index: 0, text: "A" });
-    // In the current manifest, index 0 is B: the thread is "missing" rather than attached to the wrong point.
     expect(buildContext(reviews, fresh(r)).data.threads[0]).toMatchObject({ missing: true });
     expect(issues(() => publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@attention:5", kind: "suggest", body: "x" }] }))[0]!.message).toContain(
       "Target missing in the reviewed manifest (version 1)",
@@ -559,13 +533,11 @@ describe("reviewed publication, reviewer's threads and architecture", () => {
       { path: "replies[0].action", message: "T1 was opened by reviewer 1, not by you: only whoever opened it resolves or reopens it (a plain reply is still possible)" },
     ]);
     expect(issues(() => publish(r2, { publication: 2, verdict: "comment", replies: [{ thread: "T1", action: "reopen", body: "No." }] }))[0]!.path).toBe("replies[0].action");
-    // The round.json example only offers resolve on the reviewer's own threads.
     expect(buildContext(reviews, fresh(r2)).data.next.example).not.toHaveProperty("replies");
     publish(r2, { publication: 2, verdict: "comment", replies: [{ thread: "T1", body: "Agreed with the fix." }] });
     expect(reviews.get(c.review.id).threads[0]!.status).toBe("fixed");
     expect(buildContext(reviews, fresh(r1)).data.next.example).toMatchObject({ publication: 2, replies: [{ thread: "T1", action: "resolve" }] });
     publish(r1, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
-    // The human, in the web UI, can still resolve anything.
     publish(r1, { publication: 2, verdict: "comment", comments: [{ path: "src/csv.ts", line: 6, kind: "fix", body: "y" }] });
     reviews.reply(c.review.id, 2, human, { action: "resolve", body: "Decided." });
     reviews.submit(c.review.id, human);
@@ -577,16 +549,13 @@ describe("reviewed publication, reviewer's threads and architecture", () => {
     const r = join_(c);
     const next = () => buildContext(reviews, ownerRef(c)).data.next;
     expect(next().command).toBe(`lr resume --key ${c.key}`);
-    // "changes" with no blocking thread is refused: the owner would have nothing to fix.
     expect(issues(() => publish(r, { publication: 1, verdict: "changes", body: "Split it differently." }))).toEqual([
       { path: "verdict", message: "changes needs at least one `fix` comment (or a reopened `fix` thread); otherwise use comment" },
     ]);
-    // An open thread: the example republishes the fixed architecture with the replies.
     publish(r, { publication: 1, verdict: "changes", comments: [{ target: "@component:csv", kind: "fix", body: "Too big." }] });
     expect(next().example).toMatchObject({ manifest: { review: "architecture" }, replies: [{ thread: "T1", action: "fixed" }] });
     publish(ownerRef(c), { manifest: { ...manifest, review: "architecture", summary: "v2" }, replies: [{ thread: "T1", action: "fixed", body: "Split." }] });
     publish(r, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
-    // Approved: implement, then publish a code manifest (even with unpublished commits).
     repo.write("src/csv.ts", lines(21));
     repo.commit("implementation");
     const n = next();
@@ -598,7 +567,6 @@ describe("reviewed publication, reviewer's threads and architecture", () => {
 });
 
 describe("round 2: reviewed publication, replies, changes, names", () => {
-  /** Adds to the review what another machine would have written, by merging a snapshot. */
   function importFromOtherMachine(id: number, edit: (s: Snapshot) => void) {
     const s = exportReview(reviews.get(id));
     edit(s);
@@ -608,11 +576,9 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
   it("does not count a verdict on an older publication of the same revision", () => {
     const c = create();
     const r = join_(c);
-    // Publication 2: new manifest, same head (revision 1).
     publish(ownerRef(c), { manifest: { ...manifest, summary: "v2" } });
     publish(r, { publication: 1, verdict: "comment", body: "Seen." });
     expect(summary(r).reviewers[0]).toMatchObject({ verdict: null });
-    // The reviewer has not reviewed publication 2 yet: their context still asks for it.
     const next = buildContext(reviews, fresh(r)).data.next;
     expect(next.command).toBe(`lr publish --key ${r.key} --file round.json`);
     expect(next.example).toMatchObject({ publication: 2 });
@@ -639,13 +605,10 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
       scope: "architecture" as const,
       ...(publication ? { publication } : {}),
     });
-    // With the uid of the reviewed publication (publication 1, architecture).
     importFromOtherMachine(c.review.id, (s) => s.rounds.push(round("aaaaaaaaaa", pub1.uid)));
     expect(summary(r)).toMatchObject({ readyForPr: false, reviewers: [{ verdict: null }] });
-    // Round written without this field: the scope is enough to discard it.
     importFromOtherMachine(c.review.id, (s) => s.rounds.push(round("bbbbbbbbbb")));
     expect(summary(r)).toMatchObject({ readyForPr: false, reviewers: [{ verdict: null }] });
-    // The field travels in the snapshot.
     expect(exportReview(reviews.get(c.review.id)).rounds.find((x) => x.uid === "aaaaaaaaaa")!.publication).toBe(pub1.uid);
   });
 
@@ -654,20 +617,16 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     const eph = join_(c, "eph");
     const woken = agents.startReviewing(c.review.uid, notify, "woken");
     const next = () => buildContext(reviews, ownerRef(c)).data.next;
-    // Both joined after publication 1: on their first run, nothing to relaunch.
     expect(next().text).toContain("Wait for the reviewers' rounds");
     publish(eph, { publication: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "question", body: "Why?" }] });
     publish(woken, { publication: 1, verdict: "approve" });
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(';')\n"));
     repo.commit("tweak");
     publish(ownerRef(c), { replies: [{ thread: "T1", body: "Because." }] });
-    // The reachable reviewer is notified; only the ephemeral one needs the owner.
     expect(next().text).toContain('1 ephemeral reviewer has not reviewed publication 2 yet');
     expect(next().text).toContain('"eph"');
     expect(next().text).not.toContain('"woken"');
     expect(next().command).toBe(`lr resume --key ${eph.key}`);
-    // Relaunched: its key ran lr resume for publication 2, so it is not asked for twice, but the
-    // owner learns what to do if that subagent ends without a round.
     agents.resume(eph.key);
     expect(next().text).toContain("Wait for the reviewers' rounds");
     expect(next().text).toContain(`If the subagent of an ephemeral reviewer ended without sending its round on publication 2, relaunch it once more, with its mission: "eph": \`lr resume --key ${eph.key}\``);
@@ -702,11 +661,9 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     publish(ownerRef(c), { replies: [{ thread: "T1", action: "fixed", body: "Escaped." }, { thread: "T2", body: "Yes, UTF-8." }] });
     const ctx = buildContext(reviews, ownerRef(c)).data;
     expect(ctx.threads.find((t) => t.id === "T2")).toMatchObject({ status: "open", answered: true });
-    // The reviewer is ephemeral and ended its turn after publication 1: the owner must relaunch it.
     expect(ctx.next.text).toContain('1 ephemeral reviewer has not reviewed publication 2 yet, and nothing wakes them');
     expect(ctx.next.text).toContain("(mission: none, the whole branch)");
     expect(ctx.next.command).toBe(`lr resume --key ${r.key}`);
-    // The reviewer asks the question again: to handle again.
     publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T2", body: "What about the BOM?" }, { thread: "T1", action: "reopen", body: "Not all of it." }] });
     expect(buildContext(reviews, ownerRef(c)).data.next.example).toMatchObject({ replies: [{ thread: "T1" }, { thread: "T2" }] });
   });
@@ -728,11 +685,9 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
       path: "verdict",
       message: "changes needs at least one `fix` comment (or a reopened `fix` thread); otherwise use comment",
     });
-    // A non-blocking comment is not enough.
     expect(issues(() => publish(r1, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "suggest", body: "x" }] }))[0]!.path).toBe("verdict");
     publish(r1, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Escape it." }] });
     expect(summary(r1).notReady).toBe("reviewer 1 requests changes; waiting for approval from reviewer 2; 1 blocking thread");
-    // Resolving one's last blocking thread while keeping changes: refused.
     expect(issues(() => publish(r1, { publication: 1, verdict: "changes", replies: [{ thread: "T1", action: "resolve" }] }))[0]!.path).toBe("verdict");
   });
 
@@ -747,7 +702,6 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
       { path: "replies", message: "T1: the owner marked it fixed, reply to it: resolve, reopen or a reply" },
       { path: "verdict", message: "approve leaves T1 blocking: resolve if the fix is right, otherwise changes with reopen" },
     ]);
-    // A plain reply is not enough to approve, nor to request changes without reopening.
     expect(issues(() => publish(r, { publication: 2, verdict: "approve", replies: [{ thread: "T1", body: "Seen." }] })).map((e) => e.path)).toEqual(["verdict"]);
     expect(issues(() => publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", body: "Seen." }] })).map((e) => e.path)).toEqual(["verdict"]);
     publish(r, { publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
@@ -763,7 +717,6 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
       { path: "replies", message: "T1: the owner replied to it, reply to it: resolve, reopen or a reply" },
       { path: "verdict", message: "changes needs at least one `fix` comment (or a reopened `fix` thread); otherwise use comment" },
     ]);
-    // Replying to the thread puts it back for the owner to handle: changes is accepted.
     publish(r, { publication: 2, verdict: "changes", replies: [{ thread: "T1", body: "The commas and the quotes." }] });
     const next = buildContext(reviews, ownerRef(c)).data.next;
     expect(next.example).toMatchObject({ replies: [{ thread: "T1" }] });
@@ -783,7 +736,6 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     const c = create({ title: "x", manifest: { ...manifest, review: "architecture" } });
     const r1 = join_(c);
     publish(r1, { publication: 1, verdict: "changes", comments: [{ target: "@component:csv", kind: "fix", body: "Too big." }] });
-    // On another machine, a second "reviewer 1" joined and approved.
     const pub1 = reviews.get(c.review.id).rounds[0]!;
     const other = "zzzzzzzzzz";
     importFromOtherMachine(c.review.id, (s) => {
@@ -833,7 +785,6 @@ describe("general threads (@review)", () => {
     expect(parseTarget("@review:1")).toBeNull();
     expect(toTarget({ type: "review", id: "x" })).toEqual({ type: "review" });
     expect(formatTarget({ type: "review" })).toBe("@review");
-    // The whole review always exists, even without a manifest.
     expect(targetExists(null, { type: "review" })).toBe(true);
     expect(targetLabel({ type: "review" }, null)).toBe("Whole review");
     expect(targetSection({ type: "review" })).toBe("General");
@@ -873,11 +824,9 @@ describe("general threads (@review)", () => {
     expect(t).toMatchObject({ target: { type: "review" }, kind: "fix", status: "open", path: "", start: 0 });
     expect(summary(r)).toMatchObject({ readyForPr: false, blocking: 1 });
 
-    // The owner's context: under the unresolved threads, with its target.
     const ctx = buildContext(reviews, ownerRef(c));
     expect(ctx.data.threads[0]).toMatchObject({ id: "T1", target: "@review", label: "Whole review", missing: false });
     expect(ctx.markdown).toContain("### T1 · Whole review · To fix (blocking) · open\nTarget: `@review`");
-    // The round received: its General section comes first.
     expect(ctx.data.rounds[0]!.markdown).toContain("## General\n\n### T1 · Whole review · To fix (blocking)");
 
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = fastJoin(',')\n"));
@@ -904,7 +853,6 @@ describe("reviewer missions (--mission)", () => {
       "--mission expects a text: what this reviewer should focus on (leave the option out to review the whole branch).",
     );
     expect(refused(() => agents.startReviewing(c.review.uid, notify, undefined, "x".repeat(2001)))).toBe("--mission expects at most 2000 characters (got 2001).");
-    // Nothing was saved by the refused joins.
     expect(reviews.get(c.review.id).participants).toHaveLength(1);
     const r = agents.startReviewing(c.review.uid, notify, "ui", "  Test the whole UI.  ");
     expect(reviews.get(c.review.id).participants.find((p) => p.pid === r.participant.pid)).toMatchObject({ name: "ui", mission: "Test the whole UI." });
@@ -918,7 +866,6 @@ describe("reviewer missions (--mission)", () => {
     const plain = join_(c);
     let ctx = buildContext(reviews, fresh(ui));
     expect(ctx.data.you.mission).toBe("Test the whole UI.");
-    // Right after the header (and before the manifest).
     expect(ctx.markdown).toMatch(/\n- Unpublished commits: 0\n\n## Your mission\n\nTest the whole UI\.\n\n## Manifest\n/);
     expect(ctx.markdown).toContain(
       "- Reviewers: ui (active, no verdict on the latest publication; mission: Test the whole UI.); reviewer 2 (active, no verdict on the latest publication)",
@@ -934,7 +881,6 @@ describe("reviewer missions (--mission)", () => {
     const direct = agents.startReviewing(c.review.uid, notify, "perf", "Measure performance.");
     const stopped = agents.startReviewing(c.review.uid, { kind: "owner" }, "gone");
     agents.stopReviewing(stopped);
-    // A reviewer on another machine (its key and contact are not here): no relaunch command.
     const s = exportReview(reviews.get(c.review.id));
     s.review.participants.push({
       pid: "zzzzzzzzzz", role: "reviewer", name: "remote", agent: true, joinedAt: new Date(Date.now() + 1000).toISOString(), mission: "Test the UI.",

@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import * as g from "../src/core/git.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
-/** Git results on full SHAs are kept in memory; never a missing object, never a branch name. */
 describe("git: cache of immutable results", () => {
   const repos: Repo[] = [];
   const repo = () => {
@@ -45,7 +44,6 @@ describe("git: cache of immutable results", () => {
     const byName = g.diff(r.dir, "main", "feat");
     expect(byName).toBe(bySha);
 
-    // The branch moves on: the name gives the new diff, the (immutable) SHAs the same one as before.
     r.write("a.txt", "3\n");
     r.commit("c");
     expect(g.diff(r.dir, "main", "feat")).not.toBe(byName);
@@ -54,7 +52,6 @@ describe("git: cache of immutable results", () => {
     expect(g.countCommits(r.dir, "main", "feat")).toBe(2);
     expect(g.hasCommit(r.dir, a)).toBe(true);
 
-    // Proof of the cache: without a repository, results on SHAs still come back, those on names fail.
     rmSync(join(r.dir, ".git"), { recursive: true, force: true });
     expect(g.diff(r.dir, a, b)).toBe(bySha);
     expect(g.countCommits(r.dir, a, b)).toBe(1);

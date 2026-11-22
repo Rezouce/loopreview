@@ -2,7 +2,6 @@ import { nameIn } from "./approval.ts";
 import { TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
 import type { Actor, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
-/** Where a thread sits in the message's revision (after commits and renames). */
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
 const anchor: Placer = (t) => ({ path: t.path, start: t.start, end: t.end, side: t.side, outdated: false });
 
@@ -39,7 +38,6 @@ export const lineLabel = (t: Pick<Thread, "start" | "end" | "side">) =>
 const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
 
 export interface FeedbackInput {
-  /** `participants`: the display names of agents come from their participant (by pid). */
   review: Pick<Review, "id" | "title" | "base" | "head"> & { participants?: Participant[] };
   author: Actor;
   role: Round["role"];
@@ -48,24 +46,19 @@ export interface FeedbackInput {
   revision: number;
   threads: Thread[];
   replies: { thread: Thread; comment: Comment }[];
-  /** By default, the thread's original anchor. */
   place?: Placer;
   scope?: RoundScope;
-  /** Current manifest: gives the title of the targets of threads not on code lines. */
   manifest?: Manifest | null;
 }
 
-/** Order of targeted threads: the whole review, then the manifest's order (summary, attention points, media, components, diagrams). */
 const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, component: 4, node: 5 };
 const targetOrder = (t: ThreadTarget) => TARGET_RANK[t.type] * 10_000 + (t.type === "attention" ? t.index : 0);
 
-/** The Markdown message an agent receives for a round sent (or to be sent). */
 export function renderFeedback(i: FeedbackInput): string {
   const out: string[] = [];
   const id = i.review.id;
   const arch = i.scope === "architecture";
   out.push(`# ${arch ? "Architecture review" : "Local review"} #${id}: ${i.review.title}`);
-  // A round of the owner (agent with a pid) is a publication; a review created from the UI has a human owner, without a pid, who replies.
   const authorWhat = i.author.pid
     ? `owner publication${arch ? " (architecture review)" : ""}`
     : arch ? "architecture review request" : "owner's reply";
@@ -74,7 +67,6 @@ export function renderFeedback(i: FeedbackInput): string {
   out.push(`${i.review.head} → ${i.review.base} · revision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
   if (i.body.trim()) out.push("", i.body.trim());
 
-  // A targeted thread goes under its section (`group`), in manifest order; a code thread under its file.
   type Item = { group: string; targeted: boolean; line: number; text: string };
   const items: Item[] = [];
   const place = i.place ?? anchor;
@@ -111,7 +103,6 @@ export function renderFeedback(i: FeedbackInput): string {
     if (c.suggestion !== undefined) parts.push("", `${fence(c.suggestion)}${langOf(t.path)}`, c.suggestion, fence(c.suggestion));
     items.push({ ...slot(t, pos), text: parts.join("\n") });
   }
-  // General (the whole review), Overview, then Architecture, then the files.
   const sections = TARGET_SECTIONS.filter((s) => items.some((x) => x.targeted && x.group === s));
   const files = [...new Set(items.filter((x) => !x.targeted).map((x) => x.group))].sort();
   for (const [group, targeted] of [...sections.map((s) => [s, true] as const), ...files.map((p) => [p, false] as const)]) {
@@ -138,7 +129,6 @@ export function renderFeedback(i: FeedbackInput): string {
   return out.join("\n") + "\n";
 }
 
-/** Replays a published round from the state of the review. */
 export function feedbackForRound(review: Review, round: Round, place?: Placer): string {
   const threads = review.threads.filter((t) => round.threadIds.includes(t.id));
   const replies = round.commentRefs

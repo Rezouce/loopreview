@@ -3,20 +3,13 @@ import { targetShort } from "./targets.ts";
 import { ACTION_TEXT, avatar, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, who } from "./ui.ts";
 import { ago, esc, md } from "./util.ts";
 
-/**
- * Rendering of a thread (code lines or manifest block) and of the comment form.
- * Actions go through the same data-act in every tab.
- */
-
 export interface ThreadUi {
   me: Actor;
   isAuthor: boolean;
   reviewOpen: boolean;
   reply: { tid: number; action?: CommentAction; text: string; error?: string } | null;
-  /** Resolved threads expanded by the user. */
   shown: Set<number>;
   manifest: Manifest | null;
-  /** Thread being edited: it is replaced by the form. */
   editId?: number;
   composer: () => string;
 }
@@ -25,7 +18,6 @@ export function lineLabel(t: { start: number; end: number; side: string }) {
   return (t.start === t.end ? `L${t.start}` : `L${t.start}–${t.end}`) + (t.side === "old" ? " (before)" : "");
 }
 
-/** Location of a thread: lines, or manifest block. */
 export const placeLabel = (t: ThreadView, m: Manifest | null) => (t.target ? targetShort(t.target, m) : lineLabel(t.pos));
 
 function suggHTML(t: ThreadView, code: string) {
@@ -99,10 +91,6 @@ export interface ComposerView {
   error?: string;
 }
 
-/**
- * Form for a new comment or an edit. `where`: displayed location; `code`: label of the range
- * replaced by a code suggestion, null for a manifest block.
- */
 export function composerHTML(c: ComposerView, me: Actor, where: string, code: string | null) {
   return `<div class="thread composer" data-composer>
     <div class="chead">${avatar(me, true)}<b>${c.editId ? "Edit comment" : "New comment"}</b><span class="mut">${esc(where)}</span></div>

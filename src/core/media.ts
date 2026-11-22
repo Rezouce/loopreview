@@ -4,8 +4,6 @@ import { join, resolve } from "node:path";
 import { extOf, MEDIA_ID } from "./manifest.ts";
 import type { Manifest } from "./model.ts";
 
-/** Manifest media: checks, then copy into <git-common-dir>/loopreview/media/<review>/<id>. */
-
 export const MEDIA_WARN_BYTES = 10 * 1024 * 1024;
 export const MEDIA_MAX_BYTES = 100 * 1024 * 1024;
 
@@ -21,7 +19,6 @@ export const MEDIA_MIME: Record<string, string> = {
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
-/** Detects the type from the first bytes (an extension alone does not guarantee it). */
 export function sniff(head: Buffer): string | null {
   const ascii = (from: number, to: number) => head.subarray(from, to).toString("latin1");
   if (head.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
@@ -51,7 +48,6 @@ export interface MediaCheck {
   warning?: string;
 }
 
-/** A readable file, of the type its extension claims, and not too big. */
 export function inspectMedia(file: string): MediaCheck {
   let size: number;
   try {
@@ -73,7 +69,6 @@ export function inspectMedia(file: string): MediaCheck {
   return size > MEDIA_WARN_BYTES ? { warning: `${mb(size)}: over 10 MB, consider making the file smaller` } : {};
 }
 
-/** Copies a file into the review's media folder and returns its id. */
 export function storeMedia(file: string, mediaDir: string): string {
   const hash = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
   const id = `${hash}.${extOf(file)}`;
@@ -83,10 +78,8 @@ export function storeMedia(file: string, mediaDir: string): string {
   return id;
 }
 
-/** A media file already stored (a manifest republished as the context gives it) stays as it is. */
 export const isStoredMedia = (ref: string, mediaDir: string) => MEDIA_ID.test(ref) && existsSync(join(mediaDir, ref));
 
-/** Replaces media paths (relative to `baseDir`) with their ids, copying the files. */
 export function importMedia(m: Manifest, baseDir: string, mediaDir: string): Manifest {
   const out = structuredClone(m);
   for (const x of out.media ?? []) {

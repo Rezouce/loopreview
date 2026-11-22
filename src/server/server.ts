@@ -15,17 +15,11 @@ import type { UpdateStatus } from "../core/update.ts";
 
 export interface ServerOptions {
   projects: Projects;
-  /** Forced identity (lr serve --as). Otherwise: git's user.name, project by project. */
   me?: Actor;
-  /** Folder of the built UI (dist/web). */
   webDir: string | null;
-  /** Interval for detecting new commits, in ms (0 to disable). */
   pollMs?: number;
-  /** Notification delays (tests shorten them). */
   delivery?: DeliveryOptions;
-  /** Runs gh for "Create PR" (tests replace it). */
   gh?: GhRunner;
-  /** Update check of lr serve (absent or null: disabled). */
   updates?: { status(): UpdateStatus | null; subscribe(fn: () => void): () => void } | null;
 }
 
@@ -50,7 +44,6 @@ const MIME: Record<string, string> = {
 const CSP =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
 
-/** Response of a route that returns a file rather than JSON. */
 class RawFile {
   constructor(
     readonly file: string,
@@ -58,7 +51,6 @@ class RawFile {
   ) {}
 }
 
-/** A loaded project: its reviews, the user's identity and the watch on its storage. */
 interface Entry {
   project: Project;
   reviews: Reviews;
@@ -68,14 +60,11 @@ interface Entry {
 
 type Handler = (m: RegExpExecArray, body: any, url: URL) => unknown;
 type ProjectHandler = (e: Entry, m: RegExpExecArray, body: any, url: URL) => unknown;
-/** `readOnly`: a POST that writes nothing (e.g. a preview) must not signal a change. */
 type Route<H> = { method: string; pattern: RegExp; handle: H; readOnly?: boolean };
 
 export interface LocalServer {
   server: http.Server;
-  /** Broadcasts a change to the open pages. */
   notify: (project: string | null, id: number | null) => void;
-  /** Waits for the pending agent notifications to finish (sent after the response). */
   deliveries: () => Promise<void>;
   close: () => Promise<void>;
 }
@@ -86,17 +75,11 @@ export function createServer(opts: ServerOptions): LocalServer {
   const entries = new Map<string, Entry>();
   const num = (s: string | undefined) => Number(s);
 
-  /** `origin`: id of the tab that wrote (x-loopreview-client header), which then ignores the signal. */
   const notify = (project: string | null, id: number | null, origin: string | null = null) => {
     const msg = `event: change\ndata: ${JSON.stringify({ project, id, origin })}\n\n`;
     for (const c of clients) c.write(msg);
   };
 
-  /*
-   * Agent notifications: sent after the write, without delaying the response (a delivery can
-   * take 10 s). Their result is in local.json: an unreachable owner shows up in the review view,
-   * hence the change signal at the end.
-   */
   const sending = new Set<Promise<void>>();
   const tell = (pid: string, e: Entry, id: number, ev: ReviewEvent | null) => {
     if (!ev) return;
@@ -112,14 +95,8 @@ export function createServer(opts: ServerOptions): LocalServer {
     sending.add(p);
   };
 
-  /* Agents write through the CLI: we watch the storage of each open project. */
   const pending = new Map<string, Set<number>>();
   let timer: NodeJS.Timeout | null = null;
-  /*
-   * Review files the server has just written itself (time and size): the watch sees them too,
-   * but the signal has already gone out with the origin of the write. Without this filter, the tab
-   * that wrote would get a second signal, with no origin, and would reload the whole review.
-   */
   const ownWrites = new Map<string, string>();
   const stampOf = (file: string) => {
     try {
@@ -173,7 +150,6 @@ export function createServer(opts: ServerOptions): LocalServer {
         branch: g.currentBranch(p.path),
         open: list.length,
         needsHuman: list.filter((s) => s.needsHuman).length,
-        // Same rule as the UI: not "ready" with a branch not found or behind.
         ready: list.filter(shownReady).length,
       };
     } catch {
@@ -202,7 +178,6 @@ export function createServer(opts: ServerOptions): LocalServer {
       },
     },
     { method: "GET", pattern: /^\/api\/fs$/, handle: (_m, _b, url) => browse(url.searchParams.get("path") ?? undefined) },
-    // "New version" banner: null while nothing is known, or if the check is disabled.
     { method: "GET", pattern: /^\/api\/update$/, handle: () => opts.updates?.status() ?? null },
   ];
 
@@ -215,14 +190,12 @@ export function createServer(opts: ServerOptions): LocalServer {
     },
     { method: "GET", pattern: /^\/reviews$/, handle: (e) => e.reviews.summaries() },
     {
-      // "Sync" button: pull, then push of every review.
       method: "POST",
       pattern: /^\/sync$/,
       handle: (e) => {
         const notifier = new Notifier(e.reviews, opts.delivery);
         const before = notifier.marks();
         const { remote, pulled, pushed } = new Share(e.reviews).sync();
-        // Like lr sync: the participants on this machine learn what came in from elsewhere.
         const p = notifier
           .afterImport(before)
           .then(() => {}, (err) => console.error(err))
@@ -261,7 +234,6 @@ export function createServer(opts: ServerOptions): LocalServer {
         const id = num(m[1]);
         if ((b.state === "open" || b.state === "closed") && e.reviews.get(id).state !== b.state) {
           e.reviews.setState(id, b.state);
-          // Close: the owner and the active reviewers; reopen: the owner.
           tell(e.project.id, e, id, { event: b.state === "closed" ? "closed" : "reopened", by: e.me.name });
         }
         e.reviews.update(id, {
@@ -287,7 +259,6 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/threads$/,
       handle: (e, m, b) => {
-        // Targeted thread: the shape of `target` is checked by the core.
         if (b.target !== undefined && b.target !== null) {
           return e.reviews.addThread(num(m[1]), e.me, {
             target: b.target as ThreadTarget,
@@ -359,25 +330,21 @@ export function createServer(opts: ServerOptions): LocalServer {
       handle: (e, m, b) => {
         const id = num(m[1]);
         const round = e.reviews.submit(id, e.me, { verdict: b.verdict as Verdict | undefined, body: str(b.body), scope: str(b.scope) as RoundScope | undefined });
-        // A human's round notifies the owner, like a reviewer's.
         tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
         return round;
       },
     },
     {
-      // Human decision: approve the last publication. The owner is notified (approved event).
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/approve$/,
       handle: (e, m, b) => {
         const id = num(m[1]);
-        // The publication the human is looking at: refused if the owner has published since.
         const round = e.reviews.approve(id, e.me, req(b.publication, "publication"), str(b.body) ?? "");
         tell(e.project.id, e, id, roundEvent(e.reviews.get(id), round));
         return round;
       },
     },
     {
-      // Human decision: relaunch reviewers. The owner is notified so it launches new reviewers.
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/relaunch$/,
       handle: (e, m) => {
@@ -388,7 +355,6 @@ export function createServer(opts: ServerOptions): LocalServer {
       },
     },
     {
-      // PR preview (lr create-pr --dry-run): command, body, and what the branch is missing.
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/pr\/preview$/,
       readOnly: true,
@@ -403,7 +369,6 @@ export function createServer(opts: ServerOptions): LocalServer {
       handle: (e, m) => createPr(e.reviews, e.reviews.get(num(m[1])), opts.gh),
     },
     {
-      // Branch gone: the local branches the review can be attached to.
       method: "GET",
       pattern: /^\/reviews\/(\d+)\/branches$/,
       handle: (e, m) => ({ branches: e.reviews.linkCandidates(num(m[1])), current: g.currentBranch(e.project.path) }),
@@ -416,7 +381,6 @@ export function createServer(opts: ServerOptions): LocalServer {
     {
       method: "GET",
       pattern: /^\/reviews\/(\d+)\/media\/([^/]+)$/,
-      // The id is checked by the core (`^[0-9a-f]{12}\.(png|jpe?g|…)$`) before any disk access.
       handle: (e, m) => {
         const file = e.reviews.mediaFile(num(m[1]), m[2]!);
         return new RawFile(file, MEDIA_MIME[extOf(file)] ?? "application/octet-stream");
@@ -468,7 +432,6 @@ export function createServer(opts: ServerOptions): LocalServer {
         send(rs, 200, result);
         if (!readOnly) {
           const [cp, cid] = changed;
-          // A creation has no number in the URL yet: it is in the response.
           const created = (result as { id?: unknown } | null)?.id;
           const rid = cid ?? (typeof created === "number" ? created : null);
           const e = cp && rid ? entries.get(cp) : undefined;
@@ -493,7 +456,6 @@ export function createServer(opts: ServerOptions): LocalServer {
     }
   });
 
-  /* New commits: we compare the branch heads of the open projects. */
   const seen = new Map<string, string>();
   const poll =
     opts.pollMs === 0
@@ -518,7 +480,6 @@ export function createServer(opts: ServerOptions): LocalServer {
     for (const c of clients) c.write(": ping\n\n");
   }, 25_000);
 
-  // New version known: the open pages re-read /api/update.
   const unsubscribe = opts.updates?.subscribe(() => {
     for (const c of clients) c.write("event: update\ndata: {}\n\n");
   });
@@ -544,7 +505,6 @@ export function createServer(opts: ServerOptions): LocalServer {
   };
 }
 
-/** Owner of the branch chosen in the UI (often an agent). */
 function authorOf(v: unknown): Actor {
   const a = v as { name?: unknown; agent?: unknown };
   const name = typeof a?.name === "string" ? a.name.trim() : "";
@@ -567,14 +527,12 @@ function send(rs: http.ServerResponse, status: number, data: unknown) {
   rs.end(body);
 }
 
-/** Serves a media file, with the partial requests (Range) videos need to seek. */
 function sendFile(rq: http.IncomingMessage, rs: http.ServerResponse, f: RawFile) {
   const size = statSync(f.file).size;
   const headers = {
     "content-type": f.type,
     "x-content-type-options": "nosniff",
     "content-security-policy": "default-src 'none'",
-    // Content addressed by its hash: it never changes.
     "cache-control": "private, max-age=31536000, immutable",
     "accept-ranges": "bytes",
   };
@@ -640,7 +598,6 @@ function serveStatic(webDir: string | null, pathname: string, rs: http.ServerRes
   rs.end(readFileSync(file));
 }
 
-/** Listens on 127.0.0.1, trying the next ports if the requested one is taken. */
 export function listen(server: http.Server, port: number, tries = 20): Promise<number> {
   return new Promise((resolve, reject) => {
     const attempt = (p: number, left: number) => {

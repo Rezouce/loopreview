@@ -8,25 +8,15 @@ import type { Review, ReviewSummary } from "./model.ts";
 import { ReviewError, type Reviews } from "./reviews.ts";
 import { Share } from "./share.ts";
 
-/**
- * Creating the GitHub pull request, shared by `lr create-pr` and the web UI's "Create PR" button:
- * same refusals, same body, same gh command, then sharing of the review.
- */
-
 export interface PrPlan {
   review: Review;
   summary: ReviewSummary;
-  /** PR body (Markdown). */
   body: string;
-  /** gh arguments, without the body (`--body-file` is added at creation). */
   args: string[];
-  /** The command as displayed, with `--body-file <body>`. */
   command: string;
-  /** Why the branch is not ready to be the PR head (not pushed, not up to date), or null. */
   notPushed: string | null;
 }
 
-/** Runs gh: replaced in tests, which have no GitHub. */
 export type GhRunner = (args: string[], cwd: string) => { status: number | null; stdout: string; stderr: string; error?: NodeJS.ErrnoException };
 
 export const runGh: GhRunner = (args, cwd) => {
@@ -34,7 +24,6 @@ export const runGh: GhRunner = (args, cwd) => {
   return { status: res.status, stdout: res.stdout ?? "", stderr: res.stderr ?? "", error: res.error as NodeJS.ErrnoException | undefined };
 };
 
-/** Is the branch pushed and up to date on its upstream? If not, the command that does it. */
 export function branchPushed(root: string, branch: string): string | null {
   let upstream: string;
   try {
@@ -47,14 +36,8 @@ export function branchPushed(root: string, branch: string): string | null {
   return null;
 }
 
-/**
- * What creating the PR would do: refused if the local branch is behind the published head or if the
- * review is not ready (the message says why). An unpushed branch is not a refusal here (the preview
- * flags it), only at creation.
- */
 export function planPr(reviews: Reviews, r: Review): PrPlan {
   const s = reviews.summary(r);
-  // Without a branch, there is no upstream and no PR head: it must be linked first.
   if (s.branchMissing) {
     throw new ReviewError(
       `The branch ${r.head} no longer exists here: link the review to a local branch (Activity tab of lr serve, ` +
@@ -62,7 +45,6 @@ export function planPr(reviews: Reviews, r: Review): PrPlan {
       409,
     );
   }
-  // Nothing is lost, but the PR would start from a branch that lacks what was reviewed.
   if (s.branchBehind) {
     const head = r.revisions.find((x) => x.n === s.published)!.head;
     throw new ReviewError(`The local branch ${r.head} is behind the published head. ${behindAdvice(head)}`, 409);
@@ -81,11 +63,9 @@ export function planPr(reviews: Reviews, r: Review): PrPlan {
 
 export interface PrResult {
   url: string;
-  /** Sharing of the review after the PR: a failure is reported, it does not cancel the PR. */
   share: { remote: string | null } | { error: string };
 }
 
-/** Creates the PR with gh, then pushes the review (`Share.push`). */
 export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrResult {
   const plan = planPr(reviews, r);
   if (plan.notPushed) throw new ReviewError(plan.notPushed, 409);

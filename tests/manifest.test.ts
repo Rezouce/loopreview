@@ -9,7 +9,6 @@ import {
 import { importMedia, inspectMedia, MEDIA_MAX_BYTES, MEDIA_WARN_BYTES, sniff } from "../src/core/media.ts";
 import type { Manifest } from "../src/core/model.ts";
 
-/** The reference example, with files whose line counts are known. */
 const EXAMPLE = {
   version: 1,
   review: "code",
@@ -47,7 +46,6 @@ const EXAMPLE = {
 const env: ValidateEnv = {
   lineCount: (p) => ({ "src/comments/service.ts": 50, "tests/comments.test.ts": 60, "src/models/comment.ts": 10 })[p] ?? null,
   media: () => null,
-  // The shape tests below do not write `review`: it has its own test.
   requireReview: false,
 };
 const errorsOf = (m: unknown, e: ValidateEnv = env) => validateManifest(m, e).errors;
@@ -68,7 +66,6 @@ describe("manifest validation", () => {
     const arch = validateManifest({ ...EXAMPLE, review: "architecture" }, env).errors;
     expect(arch.map((e) => e.path)).toEqual(["symbols"]);
     expect(arch[0]!.message).toContain("not allowed in an architecture review");
-    // A shared snapshot reads manifests saved before the field existed.
     expect(validateManifest({ version: 1, summary: "x" }, { requireReview: false }).errors).toEqual([]);
   });
 
@@ -78,7 +75,6 @@ describe("manifest validation", () => {
     expect(manifest!.diagrams![0]!.edges![0]!.status).toBe("unchanged");
     expect(manifest!.symbols![0]!.tests[0]!.endLine).toBe(40);
     expect(manifest!.symbols![1]).toMatchObject({ endLine: 1, tests: [] });
-    // The input is not modified.
     expect((EXAMPLE.symbols[1] as { endLine?: number }).endLine).toBeUndefined();
   });
 
@@ -318,7 +314,6 @@ describe("media", () => {
     expect(after).toMatch(/^[0-9a-f]{12}\.webm$/);
     expect(readFileSync(join(store, before!))).toEqual(PNG);
     expect(m.media![0]!.before).toBe("a.png");
-    // Sent back after `lr describe --show`: nothing is copied again.
     rmSync(join(dir, "a.png"));
     expect(importMedia(out, dir, store).media![0]!.before).toBe(before);
     expect(existsSync(join(store, before!))).toBe(true);

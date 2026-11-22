@@ -2,12 +2,6 @@ import dagre from "@dagrejs/dagre";
 import type { DiagramEdge, DiagramNode, DiagramStatus, ManifestDiagram } from "../src/core/model.ts";
 import { esc } from "./util.ts";
 
-/**
- * Manifest diagrams: filtering by mode, automatic layout (dagre) and SVG rendering.
- * Layout and filtering are pure functions, tested without a browser.
- */
-
-/** Changes: before and after side by side (the "changes" layout, with everything, bounds the zoom). Before: without the additions. After: without the removals. */
 export type DiagramMode = "changes" | "before" | "after";
 export const DIAGRAM_MODES: [DiagramMode, string][] = [
   ["changes", "Changes"],
@@ -25,10 +19,7 @@ export function filterDiagram(d: ManifestDiagram, mode: DiagramMode): { nodes: D
   return { nodes, edges };
 }
 
-/* ---------- dimensions ---------- */
-
 const PAD = 14;
-/** Average character width: label (12.5 px, bold), note (11 px), edge label (11 px). */
 const LABEL_CH = 7.4;
 const NOTE_CH = 6.3;
 const EDGE_CH = 6.2;
@@ -40,7 +31,6 @@ export const clip = (s: string, max: number) => (s.length > max ? s.slice(0, Mat
 export interface NodeBox {
   width: number;
   height: number;
-  /** Displayed texts, clipped to the box width. */
   label: string;
   note?: string;
 }
@@ -53,14 +43,11 @@ export function nodeBox(n: DiagramNode): NodeBox {
   return { width, height: n.note ? 52 : 36, label: fit(label, LABEL_CH), ...(n.note ? { note: fit(n.note, NOTE_CH) } : {}) };
 }
 
-/* ---------- placement ---------- */
-
 export interface LayoutInput {
   nodes: (DiagramNode & NodeBox & { fullLabel: string })[];
   edges: (DiagramEdge & { key: string; labelText?: string; width: number; height: number })[];
 }
 
-/** What dagre receives for a diagram and a mode: visible nodes with their size, visible edges. */
 export function layoutInput(d: ManifestDiagram, mode: DiagramMode): LayoutInput {
   const { nodes, edges } = filterDiagram(d, mode);
   return {
@@ -87,9 +74,7 @@ export interface Point {
 export interface DiagramLayout {
   width: number;
   height: number;
-  /** x, y: center of the node. */
   nodes: (LayoutInput["nodes"][number] & Point)[];
-  /** at: center of the edge label. */
   edges: (LayoutInput["edges"][number] & { points: Point[]; at?: Point })[];
 }
 
@@ -116,11 +101,8 @@ export function layoutDiagram(input: LayoutInput): DiagramLayout {
   };
 }
 
-/* ---------- rendering ---------- */
-
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
-/** Smooth curve passing near dagre's points (same idea as a simple B-spline). */
 export function edgePath(points: Point[]): string {
   if (!points.length) return "";
   const [p0, ...rest] = points;
@@ -136,15 +118,11 @@ export function edgePath(points: Point[]): string {
 }
 
 export interface SvgOptions {
-  /** Unique prefix of the ids (markers): several diagrams live in the same page. */
   uid: string;
   diagramId: string;
   mode: DiagramMode;
-  /** Unresolved threads on the node or on its component. */
   badge: (n: DiagramNode) => number;
-  /** Selected node, and selected component (its nodes are highlighted). */
   selected: { node?: string; component?: string };
-  /** Displayed width in pixels; null: fitted to the box. */
   zoom: number | null;
 }
 

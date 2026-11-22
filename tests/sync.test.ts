@@ -42,7 +42,6 @@ function review(): Review {
   };
 }
 
-/** A published (or draft) thread anchored on revision n. */
 function addThread(r: Review, o: { uid: string; author: Actor; at: string; body: string; revision?: number; draft?: boolean }): Thread {
   const t: Thread = {
     id: r.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
@@ -99,7 +98,6 @@ function addRound(r: Review, o: { uid: string; author: Actor; at: string; thread
 }
 
 const snap = (r: Review): Snapshot => exportReview(r);
-/** The local review without what changes on every write. */
 const local = (r: Review) => stableJson({ ...r, updatedAt: "" });
 
 describe("ids", () => {
@@ -143,7 +141,6 @@ describe("export", () => {
     expect(all).not.toContain('"draft"');
     expect(all).not.toContain('"status"');
     expect(Object.keys(s.threads[0]!)).not.toContain("id");
-    // Revisions are named by their head sha.
     expect(s.threads[0]!.revision).toBe(H1);
   });
 
@@ -179,16 +176,13 @@ describe("export", () => {
 });
 
 describe("merge", () => {
-  /** A and B start from the same state, then each adds things on its own side. */
   function diverge() {
     const a = review();
     const t1 = addThread(a, { uid: "t1t1t1t1t1", author: claude, at: at(1), body: "Fields not escaped" });
     addRound(a, { uid: "r1r1r1r1r1", author: claude, at: at(1), threads: [t1] });
     const b = reviewFromSnapshot(7, snap(a));
-    // A: the owner marks it fixed.
     const fa = addReply(a, a.threads[0]!, { uid: "cacacacaca", author: codex, at: at(3), body: "Escaped", action: "fixed" });
     addRound(a, { uid: "r2r2r2r2r2", author: codex, at: at(3), replies: [[a.threads[0]!, fa]] });
-    // B: a reviewer resolves later, opens another thread and changes the title.
     const rb = addReply(b, b.threads[0]!, { uid: "cbcbcbcbcb", author: human, at: at(5), action: "resolve" });
     const t2 = addThread(b, { uid: "t2t2t2t2t2", author: human, at: at(4), body: "What about the tests?" });
     addRound(b, { uid: "r3r3r3r3r3", author: human, at: at(5), threads: [t2], replies: [[b.threads[0]!, rb]] });
@@ -203,14 +197,11 @@ describe("merge", () => {
     expect(m.threads.map((t) => t.uid).sort()).toEqual(["t1t1t1t1t1", "t2t2t2t2t2"]);
     const t1 = m.threads.find((t) => t.uid === "t1t1t1t1t1")!;
     expect(t1.comments.map((c) => c.body || c.action)).toEqual(["Fields not escaped", "Escaped", "resolve"]);
-    // fixed (A, 10:03) then resolve (B, 10:05): resolved, on both machines.
     expect(t1.status).toBe("resolved");
     expect(mergeSnapshot(b, snap(a)).threads.find((t) => t.uid === "t1t1t1t1t1")!.status).toBe("resolved");
-    // The imported thread takes the next T number, its comments new local numbers.
     const t2 = m.threads.find((t) => t.uid === "t2t2t2t2t2")!;
     expect(t2.id).toBe(2);
     expect(t2.draft).toBe(false);
-    // Rounds sorted by date, references by local numbers.
     expect(m.rounds.map((x) => x.uid)).toEqual(["r1r1r1r1r1", "r2r2r2r2r2", "r3r3r3r3r3"]);
     const r3 = m.rounds.at(-1)!;
     expect(r3.threadIds).toEqual([t2.id]);
@@ -236,9 +227,7 @@ describe("merge", () => {
     a.state = "closed";
     a.metaAt = at(8);
     const m = mergeSnapshot(b, snap(a));
-    // Last write wins for the whole block: title and state come from A.
     expect([m.title, m.state, m.metaAt]).toEqual(["Export CSV", "closed", at(8)]);
-    // On a tie, the choice does not depend on the order.
     b.metaAt = at(8);
     expect(mergeSnapshot(a, snap(b)).title).toBe(mergeSnapshot(b, snap(a)).title);
   });
@@ -246,7 +235,6 @@ describe("merge", () => {
   it("unions revisions by sha and renumbers local references", () => {
     const a = review();
     const b = reviewFromSnapshot(3, snap(a));
-    // A only saw H3 (10:30); B saw H2 (10:20) before.
     a.revisions.push({ n: 2, head: H3, base: B0, at: at(30) });
     const ta = addThread(a, { uid: "tatatatata", author: claude, at: at(31), body: "on H3", revision: 2 });
     addRound(a, { uid: "rarararara", author: claude, at: at(31), threads: [ta] });
@@ -264,7 +252,6 @@ describe("merge", () => {
     expect(m.threads.find((t) => t.uid === "tbtbtbtbtb")!.revision).toBe(2);
     expect(m.rounds[0]!.revision).toBe(3);
     expect(m.manifests[0]!.revision).toBe(3);
-    // Same head seen on both machines at different times: a single revision, the first one.
     const c = reviewFromSnapshot(4, snap(a));
     c.revisions = [c.revisions[0]!, { n: 2, head: H3, base: B0, at: at(35) }];
     expect(mergeSnapshot(c, snap(a)).revisions.map((v) => [v.head, v.at])).toEqual([
@@ -291,7 +278,6 @@ describe("merge", () => {
 
   it("does not depend on the import order", () => {
     const { a, b } = diverge();
-    // A third machine C with one more manifest and revision.
     const c = reviewFromSnapshot(9, snap(a));
     c.revisions.push({ n: 2, head: H2, base: B0, at: at(2) });
     c.manifests.push({ n: 1, uid: "mcmcmcmcmc", revision: 2, at: at(2), author: codex, data: { version: 1, summary: "C" } });
@@ -301,7 +287,6 @@ describe("merge", () => {
     const bac = mergeSnapshot(mergeSnapshot(mergeSnapshot(base, snap(b)), snap(a)), snap(c));
     expect(contentKey(cba)).toBe(contentKey(ab));
     expect(contentKey(bac)).toBe(contentKey(ab));
-    // Both machines converge after one exchange in each direction.
     const a2 = mergeSnapshot(a, snap(b));
     const b2 = mergeSnapshot(b, snap(a));
     expect(contentKey(a2)).toBe(contentKey(b2));
@@ -316,11 +301,9 @@ describe("merge", () => {
     const m = mergeSnapshot(a, snap(b));
     const mt1 = m.threads.find((t) => t.uid === t1.uid)!;
     expect(mt1.comments.at(-1)).toMatchObject({ uid: draft.uid, draft: true });
-    // Published status: resolved (B); A's draft reopens it, and deleting the draft will restore "resolved".
     expect(mt1.status).toBe("open");
     expect(mt1.comments.at(-1)!.prevStatus).toBe("resolved");
     expect(m.threads.find((t) => t.uid === draftThread.uid)).toMatchObject({ draft: true, id: draftThread.id });
-    // And none of this goes into the snapshot.
     expect(contentKey(m)).toBe(contentKey(mergeSnapshot(b, snap(a))));
   });
 
@@ -348,10 +331,8 @@ describe("participants and relaunch", () => {
     expect(s.threads[0]!.author).toEqual({ name: "reviewer 1", agent: true, pid: rev1.pid });
     expect(s.rounds[0]!.author.pid).toBe(rev1.pid);
     const b = reviewFromSnapshot(3, s);
-    // reviewer 1 joined before the relaunch: reading the snapshot stops it (relaunched).
     expect(b.participants).toEqual([owner, { ...rev1, stopped: { at: at(9), reason: "relaunched" } }]);
     expect(b.relaunchedAt).toBe(at(9));
-    // A snapshot written before participants existed can still be read.
     const files = snapshotFiles(snap(review()));
     const meta = JSON.parse(files.get("review.json")!);
     delete meta.participants;
@@ -377,7 +358,6 @@ describe("participants and relaunch", () => {
       expect(m.relaunchedAt).toBe(at(7));
     }
     expect(contentKey(ab)).toBe(contentKey(ba));
-    // A stop is never undone: a snapshot without the stop does not remove it.
     const c = review();
     c.participants = [owner, rev1];
     expect(mergeSnapshot(ab, snap(c)).participants[1]!.stopped).toEqual({ at: at(5), reason: "stopped" });
@@ -385,8 +365,6 @@ describe("participants and relaunch", () => {
   });
 
   it("on merge, stops the reviewers their machine let join before the relaunch, without comparing clocks", () => {
-    // The human relaunches on A at 10:09 (A's clock). Machine B's clock is behind: its reviewer joins at
-    // 10:08 by B's clock, after receiving the relaunch (knownRelaunch). Another one, on B, joined before it.
     const a = review();
     a.participants = [owner, rev1];
     a.relaunchedAt = at(9);
@@ -395,7 +373,6 @@ describe("participants and relaunch", () => {
     const b = review();
     b.participants = [owner, late, before];
     b.relaunchedAt = at(9);
-    // Exported and read back with the snapshot.
     expect(parseSnapshot(snapshotFiles(snap(b))).review.participants.find((p) => p.pid === late.pid)!.knownRelaunch).toBe(at(9));
     const ab = mergeSnapshot(a, snap(b));
     const ba = mergeSnapshot(b, snap(a));
@@ -408,7 +385,6 @@ describe("participants and relaunch", () => {
       expect(by(rev1.pid).stopped).toEqual({ at: at(9), reason: "relaunched" });
     }
     expect(contentKey(ab)).toBe(contentKey(ba));
-    // A relaunch more recent than the one it knew stops it too.
     const c = review();
     c.participants = [owner];
     c.relaunchedAt = at(12);
@@ -416,7 +392,6 @@ describe("participants and relaunch", () => {
   });
 
   it("tells apart two same-name participants from two machines, the same way everywhere", () => {
-    // Each machine has its own "reviewer 1"; B's joined later.
     const a = review();
     a.participants = [owner, rev1];
     const b = review();
@@ -425,7 +400,6 @@ describe("participants and relaunch", () => {
     const ba = mergeSnapshot(b, snap(a));
     for (const m of [ab, ba]) expect(m.participants.map((p) => p.name)).toEqual(["owner", "reviewer 1", `Reviewer 1 (${rev2.pid.slice(0, 4)})`]);
     expect(contentKey(ab)).toBe(contentKey(ba));
-    // Idempotent: merging again renames nothing more.
     expect(mergeSnapshot(ab, snap(ba)).participants.map((p) => p.name)).toEqual(ab.participants.map((p) => p.name));
     expect(mergeSnapshot(ab, snap(b)).participants.map((p) => p.name)).toEqual(ab.participants.map((p) => p.name));
   });
@@ -448,7 +422,6 @@ describe("general threads and missions", () => {
     expect(b.threads[0]).toMatchObject({ target: { type: "review" }, status: "open" });
     expect(b.participants[1]!.mission).toBe("Test the whole UI.");
     expect(contentKey(mergeSnapshot(b, snap(a)))).toBe(contentKey(b));
-    // An invalid mission is refused, an empty one reads as none.
     const bad = snapshotFiles(snap(a));
     const meta = JSON.parse(bad.get("review.json")!);
     bad.set("review.json", JSON.stringify({ ...meta, participants: [owner, { ...rev1, mission: 3 }] }));

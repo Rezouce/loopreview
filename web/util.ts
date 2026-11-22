@@ -1,9 +1,6 @@
-/** Pure UI functions: escaping, minimal Markdown, syntax highlighting, word diff. */
-
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-/** Minimal, safe Markdown: code blocks, `code`, **bold**, http(s) links, line breaks. */
 export function md(src: string): string {
   const parts = src.split(/(```[\s\S]*?```|~~~~[\s\S]*?~~~~)/g);
   return parts
@@ -32,7 +29,6 @@ const KW = new Set(
 const HASH_COMMENT = /\.(py|rb|sh|bash|zsh|ya?ml|toml|ps1|r|pl|conf|ini|dockerfile|mk|makefile)$|(^|\/)(Dockerfile|Makefile)$/i;
 const CODE = /\.(ts|tsx|js|jsx|mjs|cjs|json|py|rb|go|rs|java|kt|cs|php|c|h|cpp|hpp|swift|css|scss|sh|ps1|ya?ml|toml|sql|vue|svelte|dart|scala|lua)$|(^|\/)(Dockerfile|Makefile)$/i;
 
-/** Light highlighting (keywords, strings, numbers, comments) and marking of changed words. */
 export function hl(text: string, path: string, range: [number, number] | null): string {
   const n = text.length;
   if (!n) return "";
@@ -74,7 +70,6 @@ export function hl(text: string, path: string, range: [number, number] | null): 
   return h;
 }
 
-/** Invisible or bidirectional control characters: shown in plain text, since they can hide code. */
 const INVISIBLE = /[­​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
 export const showInvisible = (html: string) =>
   html.replace(INVISIBLE, (ch) => {
@@ -82,7 +77,6 @@ export const showInvisible = (html: string) =>
     return `<span class="inv" title="Invisible character U+${code}">U+${code}</span>`;
   });
 
-/** Changed range between two paired lines, aligned on words. Null if almost everything changes. */
 export function wdiff(a: string, b: string): [[number, number], [number, number]] | null {
   const m = Math.min(a.length, b.length);
   let p = 0;
@@ -106,5 +100,4 @@ export function ago(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-US", { day: "numeric", month: "short" });
 }
 
-/** "1 thread", "0 threads", "2 threads" (English rule: singular only for exactly 1). */
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;

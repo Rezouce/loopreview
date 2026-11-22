@@ -34,7 +34,6 @@ export function git(cwd: string, args: string[], input?: string | Buffer, env?: 
   return run(cwd, args, input, env).toString("utf8");
 }
 
-/** Raw output (a blob's binary content, for example). */
 export function gitBuffer(cwd: string, args: string[], input?: string | Buffer): Buffer {
   return run(cwd, args, input);
 }
@@ -54,7 +53,6 @@ export function repoRoot(cwd: string): string {
   return out.trim();
 }
 
-/** Git folder shared by all worktrees: reviews are shared there. */
 export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }
@@ -98,7 +96,6 @@ export function branches(cwd: string): BranchInfo[] {
     });
 }
 
-/** Head of each local branch, in a single call. */
 export function branchHeads(cwd: string): Map<string, string> {
   return new Map(branches(cwd).map((b) => [b.name, b.sha]));
 }
@@ -118,11 +115,6 @@ export function userName(cwd: string): string {
   return out?.trim() || userInfo().username;
 }
 
-/*
- * Results that depend only on full SHAs, hence immutable: the review view asks for them again on
- * every reload, and on Windows each git process costs several tens of milliseconds.
- * Bounded cache, the oldest entry leaves first.
- */
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const memo = new Map<string, unknown>();
 const MEMO_MAX = 200;
@@ -166,12 +158,10 @@ export function fileLines(content: string): string[] {
   return lines.map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
 }
 
-/** Line counts of several blobs, in a single git process. */
 const lineCounts = new Map<string, number>();
 export function blobLineCounts(cwd: string, blobs: string[]): Map<string, number> {
   const res = new Map<string, number>();
   const all = [...new Set(blobs.filter((b) => b && !/^0+$/.test(b)))];
-  // A blob given by its full sha never changes: its line count is kept (bounded like the rest).
   const wanted: string[] = [];
   for (const b of all) {
     const n = FULL_SHA.test(b) ? lineCounts.get(`${cwd}\0${b}`) : undefined;
@@ -217,7 +207,6 @@ export function commitsBetween(cwd: string, from: string, to: string): CommitInf
 
 export function countCommits(cwd: string, from: string, to: string): number | null {
   const args = ["rev-list", "--count", `${from}..${to}`];
-  // A failure (missing commit) is not kept: it can succeed after a fetch.
   const key = `${cwd}\0${args.join("\0")}`;
   const keep = immutable(from, to);
   if (keep && memo.has(key)) return remember(key, () => 0);
@@ -231,11 +220,9 @@ export function isAncestor(cwd: string, a: string, b: string): boolean {
   return tryGit(cwd, ["merge-base", "--is-ancestor", a, b]) !== null;
 }
 
-/** The commit exists in the repository (an imported review can cite commits not fetched yet). */
 const knownCommits = new Set<string>();
 export function hasCommit(cwd: string, sha: string): boolean {
   if (!/^[0-9a-f]{4,64}$/.test(sha)) return false;
-  // Only presence is kept: a missing commit can arrive with the next fetch.
   const key = `${cwd}\0${sha}`;
   if (knownCommits.has(key)) return true;
   const ok = tryGit(cwd, ["cat-file", "-e", `${sha}^{commit}`]) !== null;
@@ -246,21 +233,18 @@ export function hasCommit(cwd: string, sha: string): boolean {
   return ok;
 }
 
-/** Local branches that contain a commit (empty if the commit is missing). */
 export function branchesContaining(cwd: string, sha: string): string[] {
   if (!hasCommit(cwd, sha)) return [];
   const out = tryGit(cwd, ["for-each-ref", "--contains", sha, "refs/heads", "--format=%(refname:short)"]);
   return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
-/** Refs (under the given prefixes, e.g. refs/heads, refs/remotes) that contain a commit. */
 export function refsContaining(cwd: string, sha: string, prefixes: string[]): string[] {
   if (!hasCommit(cwd, sha)) return [];
   const out = tryGit(cwd, ["for-each-ref", "--contains", sha, "--format=%(refname)", ...prefixes]);
   return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
-/** Commits a ref has pointed to (its reflog), empty without a reflog (disabled or expired). */
 export function reflog(cwd: string, ref: string): string[] {
   const out = tryGit(cwd, ["reflog", "show", "--format=%H", ref, "--"]);
   return (out ?? "").split("\n").map((l) => l.trim()).filter(Boolean);
@@ -270,7 +254,6 @@ export function remotes(cwd: string): string[] {
   return git(cwd, ["remote"]).split("\n").map((l) => l.trim()).filter(Boolean);
 }
 
-/** Boolean value from the git config (false if missing). */
 export function configBool(cwd: string, key: string): boolean {
   const out = tryGit(cwd, ["config", "--type=bool", "--get", key]);
   return out?.trim() === "true";
@@ -281,13 +264,11 @@ export function configValue(cwd: string, key: string): string | null {
   return out?.trim() || null;
 }
 
-/** Value of a full ref (refs/…), or null. */
 export function readRef(cwd: string, ref: string): string | null {
   const out = tryGit(cwd, ["rev-parse", "--verify", "--quiet", ref]);
   return out ? out.trim() : null;
 }
 
-/** Content of several blobs, in a single git process. Missing objects are skipped. */
 export function catBlobs(cwd: string, shas: string[]): Map<string, Buffer> {
   const res = new Map<string, Buffer>();
   const wanted = [...new Set(shas)];
@@ -308,7 +289,6 @@ export function catBlobs(cwd: string, shas: string[]): Map<string, Buffer> {
   return res;
 }
 
-/** Objects already in the repository, among those requested. */
 export function existingObjects(cwd: string, shas: string[]): Set<string> {
   const wanted = [...new Set(shas)];
   if (!wanted.length) return new Set();

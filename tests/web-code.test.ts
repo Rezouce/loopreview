@@ -22,7 +22,6 @@ const mv = {
   ],
 } as unknown as ManifestView;
 
-/** In-memory storage, or one that throws as in strict private browsing. */
 function memory(fail = false): Storage {
   const m = new Map<string, string>();
   return {
@@ -46,7 +45,6 @@ describe("UI: Code tab", () => {
       codeGroups: [{ id: "a", files: ["src/a.ts"] }, { id: null, files: ["tests/b.test.ts"] }],
       hiddenTests: ["tests/a.test.ts"],
     });
-    // The original view is not changed.
     expect(view.codeGroups).toEqual([{ id: "a", files: ["src/a.ts"] }]);
   });
 
@@ -77,7 +75,6 @@ describe("UI: Code tab", () => {
       { id: "comments", paths: ["src/comments/service.ts", "src/comments/model.ts"] },
       { id: null, paths: ["config/app.json", "tests/comments.test.ts"] },
     ]);
-    // A group emptied by the filter disappears; the hidden test appears in no group.
     expect(codeSections(view, "components", ["config/app.json", "tests/articles.test.ts"])).toEqual([{ id: null, paths: ["config/app.json"] }]);
     expect(codeSections({ codeGroups: null }, "components", all)).toEqual([{ id: undefined, paths: all }]);
   });
@@ -119,7 +116,6 @@ describe("UI: Code tab", () => {
     const files = ["src/comments/service.ts", "tests/comments.test.ts"].map((path) => ({ path }) as FileView);
     const manifest = { current: { data: { version: 1, components: [{ id: "comments", name: "C", status: "added", files: ["src/comments/**", "tests/**"] }] } } } as ManifestView;
     expect(componentPaths({ ...view, files, manifest } as Pick<ReviewView, "codeGroups" | "files" | "manifest">, "comments")).toEqual(groups[0]!.files);
-    // Without grouping: the component's patterns.
     expect(componentPaths({ codeGroups: null, files, manifest }, "comments")).toEqual(["src/comments/service.ts", "tests/comments.test.ts"]);
     expect(componentPaths({ codeGroups: groups, files, manifest }, "absent")).toEqual([]);
   });

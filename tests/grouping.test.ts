@@ -6,7 +6,6 @@ const add = (n: number, text = "x"): DiffLine => ({ t: "+", o: null, n, text });
 const del = (o: number, text = "x"): DiffLine => ({ t: "-", o, n: null, text });
 const ctx = (o: number, n: number): DiffLine => ({ t: " ", o, n, text: "c" });
 
-/** A diff file with a single hunk; `newStart` is the first new-side line of the hunk. */
 function file(path: string, lines: DiffLine[], extra: Partial<FileDiff> = {}): FileDiff {
   const news = lines.filter((l) => l.n !== null).map((l) => l.n!);
   const olds = lines.filter((l) => l.o !== null).map((l) => l.o!);
@@ -61,7 +60,6 @@ describe("grouping code by component", () => {
   });
 
   it("hides a test file whose changed lines are all in declared tests", () => {
-    // Two added tests (9-12 and 14-18) separated by blank lines: blank lines do not count.
     const t = file("tests/articles.test.ts", [ctx(7, 7), add(8, ""), ...[9, 10, 11, 12].map((n) => add(n)), add(13, "  "), ...[14, 15, 16, 17, 18].map((n) => add(n))]);
     const symbols = [sym("src/services/articles.ts", [test("tests/articles.test.ts", 9, 12), test("tests/articles.test.ts", 14, 18)])];
     const g = groupFiles(manifest(), symbols, [file("src/services/articles.ts", [add(2)]), t])!;
@@ -152,7 +150,6 @@ describe("changed lines covered by tests", () => {
   it("does not hide the deletion of a moved helper, even replaced by an import", () => {
     const moved = file("t.ts", [ctx(1, 1), del(2, "function makeComment() {"), del(3, "  return {};"), del(4, "}"), add(2, 'import { makeComment } from "./helpers";'), ctx(5, 3)]);
     expect(changesCovered(moved, [{ start: 10, end: 20 }])).toBe(false);
-    // A test renamed just below does not cover the beforeEach deleted above it.
     const setup = file("t.ts", [
       ctx(9, 9),
       del(10, "beforeEach(() => {"),
@@ -163,18 +160,14 @@ describe("changed lines covered by tests", () => {
       ctx(14, 11),
     ]);
     expect(changesCovered(setup, [{ start: 10, end: 13 }])).toBe(false);
-    // A line-for-line replacement inside a test stays covered.
     expect(changesCovered(file("t.ts", [ctx(9, 9), del(10, "expect(a).toBe(1);"), add(10, "expect(a).toBe(2);"), ctx(11, 11)]), [{ start: 9, end: 12 }])).toBe(true);
-    // Removing an unused import is still tolerated.
     expect(changesCovered(file("t.ts", [ctx(1, 1), del(2, 'import { x } from "x";'), ctx(3, 2)]), [{ start: 10, end: 20 }])).toBe(true);
   });
 
   it("computes multi-line imports hunk by hunk, context included", () => {
     const c = (o: number, n: number, text: string): DiffLine => ({ t: " ", o, n, text });
-    // A name added to an existing import: the opening and closing are in context.
     const name = file("t.ts", [c(1, 1, "import {"), c(2, 2, "  a,"), add(3, "  b,"), c(3, 4, '} from "x";')]);
     expect(changesCovered(name, [{ start: 10, end: 20 }])).toBe(true);
-    // An opening changed in one hunk does not close on a parenthesis of another hunk.
     const h1 = { oldStart: 1, oldCount: 2, newStart: 1, newCount: 2, header: "", lines: [del(1, "from app.models import ("), add(1, "from app.db.models import ("), c(2, 2, "    Comment,")] };
     const h2 = { oldStart: 30, oldCount: 0, newStart: 30, newCount: 3, header: "", lines: [add(30, "    db = make_db("), add(31, "        url,"), add(32, ")")] };
     const split: FileDiff = { ...file("t.py", []), hunks: [h1, h2], additions: 4, deletions: 1 };
@@ -197,7 +190,6 @@ describe("changed lines covered by tests", () => {
   it("covers a deletion in the middle of a test, not a deletion at its edge", () => {
     expect(changesCovered(file("t.ts", [ctx(6, 6), del(7), ctx(8, 7)]), ranges)).toBe(true);
     expect(changesCovered(file("t.ts", [ctx(9, 9), del(10), ctx(11, 10)]), ranges)).toBe(false);
-    // Replacement: the deleted lines follow the fate of the added lines of the same block.
     expect(changesCovered(file("t.ts", [ctx(4, 4), del(5), add(5), ctx(6, 6)]), ranges)).toBe(true);
   });
 

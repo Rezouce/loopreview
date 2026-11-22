@@ -2,12 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/*
- * All the temporary folders of a test run (the tests' own, and those lr creates
- * itself: lr-notify-*, lr-pr-*…) go into a single folder, deleted at the end. The test
- * processes start after this setup and inherit the variables: os.tmpdir() reads them again
- * on every call.
- */
 const VARS = ["TMPDIR", "TMP", "TEMP"] as const;
 
 export default function setup() {

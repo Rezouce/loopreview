@@ -9,11 +9,9 @@ import { ago, esc, plural } from "./util.ts";
 
 const root = document.getElementById("app")!;
 let current: { pid: string; id: number; view: ReturnType<typeof mountReview> } | null = null;
-/** Page shown outside a review: home or project. Used for live refresh. */
 let page: { kind: "home" } | { kind: "project"; pid: string } | null = null;
 let cleanup: (() => void) | null = null;
 let projects: ProjectInfo[] = [];
-/** Last update check of lr serve (banner on the project list). */
 let update: UpdateStatus | null = null;
 
 function navigate(hash: string) {
@@ -44,7 +42,6 @@ async function route() {
   teardown();
   const p = /^#\/p\/([0-9a-f]+)$/.exec(h);
   if (p) return renderProject(p[1]!);
-  // Old addresses (#/r/1): only one possible review if there is a single project.
   const legacy = /^#\/r\/(\d+)/.exec(h);
   if (legacy) {
     const list = await loadProjects().catch(() => []);
@@ -69,8 +66,6 @@ function bind(handler: (b: HTMLElement, e: MouseEvent) => void) {
   root.addEventListener("click", onClick);
   cleanup = () => root.removeEventListener("click", onClick);
 }
-
-/* ---------- home: the projects ---------- */
 
 async function renderHome() {
   page = { kind: "home" };
@@ -131,7 +126,6 @@ function projectCard(p: ProjectInfo) {
     <div class="pstats">${stats}</div></a>`;
 }
 
-/** Add dialog: a path to type or a folder to pick in the browser. */
 async function openAddProject() {
   const layer = document.createElement("div");
   layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Add a project" style="width:min(680px,100%)">
@@ -224,8 +218,6 @@ async function openAddProject() {
   await show();
 }
 
-/* ---------- a project: its reviews ---------- */
-
 let showClosed = false;
 
 async function renderProject(pid: string) {
@@ -236,7 +228,6 @@ async function renderProject(pid: string) {
   try {
     [info, list] = await Promise.all([A.me(), A.list(), loadProjects()]).then(([m, l]) => [m, l] as const);
   } catch (e) {
-    // A late load must not overwrite the page shown in the meantime.
     if (page?.kind !== "project" || page.pid !== pid) return;
     root.innerHTML = `<div class="page"><div class="phead"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="#/">Projects</a></div>
       <div class="rlist"><div class="empty"><h3>Project unavailable</h3>${esc((e as Error).message)}<p><a href="#/">Back to projects</a></p></div></div></div>`;
@@ -274,7 +265,6 @@ async function renderProject(pid: string) {
   });
 }
 
-/** "Sync" button: pull then push of every review, result in a toast. */
 async function syncProject(pid: string, btn: HTMLButtonElement) {
   btn.disabled = true;
   const label = btn.textContent;
@@ -378,13 +368,10 @@ async function openNew(pid: string) {
   layer.querySelector<HTMLSelectElement>("select")?.focus();
 }
 
-/* ---------- new version of LoopReview ---------- */
-
 function updateSlot() {
   return `<div id="upd">${updateBannerHTML(update, dismissedVersion())}</div>`;
 }
 
-/** Reloads the update status; an error leaves the banner as it is. */
 async function loadUpdate() {
   try {
     update = await projectsApi.update();
@@ -402,14 +389,11 @@ document.addEventListener("click", (e) => {
   document.getElementById("upd")?.replaceChildren();
 });
 
-/* ---------- live updates ---------- */
-
 function connect() {
   const es = new EventSource("/api/events");
   es.addEventListener("update", () => void loadUpdate());
   es.addEventListener("change", (ev) => {
     const { project, id, origin } = JSON.parse((ev as MessageEvent).data) as { project: string | null; id: number | null; origin?: string | null };
-    // Write from this tab: it already updated its view, reloading the whole review would only slow it down.
     if (origin === CLIENT_ID) return;
     if (document.querySelector("body > div > .overlay")) return;
     if (current) {

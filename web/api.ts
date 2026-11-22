@@ -3,10 +3,6 @@ import type { UpdateStatus } from "../src/core/update.ts";
 
 export type { UpdateStatus };
 
-/**
- * Id of this tab, sent with every request: the server sends it back in the change signal, and
- * the tab ignores the signals of its own writes (it already updated itself).
- */
 export const CLIENT_ID = Math.random().toString(36).slice(2, 12);
 
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
@@ -37,7 +33,6 @@ export interface DirListing {
   parent: string | null;
   repo: boolean;
   dirs: { name: string; path: string; repo: boolean }[];
-  /** Subfolders not listed (folder too large). */
   hidden: number;
   roots: string[];
 }
@@ -49,7 +44,6 @@ export interface BranchList {
 }
 
 export interface SyncResult {
-  /** null: no origin remote, the snapshots stay local. */
   remote: string | null;
   imported: number;
   updated: number;
@@ -59,10 +53,8 @@ export interface SyncResult {
 }
 
 export interface PrPreview {
-  /** The gh command, with `--body-file <body>`. */
   command: string;
   body: string;
-  /** What the branch is missing (not pushed, not up to date), or null. */
   notPushed: string | null;
 }
 
@@ -81,18 +73,15 @@ export const projectsApi = {
   add: (path: string) => call<{ project: ProjectInfo; existing: boolean }>("POST", "/api/projects", { path }),
   remove: (id: string) => call("DELETE", `/api/projects/${id}`),
   browse: (path?: string) => call<DirListing>("GET", `/api/fs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
-  /** Last update check of lr serve (null: nothing known, or disabled). */
   update: () => call<UpdateStatus | null>("GET", "/api/update"),
 };
 
-/** The calls of a project: everything goes through /api/p/<id>. */
 export function projectApi(pid: string) {
   const P = `/api/p/${pid}`;
   return {
     me: () => call<{ me: Actor; project: ProjectInfo }>("GET", `${P}/me`),
     branches: () => call<BranchList>("GET", `${P}/branches`),
     list: () => call<ReviewSummary[]>("GET", `${P}/reviews`),
-    /** Pull then push of every review (refs/loopreview/<uid>). */
     sync: () => call<SyncResult>("POST", `${P}/sync`),
     create: (b: { base: string; head: string; title?: string; description?: string; maxRounds?: number; author?: Actor }) =>
       call<{ id: number; existing: boolean }>("POST", `${P}/reviews`, b),
@@ -117,17 +106,12 @@ export function projectApi(pid: string) {
       call<{ markdown: string }>("POST", `${P}/reviews/${id}/preview`, { verdict, body, ...(scope ? { scope } : {}) }),
     submit: (id: number, verdict: Verdict | undefined, body: string, scope?: RoundScope) =>
       call<Round>("POST", `${P}/reviews/${id}/submit`, { verdict, body, ...(scope ? { scope } : {}) }),
-    /** Address of a manifest media (images and videos, range requests accepted). */
     mediaUrl: (id: number, mediaId: string) => `${P}/reviews/${id}/media/${encodeURIComponent(mediaId)}`,
     feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
-    /** Human decision: approve the displayed publication (refused if the owner published since). */
     approve: (id: number, publication: string, body = "") => call<Round>("POST", `${P}/reviews/${id}/approve`, { publication, body }),
-    /** Human decision: relaunch reviewers (the current reviewers no longer count). */
     relaunch: (id: number) => call<{ relaunchedAt: string }>("POST", `${P}/reviews/${id}/relaunch`, {}),
-    /** PR preview, like lr create-pr --dry-run. */
     prPreview: (id: number) => call<PrPreview>("POST", `${P}/reviews/${id}/pr/preview`, {}),
     createPr: (id: number) => call<PrCreated>("POST", `${P}/reviews/${id}/pr`, {}),
-    /** Local branches to reattach a review whose branch disappeared. */
     linkCandidates: (id: number) => call<LinkCandidates>("GET", `${P}/reviews/${id}/branches`),
     link: (id: number, branch: string) => call<{ head: string }>("POST", `${P}/reviews/${id}/link`, { branch }),
   };

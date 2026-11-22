@@ -11,15 +11,12 @@ import { VERSION } from "../src/core/version.ts";
 import { createServer, listen } from "../src/server/server.ts";
 import { dismissedVersion, dismissVersion, updateBannerHTML } from "../web/update.ts";
 
-/* No real network access: a fake registry on 127.0.0.1, and a temporary LR_HOME. */
-
 interface Registry {
   url: string;
   hits: http.IncomingMessage[];
   close: () => Promise<void>;
 }
 
-/** Fake npm registry: `reply` answers GET /loopreview/latest (or never answers). */
 async function registry(reply: (res: http.ServerResponse) => void): Promise<Registry> {
   const hits: http.IncomingMessage[] = [];
   const server = http.createServer((req, res) => {
@@ -132,7 +129,6 @@ describe("update check", () => {
       await reg.close();
       reg = null;
     }
-    // Registry unreachable (closed port).
     rmSync(join(home, "update.json"), { force: true });
     const closed = await registry(latest(NEWER));
     await closed.close();
@@ -160,12 +156,10 @@ describe("update check", () => {
     };
     const after = await check();
     expect(calls).toBe(2);
-    // The failure does not forget the known version, and also waits 24 h.
     expect(after).toMatchObject({ latest: NEWER, available: true });
     expect(readCache(envFor())).toMatchObject({ latest: NEWER, error: "network down" });
     await check();
     expect(calls).toBe(2);
-    // A date in the future (clock set back) does not block the check.
     now -= 3 * DAY;
     answer = () => "0.1.0";
     expect(await check()).toMatchObject({ latest: "0.1.0", available: false });
@@ -184,7 +178,6 @@ describe("update check", () => {
     expect(await checkForUpdate({ env: envFor({ LR_NO_UPDATE_CHECK: "1" }), current: "0.1.0" })).toBeNull();
     expect(reg.hits).toHaveLength(0);
     expect(existsSync(join(home, "update.json"))).toBe(false);
-    // 0 or empty: the check stays on.
     expect(await checkForUpdate({ env: envFor({ LR_NO_UPDATE_CHECK: "0" }), current: "0.1.0" })).toMatchObject({ available: true });
   });
 
@@ -224,9 +217,6 @@ describe("update check", () => {
   });
 });
 
-/* ---------- lr serve ---------- */
-
-/** lr serve with an injected server that starts the check then stops. */
 async function serve(env: Record<string, string>, after?: (u: UpdateWatcher | null) => Promise<void>) {
   let out = "";
   let err = "";
@@ -301,7 +291,6 @@ describe("lr serve", () => {
         wake();
       }),
     );
-    /** Waits for a chunk of the event stream that contains `text` (after the previous ones). */
     const waitFor = (text: string, from: number) =>
       new Promise<void>((resolve) => {
         wake = () => events.slice(from).some((e) => e.includes(text)) && resolve();
@@ -309,13 +298,11 @@ describe("lr serve", () => {
       });
     try {
       await waitFor(": ok", 0);
-      // Nothing known before the first check.
       expect(await (await fetch(`${base}/api/update`)).json()).toBeNull();
       let seen = events.length;
       await w.start();
       await waitFor("event: update", seen);
       expect(await (await fetch(`${base}/api/update`)).json()).toEqual({ current: "0.1.0", latest: NEWER, available: true, checkedAt: "2026-11-21T10:00:00.000Z" });
-      // 25 h later, an even newer version.
       version = "100.0.0";
       now += DAY + 60 * 60 * 1000;
       seen = events.length;
@@ -340,8 +327,6 @@ describe("lr serve", () => {
   });
 });
 
-/* ---------- UI banner ---------- */
-
 describe("update banner", () => {
   const status = (o: Partial<UpdateStatus> = {}): UpdateStatus => ({ current: "0.1.0", latest: "0.2.0", available: true, checkedAt: "2026-11-21T10:00:00.000Z", ...o });
 
@@ -352,7 +337,6 @@ describe("update banner", () => {
     expect(html).toContain('data-upd-x="0.2.0"');
     expect(updateBannerHTML(status({ available: false, latest: "0.1.0" }), null)).toBe("");
     expect(updateBannerHTML(null, null)).toBe("");
-    // Hidden for 0.2.0, it comes back for a newer version.
     expect(updateBannerHTML(status(), "0.2.0")).toBe("");
     expect(updateBannerHTML(status({ latest: "0.3.0" }), "0.2.0")).toContain("0.3.0");
     expect(updateBannerHTML(status({ latest: "<b>" as string }), null)).not.toContain("<b> available");
@@ -378,8 +362,6 @@ describe("update banner", () => {
   });
 });
 
-/* ---------- lr self-update ---------- */
-
 interface Call {
   cmd: string;
   args: string[];
@@ -388,10 +370,6 @@ interface Call {
 
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 
-/**
- * Simulated execution: records the commands, answers with `answer`. A line passed to the shell
- * (npm.cmd on Windows) is split into command and arguments; `raw` keeps the call as is.
- */
 function fakeExec(answer: (c: Call) => Partial<ExecResult> | undefined) {
   const calls: Call[] = [];
   const raw: Call[] = [];
@@ -408,7 +386,6 @@ function fakeExec(answer: (c: Call) => Partial<ExecResult> | undefined) {
 describe("lr self-update", () => {
   let globalRoot: string;
   let installDir: string;
-  /** What `npm view loopreview@latest version` and the new `lr --version` answer. */
   let published: string;
   let installed: string;
   const targets = () => [join(home, "claude", "skills"), join(home, "codex", "skills")];
@@ -426,14 +403,12 @@ describe("lr self-update", () => {
 
   const bin = () => join(globalRoot, "loopreview", "dist", "lr.js");
 
-  /** Answers of a global install. */
   const globalAnswers = (c: Call): Partial<ExecResult> | undefined => {
     if (c.cmd === NPM && c.args.join(" ") === "root -g") return { stdout: `${globalRoot}\n` };
     if (c.cmd === NPM && c.args.join(" ") === "view loopreview@latest version") return { stdout: `${published}\n` };
     if (c.cmd === process.execPath && c.args[1] === "--version") return { stdout: `${installed}\n` };
     return undefined;
   };
-  /** The steps, one word each. */
   const steps = (calls: Call[]) => calls.map((c) => (c.args[0] === bin() ? c.args[1] : c.args[0]));
 
   async function selfUpdate(exec: Exec, dir = installDir, ...args: string[]) {
@@ -444,7 +419,6 @@ describe("lr self-update", () => {
   }
 
   it("global install: version asked from npm, npm install -g, then the new binary reinstalls the skills", async () => {
-    // The registry is never queried directly: npm follows its own configuration (.npmrc, proxy).
     reg = await registry(latest("0.0.1"));
     const { exec, calls, raw } = fakeExec(globalAnswers);
     const res = await selfUpdate(exec);
@@ -458,7 +432,6 @@ describe("lr self-update", () => {
       ...targets().map((t) => ({ cmd: process.execPath, args: [bin(), "install-skills", "--dir", t], shell: undefined })),
     ]);
     expect(reg.hits).toHaveLength(0);
-    // On Windows, npm.cmd goes through the shell as one line written by lr; the new lr never does.
     expect(raw[2]).toEqual(
       win ? { cmd: "npm.cmd install -g loopreview@latest", args: [], shell: true } : { cmd: "npm", args: ["install", "-g", "loopreview@latest"], shell: undefined },
     );
@@ -466,7 +439,6 @@ describe("lr self-update", () => {
     expect(res.out).toContain(`Updating LoopReview ${PKG_VERSION} → ${NEWER}: npm install -g loopreview@latest\n`);
     expect(res.out).toContain(`LoopReview ${PKG_VERSION} → ${NEWER}\n`);
     expect(res.out).toContain(`Skills reinstalled:\n  ${targets()[0]}\n  ${targets()[1]}\n`);
-    // The cache knows the latest version.
     expect(readCache(envFor())!.latest).toBe(NEWER);
   });
 
@@ -481,7 +453,6 @@ describe("lr self-update", () => {
     expect(res.out).not.toContain(`LoopReview ${PKG_VERSION} → ${PKG_VERSION}`);
     expect(steps(calls)).toEqual(["root", "view", "install", "--version"]);
 
-    // Unreadable version: same thing.
     const broken = fakeExec((c) => (c.args[1] === "--version" ? { status: 1, stderr: "SyntaxError" } : globalAnswers(c)));
     const res2 = await selfUpdate(broken.exec);
     expect(res2.code).toBe(1);

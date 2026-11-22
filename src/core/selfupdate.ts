@@ -12,7 +12,6 @@ export interface ExecResult {
   error?: NodeJS.ErrnoException;
 }
 
-/** Runs a command and waits for it to end (tests replace it: no real command runs). */
 export type Exec = (cmd: string, args: string[], opts: { env: Env; shell?: boolean }) => ExecResult;
 
 export const runCommand: Exec = (cmd, args, opts) => {
@@ -20,14 +19,8 @@ export const runCommand: Exec = (cmd, args, opts) => {
   return { status: res.status, stdout: res.stdout ?? "", stderr: res.stderr ?? "", error: res.error as NodeJS.ErrnoException | undefined };
 };
 
-/** Fixed npm arguments: no text from the user goes through the shell. */
 const SAFE_ARG = /^[\w@./=-]+$/;
 
-/**
- * npm from the PATH. On Windows it is `npm.cmd`, which only runs through the shell: the whole line
- * is written out (Node does not quote arguments passed with `shell`, and advises against it), hence
- * the closed list of allowed characters (constants, in practice).
- */
 export function npm(exec: Exec, args: string[], env: Env): ExecResult {
   for (const a of args) if (!SAFE_ARG.test(a)) throw new Error(`npm argument rejected: ${a}`);
   if (process.platform === "win32") return exec(["npm.cmd", ...args].join(" "), [], { env, shell: true });
@@ -48,13 +41,6 @@ const real = (p: string) => {
 };
 const same = (a: string, b: string) => (process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b);
 
-/**
- * Install mode of the running copy of lr (`root`: the folder of its package.json).
- * - dev: a clone (git folder), or a copy outside any node_modules (`npm link` points to the clone:
- *   Node runs the real file, not the link);
- * - global: the loopreview folder of `npm root -g`;
- * - local: a node_modules of a project or of the npx cache, which `npm install -g` would not update.
- */
 export function installMode(root: string, exec: Exec, env: Env): InstallMode {
   const dir = real(root);
   if (existsSync(join(dir, ".git"))) return { kind: "dev", root: dir };
@@ -68,17 +54,12 @@ export function installMode(root: string, exec: Exec, env: Env): InstallMode {
   return { kind: "local", root: dir, npmRoot };
 }
 
-/** Failure message of an npm call. */
 export function npmFailure(res: ExecResult): string {
   if (res.error?.code === "ENOENT") return "npm was not found in the PATH";
   if (res.error) return res.error.message;
   return res.stderr.trim() || res.stdout.trim() || `code ${res.status}`;
 }
 
-/**
- * Latest version as seen by npm itself (`npm view loopreview@latest version`): same registry, same
- * proxy and same authentication (.npmrc) as the install that follows.
- */
 export function npmLatest(exec: Exec, env: Env): string {
   const res = npm(exec, ["view", `${PACKAGE}@latest`, "version"], env);
   if (res.error || res.status !== 0) throw new Error(`npm view ${PACKAGE}@latest version failed: ${npmFailure(res)}`);
@@ -87,7 +68,6 @@ export function npmLatest(exec: Exec, env: Env): string {
   return version;
 }
 
-/** The binary installed by npm, to run after the update (not the code already in memory). */
 export function installedBin(npmRoot: string): string {
   return join(npmRoot, PACKAGE, "dist", "lr.js");
 }

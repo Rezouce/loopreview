@@ -7,32 +7,21 @@ import type { Review } from "./model.ts";
 import { ReviewError, type Reviews } from "./reviews.ts";
 import { contentKey, exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, SyncError, UID, type Snapshot } from "./sync.ts";
 
-/**
- * Sharing reviews through git: each review has a snapshot commit on refs/loopreview/<uid>, written
- * with plumbing commands (hash-object, mktree, commit-tree, update-ref) without ever touching the
- * working tree or the index. Remote refs are fetched into refs/loopreview-remotes/<remote>/.
- */
-
 export const localRef = (uid: string) => `refs/loopreview/${uid}`;
 export const remoteRef = (remote: string, uid: string) => `refs/loopreview-remotes/${remote}/${uid}`;
 
 export interface PushResult {
   id: number;
   uid: string;
-  /** Commit of the local ref after the operation. */
   commit: string;
-  /** A new snapshot commit was written locally. */
   written: boolean;
-  /** The remote snapshot had something new: it was merged into the local review. */
   merged: boolean;
-  /** The ref was pushed to the remote. */
   pushed: boolean;
 }
 
 export interface PushReport {
   remote: string | null;
   results: PushResult[];
-  /** Reviews that could not be pushed (unreadable remote snapshot, rejected by the remote…): the others are pushed anyway. */
   errors: { id: number; uid: string; message: string }[];
 }
 
@@ -46,7 +35,6 @@ export interface PullReport {
 
 export interface SyncReport {
   remote: string | null;
-  /** Null without a remote. */
   pulled: PullReport | null;
   pushed: PushReport;
 }
@@ -58,7 +46,6 @@ export interface RemoteOptions {
 
 interface ReadSnapshot {
   snapshot: Snapshot;
-  /** Media id → blob. */
   media: Map<string, string>;
 }
 
@@ -75,7 +62,6 @@ export class Share {
     return this.reviews.store;
   }
 
-  /** The remote to use: the one requested (which must exist), otherwise origin if it exists, otherwise none. */
   remote(opts: RemoteOptions = {}): string | null {
     if (opts.noRemote) return null;
     const list = g.remotes(this.root);
@@ -86,12 +72,9 @@ export class Share {
     return list.includes("origin") ? "origin" : null;
   }
 
-  /** Fetches all the remote's shared reviews into refs/loopreview-remotes/<remote>/. */
   fetch(remote: string): void {
     g.git(this.root, ["fetch", "--quiet", "--no-tags", remote, `+refs/loopreview/*:refs/loopreview-remotes/${remote}/*`]);
   }
-
-  /* ---------- writing ---------- */
 
   private objectFormat(): "sha1" | "sha256" {
     if (!this.format) {
@@ -104,12 +87,10 @@ export class Share {
     return this.format;
   }
 
-  /** A blob's git id, computed here so hash-object only runs on new blobs. */
   private blobId(content: Buffer): string {
     return createHash(this.objectFormat()).update(`blob ${content.length}\0`).update(content).digest("hex");
   }
 
-  /** Tree of the review's snapshot (same shared content, same tree). */
   writeTree(r: Review): string {
     const snap = exportReview(r);
     const files: [string, Buffer][] = [...snapshotFiles(snap)].map(([p, c]) => [p, Buffer.from(c, "utf8")]);
@@ -154,12 +135,9 @@ export class Share {
     return g.git(this.root, args, undefined, env).trim();
   }
 
-  /** Updates the ref only if it still equals `old` (missing if null). */
   private updateRef(ref: string, value: string, old: string | null) {
     g.git(this.root, ["update-ref", "-m", "loopreview", ref, value, old ?? ""]);
   }
-
-  /* ---------- reading and import ---------- */
 
   readSnapshot(commit: string): ReadSnapshot {
     const out = g.git(this.root, ["ls-tree", "-r", "-z", commit]);
@@ -183,7 +161,6 @@ export class Share {
     return { snapshot: parseSnapshot(files, [...media.keys()]), media };
   }
 
-  /** Copies the media missing from the review's folder, after checking their hash. */
   private copyMedia(id: number, media: Map<string, string>) {
     const dir = this.store.mediaDir(id);
     const missing = [...media].filter(([mid]) => !existsSync(join(dir, mid)));
@@ -192,7 +169,6 @@ export class Share {
     mkdirSync(dir, { recursive: true });
     for (const [mid, sha] of missing) {
       const content = blobs.get(sha);
-      // A media id is the start of its sha-256: a file that does not match is ignored.
       if (!content || createHash("sha256").update(content).digest("hex").slice(0, 12) !== mid.slice(0, 12)) continue;
       const tmp = join(dir, `${mid}.${process.pid}.tmp`);
       writeFileSync(tmp, content);
@@ -200,7 +176,6 @@ export class Share {
     }
   }
 
-  /** Imports a snapshot commit: creates the review if its uid is unknown here, otherwise merges. */
   importCommit(commit: string, uid?: string): { id: number; uid: string; created: boolean; changed: boolean } {
     const { snapshot, media } = this.readSnapshot(commit);
     const suid = snapshot.review.uid;
@@ -220,13 +195,6 @@ export class Share {
     return { id: found.id, uid: suid, created: false, changed };
   }
 
-  /* ---------- commands ---------- */
-
-  /**
-   * Push: writes the snapshot (parent: the local ref), then, with a remote, fetches the remote
-   * ref; if it is not an ancestor of the local ref, imports its content and writes a snapshot
-   * with two parents before pushing.
-   */
   push(ids: number[], opts: RemoteOptions & { fetched?: boolean } = {}): PushReport {
     const remote = this.remote(opts);
     if (remote && !opts.fetched) this.fetch(remote);
@@ -251,7 +219,6 @@ export class Share {
       const ref = localRef(r.uid);
       let local = g.readRef(this.root, ref);
       const tree = this.writeTree(r);
-      // Unchanged review: same tree, no empty commit.
       if (!local || this.treeOf(local) !== tree) {
         const c = this.commit(tree, local ? [local] : [], r);
         this.updateRef(ref, c, local);
@@ -274,14 +241,12 @@ export class Share {
         g.git(this.root, ["push", "--quiet", remote, `${local}:${ref}`]);
         return result(true);
       } catch (e) {
-        // Someone pushed in the meantime: fetch, merge and try again.
         if (attempt >= 2 || !(e instanceof g.GitError)) throw e;
         this.fetch(remote);
       }
     }
   }
 
-  /** Pull: fetches the remote's snapshots and imports each one (created if the uid is unknown). */
   pull(opts: RemoteOptions = {}): PullReport {
     const remote = this.remote(opts);
     if (!remote) throw new ReviewError("No origin remote: pass --remote <name>.", 400);
@@ -310,10 +275,6 @@ export class Share {
     return report;
   }
 
-  /**
-   * lr sync and the "Sync" button: pull, then push every review. Without a remote (no origin and
-   * none requested), the snapshots are only written locally.
-   */
   sync(opts: { remote?: string } = {}): SyncReport {
     const remote = this.remote(opts);
     const pulled = remote ? this.pull({ remote }) : null;
@@ -322,7 +283,6 @@ export class Share {
     return { remote, pulled, pushed };
   }
 
-  /** After an import, the local ref moves forward to the remote snapshot if the local review has nothing more. */
   private fastForward(id: number, uid: string, theirs: string) {
     const ref = localRef(uid);
     const local = g.readRef(this.root, ref);

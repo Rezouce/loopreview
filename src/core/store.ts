@@ -8,14 +8,8 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 
 export class StoreError extends Error {}
 
-/**
- * Review storage in <git-common-dir>/loopreview: never versioned, never pushed, shared between
- * worktrees. Every write happens under a lock (several agents can write at the same time) and
- * then through an atomic rename.
- */
 export class Store {
   readonly reviewsDir: string;
-  /** True during a write under the lock (the lock is not reentrant). */
   private locked = false;
 
   constructor(readonly dir: string) {
@@ -31,7 +25,6 @@ export class Store {
     return join(this.reviewsDir, `${id}.json`);
   }
 
-  /** Manifest media of a review, named by media id. */
   mediaDir(id: number) {
     return join(this.dir, "media", String(id));
   }
@@ -48,8 +41,6 @@ export class Store {
   get(id: number): Review | null {
     const r = this.read(id);
     if (!r || !ensureShareFields(r)) return r;
-    // Review saved before sharing existed: its uids are drawn once and saved right away, otherwise
-    // two reads would give two different uids. Under the lock, the write in progress takes care of it.
     if (this.locked) return r;
     return this.withLock(() => {
       const fresh = this.read(id);
@@ -59,7 +50,6 @@ export class Store {
     });
   }
 
-  /** Reviews whose uid starts with `prefix`. */
   findByUid(prefix: string): Review[] {
     return this.list().filter((r) => r.uid.startsWith(prefix));
   }
@@ -68,7 +58,6 @@ export class Store {
     for (let attempt = 0; ; attempt++) {
       try {
         const r = JSON.parse(readFileSync(this.file(id), "utf8")) as Review;
-        // Reviews saved before manifests, before participants.
         r.manifests ??= [];
         r.participants ??= [];
         return r;
@@ -103,7 +92,6 @@ export class Store {
     });
   }
 
-  /** Reads, modifies and rewrites a review under the lock. */
   update<T>(id: number, fn: (r: Review) => T): T {
     return this.withLock(() => {
       const r = this.require(id);
@@ -114,13 +102,10 @@ export class Store {
     });
   }
 
-  /* ---------- local.json: keys and contacts of this machine's participants ---------- */
-
   get localFile() {
     return join(this.dir, "local.json");
   }
 
-  /** Participant keys created on this machine (never shared). */
   readLocal(): LocalData {
     try {
       const d = JSON.parse(readFileSync(this.localFile, "utf8")) as Partial<LocalData>;
@@ -131,7 +116,6 @@ export class Store {
     }
   }
 
-  /** Reads, modifies and rewrites local.json, under the same lock as the reviews. */
   updateLocal<T>(fn: (d: LocalData) => T): T {
     return this.withLock(() => {
       const d = this.readLocal();
@@ -141,7 +125,6 @@ export class Store {
     });
   }
 
-  /** Like update, but only writes if `fn` returns true (nothing to merge: the review stays untouched). */
   modify(id: number, fn: (r: Review) => boolean): boolean {
     return this.withLock(() => {
       const r = this.require(id);

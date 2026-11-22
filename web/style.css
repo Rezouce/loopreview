@@ -82,7 +82,6 @@ kbd { font-family: var(--font-mono); font-size: 10px; line-height: 14px; padding
 .minus { color: var(--destructive); }
 #app { height: 100%; }
 
-/* ---------- common elements ---------- */
 .btn { height: 28px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--border); background: var(--secondary); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
 .btn:hover { border-color: color-mix(in srgb, var(--foreground) 25%, var(--border)); }
 .btn.pri { background: var(--brand); border-color: var(--brand); color: #fff; }
@@ -124,7 +123,6 @@ kbd { font-family: var(--font-mono); font-size: 10px; line-height: 14px; padding
 pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font: 11.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }
 .body code, .ex code, .desc code { font-family: var(--font-mono); font-size: 11.5px; padding: 0 4px; border-radius: 4px; background: var(--secondary); }
 
-/* ---------- list page ---------- */
 .page { max-width: 980px; margin: 0 auto; padding: 20px 16px 40px; }
 .phead { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
 .phead h1 { font-size: 18px; margin: 0; }
@@ -138,7 +136,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .ritem .r { grid-row: 1 / span 2; grid-column: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; font-size: 11.5px; color: var(--muted); }
 .hint-box { margin-top: 18px; border: 1px dashed var(--border); border-radius: var(--radius); padding: 12px 14px; font-size: 12.5px; color: var(--muted); }
 
-/* ---------- review page ---------- */
 .app { height: 100%; display: flex; flex-direction: column; background: var(--card); position: relative; overflow: hidden; }
 .top { border-bottom: 1px solid var(--border); flex: none; }
 .t1 { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px; min-width: 0; }
@@ -192,7 +189,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 
 .diff { overflow: auto; min-width: 0; position: relative; }
 .file { border-bottom: 1px solid var(--border); }
-/* Off-screen files are neither laid out nor painted: a diff of thousands of lines stays smooth. */
 .file:not(.collapsed) { content-visibility: auto; contain-intrinsic-size: auto 800px; }
 .fhead { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 10px 0 6px; background: var(--card); border-bottom: 1px solid var(--border); font-size: 12px; }
 .chev { width: 20px; height: 20px; border-radius: 4px; color: var(--muted); flex: none; }
@@ -234,7 +230,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .dim { opacity: 0.35; }
 .addc { position: absolute; left: -9px; top: 2px; width: 16px; height: 16px; border-radius: 4px; background: var(--brand); color: #fff; font: 600 13px/16px var(--font-sans); text-align: center; display: none; cursor: pointer; z-index: 2; user-select: none; }
 .row:hover .addc, .side:hover .addc { display: block; }
-/* Tests of the line: on hover, on the right, like the "+" to comment on the left. */
 .addt { position: absolute; right: 8px; top: 1px; z-index: 2; display: none; align-items: center; gap: 4px; height: 18px; padding: 0 7px; border-radius: 9px; font: 600 10.5px/1 var(--font-sans); color: var(--brand-fg); background: color-mix(in srgb, var(--brand) 14%, var(--card)); border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent); cursor: pointer; user-select: none; }
 .thread.sending { opacity: 0.7; }
 .thread.sending .when { animation: pulse 1.4s infinite; }
@@ -343,7 +338,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .toast.on { opacity: 1; transform: translateX(-50%); }
 .toast.bad { background: var(--destructive); color: #fff; }
 
-/* ---------- activity ---------- */
 .activity { overflow: auto; padding: 16px; }
 .activity .inner { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
 .card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: 14px; }
@@ -369,7 +363,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .commits { font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
 .commits div { display: flex; gap: 8px; }
 
-/* ---------- participants, human decision, branch not found ---------- */
 .pchips { display: inline-flex; align-items: center; flex: none; padding: 2px 5px; border-radius: 999px; border: 1px solid transparent; }
 .pchips:hover { border-color: var(--border); background: var(--secondary); }
 .pchip { position: relative; display: inline-flex; margin-left: -3px; border-radius: 5px; box-shadow: 0 0 0 2px var(--card); }
@@ -413,7 +406,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
   .thread { margin-left: 12px; margin-right: 8px; }
 }
 
-/* ---------- projects ---------- */
 .crumb { color: var(--foreground); text-decoration: none; font-weight: 600; font-size: 14px; white-space: nowrap; }
 .phead .crumb { font-size: 18px; }
 .crumb:hover { text-decoration: underline; }
@@ -445,7 +437,6 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .bdir.repo .bname { font-weight: 600; }
 .bname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---------- overview and architecture ---------- */
 .lnk { color: var(--info); text-decoration: underline; font-size: inherit; }
 button.pill { cursor: pointer; }
 .tabs { max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
@@ -571,7 +562,6 @@ button.ref:hover { border-color: currentColor; }
   .dgbox { max-height: 60vh; }
 }
 
-/* ---------- Code tab: groups by component, symbols and tests ---------- */
 .cgroup { padding: 14px 12px 9px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--brand) 6%, var(--card)); font-family: var(--font-sans); scroll-margin-top: 0; }
 .cgroup.out { background: color-mix(in srgb, var(--muted) 8%, var(--card)); }
 .cgh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 12px; }

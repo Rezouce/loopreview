@@ -132,7 +132,6 @@ describe("UI: review state banners", () => {
   });
 
   it("offers the local branches of a review whose branch disappeared, except those already tracked", () => {
-    // Unpublished commits, counted on the last known revision, do not make a second banner.
     const v = view({ summary: { branchMissing: true, unpublishedCommits: 1 } });
     expect(bannersHTML(v, noLink)).toHaveLength(1);
     expect(bannersHTML(v, noLink)[0]).toContain("Loading branches");

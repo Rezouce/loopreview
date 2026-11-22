@@ -6,16 +6,9 @@ import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStat
 import type { Reviews } from "./reviews.ts";
 import { behindAdvice, STOP_LABEL } from "./agents.ts";
 
-/**
- * Everything a participant needs to know, in a single message (lr start-reviewing, lr resume): the
- * review's state, the manifest, the published revision and the git commands to read it, unresolved
- * threads, what happened since their last round, and the next expected command.
- */
-
 const STATUS_LABEL: Record<ThreadStatus, string> = { open: "open", fixed: "fixed according to the owner", disputed: "disputed", resolved: "resolved" };
 const short = (sha: string) => sha.slice(0, 8);
 const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
-/** The Markdown of a round, with its headings moved down two levels to fit under a section. */
 const demote = (md: string) => md.replace(/^(#{1,4}) /gm, "##$1 ");
 
 export interface ContextThread {
@@ -23,9 +16,7 @@ export interface ContextThread {
   kind: Thread["kind"];
   status: ThreadStatus;
   author: string;
-  /** Thread opened by the participant of this context: only they (or a human) resolve or reopen it. */
   mine: boolean;
-  /** The latest published comment is the owner's: they replied, the thread waits for the reviewer. */
   answered: boolean;
   target?: string;
   label?: string;
@@ -39,33 +30,24 @@ export interface ContextThread {
   comments: { author: string; body: string; action?: string; fixedIn?: string; suggestion?: string; at: string }[];
 }
 
-/** A reviewer as the context describes it. */
 export interface ContextReviewer {
   pid: string;
   name: string;
   state: ReviewerInfo["state"];
   counted: boolean;
   verdict: ReviewerInfo["verdict"];
-  /** `--mission` given at join (null: the whole branch). */
   mission: string | null;
-  /**
-   * Owner's context only: the command that relaunches this reviewer as a new subagent, for an
-   * active reviewer on `--notify owner` whose key is on this machine (null otherwise).
-   */
   relaunch: string | null;
 }
 
-/** What a reviewer without `--mission` does. */
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 
 export interface ContextData {
   review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string };
-  /** `mission`: the reviewer's `--mission` (null without one, and always for the owner). */
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
   reviewers: ContextReviewer[];
   summary: ReviewSummary;
   manifest: { version: number; revision: number; data: unknown } | null;
-  /** The owner's latest publication: its number (to send back in `publication`), its revision and its scope. */
   published: {
     publication: number;
     review: ReviewType;
@@ -77,7 +59,6 @@ export interface ContextData {
   };
   missingCommits: string | null;
   threads: ContextThread[];
-  /** Owner: rounds received since their last publication. Reviewer: the owner's publications since their last round. */
   rounds: { author: string; role: Round["role"]; verdict: Round["verdict"]; publication: number | null; revision: number; at: string; markdown: string }[];
   next: { text: string; command: string | null; file: string | null; example: unknown };
 }
@@ -123,7 +104,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
         line: pos.start,
         endLine: pos.end,
         outdated: pos.outdated,
-        // A target missing from the current manifest; for code, the position is enough.
         missing: t.target ? !targetExists(manifest?.data, t.target) : false,
         snippet: t.snippet,
         comments: t.comments
@@ -139,7 +119,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       };
     });
 
-  // Owner: rounds received since their last publication. Reviewer: publications since their last round.
   const pubs = publications(r);
   let rounds: Round[];
   if (p.role === "owner") {
@@ -169,7 +148,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     lastReviewed,
     commands,
   };
-  // Ephemeral reviewers relaunched by this owner: their keys are on this machine, with the `owner` contact.
   const relayed = new Map<string, string>();
   const ranFor = new Map<string, string | undefined>();
   if (p.role === "owner") {
@@ -184,9 +162,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     const key = x.state === "active" ? relayed.get(x.pid) : undefined;
     return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
   });
-  // Ephemeral reviewers with no run and no round for the latest publication: they ended their turn
-  // after their last round, and nobody but the owner wakes them. One that joined or was resumed
-  // since that publication is running (or ran) for it: relaunching it would duplicate its round.
   const latest = lastPublication(r);
   const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
   const ranForLatest = (pid: string) => {
@@ -195,8 +170,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   };
   const waiting = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null);
   const toRelaunch = waiting.filter((v) => !ranForLatest(v.pid));
-  // Running for the latest publication, as far as lr knows: its subagent may also have ended
-  // without a round (an error, an interruption), which only the owner can see.
   const running = waiting.filter((v) => ranForLatest(v.pid));
   const next =
     p.role === "owner"
@@ -229,12 +202,10 @@ const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const stateOf = (v: ContextReviewer) => `${v.state === "active" ? "active" : STOP_LABEL[v.state]}${v.counted ? "" : ", no longer counted"}`;
 const verdictOf = (v: ContextReviewer) => (v.verdict ? VERDICT_LABEL[v.verdict].toLowerCase() : "no verdict on the latest publication");
 
-/** A reviewer on one line (header of a reviewer's context). */
 function verdictLabel(v: ContextReviewer) {
   return `${v.name} (${stateOf(v)}, ${verdictOf(v)}${v.mission ? `; mission: ${oneLine(v.mission)}` : ""})`;
 }
 
-/** Owner's context: each reviewer, its mission, and how to relaunch the ephemeral ones. */
 function reviewersSection(d: ContextData, o: string[]) {
   o.push("", `## Reviewers (${d.reviewers.length})`, "");
   if (!d.reviewers.length) {
@@ -322,7 +293,6 @@ function renderContext(d: ContextData): string {
   return o.join("\n") + "\n";
 }
 
-/** Example manifest: take the current manifest and change what is needed. */
 const manifestExample = (review: ReviewType) =>
   review === "code"
     ? {
@@ -341,14 +311,12 @@ const manifestExample = (review: ReviewType) =>
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-/** For ephemeral reviewers started for the latest publication: what to do if their subagent died. */
 function stalledHint(publication: number, running: ContextReviewer[]): string {
   if (!running.length) return "";
   const list = running.map((v) => `"${v.name}": \`${v.relaunch}\``).join("; ");
   return ` If the subagent of an ephemeral reviewer ended without sending its round on publication ${publication}, relaunch it once more, with its mission: ${list}.`;
 }
 
-/** Next step when ephemeral reviewers wait to be relaunched on the latest publication. */
 function relaunchNext(publication: number, toRelaunch: ContextReviewer[]): ContextData["next"] {
   const list = toRelaunch.map((v) => `"${v.name}": \`${v.relaunch}\` (mission: ${v.mission ?? "none, the whole branch"})`).join("; ");
   return {
@@ -394,7 +362,6 @@ function ownerNext(
       example: null,
     };
   }
-  // To handle: the open threads the owner has not replied to yet (an answered question waits for the reviewer).
   const toAnswer = threads.filter((t) => t.status === "open" && !t.answered);
   const counted = s.reviewers.filter((x) => x.counted);
   const archApproved = arch && counted.length > 0 && counted.every((x) => x.verdict === "approve");
@@ -502,7 +469,6 @@ function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number
       example: null,
     };
   }
-  // Only your own threads can be resolved or reopened: the example suggests no others.
   const mine = threads.filter((t) => t.mine && (t.status === "fixed" || t.status === "disputed"));
   const replies = mine
     .slice(0, 2)

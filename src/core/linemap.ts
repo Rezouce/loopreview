@@ -1,10 +1,5 @@
 import type { Hunk } from "./model.ts";
 
-/**
- * Maps line numbers from one version of a file to another, using the hunks of a -U0 diff
- * between the two versions.
- */
-
 const oldFirst = (h: Hunk) => (h.oldCount === 0 ? h.oldStart + 1 : h.oldStart);
 const newFirst = (h: Hunk) => (h.newCount === 0 ? h.newStart + 1 : h.newStart);
 
@@ -26,7 +21,6 @@ export function mapLine(hunks: Hunk[], line: number): Mapped {
   return { line: line + delta, changed: false };
 }
 
-/** True if a line in [start, end] was changed or if code was inserted in the middle. */
 export function rangeChanged(hunks: Hunk[], start: number, end: number): boolean {
   return hunks.some((h) => {
     const os = oldFirst(h);
