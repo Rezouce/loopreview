@@ -1,26 +1,13 @@
-import { createHash, randomBytes } from "node:crypto";
 import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import type {
-  Actor, Comment, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
-  ThreadStatus, ThreadTarget, Uid, Verdict,
+  Actor, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
+  ThreadTarget, Uid, Verdict,
 } from "./model.ts";
 import { KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
+import { blankReview, byAt, derivedUid, insertComment, insertRound, insertThread, publishedOrder, settle, UID } from "./rounds.ts";
 
 export class SyncError extends Error {}
-
-const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
-export const UID = /^[a-z2-7]{10}$/;
-
-const encodeUid = (bytes: Uint8Array): Uid => {
-  let s = "";
-  for (const b of bytes.subarray(0, 10)) s += ALPHABET[b & 31];
-  return s;
-};
-
-export const newUid = (): Uid => encodeUid(randomBytes(10));
-
-const derivedUid = (...seed: unknown[]): Uid => encodeUid(createHash("sha256").update(JSON.stringify(seed)).digest());
 
 export function ensureShareFields(r: Review): boolean {
   let changed = false;
@@ -153,26 +140,6 @@ const participant = (p: Participant): Participant => ({
   ...(p.stopped ? { stopped: { at: p.stopped.at, reason: p.stopped.reason } } : {}),
 });
 const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) || cmp(a.pid, b.pid);
-
-function publishedOrder(t: Thread): Comment[] {
-  const pub = t.comments.filter((c) => !c.draft);
-  const first = t.comments[0];
-  if (!first || first.draft) return pub.sort(byAt);
-  return [first, ...pub.filter((c) => c !== first).sort(byAt)];
-}
-const byAt = (a: { at: string; uid: string }, b: { at: string; uid: string }) => cmp(a.at, b.at) || cmp(a.uid, b.uid);
-export interface Stamp {
-  at: string;
-  ordered<O extends { uid: Uid }>(item: O): O;
-}
-
-export function stamped<T>(write: (stamp: Stamp) => T, at = new Date().toISOString()): T {
-  const items: { uid: Uid }[] = [];
-  const out = write({ at, ordered: (item) => (items.push(item), item) });
-  const uids = items.map(() => newUid()).sort(cmp);
-  items.forEach((item, i) => (item.uid = uids[i]!));
-  return out;
-}
 
 export function manifestMedia(m: Manifest): string[] {
   const ids = new Set<string>();
@@ -461,23 +428,6 @@ export function parseSnapshot(files: Map<string, string>, media: string[] = []):
   return s;
 }
 
-const ACTION_STATUS: Record<CommentAction, ThreadStatus> = { fixed: "fixed", dispute: "disputed", resolve: "resolved", reopen: "open" };
-
-export function recomputeStatus(t: Thread): void {
-  const first = t.comments[0];
-  const drafts = t.comments.filter((c) => c.draft && c !== first);
-  const published = t.draft ? [] : publishedOrder(t);
-  t.comments = t.draft ? t.comments : [...published, ...drafts];
-  let status: ThreadStatus = "open";
-  for (const c of published) if (c.action) status = ACTION_STATUS[c.action];
-  for (const c of drafts) {
-    if (!c.action) continue;
-    c.prevStatus = status;
-    status = ACTION_STATUS[c.action];
-  }
-  t.status = status;
-}
-
 function keyed<T extends SnapshotRevision>(list: T[]): { key: string; rev: T }[] {
   const seen = new Map<string, number>();
   return [...list]
@@ -544,12 +494,10 @@ export function mergeInto(r: Review, s: Snapshot): void {
   r.revisions = order.map(([, v], i) => ({ n: i + 1, head: v.head, base: v.base, at: v.at }));
 
   const threads = new Map(r.threads.map((t) => [t.uid, t]));
-  let nextT = r.threads.reduce((m, t) => Math.max(m, t.id), 0) + 1;
   for (const st of [...s.threads].sort((a, b) => cmp(a.createdAt, b.createdAt) || cmp(a.uid, b.uid))) {
     let t = threads.get(st.uid);
     if (!t) {
-      t = {
-        id: nextT++,
+      t = insertThread(r, {
         uid: st.uid,
         path: st.path,
         side: st.side,
@@ -566,15 +514,13 @@ export function mergeInto(r: Review, s: Snapshot): void {
         ...(st.target ? { target: structuredClone(st.target) } : {}),
         comments: [],
         createdAt: st.createdAt,
-      };
-      r.threads.push(t);
+      });
       threads.set(t.uid, t);
     } else if (t.draft) continue;
     const known = new Set(t.comments.map((c) => c.uid));
     for (const sc of st.comments) {
       if (known.has(sc.uid)) continue;
-      const c: Comment = {
-        id: r.nextId++,
+      insertComment(r, t, {
         uid: sc.uid,
         author: actor(sc.author),
         body: sc.body,
@@ -583,12 +529,10 @@ export function mergeInto(r: Review, s: Snapshot): void {
         ...(sc.action ? { action: sc.action } : {}),
         ...(sc.fixedIn ? { fixedIn: sc.fixedIn } : {}),
         ...(sc.suggestion !== undefined ? { suggestion: sc.suggestion } : {}),
-      };
-      if (sc === st.comments[0] && !t.comments.length) t.comments.unshift(c);
-      else t.comments.push(c);
+      });
     }
   }
-  for (const t of r.threads) recomputeStatus(t);
+  for (const t of r.threads) settle(t);
 
   const rounds = new Set(r.rounds.map((x) => x.uid));
   const commentId = (tuid: Uid, cuid: Uid): [number, number] | null => {
@@ -598,8 +542,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
   };
   for (const sr of [...s.rounds].sort(byAt)) {
     if (rounds.has(sr.uid)) continue;
-    r.rounds.push({
-      id: r.nextId++,
+    insertRound(r, {
       uid: sr.uid,
       author: actor(sr.author),
       role: sr.role,
@@ -643,7 +586,7 @@ export function dedupeNames(participants: Participant[]): void {
 
 export function reviewFromSnapshot(id: number, s: Snapshot, now = new Date().toISOString()): Review {
   const m = s.review;
-  const r: Review = {
+  const r = blankReview({
     id,
     uid: m.uid,
     title: m.title,
@@ -658,13 +601,7 @@ export function reviewFromSnapshot(id: number, s: Snapshot, now = new Date().toI
     metaAt: m.metaAt,
     shared: { head: m.head, base: m.base },
     revisions: [],
-    threads: [],
-    rounds: [],
-    manifests: [],
-    participants: [],
-    viewed: {},
-    nextId: 1,
-  };
+  });
   mergeInto(r, s);
   return r;
 }

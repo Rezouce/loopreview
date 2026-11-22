@@ -5,12 +5,12 @@ import * as g from "./git.ts";
 import { ATTENTION_LABEL, formatIssues, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
 import { importMedia } from "./media.ts";
 import type {
-  Actor, Comment, CommentAction, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
+  Actor, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
 } from "./model.ts";
 import { INPUT_KINDS, VERDICTS } from "./model.ts";
 import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
-import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
-import { newUid, stamped, type Stamp } from "./sync.ts";
+import { ReviewError, type Reviews } from "./reviews.ts";
+import { newUid, writeRound, type NewReply, type NewThread } from "./rounds.ts";
 import { roundIssues } from "./turn.ts";
 
 export class PublishError extends ReviewError {
@@ -115,20 +115,6 @@ function checkMission(mission: string | undefined): string | undefined {
   return m;
 }
 
-interface Reply {
-  thread: number;
-  action?: CommentAction;
-  body: string;
-  fixedIn?: string;
-}
-
-interface NewThread {
-  anchor: ThreadAnchor;
-  kind: Kind;
-  body: string;
-  suggestion?: string;
-}
-
 export interface CreateResult {
   review: Review;
   participant: Participant;
@@ -218,20 +204,7 @@ export class Agents {
     const review = this.reviews.create({ base: base!, head, title: title!.trim(), description: description.trim(), author: actor }, (r) => {
       r.participants.push(participant);
       const data = importMedia(manifest!, input.baseDir, this.store.mediaDir(r.id));
-      r.manifests.push({ n: 1, uid: newUid(), revision: 1, at: now, author: actor, data });
-      r.rounds.push({
-        id: r.nextId++,
-        uid: newUid(),
-        author: actor,
-        role: "author",
-        verdict: "comment",
-        body: "",
-        at: now,
-        revision: 1,
-        threadIds: [],
-        commentRefs: [],
-        ...(publicationScope(r) ? { scope: publicationScope(r)! } : {}),
-      });
+      writeRound(r, { author: actor, role: "author", verdict: "comment", body: "", revision: 1, manifest: data, scope: publicationScope }, now);
     });
     const key = saveKey(this.store, review.uid, participant.pid, input.notify);
     return { review, participant, key, baseDefaulted: !baseGiven, warnings };
@@ -324,36 +297,15 @@ export class Agents {
     const rev = r.revisions[r.revisions.length - 1]!;
     const data = manifest ? importMedia(manifest, baseDir, this.store.mediaDir(r.id)) : null;
     const actor = actorOf(ref.participant);
-    const res = this.store.update(r.id, (rr) => stamped((stamp) => {
+    const res = this.store.update(r.id, (rr) => {
       if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
-      let version: ManifestVersion | null = null;
-      if (data) {
-        version = { n: rr.manifests.length + 1, uid: newUid(), revision: rev.n, at: stamp.at, author: actor, data };
-        rr.manifests.push(version);
-      }
-      const commentRefs = this.applyReplies(rr, actor, replies, stamp);
-      const scope = publicationScope(rr);
-      const round: Round = {
-        id: rr.nextId++,
-        uid: newUid(),
-        author: actor,
-        role: "author",
-        verdict: "comment",
-        body: message,
-        at: stamp.at,
-        revision: rev.n,
-        threadIds: [],
-        commentRefs,
-        ...(scope ? { scope } : {}),
-      };
-      rr.rounds.push(round);
-      return { round, version };
-    }));
-    return { role: "owner", review: this.reviews.get(r.id), round: res.round, manifest: res.version, replies: replies.length, linked, warnings };
+      return writeRound(rr, { author: actor, role: "author", verdict: "comment", body: message, revision: rev.n, manifest: data, replies, scope: publicationScope });
+    });
+    return { role: "owner", review: this.reviews.get(r.id), round: res.round, manifest: res.manifest, replies: replies.length, linked, warnings };
   }
 
-  private ownerReplies(r: Review, o: Obj, headSha: string, issues: Issues): Reply[] {
-    const out: Reply[] = [];
+  private ownerReplies(r: Review, o: Obj, headSha: string, issues: Issues): NewReply[] {
+    const out: NewReply[] = [];
     const seen = new Set<number>();
     for (const [x, p] of issues.objects(o, "replies")) {
       issues.keys(x, p, ["thread", "action", "commit", "body"]);
@@ -403,30 +355,6 @@ export class Agents {
     return n;
   }
 
-  private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: Stamp): [number, number][] {
-    const refs: [number, number][] = [];
-    for (const rep of replies) {
-      const t = rr.threads.find((x) => x.id === rep.thread);
-      if (!t) throw new ReviewError(`Thread T${rep.thread} not found.`, 404);
-      const c: Comment = stamp.ordered({
-        id: rr.nextId++,
-        uid: "",
-        author: actor,
-        body: rep.body,
-        at: stamp.at,
-        draft: false,
-        ...(rep.action ? { action: rep.action } : {}),
-        ...(rep.fixedIn ? { fixedIn: rep.fixedIn } : {}),
-      });
-      const firstDraft = t.comments.findIndex((x, i) => i > 0 && x.draft);
-      if (firstDraft < 0) t.comments.push(c);
-      else t.comments.splice(firstDraft, 0, c);
-      if (rep.action) t.status = STATUS_AFTER[rep.action];
-      refs.push([t.id, c.id]);
-    }
-    return refs;
-  }
-
   private publishReviewer(ref: KeyRef, payload: unknown, opts: { branch?: string }): ReviewerPublishResult {
     const r = ref.review;
     const p = ref.participant;
@@ -459,46 +387,22 @@ export class Agents {
 
     const actor = actorOf(p);
     const scope = pub!.scope;
-    const res = this.store.update(r.id, (rr) => stamped((stamp) => {
+    const res = this.store.update(r.id, (rr) => {
       if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
       if (rr.participants.find((x) => x.pid === p.pid)?.stopped) throw new ReviewError("You are no longer reviewing this review.", 409);
-      const created: Thread[] = [];
-      for (const nt of threads) {
-        const t: Thread = stamp.ordered({
-          id: rr.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
-          uid: "",
-          ...nt.anchor,
-          kind: nt.kind,
-          status: "open",
-          draft: false,
-          author: actor,
-          comments: [
-            stamp.ordered({ id: rr.nextId++, uid: "", author: actor, body: nt.body, at: stamp.at, draft: false, ...(nt.suggestion !== undefined ? { suggestion: nt.suggestion } : {}) }),
-          ],
-          createdAt: stamp.at,
-        });
-        rr.threads.push(t);
-        created.push(t);
-      }
-      const commentRefs = this.applyReplies(rr, actor, replies, stamp);
-      const round: Round = {
-        id: rr.nextId++,
-        uid: newUid(),
+      return writeRound(rr, {
         author: actor,
         role: "reviewer",
         verdict: o.verdict as Verdict,
         body,
-        at: stamp.at,
         revision: revision!,
         publication: pub!.uid,
-        threadIds: created.map((t) => t.id),
-        commentRefs,
+        threads,
+        replies,
         ...(scope ? { scope } : {}),
-      };
-      rr.rounds.push(round);
-      return { round, created };
-    }));
-    return { role: "reviewer", review: this.reviews.get(r.id), round: res.round, threads: res.created, replies: replies.length };
+      });
+    });
+    return { role: "reviewer", review: this.reviews.get(r.id), round: res.round, threads: res.threads, replies: replies.length };
   }
 
   private reviewerComments(r: Review, o: Obj, revision: number | null, manifest: ManifestVersion | null, issues: Issues): NewThread[] {
@@ -541,8 +445,8 @@ export class Agents {
     return out;
   }
 
-  private reviewerReplies(r: Review, me: Participant, o: Obj, issues: Issues): Reply[] {
-    const out: Reply[] = [];
+  private reviewerReplies(r: Review, me: Participant, o: Obj, issues: Issues): NewReply[] {
+    const out: NewReply[] = [];
     const seen = new Set<number>();
     for (const [x, p] of issues.objects(o, "replies")) {
       issues.keys(x, p, ["thread", "action", "body"]);
@@ -638,8 +542,6 @@ export function behindAdvice(publishedHead: string): string {
 export function manifestOfPublication(r: Review, pub: Round): ManifestVersion | null {
   return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
 }
-
-const STATUS_AFTER = { fixed: "fixed", dispute: "disputed", resolve: "resolved", reopen: "open" } as const;
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
