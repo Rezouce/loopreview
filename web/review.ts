@@ -1,4 +1,5 @@
 import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
@@ -58,7 +59,6 @@ interface Composer {
 
 export type { Tab } from "./route.ts";
 
-const LARGE = 800;
 const ARCH_PILL: Record<ReviewView["summary"]["architecture"]["state"], [string, string] | null> = {
   none: null,
   requested: ["k-warn", "architecture: review requested"],
@@ -171,7 +171,7 @@ export function mountReview(
       const same = old && old.f.newBlob === f.newBlob && old.f.oldBlob === f.oldBlob;
       if (!S.known.has(f.path)) {
         S.known.add(f.path);
-        if (f.viewed || f.generated || f.additions + f.deletions > LARGE) S.collapsed.add(f.path);
+        if (f.viewed || f.generated || f.additions + f.deletions > LARGE_DIFF_LINES) S.collapsed.add(f.path);
       }
       const fs: FileState = {
         idx,

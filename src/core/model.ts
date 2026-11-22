@@ -82,9 +82,6 @@ export type ThreadTarget =
   | { type: "media"; id: string }
   | { type: "component"; id: string }
   | { type: "node"; diagram: string; id: string };
-export type ThreadTargetType = ThreadTarget["type"];
-export const TARGET_TYPES: ThreadTargetType[] = ["review", "summary", "attention", "media", "component", "node"];
-
 export interface Thread {
   id: number;
   uid: Uid;
@@ -237,7 +234,6 @@ export interface Review {
   participants: Participant[];
   relaunchedAt?: string;
   viewed: Record<string, Record<string, string>>;
-  cursors?: Record<string, { delivered: number; handled: number }>;
   nextId: number;
 }
 

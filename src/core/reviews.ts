@@ -53,12 +53,6 @@ function touchMeta(r: Review, before: string) {
   if (metaOf(r) !== before) r.metaAt = iso();
 }
 
-function handledCursor(r: Review, actor: Actor): number {
-  const c = r.cursors?.[actor.name];
-  if (c) return c.handled;
-  return r.rounds.filter((x) => same(x.author, actor)).at(-1)?.id ?? 0;
-}
-
 function checkScope(scope: unknown): RoundScope | undefined {
   if (scope === undefined || scope === null || scope === "") return undefined;
   if (!ROUND_SCOPES.includes(scope as RoundScope)) throw new ReviewError(`Unknown scope: ${scope} (expected: ${ROUND_SCOPES.join(", ")}).`);
@@ -185,11 +179,6 @@ export interface ReplyInput {
 }
 
 export type ThreadAnchor = Pick<Thread, "path" | "side" | "start" | "end" | "revision" | "sha" | "snippet" | "target">;
-
-export interface Inbox {
-  rounds: Round[];
-  revision: Revision | null;
-}
 
 export class Reviews {
   readonly root: string;
@@ -407,11 +396,6 @@ export class Reviews {
       if (e instanceof StoreError) throw new ReviewError(e.message, 404);
       throw e;
     }
-  }
-
-  findForBranch(branch: string | null): Review | null {
-    if (!branch) return null;
-    return this.list().find((r) => r.state === "open" && r.head === branch) ?? null;
   }
 
   update(id: number, patch: { title?: string; description?: string; maxRounds?: number }): Review {
@@ -819,8 +803,6 @@ export class Reviews {
         ...(scope ? { scope } : {}),
       };
       r.rounds.push(round);
-      const c = r.cursors?.[actor.name];
-      if (c) c.handled = Math.max(c.handled, c.delivered);
       return round;
     });
   }
@@ -841,24 +823,6 @@ export class Reviews {
     const cache = new Map<string, Map<string, FileDiff>>();
     const manifest = currentManifest(r)?.data ?? null;
     return (t) => this.position(t, rev, [], cache, manifest);
-  }
-
-  inbox(r: Review, actor: Actor): Inbox {
-    const mine = r.rounds.filter((x) => same(x.author, actor));
-    const myLast = mine[mine.length - 1];
-    const handled = handledCursor(r, actor);
-    const rounds = r.rounds.filter((x) => !same(x.author, actor) && x.id > handled);
-    const seenRev = myLast?.revision ?? (same(r.author, actor) ? lastRev(r).n : 1);
-    const rev = lastRev(r);
-    return { rounds, revision: rev.n > seenRev ? rev : null };
-  }
-
-  markDelivered(id: number, actor: Actor, rounds: Round[]): void {
-    if (!rounds.length) return;
-    this.store.update(id, (r) => {
-      const c = ((r.cursors ??= {})[actor.name] ??= { delivered: 0, handled: handledCursor(r, actor) });
-      c.delivered = Math.max(c.delivered, ...rounds.map((x) => x.id));
-    });
   }
 
   setViewed(id: number, actor: Actor, path: string, blob: string | null): void {

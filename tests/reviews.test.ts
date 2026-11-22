@@ -121,7 +121,6 @@ describe("Reviews", () => {
     reviews.submit(review.id, claude, { verdict: "changes" });
     expect(summarize(reviews.get(review.id)).blocking).toBe(2);
 
-    expect(reviews.inbox(reviews.get(review.id), codex).rounds).toHaveLength(1);
     reviews.reply(review.id, t1.id, codex, { action: "fixed", body: "Fixed" });
     reviews.reply(review.id, t2.id, codex, { action: "dispute", body: "The name is imposed by the API" });
     expect(() => reviews.reply(review.id, t2.id, codex, { action: "dispute" })).toThrow(/Explain why you dispute it/);
@@ -132,8 +131,6 @@ describe("Reviews", () => {
     let s = summarize(reviews.get(review.id));
     expect(s.counts).toMatchObject({ fixed: 1, disputed: 1 });
     expect(s.needsHuman).toBe("1 disputed thread to decide");
-    expect(reviews.inbox(reviews.get(review.id), codex).rounds).toHaveLength(0);
-    expect(reviews.inbox(reviews.get(review.id), claude).rounds).toHaveLength(1);
 
     reviews.reply(review.id, t1.id, claude, { action: "resolve" });
     reviews.submit(review.id, claude, { verdict: "approve" });
@@ -265,21 +262,6 @@ describe("Reviews", () => {
     const md2 = reviews.roundFeedback(review.id, answer.id);
     expect(md2).toContain("## src/main.ts");
     expect(md2).not.toContain("## src/app.ts");
-  });
-
-  it("keeps in the inbox a round that arrived while the owner was working", () => {
-    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
-    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 10, body: "To rework" });
-    reviews.submit(review.id, claude);
-    const first = reviews.inbox(reviews.get(review.id), codex).rounds;
-    expect(first.map((x) => x.author.name)).toEqual(["claude"]);
-    reviews.markDelivered(review.id, codex, first);
-    reviews.addThread(review.id, human, { path: "src/app.ts", start: 20, kind: "fix", body: "Blocking" });
-    reviews.submit(review.id, human);
-    reviews.reply(review.id, t.id, codex, { body: "Fixed" });
-    reviews.submit(review.id, codex);
-    const left = reviews.inbox(reviews.get(review.id), codex).rounds;
-    expect(left.map((x) => x.author.name)).toEqual(["Human Test"]);
   });
 
   it("does not withdraw an approval when the reviewer then sends a plain comment", () => {
@@ -489,8 +471,6 @@ describe("Manifest", () => {
     expect(arch()).toEqual({ state: "requested", by: [] });
     expect(summarize(reviews.get(review.id)).lastActivity).toBe("codex: architecture review request");
 
-    const inbox = reviews.inbox(reviews.get(review.id), claude).rounds;
-    expect(inbox.map((x) => x.id)).toEqual([request.id]);
     const md = reviews.roundFeedback(review.id, request.id);
     expect(md).toContain("# Architecture review #1: feat: change");
     expect(md).toContain("architecture review request");

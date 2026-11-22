@@ -2,13 +2,19 @@ import { describe, expect, it } from "vitest";
 import { counted } from "../src/core/approval.ts";
 import type { Actor, Comment, CommentAction, Participant, Review, Round, Thread } from "../src/core/model.ts";
 import {
-  contentKey, ensureShareFields, exportReview, mergeSnapshot, newUid, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson, stamped,
+  contentKey, ensureShareFields, exportReview, mergeInto, newUid, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson, stamped,
   SyncError, UID, type Snapshot,
 } from "../src/core/sync.ts";
 
 const codex: Actor = { name: "codex", agent: true };
 const claude: Actor = { name: "claude", agent: true };
 const human: Actor = { name: "Human", agent: false };
+
+function mergeSnapshot(local: Review, s: Snapshot): Review {
+  const r = structuredClone(local);
+  mergeInto(r, s);
+  return r;
+}
 
 const sha = (c: string) => c.repeat(40);
 const H1 = sha("1");
@@ -127,20 +133,18 @@ describe("ids", () => {
 });
 
 describe("export", () => {
-  it("never exports drafts, viewed, cursors or local numbers", () => {
+  it("never exports drafts, viewed or local numbers", () => {
     const r = review();
     const t = addThread(r, { uid: "tttttttttt", author: claude, at: at(1), body: "Published" });
     addReply(r, t, { author: codex, at: at(2), body: "Unpublished reply", action: "fixed", draft: true });
     addThread(r, { uid: "dddddddddd", author: claude, at: at(3), body: "Unpublished thread", draft: true });
     r.viewed = { claude: { "src/a.ts": "abc" } };
-    r.cursors = { codex: { delivered: 3, handled: 3 } };
     const s = snap(r);
     expect(s.threads.map((x) => x.uid)).toEqual(["tttttttttt"]);
     expect(s.threads[0]!.comments.map((c) => c.body)).toEqual(["Published"]);
     const all = [...snapshotFiles(s).values()].join("\n");
     expect(all).not.toContain("Unpublished");
     expect(all).not.toContain("viewed");
-    expect(all).not.toContain("cursors");
     expect(all).not.toContain('"draft"');
     expect(all).not.toContain('"status"');
     expect(Object.keys(s.threads[0]!)).not.toContain("id");

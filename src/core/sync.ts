@@ -641,12 +641,6 @@ export function dedupeNames(participants: Participant[]): void {
   }
 }
 
-export function mergeSnapshot(local: Review, s: Snapshot): Review {
-  const r = structuredClone(local);
-  mergeInto(r, s);
-  return r;
-}
-
 export function reviewFromSnapshot(id: number, s: Snapshot, now = new Date().toISOString()): Review {
   const m = s.review;
   const r: Review = {

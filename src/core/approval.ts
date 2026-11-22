@@ -31,10 +31,6 @@ export function publishedRevision(r: Review): number {
   return lastPublication(r)?.revision ?? r.revisions[r.revisions.length - 1]!.n;
 }
 
-export function publishedRevisions(r: Review): number[] {
-  return [...new Set(publications(r).map((x) => x.revision))].sort((a, b) => a - b);
-}
-
 export function onLastPublication(r: Review, x: Round): boolean {
   if (r.relaunchedAt && x.at < r.relaunchedAt) return false;
   const pub = lastPublication(r);

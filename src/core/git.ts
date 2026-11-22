@@ -34,10 +34,6 @@ export function git(cwd: string, args: string[], input?: string | Buffer, env?: 
   return run(cwd, args, input, env).toString("utf8");
 }
 
-export function gitBuffer(cwd: string, args: string[], input?: string | Buffer): Buffer {
-  return run(cwd, args, input);
-}
-
 function tryGit(cwd: string, args: string[]): string | null {
   try {
     return git(cwd, args);
@@ -259,11 +255,6 @@ export function reflog(cwd: string, ref: string): string[] {
 
 export function remotes(cwd: string): string[] {
   return git(cwd, ["remote"]).split("\n").map((l) => l.trim()).filter(Boolean);
-}
-
-export function configBool(cwd: string, key: string): boolean {
-  const out = tryGit(cwd, ["config", "--type=bool", "--get", key]);
-  return out?.trim() === "true";
 }
 
 export function configValue(cwd: string, key: string): string | null {
