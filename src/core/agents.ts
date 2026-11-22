@@ -10,7 +10,7 @@ import type {
 import { INPUT_KINDS, VERDICTS } from "./model.ts";
 import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
-import { newUid, stamper, type Stamp } from "./sync.ts";
+import { newUid, stamped, type Stamp } from "./sync.ts";
 
 export class PublishError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
@@ -321,15 +321,14 @@ export class Agents {
     const rev = r.revisions[r.revisions.length - 1]!;
     const data = manifest ? importMedia(manifest, baseDir, this.store.mediaDir(r.id)) : null;
     const actor = actorOf(ref.participant);
-    const res = this.store.update(r.id, (rr) => {
+    const res = this.store.update(r.id, (rr) => stamped((stamp) => {
       if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
-      const stamp = stamper();
       let version: ManifestVersion | null = null;
       if (data) {
         version = { n: rr.manifests.length + 1, uid: newUid(), revision: rev.n, at: stamp.at, author: actor, data };
         rr.manifests.push(version);
       }
-      const commentRefs = this.applyReplies(rr, actor, replies, stamp.next);
+      const commentRefs = this.applyReplies(rr, actor, replies, stamp);
       const scope = publicationScope(rr);
       const round: Round = {
         id: rr.nextId++,
@@ -346,7 +345,7 @@ export class Agents {
       };
       rr.rounds.push(round);
       return { round, version };
-    });
+    }));
     return { role: "owner", review: this.reviews.get(r.id), round: res.round, manifest: res.version, replies: replies.length, linked, warnings };
   }
 
@@ -401,21 +400,21 @@ export class Agents {
     return n;
   }
 
-  private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: () => Stamp): [number, number][] {
+  private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: Stamp): [number, number][] {
     const refs: [number, number][] = [];
     for (const rep of replies) {
       const t = rr.threads.find((x) => x.id === rep.thread);
       if (!t) throw new ReviewError(`Thread T${rep.thread} not found.`, 404);
-      const c: Comment = {
+      const c: Comment = stamp.ordered({
         id: rr.nextId++,
-        uid: newUid(),
+        uid: "",
         author: actor,
         body: rep.body,
-        ...stamp(),
+        at: stamp.at,
         draft: false,
         ...(rep.action ? { action: rep.action } : {}),
         ...(rep.fixedIn ? { fixedIn: rep.fixedIn } : {}),
-      };
+      });
       const firstDraft = t.comments.findIndex((x, i) => i > 0 && x.draft);
       if (firstDraft < 0) t.comments.push(c);
       else t.comments.splice(firstDraft, 0, c);
@@ -460,30 +459,28 @@ export class Agents {
 
     const actor = actorOf(p);
     const scope = pub!.scope;
-    const res = this.store.update(r.id, (rr) => {
+    const res = this.store.update(r.id, (rr) => stamped((stamp) => {
       if (rr.state !== "open") throw new ReviewError(`Review #${rr.id} is closed.`, 409);
       if (rr.participants.find((x) => x.pid === p.pid)?.stopped) throw new ReviewError("You are no longer reviewing this review.", 409);
-      const stamp = stamper();
       const created: Thread[] = [];
       for (const nt of threads) {
-        const s = stamp.next();
-        const t: Thread = {
+        const t: Thread = stamp.ordered({
           id: rr.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
-          uid: newUid(),
+          uid: "",
           ...nt.anchor,
           kind: nt.kind,
           status: "open",
           draft: false,
           author: actor,
           comments: [
-            { id: rr.nextId++, uid: newUid(), author: actor, body: nt.body, ...s, draft: false, ...(nt.suggestion !== undefined ? { suggestion: nt.suggestion } : {}) },
+            stamp.ordered({ id: rr.nextId++, uid: "", author: actor, body: nt.body, at: stamp.at, draft: false, ...(nt.suggestion !== undefined ? { suggestion: nt.suggestion } : {}) }),
           ],
-          createdAt: s.at,
-        };
+          createdAt: stamp.at,
+        });
         rr.threads.push(t);
         created.push(t);
       }
-      const commentRefs = this.applyReplies(rr, actor, replies, stamp.next);
+      const commentRefs = this.applyReplies(rr, actor, replies, stamp);
       const round: Round = {
         id: rr.nextId++,
         uid: newUid(),
@@ -500,7 +497,7 @@ export class Agents {
       };
       rr.rounds.push(round);
       return { round, created };
-    });
+    }));
     return { role: "reviewer", review: this.reviews.get(r.id), round: res.round, threads: res.created, replies: replies.length };
   }
 

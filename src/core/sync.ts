@@ -88,7 +88,6 @@ export interface SnapshotComment {
   author: Actor;
   body: string;
   at: string;
-  seq?: number;
   action?: CommentAction;
   fixedIn?: string;
   suggestion?: string;
@@ -158,27 +157,21 @@ const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) |
 function publishedOrder(t: Thread): Comment[] {
   const pub = t.comments.filter((c) => !c.draft);
   const first = t.comments[0];
-  if (!first || first.draft) return pub.sort(byOrder);
-  return [first, ...pub.filter((c) => c !== first).sort(byOrder)];
+  if (!first || first.draft) return pub.sort(byAt);
+  return [first, ...pub.filter((c) => c !== first).sort(byAt)];
 }
 const byAt = (a: { at: string; uid: string }, b: { at: string; uid: string }) => cmp(a.at, b.at) || cmp(a.uid, b.uid);
-type Ordered = { at: string; seq?: number; uid: string };
-const byOrder = (a: Ordered, b: Ordered) => cmp(a.at, b.at) || (a.seq ?? 0) - (b.seq ?? 0) || cmp(a.uid, b.uid);
-
 export interface Stamp {
   at: string;
-  seq?: number;
+  ordered<O extends { uid: Uid }>(item: O): O;
 }
 
-export function stamper(at = new Date().toISOString()) {
-  let n = 0;
-  return {
-    at,
-    next(): Stamp {
-      const seq = n++;
-      return seq ? { at, seq } : { at };
-    },
-  };
+export function stamped<T>(write: (stamp: Stamp) => T, at = new Date().toISOString()): T {
+  const items: { uid: Uid }[] = [];
+  const out = write({ at, ordered: (item) => (items.push(item), item) });
+  const uids = items.map(() => newUid()).sort(cmp);
+  items.forEach((item, i) => (item.uid = uids[i]!));
+  return out;
 }
 
 export function manifestMedia(m: Manifest): string[] {
@@ -209,7 +202,6 @@ export function exportReview(r: Review): Snapshot {
         author: actor(c.author),
         body: c.body,
         at: c.at,
-        ...(c.seq ? { seq: c.seq } : {}),
         ...(c.action ? { action: c.action } : {}),
         ...(c.fixedIn ? { fixedIn: c.fixedIn } : {}),
         ...(c.suggestion !== undefined ? { suggestion: c.suggestion } : {}),
@@ -385,7 +377,6 @@ function readThread(file: string, raw: unknown): SnapshotThread {
       author: R.actor(c.author),
       body: R.str(c, "body"),
       at: R.str(c, "at"),
-      ...opt("seq", c.seq === undefined ? undefined : R.int(c, "seq")),
       ...opt("action", R.oneOf(c, "action", ACTIONS, true)),
       ...opt("fixedIn", R.str(c, "fixedIn", true)),
       ...opt("suggestion", R.str(c, "suggestion", true)),
@@ -554,8 +545,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
 
   const threads = new Map(r.threads.map((t) => [t.uid, t]));
   let nextT = r.threads.reduce((m, t) => Math.max(m, t.id), 0) + 1;
-  const firstSeq = (t: SnapshotThread) => t.comments[0]?.seq ?? 0;
-  for (const st of [...s.threads].sort((a, b) => cmp(a.createdAt, b.createdAt) || firstSeq(a) - firstSeq(b) || cmp(a.uid, b.uid))) {
+  for (const st of [...s.threads].sort((a, b) => cmp(a.createdAt, b.createdAt) || cmp(a.uid, b.uid))) {
     let t = threads.get(st.uid);
     if (!t) {
       t = {
@@ -589,7 +579,6 @@ export function mergeInto(r: Review, s: Snapshot): void {
         author: actor(sc.author),
         body: sc.body,
         at: sc.at,
-        ...(sc.seq ? { seq: sc.seq } : {}),
         draft: false,
         ...(sc.action ? { action: sc.action } : {}),
         ...(sc.fixedIn ? { fixedIn: sc.fixedIn } : {}),

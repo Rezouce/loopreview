@@ -159,10 +159,11 @@ describe("Reviews", () => {
     const round = reviews.submit(review.id, human);
     expect(round.at >= before && round.at <= new Date().toISOString()).toBe(true);
     const sent = reviews.get(review.id).threads[0]!;
-    expect(sent.comments.slice(1).map((c) => [c.body, c.at, c.seq])).toEqual([
-      ["Fine", round.at, undefined],
-      ["Not yet", round.at, 1],
+    expect(sent.comments.slice(1).map((c) => [c.body, c.at])).toEqual([
+      ["Fine", round.at],
+      ["Not yet", round.at],
     ]);
+    expect(sent.comments[1]!.uid < sent.comments[2]!.uid).toBe(true);
     expect(sent.status).toBe("open");
   });
 

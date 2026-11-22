@@ -20,7 +20,7 @@ import {
   actorKey, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
-import { newUid, stamper } from "./sync.ts";
+import { newUid, stamped } from "./sync.ts";
 
 export class ReviewError extends Error {
   constructor(
@@ -797,13 +797,14 @@ export class Reviews {
       if (!request && !d.threads.length && !d.replies.length && !body && verdict === "comment") {
         throw new ReviewError("Nothing to send: no draft and no message.", 409);
       }
-      const stamp = stamper();
-      for (const t of d.threads) {
-        t.draft = false;
-        for (const c of t.comments) if (same(c.author, actor)) Object.assign(c, { draft: false }, stamp.next());
-      }
-      for (const { comment } of d.replies) Object.assign(comment, { draft: false }, stamp.next());
-      const now = stamp.at;
+      const now = stamped((stamp) => {
+        for (const t of d.threads) {
+          t.draft = false;
+          for (const c of t.comments) if (same(c.author, actor)) stamp.ordered(Object.assign(c, { draft: false, at: stamp.at }));
+        }
+        for (const { comment } of d.replies) stamp.ordered(Object.assign(comment, { draft: false, at: stamp.at }));
+        return stamp.at;
+      });
       const round: Round = {
         id: r.nextId++,
         uid: newUid(),

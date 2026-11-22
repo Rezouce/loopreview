@@ -251,8 +251,11 @@ describe("lr publish: owner", () => {
     expect(rv.threads.map((t) => [t.id, t.status])).toEqual([[1, "fixed"], [2, "disputed"], [3, "open"]]);
     const round = rv.rounds.at(-1)!;
     const sentAt = rv.rounds.find((x) => x.role === "reviewer")!.at;
-    expect(rv.threads.map((t) => [t.comments.at(-1)!.at, t.comments.at(-1)!.seq])).toEqual([[round.at, undefined], [round.at, 1], [round.at, 2]]);
-    expect(rv.threads.map((t) => [t.createdAt, t.comments[0]!.seq])).toEqual([[sentAt, undefined], [sentAt, 1], [sentAt, 2]]);
+    expect(rv.threads.map((t) => t.comments.at(-1)!.at)).toEqual([round.at, round.at, round.at]);
+    expect(rv.threads.map((t) => t.createdAt)).toEqual([sentAt, sentAt, sentAt]);
+    for (const uids of [rv.threads.map((t) => t.uid), rv.threads.map((t) => t.comments[0]!.uid), rv.threads.map((t) => t.comments.at(-1)!.uid)]) {
+      expect([...uids].sort()).toEqual(uids);
+    }
     expect(rv.threads[0]!.comments[1]).toMatchObject({ action: "fixed", fixedIn: fix, draft: false, author: { pid: c.participant.pid } });
     expect(rv.rounds.at(-1)).toMatchObject({ role: "author", body: "Fixes.", revision: 2 });
     expect(summary(ownerRef(c)).needsHuman).toBe("1 disputed thread to decide");

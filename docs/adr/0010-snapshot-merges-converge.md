@@ -8,9 +8,9 @@ must change nothing. Every rule depends only on the shared content:
   branch can come back to a head. Order comes from the array (sorted by date), not from local numbers:
   an imported round gets a larger number even when it is older. An imported thread takes the next T
   number here.
-- Items written together (one round) share one real date and carry their position in the write
-  (`seq`, absent: 0). Order is date, then `seq`, then uid. The dates stay real times: they are never
-  shifted to encode an order.
+- Items written together (one round) share one real date, and their uids are drawn sorted in write
+  order, so date then uid gives the write order with no extra field that older versions would drop.
+  The dates stay real times: they are never shifted to encode an order.
 - Metadata (title, description, state, round limit) is last-write-wins on `metaAt`, with a fixed order
   on ties. The most recent relaunch wins. Participants are a union by pid: a stop is never undone (the
   oldest wins), and a mission is set once.

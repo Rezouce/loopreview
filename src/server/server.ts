@@ -106,10 +106,7 @@ export function createServer(opts: ServerOptions): LocalServer {
   const flush = () => {
     if (timer) clearTimeout(timer);
     timer = null;
-    for (const [pid, ids] of pending) {
-      const store = entries.get(pid)?.reviews.store;
-      for (const id of ids) if (!store?.isOwnWrite(id)) notify(pid, id);
-    }
+    for (const [pid, ids] of pending) for (const id of ids) notify(pid, id);
     pending.clear();
   };
 
@@ -124,7 +121,7 @@ export function createServer(opts: ServerOptions): LocalServer {
     try {
       watcher = (opts.watch ?? watchDir)(reviews.store.reviewsDir, (file) => {
         const id = Number(/^(\d+)\.json$/.exec(file)?.[1]);
-        if (!id) return;
+        if (!id || reviews.store.isOwnWrite(id)) return;
         const set = pending.get(pid) ?? new Set<number>();
         set.add(id);
         pending.set(pid, set);

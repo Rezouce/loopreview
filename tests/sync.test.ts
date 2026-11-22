@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { counted } from "../src/core/approval.ts";
 import type { Actor, Comment, CommentAction, Participant, Review, Round, Thread } from "../src/core/model.ts";
 import {
-  contentKey, ensureShareFields, exportReview, mergeSnapshot, newUid, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson, stamper,
+  contentKey, ensureShareFields, exportReview, mergeSnapshot, newUid, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson, stamped,
   SyncError, UID, type Snapshot,
 } from "../src/core/sync.ts";
 
@@ -213,47 +213,26 @@ describe("merge", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("orders the items written together by their sequence, the same way on every machine", () => {
+  it("orders the items written together by uid, the same way on every machine", () => {
     const a = review();
     const t = addThread(a, { uid: "tttttttttt", author: claude, at: at(1), body: "x" });
     const b = reviewFromSnapshot(2, snap(a));
-    const stamp = stamper(at(5));
-    Object.assign(addReply(a, t, { uid: "zzzzzzzzzz", author: human, at: "", action: "resolve" }), stamp.next());
-    Object.assign(addReply(a, t, { uid: "aaaaaaaaaa", author: human, at: "", action: "reopen", body: "Not this one" }), stamp.next());
-    const files = snapshotFiles(snap(a));
-    expect(files.get("threads/tttttttttt.json")).toContain('"seq": 1');
-    expect(files.get("threads/tttttttttt.json")!.match(/"seq"/g)).toHaveLength(1);
-    const back = parseSnapshot(files);
-    expect(back.threads[0]!.comments.map((c) => [c.uid, c.at, c.seq])).toEqual([
-      [t.comments[0]!.uid, at(1), undefined],
-      ["zzzzzzzzzz", at(5), undefined],
-      ["aaaaaaaaaa", at(5), 1],
-    ]);
-    const ab = mergeSnapshot(b, back);
+    addReply(a, t, { uid: "aaaaaaaaaa", author: human, at: at(5), action: "resolve" });
+    addReply(a, t, { uid: "zzzzzzzzzz", author: human, at: at(5), action: "reopen", body: "Not this one" });
+    const ab = mergeSnapshot(b, snap(a));
     expect(ab.threads[0]!.comments.map((c) => c.action ?? "")).toEqual(["", "resolve", "reopen"]);
     expect(ab.threads[0]!.status).toBe("open");
-    expect(mergeSnapshot(a, snap(b)).threads[0]!.status).toBe("open");
     expect(contentKey(mergeSnapshot(a, snap(b)))).toBe(contentKey(ab));
-    expect(() => parseSnapshot(new Map([...files].map(([k, v]) => [k, v.replace('"seq": 1', '"seq": "1"')])))).toThrow(/seq must be an integer/);
   });
 
-  it("numbers the threads written together in their order, not by uid", () => {
-    const a = review();
-    const stamp = stamper(at(3));
-    for (const uid of ["zzzzzzzzzz", "aaaaaaaaaa"]) Object.assign(addThread(a, { uid, author: claude, at: at(3), body: uid }).comments[0]!, stamp.next());
-    const b = reviewFromSnapshot(2, snap(a));
-    expect(b.threads.map((x) => [x.id, x.uid])).toEqual([
-      [1, "zzzzzzzzzz"],
-      [2, "aaaaaaaaaa"],
-    ]);
-  });
-
-  it("stamps the items written together with the real time and a sequence", () => {
+  it("gives the items written together one real date and uids in write order", () => {
     const before = new Date().toISOString();
-    const stamp = stamper();
-    const after = new Date().toISOString();
-    expect(stamp.at >= before && stamp.at <= after).toBe(true);
-    expect([stamp.next(), stamp.next(), stamp.next()]).toEqual([{ at: stamp.at }, { at: stamp.at, seq: 1 }, { at: stamp.at, seq: 2 }]);
+    const items = stamped((stamp) => Array.from({ length: 50 }, () => stamp.ordered({ uid: "", at: stamp.at })));
+    expect(items.every((x) => x.at === items[0]!.at && x.at >= before && x.at <= new Date().toISOString())).toBe(true);
+    const uids = items.map((x) => x.uid);
+    expect([...uids].sort()).toEqual(uids);
+    expect(new Set(uids).size).toBe(uids.length);
+    expect(uids.every((u) => /^[a-z2-7]{10}$/.test(u))).toBe(true);
   });
 
   it("recomputes the status in date order, not arrival order", () => {

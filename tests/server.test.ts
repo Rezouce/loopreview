@@ -146,6 +146,20 @@ data: {"project":"${pid}","id":1,"origin":"tab1"}
 data: {"project":"${pid}","id":1,"origin":null}
 
 `]);
+      reviews.addThread(1, { name: "claude", agent: true }, { path: "a.ts", start: 3, body: "via CLI, just before the page" });
+      for (const w of watched) w("1.json");
+      await post(`${P}/reviews/1/threads`, { path: "a.ts", start: 4, body: "from the page" }, { "x-loopreview-client": "tab1" });
+      for (const w of watched) w("1.json");
+      expect(await until()).toEqual([
+        `
+data: {"project":"${pid}","id":1,"origin":"tab1"}
+
+`,
+        `
+data: {"project":"${pid}","id":1,"origin":null}
+
+`,
+      ]);
       ctrl.abort();
     } finally {
       await fake.close();
