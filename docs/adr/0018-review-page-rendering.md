@@ -11,7 +11,11 @@ typing.
 Invisible and bidirectional control characters are shown in code as visible `U+XXXX` labels, because
 they can hide what the code does.
 
-Submitting a round takes one click, without a confirmation dialog: a reviewer with draft comments
-requests changes, one without approves, and when the owner waits for an opinion on the architecture the
-verdict applies to it. Because nothing asks for confirmation, submitting is refused while a comment is
+Submitting a round takes one click, without a confirmation dialog: a reviewer whose drafts open a `fix`
+or reopen one requests changes, one with other drafts (questions, suggestions, plain replies) comments,
+one without approves, and when the owner waits for an opinion on the architecture the verdict applies to
+it. Resolving is not a comment: resolves alone still approve. A human's `changes` overrides every agent
+until the human approves (ADR 0005), so a question must not hold the review back; and `changes` means
+what ADR 0004 says it means, a fix left for the owner. `lr` uses the same default verdict when a round is
+sent without one. Because nothing asks for confirmation, submitting is refused while a comment is
 still being typed, so it cannot be left out by accident.

@@ -1,4 +1,5 @@
 import type { CommentAction, DiffLine, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
@@ -137,10 +138,10 @@ export function mountReview(
   let diffEl: HTMLElement | null = null;
 
   const me = () => S.data!.me;
-  const isAuthor = () => !!S.data && S.data.review.author.name === S.data.me.name;
+  const isAuthor = () => !!S.data && sameActor(S.data.review.author, S.data.me);
   const threads = () => S.data?.threads ?? [];
-  const isMineDraft = (t: ThreadView) => t.draft && t.author.name === me().name;
-  const hasMyDraft = (t: ThreadView) => isMineDraft(t) || t.comments.some((c) => c.draft && c.author.name === me().name);
+  const isMineDraft = (t: ThreadView) => t.draft && sameActor(t.author, me());
+  const hasMyDraft = (t: ThreadView) => isMineDraft(t) || t.comments.some((c) => c.draft && sameActor(c.author, me()));
   const openCount = () => threads().filter((t) => !t.draft && t.status !== "resolved").length;
 
   async function load(first = false) {

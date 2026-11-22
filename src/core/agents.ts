@@ -11,6 +11,7 @@ import { INPUT_KINDS, VERDICTS } from "./model.ts";
 import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
 import { newUid, stamped, type Stamp } from "./sync.ts";
+import { roundIssues } from "./turn.ts";
 
 export class PublishError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
@@ -445,9 +446,6 @@ export class Agents {
     } else pub = pubs[(n as number) - 1]!;
     if (o.verdict === undefined) issues.add("verdict", `required: ${VERDICTS.join(", ")}`);
     else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `expected one of: ${VERDICTS.join(", ")} (got: ${show(o.verdict)})`);
-    else if (pub && o.verdict === "approve" && n !== pubs.length) {
-      issues.add("publication", `publication ${n} is stale: the latest is ${pubs.length}, read it with lr resume`);
-    }
     const body = issues.text(o, "body", "body", false)?.trim() ?? "";
     const revision = pub?.revision ?? null;
     const threads = this.reviewerComments(r, o, revision, pub ? manifestOfPublication(r, pub) : null, issues);
@@ -455,7 +453,7 @@ export class Agents {
     if (pub && VERDICTS.includes(o.verdict as Verdict)) {
       const sent = (k: string) => (Array.isArray(o[k]) ? (o[k] as unknown[]) : []);
       const input = { newFix: sent("comments").some((c) => isObj(c) && c.kind === "fix"), empty: !sent("comments").length && !sent("replies").length };
-      this.checkLoop(r, p, o.verdict as Verdict, n === pubs.length, input, replies, issues);
+      for (const x of roundIssues(r, p, { verdict: o.verdict as Verdict, publication: n as number, latest: pubs.length, ...input, replies })) issues.add(x.path, x.message);
     }
     issues.throwIfAny();
 
@@ -501,47 +499,6 @@ export class Agents {
       return { round, created };
     }));
     return { role: "reviewer", review: this.reviews.get(r.id), round: res.round, threads: res.created, replies: replies.length };
-  }
-
-  private checkLoop(
-    r: Review,
-    me: Participant,
-    verdict: Verdict,
-    last: boolean,
-    input: { newFix: boolean; empty: boolean },
-    replies: Reply[],
-    issues: Issues,
-  ) {
-    const ownerPid = ownerOf(r)?.pid;
-    const replied = new Map(replies.map((x) => [x.thread, x]));
-    const mine = r.threads.filter((t) => !t.draft && t.author.pid === me.pid && t.status !== "resolved");
-    const answered = (t: Thread) => t.comments.filter((c) => !c.draft).at(-1)?.author.pid === ownerPid;
-    for (const t of last ? mine : []) {
-      if (replied.has(t.id)) continue;
-      if (t.status === "fixed") issues.add("replies", `T${t.id}: the owner marked it fixed, reply to it: resolve, reopen or a reply`);
-      else if (answered(t)) issues.add("replies", `T${t.id}: the owner replied to it, reply to it: resolve, reopen or a reply`);
-    }
-    const after = (t: Thread) => {
-      const a = replied.get(t.id)?.action;
-      return a === "resolve" ? "resolved" : a === "reopen" ? "open" : t.status;
-    };
-    const fixes = mine.filter((t) => t.kind === "fix");
-    if (verdict === "approve" && last) {
-      const left = fixes.filter((t) => after(t) === "open" || after(t) === "fixed");
-      if (left.length) {
-        issues.add(
-          "verdict",
-          `approve leaves ${left.map((t) => `T${t.id}`).join(", ")} blocking: resolve if the fix is right, otherwise changes with reopen`,
-        );
-      }
-    } else if (verdict === "changes") {
-      const blocking =
-        input.newFix ||
-        fixes.some((t) => replied.get(t.id)?.action === "reopen" || (after(t) === "open" && (!answered(t) || replied.has(t.id))));
-      if (!blocking) issues.add("verdict", "changes needs at least one `fix` comment (or a reopened `fix` thread); otherwise use comment");
-    } else if (verdict === "comment" && last && input.empty) {
-      issues.add("verdict", "empty round: approve, or changes with a fix comment, or comment with at least one comment");
-    }
   }
 
   private reviewerComments(r: Review, o: Obj, revision: number | null, manifest: ManifestVersion | null, issues: Issues): NewThread[] {

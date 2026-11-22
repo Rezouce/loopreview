@@ -727,6 +727,27 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     expect(next.example).toMatchObject({ replies: [{ thread: "T1" }] });
   });
 
+  it("gives the reviewer a next-step example that publish accepts, with every thread waiting for them", () => {
+    const c = create();
+    const r = join_(c);
+    const fix = (line: number, body: string) => ({ path: "src/csv.ts", line, kind: "fix", body });
+    publish(r, { publication: 1, verdict: "changes", comments: [fix(5, "Escape it."), fix(6, "Quote it."), fix(7, "Trim it.")] });
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
+    repo.commit("fix");
+    publish(ownerRef(c), {
+      replies: [
+        { thread: "T1", action: "fixed", body: "Escaped." },
+        { thread: "T2", body: "Quote with which character?" },
+        { thread: "T3", action: "dispute", body: "Trimming would lose data." },
+      ],
+    });
+    const next = buildContext(reviews, fresh(r)).data.next;
+    const example = next.example as { replies: { thread: string }[] };
+    expect(example.replies.map((x) => x.thread)).toEqual(["T1", "T2", "T3"]);
+    publish(r, { ...example, comments: [fix(8, "Also this one.")] });
+    expect(reviews.get(c.review.id).rounds.at(-1)).toMatchObject({ role: "reviewer", verdict: "changes" });
+  });
+
   it("refuses an empty round on the last publication", () => {
     const c = create();
     const r = join_(c);

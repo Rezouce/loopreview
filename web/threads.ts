@@ -1,4 +1,5 @@
 import type { Actor, CommentAction, Kind, Manifest, ThreadView } from "../src/core/model.ts";
+import { sameActor } from "../src/core/approval.ts";
 import { targetShort } from "./targets.ts";
 import { ACTION_TEXT, avatar, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, who } from "./ui.ts";
 import { ago, esc, md } from "./util.ts";
@@ -26,8 +27,8 @@ function suggHTML(t: ThreadView, code: string) {
   return `<div class="sugg"><div class="sh">Suggested change</div>${old}${neu}</div>`;
 }
 
-const isMineDraft = (t: ThreadView, me: Actor) => t.draft && t.author.name === me.name;
-export const hasMyDraft = (t: ThreadView, me: Actor) => isMineDraft(t, me) || t.comments.some((c) => c.draft && c.author.name === me.name);
+const isMineDraft = (t: ThreadView, me: Actor) => t.draft && sameActor(t.author, me);
+export const hasMyDraft = (t: ThreadView, me: Actor) => isMineDraft(t, me) || t.comments.some((c) => c.draft && sameActor(c.author, me));
 
 export function threadHTML(t: ThreadView, ui: ThreadUi): string {
   if (ui.editId === t.id) return ui.composer();
@@ -51,7 +52,7 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
       ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:4px 0 6px"><div class="sh">Commented code (revision ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
       <div class="body">${md(first?.body ?? "")}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
   t.comments.slice(1).forEach((c) => {
-    const mineC = c.draft && c.author.name === me.name;
+    const mineC = c.draft && sameActor(c.author, me);
     const act = c.action ? `<span class="act">${ACTION_TEXT[c.action]}${c.fixedIn ? ` in <span class="mono">${esc(c.fixedIn.slice(0, 8))}</span>` : ""}</span>` : "";
     h += `<div class="msg${c.draft ? " rdraft" : ""}"><div class="who">${who(c.author)}${act}${c.draft ? '<span class="pill k-warn">draft</span>' : `<span class="when">${ago(c.at)}</span>`}
       ${mineC ? `<span class="tools"><button class="lk" data-act="del-comment" data-tid="${t.id}" data-cid="${c.id}">Delete</button></span>` : ""}</div>

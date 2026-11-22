@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.ts";
 import { decide, reasonsText } from "../src/core/approval.ts";
-import type { ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
+import type { Actor, ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
   alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
   type StatusView,
@@ -258,17 +258,25 @@ describe("UI: quoted commands", () => {
 describe("UI: submit button", () => {
   const me = { name: "alice", agent: false };
   const other = { name: "claude", agent: true };
-  const thread = (o: { draft?: boolean; author?: typeof me; comments?: { draft: boolean; author: typeof me; action?: string }[] }) =>
-    ({ draft: o.draft ?? false, author: o.author ?? other, comments: o.comments ?? [] }) as unknown as ThreadView;
+  const thread = (o: { draft?: boolean; kind?: string; author?: Actor; comments?: { draft: boolean; author: Actor; action?: string }[] }) =>
+    ({ draft: o.draft ?? false, kind: o.kind ?? "question", author: o.author ?? other, comments: o.comments ?? [] }) as unknown as ThreadView;
 
   it("approves when the reviewer has no comment", () => {
     expect(sendPlan({ author: false, archRequested: false, threads: [thread({})], me })).toEqual({ label: "Approve review", verdict: "approve", scope: undefined });
   });
 
-  it("requests changes as soon as there is a draft comment", () => {
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me })).toMatchObject({ label: "Submit round", verdict: "changes" });
-    const reply = thread({ comments: [{ draft: true, author: me }] });
-    expect(sendPlan({ author: false, archRequested: false, threads: [reply], me }).verdict).toBe("changes");
+  it("requests changes when a draft asks for a fix, and only comments otherwise", () => {
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, kind: "fix", author: me })], me })).toMatchObject({ label: "Submit round", verdict: "changes" });
+    const reopen = thread({ kind: "fix", author: me, comments: [{ draft: false, author: me }, { draft: true, author: me, action: "reopen" }] });
+    expect(sendPlan({ author: false, archRequested: false, threads: [reopen], me }).verdict).toBe("changes");
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me })).toMatchObject({ label: "Submit round", verdict: "comment" });
+    const reply = thread({ kind: "fix", comments: [{ draft: true, author: me }] });
+    expect(sendPlan({ author: false, archRequested: false, threads: [reply], me }).verdict).toBe("comment");
+  });
+
+  it("tells actors apart by pid, not by name", () => {
+    const agent = { name: "alice", agent: true, pid: "pppppppppp" };
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, kind: "fix", author: agent })], me }).verdict).toBe("approve");
   });
 
   it('approves while sending the "resolved" replies, which are not comments', () => {
