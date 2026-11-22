@@ -1,8 +1,8 @@
-import { prBlocked, shownReady } from "../src/core/approval.ts";
-import type { Actor, ParticipantView, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
+import { approvalRefusal, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
+import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
-import { ago, esc, plural } from "./util.ts";
+import { ago, esc } from "./util.ts";
 
 export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "publication" | "drafts"> & {
   review: Pick<ReviewView["review"], "id" | "state" | "head" | "base" | "revisions">;
@@ -60,8 +60,6 @@ export function alertPillsHTML(v: StatusView): string {
   ].join("");
 }
 
-const unpublishedText = (n: number) => `${plural(n, "commit not yet published", "commits not yet published")} by the owner`;
-
 export function participantsHTML(v: StatusView): string {
   if (!v.participants.length) return "";
   const rows = v.participants.map((p) => {
@@ -89,14 +87,10 @@ export function participantsHTML(v: StatusView): string {
   return `<div class="card"><h2>Participants${n ? ` <span class="c">verdicts on publication ${n}</span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
 }
 
+const SHOWN_APART: ReadinessCode[] = ["unpublished", "head-lost", "closed"];
+
 export function otherReasons(v: StatusView): string[] {
-  const s = v.summary;
-  return (s.notReady ?? "")
-    .split("; ")
-    .filter(Boolean)
-    .filter((x) => !/commits? not yet published by the owner$/.test(x))
-    .filter((x) => !x.startsWith("the branch no longer contains the published head"))
-    .filter((x) => x !== "the review is closed");
+  return v.summary.notReadyReasons.filter((x) => !SHOWN_APART.includes(x.code)).map((x) => x.text);
 }
 
 export { prBlocked, shownReady };
@@ -198,15 +192,17 @@ function linkBannerHTML(v: StatusView, o: BannerOptions): string {
 export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   const s = v.summary;
   const pub = v.publication;
-  if (!pub) return { ok: false, text: "No publication from the owner to approve." };
-  if (pub.review === "architecture") {
-    return { ok: false, text: "The last publication is an architecture review: a human approval there does not count for the code. The owner must publish the code." };
-  }
-  if (v.drafts) return { ok: false, text: `You have ${plural(v.drafts, "draft")}: submit them with your round or delete them before approving.` };
-  const blockers = [
-    ...(s.publishedHeadLost ? ["the branch no longer contains the published head"] : []),
-    ...(!s.branchMissing && !s.publishedHeadLost && s.unpublishedCommits ? [unpublishedText(s.unpublishedCommits)] : []),
-  ];
+  const refused = approvalRefusal({
+    id: v.review.id,
+    publications: pub?.n ?? 0,
+    seen: pub?.n ?? null,
+    architecture: pub?.review === "architecture",
+    drafts: v.drafts,
+  });
+  if (refused || !pub) return { ok: false, text: refused?.text ?? "" };
+  const blockers = s.notReadyReasons
+    .filter((x) => x.code === "head-lost" || (x.code === "unpublished" && !s.branchMissing && !s.publishedHeadLost))
+    .map((x) => x.text);
   if (blockers.length) return { ok: true, text: `Your approval will count for publication ${pub.n}, but the review will not be ready: ${blockers.join("; ")}.` };
   const blocked = prBlocked(s);
   if (blocked) return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) will be approved, but the PR cannot be created from here: ${blocked}. The owner is notified.` };

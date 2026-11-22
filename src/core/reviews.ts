@@ -17,7 +17,7 @@ import type {
 } from "./model.ts";
 import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+  actorKey, approvalRefusal, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import { newUid, stamped } from "./sync.ts";
@@ -128,6 +128,7 @@ export function summarize(
     needsHuman: d.needsHuman,
     readyForPr: d.ready,
     notReady: d.notReady,
+    notReadyReasons: d.reasons,
     owner: owner ? { pid: owner.pid, name: owner.name } : null,
     ownerUnreachable: git.ownerUnreachable ?? null,
     reviewers: d.reviewers,
@@ -453,28 +454,16 @@ export class Reviews {
     this.get(id);
     return this.submit(id, actor, { verdict: "approve", body }, (r) => {
       const pubs = publications(r);
-      const pub = pubs.at(-1);
-      if (!pub) throw new ReviewError(`Review #${r.id} has no owner publication: submit your round with the Approve verdict.`, 409);
       const seen = pubs.findIndex((x) => x.uid === publication);
-      if (seen < 0) throw new ReviewError(`Unknown publication in review #${r.id}: reload the page.`, 409);
-      if (seen !== pubs.length - 1) {
-        throw new ReviewError(`The owner has published since: review publication ${pubs.length} before approving (you saw publication ${seen + 1}).`, 409);
-      }
-      if (pub.scope === "architecture") {
-        throw new ReviewError(
-          "The last publication is an architecture review: a human approval there does not count for the code. " +
-            "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
-          409,
-        );
-      }
       const d = this.drafts(r, actor);
-      const n = d.threads.length + d.replies.length;
-      if (n) {
-        throw new ReviewError(
-          `You have ${n} draft${n > 1 ? "s" : ""}: send ${n > 1 ? "them" : "it"} with your round (Submit round, Approve verdict) or delete ${n > 1 ? "them" : "it"} before approving.`,
-          409,
-        );
-      }
+      const refused = approvalRefusal({
+        id: r.id,
+        publications: pubs.length,
+        seen: seen < 0 ? null : seen + 1,
+        architecture: pubs.at(-1)?.scope === "architecture",
+        drafts: d.threads.length + d.replies.length,
+      });
+      if (refused) throw new ReviewError(refused.text, 409);
     });
   }
 

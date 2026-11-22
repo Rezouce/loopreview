@@ -1,5 +1,5 @@
 import { reviewTypeOf } from "./manifest.ts";
-import type { Actor, Participant, Review, ReviewerInfo, ReviewSummary, Round, Verdict } from "./model.ts";
+import type { Actor, Participant, ReadinessReason, Review, ReviewerInfo, ReviewSummary, Round, Verdict } from "./model.ts";
 
 export function sameActor(a: Actor, b: Actor): boolean {
   if (a.pid || b.pid) return a.pid === b.pid;
@@ -78,8 +78,13 @@ function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
 const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const names = (l: { name: string }[]) => l.map((x) => x.name).join(", ");
 
+export const reasonsText = (l: ReadinessReason[]): string | null => (l.length ? l.map((x) => x.text).join("; ") : null);
+
+export const unpublishedText = (n: number) => `${plural(n, "commit not yet published", "commits not yet published")} by the owner`;
+
 export interface Decision {
   ready: boolean;
+  reasons: ReadinessReason[];
   notReady: string | null;
   needsHuman: string | null;
   approvedBy: string[];
@@ -96,39 +101,47 @@ export function decide(
     ...reviewers.filter((x) => x.counted && x.verdict === "approve").map((x) => x.name),
     ...(human?.verdict === "approve" ? [human.name] : []),
   ];
-  const unpublished = counts.unpublished
-    ? `${plural(counts.unpublished, "commit not yet published", "commits not yet published")} by the owner`
-    : null;
   const open = r.state === "open";
-  const always: string[] = [];
+  const closed: ReadinessReason = { code: "closed", text: "the review is closed" };
+  const always: ReadinessReason[] = [];
   const last = lastPublication(r);
-  if (last && last.scope === "architecture") always.push("the last publication is an architecture review: publish the code (review: \"code\")");
+  if (last && last.scope === "architecture") {
+    always.push({ code: "architecture", text: "the last publication is an architecture review: publish the code (review: \"code\")" });
+  }
   if (counts.headLost) {
     const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
-    always.push(`the branch no longer contains the published head (${head}, reset or rebase since the publication): publish the current state (lr publish)`);
+    always.push({
+      code: "head-lost",
+      text: `the branch no longer contains the published head (${head}, reset or rebase since the publication): publish the current state (lr publish)`,
+    });
   }
-  if (unpublished) always.push(unpublished);
-  if (human?.verdict === "approve") {
-    const reasons = [...(open ? [] : ["the review is closed"]), ...always];
-    return { ready: !reasons.length, notReady: reasons.length ? reasons.join("; ") : null, needsHuman: null, approvedBy, reviewers };
-  }
+  if (counts.unpublished) always.push({ code: "unpublished", text: unpublishedText(counts.unpublished) });
+  const result = (reasons: ReadinessReason[], needsHuman: string | null): Decision => ({
+    ready: !reasons.length,
+    reasons,
+    notReady: reasonsText(reasons),
+    needsHuman,
+    approvedBy,
+    reviewers,
+  });
+  if (human?.verdict === "approve") return result([...(open ? [] : [closed]), ...always], null);
 
-  const reasons: string[] = [];
-  if (!open) reasons.push("the review is closed");
+  const reasons: ReadinessReason[] = [];
+  if (!open) reasons.push(closed);
   const active = reviewers.filter((x) => x.counted);
-  if (human?.verdict === "changes") reasons.push(`${human.name} (human) requested changes`);
+  if (human?.verdict === "changes") reasons.push({ code: "human-changes", text: `${human.name} (human) requested changes` });
   else {
-    if (!active.length) reasons.push("no reviewer");
+    if (!active.length) reasons.push({ code: "no-reviewer", text: "no reviewer" });
     const waiting = active.filter((x) => x.verdict !== "approve");
     const stopped = waiting.filter((x) => x.state !== "active");
     const pending = waiting.filter((x) => x.state === "active");
-    if (stopped.length) reasons.push(`${names(stopped)} stopped without approving`);
+    if (stopped.length) reasons.push({ code: "stopped", text: `${names(stopped)} stopped without approving` });
     const changes = pending.filter((x) => x.verdict === "changes");
     const waitingFor = pending.filter((x) => x.verdict !== "changes");
-    if (changes.length) reasons.push(`${names(changes)} ${changes.length > 1 ? "request" : "requests"} changes`);
-    if (waitingFor.length) reasons.push(`waiting for approval from ${names(waitingFor)}`);
-    if (counts.blocking) reasons.push(plural(counts.blocking, "blocking thread"));
-    if (counts.disputed) reasons.push(plural(counts.disputed, "disputed thread"));
+    if (changes.length) reasons.push({ code: "changes", text: `${names(changes)} ${changes.length > 1 ? "request" : "requests"} changes` });
+    if (waitingFor.length) reasons.push({ code: "waiting", text: `waiting for approval from ${names(waitingFor)}` });
+    if (counts.blocking) reasons.push({ code: "blocking", text: plural(counts.blocking, "blocking thread") });
+    if (counts.disputed) reasons.push({ code: "disputed", text: plural(counts.disputed, "disputed thread") });
   }
   reasons.push(...always);
 
@@ -141,7 +154,41 @@ export function decide(
       needsHuman = `no consensus: ${gaveUp.map(why).join(", ")} without approving`;
     } else if (limitedPublications(r) >= r.maxRounds && reasons.length) needsHuman = `limit of ${r.maxRounds} publication${r.maxRounds === 1 ? "" : "s"} reached`;
   }
-  return { ready: !reasons.length, notReady: reasons.length ? reasons.join("; ") : null, needsHuman, approvedBy, reviewers };
+  return result(reasons, needsHuman);
+}
+
+export type ApprovalRefusalCode = "no-publication" | "unknown-publication" | "stale-publication" | "architecture" | "drafts";
+
+export interface ApprovalRefusal {
+  code: ApprovalRefusalCode;
+  text: string;
+}
+
+export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; drafts: number }): ApprovalRefusal | null {
+  if (!o.publications) return { code: "no-publication", text: `Review #${o.id} has no owner publication: submit your round with the Approve verdict.` };
+  if (o.seen === null) return { code: "unknown-publication", text: `Unknown publication in review #${o.id}: reload the page.` };
+  if (o.seen !== o.publications) {
+    return {
+      code: "stale-publication",
+      text: `The owner has published since: review publication ${o.publications} before approving (you saw publication ${o.seen}).`,
+    };
+  }
+  if (o.architecture) {
+    return {
+      code: "architecture",
+      text:
+        "The last publication is an architecture review: a human approval there does not count for the code. " +
+        "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
+    };
+  }
+  const n = o.drafts;
+  if (n) {
+    return {
+      code: "drafts",
+      text: `You have ${plural(n, "draft")}: send ${n > 1 ? "them" : "it"} with your round (Submit round, Approve verdict) or delete ${n > 1 ? "them" : "it"} before approving.`,
+    };
+  }
+  return null;
 }
 
 export const publicationScope = (r: Review) => (reviewTypeOf(r.manifests.at(-1)?.data) === "architecture" ? "architecture" : undefined);
