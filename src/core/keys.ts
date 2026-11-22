@@ -1,7 +1,7 @@
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Uid } from "./model.ts";
 import { ReviewError } from "./reviews.ts";
 import type { Store } from "./store.ts";
-import { newUid } from "./sync.ts";
+import { newUid } from "./rounds.ts";
 
 export const KEY = /^([a-z2-7]{10})\.([a-z2-7]{10})\.([a-z2-7]{10})$/;
 

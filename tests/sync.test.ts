@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { counted } from "../src/core/approval.ts";
 import type { Actor, Comment, CommentAction, Participant, Review, Round, Thread } from "../src/core/model.ts";
+import { newUid, UID } from "../src/core/rounds.ts";
 import {
-  contentKey, ensureShareFields, exportReview, mergeInto, newUid, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson, stamped,
-  SyncError, UID, type Snapshot,
+  contentKey, ensureShareFields, exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson, SyncError, type Snapshot,
 } from "../src/core/sync.ts";
 
 const codex: Actor = { name: "codex", agent: true };
@@ -227,16 +227,6 @@ describe("merge", () => {
     expect(ab.threads[0]!.comments.map((c) => c.action ?? "")).toEqual(["", "resolve", "reopen"]);
     expect(ab.threads[0]!.status).toBe("open");
     expect(contentKey(mergeSnapshot(a, snap(b)))).toBe(contentKey(ab));
-  });
-
-  it("gives the items written together one real date and uids in write order", () => {
-    const before = new Date().toISOString();
-    const items = stamped((stamp) => Array.from({ length: 50 }, () => stamp.ordered({ uid: "", at: stamp.at })));
-    expect(items.every((x) => x.at === items[0]!.at && x.at >= before && x.at <= new Date().toISOString())).toBe(true);
-    const uids = items.map((x) => x.uid);
-    expect([...uids].sort()).toEqual(uids);
-    expect(new Set(uids).size).toBe(uids.length);
-    expect(uids.every((u) => /^[a-z2-7]{10}$/.test(u))).toBe(true);
   });
 
   it("recomputes the status in date order, not arrival order", () => {

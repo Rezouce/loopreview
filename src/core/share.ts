@@ -5,7 +5,8 @@ import * as g from "./git.ts";
 import { MEDIA_ID } from "./manifest.ts";
 import type { Review } from "./model.ts";
 import { ReviewError, type Reviews } from "./reviews.ts";
-import { contentKey, exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, SyncError, UID, type Snapshot } from "./sync.ts";
+import { UID } from "./rounds.ts";
+import { contentKey, exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, SyncError, type Snapshot } from "./sync.ts";
 
 export const localRef = (uid: string) => `refs/loopreview/${uid}`;
 export const remoteRef = (remote: string, uid: string) => `refs/loopreview-remotes/${remote}/${uid}`;

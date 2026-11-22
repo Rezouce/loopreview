@@ -20,7 +20,9 @@ import {
   actorKey, approvalRefusal, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
-import { newUid, stamped } from "./sync.ts";
+import {
+  addDraftReply, addDraftThread, blankReview, newUid, removeDraftComment, writeRound, type ThreadAnchor,
+} from "./rounds.ts";
 import { blockingCount, defaultVerdict, draftsOf } from "./turn.ts";
 
 export class ReviewError extends Error {
@@ -180,7 +182,7 @@ export interface ReplyInput {
   suggestion?: string;
 }
 
-export type ThreadAnchor = Pick<Thread, "path" | "side" | "start" | "end" | "revision" | "sha" | "snippet" | "target">;
+export type { ThreadAnchor };
 
 export class Reviews {
   readonly root: string;
@@ -275,28 +277,24 @@ export class Reviews {
     const maxRounds = input.maxRounds ?? 5;
     if (!Number.isInteger(maxRounds) || maxRounds < 1) throw new ReviewError("--max-rounds must be a positive integer.");
     const now = iso();
-    const review = this.store.create((id) => ({
-      id,
-      uid: newUid(),
-      title,
-      description: input.description?.trim() ?? "",
-      base,
-      head,
-      author: input.author,
-      state: "open",
-      maxRounds,
-      createdAt: now,
-      updatedAt: now,
-      metaAt: now,
-      shared: { head, base },
-      revisions: [{ n: 1, head: headSha, base: mb, at: now }],
-      threads: [],
-      rounds: [],
-      manifests: [],
-      participants: [],
-      viewed: {},
-      nextId: 1,
-    }));
+    const review = this.store.create((id) =>
+      blankReview({
+        id,
+        uid: newUid(),
+        title,
+        description: input.description?.trim() ?? "",
+        base,
+        head,
+        author: input.author,
+        state: "open",
+        maxRounds,
+        createdAt: now,
+        updatedAt: now,
+        metaAt: now,
+        shared: { head, base },
+        revisions: [{ n: 1, head: headSha, base: mb, at: now }],
+      }),
+    );
     return { review, existing: false };
   }
 
@@ -308,7 +306,7 @@ export class Reviews {
     const mb = g.mergeBase(this.root, baseSha, headSha);
     const now = iso();
     return this.store.create((id) => {
-      const r: Review = {
+      const r = blankReview({
         id,
         uid: newUid(),
         title: input.title,
@@ -323,13 +321,7 @@ export class Reviews {
         metaAt: now,
         shared: { head: input.head, base: input.base },
         revisions: [{ n: 1, head: headSha, base: mb, at: now }],
-        threads: [],
-        rounds: [],
-        manifests: [],
-        participants: [],
-        viewed: {},
-        nextId: 1,
-      };
+      });
       init(r);
       return r;
     });
@@ -567,33 +559,8 @@ export class Reviews {
     const body = (input.body ?? "").trim();
     if (!body && input.suggestion === undefined) throw new ReviewError("The comment is empty.");
     const anchor = input.target !== undefined && input.target !== null ? this.targetAnchor(r, input) : this.lineAnchor(r, input);
-    const now = iso();
-    return this.store.update(id, (rr) => {
-      const t: Thread = {
-        id: rr.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
-        uid: newUid(),
-        ...anchor,
-        kind,
-        status: "open",
-        draft: true,
-        author: actor,
-        ...(input.quote ? { quote: input.quote.slice(0, 300) } : {}),
-        comments: [
-          {
-            id: rr.nextId++,
-            uid: newUid(),
-            author: actor,
-            body,
-            at: now,
-            draft: true,
-            ...(input.suggestion !== undefined ? { suggestion: input.suggestion } : {}),
-          },
-        ],
-        createdAt: now,
-      };
-      rr.threads.push(t);
-      return t;
-    });
+    const thread = { anchor, kind, body, ...(input.suggestion !== undefined ? { suggestion: input.suggestion } : {}), ...(input.quote ? { quote: input.quote } : {}) };
+    return this.store.update(id, (rr) => addDraftThread(rr, actor, thread));
   }
 
   lineAnchor(r: Review, input: ThreadInput): ThreadAnchor {
@@ -678,24 +645,12 @@ export class Reviews {
       assertOpen(r);
       const t = this.thread(r, tid);
       if (t.draft) throw new ReviewError(`Thread T${tid} is still a draft: edit it instead.`, 409);
-      const comment: Comment = {
-        id: r.nextId++,
-        uid: newUid(),
-        author: actor,
+      return addDraftReply(r, t.id, actor, {
         body,
-        at: iso(),
-        draft: true,
         ...(input.action ? { action: input.action } : {}),
         ...(fixedIn ? { fixedIn } : {}),
         ...(input.suggestion !== undefined ? { suggestion: input.suggestion } : {}),
-      };
-      if (input.action) comment.prevStatus = t.status;
-      t.comments.push(comment);
-      if (input.action === "fixed") t.status = "fixed";
-      else if (input.action === "dispute") t.status = "disputed";
-      else if (input.action === "resolve") t.status = "resolved";
-      else if (input.action === "reopen") t.status = "open";
-      return { thread: t, comment };
+      });
     });
   }
 
@@ -706,12 +661,7 @@ export class Reviews {
       const c = t.comments[i];
       if (!c || i === 0) throw new ReviewError("Comment not found.", 404);
       if (!c.draft || !same(c.author, actor)) throw new ReviewError("Only your drafts can be deleted.", 403);
-      if (c.action && c.prevStatus) {
-        const next = t.comments.slice(i + 1).find((x) => x.action);
-        if (next) next.prevStatus = c.prevStatus;
-        else t.status = c.prevStatus;
-      }
-      t.comments.splice(i, 1);
+      removeDraftComment(t, cid);
     });
   }
 
@@ -757,7 +707,7 @@ export class Reviews {
       if (!VERDICTS.includes(verdict)) throw new ReviewError(`Unknown verdict: ${verdict} (expected: ${VERDICTS.join(", ")}).`);
       if (role === "author" && verdict === "approve") throw new ReviewError("You cannot approve your own review.", 403);
       const body = (input.body ?? "").trim();
-      const d = this.drafts(r, actor);
+      const d = draftsOf(r.threads, actor);
       const request = scope === "architecture" && role === "author";
       if (request && !currentManifest(r)) {
         throw new ReviewError(`Nothing to review: send a manifest first (the owner publishes it with lr publish).`, 409);
@@ -765,29 +715,7 @@ export class Reviews {
       if (!request && !d.threads.length && !d.replies.length && !body && verdict === "comment") {
         throw new ReviewError("Nothing to send: no draft and no message.", 409);
       }
-      const now = stamped((stamp) => {
-        for (const t of d.threads) {
-          t.draft = false;
-          for (const c of t.comments) if (same(c.author, actor)) stamp.ordered(Object.assign(c, { draft: false, at: stamp.at }));
-        }
-        for (const { comment } of d.replies) stamp.ordered(Object.assign(comment, { draft: false, at: stamp.at }));
-        return stamp.at;
-      });
-      const round: Round = {
-        id: r.nextId++,
-        uid: newUid(),
-        author: actor,
-        role,
-        verdict,
-        body,
-        at: now,
-        revision: lastRev(r).n,
-        threadIds: d.threads.map((t) => t.id),
-        commentRefs: d.replies.map(({ thread, comment }) => [thread.id, comment.id]),
-        ...(scope ? { scope } : {}),
-      };
-      r.rounds.push(round);
-      return round;
+      return writeRound(r, { author: actor, role, verdict, body, revision: lastRev(r).n, scope, drafts: true }).round;
     });
   }
 
