@@ -536,7 +536,7 @@ export class Reviews {
     return { version, warnings };
   }
 
-  checkManifest(head: string, input: unknown, baseDir: string, mediaDir: string): ValidationResult & { warnings: ManifestIssue[] } {
+  checkManifest(head: string, input: unknown, baseDir: string, mediaDir: string | null): ValidationResult & { warnings: ManifestIssue[] } {
     const warnings: ManifestIssue[] = [];
     const counts = new Map<string, number | null>();
     const res = validateManifest(input, {
@@ -548,7 +548,7 @@ export class Reviews {
         return counts.get(path)!;
       },
       media: (ref, path) => {
-        if (isStoredMedia(ref, mediaDir)) return null;
+        if (mediaDir && isStoredMedia(ref, mediaDir)) return null;
         const m = inspectMedia(resolve(baseDir, ref));
         if (m.warning) warnings.push({ path, message: m.warning });
         return m.error ?? null;

@@ -19,5 +19,7 @@ must change nothing. Every rule depends only on the shared content:
 - The snapshot is JSON with sorted keys, compared by code units (never `localeCompare`), so an
   unchanged review gives the same bytes and the same git tree, and pushing it writes no empty commit.
   Media are checked against the sha-256 prefix in their id before being copied.
+- The local snapshot ref only moves by compare-and-swap (`update-ref <ref> <new> <old>`, an empty old
+  value meaning it must not exist yet), so two `lr sync` running at once cannot overwrite each other.
 - A push whose remote ref moved imports it, then writes a commit with two parents. A rejected push
   fetches and tries again, three attempts at most.

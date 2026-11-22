@@ -140,10 +140,14 @@ describe("human decision: approve", () => {
     expect(got("/reviewer")).toEqual([]);
   });
 
-  it("refuses to approve an outdated publication: the owner has published since, nothing is written", async () => {
+  it("approves with unpublished commits without making ready, then refuses an outdated publication, writing nothing", async () => {
     const shown = await seen();
     repo.write("b.ts", "b\n");
     repo.commit("new code");
+    await ok("POST", `${R()}/approve`, shown);
+    expect((await view()).summary).toMatchObject({ readyForPr: false, notReady: "1 commit not yet published by the owner" });
+    await local.deliveries();
+    const notified = got("/owner").length;
     agents.publish(agents.key(owner.key), { message: "Second pass." }, scratch);
     const file = join(reviews.store.reviewsDir, `${owner.review.id}.json`);
     const before = readFileSync(file, "utf8");
@@ -154,7 +158,7 @@ describe("human decision: approve", () => {
     expect((await call("POST", `${R()}/approve`, { publication: "zzzzzzzzzz" })).status).toBe(409);
     expect((await call("POST", `${R()}/approve`, {})).status).toBe(400);
     await local.deliveries();
-    expect(got("/owner")).toEqual([]);
+    expect(got("/owner")).toHaveLength(notified);
     await ok("POST", `${R()}/approve`, await seen());
     expect((await view()).summary.readyForPr).toBe(true);
   });

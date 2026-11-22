@@ -203,7 +203,7 @@ export class Agents {
     let manifest: Manifest | null = null;
     let warnings: ManifestIssue[] = [];
     if (o.manifest !== undefined) {
-      const res = this.reviews.checkManifest(headSha, o.manifest, input.baseDir, this.store.mediaDir(0));
+      const res = this.reviews.checkManifest(headSha, o.manifest, input.baseDir, null);
       warnings = prefixed("manifest", res.warnings);
       issues.list.push(...prefixed("manifest", res.errors));
       manifest = res.manifest;

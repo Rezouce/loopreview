@@ -105,4 +105,37 @@ describe("git: cache of immutable results", () => {
     expect(after).toBe(a);
     expect(g.sameRefs(() => g.revParse(r.dir, "main"))).not.toBe(a);
   });
+
+  it("lets work started by an operation read the branches again", () => {
+    const r = repo();
+    r.write("a.txt", "1\n");
+    const a = r.commit("a");
+    const later = g.sameRefs(() => {
+      g.revParse(r.dir, "main");
+      r.write("a.txt", "2\n");
+      const b = r.commit("b");
+      return [g.revParse(r.dir, "main"), g.outsideRefs(() => g.revParse(r.dir, "main")), b];
+    });
+    expect(later).toEqual([a, later[2], later[2]]);
+  });
+
+  it("does not cache ancestry in a shallow clone: more history can change it", () => {
+    const src = repo();
+    src.write("a.txt", "1\n");
+    const a = src.commit("a");
+    src.git("tag", "start");
+    src.write("a.txt", "2\n");
+    src.commit("b");
+    src.write("a.txt", "3\n");
+    const c = src.commit("c");
+    const dst = repo();
+    const url = "file://" + src.dir.replace(/\\/g, "/");
+    dst.git("fetch", "-q", "--depth", "1", url, "main");
+    dst.git("fetch", "-q", "--depth", "1", url, "tag", "start");
+    expect([g.hasCommit(dst.dir, a), g.hasCommit(dst.dir, c)]).toEqual([true, true]);
+    expect(g.isAncestor(dst.dir, a, c)).toBe(false);
+    dst.git("fetch", "-q", "--unshallow", url, "main");
+    expect(g.isAncestor(dst.dir, a, c)).toBe(true);
+    expect(g.countCommits(dst.dir, a, c)).toBe(2);
+  });
 });

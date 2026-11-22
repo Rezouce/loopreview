@@ -89,8 +89,8 @@ export function createServer(opts: ServerOptions): LocalServer {
   const sending = new Set<Promise<void>>();
   const tell = (pid: string, e: Entry, id: number, ev: ReviewEvent | null) => {
     if (!ev) return;
-    const p = new Notifier(e.reviews, opts.delivery)
-      .send(id, ev)
+    const p = g
+      .outsideRefs(() => new Notifier(e.reviews, opts.delivery).send(id, ev))
       .then(
         (reports) => {
           if (reports.length) notify(pid, id);
@@ -191,8 +191,8 @@ export function createServer(opts: ServerOptions): LocalServer {
         const notifier = new Notifier(e.reviews, opts.delivery);
         const before = notifier.marks();
         const { remote, pulled, pushed } = new Share(e.reviews).sync();
-        const p = notifier
-          .afterImport(before)
+        const p = g
+          .outsideRefs(() => notifier.afterImport(before))
           .then(() => {}, (err) => console.error(err))
           .finally(() => sending.delete(p));
         sending.add(p);
@@ -414,7 +414,8 @@ export function createServer(opts: ServerOptions): LocalServer {
           const rest = pm[2]!;
           const route = scoped.find((r) => r.method === method && r.pattern.test(rest));
           if (!route) throw new HttpError(404, "Unknown route.");
-          result = g.sameRefs(() => route.handle(entry(pm[1]!), route.pattern.exec(rest)!, body, url));
+          const e = entry(pm[1]!);
+          result = g.sameRefs(() => route.handle(e, route.pattern.exec(rest)!, body, url));
           changed = [pm[1]!, Number(/^\/reviews\/(\d+)/.exec(rest)?.[1]) || null];
           readOnly ||= !!route.readOnly;
         } else {

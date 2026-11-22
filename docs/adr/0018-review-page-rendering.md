@@ -4,7 +4,9 @@ The page builds HTML strings without a framework. A diff can hold thousands of l
 replaces only the blocks (group header, file, end notes) whose HTML changed. Ticking "Viewed" or
 opening a comment rebuilds one file. Highlighted lines are cached per file, off-screen files use
 `content-visibility: auto`, and on the Code tab the tree and the diff keep their scroll across renders.
-A remote change reloads the review unless the user is typing.
+The cursor and the selection are applied to the page after each render, never written into a block's
+HTML, so moving the cursor rebuilds nothing. A remote change reloads the review unless the user is
+typing.
 
 Invisible and bidirectional control characters are shown in code as visible `U+XXXX` labels, because
 they can hide what the code does.

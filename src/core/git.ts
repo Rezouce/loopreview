@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { userInfo } from "node:os";
 import type { CommitInfo } from "./model.ts";
 
@@ -67,6 +69,10 @@ export function sameRefs<T>(operation: () => T): T {
   return refs.getStore() ? operation() : refs.run(new Map(), operation);
 }
 
+export function outsideRefs<T>(work: () => T): T {
+  return refs.exit(work);
+}
+
 export function revParse(cwd: string, ref: string): string | null {
   if (!ref || ref.startsWith("-")) return null;
   const key = `${cwd}\0${ref}`;
@@ -81,7 +87,7 @@ export function revParse(cwd: string, ref: string): string | null {
 export function mergeBase(cwd: string, a: string, b: string): string {
   const args = ["merge-base", a, b];
   const key = `${cwd}\0${args.join("\0")}`;
-  const keep = immutable(a, b);
+  const keep = settledHistory(cwd, a, b);
   if (keep && memo.has(key)) return remember(key, () => "");
   const out = tryGit(cwd, args);
   if (!out) throw new GitError(`No common ancestor between ${a} and ${b}.`, 1, "");
@@ -151,6 +157,17 @@ function remember<T>(key: string, compute: () => T): T {
 }
 const immutable = (...shas: string[]) => shas.every((s) => FULL_SHA.test(s));
 
+const shallowFiles = new Map<string, string | null>();
+function shallow(cwd: string): boolean {
+  if (!shallowFiles.has(cwd)) {
+    const common = tryGit(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+    shallowFiles.set(cwd, common ? join(common.trim(), "shallow") : null);
+  }
+  const file = shallowFiles.get(cwd);
+  return file === null || file === undefined || existsSync(file);
+}
+const settledHistory = (cwd: string, ...shas: string[]) => immutable(...shas) && !shallow(cwd);
+
 export function diff(cwd: string, from: string, to: string, opts: { context?: number; paths?: string[] } = {}): string {
   const args = [
     "diff",
@@ -214,7 +231,7 @@ export function blobLineCounts(cwd: string, blobs: string[]): Map<string, number
 
 export function commitsBetween(cwd: string, from: string, to: string): CommitInfo[] {
   const args = ["log", "--format=%H%x09%s%x09%an%x09%aI", `${from}..${to}`];
-  const out = immutable(from, to) ? remember(`${cwd}\0${args.join("\0")}`, () => git(cwd, args)) : git(cwd, args);
+  const out = settledHistory(cwd, from, to) ? remember(`${cwd}\0${args.join("\0")}`, () => git(cwd, args)) : git(cwd, args);
   return out
     .split("\n")
     .filter(Boolean)
@@ -227,7 +244,7 @@ export function commitsBetween(cwd: string, from: string, to: string): CommitInf
 export function countCommits(cwd: string, from: string, to: string): number | null {
   const args = ["rev-list", "--count", `${from}..${to}`];
   const key = `${cwd}\0${args.join("\0")}`;
-  const keep = immutable(from, to);
+  const keep = settledHistory(cwd, from, to);
   if (keep && memo.has(key)) return remember(key, () => 0);
   const out = tryGit(cwd, args);
   if (out === null) return null;
@@ -238,7 +255,7 @@ export function countCommits(cwd: string, from: string, to: string): number | nu
 export function isAncestor(cwd: string, a: string, b: string): boolean {
   const args = ["merge-base", "--is-ancestor", a, b];
   const key = `${cwd}\0${args.join("\0")}`;
-  const keep = immutable(a, b);
+  const keep = settledHistory(cwd, a, b);
   if (keep && memo.has(key)) return remember(key, () => false);
   let yes: boolean;
   try {
