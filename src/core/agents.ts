@@ -245,7 +245,9 @@ export class Agents {
   }
 
   publish(ref: KeyRef, payload: unknown, baseDir: string, opts: { branch?: string } = {}): OwnerPublishResult | ReviewerPublishResult {
-    return ref.participant.role === "owner" ? this.publishOwner(ref, payload, baseDir, opts) : this.publishReviewer(ref, payload, opts);
+    return g.sameRefs(() =>
+      ref.participant.role === "owner" ? this.publishOwner(ref, payload, baseDir, opts) : this.publishReviewer(ref, payload, opts),
+    );
   }
 
   private publishOwner(ref: KeyRef, payload: unknown, baseDir: string, opts: { branch?: string }): OwnerPublishResult {
@@ -610,40 +612,44 @@ export class Agents {
   }
 
   startReviewing(ref: string, notify: Notify, name?: string, mission?: string): KeyRef {
-    const wanted = checkName(name);
-    const focus = checkMission(mission);
-    const r0 = this.reviews.get(this.reviews.resolveId(ref));
-    if (r0.state !== "open") throw new ReviewError(`Review #${r0.id} is closed: nothing to review.`, 409);
-    if (!ownerOf(r0)) {
-      throw new ReviewError(`Review #${r0.id} has no owner (created from the web UI): no publication to review. The owner creates their review with lr publish.`, 409);
-    }
-    const pid = newUid();
-    this.store.update(r0.id, (r) => {
-      const taken = new Set(r.participants.map((x) => x.name.toLowerCase()));
-      let n = wanted;
-      if (n && taken.has(n.toLowerCase())) throw new ReviewError(`The name "${n}" is already taken in this review: choose another one (--name).`, 409);
-      for (let i = reviewersOf(r).length + 1; !n; i++) if (!taken.has(`reviewer ${i}`)) n = `reviewer ${i}`;
-      r.participants.push({
-        pid,
-        role: "reviewer",
-        name: n,
-        agent: true,
-        joinedAt: iso(),
-        ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}),
-        ...(focus ? { mission: focus } : {}),
+    return g.sameRefs(() => {
+      const wanted = checkName(name);
+      const focus = checkMission(mission);
+      const r0 = this.reviews.get(this.reviews.resolveId(ref));
+      if (r0.state !== "open") throw new ReviewError(`Review #${r0.id} is closed: nothing to review.`, 409);
+      if (!ownerOf(r0)) {
+        throw new ReviewError(`Review #${r0.id} has no owner (created from the web UI): no publication to review. The owner creates their review with lr publish.`, 409);
+      }
+      const pid = newUid();
+      this.store.update(r0.id, (r) => {
+        const taken = new Set(r.participants.map((x) => x.name.toLowerCase()));
+        let n = wanted;
+        if (n && taken.has(n.toLowerCase())) throw new ReviewError(`The name "${n}" is already taken in this review: choose another one (--name).`, 409);
+        for (let i = reviewersOf(r).length + 1; !n; i++) if (!taken.has(`reviewer ${i}`)) n = `reviewer ${i}`;
+        r.participants.push({
+          pid,
+          role: "reviewer",
+          name: n,
+          agent: true,
+          joinedAt: iso(),
+          ...(r.relaunchedAt ? { knownRelaunch: r.relaunchedAt } : {}),
+          ...(focus ? { mission: focus } : {}),
+        });
       });
+      const key = saveKey(this.store, r0.uid, pid, notify);
+      markRun(this.store, key, lastPublication(this.reviews.get(r0.id))?.uid);
+      return this.key(key);
     });
-    const key = saveKey(this.store, r0.uid, pid, notify);
-    markRun(this.store, key, lastPublication(this.reviews.get(r0.id))?.uid);
-    return this.key(key);
   }
 
   resume(key: string | undefined, notify?: Notify): KeyRef {
-    const ref = this.key(key);
-    if (ref.participant.role === "reviewer") markRun(this.store, ref.key, lastPublication(ref.review)?.uid);
-    if (!notify) return ref;
-    updateNotify(this.store, ref.key, notify);
-    return this.key(ref.key);
+    return g.sameRefs(() => {
+      const ref = this.key(key);
+      if (ref.participant.role === "reviewer") markRun(this.store, ref.key, lastPublication(ref.review)?.uid);
+      if (!notify) return ref;
+      updateNotify(this.store, ref.key, notify);
+      return this.key(ref.key);
+    });
   }
 
   stopReviewing(ref: KeyRef): KeyRef {

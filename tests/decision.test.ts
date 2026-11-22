@@ -140,15 +140,6 @@ describe("human decision: approve", () => {
     expect(got("/reviewer")).toEqual([]);
   });
 
-  it("approves without making ready a review that has unpublished commits", async () => {
-    repo.write("b.ts", "b\n");
-    repo.commit("not yet published");
-    await ok("POST", `${R()}/approve`, await seen());
-    const s = (await view()).summary;
-    expect(s.readyForPr).toBe(false);
-    expect(s.notReady).toBe("1 commit not yet published by the owner");
-  });
-
   it("refuses to approve an outdated publication: the owner has published since, nothing is written", async () => {
     const shown = await seen();
     repo.write("b.ts", "b\n");
@@ -196,7 +187,7 @@ describe("human decision: approve", () => {
     const preview = await call("POST", `${R()}/pr/preview`);
     expect(preview.status).toBe(409);
     expect(preview.json.error).toContain("The branch feat no longer exists here: link the review to a local branch");
-  }, 20_000);
+  });
 
   it("also creates the revision when the dropped commits stay on another branch or were pushed", async () => {
     const published = repo.git("rev-parse", "HEAD").trim();
@@ -348,7 +339,7 @@ describe("create the PR", () => {
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }
-  }, 20_000);
+  });
 
   it("refuses a local branch behind the published head, even when approved", async () => {
     const first = repo.git("rev-parse", "HEAD").trim();

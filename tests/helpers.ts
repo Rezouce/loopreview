@@ -44,6 +44,8 @@ function emptyRepo(): string {
   git("config", "user.email", "test@example.invalid");
   git("config", "commit.gpgsign", "false");
   git("config", "core.autocrlf", "false");
+  git("config", "maintenance.auto", "false");
+  git("config", "gc.auto", "0");
   rmSync(join(dir, ".git", "hooks"), { recursive: true, force: true });
   return (template = dir);
 }
@@ -113,12 +115,13 @@ export async function lrWith(opts: { env?: Record<string, string>; home?: string
 }
 
 export const cloneArgs = (name: string) =>
-  ["-c", `user.name=${name}`, "-c", "user.email=b@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"];
+  ["-c", `user.name=${name}`, "-c", "user.email=b@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", "-c", "maintenance.auto=false", "-c", "gc.auto=0"];
 
 export const sharedClones = () =>
   fixture(() => {
     const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
     execFileSync("git", ["init", "-q", "--bare", "-b", "main"], { cwd: bare });
+    execFileSync("git", ["config", "receive.autogc", "false"], { cwd: bare });
     const a = makeRepo();
     a.write("src/csv.ts", lines(20));
     a.commit("init");

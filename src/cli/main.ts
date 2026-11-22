@@ -102,7 +102,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       },
       projects: new Projects(configDir(io.env)),
     };
-    const code = await handler(rest, ctx);
+    const code = await (cmd === "serve" ? handler(rest, ctx) : g.sameRefs(() => handler(rest, ctx)));
     return typeof code === "number" ? code : 0;
   } catch (e) {
     if (e instanceof UsageError) {

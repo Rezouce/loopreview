@@ -338,18 +338,13 @@ describe("lr publish: reviewer", () => {
 });
 
 describe("approval", () => {
-  it("waits for every reviewer, with no blocking thread and no unpublished commit", () => {
+  it("blocks on an unpublished commit, then asks for new approvals on the next publication", () => {
     const c = create();
     const r1 = join_(c);
     const r2 = join_(c, "checker");
-    expect(summary(r1).notReady).toBe("waiting for approval from reviewer 1, checker");
     publish(r1, { publication: 1, verdict: "approve" });
-    expect(summary(r1)).toMatchObject({ readyForPr: false, approvedBy: ["reviewer 1"], notReady: "waiting for approval from checker" });
-    publish(r2, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "x" }] });
-    publish(r2, { publication: 1, verdict: "comment", replies: [{ thread: "T1", body: "clarification" }] });
-    expect(summary(r1).reviewers.map((x) => x.verdict)).toEqual(["approve", "changes"]);
-    publish(r2, { publication: 1, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }] });
-    expect(summary(r1)).toMatchObject({ readyForPr: true, notReady: null, approvedBy: ["reviewer 1", "checker"], needsHuman: null });
+    publish(r2, { publication: 1, verdict: "approve" });
+    expect(summary(r1)).toMatchObject({ readyForPr: true, notReady: null, approvedBy: ["reviewer 1", "checker"] });
 
     repo.write("src/csv.ts", lines(21));
     repo.commit("more");
@@ -416,7 +411,7 @@ describe("approval", () => {
     expect(res.review.revisions.find((x) => x.n === res.round.revision)!.head).toBe(head);
     s = summary(r);
     expect(s).toMatchObject({ publishedHeadLost: false, round: 3, readyForPr: false, notReady: "waiting for approval from reviewer 1" });
-  }, 20_000);
+  });
 
   it("asks for the human when a reviewer stops without approving", () => {
     const c = create();

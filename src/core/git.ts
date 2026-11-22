@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawnSync } from "node:child_process";
 import { userInfo } from "node:os";
 import type { CommitInfo } from "./model.ts";
@@ -60,16 +61,31 @@ export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }
 
+const refs = new AsyncLocalStorage<Map<string, string | null>>();
+
+export function sameRefs<T>(operation: () => T): T {
+  return refs.getStore() ? operation() : refs.run(new Map(), operation);
+}
+
 export function revParse(cwd: string, ref: string): string | null {
   if (!ref || ref.startsWith("-")) return null;
+  const key = `${cwd}\0${ref}`;
+  const seen = refs.getStore();
+  if (seen?.has(key)) return seen.get(key)!;
   const out = tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-  return out ? out.trim() : null;
+  const sha = out ? out.trim() : null;
+  seen?.set(key, sha);
+  return sha;
 }
 
 export function mergeBase(cwd: string, a: string, b: string): string {
-  const out = tryGit(cwd, ["merge-base", a, b]);
+  const args = ["merge-base", a, b];
+  const key = `${cwd}\0${args.join("\0")}`;
+  const keep = immutable(a, b);
+  if (keep && memo.has(key)) return remember(key, () => "");
+  const out = tryGit(cwd, args);
   if (!out) throw new GitError(`No common ancestor between ${a} and ${b}.`, 1, "");
-  return out.trim();
+  return keep ? remember(key, () => out.trim()) : out.trim();
 }
 
 export function currentBranch(cwd: string): string | null {
@@ -220,7 +236,20 @@ export function countCommits(cwd: string, from: string, to: string): number | nu
 }
 
 export function isAncestor(cwd: string, a: string, b: string): boolean {
-  return tryGit(cwd, ["merge-base", "--is-ancestor", a, b]) !== null;
+  const args = ["merge-base", "--is-ancestor", a, b];
+  const key = `${cwd}\0${args.join("\0")}`;
+  const keep = immutable(a, b);
+  if (keep && memo.has(key)) return remember(key, () => false);
+  let yes: boolean;
+  try {
+    git(cwd, args);
+    yes = true;
+  } catch (e) {
+    if (!(e instanceof GitError) || e.status === null) throw e;
+    if (e.status !== 1) return false;
+    yes = false;
+  }
+  return keep ? remember(key, () => yes) : yes;
 }
 
 const knownCommits = new Set<string>();

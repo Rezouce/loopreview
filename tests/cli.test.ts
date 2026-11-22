@@ -173,7 +173,7 @@ describe("CLI", () => {
     expect(stop.out).toContain("now only accepts lr resume");
     expect((await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 2, verdict: "approve" }))).err).toContain("now only accepts lr resume");
     expect((await lr(repo.dir, "resume", "--key", reviewer)).code).toBe(0);
-  }, 20_000);
+  });
 
   it("refuses unknown keys and options meant for another use", async () => {
     const owner = await create();
@@ -281,7 +281,7 @@ describe("CLI", () => {
     const old = await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
     expect(old.err).toContain("revision: replaced by publication");
     expect((await ok("publish", "--key", owner.key, "--file", file({ message: "Current state." }))).out).toContain("Publication 3/5 saved: revision 3");
-  }, 20_000);
+  });
 
   it("lr sync stays local without a remote", async () => {
     await create();

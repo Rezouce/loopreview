@@ -58,4 +58,51 @@ describe("git: cache of immutable results", () => {
     expect(g.hasCommit(r.dir, a)).toBe(true);
     expect(g.countCommits(r.dir, "main", "feat")).toBeNull();
   });
+
+  it("caches ancestry and merge-base between full SHAs, never a failure", () => {
+    const r = repo();
+    r.write("a.txt", "1\n");
+    const a = r.commit("a");
+    r.git("checkout", "-q", "-b", "feat");
+    r.write("a.txt", "2\n");
+    const b = r.commit("b");
+    const missing = "0".repeat(40);
+    expect(g.isAncestor(r.dir, missing, b)).toBe(false);
+    expect([g.isAncestor(r.dir, a, b), g.isAncestor(r.dir, b, a), g.mergeBase(r.dir, a, b)]).toEqual([true, false, a]);
+    expect(g.isAncestor(r.dir, "main", "feat")).toBe(true);
+
+    rmSync(join(r.dir, ".git"), { recursive: true, force: true });
+    expect([g.isAncestor(r.dir, a, b), g.isAncestor(r.dir, b, a), g.mergeBase(r.dir, a, b)]).toEqual([true, false, a]);
+    expect(g.isAncestor(r.dir, "main", "feat")).toBe(false);
+    expect(g.isAncestor(r.dir, missing, b)).toBe(false);
+  });
+
+  it("reads a branch once per operation, and again in the next one", () => {
+    const r = repo();
+    r.write("a.txt", "1\n");
+    const a = r.commit("a");
+    const seen = g.sameRefs(() => {
+      const first = g.revParse(r.dir, "main");
+      r.write("a.txt", "2\n");
+      r.commit("b");
+      return [first, g.sameRefs(() => g.revParse(r.dir, "main"))];
+    });
+    expect(seen).toEqual([a, a]);
+    expect(g.revParse(r.dir, "main")).not.toBe(a);
+  });
+
+  it("keeps one ref state through an asynchronous operation", async () => {
+    const r = repo();
+    r.write("a.txt", "1\n");
+    const a = r.commit("a");
+    const after = await g.sameRefs(async () => {
+      g.revParse(r.dir, "main");
+      await new Promise((ok) => setTimeout(ok, 10));
+      r.write("a.txt", "2\n");
+      r.commit("b");
+      return g.revParse(r.dir, "main");
+    });
+    expect(after).toBe(a);
+    expect(g.sameRefs(() => g.revParse(r.dir, "main"))).not.toBe(a);
+  });
 });

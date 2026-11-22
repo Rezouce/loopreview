@@ -414,13 +414,13 @@ export function createServer(opts: ServerOptions): LocalServer {
           const rest = pm[2]!;
           const route = scoped.find((r) => r.method === method && r.pattern.test(rest));
           if (!route) throw new HttpError(404, "Unknown route.");
-          result = route.handle(entry(pm[1]!), route.pattern.exec(rest)!, body, url);
+          result = g.sameRefs(() => route.handle(entry(pm[1]!), route.pattern.exec(rest)!, body, url));
           changed = [pm[1]!, Number(/^\/reviews\/(\d+)/.exec(rest)?.[1]) || null];
           readOnly ||= !!route.readOnly;
         } else {
           const route = global.find((r) => r.method === method && r.pattern.test(url.pathname));
           if (!route) throw new HttpError(404, "Unknown route.");
-          result = route.handle(route.pattern.exec(url.pathname)!, body, url);
+          result = g.sameRefs(() => route.handle(route.pattern.exec(url.pathname)!, body, url));
           readOnly ||= !!route.readOnly;
         }
         if (result instanceof RawFile) return sendFile(rq, rs, result);
