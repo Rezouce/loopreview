@@ -21,6 +21,7 @@ import {
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import { newUid, stamped } from "./sync.ts";
+import { blockingCount, defaultVerdict, draftsOf } from "./turn.ts";
 
 export class ReviewError extends Error {
   constructor(
@@ -101,7 +102,7 @@ export function summarize(
   const pub = r.threads.filter((t) => !t.draft);
   const counts = Object.fromEntries(THREAD_STATUSES.map((s) => [s, 0])) as Record<ThreadStatus, number>;
   for (const t of pub) counts[t.status]++;
-  const blocking = pub.filter((t) => t.kind === "fix" && (t.status === "open" || t.status === "fixed")).length;
+  const blocking = blockingCount(r);
   const unpublished = git.unpublishedCommits ?? unpublishedRevisions(r);
   const headLost = git.publishedHeadLost ?? false;
   const d = decide(r, { blocking, disputed: counts.disputed, unpublished, headLost });
@@ -715,22 +716,16 @@ export class Reviews {
   }
 
   drafts(r: Review, actor: Actor) {
-    const threads = r.threads.filter((t) => t.draft && same(t.author, actor));
-    const replies: { thread: Thread; comment: Comment }[] = [];
-    for (const t of r.threads) {
-      if (t.draft) continue;
-      for (const c of t.comments) if (c.draft && same(c.author, actor)) replies.push({ thread: t, comment: c });
-    }
-    return { threads, replies };
+    return draftsOf(r.threads, actor);
   }
 
   private role(r: Review, actor: Actor): Round["role"] {
     return same(r.author, actor) ? "author" : "reviewer";
   }
 
-  private defaultVerdict(r: Review, actor: Actor): Verdict {
+  private verdictFor(r: Review, actor: Actor): Verdict {
     if (this.role(r, actor) === "author") return "comment";
-    return this.drafts(r, actor).threads.some((t) => t.kind === "fix") ? "changes" : "comment";
+    return defaultVerdict(this.drafts(r, actor));
   }
 
   preview(id: number, actor: Actor, verdict?: Verdict, body = "", scope?: RoundScope): string {
@@ -740,7 +735,7 @@ export class Reviews {
       review: r,
       author: actor,
       role: this.role(r, actor),
-      verdict: verdict ?? this.defaultVerdict(r, actor),
+      verdict: verdict ?? this.verdictFor(r, actor),
       body,
       revision: lastRev(r).n,
       threads: d.threads,
@@ -758,7 +753,7 @@ export class Reviews {
       assertOpen(r);
       check?.(r);
       const role = this.role(r, actor);
-      const verdict = input.verdict ?? this.defaultVerdict(r, actor);
+      const verdict = input.verdict ?? this.verdictFor(r, actor);
       if (!VERDICTS.includes(verdict)) throw new ReviewError(`Unknown verdict: ${verdict} (expected: ${VERDICTS.join(", ")}).`);
       if (role === "author" && verdict === "approve") throw new ReviewError("You cannot approve your own review.", 403);
       const body = (input.body ?? "").trim();

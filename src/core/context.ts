@@ -1,10 +1,11 @@
-import { displayName, lastPublication, onLastPublication, ownerOf, publications } from "./approval.ts";
+import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
 import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 import { behindAdvice, STOP_LABEL } from "./agents.ts";
+import { ownerAnswered, waitingFor } from "./turn.ts";
 
 const STATUS_LABEL: Record<ThreadStatus, string> = { open: "open", fixed: "fixed according to the owner", disputed: "disputed", resolved: "resolved" };
 const short = (sha: string) => sha.slice(0, 8);
@@ -85,7 +86,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   ];
 
   const manifest = r.manifests.at(-1) ?? null;
-  const owner = ownerOf(r);
   const place = reviews.placer(r, rev.n);
   const threads: ContextThread[] = r.threads
     .filter((t) => !t.draft && t.status !== "resolved")
@@ -97,7 +97,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
         status: t.status,
         author: displayName(r, t.author),
         mine: t.author.pid === p.pid,
-        answered: !!owner && t.comments.filter((c) => !c.draft).at(-1)?.author.pid === owner.pid,
+        answered: ownerAnswered(r, t),
         ...(t.target ? { target: formatTarget(t.target), label: targetLabel(t.target, manifest?.data) } : {}),
         path: pos.path,
         side: pos.side,
@@ -171,10 +171,12 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const waiting = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null);
   const toRelaunch = waiting.filter((v) => !ranForLatest(v.pid));
   const running = waiting.filter((v) => ranForLatest(v.pid));
+  const toHandle = new Set(waitingFor(r, p).map((t) => `T${t.id}`));
+  const waits = threads.filter((t) => toHandle.has(t.id));
   const next =
     p.role === "owner"
-      ? ownerNext(ref, s, threads, published.review, published.publication, toRelaunch, running)
-      : reviewerNext(ref, threads, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
+      ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
+      : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
     you: {
@@ -332,7 +334,7 @@ function relaunchNext(publication: number, toRelaunch: ContextReviewer[]): Conte
 function ownerNext(
   ref: KeyRef,
   s: ReviewSummary,
-  threads: ContextThread[],
+  toAnswer: ContextThread[],
   review: ReviewType,
   publication: number,
   toRelaunch: ContextReviewer[],
@@ -362,7 +364,6 @@ function ownerNext(
       example: null,
     };
   }
-  const toAnswer = threads.filter((t) => t.status === "open" && !t.answered);
   const counted = s.reviewers.filter((x) => x.counted);
   const archApproved = arch && counted.length > 0 && counted.every((x) => x.verdict === "approve");
   const replies = toAnswer.slice(0, 3).map((t, i) =>
@@ -452,7 +453,7 @@ function ownerNext(
   };
 }
 
-function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number, reviewed: boolean): ContextData["next"] {
+function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: number, reviewed: boolean): ContextData["next"] {
   const k = ref.key;
   if (ref.participant.stopped) return { text: "You are no longer reviewing this review: your key now only accepts lr resume.", command: null, file: null, example: null };
   if (ref.review.state !== "open") return { text: "The review is closed: nothing to review.", command: null, file: null, example: null };
@@ -469,10 +470,14 @@ function reviewerNext(ref: KeyRef, threads: ContextThread[], publication: number
       example: null,
     };
   }
-  const mine = threads.filter((t) => t.mine && (t.status === "fixed" || t.status === "disputed"));
-  const replies = mine
-    .slice(0, 2)
-    .map((t, i) => (i === 0 ? { thread: t.id, action: "resolve", body: "The fix is right." } : { thread: t.id, action: "reopen", body: "Still there: …" }));
+  const fixed = toHandle.filter((t) => t.status === "fixed");
+  const replies = toHandle.map((t) =>
+    t === fixed[0]
+      ? { thread: t.id, action: "resolve", body: "The fix is right." }
+      : t === fixed[1]
+        ? { thread: t.id, action: "reopen", body: "Still there: …" }
+        : { thread: t.id, body: "Your answer to the owner." },
+  );
   return {
     text:
       `Review publication ${publication} (git commands above), then send your whole round in a single call. ` +

@@ -1,4 +1,5 @@
 import { approvalRefusal, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
+import { defaultVerdict, draftsOf, hasComments } from "../src/core/turn.ts";
 import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
@@ -234,9 +235,8 @@ export interface SendPlan {
 
 export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor }): SendPlan {
   if (o.author) return { label: "Submit reply" };
-  const mine = (a: Actor) => a.name === o.me.name;
-  const commented = o.threads.some((t) => (t.draft && mine(t.author)) || t.comments.some((c) => c.draft && mine(c.author) && c.action !== "resolve"));
+  const drafts = draftsOf(o.threads, o.me);
   const scope: RoundScope | undefined = o.archRequested ? "architecture" : undefined;
-  if (commented) return { label: scope ? "Submit architecture round" : "Submit round", verdict: "changes", scope };
+  if (hasComments(drafts)) return { label: scope ? "Submit architecture round" : "Submit round", verdict: defaultVerdict(drafts), scope };
   return { label: scope ? "Approve architecture" : "Approve review", verdict: "approve", scope };
 }
