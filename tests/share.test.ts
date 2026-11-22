@@ -9,7 +9,7 @@ import { ReviewError, Reviews } from "../src/core/reviews.ts";
 import { Share } from "../src/core/share.ts";
 import { contentKey } from "../src/core/sync.ts";
 import { createServer, listen } from "../src/server/server.ts";
-import { lines, lr, makeRepo, type Repo } from "./helpers.ts";
+import { lines, lr, repoAt, sharedClones, type Repo } from "./helpers.ts";
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
 const NOTIFY = "url:http://127.0.0.1:9/secret-hook";
@@ -22,42 +22,13 @@ let scratch: string;
 
 const gitIn = (dir: string, ...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
 
-function clone(): Repo {
-  const dir = mkdtempSync(join(tmpdir(), "lr-clone-"));
-  gitIn(dir, "clone", "-q", bare, ".");
-  for (const [k, v] of [
-    ["user.name", "Human B"],
-    ["user.email", "b@example.invalid"],
-    ["commit.gpgsign", "false"],
-    ["core.autocrlf", "false"],
-  ]) gitIn(dir, "config", k!, v!);
-  const git = (...args: string[]) => gitIn(dir, ...args);
-  return {
-    dir,
-    git,
-    write: (path, content) => writeFileSync(join(dir, path), content),
-    commit: (msg) => {
-      git("add", "-A");
-      git("commit", "-q", "-m", msg);
-      return git("rev-parse", "HEAD").trim();
-    },
-    cleanup: () => rmSync(dir, { recursive: true, force: true }),
-  };
-}
+const clones = sharedClones();
 
 beforeEach(() => {
-  bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
-  gitIn(bare, "init", "-q", "--bare", "-b", "main");
-  a = makeRepo();
-  a.write("src/csv.ts", lines(20));
-  a.commit("init");
-  a.git("checkout", "-q", "-b", "feat");
-  a.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
-  a.commit("feat: csv");
-  a.git("remote", "add", "origin", bare);
-  a.git("push", "-q", "origin", "main", "feat");
-  b = clone();
-  b.git("branch", "-q", "feat", "origin/feat");
+  const dirs = clones();
+  bare = dirs.bare;
+  a = repoAt(dirs.a);
+  b = repoAt(dirs.b);
   scratch = mkdtempSync(join(tmpdir(), "lr-share-"));
 });
 afterEach(() => {
@@ -378,6 +349,8 @@ describe("ids", () => {
     expect(first.uid).toMatch(/^[a-z2-7]{10}$/);
     expect(first.participants).toEqual([]);
     expect(reviews.get(id).uid).toBe(first.uid);
+    expect(JSON.parse(readFileSync(f, "utf8")).uid).toBeUndefined();
+    reviews.store.update(id, () => {});
     expect(JSON.parse(readFileSync(f, "utf8")).threads[0].comments[0].uid).toBe(first.threads[0]!.comments[0]!.uid);
     expect(reviews.summary(first)).toMatchObject({ owner: null, reviewers: [] });
 

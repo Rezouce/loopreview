@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { createReadStream, existsSync, readFileSync, statSync, watch } from "node:fs";
 import http from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import * as g from "../core/git.ts";
@@ -21,7 +21,12 @@ export interface ServerOptions {
   delivery?: DeliveryOptions;
   gh?: GhRunner;
   updates?: { status(): UpdateStatus | null; subscribe(fn: () => void): () => void } | null;
+  watch?: WatchDir;
 }
+
+export type WatchDir = (dir: string, onFile: (file: string) => void) => { close(): void };
+
+const watchDir: WatchDir = (dir, onFile) => watch(dir, (_ev, file) => onFile(String(file ?? "")));
 
 class HttpError extends Error {
   constructor(
@@ -55,7 +60,7 @@ interface Entry {
   project: Project;
   reviews: Reviews;
   me: Actor;
-  watcher: FSWatcher | null;
+  watcher: { close(): void } | null;
 }
 
 type Handler = (m: RegExpExecArray, body: any, url: URL) => unknown;
@@ -66,6 +71,7 @@ export interface LocalServer {
   server: http.Server;
   notify: (project: string | null, id: number | null) => void;
   deliveries: () => Promise<void>;
+  flushChanges: () => void;
   close: () => Promise<void>;
 }
 
@@ -97,18 +103,13 @@ export function createServer(opts: ServerOptions): LocalServer {
 
   const pending = new Map<string, Set<number>>();
   let timer: NodeJS.Timeout | null = null;
-  const ownWrites = new Map<string, string>();
-  const stampOf = (file: string) => {
-    try {
-      const st = statSync(file);
-      return `${st.mtimeMs}:${st.size}`;
-    } catch {
-      return null;
-    }
-  };
   const flush = () => {
+    if (timer) clearTimeout(timer);
     timer = null;
-    for (const [pid, ids] of pending) for (const id of ids) notify(pid, id);
+    for (const [pid, ids] of pending) {
+      const store = entries.get(pid)?.reviews.store;
+      for (const id of ids) if (!store?.isOwnWrite(id)) notify(pid, id);
+    }
     pending.clear();
   };
 
@@ -119,14 +120,11 @@ export function createServer(opts: ServerOptions): LocalServer {
     if (!existsSync(project.path)) throw new HttpError(410, `The folder ${project.path} no longer exists.`);
     const reviews = new Reviews(project.path);
     const me = opts.me ?? { name: g.userName(project.path), agent: false };
-    let watcher: FSWatcher | null = null;
+    let watcher: Entry["watcher"] = null;
     try {
-      watcher = watch(reviews.store.reviewsDir, (_ev, file) => {
-        const id = Number(/^(\d+)\.json$/.exec(String(file ?? ""))?.[1]);
+      watcher = (opts.watch ?? watchDir)(reviews.store.reviewsDir, (file) => {
+        const id = Number(/^(\d+)\.json$/.exec(file)?.[1]);
         if (!id) return;
-        const path = join(reviews.store.reviewsDir, `${id}.json`);
-        const own = ownWrites.get(path);
-        if (own !== undefined && own === stampOf(path)) return;
         const set = pending.get(pid) ?? new Set<number>();
         set.add(id);
         pending.set(pid, set);
@@ -432,14 +430,6 @@ export function createServer(opts: ServerOptions): LocalServer {
         send(rs, 200, result);
         if (!readOnly) {
           const [cp, cid] = changed;
-          const created = (result as { id?: unknown } | null)?.id;
-          const rid = cid ?? (typeof created === "number" ? created : null);
-          const e = cp && rid ? entries.get(cp) : undefined;
-          if (e) {
-            const path = join(e.reviews.store.reviewsDir, `${rid}.json`);
-            const st = stampOf(path);
-            if (st) ownWrites.set(path, st);
-          }
           const origin = rq.headers["x-loopreview-client"];
           notify(cp, cid, typeof origin === "string" && /^[a-z0-9]{1,32}$/.test(origin) ? origin : null);
         }
@@ -487,6 +477,7 @@ export function createServer(opts: ServerOptions): LocalServer {
   return {
     server,
     notify,
+    flushChanges: flush,
     deliveries: async () => {
       while (sending.size) await Promise.all([...sending]);
     },

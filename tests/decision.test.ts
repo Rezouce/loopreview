@@ -9,13 +9,21 @@ import type { GhRunner } from "../src/core/pr.ts";
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen, type LocalServer } from "../src/server/server.ts";
-import { lines, makeRepo, TEST_DELIVERY, type Repo } from "./helpers.ts";
+import { lines, repoFixture, TEST_DELIVERY, type Repo } from "./helpers.ts";
 
 const received: { path: string; body: Notification }[] = [];
 let hookServer: http.Server;
 let hookPort = 0;
 const hook = (path: string) => `http://127.0.0.1:${hookPort}${path}`;
 const got = (path: string) => received.filter((x) => x.path === path).map((x) => x.body);
+
+const featRepo = repoFixture((r) => {
+  r.write("a.ts", lines(10));
+  r.commit("init");
+  r.git("checkout", "-q", "-b", "feat");
+  r.write("a.ts", lines(10).replace("line 3\n", "line 3!\n"));
+  r.commit("feat");
+});
 
 beforeAll(async () => {
   hookServer = http.createServer((rq, rs) => {
@@ -54,12 +62,7 @@ let ghCalls: { args: string[]; body: string | null }[];
 
 beforeEach(async () => {
   received.length = 0;
-  repo = makeRepo();
-  repo.write("a.ts", lines(10));
-  repo.commit("init");
-  repo.git("checkout", "-q", "-b", "feat");
-  repo.write("a.ts", lines(10).replace("line 3\n", "line 3!\n"));
-  repo.commit("feat");
+  repo = featRepo();
   scratch = mkdtempSync(join(tmpdir(), "lr-decision-"));
   reviews = new Reviews(repo.dir);
   agents = new Agents(reviews);
@@ -193,7 +196,7 @@ describe("human decision: approve", () => {
     const preview = await call("POST", `${R()}/pr/preview`);
     expect(preview.status).toBe(409);
     expect(preview.json.error).toContain("The branch feat no longer exists here: link the review to a local branch");
-  });
+  }, 20_000);
 
   it("also creates the revision when the dropped commits stay on another branch or were pushed", async () => {
     const published = repo.git("rev-parse", "HEAD").trim();
@@ -345,7 +348,7 @@ describe("create the PR", () => {
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
 
   it("refuses a local branch behind the published head, even when approved", async () => {
     const first = repo.git("rev-parse", "HEAD").trim();

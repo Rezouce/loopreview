@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import type {
@@ -12,28 +12,31 @@ export class SyncError extends Error {}
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 export const UID = /^[a-z2-7]{10}$/;
 
-export function newUid(): Uid {
-  const bytes = randomBytes(10);
+const encodeUid = (bytes: Uint8Array): Uid => {
   let s = "";
-  for (const b of bytes) s += ALPHABET[b & 31];
+  for (const b of bytes.subarray(0, 10)) s += ALPHABET[b & 31];
   return s;
-}
+};
+
+export const newUid = (): Uid => encodeUid(randomBytes(10));
+
+const derivedUid = (...seed: unknown[]): Uid => encodeUid(createHash("sha256").update(JSON.stringify(seed)).digest());
 
 export function ensureShareFields(r: Review): boolean {
   let changed = false;
-  const fill = (o: { uid?: string }) => {
+  const fill = (o: { uid?: string }, ...seed: unknown[]) => {
     if (!o.uid) {
-      o.uid = newUid();
+      o.uid = derivedUid(...seed);
       changed = true;
     }
   };
-  fill(r);
+  fill(r, "review", r.id, r.createdAt, r.title, r.author?.name, r.base, r.head, r.revisions?.[0]?.head);
   for (const t of r.threads ?? []) {
-    fill(t);
-    for (const c of t.comments) fill(c);
+    fill(t, r.uid, "thread", t.id);
+    for (const c of t.comments) fill(c, r.uid, "comment", t.id, c.id);
   }
-  for (const x of r.rounds ?? []) fill(x);
-  for (const m of r.manifests ?? []) fill(m);
+  for (const x of r.rounds ?? []) fill(x, r.uid, "round", x.id);
+  for (const m of r.manifests ?? []) fill(m, r.uid, "manifest", m.n, m.at);
   if (!r.shared) {
     r.shared = { head: r.head, base: r.base };
     changed = true;
@@ -85,6 +88,7 @@ export interface SnapshotComment {
   author: Actor;
   body: string;
   at: string;
+  seq?: number;
   action?: CommentAction;
   fixedIn?: string;
   suggestion?: string;
@@ -154,10 +158,28 @@ const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) |
 function publishedOrder(t: Thread): Comment[] {
   const pub = t.comments.filter((c) => !c.draft);
   const first = t.comments[0];
-  if (!first || first.draft) return pub.sort(byAt);
-  return [first, ...pub.filter((c) => c !== first).sort(byAt)];
+  if (!first || first.draft) return pub.sort(byOrder);
+  return [first, ...pub.filter((c) => c !== first).sort(byOrder)];
 }
 const byAt = (a: { at: string; uid: string }, b: { at: string; uid: string }) => cmp(a.at, b.at) || cmp(a.uid, b.uid);
+type Ordered = { at: string; seq?: number; uid: string };
+const byOrder = (a: Ordered, b: Ordered) => cmp(a.at, b.at) || (a.seq ?? 0) - (b.seq ?? 0) || cmp(a.uid, b.uid);
+
+export interface Stamp {
+  at: string;
+  seq?: number;
+}
+
+export function stamper(at = new Date().toISOString()) {
+  let n = 0;
+  return {
+    at,
+    next(): Stamp {
+      const seq = n++;
+      return seq ? { at, seq } : { at };
+    },
+  };
+}
 
 export function manifestMedia(m: Manifest): string[] {
   const ids = new Set<string>();
@@ -187,6 +209,7 @@ export function exportReview(r: Review): Snapshot {
         author: actor(c.author),
         body: c.body,
         at: c.at,
+        ...(c.seq ? { seq: c.seq } : {}),
         ...(c.action ? { action: c.action } : {}),
         ...(c.fixedIn ? { fixedIn: c.fixedIn } : {}),
         ...(c.suggestion !== undefined ? { suggestion: c.suggestion } : {}),
@@ -362,6 +385,7 @@ function readThread(file: string, raw: unknown): SnapshotThread {
       author: R.actor(c.author),
       body: R.str(c, "body"),
       at: R.str(c, "at"),
+      ...opt("seq", c.seq === undefined ? undefined : R.int(c, "seq")),
       ...opt("action", R.oneOf(c, "action", ACTIONS, true)),
       ...opt("fixedIn", R.str(c, "fixedIn", true)),
       ...opt("suggestion", R.str(c, "suggestion", true)),
@@ -530,7 +554,8 @@ export function mergeInto(r: Review, s: Snapshot): void {
 
   const threads = new Map(r.threads.map((t) => [t.uid, t]));
   let nextT = r.threads.reduce((m, t) => Math.max(m, t.id), 0) + 1;
-  for (const st of [...s.threads].sort((a, b) => cmp(a.createdAt, b.createdAt) || cmp(a.uid, b.uid))) {
+  const firstSeq = (t: SnapshotThread) => t.comments[0]?.seq ?? 0;
+  for (const st of [...s.threads].sort((a, b) => cmp(a.createdAt, b.createdAt) || firstSeq(a) - firstSeq(b) || cmp(a.uid, b.uid))) {
     let t = threads.get(st.uid);
     if (!t) {
       t = {
@@ -564,6 +589,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
         author: actor(sc.author),
         body: sc.body,
         at: sc.at,
+        ...(sc.seq ? { seq: sc.seq } : {}),
         draft: false,
         ...(sc.action ? { action: sc.action } : {}),
         ...(sc.fixedIn ? { fixedIn: sc.fixedIn } : {}),

@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/model.ts";
 import { ManifestError, ReviewError, Reviews, summarize } from "../src/core/reviews.ts";
-import { lines, makeRepo, type Repo } from "./helpers.ts";
+import { lines, repoFixture, type Repo } from "./helpers.ts";
 
 const codex: Actor = { name: "codex", agent: true };
 const claude: Actor = { name: "claude", agent: true };
@@ -13,20 +13,34 @@ const human: Actor = { name: "Human Test", agent: false };
 let repo: Repo;
 let reviews: Reviews;
 
+const appRepo = repoFixture((r) => {
+  r.write("src/app.ts", lines(30));
+  r.commit("init");
+  r.git("checkout", "-q", "-b", "feat");
+  r.write("src/app.ts", lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
+  r.write("src/new.ts", "export const x = 1\n");
+  r.commit("feat: change");
+});
+
 beforeEach(() => {
-  repo = makeRepo();
-  repo.write("src/app.ts", lines(30));
-  repo.commit("init");
-  repo.git("checkout", "-q", "-b", "feat");
-  const content = lines(30).replace("line 10\n", "line 10 changed\nline 10b\n");
-  repo.write("src/app.ts", content);
-  repo.write("src/new.ts", "export const x = 1\n");
-  repo.commit("feat: change");
+  repo = appRepo();
   reviews = new Reviews(repo.dir);
 });
 afterEach(() => repo.cleanup());
 
 describe("Reviews", () => {
+  it("finds the repository root and keeps one storage for every worktree, or tells it is not a repository", () => {
+    const wt = join(mkdtempSync(join(tmpdir(), "lr-wt-")), "wt");
+    repo.git("worktree", "add", "-q", wt, "main");
+    mkdirSync(join(wt, "sub"));
+    const there = new Reviews(join(wt, "sub"));
+    expect(realpathSync(there.root)).toBe(realpathSync(wt));
+    expect(realpathSync(there.store.dir)).toBe(realpathSync(reviews.store.dir));
+    expect(realpathSync(reviews.store.dir)).toBe(realpathSync(join(repo.dir, ".git", "loopreview")));
+    const outside = mkdtempSync(join(tmpdir(), "lr-none-"));
+    expect(() => new Reviews(outside)).toThrow("This folder is not in a git repository.");
+  });
+
   it("opens a review, reuses the one already open and rejects a base equal to the head", () => {
     const { review, existing } = reviews.open({ base: "main", head: "feat", author: codex });
     expect(existing).toBe(false);
@@ -133,6 +147,23 @@ describe("Reviews", () => {
     expect(s.readyForPr).toBe(true);
     expect(s.needsHuman).toBeNull();
     expect(() => reviews.submit(review.id, codex, { verdict: "approve", body: "x" })).toThrow(/You cannot approve your own review/);
+  });
+
+  it("sends a round with the real time, its replies in the order they were written", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 10, kind: "fix", body: "Bug" });
+    reviews.submit(review.id, claude, { verdict: "changes" });
+    reviews.reply(review.id, t.id, human, { action: "resolve", body: "Fine" });
+    reviews.reply(review.id, t.id, human, { action: "reopen", body: "Not yet" });
+    const before = new Date().toISOString();
+    const round = reviews.submit(review.id, human);
+    expect(round.at >= before && round.at <= new Date().toISOString()).toBe(true);
+    const sent = reviews.get(review.id).threads[0]!;
+    expect(sent.comments.slice(1).map((c) => [c.body, c.at, c.seq])).toEqual([
+      ["Fine", round.at, undefined],
+      ["Not yet", round.at, 1],
+    ]);
+    expect(sent.status).toBe("open");
   });
 
   it("cancels the human approval after a new commit", () => {

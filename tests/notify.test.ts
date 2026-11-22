@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { buildSync } from "esbuild";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ import { deliver, expandCommand, notificationMarkdown, Notifier, type Notificati
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { createServer, listen } from "../src/server/server.ts";
-import { lines, lr, makeRepo, TEST_DELIVERY, type Repo } from "./helpers.ts";
+import { lines, lr, makeRepo, repoAt, repoFixture, sharedClones, TEST_DELIVERY, type Repo } from "./helpers.ts";
 
 interface Hook {
   url: (path: string) => string;
@@ -304,13 +304,16 @@ describe("review events", () => {
   let agents: Agents;
   let notifier: Notifier;
 
+  const csvRepo = repoFixture((r) => {
+    r.write("src/csv.ts", lines(20));
+    r.commit("init");
+    r.git("checkout", "-q", "-b", "feat/csv");
+    r.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
+    r.commit("feat: csv");
+  });
+
   beforeEach(() => {
-    repo = makeRepo();
-    repo.write("src/csv.ts", lines(20));
-    repo.commit("init");
-    repo.git("checkout", "-q", "-b", "feat/csv");
-    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
-    repo.commit("feat: csv");
+    repo = csvRepo();
     reviews = new Reviews(repo.dir);
     agents = new Agents(reviews);
     notifier = new Notifier(reviews, TEST_DELIVERY);
@@ -502,24 +505,13 @@ describe("lr publish and lr sync", () => {
   let bare: string;
   let a: Repo;
   let b: Repo;
-  const gitIn = (dir: string, ...args: string[]) => execFileSync("git", args, { cwd: dir, encoding: "utf8" });
+  const clones = sharedClones();
 
   beforeEach(() => {
-    bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
-    gitIn(bare, "init", "-q", "--bare", "-b", "main");
-    a = makeRepo();
-    a.write("src/csv.ts", lines(20));
-    a.commit("init");
-    a.git("checkout", "-q", "-b", "feat");
-    a.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
-    a.commit("feat: csv");
-    a.git("remote", "add", "origin", bare);
-    a.git("push", "-q", "origin", "main", "feat");
-    const dir = mkdtempSync(join(tmpdir(), "lr-clone-"));
-    gitIn(dir, "clone", "-q", bare, ".");
-    for (const [k, v] of [["user.name", "Human B"], ["user.email", "b@example.invalid"], ["commit.gpgsign", "false"], ["core.autocrlf", "false"]]) gitIn(dir, "config", k!, v!);
-    gitIn(dir, "branch", "-q", "feat", "origin/feat");
-    b = { dir, git: (...args) => gitIn(dir, ...args), write: () => {}, commit: () => "", cleanup: () => rmSync(dir, { recursive: true, force: true }) };
+    const dirs = clones();
+    bare = dirs.bare;
+    a = repoAt(dirs.a);
+    b = repoAt(dirs.b);
   });
   afterEach(() => {
     a.cleanup();

@@ -4,7 +4,8 @@ import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts"
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
-  codeSections, effectiveMode, fileShownIn, groupPaths, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel, withFreshTests,
+  codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
+  withFreshTests,
   type CodeMode,
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
@@ -1596,12 +1597,11 @@ export function mountReview(
       if (i < 0) {
         for (const it of fs.items) {
           if (!("gap" in it) || line < it.gap.newFrom || line > it.gap.newTo) continue;
-          try {
-            await loadFull(fs);
+          if (await loadOrTell(() => loadFull(fs), (m) => toast(m, true), `Could not load ${path} to show line ${line}`)) {
             fs.expanded.add(it.gap.id);
             build(fs);
             i = rowAt();
-          } catch {}
+          }
           break;
         }
       }
@@ -1656,8 +1656,7 @@ export function mountReview(
       S.collapsed.delete(fs.f.path);
       if (S.since && !fs.f.hasFresh) S.since = false;
       const g = gapOf(fs, t);
-      if (g) {
-        await loadFull(fs);
+      if (g && (await loadOrTell(() => loadFull(fs), (m) => toast(m, true), `Could not load ${fs.f.path} to show T${tid}`))) {
         fs.expanded.add(g.id);
         build(fs);
       }

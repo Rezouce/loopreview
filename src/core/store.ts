@@ -1,24 +1,25 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { commonDir } from "./git.ts";
 import type { LocalData, Review } from "./model.ts";
 import { ensureShareFields } from "./sync.ts";
 
 const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const digest = (content: string | Buffer) => createHash("sha256").update(content).digest("base64");
 
 export class StoreError extends Error {}
 
 export class Store {
   readonly reviewsDir: string;
-  private locked = false;
+  private readonly written = new Map<string, string>();
 
   constructor(readonly dir: string) {
     this.reviewsDir = join(dir, "reviews");
     mkdirSync(this.reviewsDir, { recursive: true });
   }
 
-  static forRepo(cwd: string): Store {
-    return new Store(join(commonDir(cwd), "loopreview"));
+  static inGitDir(commonDir: string): Store {
+    return new Store(join(commonDir, "loopreview"));
   }
 
   private file(id: number) {
@@ -40,14 +41,18 @@ export class Store {
 
   get(id: number): Review | null {
     const r = this.read(id);
-    if (!r || !ensureShareFields(r)) return r;
-    if (this.locked) return r;
-    return this.withLock(() => {
-      const fresh = this.read(id);
-      if (!fresh) return null;
-      if (ensureShareFields(fresh)) this.write(this.file(id), fresh);
-      return fresh;
-    });
+    if (r) ensureShareFields(r);
+    return r;
+  }
+
+  isOwnWrite(id: number): boolean {
+    const mine = this.written.get(this.file(id));
+    if (mine === undefined) return false;
+    try {
+      return digest(readFileSync(this.file(id))) === mine;
+    } catch {
+      return false;
+    }
   }
 
   findByUid(prefix: string): Review[] {
@@ -137,10 +142,12 @@ export class Store {
 
   private write(file: string, data: unknown) {
     const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
-    writeFileSync(tmp, JSON.stringify(data, null, 1));
+    const content = JSON.stringify(data, null, 1);
+    writeFileSync(tmp, content);
     for (let attempt = 0; ; attempt++) {
       try {
         renameSync(tmp, file);
+        this.written.set(file, digest(content));
         return;
       } catch (e) {
         if (attempt >= 20) {
@@ -171,11 +178,9 @@ export class Store {
         sleep(15 + Math.random() * 20);
       }
     }
-    this.locked = true;
     try {
       return fn();
     } finally {
-      this.locked = false;
       rmSync(lock, { recursive: true, force: true });
     }
   }

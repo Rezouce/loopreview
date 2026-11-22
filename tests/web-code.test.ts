@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FileView, ManifestView, ReviewView, ThreadView } from "../src/core/model.ts";
 import { componentPaths } from "../web/architecture.ts";
 import {
-  CODE_MODE_KEY, codeSections, effectiveMode, fileShownIn, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
+  CODE_MODE_KEY, codeSections, effectiveMode, fileShownIn, loadOrTell, pillLine, placeOf, readCodeMode, saveCodeMode, symbolsIn, testOfThread, testsLabel,
   withFreshTests,
 } from "../web/code.ts";
 
@@ -118,5 +118,15 @@ describe("UI: Code tab", () => {
     expect(componentPaths({ ...view, files, manifest } as Pick<ReviewView, "codeGroups" | "files" | "manifest">, "comments")).toEqual(groups[0]!.files);
     expect(componentPaths({ codeGroups: null, files, manifest }, "comments")).toEqual(["src/comments/service.ts", "tests/comments.test.ts"]);
     expect(componentPaths({ codeGroups: groups, files, manifest }, "absent")).toEqual([]);
+  });
+
+  it("tells why a file could not be loaded in full instead of hiding it", async () => {
+    const told: string[] = [];
+    const tell = (m: string) => told.push(m);
+    expect(await loadOrTell(async () => [], tell, "Could not load a.ts to show line 40")).toBe(true);
+    expect(told).toEqual([]);
+    expect(await loadOrTell(() => Promise.reject(new Error("a.ts not found.")), tell, "Could not load a.ts to show line 40")).toBe(false);
+    expect(await loadOrTell(() => Promise.reject("offline"), tell, "Could not load a.ts to show T3")).toBe(false);
+    expect(told).toEqual(["Could not load a.ts to show line 40: a.ts not found.", "Could not load a.ts to show T3: offline"]);
   });
 });

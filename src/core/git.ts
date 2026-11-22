@@ -53,6 +53,13 @@ export function repoRoot(cwd: string): string {
   return out.trim();
 }
 
+export function repoDirs(cwd: string): { root: string; common: string } {
+  const out = tryGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
+  if (out === null) throw new GitError("This folder is not in a git repository.", 128, "");
+  const [root = "", common = ""] = out.split("\n").map((l) => l.trim());
+  return { root, common };
+}
+
 export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }

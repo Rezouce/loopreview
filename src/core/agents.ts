@@ -10,7 +10,7 @@ import type {
 import { INPUT_KINDS, VERDICTS } from "./model.ts";
 import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews, type ThreadAnchor } from "./reviews.ts";
-import { newUid } from "./sync.ts";
+import { newUid, stamper, type Stamp } from "./sync.ts";
 
 export class PublishError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
@@ -96,12 +96,6 @@ function threadNumber(v: unknown): number | null {
 const prefixed = (prefix: string, issues: ManifestIssue[]) => issues.map((e) => ({ path: e.path ? `${prefix}.${e.path}` : prefix, message: e.message }));
 
 const actorOf = (p: Participant): Actor => ({ name: p.name, agent: true, pid: p.pid });
-
-function stamper() {
-  const t0 = Date.now();
-  let k = 0;
-  return () => new Date(t0 + k++).toISOString();
-}
 
 const NAME_MAX = 60;
 function checkName(name: string | undefined): string | undefined {
@@ -332,10 +326,10 @@ export class Agents {
       const stamp = stamper();
       let version: ManifestVersion | null = null;
       if (data) {
-        version = { n: rr.manifests.length + 1, uid: newUid(), revision: rev.n, at: stamp(), author: actor, data };
+        version = { n: rr.manifests.length + 1, uid: newUid(), revision: rev.n, at: stamp.at, author: actor, data };
         rr.manifests.push(version);
       }
-      const commentRefs = this.applyReplies(rr, actor, replies, stamp);
+      const commentRefs = this.applyReplies(rr, actor, replies, stamp.next);
       const scope = publicationScope(rr);
       const round: Round = {
         id: rr.nextId++,
@@ -344,7 +338,7 @@ export class Agents {
         role: "author",
         verdict: "comment",
         body: message,
-        at: stamp(),
+        at: stamp.at,
         revision: rev.n,
         threadIds: [],
         commentRefs,
@@ -407,7 +401,7 @@ export class Agents {
     return n;
   }
 
-  private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: () => string): [number, number][] {
+  private applyReplies(rr: Review, actor: Actor, replies: Reply[], stamp: () => Stamp): [number, number][] {
     const refs: [number, number][] = [];
     for (const rep of replies) {
       const t = rr.threads.find((x) => x.id === rep.thread);
@@ -417,7 +411,7 @@ export class Agents {
         uid: newUid(),
         author: actor,
         body: rep.body,
-        at: stamp(),
+        ...stamp(),
         draft: false,
         ...(rep.action ? { action: rep.action } : {}),
         ...(rep.fixedIn ? { fixedIn: rep.fixedIn } : {}),
@@ -472,7 +466,7 @@ export class Agents {
       const stamp = stamper();
       const created: Thread[] = [];
       for (const nt of threads) {
-        const at = stamp();
+        const s = stamp.next();
         const t: Thread = {
           id: rr.threads.reduce((m, x) => Math.max(m, x.id), 0) + 1,
           uid: newUid(),
@@ -482,14 +476,14 @@ export class Agents {
           draft: false,
           author: actor,
           comments: [
-            { id: rr.nextId++, uid: newUid(), author: actor, body: nt.body, at, draft: false, ...(nt.suggestion !== undefined ? { suggestion: nt.suggestion } : {}) },
+            { id: rr.nextId++, uid: newUid(), author: actor, body: nt.body, ...s, draft: false, ...(nt.suggestion !== undefined ? { suggestion: nt.suggestion } : {}) },
           ],
-          createdAt: at,
+          createdAt: s.at,
         };
         rr.threads.push(t);
         created.push(t);
       }
-      const commentRefs = this.applyReplies(rr, actor, replies, stamp);
+      const commentRefs = this.applyReplies(rr, actor, replies, stamp.next);
       const round: Round = {
         id: rr.nextId++,
         uid: newUid(),
@@ -497,7 +491,7 @@ export class Agents {
         role: "reviewer",
         verdict: o.verdict as Verdict,
         body,
-        at: stamp(),
+        at: stamp.at,
         revision: revision!,
         publication: pub!.uid,
         threadIds: created.map((t) => t.id),

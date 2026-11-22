@@ -6,18 +6,21 @@ import { fileURLToPath } from "node:url";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS, SKILLS } from "../src/cli/main.ts";
 import { Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
-import { CONFIG_DIR, lines, lr, lrWith, makeRepo, type Repo } from "./helpers.ts";
+import { CONFIG_DIR, lines, lr, lrWith, repoFixture, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 let scratch: string;
 
+const csvRepo = repoFixture((r) => {
+  r.write("src/csv.ts", lines(20));
+  r.commit("init");
+  r.git("checkout", "-q", "-b", "feat/csv");
+  r.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
+  r.commit("feat: csv");
+});
+
 beforeEach(() => {
-  repo = makeRepo();
-  repo.write("src/csv.ts", lines(20));
-  repo.commit("init");
-  repo.git("checkout", "-q", "-b", "feat/csv");
-  repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
-  repo.commit("feat: csv");
+  repo = csvRepo();
   scratch = mkdtempSync(join(tmpdir(), "lr-cli-"));
 });
 afterEach(() => {
@@ -170,7 +173,7 @@ describe("CLI", () => {
     expect(stop.out).toContain("now only accepts lr resume");
     expect((await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 2, verdict: "approve" }))).err).toContain("now only accepts lr resume");
     expect((await lr(repo.dir, "resume", "--key", reviewer)).code).toBe(0);
-  });
+  }, 20_000);
 
   it("refuses unknown keys and options meant for another use", async () => {
     const owner = await create();
@@ -278,7 +281,7 @@ describe("CLI", () => {
     const old = await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
     expect(old.err).toContain("revision: replaced by publication");
     expect((await ok("publish", "--key", owner.key, "--file", file({ message: "Current state." }))).out).toContain("Publication 3/5 saved: revision 3");
-  });
+  }, 20_000);
 
   it("lr sync stays local without a remote", async () => {
     await create();

@@ -5,7 +5,7 @@ never committed on a code branch. They are shared between machines as snapshot c
 refs, `refs/loopreview/<uid>`, written with git plumbing so the working tree and index are never
 touched. Everything published is append-only (threads, comments, rounds, manifests, media are
 identified by uid), so merging two machines' snapshots is a union; thread statuses are recomputed
-from the published actions in date order, and only metadata (title, description, state, round limit) is
+from the published actions in date order (then write order), and only metadata (title, description, state, round limit) is
 last-write-wins. Drafts, "viewed" marks, agent keys and contacts never leave the machine.
 
 ## Considered Options

@@ -7,8 +7,9 @@ signal to open pages.
 
 Each tab sends an id with its requests. The signal of a write carries that id, and the tab that wrote
 ignores it because it already updated itself. The storage watch also sees the server's own writes:
-they are left out, otherwise the tab that wrote would get a second signal without an id and reload the
-whole review. A POST that writes nothing (a preview) sends no signal.
+the store keeps a hash of the content it last wrote to each review, and a change is left out while the
+file still holds exactly that content. Otherwise the tab that wrote would get a second signal without
+an id and reload the whole review. A POST that writes nothing (a preview) sends no signal.
 
 Media are served with a long immutable cache, because their id is their content hash, and with range
 requests so videos can seek.

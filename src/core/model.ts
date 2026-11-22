@@ -63,6 +63,7 @@ export interface Comment {
   author: Actor;
   body: string;
   at: string;
+  seq?: number;
   draft: boolean;
   action?: CommentAction;
   fixedIn?: string;

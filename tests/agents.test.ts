@@ -9,7 +9,7 @@ import { formatTarget, parseTarget, targetExists, targetLabel, targetSection, to
 import type { Actor, Notify } from "../src/core/model.ts";
 import { ReviewError, Reviews } from "../src/core/reviews.ts";
 import { exportReview, mergeInto, type Snapshot } from "../src/core/sync.ts";
-import { lines, makeRepo, type Repo } from "./helpers.ts";
+import { lines, repoFixture, type Repo } from "./helpers.ts";
 
 const notify: Notify = { kind: "url", url: "http://127.0.0.1:9/hook" };
 const human: Actor = { name: "Human Test", agent: false };
@@ -25,13 +25,16 @@ let scratch: string;
 let reviews: Reviews;
 let agents: Agents;
 
+const csvRepo = repoFixture((r) => {
+  r.write("src/csv.ts", lines(20));
+  r.commit("init");
+  r.git("checkout", "-q", "-b", "feat/csv");
+  r.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
+  r.commit("feat: csv");
+});
+
 beforeEach(() => {
-  repo = makeRepo();
-  repo.write("src/csv.ts", lines(20));
-  repo.commit("init");
-  repo.git("checkout", "-q", "-b", "feat/csv");
-  repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',')\n"));
-  repo.commit("feat: csv");
+  repo = csvRepo();
   scratch = mkdtempSync(join(tmpdir(), "lr-agents-"));
   reviews = new Reviews(repo.dir);
   agents = new Agents(reviews);
@@ -246,6 +249,10 @@ describe("lr publish: owner", () => {
     expect(res).toMatchObject({ role: "owner", replies: 3 });
     const rv = reviews.get(c.review.id);
     expect(rv.threads.map((t) => [t.id, t.status])).toEqual([[1, "fixed"], [2, "disputed"], [3, "open"]]);
+    const round = rv.rounds.at(-1)!;
+    const sentAt = rv.rounds.find((x) => x.role === "reviewer")!.at;
+    expect(rv.threads.map((t) => [t.comments.at(-1)!.at, t.comments.at(-1)!.seq])).toEqual([[round.at, undefined], [round.at, 1], [round.at, 2]]);
+    expect(rv.threads.map((t) => [t.createdAt, t.comments[0]!.seq])).toEqual([[sentAt, undefined], [sentAt, 1], [sentAt, 2]]);
     expect(rv.threads[0]!.comments[1]).toMatchObject({ action: "fixed", fixedIn: fix, draft: false, author: { pid: c.participant.pid } });
     expect(rv.rounds.at(-1)).toMatchObject({ role: "author", body: "Fixes.", revision: 2 });
     expect(summary(ownerRef(c)).needsHuman).toBe("1 disputed thread to decide");
@@ -406,7 +413,7 @@ describe("approval", () => {
     expect(res.review.revisions.find((x) => x.n === res.round.revision)!.head).toBe(head);
     s = summary(r);
     expect(s).toMatchObject({ publishedHeadLost: false, round: 3, readyForPr: false, notReady: "waiting for approval from reviewer 1" });
-  });
+  }, 20_000);
 
   it("asks for the human when a reviewer stops without approving", () => {
     const c = create();

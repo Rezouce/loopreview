@@ -51,6 +51,16 @@ export const groupPaths = (groups: CodeGroup[] | null, id: string) => groups?.fi
 
 export const testsLabel = (n: number) => (n ? plural(n, "test") : "no tests");
 
+export async function loadOrTell(load: () => Promise<unknown>, tell: (message: string) => void, what: string): Promise<boolean> {
+  try {
+    await load();
+    return true;
+  } catch (err) {
+    tell(`${what}: ${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
 export const placeOf = (p: LinePosition) => `${p.path}:${p.start}${p.end !== p.start ? `-${p.end}` : ""}`;
 
 export function pillLine(p: LinePosition, shown: number[]): number | null {

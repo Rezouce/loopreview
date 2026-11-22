@@ -20,7 +20,7 @@ import {
   actorKey, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
-import { newUid } from "./sync.ts";
+import { newUid, stamper } from "./sync.ts";
 
 export class ReviewError extends Error {
   constructor(
@@ -196,8 +196,9 @@ export class Reviews {
   readonly store: Store;
 
   constructor(cwd: string, store?: Store) {
-    this.root = g.repoRoot(cwd);
-    this.store = store ?? Store.forRepo(this.root);
+    const dirs = g.repoDirs(cwd);
+    this.root = dirs.root;
+    this.store = store ?? Store.inGitDir(dirs.common);
   }
 
   list(): Review[] {
@@ -215,10 +216,12 @@ export class Reviews {
   }
 
   summary(r: Review): ReviewSummary {
-    const head = this.publishedHeadState(r);
+    const branch = r.state === "open" ? g.revParse(this.root, r.head) : null;
+    const to = branch ?? lastRev(r).head;
+    const head = this.publishedHeadState(r, to);
     return summarize(r, {
-      branchMissing: r.state === "open" && !g.revParse(this.root, r.head),
-      unpublishedCommits: this.unpublishedCommits(r),
+      branchMissing: r.state === "open" && !branch,
+      unpublishedCommits: this.unpublishedCommits(r, to),
       publishedHeadLost: head === "diverged",
       branchBehind: head === "behind",
       ownerUnreachable: this.ownerUnreachable(r),
@@ -236,18 +239,16 @@ export class Reviews {
     return (r.state === "open" ? g.revParse(this.root, r.head) : null) ?? lastRev(r).head;
   }
 
-  publishedHeadState(r: Review): "same" | "ahead" | "behind" | "diverged" | "unknown" {
+  publishedHeadState(r: Review, to = this.branchHead(r)): "same" | "ahead" | "behind" | "diverged" | "unknown" {
     const from = revisionOf(r, publishedRevision(r)).head;
-    const to = this.branchHead(r);
     if (from === to) return "same";
     if (!g.hasCommit(this.root, from) || !g.hasCommit(this.root, to)) return "unknown";
     if (g.isAncestor(this.root, from, to)) return "ahead";
     return g.isAncestor(this.root, to, from) ? "behind" : "diverged";
   }
 
-  unpublishedCommits(r: Review): number {
+  unpublishedCommits(r: Review, to = this.branchHead(r)): number {
     const from = revisionOf(r, publishedRevision(r)).head;
-    const to = this.branchHead(r);
     if (from === to) return 0;
     const n = g.hasCommit(this.root, from) && g.hasCommit(this.root, to) ? g.countCommits(this.root, from, to) : null;
     return n ?? Math.max(1, lastRev(r).n - publishedRevision(r));
@@ -796,15 +797,13 @@ export class Reviews {
       if (!request && !d.threads.length && !d.replies.length && !body && verdict === "comment") {
         throw new ReviewError("Nothing to send: no draft and no message.", 409);
       }
-      const t0 = Date.now();
-      let k = 0;
-      const stamp = () => new Date(t0 + k++).toISOString();
+      const stamp = stamper();
       for (const t of d.threads) {
         t.draft = false;
-        for (const c of t.comments) if (same(c.author, actor)) Object.assign(c, { draft: false, at: stamp() });
+        for (const c of t.comments) if (same(c.author, actor)) Object.assign(c, { draft: false }, stamp.next());
       }
-      for (const { comment } of d.replies) Object.assign(comment, { draft: false, at: stamp() });
-      const now = new Date(t0).toISOString();
+      for (const { comment } of d.replies) Object.assign(comment, { draft: false }, stamp.next());
+      const now = stamp.at;
       const round: Round = {
         id: r.nextId++,
         uid: newUid(),
