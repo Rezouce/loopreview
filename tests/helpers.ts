@@ -3,7 +3,10 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll } from "vitest";
+import http from "node:http";
 import { main, type Io } from "../src/cli/main.ts";
+import { hooks, type Delivery, type DirectNotify, type Notification } from "../src/core/notify.ts";
+import { listen } from "../src/server/server.ts";
 
 export interface Repo {
   dir: string;
@@ -96,16 +99,91 @@ export async function lr(dir: string, ...argv: string[]) {
   return lrWith({}, dir, ...argv);
 }
 
-export const TEST_DELIVERY = { waitMs: 1500 };
+export const TEST_DELIVERY = hooks({ waitMs: 1500 });
 
-export async function lrWith(opts: { env?: Record<string, string>; home?: string; waitMs?: number }, dir: string, ...argv: string[]) {
+export type Reply = number | "hang" | "stream";
+
+export interface Hooks {
+  url: (path: string) => string;
+  got: (path: string) => Notification[];
+  reply: Map<string, Reply>;
+}
+
+export interface HookServer extends Hooks {
+  closed: (path: string) => number;
+  close: () => Promise<void>;
+}
+
+export async function hookServer(): Promise<HookServer> {
+  const received: { path: string; body: Notification }[] = [];
+  const reply = new Map<string, Reply>();
+  const closed = new Map<string, number>();
+  const server = http.createServer((rq, rs) => {
+    const chunks: Buffer[] = [];
+    const path = rq.url ?? "/";
+    rq.socket.once("close", () => closed.set(path, (closed.get(path) ?? 0) + 1));
+    rq.on("data", (c: Buffer) => chunks.push(c));
+    rq.on("end", () => {
+      received.push({ path, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
+      const r = reply.get(path) ?? 200;
+      if (r === "hang") return;
+      if (r === "stream") {
+        rs.writeHead(200, { "content-type": "text/event-stream" });
+        rs.write("data: ok\n\n");
+        return;
+      }
+      rs.writeHead(r);
+      rs.end();
+    });
+  });
+  const port = await listen(server, 0);
+  return {
+    url: (path) => `http://127.0.0.1:${port}${path}`,
+    got: (path) => received.filter((x) => x.path === path).map((x) => x.body),
+    reply,
+    closed: (path) => closed.get(path) ?? 0,
+    close: () =>
+      new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+export interface Recorder extends Hooks {
+  delivery: Delivery;
+  sent: { notify: DirectNotify; notification: Notification }[];
+}
+
+const RECORDED = "http://hooks.invalid";
+
+export function recorder(): Recorder {
+  const sent: Recorder["sent"] = [];
+  const reply = new Map<string, Reply>();
+  const pathOf = (notify: DirectNotify) => (notify.kind === "url" && notify.url.startsWith(RECORDED) ? notify.url.slice(RECORDED.length) : null);
+  return {
+    sent,
+    reply,
+    url: (path) => RECORDED + path,
+    got: (path) => sent.filter((x) => pathOf(x.notify) === path).map((x) => x.notification),
+    delivery: async (notify, notification) => {
+      sent.push({ notify, notification });
+      const path = pathOf(notify);
+      const r = (path !== null && reply.get(path)) || 200;
+      if (r === "hang") return { ok: false, error: "no response within 1500 ms" };
+      return r === "stream" || (r >= 200 && r < 300) ? { ok: true } : { ok: false, error: `HTTP response ${r}` };
+    },
+  };
+}
+
+export async function lrWith(opts: { env?: Record<string, string>; home?: string; delivery?: Delivery }, dir: string, ...argv: string[]) {
   let out = "";
   let err = "";
   const io: Io = {
     cwd: dir,
     env: { LR_HOME: CONFIG_DIR, ...opts.env },
     home: opts.home,
-    delivery: opts.waitMs === undefined ? TEST_DELIVERY : { waitMs: opts.waitMs },
+    delivery: opts.delivery ?? TEST_DELIVERY,
     out: (s) => (out += s),
     err: (s) => (err += s),
     stdin: () => "",

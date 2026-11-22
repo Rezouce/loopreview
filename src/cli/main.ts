@@ -9,14 +9,16 @@ import { VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
 import { parseNotify } from "../core/keys.ts";
 import type { Actor, ReviewSummary } from "../core/model.ts";
-import { deliveryLines, Notifier, type DeliveryOptions, type DeliveryReport } from "../core/notify.ts";
+import { Dispatcher, type Events } from "../core/dispatch.ts";
+import { deliveryLines, type Delivery, type DeliveryReport } from "../core/notify.ts";
 import { createPr, planPr } from "../core/pr.ts";
 import { configDir, Projects } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { installedBin, installMode, npm, npmFailure, npmLatest, runCommand, type Exec } from "../core/selfupdate.ts";
-import { Share, type SyncReport } from "../core/share.ts";
+import type { SyncReport } from "../core/share.ts";
 import { isNewer, PACKAGE, parseVersion, updateCheckDisabled, UpdateWatcher, writeCache } from "../core/update.ts";
 import { packageRoot, VERSION } from "../core/version.ts";
+import * as writes from "../core/writes.ts";
 import { USAGE } from "./usage.ts";
 
 export interface Io {
@@ -27,7 +29,7 @@ export interface Io {
   stdin?: () => string;
   home?: string;
   serve?: (opts: { projects: Projects; me: Actor | undefined; port: number; open: boolean; project: string | null; updates: UpdateWatcher | null }) => Promise<void>;
-  delivery?: DeliveryOptions;
+  delivery?: Delivery;
   exec?: Exec;
   installDir?: string;
   now?: () => number;
@@ -89,6 +91,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       return 0;
     }
     let reviews: Reviews | undefined;
+    let dispatcher: Dispatcher | undefined;
     const ctx: Ctx = {
       io,
       get reviews() {
@@ -97,8 +100,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
       get agents() {
         return new Agents(this.reviews);
       },
-      get notifier() {
-        return new Notifier(this.reviews, io.delivery);
+      get dispatcher() {
+        return (dispatcher ??= new Dispatcher(this.reviews, io.delivery));
       },
       projects: new Projects(configDir(io.env)),
     };
@@ -121,7 +124,7 @@ interface Ctx {
   io: Io;
   readonly reviews: Reviews;
   readonly agents: Agents;
-  readonly notifier: Notifier;
+  readonly dispatcher: Dispatcher;
   projects: Projects;
 }
 
@@ -159,9 +162,9 @@ function readPayload(ctx: Ctx, file: string): { data: unknown; baseDir: string }
   }
 }
 
-async function tell(ctx: Ctx, send: () => Promise<DeliveryReport[]>): Promise<DeliveryReport[]> {
+async function dispatch(ctx: Ctx, events: Events | Events[]): Promise<DeliveryReport[]> {
   try {
-    return await send();
+    return await ctx.dispatcher.dispatch(events);
   } catch (e) {
     ctx.io.err(`lr: warning, notifications not sent: ${(e as Error).message}\n`);
     return [];
@@ -260,9 +263,9 @@ const COMMANDS: Record<string, Handler> = {
     if (values.name !== undefined) throw new UsageError("--name is only for creating the review (lr publish without --key) or joining it (lr start-reviewing).");
     const ref = ctx.agents.key(values.key);
     const { data, baseDir } = readPayload(ctx, values.file);
-    const res = ctx.agents.publish(ref, data, baseDir, { branch: values.branch });
+    const res = writes.publish(ctx.agents, ref, data, baseDir, { branch: values.branch });
     if (res.role === "owner") warn(ctx, res.warnings);
-    const notifications = await tell(ctx, () => ctx.notifier.send(res.review.id, { event: res.role === "owner" ? "publication" : "review", round: res.round }));
+    const notifications = await dispatch(ctx, res.events);
     const after = ctx.agents.key(ref.key);
     const context = buildContext(ctx.reviews, after);
     const s = context.data.summary;
@@ -306,8 +309,8 @@ const COMMANDS: Record<string, Handler> = {
   async "stop-reviewing"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["stop-reviewing"]);
     noPositionals(positionals, "lr stop-reviewing --key K");
-    const ref = ctx.agents.stopReviewing(ctx.agents.key(values.key));
-    const notifications = await tell(ctx, () => ctx.notifier.send(ref.review.id, { event: "stopped", pid: ref.participant.pid }));
+    const { ref, events } = writes.stopReviewing(ctx.agents, ctx.agents.key(values.key));
+    const notifications = await dispatch(ctx, events);
     const s = ctx.reviews.summary(ref.review);
     if (values.json) return json(ctx, { review: ref.review.id, name: ref.participant.name, stopped: ref.participant.stopped, summary: s, notifications });
     ctx.io.out(
@@ -317,12 +320,13 @@ const COMMANDS: Record<string, Handler> = {
     );
   },
 
-  close(args, ctx) {
+  async close(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.close);
     noPositionals(positionals, "lr close --key K [--undo]");
-    const r = ctx.agents.close(ctx.agents.key(values.key), !!values.undo);
-    if (values.json) return json(ctx, ctx.reviews.summary(r));
-    ctx.io.out(`Review #${r.id} ${values.undo ? "reopened" : "closed"}.\n`);
+    const { review: r, events } = writes.close(ctx.agents, ctx.agents.key(values.key), !!values.undo);
+    const notifications = await dispatch(ctx, events);
+    if (values.json) return json(ctx, { ...ctx.reviews.summary(r), notifications });
+    ctx.io.out(`Review #${r.id} ${values.undo ? "reopened" : "closed"}.\n` + deliveryLines(notifications));
   },
 
   "create-pr"(args, ctx) {
@@ -346,9 +350,8 @@ const COMMANDS: Record<string, Handler> = {
   async sync(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS.sync);
     noPositionals(positionals, "lr sync [--remote origin]");
-    const before = ctx.notifier.marks();
-    const report = new Share(ctx.reviews).sync({ remote: values.remote });
-    const notifications = await tell(ctx, () => ctx.notifier.afterImport(before));
+    const { report, events } = writes.sync(ctx.reviews, { remote: values.remote });
+    const notifications = await dispatch(ctx, events);
     const errors = [...(report.pulled?.errors ?? []).map((e) => `${e.uid} skipped: ${e.message}`), ...report.pushed.errors.map((e) => `#${e.id} not pushed: ${e.message}`)];
     if (values.json) json(ctx, { ...report, notifications });
     else {
