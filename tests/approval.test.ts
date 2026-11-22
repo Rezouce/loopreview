@@ -1,63 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { decide } from "../src/core/approval.ts";
-import type { Actor, Participant, Review, Round, Verdict } from "../src/core/model.ts";
-
-const at = (min: number) => new Date(Date.UTC(2026, 10, 20, 10, min)).toISOString();
-const human: Actor = { name: "Human", agent: false };
-
-function review(): Review {
-  return {
-    id: 1,
-    uid: "rrrrrrrrrr",
-    title: "Export CSV",
-    description: "",
-    base: "main",
-    head: "feat",
-    author: { name: "owner", agent: true, pid: "oooooooooo" },
-    state: "open",
-    maxRounds: 5,
-    createdAt: at(0),
-    updatedAt: at(0),
-    revisions: [{ n: 1, head: "a".repeat(40), base: "b".repeat(40), at: at(0) }],
-    threads: [],
-    rounds: [],
-    manifests: [],
-    participants: [{ pid: "oooooooooo", role: "owner", name: "owner", agent: true, joinedAt: at(0) }],
-    viewed: {},
-    nextId: 1,
-  };
-}
-
-let clock = 0;
-function round(r: Review, author: Actor, o: Partial<Round>): Round {
-  const x: Round = {
-    id: r.nextId++,
-    uid: `u${String(r.nextId).padStart(9, "0")}`,
-    author,
-    role: "reviewer",
-    verdict: "comment",
-    body: "",
-    at: at(++clock),
-    revision: r.revisions.at(-1)!.n,
-    threadIds: [],
-    commentRefs: [],
-    ...o,
-  };
-  r.rounds.push(x);
-  return x;
-}
-
-const owner = (r: Review) => r.participants[0]!;
-const publish = (r: Review, o: Partial<Round> = {}) => round(r, { name: "owner", agent: true, pid: owner(r).pid }, { role: "author", ...o });
-
-function join(r: Review, name: string, o: Partial<Participant> = {}): Participant {
-  const p: Participant = { pid: `p${name.replace(/\W/g, "").padEnd(9, "x").slice(0, 9)}`, role: "reviewer", name, agent: true, joinedAt: at(++clock), ...o };
-  r.participants.push(p);
-  return p;
-}
-
-const verdict = (r: Review, p: Participant, v: Verdict, pub = r.rounds.filter((x) => x.role === "author").at(-1)!, o: Partial<Round> = {}) =>
-  round(r, { name: p.name, agent: true, pid: p.pid }, { verdict: v, publication: pub.uid, ...o });
+import { approvalRefusal, decide } from "../src/core/approval.ts";
+import { at, human, join, publish, review, round, tick, verdict } from "./review-fixture.ts";
 
 const none = { blocking: 0, disputed: 0, unpublished: 0 };
 
@@ -123,7 +66,7 @@ describe("approval rule (decide)", () => {
     publish(r);
     const before = join(r, "reviewer 1");
     verdict(r, before, "approve");
-    r.relaunchedAt = at(++clock);
+    r.relaunchedAt = tick();
     before.stopped = { at: r.relaunchedAt, reason: "relaunched" };
     const late = join(r, "reviewer 2", { joinedAt: at(0), knownRelaunch: r.relaunchedAt });
     const unaware = join(r, "reviewer 3");
@@ -143,7 +86,7 @@ describe("approval rule (decide)", () => {
     const b = join(r, "reviewer 2");
     verdict(r, a, "changes");
     expect(decide(r, { ...none, disputed: 1 }).needsHuman).toBe("1 disputed thread to decide");
-    b.stopped = { at: at(++clock), reason: "unreachable" };
+    b.stopped = { at: tick(), reason: "unreachable" };
     expect(decide(r, none)).toMatchObject({ needsHuman: "no consensus: reviewer 2 is unreachable without approving" });
     expect(decide(r, none).notReady).toContain("reviewer 2 stopped without approving");
     delete b.stopped;
@@ -151,7 +94,51 @@ describe("approval rule (decide)", () => {
     publish(r);
     verdict(r, a, "changes");
     expect(decide(r, none).needsHuman).toBe("limit of 2 publications reached");
-    r.relaunchedAt = at(++clock);
+    r.relaunchedAt = tick();
     expect(decide(r, none).needsHuman).toBeNull();
+  });
+});
+
+describe("readiness reasons", () => {
+  it("gives each reason a code, and joins their texts into notReady", () => {
+    const r = review();
+    publish(r);
+    const a = join(r, "reviewer 1");
+    const b = join(r, "reviewer 2");
+    const c = join(r, "reviewer 3");
+    verdict(r, a, "changes");
+    c.stopped = { at: tick(), reason: "stopped" };
+    const d = decide(r, { blocking: 1, disputed: 1, unpublished: 2, headLost: true });
+    expect(d.reasons.map((x) => x.code)).toEqual(["stopped", "changes", "waiting", "blocking", "disputed", "head-lost", "unpublished"]);
+    expect(d.notReady).toBe(d.reasons.map((x) => x.text).join("; "));
+    expect(d.reasons.find((x) => x.code === "waiting")?.text).toBe(`waiting for approval from ${b.name}`);
+    r.state = "closed";
+    publish(r, { scope: "architecture" });
+    expect(decide(r, none).reasons.map((x) => x.code)).toEqual(["closed", "stopped", "waiting", "architecture"]);
+    publish(r);
+    round(r, human, { verdict: "changes" });
+    expect(decide(r, none).reasons.map((x) => x.code)).toEqual(["closed", "human-changes"]);
+    expect(decide(review(), none).reasons).toEqual([{ code: "no-reviewer", text: "no reviewer" }]);
+  });
+});
+
+describe("approval preconditions (approvalRefusal)", () => {
+  const ok: Parameters<typeof approvalRefusal>[0] = { id: 3, publications: 2, seen: 2, architecture: false, drafts: 0 };
+  const code = (o: Partial<typeof ok>) => approvalRefusal({ ...ok, ...o })?.code ?? null;
+
+  it("accepts the last code publication without drafts", () => {
+    expect(approvalRefusal(ok)).toBeNull();
+  });
+
+  it("refuses without a publication, on an unknown or stale one, on an architecture one, and with drafts, in that order", () => {
+    expect(code({ publications: 0, seen: null, architecture: true, drafts: 1 })).toBe("no-publication");
+    expect(code({ seen: null, drafts: 1 })).toBe("unknown-publication");
+    expect(approvalRefusal({ ...ok, seen: 1, architecture: true })).toEqual({
+      code: "stale-publication",
+      text: "The owner has published since: review publication 2 before approving (you saw publication 1).",
+    });
+    expect(code({ architecture: true, drafts: 1 })).toBe("architecture");
+    expect(approvalRefusal({ ...ok, drafts: 1 })?.text).toContain("You have 1 draft: send it");
+    expect(approvalRefusal({ ...ok, drafts: 2 })?.text).toContain("You have 2 drafts: send them");
   });
 });

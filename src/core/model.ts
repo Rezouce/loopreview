@@ -266,6 +266,24 @@ export interface ParticipantView {
   lastError: { at: string; error: string } | null;
 }
 
+export type ReadinessCode =
+  | "closed"
+  | "human-changes"
+  | "no-reviewer"
+  | "stopped"
+  | "changes"
+  | "waiting"
+  | "blocking"
+  | "disputed"
+  | "architecture"
+  | "head-lost"
+  | "unpublished";
+
+export interface ReadinessReason {
+  code: ReadinessCode;
+  text: string;
+}
+
 export interface ReviewSummary {
   id: number;
   uid: Uid;
@@ -287,6 +305,7 @@ export interface ReviewSummary {
   needsHuman: string | null;
   readyForPr: boolean;
   notReady: string | null;
+  notReadyReasons: ReadinessReason[];
   owner: { pid: Uid; name: string } | null;
   ownerUnreachable: { at: string; error: string } | null;
   reviewers: ReviewerInfo[];

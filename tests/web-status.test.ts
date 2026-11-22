@@ -3,13 +3,24 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.ts";
-import type { ParticipantView, ReviewSummary, ThreadView } from "../src/core/model.ts";
+import { decide, reasonsText } from "../src/core/approval.ts";
+import type { ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
   alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
   type StatusView,
 } from "../web/status.ts";
+import { join as joinReview, publish, review, verdict } from "./review-fixture.ts";
 
-const summary = (o: Partial<ReviewSummary> = {}): ReviewSummary => ({
+function coreReasons(o: { approved?: string[]; waiting?: string[]; unpublished?: number; headLost?: boolean }): ReadinessReason[] {
+  const r = review();
+  publish(r);
+  for (const name of o.approved ?? []) verdict(r, joinReview(r, name), "approve");
+  for (const name of o.waiting ?? []) joinReview(r, name);
+  return decide(r, { blocking: 0, disputed: 0, unpublished: o.unpublished ?? 0, headLost: o.headLost }).reasons;
+}
+
+function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
+  const s: ReviewSummary = {
   id: 1,
   uid: "aaaaaaaaaa",
   title: "Export CSV",
@@ -29,7 +40,8 @@ const summary = (o: Partial<ReviewSummary> = {}): ReviewSummary => ({
   approvedBy: [],
   needsHuman: null,
   readyForPr: false,
-  notReady: "waiting for approval from reviewer 1",
+  notReady: null,
+  notReadyReasons: [],
   owner: { pid: "pppppppppp", name: "owner" },
   ownerUnreachable: null,
   reviewers: [],
@@ -38,7 +50,12 @@ const summary = (o: Partial<ReviewSummary> = {}): ReviewSummary => ({
   lastActivity: null,
   branchMissing: false,
   ...o,
-});
+  };
+  const reasons =
+    o.notReadyReasons ??
+    (s.readyForPr ? [] : coreReasons({ waiting: ["reviewer 1"], unpublished: s.unpublishedCommits, headLost: s.publishedHeadLost }));
+  return { ...s, notReadyReasons: reasons, notReady: o.notReady !== undefined ? o.notReady : reasonsText(reasons) };
+}
 
 const participant = (o: Partial<ParticipantView>): ParticipantView => ({
   pid: "rrrrrrrrrr",
@@ -84,7 +101,7 @@ describe("UI: review state banners", () => {
         unpublishedCommits: 2,
         ownerUnreachable: { at: "", error: "HTTP response 503" },
         approvedBy: ["reviewer 1"],
-        notReady: "waiting for approval from reviewer 2; 2 commits not yet published by the owner",
+        notReadyReasons: coreReasons({ approved: ["reviewer 1"], waiting: ["reviewer 2"], unpublished: 2 }),
       },
     });
     const b = bannersHTML(v, noLink);
@@ -174,7 +191,12 @@ describe("UI: human decision", () => {
   it('says what "Approve" would do, or why it is not possible', () => {
     expect(approveEffect(view())).toMatchObject({ ok: true, text: expect.stringContaining("the review becomes ready for PR") });
     expect(approveEffect(view({ summary: { unpublishedCommits: 1 } }))).toMatchObject({ ok: true, text: expect.stringContaining("the review will not be ready: 1 commit not yet published by the owner.") });
-    expect(approveEffect(view({ architecture: true })).ok).toBe(false);
+    expect(approveEffect(view({ summary: { publishedHeadLost: true, unpublishedCommits: 2 } }))).toMatchObject({
+      ok: true,
+      text: expect.stringMatching(/the review will not be ready: the branch no longer contains the published head \(aaaaaaaa[^;]*\.$/),
+    });
+    expect(otherReasons(view({ summary: { publishedHeadLost: true, unpublishedCommits: 2 } }))).toEqual(["waiting for approval from reviewer 1"]);
+    expect(approveEffect(view({ architecture: true }))).toMatchObject({ ok: false, text: expect.stringContaining("does not count for the code") });
     expect(approveEffect(view({ drafts: 2 }))).toMatchObject({ ok: false, text: expect.stringContaining("You have 2 drafts") });
     expect(decisionHTML(view({ drafts: 2 }), false)).toMatch(/data-act="approve" disabled/);
   });
