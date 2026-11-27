@@ -56,21 +56,31 @@ export function cutSummary(text: string, max = SUMMARY_MAX): SummaryParts {
   const listed = first.items.length ? first : first.intro.endsWith(":") && after[0] && parseBlock(after[0]).intro === "" ? parseBlock(after[0]) : null;
   if (listed) {
     const intro = first.intro;
-    const rest = first.items.length ? [listBody(blocks[0]!), ...after] : after;
+    const list = first.items.length ? [listBody(blocks[0]!), ...after] : after;
+    // An intro too long to lead with its list is cut like a paragraph, and the list is folded after it.
+    if (intro.length > max) {
+      const p = cutParagraph(intro, max);
+      return { lead: p.lead, details: [p.rest, ...list].filter(Boolean).join("\n\n") };
+    }
     const lead = [intro, outline(listed.items, max - intro.length)].filter(Boolean).join("\n\n");
     // A list that opens the summary is folded whole: the outline only names its items.
-    return { lead, details: (intro ? rest : blocks).join("\n\n") };
+    return { lead, details: (intro ? list : blocks).join("\n\n") };
   }
 
   if (blocks[0]!.length <= max) return { lead: blocks[0]!, details: after.join("\n\n") };
-  const sentences = splitSentences(blocks[0]!);
-  // A first sentence too long on its own loses its asides in the lead, and is folded whole.
-  if (sentences[0]!.length > max) return { lead: dropAsides(sentences[0]!), details: blocks.join("\n\n") };
+  const p = cutParagraph(blocks[0]!, max);
+  return { lead: p.lead, details: [p.rest, ...after].filter(Boolean).join("\n\n") };
+}
+
+/** The first sentences of a paragraph, as many as fit, and the rest of it to fold. */
+function cutParagraph(text: string, max: number): { lead: string; rest: string } {
+  const sentences = splitSentences(text);
+  // A first sentence too long on its own loses its asides in the lead, and the paragraph is folded whole.
+  if (sentences[0]!.length > max) return { lead: dropAsides(sentences[0]!), rest: text };
   let lead = sentences[0]!;
   let n = 1;
   while (n < sentences.length && lead.length + 1 + sentences[n]!.length <= max) lead += " " + sentences[n++];
-  const restOfFirst = sentences.slice(n).join(" ");
-  return { lead, details: [restOfFirst, ...after].filter(Boolean).join("\n\n") };
+  return { lead, rest: sentences.slice(n).join(" ") };
 }
 
 // The list of a block that starts with an intro: the lines from its first item on.
