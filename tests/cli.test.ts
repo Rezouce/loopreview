@@ -193,9 +193,17 @@ describe("CLI", () => {
     expect(late.out).toContain("- Since your last call with this key: nothing new");
     expect(late.out).toContain("keep your contact working: the human can still comment. Otherwise: Handle each open thread");
 
+    const other = await join_(owner.uid);
+    await ok("resume", "--key", owner.key);
+    await ok("publish", "--key", other, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 8, kind: "fix", body: "Unseen by the owner." }] }));
+
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fix = repo.commit("fix: escape");
     await ok("publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Escaped." }] }));
+    const unseen = (await ok("resume", "--key", owner.key, "--json")).json();
+    expect(unseen.unchanged).toBe(false);
+    expect(unseen.threads.map((t: { id: string }) => t.id)).toContain("T2");
+    await ok("publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T2", body: "Will do." }] }));
     expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(true);
     const r = (await ok("resume", "--key", reviewer, "--json")).json();
     expect(r.unchanged).toBe(false);

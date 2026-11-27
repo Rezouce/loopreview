@@ -42,8 +42,9 @@ export interface ContextReviewer {
 }
 
 export const NOTHING_NEW =
-  "Nothing new since your last call with this key: a notification about something you already handled (notifications sent while you were busy arrive late). " +
-  "If you already did what follows, end your turn with one short line, and keep your contact working: the human can still comment. Otherwise:";
+  "Nothing new since your last call with this key. If a notification woke you, it is about something you already handled " +
+  "(notifications sent while you were busy arrive late): if you already did what follows, end your turn with one short line, " +
+  "and keep your contact working: the human can still comment. Otherwise:";
 
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 

@@ -7,7 +7,7 @@ import { Agents, type OwnerPublishResult, type ReviewerPublishResult } from "../
 import { buildContext } from "../core/context.ts";
 import { VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
-import { parseNotify } from "../core/keys.ts";
+import { parseNotify, seenMark } from "../core/keys.ts";
 import type { Actor, ReviewSummary } from "../core/model.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import { deliveryLines, type Delivery, type DeliveryReport } from "../core/notify.ts";
@@ -263,13 +263,15 @@ const COMMANDS: Record<string, Handler> = {
     if (values.notify !== undefined) throw new UsageError("--notify is only for creating the review; to change the contact: lr resume --key K --notify <contact>.");
     if (values.name !== undefined) throw new UsageError("--name is only for creating the review (lr publish without --key) or joining it (lr start-reviewing).");
     const ref = ctx.agents.key(values.key);
+    const upToDate = ref.local.seen === seenMark(ref.review);
     const { data, baseDir } = readPayload(ctx, values.file);
     const res = writes.publish(ctx.agents, ref, data, baseDir, { branch: values.branch });
     if (res.role === "owner") warn(ctx, res.warnings);
     const notifications = await dispatch(ctx, res.events);
     const after = ctx.agents.key(ref.key);
     const context = buildContext(ctx.reviews, after);
-    ctx.agents.seen(after);
+    // The publish output does not show other people's activity: mark it read only if the key had read everything before.
+    if (upToDate) ctx.agents.seen(after);
     const s = context.data.summary;
     if (res.role === "owner") {
       if (values.json) return json(ctx, { ...ownerJson(res), summary: s, notifications, next: context.data.next });
