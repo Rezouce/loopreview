@@ -4,7 +4,7 @@ import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
 import { classifyRef, lightboxShots } from "../web/overview.ts";
 import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
-import { REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
+import { panelSection, REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
 const diagram: ManifestDiagram = {
   id: "domain",
@@ -184,6 +184,12 @@ describe("UI: references and targets", () => {
     expect(targetTab({ type: "component", id: "x" }, true)).toBe("architecture");
     expect(targetTab({ type: "component", id: "x" }, false)).toBe("summary");
     expect(targetTab({ type: "node", diagram: "d", id: "n" }, true)).toBe("architecture");
+    expect(targetTab({ type: "node", diagram: "d", id: "n" }, false)).toBe("summary");
+    expect(panelSection(REVIEW_TARGET, true)).toBe("General");
+    expect(panelSection({ type: "attention", index: 0 }, true)).toBe("Summary");
+    expect(panelSection({ type: "component", id: "x" }, true)).toBe("Architecture");
+    expect(panelSection({ type: "component", id: "x" }, false)).toBe("Summary");
+    expect(panelSection({ type: "node", diagram: "d", id: "n" }, false)).toBe("Summary");
     const m = manifest.current.data;
     expect(targetOrder({ type: "summary" }, m)).toBeLessThan(targetOrder({ type: "attention", index: 0 }, m));
     expect(targetOrder({ type: "component", id: "comments" }, m)).toBeLessThan(targetOrder({ type: "component", id: "articles" }, m));

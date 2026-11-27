@@ -1,7 +1,7 @@
 import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
-import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
+import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
@@ -16,7 +16,7 @@ import { type LightboxShot, lightboxShots } from "./overview.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
@@ -131,6 +131,11 @@ export function mountReview(
   const isMineDraft = (t: ThreadView) => t.draft && sameActor(t.author, me());
   const hasMyDraft = (t: ThreadView) => isMineDraft(t) || t.comments.some((c) => c.draft && sameActor(c.author, me()));
   const hasDiagrams = () => !!S.data?.manifest?.current.data.diagrams?.length;
+  /** Shows the asked tab, or the one that replaces it (Architecture without diagrams), and keeps the address in step. */
+  function showTab(asked: Tab) {
+    S.tab = tabShown(asked, hasDiagrams());
+    if (S.tab !== asked) history.replaceState(history.state, "", reviewHash(ctx.pid, id, S.tab));
+  }
   const visitNow = (): VisitPoint => ({ at: new Date().toISOString(), revision: S.data!.summary.revision });
   const openCount = () => threads().filter((t) => !t.draft && t.status !== "resolved").length;
 
@@ -147,7 +152,7 @@ export function mountReview(
     }
     S.stale = false;
     S.sending = null;
-    S.tab = tabShown(S.tab ?? DEFAULT_TAB, hasDiagrams());
+    showTab(S.tab ?? DEFAULT_TAB);
     const vkey = visitKey(ctx.pid, S.data.review.uid);
     if (S.visit === undefined) S.visit = openVisit(vkey, visitNow());
     else keepVisit(vkey, visitNow());
@@ -450,7 +455,11 @@ export function mountReview(
       ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>'
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
-      <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button></div></div>`;
+      <span class="sp"></span>${
+        hasDiagrams()
+          ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>`
+          : `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the summary's reading path">Summary ↗</button>`
+      }</div></div>`;
   }
 
   function renderDiff() {
@@ -901,8 +910,8 @@ export function mountReview(
         ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
         <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
-    for (const section of TARGET_SECTIONS) {
-      const group = list.filter((t) => t.target && targetSection(t.target) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
+    for (const section of PANEL_SECTIONS) {
+      const group = list.filter((t) => t.target && panelSection(t.target, hasDiagrams()) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
       if (group.length) h += `<div class="pgroup sans">${section}</div>${group.map(item).join("")}`;
     }
     const lined = list.filter((t) => !t.target);
@@ -2313,15 +2322,23 @@ export function mountReview(
   document.addEventListener("input", onInput);
   document.addEventListener("keydown", onKey);
   window.addEventListener("resize", onResize);
+  const onHide = () => {
+    if (document.visibilityState === "hidden" && S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
+  };
+  document.addEventListener("visibilitychange", onHide);
+  window.addEventListener("pagehide", onHide);
 
   void load(true);
 
   return {
     setTab(tab: Tab | null) {
-      const next = S.data ? tabShown(tab ?? DEFAULT_TAB, hasDiagrams()) : tab;
-      if (S.tab === next) return;
-      S.tab = next;
-      render();
+      if (!S.data) {
+        S.tab = tab;
+        return;
+      }
+      const was = S.tab;
+      showTab(tab ?? DEFAULT_TAB);
+      if (S.tab !== was) render();
     },
     onRemoteChange() {
       const typing = !!S.composer || !!S.reply || S.modal === "edit";
@@ -2339,6 +2356,8 @@ export function mountReview(
       document.removeEventListener("input", onInput);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
     },
   };
 }
