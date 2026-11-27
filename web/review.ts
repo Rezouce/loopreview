@@ -1897,7 +1897,6 @@ export function mountReview(
         S.showResolved = !S.showResolved;
         renderActivity();
         break;
-        break;
       case "help":
         S.modal = "help";
         renderLayer();
