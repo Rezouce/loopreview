@@ -1,4 +1,4 @@
-import { displayName, humanVerdict, lastPublication, onLastPublication, publications } from "./approval.ts";
+import { displayName, humanVerdict, isHuman, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { reviewUrl } from "./projects.ts";
@@ -358,8 +358,13 @@ function ownerNext(
     };
   }
   const human = humanVerdict(r);
-  // Without the user's verdict, threads waiting for the owner (a question from the user's round) come before the handoff.
-  if (s.readyForPr && (human || !toAnswer.length)) {
+  // Without the user's verdict, a thread where the user wrote last (a question from their round) comes before the handoff.
+  // Agents' questions don't: answering them takes a publication, which would undo the approvals.
+  const userAsks = toAnswer.some((t) => {
+    const last = r.threads.find((x) => `T${x.id}` === t.id)?.comments.filter((c) => !c.draft).at(-1);
+    return last !== undefined && isHuman(last.author);
+  });
+  if (s.readyForPr && (human || !userAsks)) {
     const text = human
       ? "The review is ready for the PR. Create it (the branch must be pushed):"
       : "The agents approved. Send the user the Web UI link so they can review in turn. " +
