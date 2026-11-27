@@ -72,7 +72,9 @@ lr serve          # opens http://127.0.0.1:4747
   files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and
   its tests, which you can expand and comment on.
-- The Activity tab shows the history of rounds and the state of the threads.
+- The Activity tab shows the history of rounds and the threads, in one list sorted by urgency
+  (disputed, open, fixed to verify, resolved). Filter it to what waits for you or to one status;
+  the filter is remembered. Click a thread to jump to it.
 - The page updates itself when an agent writes or a commit comes in.
 - In the Code tab, the "View" menu holds the file grouping, the diff layout, line wrap and the
   comments panel. The layout is "Auto" by default: side by side when the diff has room for two
