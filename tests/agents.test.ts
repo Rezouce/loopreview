@@ -383,6 +383,19 @@ describe("approval", () => {
     expect(s.notReady).toContain("the last publication is an architecture review");
   });
 
+  it("asks the owner to hand the review to the user once the agents approve", () => {
+    const c = create();
+    const r = join_(c);
+    publish(r, { publication: 1, verdict: "approve" });
+    const context = buildContext(reviews, ownerRef(c));
+    expect(context.data.review.url).toMatch(new RegExp(`^http://127\.0\.0\.1:4747/#/p/[0-9a-f]{10}/r/${c.review.id}$`));
+    expect(context.markdown).toContain(`- Web UI: ${context.data.review.url} (needs lr serve running)`);
+    expect(context.data.next.text).toContain("Send the user the Web UI link");
+    expect(context.data.next.command).toBe(`lr create-pr --key ${c.key}`);
+    reviews.submit(c.review.id, human, { verdict: "approve" });
+    expect(buildContext(reviews, ownerRef(c)).data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
+  });
+
   it("tells a branch behind the published head from a lost published head", () => {
     const c = create();
     const r = join_(c);

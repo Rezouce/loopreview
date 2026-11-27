@@ -1,6 +1,7 @@
 import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
+import { reviewUrl } from "./projects.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
 import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
@@ -44,7 +45,7 @@ export interface ContextReviewer {
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 
 export interface ContextData {
-  review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string };
+  review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string; url: string };
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
   reviewers: ContextReviewer[];
   summary: ReviewSummary;
@@ -178,7 +179,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
       : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
   const data: ContextData = {
-    review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
+    review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state, url: reviewUrl(reviews, r.id) },
     you: {
       role: p.role,
       name: p.name,
@@ -232,6 +233,7 @@ function renderContext(d: ContextData): string {
   const o: string[] = [];
   o.push(`# LoopReview · review #${d.review.id}: ${d.review.title}`, "");
   o.push(`- Review: #${d.review.id} · uid ${d.review.uid} · ${d.review.head} → ${d.review.base} · ${d.review.state === "open" ? "open" : "closed"}`);
+  o.push(`- Web UI: ${d.review.url} (needs lr serve running)`);
   o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
   o.push(`- Contact: ${d.you.notify}`);
   o.push(
@@ -355,7 +357,14 @@ function ownerNext(
       example: null,
     };
   }
-  if (s.readyForPr) return { text: "The review is ready for the PR. Create it (the branch must be pushed):", command: `lr create-pr --key ${k}`, file: null, example: null };
+  if (s.readyForPr) {
+    const humanRead = r.rounds.some((x) => x.role === "reviewer" && !x.author.agent && !x.author.pid && onLastPublication(r, x));
+    const text = humanRead
+      ? "The review is ready for the PR. Create it (the branch must be pushed):"
+      : "The agents approved. Send the user the Web UI link so they can review in turn. " +
+        "Once they approve or tell you to go on, create the PR (the branch must be pushed):";
+    return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
+  }
   if (s.needsHuman) {
     return {
       text: `Human decision needed: ${s.needsHuman}. Do not start anything: the human decides in the web UI (lr serve). To check the state afterwards:`,

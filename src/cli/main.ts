@@ -12,7 +12,7 @@ import type { Actor, ReviewSummary } from "../core/model.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import { deliveryLines, type Delivery, type DeliveryReport } from "../core/notify.ts";
 import { createPr, planPr } from "../core/pr.ts";
-import { configDir, Projects } from "../core/projects.ts";
+import { configDir, DEFAULT_PORT, Projects, reviewUrl } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { installedBin, installMode, npm, npmFailure, npmLatest, runCommand, type Exec } from "../core/selfupdate.ts";
 import type { SyncReport } from "../core/share.ts";
@@ -202,7 +202,7 @@ const COMMANDS: Record<string, Handler> = {
     noPositionals(positionals, "lr serve [--port 4747] [--no-open]");
     const io = ctx.io;
     if (!io.serve) throw new Error("Server unavailable.");
-    const port = values.port ? Number(values.port) : 4747;
+    const port = values.port ? Number(values.port) : DEFAULT_PORT;
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
     const updates = updateCheckDisabled(io.env)
       ? null
@@ -233,6 +233,7 @@ const COMMANDS: Record<string, Handler> = {
         return json(ctx, {
           id: r.id,
           uid: r.uid,
+          url: reviewUrl(ctx.reviews, r.id),
           title: r.title,
           head: r.head,
           base: r.base,
@@ -249,7 +250,8 @@ const COMMANDS: Record<string, Handler> = {
       }
       ctx.io.out(
         `Review #${r.id} created: ${r.head} → ${r.base}${res.baseDefaulted ? " (base: the repository's default branch)" : ""} · "${r.title}" · uid ${r.uid}\n` +
-          `Publication 1/${r.maxRounds}: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n\n` +
+          `Publication 1/${r.maxRounds}: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n` +
+          `Web UI: ${reviewUrl(ctx.reviews, r.id)} (needs lr serve running)\n\n` +
           `Your owner key. Keep it: all your next commands take it (--key), and no one else may use it.\n` +
           `  ${res.key}\n\n` +
           `Next step: launch one or more reviewers (subagents), each with:\n` +

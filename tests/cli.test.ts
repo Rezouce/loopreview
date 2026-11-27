@@ -76,6 +76,7 @@ describe("CLI", () => {
     expect(res.out).toContain("Review #1 created: feat/csv → main (base: the repository's default branch)");
     expect(res.out).toContain("Publication 1/5: revision 1");
     expect(res.out).toContain("manifest version 1 (code review)");
+    expect(res.out).toMatch(/^Web UI: http:\/\/127\.0\.0\.1:4747\/#\/p\/[0-9a-f]{10}\/r\/1 \(needs lr serve running\)$/m);
     const key = /^\s+([a-z2-7]{10}\.[a-z2-7]{10}\.[a-z2-7]{10})$/m.exec(res.out)?.[1];
     expect(key).toBeTruthy();
     expect(res.out).toContain("Keep it");
