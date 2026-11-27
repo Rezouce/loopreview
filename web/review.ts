@@ -14,6 +14,7 @@ import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
 import { generalHTML, type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
+import { settleScroll } from "./scroll.ts";
 import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -1108,14 +1109,21 @@ export function mountReview(
     }
   }
 
+  let stopSettling = () => {};
   function scrollToEl(el: Element | null, pad = 70, center = false) {
     if (!el || !diffEl) return;
-    const er = el.getBoundingClientRect();
-    const dr = diffEl.getBoundingClientRect();
+    const box = diffEl;
     if (center) {
-      diffEl.scrollTop += er.top - dr.top - dr.height / 3;
+      stopSettling();
+      stopSettling = settleScroll({
+        offset: () => (el.isConnected ? el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.getBoundingClientRect().height / 3 : null),
+        scrollBy: (px) => (box.scrollTop += px),
+        nextFrame: (fn) => requestAnimationFrame(fn),
+      });
       return;
     }
+    const er = el.getBoundingClientRect();
+    const dr = box.getBoundingClientRect();
     if (er.top < dr.top + pad) diffEl.scrollTop += er.top - dr.top - pad;
     else if (er.bottom > dr.bottom - 24) diffEl.scrollTop += er.bottom - dr.bottom + Math.min(pad, dr.height / 3);
   }
@@ -1490,6 +1498,7 @@ export function mountReview(
   async function jumpTo(tid: number) {
     const t = threads().find((x) => x.id === tid);
     if (!t) return;
+    S.shown.add(tid);
     if (t.target) return jumpToTarget(t as ThreadView & { target: ThreadTarget });
     if (S.tab !== "code") go("code");
     S.filter = "";
