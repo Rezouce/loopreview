@@ -2,6 +2,7 @@ import {
   lastPublication, limitedPublications, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
+import { parseChecks } from "./checks.ts";
 import { ANSWER_SYNTAX, NOTE_MAX, needsAnswers, pointKey, replyId, takesAnswer, unanswered } from "./attention.ts";
 import { ATTENTION_LABEL, formatIssues, kindOf, pointLabel, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
 import { importMedia } from "./media.ts";
@@ -27,9 +28,9 @@ const iso = () => new Date().toISOString();
 
 const CREATE_FIELDS = ["title", "base", "description", "manifest"];
 const OWNER_FIELDS = ["manifest", "replies", "message"];
-const REVIEWER_FIELDS = ["publication", "verdict", "body", "comments", "replies", "attention"];
+const REVIEWER_FIELDS = ["publication", "verdict", "body", "checks", "comments", "replies", "attention"];
 const CREATE_ONLY = ["title", "base", "description"];
-const REVIEWER_ONLY = ["publication", "verdict", "body", "comments", "attention"];
+const REVIEWER_ONLY = ["publication", "verdict", "body", "checks", "comments", "attention"];
 const OWNER_ONLY = ["manifest", "message"];
 
 type Form = "create" | "owner" | "reviewer";
@@ -376,6 +377,8 @@ export class Agents {
     if (o.verdict === undefined) issues.add("verdict", `required: ${VERDICTS.join(", ")}`);
     else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `expected one of: ${VERDICTS.join(", ")} (got: ${show(o.verdict)})`);
     const body = issues.text(o, "body", "body", false)?.trim() ?? "";
+    const checked = parseChecks(o.checks);
+    for (const x of checked.issues) issues.add(x.path, x.message);
     const revision = pub?.revision ?? null;
     const reviewed = pub ? manifestOfPublication(r, pub) : null;
     const threads = this.reviewerComments(r, o, revision, reviewed, issues);
@@ -414,6 +417,7 @@ export class Agents {
         threads,
         replies,
         attention: attention ?? [],
+        checks: checked.checks,
         ...(scope ? { scope } : {}),
       });
     });

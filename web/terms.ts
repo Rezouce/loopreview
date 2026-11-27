@@ -32,6 +32,11 @@ export const TERMS = {
     glossary: true,
     text: "Everything one participant sends in one go (verdict, comments, replies, for a reviewer the answers to the attention points, and for the owner a publication).",
   },
+  check: {
+    label: "Check",
+    glossary: true,
+    text: "One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI in a browser, or measured; with the result. The Summary shows each reviewer's checks.",
+  },
   publication: { label: "Publication", glossary: true, text: "The owner's round: it fixes a revision to review and, optionally, a new manifest." },
   revision: { label: "Revision", glossary: true, text: "The branch head (and its merge-base) frozen by a publication; it is what reviewers read." },
   manifest: {
@@ -115,6 +120,6 @@ export const termAttrs = (k: TermKey | undefined, focusable = true): string =>
 
 // The words listed in the help, in the order a newcomer meets them.
 export const HELP_TERMS: TermKey[] = [
-  "review", "owner", "reviewer", "ephemeral", "round", "publication", "revision", "manifest", "attention", "a-decision", "a-note", "component", "symbol",
+  "review", "owner", "reviewer", "ephemeral", "round", "check", "publication", "revision", "manifest", "attention", "a-decision", "a-note", "component", "symbol",
   "thread", "general", "open", "fixed", "disputed", "resolved", "verdict", "architecture-review",
 ];

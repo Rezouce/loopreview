@@ -8,7 +8,7 @@ import { KEY, parseNotify, type KeyRef } from "../src/core/keys.ts";
 import { formatTarget, parseTarget, targetExists, targetLabel, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { Actor, Notify } from "../src/core/model.ts";
 import { ReviewError, Reviews } from "../src/core/reviews.ts";
-import { exportReview, mergeInto, type Snapshot } from "../src/core/sync.ts";
+import { exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, type Snapshot } from "../src/core/sync.ts";
 import { lines, repoFixture, type Repo } from "./helpers.ts";
 
 const notify: Notify = { kind: "url", url: "http://127.0.0.1:9/hook" };
@@ -334,6 +334,39 @@ describe("lr publish: reviewer", () => {
     expect(refused(() => agents.close(r, false))).toContain("for the owner only");
     agents.close(ownerRef(c), true);
     expect(reviews.get(c.review.id).state).toBe("open");
+  });
+
+  it("stores what the reviewer checked, refuses invalid checks with their paths, and shows them to the owner and in snapshots", () => {
+    const c = create();
+    const r = join_(c);
+    const errs = issues(() =>
+      publish(r, { publication: 1, verdict: "approve", checks: [{ how: "clicked", what: "" }, { how: "ran", what: "tests", why: "x" }] }),
+    );
+    expect(errs.map((e) => e.path)).toEqual(["checks[0].how", "checks[0].what", "checks[1].why"]);
+    expect(errs[0]!.message).toContain("expected one of: read (read the code or the docs), ran");
+    expect(issues(() => publish(ownerRef(c), { checks: [] }))).toEqual([{ path: "checks", message: "reviewers only; this key is the owner's" }]);
+    expect(reviews.get(c.review.id).rounds.filter((x) => x.role === "reviewer")).toEqual([]);
+
+    const checks = [
+      { how: "ran", what: "npm test", result: "12 pass" },
+      { how: "browser", what: "the export at 390px" },
+    ];
+    publish(r, { publication: 1, verdict: "approve", body: "Ran it.", checks });
+    const round = reviews.get(c.review.id).rounds.at(-1)!;
+    expect(round.checks).toEqual(checks);
+    const owner = buildContext(reviews, ownerRef(c)).markdown;
+    expect(owner).toContain("Checked:\n\n- **ran**: npm test → 12 pass\n- **browser**: the export at 390px\n\nRan it.");
+
+    const s = exportReview(reviews.get(c.review.id));
+    expect(s.rounds.at(-1)!.checks).toEqual(checks);
+    // Through the shared files, as another machine reads them; an entry it cannot read is dropped, not the round.
+    const files = snapshotFiles(s);
+    const path = [...files.keys()].find((p) => files.get(p)!.includes('"checks"'))!;
+    const raw = JSON.parse(files.get(path)!);
+    raw.checks.push({ how: "guessed", what: "x" });
+    files.set(path, JSON.stringify(raw));
+    const copy = reviewFromSnapshot(9, parseSnapshot(files, s.media));
+    expect(copy.rounds.find((x) => x.uid === round.uid)!.checks).toEqual(checks);
   });
 });
 
