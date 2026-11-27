@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
 import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
-import { classifyRef, lightboxShots } from "../web/overview.ts";
+import { canSlide, classifyRef, compareModes, frameWidth, lightboxShots, type MediaInfo, mediaCardHTML, mediaLayout, NO_MEDIA_STATE, shownMode } from "../web/overview.ts";
 import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
 import { panelSection, REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
@@ -243,5 +243,71 @@ describe("UI: screenshot zoom", () => {
 
   it("leaves videos out of the zoom", () => {
     expect(lightboxShots({ id: "x", title: "X", before: "a1.png", after: "b2.mp4" }, url).map((s) => s.side)).toEqual(["before"]);
+  });
+});
+
+describe("UI: screenshots in one large view", () => {
+  const url = (mid: string) => `/media/${mid}`;
+  const desktop: MediaInfo = { w: 1400, h: 900, blank: false };
+  const phone: MediaInfo = { w: 390, h: 844, blank: false };
+  const empty: MediaInfo = { w: 1400, h: 900, blank: true };
+  const pair = { id: "page", title: "Page", before: "a1.png", after: "b2.png" };
+  const state = (infos: Record<string, MediaInfo>, mode?: "before" | "after" | "slide") => ({
+    ...NO_MEDIA_STATE,
+    info: (u: string) => infos[u],
+    mode: () => mode,
+  });
+
+  it("compares two images in one view, keeps a pair with a video side by side", () => {
+    expect(mediaLayout(pair)).toBe("compare");
+    expect(mediaLayout({ ...pair, after: "b2.webm" })).toBe("sides");
+    expect(mediaLayout({ id: "x", title: "X", after: "b2.png" })).toBe("single");
+  });
+
+  it("offers the slider only for two non-empty images of the same size", () => {
+    expect(canSlide(desktop, { ...desktop, w: 1401 })).toBe(true);
+    expect(canSlide(desktop, phone)).toBe(false);
+    expect(canSlide(desktop, empty)).toBe(false);
+    expect(canSlide(desktop, undefined)).toBe(false);
+    expect(compareModes(phone, phone)).toEqual(["before", "after", "slide"]);
+    expect(compareModes(desktop, phone)).toEqual(["before", "after"]);
+  });
+
+  it("shows the after side unless the viewer picked one that is still offered", () => {
+    expect(shownMode(undefined, ["before", "after"])).toBe("after");
+    expect(shownMode("before", ["before", "after"])).toBe("before");
+    expect(shownMode("slide", ["before", "after"])).toBe("after");
+  });
+
+  it("never grows the view past the widest natural width", () => {
+    expect(frameWidth([phone])).toBe(390);
+    expect(frameWidth([phone, desktop])).toBe(1400);
+    expect(frameWidth([undefined, undefined])).toBeNull();
+  });
+
+  it("renders one view with a toggle and a visible full-size button, not two thumbnails", () => {
+    const html = mediaCardHTML([pair], () => "", url, state({ "/media/a1.png": phone, "/media/b2.png": phone }));
+    expect(html.match(/class="mframe/g)).toHaveLength(1);
+    expect(html).not.toContain("mpair");
+    expect(html).toContain('data-mode="slide"');
+    expect(html).toContain('aria-pressed="true">After</button>');
+    expect(html).toContain("width:min(100%,390px)");
+    expect(html).toContain("Full size");
+    expect(html).toMatch(/<img class="mshot" data-side="before" aria-hidden="true"/);
+  });
+
+  it("says a screenshot is empty instead of showing it", () => {
+    const html = mediaCardHTML([pair], () => "", url, state({ "/media/a1.png": empty, "/media/b2.png": desktop }, "before"));
+    expect(html).toContain("Before (empty)");
+    expect(html).toContain("Empty screenshot");
+    expect(html).not.toContain('src="/media/a1.png"');
+    expect(html).not.toContain('data-mode="slide"');
+  });
+
+  it("puts the slider on the frame in slide mode", () => {
+    const html = mediaCardHTML([pair], () => "", url, { ...state({ "/media/a1.png": desktop, "/media/b2.png": desktop }, "slide"), split: () => 30 });
+    expect(html).toContain('type="range"');
+    expect(html).toContain("--split:30%");
+    expect(html).not.toMatch(/<img[^>]*aria-hidden/);
   });
 });

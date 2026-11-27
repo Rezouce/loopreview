@@ -15,7 +15,8 @@ import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gap
 import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
-import { type LightboxShot, lightboxShots, staleBanner } from "./overview.ts";
+import { type CompareMode, type LightboxShot, lightboxShots, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
+import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
@@ -117,6 +118,7 @@ export function mountReview(
     acting: false,
     prReturn: null as HTMLElement | null,
     lightbox: null as { shots: LightboxShot[]; i: number } | null,
+    media: { info: new Map<string, MediaInfo>(), mode: new Map<string, CompareMode>(), split: new Map<string, number>() },
     arch: { mode: "changes" as DiagramMode, zoom: new Map(), sel: null } as ArchState,
     tcur: null as number | null,
     curFile: 0,
@@ -1075,6 +1077,7 @@ export function mountReview(
         block: blockHTML,
         missing: () => missingHTML("summary"),
         mediaUrl: (mid) => api.mediaUrl(id, mid),
+        media: mediaState,
         anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
@@ -1087,6 +1090,52 @@ export function mountReview(
     }
     renderArchPanel();
     restore();
+    probeMedia(doc);
+  }
+
+  const mediaState: MediaState = {
+    info: (url) => S.media.info.get(url),
+    mode: (mid) => S.media.mode.get(mid),
+    split: (mid) => S.media.split.get(mid) ?? 50,
+  };
+
+  // An image tells its natural size and whether it is empty once it loads (ADR 0026). Each URL is read
+  // once; the Summary is drawn again when what it learnt changes the view (width, slider, empty).
+  let mediaRedraw = 0;
+  function probeMedia(scope: HTMLElement) {
+    for (const img of scope.querySelectorAll<HTMLImageElement>("img[data-probe]")) {
+      const url = img.dataset.probe!;
+      if (S.media.info.has(url)) continue;
+      const read = () => {
+        if (S.media.info.has(url) || !img.naturalWidth) return;
+        S.media.info.set(url, { w: img.naturalWidth, h: img.naturalHeight, blank: blankPixels(img) });
+        if (!mediaRedraw) {
+          mediaRedraw = requestAnimationFrame(() => {
+            mediaRedraw = 0;
+            if (S.tab === "summary") renderDoc();
+          });
+        }
+      };
+      if (img.complete) read();
+      else img.addEventListener("load", read, { once: true });
+    }
+  }
+
+  function blankPixels(img: HTMLImageElement): boolean {
+    try {
+      // Read at most about 4 million pixels: a larger image is scaled down, which keeps any content visible.
+      const k = Math.min(1, Math.sqrt(4_000_000 / (img.naturalWidth * img.naturalHeight)));
+      const w = Math.max(1, Math.round(img.naturalWidth * k));
+      const h = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = document.createElement("canvas");
+      [c.width, c.height] = [w, h];
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (!g) return false;
+      g.drawImage(img, 0, 0, w, h);
+      return isBlankImage(g.getImageData(0, 0, w, h).data, w, h);
+    } catch {
+      return false;
+    }
   }
 
   function renderArchPanel() {
@@ -2345,6 +2394,11 @@ export function mountReview(
       case "lb-go":
         showShot(Number(a.dataset.i));
         break;
+      case "media-mode":
+        S.media.mode.set(a.dataset.media!, a.dataset.mode as CompareMode);
+        renderDoc();
+        (app.querySelector<HTMLElement>(`#b-media-${CSS.escape(a.dataset.media!)} [data-act="media-mode"][data-mode="${a.dataset.mode}"]`))?.focus();
+        break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";
         const agents = S.data!.participants.length > 0;
@@ -2489,7 +2543,13 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
-    else if (el.id === "tfil") {
+    else if (el.matches("input.mslide")) {
+      // Moving the slider repaints its frame only: nothing else on the page depends on it.
+      const v = Number(el.value);
+      S.media.split.set(el.dataset.media!, v);
+      el.closest<HTMLElement>(".mframe")?.style.setProperty("--split", `${v}%`);
+      el.setAttribute("aria-valuetext", `${v}% before`);
+    } else if (el.id === "tfil") {
       S.filter = el.value;
       renderTree();
       renderDiff();

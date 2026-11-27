@@ -121,8 +121,9 @@ first sentences, become the lead and the rest is folded.
   revision.
 - `media[]`: `id` and `title` are required, plus `before` and/or `after`. Paths are relative to
   the JSON file. Accepted types: png, jpg, jpeg, gif, webp, mp4, webm (no svg). `lr` warns above
-  10 MB and refuses above 100 MB. Once published, paths become media ids in the manifest of your
-  context: send them back unchanged to keep the media.
+  10 MB and refuses above 100 MB, and warns about an empty PNG (one uniform color). Once published,
+  paths become media ids in the manifest of your context: send them back unchanged to keep the media.
+  See "Useful screenshots" below.
 - `components[]`: `id`, `name` and `status` (`added`, `modified`, `removed`) are required. The
   order is the reading order, dependencies first. `files` holds glob patterns relative to the
   repository root (`*` and `?` within a folder, `**` across folders). A file goes in the first
@@ -135,3 +136,21 @@ first sentences, become the lead and the rest is folded.
   the branch touches or breaks, with a range covering all its code: an undeclared test sends its file to "Outside
   components".
 - Ids are unique within each list, with no space or "/".
+
+## Useful screenshots
+
+The human sees the before and the after in one view, switching between them (or with a slider when
+both images have the same size), each shown at most at its natural size. A screenshot helps when the
+change can be seen in it at a glance:
+
+- Crop to the part that changed: the card, the panel, the dialog, with a little context around it.
+  A full window at 1400 pixels hides a small change and is shrunk to fit the card.
+- Take the before and the after with the same viewport, the same data and the same crop: they then
+  line up pixel for pixel and the slider works. Build the base branch for the before.
+- Use a device scale factor of 1. One image pixel is shown as one screen pixel, so a capture at 2x
+  shows twice too large.
+- At phone width, capture at the real width (390 pixels), not a scaled-down desktop window.
+- Wait for the page to draw (the data loaded, fonts and images in) before capturing. `lr publish`
+  warns about an empty PNG; take it again, do not publish a blank image.
+- One item per screen or state, with a caption that says what to look at. A flow or a transition is a
+  video (webm or mp4), not a series of screenshots.

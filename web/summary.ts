@@ -7,7 +7,7 @@ import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
 import { checkedRows, checksCardHTML } from "./checks.ts";
-import { mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
+import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
 import { ICON_C, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
@@ -261,6 +261,8 @@ export interface SummaryCtx {
   block(target: ThreadTarget): string;
   missing(): string;
   mediaUrl(mediaId: string): string;
+  /** What the loaded images told the page, and the viewer's picks in the compare views. */
+  media?: MediaState;
   anchor: VisitPoint | null;
   /** With diagrams the components have their own tab, and their threads live there. */
   hasDiagrams: boolean;
@@ -460,7 +462,7 @@ export function summaryHTML(ctx: SummaryCtx): string {
   parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${side}</div>` : side);
 
   const media = m?.media ?? [];
-  if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl));
+  if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media));
   if (ctx.hasDiagrams) {
     parts.push(`<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`);
   }
