@@ -8,7 +8,7 @@ import type {
   Actor, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
 } from "./model.ts";
 import { INPUT_KINDS, VERDICTS } from "./model.ts";
-import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
+import { markRun, markSeen, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews } from "./reviews.ts";
 import { newUid, writeRound, type NewReply, type NewThread } from "./rounds.ts";
 import { roundIssues } from "./turn.ts";
@@ -511,6 +511,11 @@ export class Agents {
       updateNotify(this.store, ref.key, notify);
       return this.key(ref.key);
     });
+  }
+
+  /** Records that the holder of this key has read the review as it is in ref. */
+  seen(ref: KeyRef): void {
+    markSeen(this.store, ref.key, ref.review);
   }
 
   stopReviewing(ref: KeyRef): KeyRef {

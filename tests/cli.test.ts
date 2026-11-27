@@ -175,6 +175,39 @@ describe("CLI", () => {
     expect((await lr(repo.dir, "resume", "--key", reviewer)).code).toBe(0);
   });
 
+  it("tells a late notification about what the key already read from new activity", async () => {
+    const owner = await create();
+    const reviewer = await join_(owner.uid);
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(false);
+    const fresh = (await ok("resume", "--key", owner.key, "--json")).json();
+    expect(fresh.unchanged).toBe(true);
+    expect(fresh.next.text).toMatch(/^Nothing new since your last call with this key/);
+
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] }));
+    const round = await ok("resume", "--key", owner.key);
+    expect(round.out).toContain("- Since your last call with this key: new activity");
+    expect(round.out).not.toContain("Nothing new since");
+    expect(round.out).toContain(`lr publish --key ${owner.key} --file reply.json`);
+
+    const late = await ok("resume", "--key", owner.key);
+    expect(late.out).toContain("- Since your last call with this key: nothing new");
+    expect(late.out).toContain("keep your contact working: the human can still comment. Otherwise: Handle each open thread");
+
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
+    const fix = repo.commit("fix: escape");
+    await ok("publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Escaped." }] }));
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(true);
+    const r = (await ok("resume", "--key", reviewer, "--json")).json();
+    expect(r.unchanged).toBe(false);
+
+    const reviews = new Reviews(repo.dir);
+    const review = reviews.store.list().find((x) => x.uid === owner.uid)!;
+    reviews.store.update(review.id, (x) => {
+      x.threads[0]!.comments.push({ id: 99, uid: "humancomment", author: { name: "Human", agent: false }, body: "One more thing.", at: new Date().toISOString(), draft: false });
+    });
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(false);
+  });
+
   it("refuses unknown keys and options meant for another use", async () => {
     const owner = await create();
     const fake = `${owner.uid}.aaaaaaaaaa.bbbbbbbbbb`;

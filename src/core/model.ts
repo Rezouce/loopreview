@@ -42,6 +42,7 @@ export interface LocalKey {
   delivery: { lastOk: string | null; lastError: string | null; lastErrorAt?: string | null };
   notified?: string[];
   ranFor?: Uid;
+  seen?: string;
 }
 
 export interface LocalData {

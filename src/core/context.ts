@@ -1,6 +1,6 @@
 import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
-import { notifyLabel, type KeyRef } from "./keys.ts";
+import { notifyLabel, seenMark, type KeyRef } from "./keys.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
 import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
@@ -41,11 +41,17 @@ export interface ContextReviewer {
   relaunch: string | null;
 }
 
+export const NOTHING_NEW =
+  "Nothing new since your last call with this key: a notification about something you already handled (notifications sent while you were busy arrive late). " +
+  "If you already did what follows, end your turn with one short line, and keep your contact working: the human can still comment. Otherwise:";
+
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 
 export interface ContextData {
   review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string };
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
+  /** true: nothing happened since the last call with this key; null: no earlier command recorded. */
+  unchanged: boolean | null;
   reviewers: ContextReviewer[];
   summary: ReviewSummary;
   manifest: { version: number; revision: number; data: unknown } | null;
@@ -173,10 +179,12 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const running = waiting.filter((v) => ranForLatest(v.pid));
   const toHandle = new Set(waitingFor(r, p).map((t) => `T${t.id}`));
   const waits = threads.filter((t) => toHandle.has(t.id));
-  const next =
+  const unchanged = ref.local.seen === undefined ? null : ref.local.seen === seenMark(r);
+  const found =
     p.role === "owner"
       ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
       : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
+  const next = unchanged ? { ...found, text: `${NOTHING_NEW} ${found.text}` } : found;
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
     you: {
@@ -188,6 +196,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       stopped: p.stopped ? STOP_LABEL[p.stopped.reason] : null,
       mission: p.role === "reviewer" ? (p.mission ?? null) : null,
     },
+    unchanged,
     reviewers,
     summary: s,
     manifest: manifest ? { version: manifest.n, revision: manifest.revision, data: manifest.data } : null,
@@ -234,6 +243,7 @@ function renderContext(d: ContextData): string {
   o.push(`- Review: #${d.review.id} · uid ${d.review.uid} · ${d.review.head} → ${d.review.base} · ${d.review.state === "open" ? "open" : "closed"}`);
   o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
   o.push(`- Contact: ${d.you.notify}`);
+  if (d.unchanged !== null) o.push(`- Since your last call with this key: ${d.unchanged ? "nothing new" : "new activity"}`);
   o.push(
     `- Publications: ${s.round}/${s.maxRounds} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
       `revision ${d.published.revision} (${short(d.published.head)})`,

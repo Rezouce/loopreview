@@ -57,6 +57,14 @@ Pick one that really works:
   notification as Markdown) as separate words. `lr` refuses a command it can't run safely and
   says why.
 
+Keep your contact working until the PR is created or the review is closed. Never pause or
+delete it, even when the context says "Ready for PR: yes": the human can still comment, and that
+notification would be lost.
+
+Notifications sent while you are busy arrive late, sometimes several in a row, about things you
+already handled. When `lr resume` says "Nothing new since your last call with this key", end your turn
+with one short line, unless its next step is something you haven't done yet.
+
 In a new session, `lr resume --key K --notify <contact>` changes your contact.
 
 ## Launching reviewers

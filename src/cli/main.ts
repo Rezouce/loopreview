@@ -223,6 +223,7 @@ const COMMANDS: Record<string, Handler> = {
       const notify = notifyOf(ctx, values.notify, "owner");
       const { data, baseDir } = readPayload(ctx, values.file);
       const res = ctx.agents.create({ payload: data, baseDir, notify, name: values.name });
+      ctx.agents.seen(ctx.agents.key(res.key));
       warn(ctx, res.warnings);
       registerCwd(ctx);
       const r = res.review;
@@ -268,6 +269,7 @@ const COMMANDS: Record<string, Handler> = {
     const notifications = await dispatch(ctx, res.events);
     const after = ctx.agents.key(ref.key);
     const context = buildContext(ctx.reviews, after);
+    ctx.agents.seen(after);
     const s = context.data.summary;
     if (res.role === "owner") {
       if (values.json) return json(ctx, { ...ownerJson(res), summary: s, notifications, next: context.data.next });
@@ -286,6 +288,7 @@ const COMMANDS: Record<string, Handler> = {
     const notify = notifyOf(ctx, values.notify, "reviewer");
     const ref = ctx.agents.startReviewing(id, notify, values.name, values.mission);
     const context = buildContext(ctx.reviews, ref);
+    ctx.agents.seen(ref);
     if (values.json) return json(ctx, context.data);
     ctx.io.out(
       `You are reviewing review #${ref.review.id} as "${ref.participant.name}".\n` +
@@ -301,6 +304,7 @@ const COMMANDS: Record<string, Handler> = {
     const notify = values.notify === undefined ? undefined : parseNotify(values.notify, key.participant.role);
     const ref = ctx.agents.resume(key.key, notify);
     const context = buildContext(ctx.reviews, ref);
+    ctx.agents.seen(ref);
     if (values.json) return json(ctx, context.data);
     if (notify) ctx.io.out(`Contact updated: ${context.data.you.notify}\n\n`);
     ctx.io.out(context.markdown);
