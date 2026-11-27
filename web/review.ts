@@ -1109,12 +1109,14 @@ export function mountReview(
     }
   }
 
+  // Every scroll of the diff to a new place calls this first, so a jump still settling does
+  // not pull the view back to its old target.
   let stopSettling = () => {};
   function scrollToEl(el: Element | null, pad = 70, center = false) {
     if (!el || !diffEl) return;
     const box = diffEl;
+    stopSettling();
     if (center) {
-      stopSettling();
       stopSettling = settleScroll({
         offset: () => (el.isConnected ? el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.getBoundingClientRect().height / 3 : null),
         scrollBy: (px) => (box.scrollTop += px),
@@ -1340,6 +1342,7 @@ export function mountReview(
   function gotoFile(f: number, setCur = true) {
     const sec = $(`#file-${f}`);
     if (!sec || !diffEl) return;
+    stopSettling();
     diffEl.scrollTop = sec.offsetTop;
     S.curFile = f;
     renderTree();

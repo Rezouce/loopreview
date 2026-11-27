@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { settleScroll } from "../web/scroll.ts";
 
 // A scroll box whose target sits at `target`; `shifts[n]` moves the target before frame n, as the
-// files around it get their real height (content-visibility: auto).
-function layout(target: number, shifts: number[] = []) {
+// files around it get their real height (content-visibility: auto). `room` is how far the box
+// can scroll, like a real scroll box clamps scrollTop.
+function layout(target: number, shifts: number[] = [], room = Infinity) {
   const s = { scrollTop: 0, target, frame: 0, scrolls: 0, pending: null as (() => void) | null, gone: false };
   const io = {
     offset: () => (s.gone ? null : s.target - s.scrollTop),
     scrollBy: (px: number) => {
-      s.scrollTop += px;
+      s.scrollTop = Math.max(0, Math.min(room, s.scrollTop + px));
       s.scrolls++;
     },
     nextFrame: (fn: () => void) => {
@@ -46,6 +47,16 @@ describe("settleScroll", () => {
     settleScroll(io, { still: 3 });
     run();
     expect(s.frame).toBe(3);
+    expect(s.pending).toBeNull();
+  });
+
+  it("stops soon when the box cannot scroll far enough to place the target", () => {
+    const { s, io, run } = layout(5000, [], 1200);
+    settleScroll(io, { still: 3 });
+    run();
+    expect(s.scrollTop).toBe(1200);
+    // One frame to see the target no longer moves, then three calm ones: not the 30 frames max.
+    expect(s.frame).toBe(4);
     expect(s.pending).toBeNull();
   });
 
