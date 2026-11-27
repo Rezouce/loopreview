@@ -53,14 +53,24 @@ The owner's description of the branch: summary, attention points, media, compone
 symbols and their tests.
 
 **Attention point**:
-A point of the manifest the owner wants checked, with a level: breaking, risky or unsure.
-Every reviewer answers it: verified, not verified or out of scope.
+A point of the manifest the owner raises for the reviewers, of one kind: a decision, a risk (the
+default) or an owner's note. A risk has a level: breaking, risky or unsure. Every reviewer answers
+decisions and risks: verified, not verified or out of scope.
+
+**Decision**:
+An attention point that asks a human to choose: the question, its options and the owner's choice, if
+any. Reviewers give their view; the human decides.
+
+**Owner's note**:
+An attention point that only informs: a fact about the review itself (parallel branches, inherited
+commits, machine load). It takes no answer and is not one of the points to check.
+_Avoid_: writing a process fact as a risk
 
 **Answer**:
-A reviewer's reply to one attention point in their round: verified, not verified or out of scope,
-with an optional note. Every attention point needs one before approve or changes; it carries over
-until the point changes. A point is identified by its level and its text, so it changes when either
-changes.
+A reviewer's reply to one decision or risk in their round: verified, not verified or out of scope,
+with an optional note. Every decision and risk needs one before approve or changes; it carries over
+until the point changes. A point is identified by its kind, its level, its text and, for a decision,
+the owner's choice, so it changes when any of them changes.
 _Avoid_: using "answer" for a reply in a thread
 
 **Component**:

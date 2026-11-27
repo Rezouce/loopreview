@@ -51,9 +51,11 @@ lr serve          # opens http://127.0.0.1:4747
   on its own when you run `lr serve` in it or when an agent creates a review in it
   (`lr publish`). The list is kept in `~/.loopreview/projects.json` (the `LR_HOME` variable
   moves it); removing a project does not touch its reviews.
-- A review opens on the Summary tab: what is left for you (attention points not verified,
-  files not viewed, threads to verify) and what changed since your last visit, then the
-  description, the attention points with their threads, and a reading path through the
+- A review opens on the Summary tab: what is left for you (decisions to make, attention points
+  not verified, files not viewed, threads to verify) and what changed since your last visit, then
+  the description, the decisions the owner leaves to you ("To decide", with the options and the
+  owner's choice), the attention points with their threads, the owner's notes about the review
+  itself (folded: they ask nothing of you), and a reading path through the
   manifest's components with the files you viewed. A step opens that component in the Code
   tab. The History tab has the participants, the threads, the timeline and the commits, and
   creates the PR. The Architecture tab appears when the manifest has diagrams.
@@ -76,13 +78,14 @@ lr serve          # opens http://127.0.0.1:4747
 - Threads follow the code from one commit to the next. Those whose code changed are marked
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").
-- In the Overview tab, each attention point of the manifest shows every agent reviewer's answer
-  (verified, not verified or out of scope, with their note) and who has not answered yet. An
-  agent reviewer cannot approve or request changes before answering every point; an answer holds
-  until the owner changes the point's level or text.
+- Each decision and risk of the manifest shows every agent reviewer's answer (verified, not
+  verified or out of scope, with their note) and who has not answered yet. An agent reviewer
+  cannot approve or request changes before answering every decision and risk; an answer holds
+  until the owner changes the point's kind, level, text or, for a decision, choice. Owner's notes
+  take no answer.
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
   the diff order), then "Outside components". Each component header gives its step in the
-  reading order, and the attention points that cite a component or a file are recalled at the top
+  reading order, and the decisions and risks that cite a component or a file are recalled at the top
   of that component (or above the file, by file), with the state of their threads and a
   "Comment" button. When commits came after the manifest, the Code tab says so once, and the
   files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,

@@ -1,8 +1,8 @@
 import { mapRange } from "./linemap.ts";
 import type {
-  FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
+  AttentionKind, AttentionLevel, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
 } from "./model.ts";
-import { ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
+import { ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
 
 export const MEDIA_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"] as const;
 export const MEDIA_ID = /^[0-9a-f]{12}\.(png|jpe?g|gif|webp|mp4|webm)$/;
@@ -104,6 +104,32 @@ class Check {
   }
 }
 
+// A decision's options are short distinct answers, and the owner's choice, when given, is one of them.
+function decisionChoices(c: Check, a: Obj, p: string) {
+  c.strings(a, "options", p);
+  c.text(a, "choice", p, false);
+  const options = a.options;
+  if (Array.isArray(options)) {
+    if (options.length < 2) c.add(at(p, "options"), `expected at least 2 options (got ${options.length}): leave options out for an open question`);
+    const seen = new Set<string>();
+    options.forEach((x, i) => {
+      if (typeof x !== "string") return;
+      const k = x.trim();
+      if (k.length > OPTION_MAX) c.add(`${at(p, "options")}[${i}]`, `expected at most ${OPTION_MAX} characters (got ${k.length}): explain the options in text`);
+      if (seen.has(k)) c.add(`${at(p, "options")}[${i}]`, `duplicate option: ${x}`);
+      seen.add(k);
+    });
+  }
+  if (typeof a.choice === "string" && a.choice.trim() && Array.isArray(options) && options.every((x) => typeof x === "string")) {
+    if (!options.some((x) => (x as string).trim() === (a.choice as string).trim())) {
+      c.add(at(p, "choice"), `expected one of the options: ${options.map((x) => JSON.stringify(x)).join(", ")} (got: ${show(a.choice)})`);
+    }
+  }
+  if (typeof a.choice === "string" && !a.choice.trim()) c.add(at(p, "choice"), "expected a non-empty string: leave choice out when you have no preference");
+}
+
+export const OPTION_MAX = 120;
+
 export interface ValidationResult {
   manifest: Manifest | null;
   errors: ManifestIssue[];
@@ -125,10 +151,17 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
   c.text(input, "summary", "", false);
 
   for (const [a, p] of c.list(input, "attention", "")) {
-    c.keys(a, p, ["level", "text", "refs"]);
-    c.oneOf(a, "level", p, ATTENTION_LEVELS, true);
+    c.oneOf(a, "kind", p, ATTENTION_KINDS, false);
+    const kind = (ATTENTION_KINDS as unknown[]).includes(a.kind) ? (a.kind as AttentionKind) : a.kind === undefined ? "risk" : null;
+    c.keys(a, p, ["kind", "level", "text", "refs", "options", "choice"]);
+    if (kind === "note" && a.level !== undefined) c.add(at(p, "level"), 'a note has no level: it asks nothing of the reviewers (use "kind": "risk" for something to check)');
+    if (kind && kind !== "decision") {
+      for (const k of ["options", "choice"]) if (a[k] !== undefined) c.add(at(p, k), `only a decision has ${k} (add "kind": "decision")`);
+    }
+    if (kind !== "note") c.oneOf(a, "level", p, ATTENTION_LEVELS, kind === "risk");
     c.text(a, "text", p, true);
     c.strings(a, "refs", p);
+    if (kind === "decision") decisionChoices(c, a, p);
   }
 
   const media = c.list(input, "media", "");
@@ -224,6 +257,10 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
 
 function normalize(input: Manifest): Manifest {
   const m = structuredClone(input);
+  for (const a of m.attention ?? []) {
+    if (a.options) a.options = a.options.map((x) => x.trim());
+    if (a.choice !== undefined) a.choice = a.choice.trim();
+  }
   for (const d of m.diagrams ?? []) for (const e of d.edges ?? []) e.status ??= "unchanged";
   for (const s of m.symbols ?? []) {
     s.endLine ??= s.line;
@@ -376,6 +413,17 @@ export const targetSection = (t: ThreadTarget): TargetSection =>
   t.type === "review" ? "General" : t.type === "component" || t.type === "node" ? "Architecture" : "Overview";
 
 export const ATTENTION_LABEL = { risk: "risky", unsure: "unsure", breaking: "breaking" } as const;
+
+/** A point written before kinds existed is a risk. */
+export const kindOf = (a: { kind?: AttentionKind }): AttentionKind => a.kind ?? "risk";
+
+/** "risky", "decision", "decision, breaking" or "note": what a point is, in one label for text output. */
+export function pointLabel(a: { kind?: AttentionKind; level?: AttentionLevel | null }): string {
+  const kind = kindOf(a);
+  if (kind === "note") return "note";
+  if (kind === "decision") return a.level ? `decision, ${ATTENTION_LABEL[a.level]}` : "decision";
+  return ATTENTION_LABEL[a.level ?? "risk"];
+}
 const clip = (s: string, n = 80) => {
   const line = s.split("\n")[0]!.trim();
   return line.length > n ? line.slice(0, n - 1) + "…" : line;
@@ -390,7 +438,7 @@ export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): st
       return "Summary" + (targetExists(m, t) ? "" : absent);
     case "attention": {
       const a = resolveTarget(m, t) as ManifestAttention | null;
-      if (a) return `Attention point ${t.index} (${ATTENTION_LABEL[a.level]}): ${clip(a.text)}`;
+      if (a) return `Attention point ${t.index} (${pointLabel(a)}): ${clip(a.text)}`;
       return `Attention point ${t.index}${t.text !== undefined ? `: ${clip(t.text)}` : ""}${absent}`;
     }
     case "media": {

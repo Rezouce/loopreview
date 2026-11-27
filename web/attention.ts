@@ -1,5 +1,5 @@
 import type { CodeGroup, FileView, ManifestAttention, ManifestView, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { ATTENTION_LABEL, componentOf } from "../src/core/manifest.ts";
+import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
 import { classifyRef } from "./overview.ts";
 import { threadsOn } from "./targets.ts";
 import { ICON_C, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
@@ -24,6 +24,24 @@ export function pointRefs(point: ManifestAttention, mv: ManifestView, files: Pic
 
 type Grouping = { codeGroups: CodeGroup[] | null };
 
+/** Decisions and risks are recalled next to the code they cite; an owner's note is not. */
+export const inCode = (a: ManifestAttention) => kindOf(a) !== "note";
+
+/** The pills that open a point's block in the Code tab: "decision" (and its level), or the risk's level. */
+export function pointPills(a: ManifestAttention): string {
+  const level = a.level ? `<span class="pill">${ATTENTION_LABEL[a.level]}</span>` : "";
+  return kindOf(a) === "decision" ? `<span class="pill k-brand">decision</span>${level}` : level || `<span class="pill">${ATTENTION_LABEL.risk}</span>`;
+}
+
+/** A decision's line in the Code tab: the owner's choice, or that the human chooses. */
+export function choiceLine(a: ManifestAttention): string {
+  if (kindOf(a) !== "decision") return "";
+  const opts = a.options?.length ? ` <span class="mut">(options: ${a.options.map(esc).join(" · ")})</span>` : "";
+  return a.choice
+    ? `<div class="achoice">Owner's choice: <b>${esc(a.choice)}</b>${opts}</div>`
+    : `<div class="achoice">No choice from the owner: you decide.${opts}</div>`;
+}
+
 function groupOf(view: Grouping, mv: ManifestView, path: string): string | null | undefined {
   if (view.codeGroups) return view.codeGroups.find((g) => g.files.includes(path))?.id;
   return componentOf(mv.current.data.components, path);
@@ -32,7 +50,8 @@ function groupOf(view: Grouping, mv: ManifestView, path: string): string | null 
 /**
  * The attention points to show at the top of each component section ("By component" view), by
  * group id (null for "Outside components"). A point goes to every component it references and to
- * the group of every file it references, once per group, in the manifest's order.
+ * the group of every file it references, once per group, in the manifest's order. An owner's note is
+ * not recalled in the code: it is about the review, not about these lines.
  */
 export function attentionByGroup(mv: ManifestView, view: Grouping, files: Pick<FileView, "path">[]): Map<string | null, number[]> {
   const out = new Map<string | null, number[]>();
@@ -43,6 +62,7 @@ export function attentionByGroup(mv: ManifestView, view: Grouping, files: Pick<F
   };
   const groups = new Set((view.codeGroups ?? []).map((g) => g.id));
   (mv.current.data.attention ?? []).forEach((a, i) => {
+    if (!inCode(a)) return;
     const refs = pointRefs(a, mv, files);
     for (const c of refs.components) if (groups.has(c)) add(c, i);
     for (const p of refs.paths) {
@@ -57,6 +77,7 @@ export function attentionByGroup(mv: ManifestView, view: Grouping, files: Pick<F
  * The attention points to show above each file ("By file" view), by path. `order` is the list of
  * the paths shown, in their order. A point goes above every file it references; a component it
  * references without naming one of its files puts it above the first shown file of that component.
+ * Notes are left out, as in the component view.
  */
 export function attentionByFile(mv: ManifestView, view: Grouping, files: Pick<FileView, "path">[], order: string[]): Map<string, number[]> {
   const out = new Map<string, number[]>();
@@ -68,6 +89,7 @@ export function attentionByFile(mv: ManifestView, view: Grouping, files: Pick<Fi
     out.set(path, list);
   };
   (mv.current.data.attention ?? []).forEach((a, i) => {
+    if (!inCode(a)) return;
     const refs = pointRefs(a, mv, files);
     for (const p of refs.paths) add(p, i);
     for (const c of refs.components) {
@@ -134,9 +156,9 @@ export function attentionHTML(indexes: number[], ui: AttentionUi): string {
       })
       .join("");
     return [
-      `<div class="att acode lv-${a.level}" data-att="${i}"><div class="ahd"><span class="pill">${ATTENTION_LABEL[a.level]}</span><span class="mut" title="Attention point ${i + 1} of the manifest">${i + 1}</span>${states}
+      `<div class="att acode ${kindOf(a) === "decision" ? "kd-decision" : `lv-${a.level ?? "risk"}`}" data-att="${i}"><div class="ahd">${pointPills(a)}<span class="mut" title="Attention point ${i + 1} of the manifest">${i + 1}</span>${states}
         <span class="sp"></span><button class="btn sm cbtn" data-act="t-comment" data-target="${esc(JSON.stringify(target))}" data-at="${esc(ui.at)}">${ICON_C} Comment</button></div>
-        <div class="desc${long && !open ? " clamp" : ""}">${md(a.text)}</div>${long ? `<button class="lnk amore" data-act="att-more" data-i="${i}" aria-expanded="${open}">${open ? "Show less" : "Show more"}</button>` : ""}${ui.composer(i)}</div>`,
+        <div class="desc${long && !open ? " clamp" : ""}">${md(a.text)}</div>${choiceLine(a)}${long ? `<button class="lnk amore" data-act="att-more" data-i="${i}" aria-expanded="${open}">${open ? "Show less" : "Show more"}</button>` : ""}${ui.composer(i)}</div>`,
     ];
   });
   return items.length ? `<div class="catt" data-at="${esc(ui.at)}">${items.join("")}</div>` : "";

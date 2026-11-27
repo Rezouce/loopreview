@@ -2,11 +2,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Agents, PublishError, type CreateResult } from "../src/core/agents.ts";
-import { answersOf, attentionPoints, pointKey, unanswered } from "../src/core/attention.ts";
+import { Agents, prBody, PublishError, type CreateResult } from "../src/core/agents.ts";
+import { answersOf, attentionPoints, pointKey, pointSince, unanswered } from "../src/core/attention.ts";
 import { buildContext } from "../src/core/context.ts";
 import type { KeyRef } from "../src/core/keys.ts";
-import type { Actor, ManifestAttention, Notify } from "../src/core/model.ts";
+import type { Actor, ManifestAttention, Notify, Review } from "../src/core/model.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { exportReview, parseSnapshot, snapshotFiles } from "../src/core/sync.ts";
 import { lines, repoFixture, type Repo } from "./helpers.ts";
@@ -189,7 +189,8 @@ describe("reviewer answers to attention points", () => {
 
     const owner = buildContext(reviews, agents.key(c.key));
     expect(owner.markdown).toContain(
-      "## Attention points (2)\n\nEach agent reviewer answers every point (verified, not verified or out of scope) before approving or requesting changes.\n\n" +
+      "## Attention points (2)\n\nEach agent reviewer answers every decision and risk (verified, not verified or out of scope) before approving or requesting changes. " +
+        "Decisions are the human's to make.\n\n" +
         "- **Point 0** (unsure): The suite ran under PHP 8.5 only.\n  - alice: **out of scope**. Not my mission.\n  - No answer yet from: bob\n" +
         "- **Point 1** (risky): The cache key changes.\n  - alice: **verified**\n  - No answer yet from: bob",
     );
@@ -205,12 +206,19 @@ describe("attention points in the review view", () => {
     publish(a, { publication: 1, verdict: "comment", body: "x", attention: [{ point: 1, answer: "verified", note: "Read the cache code." }] });
     const view = reviews.view(c.review.id, human);
     expect(view.attention).toEqual([
-      { index: 0, level: "unsure", text: points[0]!.text, refs: [], answers: [], missing: [{ pid: a.participant.pid, name: "alice" }, { pid: b.participant.pid, name: "bob" }] },
+      {
+        index: 0, kind: "risk", level: "unsure", text: points[0]!.text, options: [], choice: null, refs: [], since: expect.any(String), answers: [],
+        missing: [{ pid: a.participant.pid, name: "alice" }, { pid: b.participant.pid, name: "bob" }],
+      },
       {
         index: 1,
+        kind: "risk",
         level: "risk",
+        options: [],
+        choice: null,
         text: points[1]!.text,
         refs: ["src/csv.ts"],
+        since: expect.any(String),
         answers: [{ pid: a.participant.pid, name: "alice", answer: "verified", note: "Read the cache code.", at: expect.any(String), revision: 1 }],
         missing: [{ pid: b.participant.pid, name: "bob" }],
       },
@@ -231,5 +239,101 @@ describe("attention points in the review view", () => {
     raw.attention.push({ level: "risk", text: "x", answer: "maybe" });
     files.set(path, JSON.stringify(raw));
     expect(roundOf(parseSnapshot(files)).attention).toEqual(sent.attention);
+  });
+});
+
+describe("kinds of attention point", () => {
+  const kinds: ManifestAttention[] = [
+    { kind: "decision", text: "Two readable columns from which width?", options: ["1000px", "1200px"], choice: "1000px", refs: ["src/csv.ts"] },
+    { level: "risk", text: "The cache key changes.", refs: ["src/csv.ts"] },
+    { kind: "note", text: "Other agents edit src/csv.ts at the same time." },
+  ];
+
+  it("keeps the key of a risk, and tells a decision apart by its kind and the owner's choice, not its options", () => {
+    expect(pointKey({ level: "risk", text: "The cache key changes." })).toBe("risk\nThe cache key changes.");
+    expect(pointKey({ kind: "risk", level: "risk", text: "The cache key changes." })).toBe("risk\nThe cache key changes.");
+    const d = kinds[0]!;
+    expect(pointKey({ ...d, options: ["1000px", "1200px", "1400px"] })).toBe(pointKey(d));
+    expect(pointKey({ ...d, choice: "1200px" })).not.toBe(pointKey(d));
+    expect(pointKey({ ...d, kind: "risk", level: "unsure" })).not.toBe(pointKey({ ...d, level: "unsure" }));
+  });
+
+  it("asks reviewers to answer decisions and risks, never notes, and refuses an answer to a note", () => {
+    const c = create(kinds);
+    const r = join_(c);
+    const ctx = buildContext(reviews, fresh(r));
+    expect(ctx.data.toAnswer).toEqual([0, 1]);
+    expect(ctx.markdown).toContain("- **Point 0** (decision): Two readable columns from which width?\n  - Options: **1000px** (the owner's choice) · 1200px");
+    expect(ctx.markdown).toContain("## Owner's notes (1)\n\nFacts about the review itself, for information: they take no answer.\n\n- **Point 2**: Other agents edit src/csv.ts at the same time.");
+    expect((ctx.data.next.example as { attention: { point: number }[] }).attention.map((a) => a.point)).toEqual([0, 1]);
+
+    const errs = issues(() => publish(r, { publication: 1, verdict: "comment", attention: [{ point: 2, answer: "verified" }] }));
+    expect(errs).toEqual([{ path: "attention[0].point", message: "point 2 is an owner's note: it takes no answer (answer only decisions and risks)" }]);
+
+    publish(r, { publication: 1, verdict: "approve", attention: [{ point: 0, answer: "verified", note: "1000px fits a laptop." }, { point: 1, answer: "verified" }] });
+    expect(review(c).rounds.at(-1)!.attention![0]).toEqual({ kind: "decision", text: kinds[0]!.text, choice: "1000px", answer: "verified", note: "1000px fits a laptop." });
+    const view = reviews.view(c.review.id, human).attention;
+    expect(view.map((p) => [p.kind, p.answers.length, p.missing.length])).toEqual([["decision", 1, 0], ["risk", 1, 0], ["note", 0, 0]]);
+    expect(view[0]).toMatchObject({ options: ["1000px", "1200px"], choice: "1000px", level: null });
+  });
+
+  it("asks again when the owner changes a decision's choice, not when they add an option", () => {
+    const c = create(kinds);
+    const owner = agents.key(c.key);
+    const r = join_(c);
+    publish(r, { publication: 1, verdict: "approve", attention: [{ point: 0, answer: "verified" }, { point: 1, answer: "verified" }] });
+    publish(owner, { manifest: manifest([{ ...kinds[0]!, options: ["1000px", "1200px", "1400px"] }, kinds[1]!, kinds[2]!]) });
+    expect(buildContext(reviews, fresh(r)).data.toAnswer).toEqual([]);
+    publish(owner, { manifest: manifest([{ ...kinds[0]!, choice: "1200px" }, kinds[1]!, kinds[2]!]) });
+    expect(buildContext(reviews, fresh(r)).data.toAnswer).toEqual([0]);
+  });
+
+  it("keeps an answer to a decision when the review is shared with another machine", () => {
+    const c = create(kinds);
+    const a = join_(c);
+    publish(a, { publication: 1, verdict: "approve", attention: [{ point: 0, answer: "verified" }, { point: 1, answer: "verified" }] });
+    const sent = review(c).rounds.at(-1)!;
+    const files = snapshotFiles(exportReview(review(c)));
+    expect(parseSnapshot(files).rounds.find((x) => x.uid === sent.uid)!.attention).toEqual(sent.attention);
+    const path = `rounds/${sent.uid}.json`;
+    const raw = JSON.parse(files.get(path)!);
+    raw.attention.push({ kind: "note", text: "x", answer: "verified" }, { text: "no level", answer: "verified" });
+    files.set(path, JSON.stringify(raw));
+    expect(parseSnapshot(files).rounds.find((x) => x.uid === sent.uid)!.attention).toEqual(sent.attention);
+  });
+
+  it("puts decisions with their choice in the PR body, and leaves the notes out", () => {
+    const c = create(kinds);
+    const body = prBody(review(c), reviews.summary(review(c)));
+    expect(body).toContain("### Decisions\n\n- Two readable columns from which width? **Chosen: 1000px.** (`src/csv.ts`)");
+    expect(body).toContain("### Attention points\n\n- **Risky**: The cache key changes.");
+    expect(body).not.toContain("Other agents");
+  });
+});
+
+describe("when a point took its current form", () => {
+  const decision: ManifestAttention = { kind: "decision", text: "Which threshold?", options: ["1000px", "1200px"], choice: "1000px" };
+  const risk: ManifestAttention = { level: "risk", text: "Lockfile." };
+  const version = (at: string, attention: ManifestAttention[]) => ({ at, data: { version: 1 as const, attention } }) as unknown as Review["manifests"][number];
+
+  it("keeps the date of the first version of the latest run that holds the point, whatever else changes", () => {
+    const r = {
+      manifests: [
+        version("2026-11-20T10:00:00Z", [decision, risk]),
+        version("2026-11-21T10:00:00Z", [{ ...risk, text: "Lockfile, reworded." }, decision]),
+        version("2026-11-22T10:00:00Z", [{ ...decision, options: ["1000px", "1200px", "1400px"] }]),
+      ],
+    };
+    expect(pointSince(r, pointKey(decision))).toBe("2026-11-20T10:00:00Z");
+    expect(pointSince(r, pointKey(risk))).toBe("2026-11-20T10:00:00Z");
+    expect(pointSince(r, pointKey({ ...risk, text: "Lockfile, reworded." }))).toBe("2026-11-21T10:00:00Z");
+  });
+
+  it("starts again when the choice changes or the point comes back after a version without it", () => {
+    const changed = { ...decision, choice: "1200px" };
+    const r = { manifests: [version("2026-11-20T10:00:00Z", [decision]), version("2026-11-21T10:00:00Z", [changed]), version("2026-11-22T10:00:00Z", [decision])] };
+    expect(pointSince(r, pointKey(changed))).toBe("2026-11-21T10:00:00Z");
+    expect(pointSince(r, pointKey(decision))).toBe("2026-11-22T10:00:00Z");
+    expect(pointSince({ manifests: [] }, pointKey(decision))).toBeNull();
   });
 });

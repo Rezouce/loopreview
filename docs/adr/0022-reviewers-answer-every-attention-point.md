@@ -29,3 +29,6 @@ show it. Answers travel in round snapshots; an answer a machine cannot read is d
 rejecting the whole snapshot. An earlier lr reads the rounds without the field (ADR 0011), and a snapshot
 it pushes again leaves out the answers it did not read; machines that already have those rounds keep
 theirs, since a merge never replaces a known round.
+
+Attention points later gained a kind (ADR 0023): owner's notes take no answer, and a decision is identified
+by its choice too.

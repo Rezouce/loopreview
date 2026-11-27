@@ -1,6 +1,6 @@
 import { nameIn } from "./approval.ts";
 import { ANSWER_LABEL, pointKey } from "./attention.ts";
-import { ATTENTION_LABEL, TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
+import { pointLabel, TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
 import type { Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
@@ -119,7 +119,7 @@ export function renderFeedback(i: FeedbackInput): string {
       const at = keys.indexOf(pointKey(a));
       const text = a.text.replace(/\s+/g, " ").trim();
       out.push(
-        `- ${at >= 0 ? `Point ${at}` : "Point no longer in the manifest"} (${ATTENTION_LABEL[a.level]}: ${text}): **${ANSWER_LABEL[a.answer]}**` +
+        `- ${at >= 0 ? `Point ${at}` : "Point no longer in the manifest"} (${pointLabel(a)}: ${text}): **${ANSWER_LABEL[a.answer]}**` +
           (a.note ? `. ${a.note.replace(/\n/g, "\n  ")}` : ""),
       );
     }

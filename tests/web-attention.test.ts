@@ -138,3 +138,28 @@ describe("UI: attention points in the code", () => {
     expect(attentionHTML([9], { manifest: long, threads: [], open: new Set(), at: "x", composer: () => "" })).toBe("");
   });
 });
+
+describe("UI: kinds of attention point in the code", () => {
+  const kinds: Manifest = {
+    ...data,
+    attention: [
+      { kind: "note", text: "Other agents edit composer.json at the same time.", refs: ["composer.json", "deps"] },
+      { kind: "decision", text: "Pin Symfony to 7.3?", options: ["7.3", "7.4"], choice: "7.3", refs: ["composer.json"] },
+      { kind: "decision", level: "breaking", text: "Drop PHP 8.2?", refs: ["deps"] },
+    ],
+  };
+  const m = mv({ current: { ...mv().current, data: kinds } });
+
+  it("recalls decisions next to the code they cite, never the owner's notes", () => {
+    expect(attentionByGroup(m, view, files).get("deps")).toEqual([1, 2]);
+    expect(attentionByFile(m, view, files, paths).get("composer.json")).toEqual([1, 2]);
+  });
+
+  it("shows a decision with its pill, its level and the owner's choice, or that the human decides", () => {
+    const html = attentionHTML([1, 2], { manifest: m, threads: [], open: new Set(), at: "g:deps", composer: () => "" });
+    expect(html).toContain('class="att acode kd-decision" data-att="1"');
+    expect(html).toContain('<span class="pill k-brand">decision</span><span class="pill">breaking</span>');
+    expect(html).toContain('Owner\'s choice: <b>7.3</b> <span class="mut">(options: 7.3 · 7.4)</span>');
+    expect(html).toContain("No choice from the owner: you decide.");
+  });
+});

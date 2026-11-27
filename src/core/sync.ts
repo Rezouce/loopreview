@@ -396,12 +396,26 @@ function readRound(file: string, raw: unknown): SnapshotRound {
   };
 }
 
+// An answer to a risk has a level; an answer to a decision has kind "decision", and a level and a choice when
+// the point had them. Anything else is an answer this machine cannot read, and is dropped.
 const readAnswers = (list: unknown[]): AttentionReply[] =>
-  list.flatMap((a) =>
-    isObj(a) && ATTENTION_LEVELS.includes(a.level as AttentionLevel) && typeof a.text === "string" && ATTENTION_ANSWERS.includes(a.answer as AttentionAnswer)
-      ? [{ level: a.level as AttentionLevel, text: a.text, answer: a.answer as AttentionAnswer, ...(typeof a.note === "string" ? { note: a.note } : {}) }]
-      : [],
-  );
+  list.flatMap((a) => {
+    if (!isObj(a) || typeof a.text !== "string" || !ATTENTION_ANSWERS.includes(a.answer as AttentionAnswer)) return [];
+    const decision = a.kind === "decision";
+    if (a.kind !== undefined && !decision) return [];
+    const level = ATTENTION_LEVELS.includes(a.level as AttentionLevel) ? (a.level as AttentionLevel) : undefined;
+    if (!level && (!decision || a.level !== undefined)) return [];
+    return [
+      {
+        ...(decision ? { kind: "decision" as const } : {}),
+        ...(level ? { level } : {}),
+        text: a.text,
+        ...(decision && typeof a.choice === "string" ? { choice: a.choice } : {}),
+        answer: a.answer as AttentionAnswer,
+        ...(typeof a.note === "string" ? { note: a.note } : {}),
+      },
+    ];
+  });
 
 function readManifest(file: string, raw: unknown): SnapshotManifest {
   const R = new Reader(file);
