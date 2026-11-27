@@ -2,6 +2,7 @@ import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
+import { summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
@@ -420,14 +421,20 @@ export function summaryHTML(ctx: SummaryCtx): string {
   parts.push(forYouHTML(v, rows, ctx.anchor));
   if (mv) parts.push(staleBanner(mv));
 
-  const summary = m?.summary?.trim() ? md(m.summary) : "";
+  // The lead says what changes for the user; how it is built is folded (ADR 0024).
+  const { lead, details } = summaryParts(m);
+  const summary = lead ? md(lead) : "";
   const desc = r.description?.trim() ? md(r.description) : "";
+  const built = details
+    ? `<details class="sbuilt" data-keep="built"><summary>How it's built</summary><div class="desc">${md(details)}</div></details>`
+    : "";
   parts.push(`<section class="card blk" id="b-summary"><div class="bh"><h2>What changes</h2><span class="sp"></span>${summary ? commentBtn({ type: "summary" }) : ""}${commentBtn(
     REVIEW_TARGET,
     "Comment on the whole review",
   )}<button class="btn sm" data-act="edit-review" title="Edit the title and description">Edit</button></div>
-    ${summary ? `<div class="desc">${summary}</div>` : ""}
+    ${summary ? `<div class="desc slead">${summary}</div>` : ""}
     ${desc ? `<div class="desc sdesc">${summary ? '<span class="slab">Context</span>' : ""}${desc}</div>` : ""}
+    ${built}
     ${!summary && !desc ? '<div class="desc mut">No description.</div>' : ""}
     ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
     ${ctx.block({ type: "summary" })}</section>`);

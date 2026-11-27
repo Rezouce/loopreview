@@ -1,0 +1,149 @@
+import type { Manifest } from "./model.ts";
+
+// The "What changes" card leads with what changes for the user, and folds how it is built (ADR 0024).
+// A manifest with `details` already says which is which. One written before `details` existed holds both in its
+// summary: its first paragraph, or its first sentences, become the lead and the rest is folded. Pure: shared by
+// the CLI and the web UI (ADR 0013).
+
+/** The longest summary a manifest may carry, and the longest lead cut out of an older one. */
+export const SUMMARY_MAX = 300;
+
+export interface SummaryParts {
+  /** Markdown shown first: what changes for the user. */
+  lead: string;
+  /** Markdown folded under "How it's built"; empty when there is nothing to fold. */
+  details: string;
+}
+
+export function summaryParts(m: Pick<Manifest, "summary" | "details"> | null | undefined): SummaryParts {
+  const summary = norm(m?.summary ?? "");
+  const details = norm(m?.details ?? "");
+  if (details) return { lead: summary, details };
+  return cutSummary(summary);
+}
+
+const norm = (s: string) => s.replace(/\r\n?/g, "\n").trim();
+
+const ITEM = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+/;
+
+interface Block {
+  /** The lines before the list, joined. */
+  intro: string;
+  /** Top-level list items, with their continuation lines. */
+  items: string[];
+}
+
+function parseBlock(block: string): Block {
+  const intro: string[] = [];
+  const items: string[] = [];
+  for (const line of block.split("\n")) {
+    if (ITEM.test(line)) items.push(line.replace(ITEM, "").trim());
+    else if (items.length) items[items.length - 1] += " " + line.trim();
+    else intro.push(line.trim());
+  }
+  return { intro: intro.join(" ").trim(), items };
+}
+
+/** Cuts a summary that also says how it is built: the lead fits SUMMARY_MAX when it can, the rest is folded. */
+export function cutSummary(text: string, max = SUMMARY_MAX): SummaryParts {
+  const t = norm(text);
+  if (t.length <= max) return { lead: t, details: "" };
+  const blocks = t.split(/\n[ \t]*\n/).map((b) => b.trim()).filter(Boolean);
+  const first = parseBlock(blocks[0]!);
+  const after = blocks.slice(1);
+
+  // "On the review page:" followed by a list: the lead is the intro and what each item is about.
+  const listed = first.items.length ? first : first.intro.endsWith(":") && after[0] && parseBlock(after[0]).intro === "" ? parseBlock(after[0]) : null;
+  if (listed) {
+    const intro = first.intro;
+    const rest = first.items.length ? [listBody(blocks[0]!), ...after] : after;
+    const lead = [intro, outline(listed.items, max - intro.length)].filter(Boolean).join("\n\n");
+    // A list that opens the summary is folded whole: the outline only names its items.
+    return { lead, details: (intro ? rest : blocks).join("\n\n") };
+  }
+
+  if (blocks[0]!.length <= max) return { lead: blocks[0]!, details: after.join("\n\n") };
+  const sentences = splitSentences(blocks[0]!);
+  // A first sentence too long on its own loses its asides in the lead, and is folded whole.
+  if (sentences[0]!.length > max) return { lead: dropAsides(sentences[0]!), details: blocks.join("\n\n") };
+  let lead = sentences[0]!;
+  let n = 1;
+  while (n < sentences.length && lead.length + 1 + sentences[n]!.length <= max) lead += " " + sentences[n++];
+  const restOfFirst = sentences.slice(n).join(" ");
+  return { lead, details: [restOfFirst, ...after].filter(Boolean).join("\n\n") };
+}
+
+// The list of a block that starts with an intro: the lines from its first item on.
+function listBody(block: string): string {
+  const lines = block.split("\n");
+  const i = lines.findIndex((l) => ITEM.test(l));
+  return lines.slice(i).join("\n");
+}
+
+const LABEL = /^(\*\*|__)(.+?)\1/;
+
+/** Each item by its bold label, or else by its first sentence, as long as they fit; "…" says some were left out. */
+function outline(items: string[], room: number): string {
+  const heads = items.map((it) => {
+    const label = LABEL.exec(it)?.[2];
+    return (label ?? splitSentences(it)[0] ?? it).trim().replace(/[:.]$/, "");
+  });
+  const kept: string[] = [];
+  let used = 0;
+  for (const h of heads) {
+    if (kept.length && used + h.length + 3 > room) break;
+    kept.push(h);
+    used += h.length + 3;
+  }
+  if (kept.length < heads.length) kept.push("…");
+  return kept.map((h) => `- ${h}`).join("\n");
+}
+
+const ABBREV = /(?:^|[\s(])(?:e\.g|i\.e|etc|vs|cf|approx|incl|resp|no|fig)$/i;
+const CLOSERS = new Set(['"', "'", "”", "’", "*", "_"]);
+
+/**
+ * Splits a paragraph into sentences: at ".", "!" or "?" followed by a space and a letter, a digit or an opening
+ * mark, never inside a code span, parentheses or brackets, nor after a common abbreviation.
+ */
+export function splitSentences(text: string): string[] {
+  const out: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let code = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (ch === "`") code = !code;
+    if (code) continue;
+    if (ch === "(" || ch === "[") depth++;
+    else if ((ch === ")" || ch === "]") && depth > 0) depth--;
+    if (depth > 0 || (ch !== "." && ch !== "!" && ch !== "?")) continue;
+    let j = i + 1;
+    while (j < text.length && CLOSERS.has(text[j]!)) j++;
+    if (j >= text.length || !/\s/.test(text[j]!)) continue;
+    let k = j;
+    while (k < text.length && /\s/.test(text[k]!)) k++;
+    if (k >= text.length || !/[\p{L}0-9"“'`*_[(]/u.test(text[k]!)) continue;
+    if (ch === "." && ABBREV.test(text.slice(start, i))) continue;
+    out.push(text.slice(start, j).trim());
+    start = k;
+    i = k - 1;
+  }
+  const last = text.slice(start).trim();
+  if (last) out.push(last);
+  return out;
+}
+
+/** The sentence without its parenthesized asides (outside code spans). */
+export function dropAsides(sentence: string): string {
+  let out = "";
+  let depth = 0;
+  let code = false;
+  for (const ch of sentence) {
+    if (ch === "`" && depth === 0) code = !code;
+    if (!code && ch === "(") depth++;
+    if (depth === 0) out += ch;
+    if (!code && ch === ")" && depth > 0) depth--;
+  }
+  return out.replace(/[ \t]+([,.;:!?])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
+}

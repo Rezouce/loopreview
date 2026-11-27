@@ -126,6 +126,7 @@ export function mountReview(
     openRounds: new Set<number>(),
     attOpen: new Set<number>(),
     shown: new Set<number>(),
+    folds: {} as Record<string, boolean>,
     showResolved: false,
     welcome: false,
     sinceNote: false,
@@ -1078,6 +1079,10 @@ export function mountReview(
       });
     } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
     else doc.innerHTML = architectureHTML(bctx(), S.arch);
+    for (const d of doc.querySelectorAll<HTMLDetailsElement>("details[data-keep]")) {
+      const open = S.folds[d.dataset.keep!];
+      if (open !== undefined) d.open = open;
+    }
     renderArchPanel();
     restore();
   }
@@ -2594,6 +2599,15 @@ export function mountReview(
   document.addEventListener("keydown", onKey);
   document.addEventListener("focusin", onFocusIn);
   window.addEventListener("resize", onResize);
+  // A fold the viewer opened (data-keep) stays open while the page lives: renders and tab switches rebuild it.
+  app.addEventListener(
+    "toggle",
+    (e) => {
+      const d = e.target;
+      if (d instanceof HTMLDetailsElement && d.dataset.keep) S.folds[d.dataset.keep] = d.open;
+    },
+    true,
+  );
   const unmountTips = mountTips(app);
   const onHide = () => {
     if (document.visibilityState === "hidden" && S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());

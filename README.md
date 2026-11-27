@@ -53,7 +53,7 @@ lr serve          # opens http://127.0.0.1:4747
   moves it); removing a project does not touch its reviews.
 - A review opens on the Summary tab: what is left for you (decisions to make, attention points
   not verified, files not viewed, threads to verify) and what changed since your last visit, then
-  the description, the decisions the owner leaves to you ("To decide", with the options and the
+  what changes for the user, with the description as context and how it is built folded, the decisions the owner leaves to you ("To decide", with the options and the
   owner's choice), the attention points with their threads, the owner's notes about the review
   itself (folded: they ask nothing of you), and a reading path through the
   manifest's components with the files you viewed. A step opens that component in the Code
