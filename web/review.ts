@@ -57,6 +57,7 @@ const ARCH_PILL: Record<ReviewView["summary"]["architecture"]["state"], [string,
 const fullCache = new Map<string, string[]>();
 // Lockfile summaries by both blobs; null when the lockfile could not be read.
 const lockCache = new Map<string, LockSummary | null>();
+const lockLoading = new Set<string>();
 const lockKey = (f: FileView) => `${f.oldPath}@${f.oldBlob}>${f.path}@${f.newBlob}`;
 
 export function mountReview(
@@ -215,26 +216,31 @@ export function mountReview(
   const rowsShown = (fs: FileState) => !S.collapsed.has(fs.f.path) && !lockShown(fs);
 
   async function loadLocks() {
-    const todo = S.files.filter((fs) => lockFormat(fs.f.path) && !fs.f.binary && fs.f.hunks.length && !lockCache.has(lockKey(fs.f)));
+    const todo = S.files.filter(
+      (fs) => lockFormat(fs.f.path) && !fs.f.binary && fs.f.hunks.length && !lockCache.has(lockKey(fs.f)) && !lockLoading.has(lockKey(fs.f)),
+    );
     if (!todo.length) return;
     const rev = shownRevision();
     await Promise.all(
       todo.map(async (fs) => {
         const f = fs.f;
+        const key = lockKey(f);
         const missing = (side: "old" | "new") => (side === "old" ? f.status === "added" : f.status === "deleted");
         const text = async (side: "old" | "new") =>
           missing(side) ? null : (await api.file(id, side === "old" ? f.oldPath : f.path, side, rev)).lines.join("\n");
-        let summary: LockSummary | null = null;
+        lockLoading.add(key);
         try {
           const [before, after] = await Promise.all([text("old"), text("new")]);
-          summary = summarizeLock(f.path, before, after);
+          lockCache.set(key, summarizeLock(f.path, before, after));
         } catch {
-          summary = null;
+          // A failed request is not cached: the next reload of the review tries again.
+        } finally {
+          lockLoading.delete(key);
         }
-        lockCache.set(lockKey(f), summary);
       }),
     );
     for (const fs of todo) {
+      if (!lockCache.has(lockKey(fs.f))) continue;
       if (lockOf(fs) && S.lockAuto.has(fs.f.path) && !fs.f.viewed) S.collapsed.delete(fs.f.path);
       S.lockAuto.delete(fs.f.path);
     }
