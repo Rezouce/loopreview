@@ -236,6 +236,7 @@ describe("manifest API", () => {
       current: { n: 1, revision: 1, author: { name: "codex" }, data: { summary: "Changes line 3." } },
       versions: 1,
       behind: 0,
+      newFiles: [],
       changedComponents: [],
       symbols: [{ path: "a.ts", start: 3, end: 3, outdated: false, tests: [] }],
     });

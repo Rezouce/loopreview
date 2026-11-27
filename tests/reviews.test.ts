@@ -354,7 +354,7 @@ describe("Manifest", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     reviews.describe(review.id, codex, manifestOf(), dir);
     let m = reviews.view(review.id, claude).manifest!;
-    expect(m).toMatchObject({ behind: 0, versions: 1, changedComponents: [] });
+    expect(m).toMatchObject({ behind: 0, versions: 1, changedComponents: [], newFiles: [] });
     expect(m.symbols).toEqual([
       { path: "src/app.ts", start: 20, end: 22, outdated: false, tests: [{ path: "src/new.ts", start: 1, end: 1, outdated: false }] },
     ]);
@@ -362,7 +362,7 @@ describe("Manifest", () => {
     repo.write("src/app.ts", "header\n" + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
     repo.commit("header");
     m = reviews.view(review.id, claude).manifest!;
-    expect(m).toMatchObject({ behind: 1, changedComponents: ["app"] });
+    expect(m).toMatchObject({ behind: 1, changedComponents: ["app"], newFiles: [] });
     expect(m.symbols[0]).toMatchObject({ start: 21, end: 23, outdated: false });
 
     repo.write("src/app.ts", "header\n" + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n").replace("line 20\n", "line 20 bis\n"));
@@ -371,6 +371,7 @@ describe("Manifest", () => {
     m = reviews.view(review.id, claude).manifest!;
     expect(m.behind).toBe(2);
     expect(m.changedComponents).toEqual(["app", "new"]);
+    expect(m.newFiles).toEqual(["src/renamed.ts"]);
     expect(m.symbols[0]).toMatchObject({ start: 21, end: 23, outdated: true });
     expect(m.symbols[0]!.tests[0]).toMatchObject({ path: "src/renamed.ts", start: 1, outdated: false });
   });
