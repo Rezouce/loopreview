@@ -3,10 +3,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Agents, prBody, PublishError, type CreateResult } from "../src/core/agents.ts";
-import { answersOf, attentionPoints, pointKey, unanswered } from "../src/core/attention.ts";
+import { answersOf, attentionPoints, pointKey, pointSince, unanswered } from "../src/core/attention.ts";
 import { buildContext } from "../src/core/context.ts";
 import type { KeyRef } from "../src/core/keys.ts";
-import type { Actor, ManifestAttention, Notify } from "../src/core/model.ts";
+import type { Actor, ManifestAttention, Notify, Review } from "../src/core/model.ts";
 import { Reviews } from "../src/core/reviews.ts";
 import { exportReview, parseSnapshot, snapshotFiles } from "../src/core/sync.ts";
 import { lines, repoFixture, type Repo } from "./helpers.ts";
@@ -207,7 +207,7 @@ describe("attention points in the review view", () => {
     const view = reviews.view(c.review.id, human);
     expect(view.attention).toEqual([
       {
-        index: 0, kind: "risk", level: "unsure", text: points[0]!.text, options: [], choice: null, refs: [], answers: [],
+        index: 0, kind: "risk", level: "unsure", text: points[0]!.text, options: [], choice: null, refs: [], since: expect.any(String), answers: [],
         missing: [{ pid: a.participant.pid, name: "alice" }, { pid: b.participant.pid, name: "bob" }],
       },
       {
@@ -218,6 +218,7 @@ describe("attention points in the review view", () => {
         choice: null,
         text: points[1]!.text,
         refs: ["src/csv.ts"],
+        since: expect.any(String),
         answers: [{ pid: a.participant.pid, name: "alice", answer: "verified", note: "Read the cache code.", at: expect.any(String), revision: 1 }],
         missing: [{ pid: b.participant.pid, name: "bob" }],
       },
@@ -307,5 +308,32 @@ describe("kinds of attention point", () => {
     expect(body).toContain("### Decisions\n\n- Two readable columns from which width? **Chosen: 1000px.** (`src/csv.ts`)");
     expect(body).toContain("### Attention points\n\n- **Risky**: The cache key changes.");
     expect(body).not.toContain("Other agents");
+  });
+});
+
+describe("when a point took its current form", () => {
+  const decision: ManifestAttention = { kind: "decision", text: "Which threshold?", options: ["1000px", "1200px"], choice: "1000px" };
+  const risk: ManifestAttention = { level: "risk", text: "Lockfile." };
+  const version = (at: string, attention: ManifestAttention[]) => ({ at, data: { version: 1 as const, attention } }) as unknown as Review["manifests"][number];
+
+  it("keeps the date of the first version of the latest run that holds the point, whatever else changes", () => {
+    const r = {
+      manifests: [
+        version("2026-11-20T10:00:00Z", [decision, risk]),
+        version("2026-11-21T10:00:00Z", [{ ...risk, text: "Lockfile, reworded." }, decision]),
+        version("2026-11-22T10:00:00Z", [{ ...decision, options: ["1000px", "1200px", "1400px"] }]),
+      ],
+    };
+    expect(pointSince(r, pointKey(decision))).toBe("2026-11-20T10:00:00Z");
+    expect(pointSince(r, pointKey(risk))).toBe("2026-11-20T10:00:00Z");
+    expect(pointSince(r, pointKey({ ...risk, text: "Lockfile, reworded." }))).toBe("2026-11-21T10:00:00Z");
+  });
+
+  it("starts again when the choice changes or the point comes back after a version without it", () => {
+    const changed = { ...decision, choice: "1200px" };
+    const r = { manifests: [version("2026-11-20T10:00:00Z", [decision]), version("2026-11-21T10:00:00Z", [changed]), version("2026-11-22T10:00:00Z", [decision])] };
+    expect(pointSince(r, pointKey(changed))).toBe("2026-11-21T10:00:00Z");
+    expect(pointSince(r, pointKey(decision))).toBe("2026-11-22T10:00:00Z");
+    expect(pointSince({ manifests: [] }, pointKey(decision))).toBeNull();
   });
 });

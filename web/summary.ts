@@ -70,14 +70,15 @@ export function attentionRows(v: SummaryView): AttentionRow[] {
 
 /**
  * A decision is the human's to make: the agents' answers do not make it for them. It waits for the viewer
- * until they answered it themselves (an agent reviewer), opened a thread on it, or sent a round after this
- * manifest was published (approving goes with the owner's choices).
+ * until they answered it themselves (an agent reviewer), opened a thread on it, or sent a round since the
+ * decision took its current form (approving goes with the owner's choices). A new manifest that leaves the
+ * decision as it was does not ask again.
  */
 export function decisionPending(v: SummaryView, r: Pick<AttentionRow, "index">): boolean {
   const mine = myAnswer(v, r.index);
   if (mine) return false;
   if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && sameActor(t.author, v.me))) return false;
-  const since = v.manifest?.current.at;
+  const since = v.attention?.[r.index]?.since ?? v.manifest?.current.at;
   return !(since && v.review.rounds.some((x) => sameActor(x.author, v.me) && Date.parse(x.at) >= Date.parse(since)));
 }
 

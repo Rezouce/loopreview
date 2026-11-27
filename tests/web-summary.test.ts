@@ -99,7 +99,7 @@ describe("UI: Summary attention points", () => {
 
   it("sums up the reviewers' answers for a viewer who is not a reviewer, and shows a reviewer their own", () => {
     const answer = (pid: string, a: "verified" | "not-verified" | "out-of-scope") => ({ pid, name: pid, answer: a, note: null, at: "", revision: 2 });
-    const point = (index: number, answers: ReturnType<typeof answer>[]) => ({ index, kind: "risk" as const, level: "unsure" as const, text: "t", options: [], choice: null, refs: [], answers, missing: [] });
+    const point = (index: number, answers: ReturnType<typeof answer>[]) => ({ index, kind: "risk" as const, level: "unsure" as const, text: "t", options: [], choice: null, refs: [], since: null, answers, missing: [] });
     const points = [
       point(0, [answer("a", "verified"), answer("b", "not-verified")]),
       point(1, [answer("a", "out-of-scope"), answer("b", "verified")]),
@@ -121,7 +121,7 @@ describe("UI: Summary attention points", () => {
       { level: "risk" as const, text: "Lockfile." },
     ];
     const verified = (index: number) => ({
-      index, kind: (att[index]!.kind ?? "risk") as AttentionKind, level: null, text: "", options: [], choice: null, refs: [],
+      index, kind: (att[index]!.kind ?? "risk") as AttentionKind, level: null, text: "", options: [], choice: null, refs: [], since: null,
       answers: [{ pid: "revpid0000", name: "claude", answer: "verified" as const, note: null, at: "", revision: 2 }], missing: [],
     });
     const v = view({ manifest: manifest({ attention: att }), attention: [verified(0), { ...verified(1), answers: [] }, verified(2)] });
@@ -134,6 +134,12 @@ describe("UI: Summary attention points", () => {
     const round = { author: me, at: "2026-11-21T10:00:00Z", revision: 2 } as Round;
     expect(decisionPending(view({ manifest: manifest({ attention: att }), rounds: [round] }), rows[0]!)).toBe(false);
     expect(decisionPending(view({ manifest: manifest({ attention: att }), rounds: [{ ...round, at: "2026-11-19T10:00:00Z" }] }), rows[0]!)).toBe(true);
+    // A later manifest version that leaves the decision as it was does not ask the human again.
+    const later = manifest({ attention: att });
+    later.current = { ...later.current, n: 2, at: "2026-11-23T10:00:00Z" };
+    const since = (at: string) => [{ ...verified(0), since: at }, { ...verified(1), answers: [] }, verified(2)];
+    expect(decisionPending(view({ manifest: later, attention: since("2026-11-20T10:00:00Z"), rounds: [round] }), rows[0]!)).toBe(false);
+    expect(decisionPending(view({ manifest: later, attention: since("2026-11-22T10:00:00Z"), rounds: [round] }), rows[0]!)).toBe(true);
   });
 
   it("lists a decision's options with the owner's choice marked, and a choice outside them last", () => {
@@ -360,7 +366,7 @@ describe("UI: Summary screen", () => {
   it("words an agent's answer to a decision as an opinion on the choice, and keeps verified for a risk", () => {
     const att = [{ kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" }, { level: "risk" as const, text: "Lockfile." }];
     const answer = { pid: "revpid0000", name: "claude", answer: "verified" as const, note: null, at: "", revision: 2 };
-    const point = (index: number, kind: AttentionKind) => ({ index, kind, level: null, text: "", options: [], choice: null, refs: [], answers: [answer], missing: [] });
+    const point = (index: number, kind: AttentionKind) => ({ index, kind, level: null, text: "", options: [], choice: null, refs: [], since: null, answers: [answer], missing: [] });
     const html = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), attention: [point(0, "decision"), point(1, "risk")] })));
     const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
     expect(decision.match(/agrees with the choice/g)).toHaveLength(2);

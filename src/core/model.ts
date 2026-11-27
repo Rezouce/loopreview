@@ -153,6 +153,8 @@ export interface AttentionPointView {
   options: string[];
   choice: string | null;
   refs: string[];
+  /** When the point took its current form (see attention.ts), so a human's acceptance survives other changes. */
+  since: string | null;
   answers: AttentionAnswerView[];
   missing: { pid: Uid; name: string }[];
 }

@@ -77,6 +77,19 @@ export function unanswered(r: Rounds, pid: Uid, m: Manifest | null | undefined, 
 
 const waitedOn = (r: Review, p: Participant) => !p.stopped && counted(r, p);
 
+// When the point took its current form: the date of the first manifest version of the latest run of versions
+// that all hold a point with this key. A manifest that only changes other points keeps the date; a point
+// removed then added back starts again. Null when no stored version holds it.
+export function pointSince(r: Pick<Review, "manifests">, key: string): string | null {
+  let since: string | null = null;
+  for (let i = r.manifests.length - 1; i >= 0; i--) {
+    const v = r.manifests[i]!;
+    if ((v.data.attention ?? []).some((a) => pointKey(a) === key)) since = v.at;
+    else if (since) break;
+  }
+  return since;
+}
+
 // Each attention point of the manifest with every reviewer's current answer, and the active reviewers who
 // have not answered it yet (nobody, for a note). Shared by the context (owner and reviewer) and the review view.
 export function attentionPoints(r: Review, m: Manifest | null | undefined): AttentionPointView[] {
@@ -100,6 +113,7 @@ export function attentionPoints(r: Review, m: Manifest | null | undefined): Atte
       options: a.options ?? [],
       choice: a.choice ?? null,
       refs: a.refs ?? [],
+      since: pointSince(r, key),
       answers: given,
       missing,
     };
