@@ -84,6 +84,57 @@ describe("checkedRows", () => {
   });
 });
 
+describe("earlier rounds shown inline", () => {
+  const at = (h: number) => `2026-11-20T${String(h).padStart(2, "0")}:00:00Z`;
+  const withManifest = (rounds: Round[], manifestAt: string): ChecksView => ({
+    ...view(rounds, [participant(reader)], 5),
+    manifest: { current: { at: manifestAt } } as ChecksView["manifest"] & object,
+  });
+  // Five prose rounds: the first, before the current manifest, ran everything; the last is a short follow-up.
+  const rounds = () => [
+    round(reader, { at: at(1), revision: 1, verdict: "changes", body: "Ran the suite and drove the UI in Chrome. Found a bug." }),
+    round(reader, { at: at(3), revision: 2, verdict: "changes", body: "Ran the tests again: 2 fail." }),
+    round(reader, { at: at(4), revision: 3, body: "Re-ran the failing tests: they pass.", checks: [{ how: "ran", what: "npm test" }, { how: "read", what: "the fix" }] }),
+    round(reader, { at: at(5), revision: 4, body: "Read the diff since revision 3." }),
+    round(reader, { at: at(6), revision: 5, body: "The two fixes answer the threads." }),
+  ];
+
+  it("lists, under a latest round without checks, the earlier rounds on the current manifest, newest first, at most three", () => {
+    const [row] = checkedRows(withManifest(rounds(), at(2)));
+    expect(row!.recent.map((e) => e.revision)).toEqual([4, 3, 2]);
+    expect(row!.earlier.map((e) => e.revision)).toEqual([4, 3, 2, 1]);
+    // Without a manifest every earlier round counts, still at most three.
+    const [all] = checkedRows(view(rounds(), [participant(reader)], 5));
+    expect(all!.recent.map((e) => e.revision)).toEqual([4, 3, 2]);
+    // A round before the current manifest stays under "more".
+    const [later] = checkedRows(withManifest(rounds(), at(4)));
+    expect(later!.recent.map((e) => e.revision)).toEqual([4, 3]);
+  });
+
+  it("shows none when the latest round lists its checks", () => {
+    const list = rounds();
+    list.at(-1)!.checks = [{ how: "ran", what: "npm test" }];
+    expect(checkedRows(withManifest(list, at(2)))[0]!.recent).toEqual([]);
+  });
+
+  it("renders one line per earlier round labelled with its revision, and counts only the rest under more", () => {
+    const rows = checkedRows(withManifest(rounds(), at(2)));
+    const html = checksCardHTML(rows);
+    expect(html.match(/class="crec"/g)).toHaveLength(3);
+    expect(html).toContain('<span class="crev">revision 4</span><div class="crl">Read the diff since revision 3.</div>');
+    expect(html).toContain('<span class="crev">revision 3</span><div class="crl">npm test; the fix</div>');
+    expect(html).toContain(">more · 1 older round</button>");
+    expect(html).not.toContain("Ran the suite and drove the UI");
+    // Opened, every earlier round is shown whole and the one-line versions go away.
+    const open = checksCardHTML(rows, { [checksFoldKey(rows[0]!)]: true });
+    expect(open).not.toContain('class="crec"');
+    expect(open).toContain("Ran the suite and drove the UI");
+    // With every earlier round inline, "more" names nothing hidden.
+    const [two] = checkedRows(withManifest(rounds().slice(3), at(2)));
+    expect(checksCardHTML([two!])).toContain('aria-expanded="false">more</button>');
+  });
+});
+
 describe("checksCardHTML", () => {
   it("says in one line when no reviewer has sent a round", () => {
     expect(checksCardHTML([])).toContain("No reviewer has sent a round yet.");

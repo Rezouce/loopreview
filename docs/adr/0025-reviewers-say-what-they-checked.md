@@ -24,6 +24,12 @@ the Summary shows, then its checks. Its body, the reviewer's mission and their e
 a reviewer's latest round often checks only the delta of the last publication, while the first one ran everything.
 With no reviewer at all the card says so in one line.
 
+When the latest round has no checks, the row also gives the earlier rounds on the current manifest, newest first, one
+line each labelled with its revision (their checks, or the lead of their body, clamped to two lines), at most three;
+the rest stays under "more". A prose-only reviewer's follow-up ("the two fixes answer the threads") says nothing of
+the verification its first round did, and the card would otherwise hide it. Rounds before the current manifest
+reviewed a branch the owner has since described differently, so they stay folded.
+
 Rounds sent before `checks` existed, and rounds that leave it out, show the lead of their body instead: its first
 paragraph when it fits in 200 characters, or else its first sentences, cut by the same pure function as an older
 summary (`cutSummary`, ADR 0024), clamped to three lines. On the 27 reviewer rounds of reviews #1 to #11, the lead

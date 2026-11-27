@@ -9,7 +9,10 @@ import { ago, esc, md, plural } from "./util.ts";
 // "Checked by reviewers" on the Summary tab (ADR 0025): for each reviewer, their latest round and what they checked
 // in it, so a human sees whether anyone ran the code, the tests or the UI without reading the History. Pure.
 
-export type ChecksView = Pick<ReviewView, "me" | "review" | "summary">;
+export type ChecksView = Pick<ReviewView, "me" | "review" | "summary"> & Partial<Pick<ReviewView, "manifest">>;
+
+/** How many earlier rounds a row shows inline under a latest round without checks. */
+export const RECENT_MAX = 3;
 
 export interface CheckedRound {
   id: number;
@@ -39,6 +42,12 @@ export interface CheckedRow {
   latest: CheckedRound | null;
   /** Their earlier rounds, newest first. */
   earlier: CheckedRound[];
+  /**
+   * The first of `earlier` shown inline, one line each, when the latest round has no checks: a short follow-up
+   * ("the two fixes answer the threads") often says nothing of the verification its first round did. Only rounds on
+   * the current manifest, at most RECENT_MAX.
+   */
+  recent: CheckedRound[];
 }
 
 function checkedRound(x: Round, shown: number): CheckedRound {
@@ -72,7 +81,7 @@ export function checkedRows(v: ChecksView): CheckedRow[] {
     let row = rows.get(key);
     if (!row) {
       const p = a.pid ? participants.find((x) => x.pid === a.pid) : undefined;
-      row = { key, actor: a, name: p?.name ?? a.name, mission: p?.mission ?? null, stopped: !!p?.stopped, latest: null, earlier: [] };
+      row = { key, actor: a, name: p?.name ?? a.name, mission: p?.mission ?? null, stopped: !!p?.stopped, latest: null, earlier: [], recent: [] };
       rows.set(key, row);
     }
     return row;
@@ -86,6 +95,12 @@ export function checkedRows(v: ChecksView): CheckedRow[] {
   for (const p of participants) {
     if (p.role !== "reviewer" || p.stopped || p.pid === v.me.pid) continue;
     rowOf({ name: p.name, agent: p.agent, pid: p.pid });
+  }
+  const since = v.manifest?.current.at;
+  for (const row of rows.values()) {
+    if (!row.latest || row.latest.checks.length) continue;
+    const onManifest = row.earlier.findIndex((e) => !!since && Date.parse(e.at) < Date.parse(since));
+    row.recent = row.earlier.slice(0, Math.min(RECENT_MAX, onManifest < 0 ? row.earlier.length : onManifest));
   }
   return [...rows.values()];
 }
@@ -120,12 +135,21 @@ function roundShort(x: CheckedRound): string {
   return '<div class="mut cnone">No message and no checks in this round.</div>';
 }
 
+/** An earlier round on one line: its revision, then what it checked or the lead of its body. */
+function recentHTML(e: CheckedRound): string {
+  const text = e.checks.length ? esc(e.checks.map((c) => c.what).join("; ")) : e.lead ? md(e.lead) : '<span class="mut">No message.</span>';
+  return `<div class="crec" title="${esc(VERDICT_LABEL[e.verdict])} on revision ${e.revision}, ${ago(e.at)}"><span class="crev">revision ${e.revision}</span><div class="crl">${text}</div></div>`;
+}
+
 function rowHTML(row: CheckedRow, open: boolean): string {
   const name = `${avatar(row.actor, true)}<b class="cname">${esc(row.name)}</b>${row.stopped ? '<span class="mut">stopped</span>' : ""}`;
   const x = row.latest;
   if (!x) return `<li class="crow"><div class="srh">${name}<span class="mut">no round yet</span></div></li>`;
+  const hidden = row.earlier.length - row.recent.length;
   const foldable = x.more || row.earlier.length > 0 || !!row.mission;
-  const label = open ? "less" : row.earlier.length ? `more · ${plural(row.earlier.length, "earlier round")}` : "more";
+  const label = open ? "less" : hidden ? `more · ${plural(hidden, row.recent.length ? "older round" : "earlier round")}` : "more";
+  // Folded, the earlier rounds on the current manifest each take one line; opened, they are shown whole below.
+  const recent = open ? "" : row.recent.map(recentHTML).join("");
   const toggle = foldable
     ? `<button class="lnk smore" data-act="fold" data-key="${esc(checksFoldKey(row))}" aria-expanded="${open}">${label}</button>`
     : "";
@@ -138,7 +162,7 @@ function rowHTML(row: CheckedRow, open: boolean): string {
     : "";
   // Opened, a round without checks shows its whole body in place of its lead.
   const short = open && !x.checks.length && x.body ? `<div class="desc cbody">${md(x.body)}</div>` : roundShort(x);
-  return `<li class="crow"><div class="srh">${name}${roundHead(x)}</div>${short}${details}${toggle}</li>`;
+  return `<li class="crow"><div class="srh">${name}${roundHead(x)}</div>${short}${recent}${details}${toggle}</li>`;
 }
 
 /** The card; `folds` holds the rows the viewer opened on this page. */
