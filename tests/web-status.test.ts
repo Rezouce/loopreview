@@ -215,10 +215,11 @@ describe("UI: participants", () => {
         ],
       }),
     );
-    expect(html).toMatch(/<b>reviewer 4<\/b>.*?<div class="pl2 pmis">Mission: Test the &lt;b&gt;UI&lt;\/b&gt;\.<\/div>/s);
-    expect(html.match(/Mission:/g)).toHaveLength(1);
+    expect(html).toMatch(/<b>reviewer 4<\/b>.*?ephemeral reviewer<\/span>.*?<div class="pl2 pmis"><span class="term" data-term="mission"[^>]*>Mission<\/span>: Test the &lt;b&gt;UI&lt;\/b&gt;\.<\/div>/s);
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text.match(/Mission:/g)).toHaveLength(1);
     expect(participantLine(participant({ mission: "Check\n regressions." }))).toBe("reviewer 1: reviewer, active, no verdict on the last publication, mission: Check regressions.");
-    expect(html).toContain("verdicts on publication 1");
+    expect(text).toContain("verdicts on publication 1");
     expect(html).toMatch(/<b>owner<\/b>.*?unreachable.*?publication 1 \(code review\).*?contact unreachable: ECONNREFUSED/s);
     expect(html).toMatch(/<b>reviewer 1<\/b>.*?active.*?Approved/s);
     expect(html).toMatch(/<b>reviewer 2<\/b>.*?relaunched/s);

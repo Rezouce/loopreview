@@ -18,4 +18,6 @@ it. Resolving is not a comment: resolves alone still approve. A human's `changes
 until the human approves (ADR 0005), so a question must not hold the review back; and `changes` means
 what ADR 0004 says it means, a fix left for the owner. `lr` uses the same default verdict when a round is
 sent without one. Because nothing asks for confirmation, submitting is refused while a comment is
-still being typed, so it cannot be left out by accident.
+still being typed, so it cannot be left out by accident. What the reviewer has not looked at yet
+(files not marked viewed, threads waiting for them) is shown next to the button as a note, never as a
+confirmation: the round stays one click.

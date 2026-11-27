@@ -3,6 +3,7 @@ import { sameActor } from "../src/core/approval.ts";
 import { targetShort } from "./targets.ts";
 import { ACTION_TEXT, avatar, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, who } from "./ui.ts";
 import { ago, esc, md } from "./util.ts";
+import { KIND_TERM, STATUS_TERM, termAttrs } from "./terms.ts";
 
 export interface ThreadUi {
   me: Actor;
@@ -40,8 +41,12 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
       <span class="ex1">${esc(t.author.name)}: ${esc((first?.body ?? "").split("\n")[0])}</span><button class="lk" data-act="expand-thread" data-tid="${t.id}">Show</button></div></div>`;
   }
   const flags = [
-    `<span class="pill ${"k-" + t.kind}">${KIND_LABEL[t.kind]}</span>`,
-    t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : "",
+    `<span class="pill ${"k-" + t.kind}"${termAttrs(KIND_TERM[t.kind])}>${KIND_LABEL[t.kind]}</span>`,
+    t.draft
+      ? '<span class="pill k-warn">draft</span>'
+      : t.status !== "open"
+        ? `<span class="pill ${STATUS_CLASS[t.status]}"${termAttrs(STATUS_TERM[t.status])}>${STATUS_LABEL[t.status]}</span>`
+        : "",
     t.pos.outdated ? '<span class="pill" title="The code changed since this comment">code changed since</span>' : "",
     t.target && t.pos.missing ? '<span class="pill" title="The commented block is no longer in the current manifest">missing from the manifest</span>' : "",
   ].join("");

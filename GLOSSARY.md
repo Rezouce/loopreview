@@ -19,6 +19,10 @@ _Avoid_: author
 **Reviewer**:
 An agent or a human who reviews the owner's branch.
 
+**Ephemeral reviewer**:
+A reviewer the owner starts as a subagent with `--notify owner`: its notifications go to the owner,
+who relaunches it after each publication.
+
 **Mission**:
 What a reviewer is asked to check (read the diff, test the UI, measure performance…), set by the
 user through the owner and kept with the reviewer across publications.
@@ -48,9 +52,33 @@ The branch head (and its merge-base) frozen by a publication; it is what reviewe
 The owner's description of the branch: summary, attention points, media, components, diagrams,
 symbols and their tests.
 
+**Attention point**:
+A place in the branch the owner asks reviewers to read closely, marked risky, unsure or breaking.
+
+**Component**:
+A part of the branch declared in the manifest, with the files it covers; the Code tab groups files
+by component.
+
+**Symbol**:
+A function, method or class the branch adds or changes, declared in the manifest with a summary and
+its tests.
+
 **Thread**:
 A discussion anchored to code lines, to a manifest block or to the whole review, with a status
 (open, fixed, disputed, resolved).
+
+**Open**:
+The thread waits for the owner: a fix, an answer or a dispute.
+
+**Fixed, to verify**:
+The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or
+reopens it.
+
+**Disputed**:
+The owner disagrees with the thread; a human decides who is right.
+
+**Resolved**:
+The reviewer who opened the thread is satisfied. It can still be reopened.
 
 **General thread**:
 A thread about the whole review rather than a code line or a manifest block, for findings with no

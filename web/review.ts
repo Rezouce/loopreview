@@ -19,6 +19,9 @@ import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, target
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
+import { autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, welcomeHTML, welcomeSeen } from "./onboarding.ts";
+import { HELP_TERMS, TERMS, termAttrs, termText, VERDICT_TERM } from "./terms.ts";
+import { mountTips } from "./tooltip.ts";
 
 interface FileState extends FileDiffModel {
   idx: number;
@@ -104,10 +107,13 @@ export function mountReview(
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     shown: new Set<number>(),
+    welcome: false,
+    sinceNote: false,
   };
 
   root.innerHTML = `<div class="app" id="rv">
     <div class="top" id="top"></div>
+    <div id="welcome"></div>
     <div id="body" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
     <div class="status" id="status"></div>
     <div id="layer"></div>
@@ -180,6 +186,8 @@ export function mountReview(
     });
     if (S.since && !S.data.since) S.since = false;
     if (first) {
+      S.welcome = !welcomeSeen(() => localStorage, S.data.me.name);
+      if (autoSince(S.data)) S.since = S.sinceNote = true;
       layout();
       S.panel = S.wide;
       S.view = app.clientWidth >= 1300 ? "split" : "unified";
@@ -289,6 +297,7 @@ export function mountReview(
   function render() {
     if (!S.data || !S.tab) return;
     renderTop();
+    renderWelcome();
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "overview" || S.tab === "architecture") ? docScroll() : null;
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
@@ -344,7 +353,7 @@ export function mountReview(
       shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Create the PR from the Activity tab">ready for PR</button>' : "",
       alertPillsHTML(d),
       arch
-        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
+        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture"${termAttrs("architecture-review", false)} title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
         : "",
     ].join("");
     const openOn = (tab: "overview" | "architecture") => threads().filter((t) => t.target && !t.draft && t.status !== "resolved" && targetTab(t.target) === tab).length;
@@ -355,12 +364,12 @@ export function mountReview(
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
       <span class="sp"></span>${participantChipsHTML(d)}
-      <button class="btn pri" data-act="send" ${d.review.state === "closed" ? 'disabled title="The review is closed: reopen it to submit."' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
+      ${sendHTML()}</div>
     <div class="t2">
       <div class="tabs">${tabBtn("overview", "Overview", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
         "activity",
         "Activity",
-        `<span class="tx">round </span>${s.round}/${s.maxRounds}`,
+        `<span${termAttrs("round", false)}><span class="tx">round </span>${s.round}/${s.maxRounds}</span>`,
       )}</div>
       ${
         S.tab === "code"
@@ -375,12 +384,43 @@ export function mountReview(
       <button class="ib${S.wrap ? " on" : ""}" data-act="wrap" title="Wrap lines (w)">↵</button>
       <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
       <button class="ib${S.panel ? " on" : ""}" data-act="panel" title="Comment list">${ICON_C} ${openCount()}</button>
-      <button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>`
-          : `<span class="sp"></span><span class="mut" style="font-size:11.5px">revision ${s.revision} · ${plural(d.commits.length, "commit")}</span>${
-              S.tab === "activity" ? "" : '<button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>'
+      <button class="ib" data-act="help" title="Help and keyboard shortcuts (?)" aria-label="Help">?</button>`
+          : `<span class="sp"></span><span class="mut" style="font-size:11.5px"><span class="term"${termAttrs("revision")}>revision ${s.revision}</span> · ${plural(d.commits.length, "commit")}</span>${
+              S.tab === "activity" ? "" : '<button class="ib" data-act="help" title="Help and keyboard shortcuts (?)" aria-label="Help">?</button>'
             }`
       }
     </div>`;
+  }
+
+  const note = () => {
+    const d = S.data!;
+    const p = plan();
+    return decisionNote({
+      me: d.me,
+      author: isAuthor(),
+      verdict: p.verdict,
+      architecture: p.scope === "architecture",
+      files: d.files,
+      threads: d.threads,
+      participants: d.review.participants,
+    });
+  };
+
+  function sendHTML() {
+    const d = S.data!;
+    const closed = d.review.state === "closed";
+    const lines = closed ? [] : note();
+    const btn = `<button class="btn pri" data-act="send" ${closed ? 'disabled title="The review is closed: reopen it to submit."' : lines.length ? 'aria-describedby="dnote"' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
+    return lines.length ? `<span class="sendw">${btn}${decisionNoteHTML(lines)}</span>` : btn;
+  }
+
+  function renderWelcome() {
+    const el = $("#welcome");
+    if (!el) return;
+    const d = S.data;
+    const since = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
+    const html = (S.welcome && d ? welcomeHTML() : "") + since;
+    if (el.innerHTML !== html) el.innerHTML = html;
   }
 
   function renderTree() {
@@ -992,8 +1032,8 @@ export function mountReview(
       <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Description</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
         <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">No description.</span>'}</div>
-        <div class="facts"><span>Owner: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
-          <span>Revision ${s.revision}</span><span>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
+        <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
+          <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span class="term"${termAttrs("round")}>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2><div class="board">${cols
         .map(
           ([label, color, list]) => `<div class="col" style="--kc:${color}"><h3><span class="dot"></span>${label}<span class="c">${list.length}</span></h3>
@@ -1017,7 +1057,7 @@ export function mountReview(
     const what =
       x.role === "author"
         ? `<span class="pill k-brand">${arch ? "architecture review request" : "owner's reply"}</span>`
-        : `${arch ? '<span class="pill k-brand">architecture</span>' : ""}<span class="pill ${VERDICT_CLASS[x.verdict]}">${VERDICT_LABEL[x.verdict]}</span>`;
+        : `${arch ? '<span class="pill k-brand">architecture</span>' : ""}<span class="pill ${VERDICT_CLASS[x.verdict]}"${termAttrs(VERDICT_TERM[x.verdict])}>${VERDICT_LABEL[x.verdict]}</span>`;
     const open = S.openRounds.has(x.id);
     const fb = S.feedback.get(x.id);
     return `<div class="ev"><span class="dot">✉</span><div><div class="line1">${who(x.author, true)}${what}
@@ -1043,9 +1083,13 @@ export function mountReview(
         ["click \"n tests\"", "symbol summary and its tests"],
         ["Overview and architecture"], ["n / p", "next / previous thread"], ["← / →", "before / after in an enlarged screenshot"], ["Esc", "close the panel"],
       ];
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Keyboard shortcuts</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      const words = HELP_TERMS.map((k) => `<dt>${esc(TERMS[k].label)}</dt><dd>${esc(termText(k) ?? "")}</dd>`).join("");
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Help" style="width:min(540px,100%)"><div class="mh"><h3>Help</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
+        <div class="hstart"><span>New here? Read the summary, read the code, then decide.</span><span class="sp"></span><button class="btn sm" data-act="welcome-show">Show the welcome card</button></div>
+        <h4 class="hsec">Keyboard shortcuts</h4>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
-        <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p></div></div>`;
+        <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p>
+        <details class="words"><summary>Words used in LoopReview</summary><dl>${words}</dl></details></div></div>`;
     } else if (S.modal === "pr" && S.pr) {
       const p = S.pr;
       let content: string;
@@ -1678,7 +1722,8 @@ export function mountReview(
     const d = S.data!;
     const n = d.publication?.n;
     if (what === "approve") {
-      if (!confirm(`Approve the owner's publication ${n}?\nYour verdict overrides the reviewers'; the owner is notified.`)) return;
+      const lines = decisionNote({ me: d.me, author: false, verdict: "approve", architecture: false, files: d.files, threads: d.threads, participants: d.review.participants });
+      if (!confirm(`Approve the owner's publication ${n}?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
       const uid = d.publication!.uid;
       await act(() => api.approve(id, uid), () => `Publication ${n} approved · owner notified`);
     } else {
@@ -1733,6 +1778,7 @@ export function mountReview(
 
   const onClick = async (e: MouseEvent) => {
     const a = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+    if (!(e.target as HTMLElement).closest(".sendw")) app.querySelector(".sendw.open")?.classList.remove("open");
     if (!a || !app.contains(a)) return;
     const act = a.dataset.act!;
     const tid = a.dataset.tid !== undefined ? Number(a.dataset.tid) : null;
@@ -1874,8 +1920,13 @@ export function mountReview(
         renderTop();
         renderDiff();
         break;
+      case "since-hide":
+        S.sinceNote = false;
+        renderWelcome();
+        break;
       case "since":
         S.since = !S.since;
+        S.sinceNote = false;
         render();
         toast(S.since ? "Only what changed since your last round" : "The whole diff");
         break;
@@ -1898,6 +1949,21 @@ export function mountReview(
         break;
       case "close":
         closeLayer();
+        break;
+      case "welcome-close":
+        S.welcome = false;
+        setWelcomeSeen(() => localStorage, me().name, true);
+        renderWelcome();
+        break;
+      case "welcome-show":
+        S.welcome = true;
+        setWelcomeSeen(() => localStorage, me().name, false);
+        closeLayer();
+        renderWelcome();
+        $<HTMLElement>("#welcome .welcome")?.scrollIntoView({ block: "nearest" });
+        break;
+      case "dnote":
+        a.closest(".sendw")?.classList.toggle("open");
         break;
       case "overlay":
         if (e.target === a) closeLayer();
@@ -2296,6 +2362,7 @@ export function mountReview(
   document.addEventListener("input", onInput);
   document.addEventListener("keydown", onKey);
   window.addEventListener("resize", onResize);
+  const unmountTips = mountTips(app);
 
   void load(true);
 
@@ -2321,6 +2388,7 @@ export function mountReview(
       document.removeEventListener("input", onInput);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
+      unmountTips();
     },
   };
 }
