@@ -25,7 +25,8 @@ a reviewer's latest round often checks only the delta of the last publication, w
 With no reviewer at all the card says so in one line.
 
 When the latest round has no checks, the row also gives the earlier rounds on the current manifest, newest first, one
-line each labelled with its revision (their checks, or the lead of their body, clamped to two lines), at most three;
+line each labelled with its revision and marked "changes" when it requested them (their checks with their results,
+so that a failure never reads like a pass, or the lead of their body, clamped to two lines), at most three;
 the rest stays under "more". A prose-only reviewer's follow-up ("the two fixes answer the threads") says nothing of
 the verification its first round did, and the card would otherwise hide it. Rounds before the current manifest
 reviewed a branch the owner has since described differently, so they stay folded.

@@ -94,7 +94,7 @@ describe("earlier rounds shown inline", () => {
   const rounds = () => [
     round(reader, { at: at(1), revision: 1, verdict: "changes", body: "Ran the suite and drove the UI in Chrome. Found a bug." }),
     round(reader, { at: at(3), revision: 2, verdict: "changes", body: "Ran the tests again: 2 fail." }),
-    round(reader, { at: at(4), revision: 3, body: "Re-ran the failing tests: they pass.", checks: [{ how: "ran", what: "npm test" }, { how: "read", what: "the fix" }] }),
+    round(reader, { at: at(4), revision: 3, body: "Re-ran the failing tests.", checks: [{ how: "ran", what: "npm test", result: "2 fail" }, { how: "read", what: "the fix" }] }),
     round(reader, { at: at(5), revision: 4, body: "Read the diff since revision 3." }),
     round(reader, { at: at(6), revision: 5, body: "The two fixes answer the threads." }),
   ];
@@ -122,7 +122,11 @@ describe("earlier rounds shown inline", () => {
     const html = checksCardHTML(rows);
     expect(html.match(/class="crec"/g)).toHaveLength(3);
     expect(html).toContain('<span class="crev">revision 4</span><div class="crl">Read the diff since revision 3.</div>');
-    expect(html).toContain('<span class="crev">revision 3</span><div class="crl">npm test; the fix</div>');
+    // Each check keeps its result, so a failure does not read like a pass.
+    expect(html).toContain('<span class="crev">revision 3</span><div class="crl">npm test → 2 fail; the fix</div>');
+    // A round that requested changes is marked on its line, and only that one.
+    expect(html).toMatch(/<span class="crev">revision 2<\/span><span class="pill k-fix crv"[^>]*>changes<\/span><div class="crl">Ran the tests again: 2 fail\.<\/div>/);
+    expect(html.match(/class="pill k-fix crv"/g)).toHaveLength(1);
     expect(html).toContain(">more · 1 older round</button>");
     expect(html).not.toContain("Ran the suite and drove the UI");
     // Opened, every earlier round is shown whole and the one-line versions go away.

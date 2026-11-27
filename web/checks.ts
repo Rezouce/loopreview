@@ -135,10 +135,15 @@ function roundShort(x: CheckedRound): string {
   return '<div class="mut cnone">No message and no checks in this round.</div>';
 }
 
-/** An earlier round on one line: its revision, then what it checked or the lead of its body. */
+/**
+ * An earlier round on one line: its revision, marked when it requested changes, then what it checked with the results,
+ * or the lead of its body. A failed check must not read like a pass.
+ */
 function recentHTML(e: CheckedRound): string {
-  const text = e.checks.length ? esc(e.checks.map((c) => c.what).join("; ")) : e.lead ? md(e.lead) : '<span class="mut">No message.</span>';
-  return `<div class="crec" title="${esc(VERDICT_LABEL[e.verdict])} on revision ${e.revision}, ${ago(e.at)}"><span class="crev">revision ${e.revision}</span><div class="crl">${text}</div></div>`;
+  const checks = e.checks.map((c) => `${esc(c.what)}${c.result ? ` → ${esc(c.result)}` : ""}`).join("; ");
+  const text = checks || (e.lead ? md(e.lead) : '<span class="mut">No message.</span>');
+  const mark = e.verdict === "changes" ? `<span class="pill k-fix crv"${termAttrs(VERDICT_TERM.changes)}>changes</span>` : "";
+  return `<div class="crec" title="${esc(VERDICT_LABEL[e.verdict])} on revision ${e.revision}, ${ago(e.at)}"><span class="crev">revision ${e.revision}</span>${mark}<div class="crl">${text}</div></div>`;
 }
 
 function rowHTML(row: CheckedRow, open: boolean): string {
