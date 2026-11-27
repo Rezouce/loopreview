@@ -104,7 +104,7 @@ export function stepLabel(mv: ManifestView, id: string): string | null {
 /** Files that appeared in the diff since the manifest and that no component covers. */
 export function undescribedFiles(mv: ManifestView | null, view: Grouping): Set<string> {
   if (!mv || mv.behind <= 0) return new Set();
-  return new Set(mv.newFiles.filter((p) => groupOf(view, mv, p) === null));
+  return new Set((mv.newFiles ?? []).filter((p) => groupOf(view, mv, p) === null));
 }
 
 export interface AttentionUi {
