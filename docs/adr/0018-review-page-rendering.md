@@ -8,6 +8,14 @@ The cursor and the selection are applied to the page after each render, never wr
 HTML, so moving the cursor rebuilds nothing. A remote change reloads the review unless the user is
 typing.
 
+The diff layout defaults to "auto": side by side only when the diff element itself is at least 1000px
+wide (two columns of about 60 characters with their gutters), unified otherwise. It measures the diff, not
+the window, because the file tree and a docked comments panel take room the window width does not show;
+a `ResizeObserver` on the diff redraws it when that width crosses the threshold, whatever caused it
+(window resize, panel opened or closed). A layout picked in the View menu wins over "auto". The layout
+and line wrap are remembered per browser in `localStorage`, like the file grouping, and every read or
+write is wrapped in `try`/`catch` so a blocked storage falls back to the defaults.
+
 Invisible and bidirectional control characters are shown in code as visible `U+XXXX` labels, because
 they can hide what the code does.
 

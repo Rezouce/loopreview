@@ -74,7 +74,12 @@ lr serve          # opens http://127.0.0.1:4747
   its tests, which you can expand and comment on.
 - The Activity tab shows the history of rounds and the state of the threads.
 - The page updates itself when an agent writes or a commit comes in.
-- Shortcuts: `j`/`k` line, `n`/`p` hunk, `]`/`[` file, `c` comment, `v` viewed, `?` help.
+- In the Code tab, the "View" menu holds the file grouping, the diff layout, line wrap and the
+  comments panel. The layout is "Auto" by default: side by side when the diff has room for two
+  columns, unified when the window is small or the tree and the comments panel take the room.
+  "Unified" or "Side by side" forces one. These choices are remembered in the browser.
+- Shortcuts: `j`/`k` line, `n`/`p` hunk, `]`/`[` file, `c` comment, `v` viewed, `u` layout, `w` wrap,
+  `?` help (the full list; a one-line tip mentions it the first time).
 
 The UI runs on 127.0.0.1 only, with git's `user.name` identity. The human has no key: they
 comment and submit their rounds from the UI, and their verdict on the last publication
