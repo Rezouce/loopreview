@@ -469,7 +469,7 @@ export function mountReview(
       }
     }
     if (!S.files.length) blocks.push(["empty", '<div class="empty"><h3>No differences</h3>The reviewed branch changes no file compared to the base.</div>']);
-    else if (!blocks.length) blocks.push(["empty", '<div class="empty">No file matches.</div>']);
+    else if (!secs.some((sec) => sec.files.length)) blocks.push(["empty", '<div class="empty">No file matches.</div>']);
     let h = "";
     const placed = placedSymbols();
     const lined = threads().filter((t) => !t.target && !panelSpot(t, placed));

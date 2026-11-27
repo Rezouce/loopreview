@@ -71,7 +71,7 @@ export function attentionByFile(mv: ManifestView, view: Grouping, files: Pick<Fi
     const refs = pointRefs(a, mv, files);
     for (const p of refs.paths) add(p, i);
     for (const c of refs.components) {
-      if (refs.paths.some((p) => groupOf(view, mv, p) === c)) continue;
+      if (refs.paths.some((p) => shown.has(p) && groupOf(view, mv, p) === c)) continue;
       const first = order.find((p) => groupOf(view, mv, p) === c);
       if (first) add(first, i);
     }

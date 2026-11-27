@@ -81,6 +81,11 @@ describe("UI: attention points in the code", () => {
     expect(by.has("config/reference.php")).toBe(false);
   });
 
+  it("keeps a point that names a component and one of its hidden files, above the first shown file of the component", () => {
+    const by = attentionByFile(mv(), view, files, ["composer.json", "src/a.php"]);
+    expect(by.get("composer.json")).toEqual([1, 2]);
+  });
+
   it("works without code groups, from the components' patterns", () => {
     const by = attentionByFile(mv(), { codeGroups: null }, files, paths);
     expect(by.get("composer.json")).toEqual([2]);
