@@ -250,7 +250,10 @@ function attentionSection(d: ContextData, o: string[]) {
   for (const a of d.attention) {
     o.push(`- **Point ${a.index}** (${ATTENTION_LABEL[a.level]}): ${oneLine(a.text)}`);
     const shown = reviewer ? a.answers.filter((x) => x.pid === d.you.pid) : a.answers;
-    for (const x of shown) o.push(`  - ${reviewer ? "Your answer" : x.name}: **${ANSWER_LABEL[x.answer]}**${x.note ? `. ${oneLine(x.note)}` : ""}`);
+    for (const x of shown) {
+      const older = x.revision < d.published.revision ? ` (given on revision ${x.revision})` : "";
+      o.push(`  - ${reviewer ? "Your answer" : x.name}: **${ANSWER_LABEL[x.answer]}**${older}${x.note ? `. ${oneLine(x.note)}` : ""}`);
+    }
     if (reviewer && !shown.length) o.push("  - Your answer: **to give in your round**");
     if (!reviewer && a.missing.length) o.push(`  - No answer yet from: ${a.missing.map((x) => x.name).join(", ")}`);
   }

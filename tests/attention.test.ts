@@ -159,7 +159,9 @@ describe("reviewer answers to attention points", () => {
     const ctx = buildContext(reviews, fresh(r));
     expect(ctx.data.toAnswer).toEqual([0, 2]);
     expect(ctx.markdown).toContain("Still to answer: point 0, point 2.");
-    expect(ctx.markdown).toContain("- **Point 1** (unsure): The suite ran under PHP 8.5 only.\n  - Your answer: **not verified**. No PHP 8.4.");
+    expect(ctx.markdown).toContain(
+      "- **Point 1** (unsure): The suite ran under PHP 8.5 only.\n  - Your answer: **not verified** (given on revision 1). No PHP 8.4.",
+    );
     expect(ctx.data.next.example).toMatchObject({
       attention: [
         { point: 0, answer: "verified" },

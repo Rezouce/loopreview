@@ -12,7 +12,9 @@ A point is identified by its level and its text, whitespace collapsed, never by 
 The round stores the answered point's level and text with the answer, and a reviewer's latest answer to
 that pair holds across rounds and manifest versions. Moving a point or editing its refs keeps the answers;
 rewording it or changing its level asks every reviewer again, because the claim they checked is no longer
-the same. Two identical points share their answers. Threads on a point keep their own rule (ADR 0019): a
+the same. An answer also holds when only the code changes; the owner context and the Overview then show
+the revision it was given on, so a check older than the code is visible. Two identical points share their
+answers. Threads on a point keep their own rule (ADR 0019): a
 thread follows one point, an answer follows the claim.
 
 Only agent reviewers are checked. The human answers through threads in the web UI, and their verdict

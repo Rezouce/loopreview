@@ -21,6 +21,13 @@ describe("UI: attention point answers", () => {
     expect(html.indexOf("alice")).toBeLessThan(html.indexOf("carol"));
   });
 
+  it("marks an answer given on an earlier revision than the published one", () => {
+    const p = point({ answers: [{ pid: "a", name: "alice", answer: "verified", note: null, at: "", revision: 1 }] });
+    expect(answersHTML(p, 3)).toContain('<b>alice</b><span class="mut" title="The code may have changed since this answer">on revision 1</span>');
+    expect(answersHTML(p, 1)).not.toContain("on revision");
+    expect(answersHTML(p)).not.toContain("on revision");
+  });
+
   it("shows nothing without reviewers", () => {
     expect(answersHTML(point())).toBe("");
     expect(answersHTML(undefined)).toBe("");
