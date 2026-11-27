@@ -64,7 +64,7 @@ export const TERMS = {
     glossary: true,
     text: "A thread about the whole review rather than a code line or a manifest block, for findings with no known location (a UI bug, a performance problem).",
   },
-  open: { label: "Open", glossary: true, text: "The thread waits for the owner: a fix, an answer or a dispute." },
+  open: { label: "Open", glossary: true, text: "The thread is not settled: it waits for the owner's fix or answer, or, once the owner has answered, for the reviewer." },
   fixed: {
     label: "Fixed, to verify",
     glossary: true,

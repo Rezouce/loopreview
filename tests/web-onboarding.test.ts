@@ -6,6 +6,7 @@ import { ATTENTION_LEVELS, type Actor, type Comment, type ThreadStatus, type Thr
 import {
   autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, sinceText, welcomeHTML, welcomeKey, welcomeSeen, type DecisionInput,
 } from "../web/onboarding.ts";
+import { ATTENTION_LABEL } from "../src/core/manifest.ts";
 import { HELP_TERMS, KIND_TERM, LEVEL_TERM, STATUS_TERM, TERMS, termAttrs, termText, VERDICT_TERM } from "../web/terms.ts";
 import { STATUS_LABEL, VERDICT_LABEL } from "../web/ui.ts";
 
@@ -143,7 +144,7 @@ describe("term definitions", () => {
   it("cover every thread status, verdict and attention level under the label the UI shows", () => {
     for (const [s, label] of Object.entries(STATUS_LABEL)) expect(TERMS[STATUS_TERM[s as ThreadStatus]].label).toBe(label);
     for (const [v, label] of Object.entries(VERDICT_LABEL)) expect(TERMS[VERDICT_TERM[v as Verdict]].label).toBe(label);
-    for (const l of ATTENTION_LEVELS) expect(termText(LEVEL_TERM[l])).toBeTruthy();
+    for (const l of ATTENTION_LEVELS) expect(TERMS[LEVEL_TERM[l]].label.toLowerCase()).toBe(ATTENTION_LABEL[l]);
   });
 
   it("make a plain element focusable and a button only described", () => {

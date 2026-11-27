@@ -68,7 +68,8 @@ A discussion anchored to code lines, to a manifest block or to the whole review,
 (open, fixed, disputed, resolved).
 
 **Open**:
-The thread waits for the owner: a fix, an answer or a dispute.
+The thread is not settled: it waits for the owner's fix or answer, or, once the owner has answered,
+for the reviewer.
 
 **Fixed, to verify**:
 The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or
