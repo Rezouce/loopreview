@@ -55,6 +55,10 @@ describe("threadTitle", () => {
     expect(threadTitle("````md\n```\ninner\n```\n````\nAfter the block.")).toBe("After the block");
     expect(threadTitle("```\nnever closed\nstill code")).toBe("");
   });
+  it("reads Windows line endings and takes inline triple backticks as code, not a fence", () => {
+    expect(threadTitle("```\r\ncode\r\n```\r\nWin text.")).toBe("Win text");
+    expect(threadTitle("```ts x``` is wrong. More.")).toBe("ts x is wrong");
+  });
   it("does not cut on a common abbreviation", () => {
     expect(threadTitle("Use e.g. foo here. Then more.")).toBe("Use e.g. foo here");
     expect(threadTitle("Cache, logs, etc. are kept. Second.")).toBe("Cache, logs, etc. are kept");

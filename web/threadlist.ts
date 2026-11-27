@@ -20,8 +20,9 @@ const ABBREVIATION = /(^|[\s(])(e\.g|i\.e|etc|vs|cf|approx)$/i;
 function outsideFences(body: string): string[] {
   const out: string[] = [];
   let fence = "";
-  for (const line of body.split("\n")) {
-    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+  for (const line of body.split(/\r?\n/)) {
+    // A backtick fence has no backtick after it on its line: "```ts x``` is wrong" is inline code.
+    const m = /^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$/.exec(line);
     if (fence) {
       if (m && m[1]![0] === fence[0] && m[1]!.length >= fence.length && !m[2]!.trim()) fence = "";
     } else if (m) fence = m[1]!;
