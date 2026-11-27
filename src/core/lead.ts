@@ -62,7 +62,8 @@ export function cutSummary(text: string, max = SUMMARY_MAX): SummaryParts {
       const p = cutParagraph(intro, max);
       return { lead: p.lead, details: [p.rest, ...list].filter(Boolean).join("\n\n") };
     }
-    const lead = [intro, outline(listed.items, max - intro.length)].filter(Boolean).join("\n\n");
+    // An intro with no room left for even one item leads alone (2 is the blank line between them).
+    const lead = [intro, outline(listed.items, max - intro.length - (intro ? 2 : 0), !intro)].filter(Boolean).join("\n\n");
     // A list that opens the summary is folded whole: the outline only names its items.
     return { lead, details: (intro ? list : blocks).join("\n\n") };
   }
@@ -92,19 +93,24 @@ function listBody(block: string): string {
 
 const LABEL = /^(\*\*|__)(.+?)\1/;
 
-/** Each item by its bold label, or else by its first sentence, as long as they fit; "…" says some were left out. */
-function outline(items: string[], room: number): string {
+/**
+ * Each item by its bold label, or else by its first sentence, as long as they fit in room with the "…" that says
+ * some were left out. Empty when no item fits, unless keepOne: a list that opens the summary names at least one.
+ */
+function outline(items: string[], room: number, keepOne: boolean): string {
   const heads = items.map((it) => {
     const label = LABEL.exec(it)?.[2];
     return (label ?? splitSentences(it)[0] ?? it).trim().replace(/[:.]$/, "");
   });
   const kept: string[] = [];
   let used = 0;
-  for (const h of heads) {
-    if (kept.length && used + h.length + 3 > room) break;
+  for (const [i, h] of heads.entries()) {
+    const more = i < heads.length - 1 ? 4 : 0;
+    if ((kept.length || !keepOne) && used + h.length + 3 + more > room) break;
     kept.push(h);
     used += h.length + 3;
   }
+  if (!kept.length) return "";
   if (kept.length < heads.length) kept.push("…");
   return kept.map((h) => `- ${h}`).join("\n");
 }

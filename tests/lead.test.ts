@@ -118,6 +118,16 @@ describe("cutting an older summary into a lead and details", () => {
     expect(cutSummary(`${s1} ${s2} These are:\n\n- one\n- two`)).toEqual({ lead: s1, details: `${s2} These are:\n\n- one\n- two` });
   });
 
+  it("leads with the intro alone when no item fits after it, and keeps the lead within the limit", () => {
+    const intro = `${"x".repeat(280)}:`;
+    const list = `- **${"Long label ".repeat(5).trim()}**: ${words(20)}\n- **Two**: ${words(20)}`;
+    expect(cutSummary(`${intro}\n\n${list}`)).toEqual({ lead: intro, details: list });
+    const near = `${"x".repeat(250)}:`;
+    const { lead } = cutSummary(`${near}\n\n- **Short**: ${words(20)}\n- **${"Long label ".repeat(5).trim()}**: ${words(20)}`);
+    expect(lead).toBe(`${near}\n\n- Short\n- …`);
+    expect(lead.length).toBeLessThanOrEqual(SUMMARY_MAX);
+  });
+
   it("names only the items that fit, and says some were left out", () => {
     const items = Array.from({ length: 30 }, (_, i) => `- **Item number ${i}**: ${words(5)}`).join("\n");
     const { lead, details } = cutSummary(items);
