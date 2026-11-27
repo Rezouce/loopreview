@@ -12,7 +12,8 @@ format, not its content: reviewers judge whether it is true.
 - In a `code` review: one symbol per function, method or class added or changed, with its tests
   and one explanation per test. Top-level code (a script) is a symbol too: name it after the
   file (`cli.js`).
-- Honest attention points: what you are unsure about, what is risky, what breaks.
+- Honest attention points, each of the right kind (see below): the decisions a human should
+  make, what is risky or breaks, and, apart, the notes about the review itself.
 
 An `architecture` review has everything except `symbols`, and the branch may have no commit yet.
 A `code` review needs at least one commit.
@@ -25,8 +26,11 @@ A `code` review needs at least one commit.
   "review": "code",
   "summary": "Readers can comment on an article. Comments are shown under the article.",
   "attention": [
-    { "level": "risk", "text": "The migration drops the legacy_id column.", "refs": ["comments", "db/migrations/0042.sql"] },
-    { "level": "unsure", "text": "No pagination beyond 500 comments.", "refs": ["src/comments/service.ts#CommentService.list"] }
+    { "kind": "decision", "text": "Comments are shown oldest first. Newest first suits long threads better, but breaks the reading order of a discussion.",
+      "options": ["Oldest first", "Newest first"], "choice": "Oldest first", "refs": ["comments"] },
+    { "kind": "risk", "level": "risk", "text": "The migration drops the legacy_id column.", "refs": ["comments", "db/migrations/0042.sql"] },
+    { "kind": "risk", "level": "unsure", "text": "No pagination beyond 500 comments.", "refs": ["src/comments/service.ts#CommentService.list"] },
+    { "kind": "note", "text": "Another branch (feat/moderation) edits src/comments/service.ts at the same time: expect a merge." }
   ],
   "media": [
     { "id": "article-page", "title": "Article page", "caption": "The list under the article.",
@@ -60,12 +64,27 @@ A `code` review needs at least one commit.
 ## Format rules
 
 - `version` (1) and `review` (`architecture` or `code`) are required. Everything else is optional.
-- `attention[]`: `level` is `risk`, `unsure` or `breaking`, and `text` is required. `refs` cites
-  components, files or `path#Symbol`. Every reviewer must answer every point (verified, not
-  verified, out of scope) before approving or requesting changes, and an answer holds as long as
-  the point's level and text stay the same: change them only when the point really changed, since
-  that asks every reviewer for a new answer. Moving a point or editing its `refs` keeps the
-  answers. An answer given on an earlier revision shows that revision.
+- `attention[]`: `text` is required, and `kind` is `decision`, `risk` (the default) or `note`.
+  `refs` cites components, files or `path#Symbol`.
+  - `risk`: something to check. `level` is required: `risk`, `unsure` or `breaking`.
+  - `decision`: a choice a human should make or confirm (a threshold, a default, a naming, a
+    trade-off, how to label a version bump). Write the question and why it is open in `text`.
+    `options` lists the answers (2 or more short strings, 120 characters at most), and `choice`
+    is the one you picked, which must be one of the options; leave `choice` out when you have no
+    preference. `level` is optional (`breaking` for a choice that breaks something on purpose).
+    The UI shows decisions first, under "To decide".
+  - `note`: a fact about the review itself, not about the code: other branches or agents
+    editing the same files, commits inherited from a base or a sibling branch, tests slowed down
+    by the machine load, a step you could not run here. A note has no `level`, takes no answer,
+    and the UI folds it under "Owner's notes". Process facts are always notes, never risks: a
+    risk that is not about the code wastes every reviewer's time.
+
+  Every reviewer must answer every decision and risk (verified, not verified, out of scope)
+  before approving or requesting changes. An answer holds as long as the point's kind, level and
+  text, and a decision's choice, stay the same: change them only when the point really changed,
+  since that asks every reviewer for a new answer. Moving a point, editing its `refs` or a
+  decision's `options` keeps the answers. An answer given on an earlier revision shows that
+  revision.
 - `media[]`: `id` and `title` are required, plus `before` and/or `after`. Paths are relative to
   the JSON file. Accepted types: png, jpg, jpeg, gif, webp, mp4, webm (no svg). `lr` warns above
   10 MB and refuses above 100 MB. Once published, paths become media ids in the manifest of your

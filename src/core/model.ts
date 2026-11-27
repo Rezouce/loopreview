@@ -124,11 +124,14 @@ export interface Round {
 export type AttentionAnswer = "verified" | "not-verified" | "out-of-scope";
 export const ATTENTION_ANSWERS: AttentionAnswer[] = ["verified", "not-verified", "out-of-scope"];
 
-// A reviewer's answer to one attention point, with the point's level and text at the time of the answer:
-// they identify the point across manifest versions (see attention.ts).
+// A reviewer's answer to one attention point, with what identified the point at the time of the answer
+// (its kind, level, text and, for a decision, the owner's choice): they identify the point across manifest
+// versions (see attention.ts). `kind` is absent for a risk, the kind of every point before kinds existed.
 export interface AttentionReply {
-  level: AttentionLevel;
+  kind?: "decision";
+  level?: AttentionLevel;
   text: string;
+  choice?: string;
   answer: AttentionAnswer;
   note?: string;
 }
@@ -144,8 +147,11 @@ export interface AttentionAnswerView {
 
 export interface AttentionPointView {
   index: number;
-  level: AttentionLevel;
+  kind: AttentionKind;
+  level: AttentionLevel | null;
   text: string;
+  options: string[];
+  choice: string | null;
   refs: string[];
   answers: AttentionAnswerView[];
   missing: { pid: Uid; name: string }[];
@@ -158,10 +164,21 @@ export const CHANGE_STATUSES: ChangeStatus[] = ["added", "modified", "removed"];
 export type DiagramStatus = ChangeStatus | "unchanged";
 export const DIAGRAM_STATUSES: DiagramStatus[] = ["added", "modified", "removed", "unchanged"];
 
+// What an attention point asks of a human: a decision to make, a risk to check (the default, and the
+// kind of every point written before kinds existed), or an owner's note that asks nothing (parallel
+// branches, inherited commits, machine load).
+export type AttentionKind = "decision" | "risk" | "note";
+export const ATTENTION_KINDS: AttentionKind[] = ["decision", "risk", "note"];
+
+// `level` is required for a risk, optional for a decision and absent from a note. `options` and `choice`
+// belong to a decision: the possible answers, and the one the owner picked.
 export interface ManifestAttention {
-  level: AttentionLevel;
+  kind?: AttentionKind;
+  level?: AttentionLevel;
   text: string;
   refs?: string[];
+  options?: string[];
+  choice?: string;
 }
 
 export interface ManifestMedia {

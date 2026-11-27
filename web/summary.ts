@@ -1,7 +1,7 @@
-import type { AttentionAnswer, AttentionLevel, AttentionPointView, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
+import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { ANSWER_LABEL } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
-import { ATTENTION_LABEL, componentOf } from "../src/core/manifest.ts";
+import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
@@ -41,24 +41,58 @@ export const attentionPending = (a: AttentionAnswer | null) => a === null || a =
 
 export interface AttentionRow {
   index: number;
-  level: AttentionLevel;
+  kind: AttentionKind;
+  level: AttentionLevel | null;
   text: string;
   refs: string[];
+  options: string[];
+  choice: string | null;
   threads: { id: number; status: ThreadStatus }[];
+  /** Always null for a note: it takes no answer. */
   answer: AttentionAnswer | null;
 }
 
 export function attentionRows(v: SummaryView): AttentionRow[] {
   return (v.manifest?.current.data.attention ?? []).map((a, index) => ({
     index,
-    level: a.level,
+    kind: kindOf(a),
+    level: a.level ?? null,
     text: a.text,
     refs: a.refs ?? [],
+    options: a.options ?? [],
+    choice: a.choice ?? null,
     threads: threadsOn(v.threads, { type: "attention", index })
       .filter((t) => !t.draft)
       .map((t) => ({ id: t.id, status: t.status })),
-    answer: attentionAnswer(v, index),
+    answer: kindOf(a) === "note" ? null : attentionAnswer(v, index),
   }));
+}
+
+/**
+ * A decision is the human's to make: the agents' answers do not make it for them. It waits for the viewer
+ * until they answered it themselves (an agent reviewer), opened a thread on it, or sent a round after this
+ * manifest was published (approving goes with the owner's choices).
+ */
+export function decisionPending(v: SummaryView, r: Pick<AttentionRow, "index">): boolean {
+  const mine = myAnswer(v, r.index);
+  if (mine) return false;
+  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && sameActor(t.author, v.me))) return false;
+  const since = v.manifest?.current.at;
+  return !(since && v.review.rounds.some((x) => sameActor(x.author, v.me) && Date.parse(x.at) >= Date.parse(since)));
+}
+
+const myAnswer = (v: SummaryView, index: number) => (v.me.pid ? v.attention?.[index]?.answers.find((a) => a.pid === v.me.pid) : undefined);
+
+/** The rows split as the Summary shows them: decisions first, then risks, and the owner's notes apart. */
+export function rowsByKind(rows: AttentionRow[]): Record<AttentionKind, AttentionRow[]> {
+  return { decision: rows.filter((r) => r.kind === "decision"), risk: rows.filter((r) => r.kind === "risk"), note: rows.filter((r) => r.kind === "note") };
+}
+
+/** A decision's options as shown, the owner's choice marked; a choice outside the options (or with none) comes last. */
+export function decisionOptions(r: Pick<AttentionRow, "options" | "choice">): { text: string; chosen: boolean }[] {
+  const out = r.options.map((o) => ({ text: o, chosen: o === r.choice }));
+  if (r.choice && !r.options.includes(r.choice)) out.push({ text: r.choice, chosen: true });
+  return out;
 }
 
 // ---- Reading path ----
@@ -201,7 +235,10 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
   const owner = isOwner(v.review, v.me);
   const waiting = waitingFor({ participants: v.review.participants, threads: v.threads }, v.me).sort((a, b) => a.id - b.id);
   if (!owner) {
-    const att = rows.filter((r) => attentionPending(r.answer)).length;
+    // Notes ask nothing of anyone: only decisions and risks count.
+    const decisions = rows.filter((r) => r.kind === "decision" && decisionPending(v, r)).length;
+    const att = rows.filter((r) => r.kind === "risk" && attentionPending(r.answer)).length;
+    if (decisions) out.push({ text: `${plural(decisions, "decision")} to make` });
     if (att) out.push({ text: `${plural(att, "attention point")} not verified` });
     const left = v.files.filter((f) => !f.viewed).length;
     if (left) out.push({ text: `${plural(left, "file")} not viewed`, act: { tab: "code" } });
@@ -268,22 +305,61 @@ export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPo
   return `<div class="foryou" style="--kc:var(--${tone})"><div>${lead}</div>${sinceLine}</div>`;
 }
 
-function attentionHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
-  if (!rows.length) return "";
+function levelPill(level: AttentionLevel | null) {
+  return level ? `<span class="pill"${termAttrs(LEVEL_TERM[level])}>${ATTENTION_LABEL[level]}</span>` : "";
+}
+
+function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string): string {
   const mv = ctx.view.manifest!;
-  return `<section class="card"><h2><span class="term"${termAttrs("attention")}>Attention points</span> <span class="c">${rows.length}</span></h2><div class="apts">${rows
-    .map((r) => {
-      const target = { type: "attention" as const, index: r.index };
-      const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files, ctx.hasDiagrams)).join("");
-      const answer = r.answer
+  const target = { type: "attention" as const, index: r.index };
+  const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files, ctx.hasDiagrams)).join("");
+  const answer =
+    r.kind === "note"
+      ? ""
+      : r.answer
         ? `<span class="pill ${ANSWER_CLASS[r.answer]}">${ANSWER_LABEL[r.answer]}</span>`
         : '<span class="pill k-none" title="No reviewer answered this point yet">no answer</span>';
-      const state = r.threads.length ? r.threads.map(threadPill).join("") : '<span class="mut">no thread</span>';
-      return `<div class="apt att lv-${r.level}" id="b-attention-${r.index}"><div class="srh"><span class="pill"${termAttrs(LEVEL_TERM[r.level])}>${ATTENTION_LABEL[r.level]}</span><span class="mut">${r.index + 1}</span>
+  const state = r.threads.length ? r.threads.map(threadPill).join("") : r.kind === "note" ? "" : '<span class="mut">no thread</span>';
+  const answers = r.kind === "note" ? "" : answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);
+  const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
+  return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="srh">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>
         <span class="sp"></span><span class="sstate">${state}${answer}</span>${commentBtn(target)}</div>
-        <div class="desc">${md(r.text)}</div>${refs ? `<div class="refs">${refs}</div>` : ""}${answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision)}${ctx.block(target)}</div>`;
-    })
+        <div class="desc">${md(r.text)}</div>${body}${refs ? `<div class="refs">${refs}</div>` : ""}${answers}${ctx.block(target)}</div>`;
+}
+
+function choicesHTML(r: AttentionRow): string {
+  const opts = decisionOptions(r);
+  if (!opts.length) return '<div class="dnone mut">No choice from the owner: you decide.</div>';
+  return `<ul class="dopts" aria-label="Options">${opts
+    .map((o) =>
+      o.chosen
+        ? `<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">${esc(o.text)}</span><span class="pill k-ok">owner's choice</span></li>`
+        : `<li><span class="dmark" aria-hidden="true"></span><span class="dtext">${esc(o.text)}</span></li>`,
+    )
+    .join("")}</ul>${r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>'}`;
+}
+
+function decisionsHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
+  if (!rows.length) return "";
+  return `<section class="card sdecide"><h2><span class="term"${termAttrs("a-decision")}>To decide</span> <span class="c">${rows.length}</span></h2>
+    <p class="mut sline">Choices the owner made, or left open, that are yours to make. Comment on one to disagree or to choose.</p><div class="apts">${rows
+      .map((r) => pointHTML(ctx, r, `<span class="pill k-brand">decision</span>${levelPill(r.level)}`, choicesHTML(r)))
+      .join("")}</div></section>`;
+}
+
+function risksHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
+  if (!rows.length) return "";
+  return `<section class="card"><h2><span class="term"${termAttrs("attention")}>Attention points</span> <span class="c">${rows.length}</span></h2><div class="apts">${rows
+    .map((r) => pointHTML(ctx, r, levelPill(r.level ?? "risk"), ""))
     .join("")}</div></section>`;
+}
+
+function notesHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
+  if (!rows.length) return "";
+  // Folded, unless one of them has a thread: then it is part of the discussion.
+  const open = rows.some((r) => r.threads.length) ? " open" : "";
+  return `<details class="card snotes"${open}><summary><span class="term"${termAttrs("a-note")}>Owner's notes</span> <span class="c">${rows.length}</span>
+    <span class="mut">about the review itself, nothing to check</span></summary><div class="apts">${rows.map((r) => pointHTML(ctx, r, "", "")).join("")}</div></details>`;
 }
 
 // The row's pill already says "no answer": the list under the point only shows the answers given.
@@ -356,9 +432,10 @@ export function summaryHTML(ctx: SummaryCtx): string {
     ${ctx.block({ type: "summary" })}</section>`);
   parts.push(generalHTML(ctx));
 
-  const att = attentionHTML(ctx, rows);
+  const kinds = rowsByKind(rows);
+  const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
   const path = pathHTML(ctx, readingPath(v));
-  parts.push(att ? `<div class="sgrid">${att}${path}</div>` : path);
+  parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${path}</div>` : path);
 
   const media = m?.media ?? [];
   if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl));

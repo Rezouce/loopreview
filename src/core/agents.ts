@@ -2,11 +2,11 @@ import {
   lastPublication, limitedPublications, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
-import { ANSWER_SYNTAX, NOTE_MAX, needsAnswers, pointKey, unanswered } from "./attention.ts";
-import { ATTENTION_LABEL, formatIssues, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
+import { ANSWER_SYNTAX, NOTE_MAX, needsAnswers, pointKey, replyId, takesAnswer, unanswered } from "./attention.ts";
+import { ATTENTION_LABEL, formatIssues, kindOf, pointLabel, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
 import { importMedia } from "./media.ts";
 import type {
-  Actor, AttentionAnswer, AttentionReply, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
+  Actor, AttentionAnswer, AttentionReply, Kind, Manifest, ManifestAttention, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
 } from "./model.ts";
 import { ATTENTION_ANSWERS, INPUT_KINDS, VERDICTS } from "./model.ts";
 import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
@@ -387,7 +387,7 @@ export class Agents {
         const a = points[i]!;
         issues.add(
           "attention",
-          `point ${i} (${ATTENTION_LABEL[a.level]}: "${clip(a.text)}") has no answer from you: add ` +
+          `point ${i} (${pointLabel(a)}: "${clip(a.text)}") has no answer from you: add ` +
             `{"point": ${i}, "answer": "verified", "note": "what you checked"} (answer: ${ANSWER_SYNTAX.replace(/, (?=[^,]*$)/, " or ")})`,
         );
       }
@@ -563,6 +563,9 @@ function reviewerAnswers(o: Obj, m: Manifest | null, known: boolean, issues: Iss
     if (!Number.isInteger(i) || (i as number) < 0) issues.add(`${p}.point`, `expected the index of an attention point in the manifest, starting at 0 (got: ${show(i)})`);
     else if (known && !(point = points[i as number])) {
       issues.add(`${p}.point`, points.length ? `no attention point ${i} in the manifest you reviewed (points 0 to ${points.length - 1})` : "the manifest you reviewed has no attention point");
+    } else if (point && !takesAnswer(point)) {
+      issues.add(`${p}.point`, `point ${i} is an owner's note: it takes no answer (answer only decisions and risks)`);
+      point = undefined;
     } else if (seen.has(i as number)) issues.add(`${p}.point`, `point ${i} is already answered in this round`);
     else seen.add(i as number);
     if (x.answer === undefined) issues.add(`${p}.answer`, `required: ${ANSWER_SYNTAX}`);
@@ -570,7 +573,7 @@ function reviewerAnswers(o: Obj, m: Manifest | null, known: boolean, issues: Iss
     const note = issues.text(x, "note", `${p}.note`, false)?.trim();
     if (note && note.length > NOTE_MAX) issues.add(`${p}.note`, `expected at most ${NOTE_MAX} characters (got ${note.length})`);
     if (point && ATTENTION_ANSWERS.includes(x.answer as AttentionAnswer)) {
-      out.push({ level: point.level, text: point.text, answer: x.answer as AttentionAnswer, ...(note ? { note } : {}) });
+      out.push({ ...replyId(point), answer: x.answer as AttentionAnswer, ...(note ? { note } : {}) });
     }
   }
   return issues.list.length === before ? out : null;
@@ -595,11 +598,15 @@ export function prBody(r: Review, s: ReviewSummary): string {
   const parts: string[] = [];
   if (r.description) parts.push(r.description);
   if (m?.summary?.trim()) parts.push(m.summary.trim());
-  if (m?.attention?.length) {
-    const items = m.attention.map(
-      (a) => `- **${cap(ATTENTION_LABEL[a.level])}**: ${a.text.trim()}${a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : ""}`,
-    );
-    parts.push(`### Attention points\n\n${items.join("\n")}`);
+  // Owner's notes are about the review itself (parallel branches, machine load): they stay out of the PR.
+  const refs = (a: ManifestAttention) => (a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : "");
+  const decisions = (m?.attention ?? []).filter((a) => kindOf(a) === "decision");
+  if (decisions.length) {
+    parts.push(`### Decisions\n\n${decisions.map((a) => `- ${a.text.trim()}${a.choice ? ` **Chosen: ${a.choice}.**` : ""}${refs(a)}`).join("\n")}`);
+  }
+  const risks = (m?.attention ?? []).filter((a) => kindOf(a) === "risk");
+  if (risks.length) {
+    parts.push(`### Attention points\n\n${risks.map((a) => `- **${cap(ATTENTION_LABEL[a.level ?? "risk"])}**: ${a.text.trim()}${refs(a)}`).join("\n")}`);
   }
   const n = s.round;
   const resolved = s.counts.resolved;

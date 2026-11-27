@@ -1,6 +1,7 @@
 import { counted, displayName, reviewersOf } from "./approval.ts";
+import { kindOf } from "./manifest.ts";
 import type {
-  AttentionAnswer, AttentionLevel, AttentionPointView, AttentionReply, Manifest, ManifestAttention, Participant, Review, Round, Uid, Verdict,
+  AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, AttentionReply, Manifest, ManifestAttention, Participant, Review, Round, Uid, Verdict,
 } from "./model.ts";
 import { ATTENTION_ANSWERS } from "./model.ts";
 
@@ -14,11 +15,35 @@ export const NOTE_MAX = 1000;
 
 export const ANSWER_SYNTAX = ATTENTION_ANSWERS.join(", ");
 
-// A point is identified by its level and its text (whitespace collapsed), never by its index or refs:
-// rewording or re-levelling a point asks for a new answer, moving it or editing its refs does not.
-export const pointKey = (a: { level: AttentionLevel; text: string }) => `${a.level}\n${a.text.replace(/\s+/g, " ").trim()}`;
+// `options` and `refs` may come along (a manifest point) but never count.
+type PointId = { kind?: AttentionKind; level?: AttentionLevel | null; text: string; choice?: string | null; options?: string[]; refs?: string[] };
+const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
-// Verdicts that judge the publication: they need an answer to every attention point.
+// A point is identified by its kind, its level, its text (whitespace collapsed) and, for a decision, the
+// owner's choice; never by its index, its refs or a decision's options. Rewording, re-levelling or re-kinding
+// a point, or changing the owner's choice, asks for a new answer; moving it or editing its refs or options
+// does not. A risk keeps the key it had before kinds existed, so its answers carry over.
+export function pointKey(a: PointId): string {
+  const kind = kindOf(a);
+  if (kind === "risk") return `${a.level ?? "risk"}\n${flat(a.text)}`;
+  return [kind, a.level ?? "", flat(a.text), kind === "decision" ? flat(a.choice ?? "") : ""].join("\n");
+}
+
+// A note tells the reviewers something and asks nothing: it takes no answer. Decisions and risks do.
+export const takesAnswer = (a: { kind?: AttentionKind }) => kindOf(a) !== "note";
+
+// What a round stores of the point it answers, so that the answer is found again in later manifests.
+export function replyId(a: ManifestAttention): Pick<AttentionReply, "kind" | "level" | "text" | "choice"> {
+  const decision = kindOf(a) === "decision";
+  return {
+    ...(decision ? { kind: "decision" as const } : {}),
+    ...(a.level ? { level: a.level } : {}),
+    text: a.text,
+    ...(decision && a.choice ? { choice: a.choice } : {}),
+  };
+}
+
+// Verdicts that judge the publication: they need an answer to every attention point that takes one.
 export const needsAnswers = (v: Verdict) => v === "approve" || v === "changes";
 
 type Rounds = Pick<Review, "rounds">;
@@ -33,26 +58,40 @@ export function answersOf(r: Rounds, pid: Uid): Map<string, { reply: AttentionRe
   return out;
 }
 
-// Indices of the manifest's points that have no answer from this participant, given the keys answered now.
+// Indices of the manifest's points that take an answer and have none from this participant, given the keys
+// answered now.
 export function unanswered(r: Rounds, pid: Uid, m: Manifest | null | undefined, now: Iterable<string> = []): number[] {
   const known = new Set([...answersOf(r, pid).keys(), ...now]);
-  return (m?.attention ?? []).flatMap((a, i) => (known.has(pointKey(a)) ? [] : [i]));
+  return (m?.attention ?? []).flatMap((a, i) => (!takesAnswer(a) || known.has(pointKey(a)) ? [] : [i]));
 }
 
 const waitedOn = (r: Review, p: Participant) => !p.stopped && counted(r, p);
 
 // Each attention point of the manifest with every reviewer's current answer, and the active reviewers who
-// have not answered it yet. Shared by the context (owner and reviewer) and the review view.
+// have not answered it yet (nobody, for a note). Shared by the context (owner and reviewer) and the review view.
 export function attentionPoints(r: Review, m: Manifest | null | undefined): AttentionPointView[] {
   const reviewers = reviewersOf(r);
   const answers = new Map(reviewers.map((p) => [p.pid, answersOf(r, p.pid)]));
   return (m?.attention ?? []).map((a: ManifestAttention, index) => {
     const key = pointKey(a);
-    const given = reviewers.flatMap((p) => {
-      const x = answers.get(p.pid)!.get(key);
-      return x ? [{ pid: p.pid, name: displayName(r, x.round.author), answer: x.reply.answer, note: x.reply.note ?? null, at: x.round.at, revision: x.round.revision }] : [];
-    });
-    const missing = reviewers.filter((p) => waitedOn(r, p) && !answers.get(p.pid)!.has(key)).map((p) => ({ pid: p.pid, name: p.name }));
-    return { index, level: a.level, text: a.text, refs: a.refs ?? [], answers: given, missing };
+    const asks = takesAnswer(a);
+    const given = asks
+      ? reviewers.flatMap((p) => {
+          const x = answers.get(p.pid)!.get(key);
+          return x ? [{ pid: p.pid, name: displayName(r, x.round.author), answer: x.reply.answer, note: x.reply.note ?? null, at: x.round.at, revision: x.round.revision }] : [];
+        })
+      : [];
+    const missing = asks ? reviewers.filter((p) => waitedOn(r, p) && !answers.get(p.pid)!.has(key)).map((p) => ({ pid: p.pid, name: p.name })) : [];
+    return {
+      index,
+      kind: kindOf(a),
+      level: a.level ?? null,
+      text: a.text,
+      options: a.options ?? [],
+      choice: a.choice ?? null,
+      refs: a.refs ?? [],
+      answers: given,
+      missing,
+    };
   });
 }

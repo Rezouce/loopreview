@@ -81,10 +81,13 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
 - `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,
   `reopen` (with why) or a reply. `lr` refuses a round that leaves one unanswered. If the thread
   waits for a decision by the user, reply and leave it open.
-- `attention`: one answer per attention point of the manifest, by its index (`point`, counted
+- `attention`: one answer per decision and risk of the manifest, by its index (`point`, counted
   from 0). `answer` is `verified` (you checked it), `not-verified` (you could not) or
   `out-of-scope` (not part of your mission), and `note` says briefly what you checked or why
-  not. `lr` refuses `approve` and `changes` while a point has no answer from you. Your answers
+  not. For a decision, the human decides: `verified` means you checked that the owner's choice
+  holds, and your note gives your view of the options. The owner's notes (listed apart in the
+  context) take no answer, and `lr` refuses one. `lr` refuses `approve` and `changes` while a
+  decision or a risk has no answer from you. Your answers
   carry over to your next rounds: answer again only the points that are new or that the owner
   changed (the context lists them under "Attention points"), or to change an answer. An answer
   is not a finding: a problem you found still gets its own thread.

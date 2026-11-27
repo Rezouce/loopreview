@@ -1,7 +1,7 @@
 import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
-import { ATTENTION_LABEL, formatTarget, targetExists, targetLabel } from "./manifest.ts";
+import { formatTarget, pointLabel, targetExists, targetLabel } from "./manifest.ts";
 import type { AttentionPointView, ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 import { behindAdvice, manifestOfPublication, STOP_LABEL } from "./agents.ts";
@@ -168,7 +168,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const latest = lastPublication(r);
   const publishedManifest = latest ? manifestOfPublication(r, latest) : manifest;
   const attention = attentionPoints(r, publishedManifest?.data);
-  const toAnswer = p.role === "reviewer" ? attention.filter((a) => !a.answers.some((x) => x.pid === p.pid)).map((a) => a.index) : [];
+  const toAnswer = p.role === "reviewer" ? attention.filter((a) => a.kind !== "note" && !a.answers.some((x) => x.pid === p.pid)).map((a) => a.index) : [];
   const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
   const ranForLatest = (pid: string) => {
     const mark = ranFor.get(pid);
@@ -236,19 +236,30 @@ function reviewersSection(d: ContextData, o: string[]) {
 }
 
 function attentionSection(d: ContextData, o: string[]) {
+  const points = d.attention.filter((a) => a.kind !== "note");
+  const notes = d.attention.filter((a) => a.kind === "note");
   if (!d.attention.length) return;
   const reviewer = d.you.role === "reviewer";
-  o.push("", `## Attention points (${d.attention.length})`, "");
-  o.push(
-    reviewer
-      ? `Answer each point in your round (\`attention\`): verified, not-verified or out-of-scope, with a short note. ` +
-          `Your answers carry over to later rounds; a new or changed point needs a new answer. ` +
-          (d.toAnswer.length ? `Still to answer: ${d.toAnswer.map((i) => `point ${i}`).join(", ")}.` : "You answered every point.")
-      : "Each agent reviewer answers every point (verified, not verified or out of scope) before approving or requesting changes.",
-    "",
-  );
-  for (const a of d.attention) {
-    o.push(`- **Point ${a.index}** (${ATTENTION_LABEL[a.level]}): ${oneLine(a.text)}`);
+  if (points.length) {
+    o.push("", `## Attention points (${points.length})`, "");
+    o.push(
+      reviewer
+        ? `Answer each point in your round (\`attention\`): verified, not-verified or out-of-scope, with a short note. ` +
+            `A decision is the human's to make: \`verified\` means you checked that the owner's choice holds, and your note gives your view. ` +
+            `Your answers carry over to later rounds; a new or changed point needs a new answer. ` +
+            (d.toAnswer.length ? `Still to answer: ${d.toAnswer.map((i) => `point ${i}`).join(", ")}.` : "You answered every point.")
+        : "Each agent reviewer answers every decision and risk (verified, not verified or out of scope) before approving or requesting changes. " +
+            "Decisions are the human's to make.",
+      "",
+    );
+  }
+  for (const a of points) {
+    o.push(`- **Point ${a.index}** (${pointLabel(a)}): ${oneLine(a.text)}`);
+    if (a.kind === "decision") {
+      if (a.options.length) o.push(`  - Options: ${a.options.map((x) => (x === a.choice ? `**${x}** (the owner's choice)` : x)).join(" · ")}`);
+      if (a.choice && !a.options.includes(a.choice)) o.push(`  - The owner's choice: **${a.choice}**`);
+      if (!a.choice) o.push("  - No choice from the owner: the human decides.");
+    }
     const shown = reviewer ? a.answers.filter((x) => x.pid === d.you.pid) : a.answers;
     for (const x of shown) {
       const older = x.revision < d.published.revision ? ` (given on revision ${x.revision})` : "";
@@ -256,6 +267,10 @@ function attentionSection(d: ContextData, o: string[]) {
     }
     if (reviewer && !shown.length) o.push("  - Your answer: **to give in your round**");
     if (!reviewer && a.missing.length) o.push(`  - No answer yet from: ${a.missing.map((x) => x.name).join(", ")}`);
+  }
+  if (notes.length) {
+    o.push("", `## Owner's notes (${notes.length})`, "", "Facts about the review itself, for information: they take no answer.", "");
+    for (const a of notes) o.push(`- **Point ${a.index}**: ${oneLine(a.text)}`);
   }
 }
 
@@ -529,7 +544,7 @@ function reviewerNext(
       (toAnswer.length
         ? ` Before approve or changes, answer each attention point still to answer (${toAnswer.map((i) => `point ${i}`).join(", ")}) in \`attention\`: ` +
           "`verified` (you checked it: say how), `not-verified` (you could not: say why) or `out-of-scope` (not your mission), with a short `note`."
-        : attention.length
+        : attention.some((a) => a.kind !== "note")
           ? " You answered every attention point: send `attention` again only to change an answer."
           : ""),
     command: `lr publish --key ${k} --file round.json`,

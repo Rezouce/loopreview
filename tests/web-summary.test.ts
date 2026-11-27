@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { Actor, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, decisionOptions, decisionPending, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -99,7 +99,7 @@ describe("UI: Summary attention points", () => {
 
   it("sums up the reviewers' answers for a viewer who is not a reviewer, and shows a reviewer their own", () => {
     const answer = (pid: string, a: "verified" | "not-verified" | "out-of-scope") => ({ pid, name: pid, answer: a, note: null, at: "", revision: 2 });
-    const point = (index: number, answers: ReturnType<typeof answer>[]) => ({ index, level: "unsure" as const, text: "t", refs: [], answers, missing: [] });
+    const point = (index: number, answers: ReturnType<typeof answer>[]) => ({ index, kind: "risk" as const, level: "unsure" as const, text: "t", options: [], choice: null, refs: [], answers, missing: [] });
     const points = [
       point(0, [answer("a", "verified"), answer("b", "not-verified")]),
       point(1, [answer("a", "out-of-scope"), answer("b", "verified")]),
@@ -112,6 +112,34 @@ describe("UI: Summary attention points", () => {
     const reviewerA = { ...human, me: { name: "a", agent: true, pid: "a" } };
     expect(attentionRows(reviewerA).map((r) => r.answer)).toEqual(["verified", "out-of-scope", "out-of-scope", null]);
     expect(forYou(human).map((x) => x.text)).toContain("2 attention points not verified");
+  });
+
+  it("counts neither notes nor the agents' answers to a decision in For you: the decision waits for the human", () => {
+    const att = [
+      { kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" },
+      { kind: "note" as const, text: "Parallel branch." },
+      { level: "risk" as const, text: "Lockfile." },
+    ];
+    const verified = (index: number) => ({
+      index, kind: (att[index]!.kind ?? "risk") as AttentionKind, level: null, text: "", options: [], choice: null, refs: [],
+      answers: [{ pid: "revpid0000", name: "claude", answer: "verified" as const, note: null, at: "", revision: 2 }], missing: [],
+    });
+    const v = view({ manifest: manifest({ attention: att }), attention: [verified(0), { ...verified(1), answers: [] }, verified(2)] });
+    const rows = attentionRows(v);
+    expect(rows.map((r) => [r.kind, r.answer])).toEqual([["decision", "verified"], ["note", null], ["risk", "verified"]]);
+    expect(forYou(v).map((x) => x.text)).toEqual(["1 decision to make"]);
+    expect(decisionPending(v, rows[0]!)).toBe(true);
+    // A thread of the viewer's on it, or a round of theirs after the manifest, settles it.
+    expect(decisionPending({ ...v, threads: [thread({ target: { type: "attention", index: 0 } })] }, rows[0]!)).toBe(false);
+    const round = { author: me, at: "2026-11-21T10:00:00Z", revision: 2 } as Round;
+    expect(decisionPending(view({ manifest: manifest({ attention: att }), rounds: [round] }), rows[0]!)).toBe(false);
+    expect(decisionPending(view({ manifest: manifest({ attention: att }), rounds: [{ ...round, at: "2026-11-19T10:00:00Z" }] }), rows[0]!)).toBe(true);
+  });
+
+  it("lists a decision's options with the owner's choice marked, and a choice outside them last", () => {
+    expect(decisionOptions({ options: ["a", "b"], choice: "b" })).toEqual([{ text: "a", chosen: false }, { text: "b", chosen: true }]);
+    expect(decisionOptions({ options: [], choice: "c" })).toEqual([{ text: "c", chosen: true }]);
+    expect(decisionOptions({ options: ["a", "b"], choice: null })).toEqual([{ text: "a", chosen: false }, { text: "b", chosen: false }]);
   });
 });
 
@@ -299,6 +327,34 @@ describe("UI: Summary screen", () => {
     expect(c.seen).toContain(JSON.stringify({ type: "component", id: "deps" }));
     expect(html).toContain('aria-label="Comment on Dependencies"');
     expect(html).toContain(`title="See the component in the summary's reading path">◇ Dependencies`);
+  });
+
+  it("puts the decisions first, under To decide, and folds the owner's notes apart", () => {
+    const kinds = [
+      { level: "risk" as const, text: "composer.lock updates 59 packages." },
+      { kind: "note" as const, text: "Other agents edit web/review.ts at the same time." },
+      { kind: "decision" as const, text: "Two readable columns from 1000px?", options: ["1000px", "1200px"], choice: "1000px" },
+      { kind: "decision" as const, level: "breaking" as const, text: "Label a 0.x minor bump as minor?" },
+    ];
+    const html = summaryHTML(ctx(view({ manifest: manifest({ attention: kinds, components }), files: [file("composer.json")] })));
+    const at = (s: string) => html.indexOf(s);
+    expect(at("To decide")).toBeGreaterThan(-1);
+    expect(at("To decide")).toBeLessThan(at("Attention points"));
+    expect(at("Attention points")).toBeLessThan(at("Owner's notes"));
+    expect(at('id="b-attention-2"')).toBeLessThan(at('id="b-attention-0"'));
+    expect(html).toContain('<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">1000px</span><span class="pill k-ok">owner\'s choice</span></li>');
+    expect(html).toContain('<li><span class="dmark" aria-hidden="true"></span><span class="dtext">1200px</span></li>');
+    expect(html).toContain("No choice from the owner: you decide.");
+    expect(html).toContain('<details class="card snotes">');
+    const note = html.slice(at('id="b-attention-1"'));
+    expect(note.slice(0, note.indexOf("</div></div>") + 1)).not.toContain("no answer");
+    expect(html.match(/no answer/g)).toHaveLength(3);
+    expect(html).toContain(`data-target="${JSON.stringify({ type: "attention", index: 2 }).replace(/"/g, "&quot;")}"`);
+  });
+
+  it("opens the owner's notes when one of them has a thread", () => {
+    const v = view({ manifest: manifest({ attention: [{ kind: "note", text: "Machine load." }] }), threads: [thread({ target: { type: "attention", index: 0 } })] });
+    expect(summaryHTML(ctx(v))).toContain('<details class="card snotes" open>');
   });
 
   it("leaves component threads to the Architecture tab when there are diagrams", () => {

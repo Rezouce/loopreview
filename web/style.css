@@ -495,6 +495,8 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; col
 .lv-risk { --kc: var(--warning); }
 .lv-unsure { --kc: var(--info); }
 .lv-breaking { --kc: var(--destructive); }
+.kd-decision { --kc: var(--brand); }
+.kd-note { --kc: var(--border); }
 .ahd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .aans { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .aan { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12.5px; min-width: 0; }
@@ -719,4 +721,20 @@ button.tgrp:hover { background: var(--secondary); }
 .sname:not(:disabled):hover { color: var(--brand-fg); text-decoration: underline; }
 .step.done .sname { color: var(--muted); }
 @media (max-width: 900px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
+.scol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.sdecide { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
+.sdecide h2 { color: var(--brand-fg); }
+.sdecide > .sline { margin: -4px 0 10px; }
+.dopts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+.dopts li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; min-width: 0; }
+.dopts li.chosen { background: color-mix(in srgb, var(--success) 9%, transparent); font-weight: 600; }
+.dmark { width: 14px; flex: none; text-align: center; color: var(--success); }
+.dtext { min-width: 0; overflow-wrap: anywhere; }
+.dnone { font-size: 12px; margin-top: 6px; }
+.snotes { padding: 10px 14px; }
+.snotes > summary { cursor: pointer; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.snotes > summary .mut { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.snotes[open] > summary { margin-bottom: 10px; }
+.snotes .apt.att { border-left-width: 1px; }
 .k-none { --kc: var(--muted); }
+.att.acode .achoice { font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }

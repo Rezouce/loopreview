@@ -3,7 +3,7 @@ import type { AttentionPointView } from "../src/core/model.ts";
 import { answersHTML } from "../web/answers.ts";
 
 const point = (over: Partial<AttentionPointView> = {}): AttentionPointView => ({
-  index: 0, level: "unsure", text: "Ran under PHP 8.5 only.", refs: [], answers: [], missing: [], ...over,
+  index: 0, kind: "risk", level: "unsure", text: "Ran under PHP 8.5 only.", options: [], choice: null, refs: [], answers: [], missing: [], ...over,
 });
 
 describe("UI: attention point answers", () => {
