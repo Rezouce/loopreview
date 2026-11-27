@@ -512,8 +512,31 @@ button.ref:hover { border-color: currentColor; }
 .mpair.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mside { min-width: 0; }
 .mlab { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 4px; }
-.mimg { display: block; width: 100%; cursor: zoom-in; }
-.mside img, .mside video { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); }
+/* One large view per item (ADR 0026): never wider than the image's natural width, centered. */
+.mbar { display: flex; align-items: center; gap: 8px; margin: 8px 0 6px; min-width: 0; }
+.mbar .mlab { margin: 0; }
+.mframe { position: relative; display: grid; justify-items: center; align-items: start; max-width: 100%; margin: 0 auto; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); overflow: hidden; }
+.mframe[data-act] { cursor: zoom-in; }
+.mframe > .mshot { grid-area: 1 / 1; display: block; max-width: 100%; height: auto; }
+.mframe > .mshot[aria-hidden="true"] { visibility: hidden; }
+.mframe.mode-slide > .mshot { width: 100%; }
+.mframe.mode-slide > .mshot[data-side="before"] { z-index: 1; clip-path: inset(0 calc(100% - var(--split, 50%)) 0 0); }
+.mtag { position: absolute; top: 6px; left: 6px; z-index: 2; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--foreground); background: color-mix(in srgb, var(--popover) 88%, transparent); border: 1px solid var(--border); pointer-events: none; }
+.mtag.r { left: auto; right: 6px; }
+.mzbadge { position: absolute; right: 6px; bottom: 6px; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; font-size: 15px; color: var(--foreground); background: color-mix(in srgb, var(--popover) 88%, transparent); border: 1px solid var(--border); pointer-events: none; opacity: 0.75; }
+.mframe[data-act]:hover .mzbadge { opacity: 1; }
+.msplit { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); z-index: 2; width: 2px; margin-left: -1px; background: var(--brand); pointer-events: none; }
+.msplit::after { content: "‹ ›"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 2px 6px; border-radius: 10px; font-size: 12px; font-weight: 700; color: #fff; background: var(--brand); white-space: nowrap; }
+/* The slider covers the frame, invisible: drag anywhere on the image, or use the arrow keys once focused. */
+.mslide { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.mframe:has(.mslide:focus-visible) { outline: 2px solid var(--brand); outline-offset: 2px; }
+.mblank { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: min(100%, 320px); min-height: 140px; padding: 16px; text-align: center; color: var(--muted); background: repeating-linear-gradient(-45deg, transparent 0 8px, color-mix(in srgb, var(--border) 45%, transparent) 8px 9px); }
+.mblank b { color: var(--foreground); }
+.mframe > .mblank { display: flex; align-self: stretch; justify-self: stretch; }
+.mvid, .mside .mframe { margin-top: 0; }
+.mvid { display: flex; justify-content: center; }
+.mvid video, .mside video { display: block; max-width: 100%; height: auto; margin: 0 auto; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); }
+.mside .mframe { width: fit-content; }
 .media figcaption { margin-top: 8px; color: var(--muted); }
 .overlay.lb { cursor: zoom-out; }
 .lb img { max-width: 96vw; max-height: 88vh; object-fit: contain; border-radius: 8px; box-shadow: var(--shadow); background: var(--card); }

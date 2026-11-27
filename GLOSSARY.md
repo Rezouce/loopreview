@@ -86,6 +86,15 @@ until the point changes. A point is identified by its kind, its level, its text 
 the owner's choice, so it changes when any of them changes.
 _Avoid_: using "answer" for a reply in a thread
 
+**Media**:
+A screenshot or video in the manifest, with a before side, an after side or both. Two images are
+compared in one view (toggle, or a slider when they have the same size).
+
+**Empty screenshot**:
+An image of one uniform or nearly uniform color, usually captured before the page drew. `lr publish`
+warns about it, the page says so instead of showing a blank box.
+_Avoid_: blank image (in UI text)
+
 **Component**:
 A part of the branch declared in the manifest, with the files it covers; the Code tab groups files
 by component.
