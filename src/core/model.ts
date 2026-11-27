@@ -387,6 +387,8 @@ export interface ManifestView {
   current: ManifestVersion;
   versions: number;
   behind: number;
+  /** Paths of the current diff that were not in the diff at the manifest's revision. */
+  newFiles: string[];
   symbols: SymbolPosition[];
   changedComponents: string[];
 }

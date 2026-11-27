@@ -846,16 +846,25 @@ export class Reviews {
     let changes = new Map<string, FileDiff>();
     let touched: string[] = [];
     let behind = 0;
+    let newFiles: string[] = [];
     if (from !== rev.head && g.hasCommit(this.root, from) && g.hasCommit(this.root, rev.head)) {
       const diff = parseDiff(g.diff(this.root, from, rev.head, { context: 0 }));
       changes = new Map(diff.map((f) => [f.oldPath, f]));
       touched = [...new Set(diff.flatMap((f) => [f.path, f.oldPath]))];
       behind = g.countCommits(this.root, from, rev.head) ?? 0;
+      const described = revisionOf(r, current.revision);
+      if (g.hasCommit(this.root, described.base)) {
+        const before = new Set(parseDiff(g.diff(this.root, described.base, from, { context: 0 })).map((f) => f.path));
+        newFiles = parseDiff(g.diff(this.root, rev.base, rev.head, { context: 0 }))
+          .map((f) => f.path)
+          .filter((p) => !before.has(p));
+      }
     }
     return {
       current,
       versions: r.manifests.length,
       behind,
+      newFiles,
       symbols: mapSymbols(current.data, changes),
       changedComponents: componentsTouched(current.data.components, touched),
     };

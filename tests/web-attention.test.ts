@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import type { FileView, Manifest, ManifestView, ThreadView } from "../src/core/model.ts";
+import {
+  attentionByFile, attentionByGroup, attentionHTML, attentionThreads, isLongText, pointRefs, stepLabel, threadState, undescribedFiles,
+} from "../web/attention.ts";
+
+const data: Manifest = {
+  version: 1,
+  review: "code",
+  components: [
+    { id: "deps", name: "Dependencies", status: "modified", files: ["composer.*", "config/**"] },
+    { id: "domain", name: "Domain", status: "modified", files: ["src/**"] },
+    { id: "docs", name: "Docs", status: "added", files: ["tasks/**"] },
+  ],
+  attention: [
+    { level: "breaking", text: "Sessions move to var/share.", refs: ["config/reference.php"] },
+    { level: "risk", text: "59 packages updated.", refs: ["deps", "composer.lock"] },
+    { level: "unsure", text: "Not run on PHP 8.4.", refs: ["domain", "deps"] },
+    { level: "unsure", text: "Nothing in the diff.", refs: ["gone.php", "nope"] },
+    { level: "risk", text: "Symbol ref.", refs: ["src/a.php#A.run"] },
+  ],
+  symbols: [{ path: "src/a.php", name: "A.run", line: 3, endLine: 3, tests: [] }],
+};
+
+const mv = (over: Partial<ManifestView> = {}): ManifestView => ({
+  current: { n: 1, uid: "mmmmmmmmmm", revision: 1, at: "2026-11-20T10:00:00Z", author: { name: "codex", agent: true }, data },
+  versions: 1,
+  behind: 0,
+  newFiles: [],
+  symbols: [{ path: "src/a.php", start: 3, end: 3, outdated: false, tests: [] }],
+  changedComponents: [],
+  ...over,
+});
+
+const paths = ["composer.json", "composer.lock", "config/reference.php", "src/a.php", "src/b.php", "docs/deploy.md"];
+const files = paths.map((path) => ({ path }) as FileView);
+const view = {
+  codeGroups: [
+    { id: "deps", files: ["composer.json", "composer.lock", "config/reference.php"] },
+    { id: "domain", files: ["src/a.php", "src/b.php"] },
+    { id: null, files: ["docs/deploy.md"] },
+  ],
+};
+
+const thread = (id: number, index: number, over: Partial<ThreadView> = {}) =>
+  ({ id, status: "open", draft: false, target: { type: "attention", index }, pos: { missing: false }, ...over }) as ThreadView;
+
+describe("UI: attention points in the code", () => {
+  it("resolves refs to components and diff files, symbols included, and drops what is not in the diff", () => {
+    expect(pointRefs(data.attention![1]!, mv(), files)).toEqual({ components: ["deps"], paths: ["composer.lock"] });
+    expect(pointRefs(data.attention![3]!, mv(), files)).toEqual({ components: [], paths: [] });
+    expect(pointRefs(data.attention![4]!, mv(), files)).toEqual({ components: [], paths: ["src/a.php"] });
+  });
+
+  it("puts each point at the top of every component it references, directly or through a file, once each", () => {
+    const by = attentionByGroup(mv(), view, files);
+    expect(by.get("deps")).toEqual([0, 1, 2]);
+    expect(by.get("domain")).toEqual([2, 4]);
+    expect(by.has("docs")).toBe(false);
+    expect(by.has(null)).toBe(false);
+  });
+
+  it("shows a point on a file outside the components in the Outside components section", () => {
+    const m = mv({ current: { ...mv().current, data: { ...data, attention: [{ level: "risk", text: "Doc", refs: ["docs/deploy.md"] }] } } });
+    expect(attentionByGroup(m, view, files).get(null)).toEqual([0]);
+  });
+
+  it("puts each point above every file it references, and a component alone above its first shown file", () => {
+    const by = attentionByFile(mv(), view, files, paths);
+    expect(by.get("config/reference.php")).toEqual([0]);
+    expect(by.get("composer.lock")).toEqual([1]);
+    expect(by.get("composer.json")).toEqual([2]);
+    expect(by.get("src/a.php")).toEqual([2, 4]);
+    expect(by.has("src/b.php")).toBe(false);
+  });
+
+  it("skips files that are not shown (filter, since my last round)", () => {
+    const by = attentionByFile(mv(), view, files, ["composer.lock", "src/b.php"]);
+    expect(by.get("composer.lock")).toEqual([1, 2]);
+    expect(by.get("src/b.php")).toEqual([2]);
+    expect(by.has("config/reference.php")).toBe(false);
+  });
+
+  it("works without code groups, from the components' patterns", () => {
+    const by = attentionByFile(mv(), { codeGroups: null }, files, paths);
+    expect(by.get("composer.json")).toEqual([2]);
+  });
+
+  it("lists the threads on a point, without those left missing by an edited point", () => {
+    const threads = [thread(1, 0, { status: "resolved" }), thread(2, 1), thread(3, 0, { pos: { missing: true } as ThreadView["pos"] })];
+    expect(attentionThreads(threads, 0).map((t) => t.id)).toEqual([1]);
+  });
+
+  it("labels a thread's state", () => {
+    expect(threadState({ id: 1, status: "resolved", draft: false })).toEqual({ text: "resolved, T1", cls: "k-ok" });
+    expect(threadState({ id: 2, status: "fixed", draft: false }).text).toBe("fixed, to verify, T2");
+    expect(threadState({ id: 4, status: "open", draft: true }).text).toBe("draft, T4");
+  });
+
+  it("clamps long texts only", () => {
+    expect(isLongText("short")).toBe(false);
+    expect(isLongText("x".repeat(181))).toBe(true);
+    expect(isLongText("a\nb\nc")).toBe(true);
+  });
+
+  it("gives the step of a component in the reading order", () => {
+    expect(stepLabel(mv(), "domain")).toBe("Step 2 of 3");
+    expect(stepLabel(mv(), "nope")).toBeNull();
+  });
+
+  it("marks the files that appeared since the manifest and that no component covers", () => {
+    expect([...undescribedFiles(mv({ behind: 2, newFiles: ["docs/deploy.md", "src/b.php"] }), view)]).toEqual(["docs/deploy.md"]);
+    expect(undescribedFiles(mv({ behind: 0, newFiles: ["docs/deploy.md"] }), view).size).toBe(0);
+    expect(undescribedFiles(null, view).size).toBe(0);
+    expect([...undescribedFiles(mv({ behind: 1, newFiles: ["docs/deploy.md"] }), { codeGroups: null })]).toEqual(["docs/deploy.md"]);
+  });
+
+  it("renders the points with their level, threads, a comment button tied to the place, and a clamp", () => {
+    const long = mv({ current: { ...mv().current, data: { ...data, attention: [{ level: "breaking", text: "<b>x</b> " + "y".repeat(200) }] } } });
+    const html = attentionHTML([0], { manifest: long, threads: [thread(7, 0, { status: "resolved" })], open: new Set(), at: "g:deps", composer: () => "" });
+    expect(html).toContain("lv-breaking");
+    expect(html).toContain(">breaking<");
+    expect(html).toContain('data-act="jump" data-tid="7"');
+    expect(html).toContain("resolved, T7");
+    expect(html).toContain('data-at="g:deps"');
+    expect(html).toContain("desc clamp");
+    expect(html).toContain("Show more");
+    expect(html).not.toContain("<b>x</b>");
+    const open = attentionHTML([0], { manifest: long, threads: [], open: new Set([0]), at: "g:deps", composer: () => "<form>" });
+    expect(open).not.toContain("desc clamp");
+    expect(open).toContain("Show less");
+    expect(open).toContain("<form>");
+    expect(attentionHTML([9], { manifest: long, threads: [], open: new Set(), at: "x", composer: () => "" })).toBe("");
+  });
+});

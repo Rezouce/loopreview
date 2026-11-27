@@ -42,6 +42,7 @@ const manifest: ManifestView = {
   },
   versions: 2,
   behind: 0,
+  newFiles: [],
   symbols: [{ path: "src/comments/service.ts", start: 5, end: 11, outdated: false, tests: [] }],
   changedComponents: [],
 };

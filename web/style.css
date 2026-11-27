@@ -567,6 +567,17 @@ button.ref:hover { border-color: currentColor; }
 .cgh { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; font-size: 12px; }
 .cgh b { font-size: 14px; overflow-wrap: anywhere; min-width: 0; }
 .cgd { margin-top: 3px; font-size: 11.5px; color: var(--muted); }
+.cstep { font-size: 11.5px; white-space: nowrap; }
+.catt { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--card); font-family: var(--font-sans); }
+.att.acode { padding: 6px 10px 7px; font-size: 12.5px; }
+.att.acode .ahd { flex-wrap: wrap; margin-bottom: 2px; row-gap: 4px; }
+.att.acode .desc { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.att.acode .desc > :first-child { margin-top: 0; }
+.att.acode .desc > :last-child { margin-bottom: 0; }
+.att.acode .desc.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.att.acode .amore { font-size: 11.5px; margin-top: 2px; }
+.att.acode .tblock { margin-top: 6px; }
+.dstale { padding: 8px 12px; border-bottom: 1px solid var(--border); font-family: var(--font-sans); }
 .tgrp { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; margin-top: 10px; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 600; }
 .tgrp:first-child { margin-top: 0; }
 button.tgrp:hover { background: var(--secondary); }

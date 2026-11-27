@@ -65,7 +65,11 @@ lr serve          # opens http://127.0.0.1:4747
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
-  the diff order), then "Outside components". When you hover any line of a declared symbol,
+  the diff order), then "Outside components". Each component header gives its step in the
+  reading order, and the attention points that cite a component or a file are recalled at the top
+  of that component (or above the file, by file), with the state of their threads and a
+  "Comment" button. When commits came after the manifest, the Code tab says so once, and the
+  files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and
   its tests, which you can expand and comment on.
 - The Activity tab shows the history of rounds and the state of the threads.

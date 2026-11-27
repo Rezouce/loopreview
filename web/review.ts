@@ -12,7 +12,8 @@ import {
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
-import { generalHTML, type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
+import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
+import { generalHTML, type LightboxShot, lightboxShots, overviewHTML, staleBanner } from "./overview.ts";
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
@@ -40,6 +41,8 @@ interface Composer {
   editId?: number;
   pos?: { side: "new" | "old"; start: number; end: number };
   target?: ThreadTarget;
+  /** Where a comment on a block was opened in the Code tab (an attention point shown there). */
+  at?: string;
   test?: { key: string; path: string; start: number; end: number };
   error?: string;
 }
@@ -103,6 +106,7 @@ export function mountReview(
     busy: false,
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
+    attOpen: new Set<number>(),
     shown: new Set<number>(),
   };
 
@@ -430,7 +434,9 @@ export function mountReview(
     const count = `<span class="mut">${shown < total ? `${shown} / ${total} files` : plural(total, "file")}</span>`;
     if (id === null) {
       return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Outside components</b>${count}</div>
-        <div class="cgd">Files that match no component (configuration, deletions…) and tests with changed lines outside any declared test.</div></div>`;
+        <div class="cgd">Files that match no component (configuration, deletions…) and tests with changed lines outside any declared test.${
+          undescribed().size ? ` Files marked "not in the manifest yet" appeared since the manifest was written.` : ""
+        }</div></div>`;
     }
     const comps = d.manifest?.current.data.components ?? [];
     const k = comps.findIndex((c) => c.id === id);
@@ -440,17 +446,27 @@ export function mountReview(
       ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>'
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
-      <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button></div></div>`;
+      <span class="sp"></span><span class="mut cstep">${esc(stepLabel(d.manifest!, id) ?? "")}</span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button></div></div>`;
   }
 
   function renderDiff() {
     if (!diffEl) return;
     diffEl.classList.toggle("wrap", S.wrap);
     const blocks: [string, string][] = [];
-    for (const sec of sections()) {
+    const secs = sections();
+    const points = attentionPlaces(secs);
+    const mv = S.data?.manifest;
+    if (mv && mv.behind > 0 && S.files.length) blocks.push(["stale", `<div class="dstale">${staleBanner(mv)}</div>`]);
+    for (const sec of secs) {
       const head = sec.id !== undefined ? groupHeadHTML(sec.id, sec.files.length) : "";
       if (head) blocks.push([`g:${sec.id ?? ""}`, head]);
-      for (const fs of sec.files) blocks.push([`f:${fs.idx}`, fileHTML(fs)]);
+      const ga = sec.id !== undefined ? points.html(`g:${sec.id ?? ""}`) : "";
+      if (ga) blocks.push([`a:g:${sec.id ?? ""}`, ga]);
+      for (const fs of sec.files) {
+        const fa = sec.id === undefined ? points.html(`f:${fs.f.path}`) : "";
+        if (fa) blocks.push([`a:f:${fs.idx}`, fa]);
+        blocks.push([`f:${fs.idx}`, fileHTML(fs)]);
+      }
     }
     if (!S.files.length) blocks.push(["empty", '<div class="empty"><h3>No differences</h3>The reviewed branch changes no file compared to the base.</div>']);
     else if (!blocks.length) blocks.push(["empty", '<div class="empty">No file matches.</div>']);
@@ -474,6 +490,41 @@ export function mountReview(
     if (h) blocks.push(["tail", `<div class="dtail">${h}</div>`]);
     patchDiff(diffEl, blocks);
     syncSel();
+  }
+
+  const undescribed = () => undescribedFiles(S.data?.manifest ?? null, grouping());
+
+  function attentionPlaces(secs: { id: string | null | undefined; files: FileState[] }[]) {
+    const mv = S.data?.manifest;
+    const at = new Map<string, number[]>();
+    if (mv?.current.data.attention?.length) {
+      const g = grouping();
+      if (secs.some((sec) => sec.id !== undefined)) {
+        for (const [gid, list] of attentionByGroup(mv, g, S.data!.files)) at.set(`g:${gid ?? ""}`, list);
+      } else {
+        const order = secs.flatMap((sec) => sec.files.map((fs) => fs.f.path));
+        for (const [path, list] of attentionByFile(mv, g, S.data!.files, order)) at.set(`f:${path}`, list);
+      }
+    }
+    const c = S.composer;
+    const composing = c?.target?.type === "attention" && c.editId === undefined ? c.target.index : null;
+    let composeAt: string | null = null;
+    if (composing !== null) {
+      const places = [...at].filter(([, list]) => list.includes(composing)).map(([key]) => key);
+      composeAt = c!.at && places.includes(c!.at) ? c!.at : (places[0] ?? null);
+    }
+    return {
+      html: (key: string) =>
+        mv && at.get(key)?.length
+          ? attentionHTML(at.get(key)!, {
+              manifest: mv,
+              threads: threads(),
+              open: S.attOpen,
+              at: key,
+              composer: (i) => (i === composing && key === composeAt ? `<div class="tblock">${composerHTML()}</div>` : ""),
+            })
+          : "",
+    };
   }
 
   let shownBlocks: { box: HTMLElement; list: { key: string; html: string; el: Element }[] } | null = null;
@@ -647,6 +698,7 @@ export function mountReview(
       f.status === "deleted" ? '<span class="tagx">deleted</span>' : "",
       f.status === "renamed" ? `<span class="tagx" title="${esc(f.oldPath)}">renamed</span>` : "",
       f.generated ? '<span class="tagx">generated</span>' : "",
+      undescribed().has(f.path) ? '<span class="tagx nd-m" title="This file appeared since the manifest was written: the manifest does not describe it yet">not in the manifest yet</span>' : "",
       f.hasFresh && f.status !== "added" ? '<span class="tagx fr" title="Changed since your last round">updated</span>' : "",
     ].join("");
     let body = "";
@@ -1174,7 +1226,7 @@ export function mountReview(
     if (c?.target && c.editId === undefined && !c.text.trim()) S.composer = null;
   }
 
-  function openTargetComposer(target: ThreadTarget) {
+  function openTargetComposer(target: ThreadTarget, at?: string) {
     if (S.data?.review.state === "closed") return toast("The review is closed.", true);
     if (target.type === "node" || target.type === "component") {
       const sel = S.arch.sel;
@@ -1183,7 +1235,7 @@ export function mountReview(
         sel?.type === "node" ? m?.diagrams?.find((d) => d.id === sel.diagram)?.nodes.find((n) => n.id === sel.id)?.component : undefined;
       if (!sel || !(sameTarget(sel, target) || (target.type === "component" && nodeComp === target.id))) S.arch.sel = target;
     }
-    S.composer = { f: -1, a: -1, b: -1, target, kind: S.lastKind, text: "", sugg: null, quote: "" };
+    S.composer = { f: -1, a: -1, b: -1, target, ...(at && S.tab === "code" ? { at } : {}), kind: S.lastKind, text: "", sugg: null, quote: "" };
     S.reply = null;
     renderMain();
     focusComposer(false);
@@ -1541,7 +1593,7 @@ export function mountReview(
       where = targetShort(c.target, manifestData());
       const t = c.target;
       if (t.type === "component" || t.type === "node") S.arch.sel = t;
-      const tab = targetTab(t);
+      const tab = c.at ? "code" : targetTab(t);
       if (S.tab !== tab) go(tab);
     } else {
       const mv = S.data!.manifest;
@@ -1938,7 +1990,14 @@ export function mountReview(
         try {
           target = toTarget(JSON.parse(a.dataset.target ?? "null"));
         } catch {}
-        if (target) openTargetComposer(target);
+        if (target) openTargetComposer(target, a.dataset.at);
+        break;
+      }
+      case "att-more": {
+        const i = Number(a.dataset.i);
+        if (S.attOpen.has(i)) S.attOpen.delete(i);
+        else S.attOpen.add(i);
+        renderDiff();
         break;
       }
       case "ref-comp":
