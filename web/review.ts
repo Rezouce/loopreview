@@ -971,13 +971,20 @@ export function mountReview(
   function renderStatus() {
     const st = $("#status");
     if (!st) return;
-    st.hidden = !S.hint;
-    if (!S.hint) return;
-    if (!hintMarked && app.clientWidth >= 760) {
+    const range = S.tab === "code" && S.sel && S.sel.a !== S.sel.b && S.files[S.sel.f]?.rows[S.sel.b] ? S.sel : null;
+    st.hidden = !S.hint && !range;
+    if (st.hidden) return;
+    if (S.hint && !hintMarked && app.clientWidth >= 760) {
       hintMarked = true;
       markHintSeen();
     }
-    st.innerHTML = `<span>Tip: press <kbd>?</kbd> for the keyboard shortcuts (<kbd>j</kbd><kbd>k</kbd> line, <kbd>n</kbd><kbd>p</kbd> hunk, <kbd>c</kbd> comment, <kbd>v</kbd> viewed…).</span><span class="sp"></span><button class="x" data-act="hint-off" aria-label="Dismiss the tip">✕</button>`;
+    const tip = S.hint ? `<span>Tip: press <kbd>?</kbd> for the keyboard shortcuts.</span><button class="x" data-act="hint-off" aria-label="Dismiss the tip">✕</button>` : "";
+    let sel = "";
+    if (range) {
+      const fs = S.files[range.f]!;
+      sel = `<span class="mono">${esc(fs.f.path.split("/").pop()!)} · ${esc(lineLabel(selToInput(fs, range.a, range.b)))}</span><span><kbd>c</kbd> comment</span>`;
+    }
+    st.innerHTML = `${tip}<span class="sp"></span>${sel}`;
   }
 
   function renderRefresh() {
@@ -2254,7 +2261,7 @@ export function mountReview(
     if (trapTab(e)) return;
     const tg = e.target as HTMLElement;
     const field = tg.matches?.("textarea, input, select");
-    if (S.menu && !S.modal && S.tab === "code" && menuKey(e)) return;
+    if (S.menu && !S.modal && S.tab === "code" && tg.closest?.("#top .vm") && menuKey(e)) return;
     if (e.key === "Escape") {
       if (S.modal) closeLayer();
       else if (S.composer) cancelComposer();
@@ -2340,6 +2347,10 @@ export function mountReview(
     }
   };
 
+  const onFocusIn = (e: FocusEvent) => {
+    if (S.menu && !(e.target as HTMLElement).closest?.("#top .vm")) setMenu(false, false);
+  };
+
   const onResize = () => {
     const was = S.wide;
     layout();
@@ -2356,6 +2367,7 @@ export function mountReview(
   document.addEventListener("mouseup", onMouseUp);
   document.addEventListener("input", onInput);
   document.addEventListener("keydown", onKey);
+  document.addEventListener("focusin", onFocusIn);
   window.addEventListener("resize", onResize);
 
   void load(true);
@@ -2381,6 +2393,7 @@ export function mountReview(
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("input", onInput);
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("resize", onResize);
       roomObserver?.disconnect();
     },
