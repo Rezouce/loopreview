@@ -53,13 +53,14 @@ The owner's description of the branch: summary, attention points, media, compone
 symbols and their tests.
 
 **Attention point**:
-A point of the manifest the owner wants checked, with a level: breaking, risky or unsure. It is
-identified by its level and its text, so it is "changed" when either changes.
+A point of the manifest the owner wants checked, with a level: breaking, risky or unsure.
+Every reviewer answers it: verified, not verified or out of scope.
 
 **Answer**:
 A reviewer's reply to one attention point in their round: verified, not verified or out of scope,
 with an optional note. Every attention point needs one before approve or changes; it carries over
-until the point changes.
+until the point changes. A point is identified by its level and its text, so it changes when either
+changes.
 _Avoid_: using "answer" for a reply in a thread
 
 **Component**:
