@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, decisionOptions, decisionPending, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -372,6 +372,40 @@ describe("UI: Summary screen", () => {
     expect(decision.match(/agrees with the choice/g)).toHaveLength(2);
     expect(decision).not.toContain(">verified<");
     expect(html.slice(html.indexOf('id="b-attention-1"'))).toContain('<span class="pill k-ok">verified</span>');
+  });
+
+  it("leads What changes with the summary, then the context, and folds how it is built", () => {
+    const html = summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list.", details: "Built on a **stream**." }) })));
+    const at = (s: string) => html.indexOf(s);
+    expect(html).toContain('<div class="desc slead">Exports the list.</div>');
+    expect(at("slead")).toBeLessThan(at('<span class="slab">Context</span>'));
+    expect(at('<span class="slab">Context</span>')).toBeLessThan(at("How it's built"));
+    expect(html).toContain('<details class="sbuilt" data-keep="built"><summary>How it\'s built</summary><div class="desc">Built on a <b>stream</b>.</div></details>');
+    expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("How it's built");
+  });
+
+  it("clamps a context longer than a summary may be under the lead, with a toggle to read it whole", () => {
+    const long = "Support copies the table by hand. ".repeat(10);
+    const v = view({ manifest: manifest({ summary: "Exports the list." }) });
+    v.review = { ...v.review, description: long };
+    const html = summaryHTML(ctx(v));
+    expect(html).toContain('<div class="sctx clamp"><span class="slab">Context</span>');
+    expect(html).toContain('data-act="fold" data-key="context" aria-expanded="false">more</button>');
+    const open = summaryHTML(ctx(v, { folds: { context: true } }));
+    expect(open).toContain('<div class="sctx">');
+    expect(open).toContain('aria-expanded="true">less</button>');
+    // A short context, or one with no lead above it, stays whole.
+    expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("sctx");
+    expect(contextClamped(long, false)).toBe(false);
+    expect(contextClamped("x".repeat(301), true)).toBe(true);
+    expect(contextClamped("x".repeat(300), true)).toBe(false);
+  });
+
+  it("cuts a long summary written before details existed", () => {
+    const long = `Exports the list. The writer streams rows to the file as it goes${", row after row".repeat(20)}.`;
+    const html = summaryHTML(ctx(view({ manifest: manifest({ summary: long }) })));
+    expect(html).toContain('<div class="desc slead">Exports the list.</div>');
+    expect(html.slice(html.indexOf("How it's built"))).toContain("The writer streams rows");
   });
 
   it("leaves component threads to the Architecture tab when there are diagrams", () => {

@@ -2,6 +2,7 @@ import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
+import { SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
@@ -262,7 +263,12 @@ export interface SummaryCtx {
   anchor: VisitPoint | null;
   /** With diagrams the components have their own tab, and their threads live there. */
   hasDiagrams: boolean;
+  /** The folds the viewer opened on this page ("context": the whole description). */
+  folds?: Record<string, boolean>;
 }
+
+/** A description longer than a summary may be is clamped to two lines under the lead, the rest one click away. */
+export const contextClamped = (description: string, hasLead: boolean) => hasLead && description.trim().length > SUMMARY_MAX;
 
 function threadPill(t: { id: number; status: ThreadStatus }) {
   return `<button class="pill ${STATUS_CLASS[t.status]}" data-act="jump" data-tid="${t.id}" title="Go to T${t.id}">T${t.id} · ${STATUS_LABEL[t.status].toLowerCase()}</button>`;
@@ -406,6 +412,12 @@ function generalHTML(ctx: SummaryCtx) {
   return `<section class="card blk" id="b-review"><div class="bh"><h2>Whole review</h2></div>${list}</section>`;
 }
 
+function contextHTML(desc: string, labelled: boolean, clamped: boolean, open: boolean): string {
+  const body = `${labelled ? '<span class="slab">Context</span>' : ""}${desc}`;
+  if (!clamped) return `<div class="desc sdesc">${body}</div>`;
+  return `<div class="desc sdesc"><div class="sctx${open ? "" : " clamp"}">${body}</div><button class="lnk smore" data-act="fold" data-key="context" aria-expanded="${open}">${open ? "less" : "more"}</button></div>`;
+}
+
 export function summaryHTML(ctx: SummaryCtx): string {
   const v = ctx.view;
   const r = v.review;
@@ -420,14 +432,20 @@ export function summaryHTML(ctx: SummaryCtx): string {
   parts.push(forYouHTML(v, rows, ctx.anchor));
   if (mv) parts.push(staleBanner(mv));
 
-  const summary = m?.summary?.trim() ? md(m.summary) : "";
+  // The lead says what changes for the user; how it is built is folded (ADR 0024).
+  const { lead, details } = summaryParts(m);
+  const summary = lead ? md(lead) : "";
   const desc = r.description?.trim() ? md(r.description) : "";
+  const built = details
+    ? `<details class="sbuilt" data-keep="built"><summary>How it's built</summary><div class="desc">${md(details)}</div></details>`
+    : "";
   parts.push(`<section class="card blk" id="b-summary"><div class="bh"><h2>What changes</h2><span class="sp"></span>${summary ? commentBtn({ type: "summary" }) : ""}${commentBtn(
     REVIEW_TARGET,
     "Comment on the whole review",
   )}<button class="btn sm" data-act="edit-review" title="Edit the title and description">Edit</button></div>
-    ${summary ? `<div class="desc">${summary}</div>` : ""}
-    ${desc ? `<div class="desc sdesc">${summary ? '<span class="slab">Context</span>' : ""}${desc}</div>` : ""}
+    ${summary ? `<div class="desc slead">${summary}</div>` : ""}
+    ${desc ? contextHTML(desc, !!summary, contextClamped(r.description ?? "", !!summary), !!ctx.folds?.context) : ""}
+    ${built}
     ${!summary && !desc ? '<div class="desc mut">No description.</div>' : ""}
     ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
     ${ctx.block({ type: "summary" })}</section>`);

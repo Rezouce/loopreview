@@ -423,6 +423,7 @@ function readManifest(file: string, raw: unknown): SnapshotManifest {
   const { manifest, errors } = validateManifest(o.data, {
     media: (ref) => (MEDIA_ID.test(ref) ? null : "expected a media id"),
     requireReview: false,
+    summaryRules: false,
   });
   if (!manifest) R.fail(`manifest rejected (${errors[0]?.path || "root"}: ${errors[0]?.message})`);
   return { uid: R.uid(o.uid), revision: R.sha(o, "revision"), at: R.str(o, "at"), author: R.actor(o.author), data: o.data as Manifest };

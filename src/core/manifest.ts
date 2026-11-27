@@ -1,3 +1,4 @@
+import { SUMMARY_MAX } from "./lead.ts";
 import { mapRange } from "./linemap.ts";
 import type {
   AttentionKind, AttentionLevel, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
@@ -19,6 +20,8 @@ export interface ValidateEnv {
   lineCount?: (path: string) => number | null;
   media?: (ref: string, path: string) => string | null;
   requireReview?: boolean;
+  /** The rules that keep a summary readable by a human (ADR 0024) hold for what is published, not for stored data. */
+  summaryRules?: boolean;
 }
 
 type Obj = Record<string, unknown>;
@@ -130,6 +133,31 @@ function decisionChoices(c: Check, a: Obj, p: string) {
 
 export const OPTION_MAX = 120;
 
+export { SUMMARY_MAX };
+
+const MOVE = "move how it is built into details";
+const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;
+const SHA = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
+
+/**
+ * Why a summary is not for a human, if it is not (ADR 0024). The summary is the lead of the review, read before
+ * the code: what changes for the user, in a few sentences. Code, file paths and commits belong in details.
+ */
+export function summaryIssues(summary: string): string[] {
+  const s = summary.trim();
+  const out: string[] = [];
+  if (s.length > SUMMARY_MAX) {
+    out.push(`expected at most ${SUMMARY_MAX} characters (got ${s.length}): say what changes for the user in 2 or 3 sentences, and ${MOVE}`);
+  }
+  const code = /```|`[^`\n]+`/.exec(s)?.[0];
+  if (code) out.push(`no code in the summary (found ${code === "```" ? "a code block" : code}): say it in words, and ${MOVE}`);
+  const path = PATH.exec(s)?.[1];
+  if (path) out.push(`no file path in the summary (found ${path}): say which screen or behaviour changes, and ${MOVE}`);
+  const sha = SHA.exec(s)?.[0];
+  if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and ${MOVE}`);
+  return out;
+}
+
 export interface ValidationResult {
   manifest: Manifest | null;
   errors: ManifestIssue[];
@@ -142,13 +170,20 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
     return { manifest: null, errors: c.errors };
   }
   const input = cleanInputPaths(raw);
-  c.keys(input, "", ["version", "review", "summary", "attention", "media", "components", "diagrams", "symbols"]);
+  c.keys(input, "", ["version", "review", "summary", "details", "attention", "media", "components", "diagrams", "symbols"]);
   if (input.version !== 1) c.add("version", `expected version: 1 (got: ${show(input.version)})`);
   c.oneOf(input, "review", "", REVIEW_TYPES, env.requireReview !== false);
   if (input.review === "architecture" && input.symbols !== undefined) {
     c.add("symbols", "not allowed in an architecture review: publish the symbols with the code review (review: \"code\")");
   }
   c.text(input, "summary", "", false);
+  c.text(input, "details", "", false);
+  const filled = (v: unknown) => typeof v === "string" && !!v.trim();
+  if (typeof input.details === "string" && !filled(input.details)) c.add("details", "expected a non-empty string: leave details out when there is nothing to add");
+  if (filled(input.details) && !filled(input.summary)) {
+    c.add("summary", "required with details: say in a few words what changes for the user, details only says how it is built");
+  }
+  if (env.summaryRules !== false && typeof input.summary === "string") for (const message of summaryIssues(input.summary)) c.add("summary", message);
 
   for (const [a, p] of c.list(input, "attention", "")) {
     c.oneOf(a, "kind", p, ATTENTION_KINDS, false);

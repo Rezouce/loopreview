@@ -246,7 +246,10 @@ export const REVIEW_TYPES: ReviewType[] = ["architecture", "code"];
 export interface Manifest {
   version: 1;
   review?: ReviewType;
+  /** What changes for the user, short and without code (ADR 0024). */
   summary?: string;
+  /** How it is built: markdown the Summary folds under "How it's built". */
+  details?: string;
   attention?: ManifestAttention[];
   media?: ManifestMedia[];
   components?: ManifestComponent[];
