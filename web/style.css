@@ -734,6 +734,10 @@ button.tgrp:hover { background: var(--secondary); }
 .snotes { padding: 10px 14px; }
 .snotes > summary { cursor: pointer; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
 .snotes > summary .mut { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.snotes > summary { list-style: none; }
+.snotes > summary::-webkit-details-marker { display: none; }
+.snotes > summary::before { content: "▸"; display: inline-block; width: 12px; align-self: center; transition: transform 0.15s; }
+.snotes[open] > summary::before { transform: rotate(90deg); }
 .snotes[open] > summary { margin-bottom: 10px; }
 .snotes .apt.att { border-left-width: 1px; }
 .k-none { --kc: var(--muted); }
