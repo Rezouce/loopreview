@@ -13,6 +13,8 @@ import {
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
 import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
+import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
+import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
 import { generalHTML, type LightboxShot, lightboxShots, overviewHTML, staleBanner } from "./overview.ts";
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
@@ -61,6 +63,10 @@ const ARCH_PILL: Record<ReviewView["summary"]["architecture"]["state"], [string,
   changes: ["k-fix", "architecture: changes requested"],
 };
 const fullCache = new Map<string, string[]>();
+// Lockfile summaries by both blobs; null when the lockfile could not be read.
+const lockCache = new Map<string, LockSummary | null>();
+const lockLoading = new Set<string>();
+const lockKey = (f: FileView) => `${f.oldPath}@${f.oldBlob}>${f.path}@${f.newBlob}`;
 
 export function mountReview(
   root: HTMLElement,
@@ -89,6 +95,9 @@ export function mountReview(
     testOpen: new Set<string>(),
     manifestN: 0,
     collapsed: new Set<string>(),
+    lockAuto: new Set<string>(),
+    lockRaw: new Set<string>(),
+    lockPatches: new Set<string>(),
     known: new Set<string>(),
     sel: null as { f: number; a: number; b: number } | null,
     anchor: null as { f: number; i: number } | null,
@@ -175,6 +184,7 @@ export function mountReview(
       if (!S.known.has(f.path)) {
         S.known.add(f.path);
         if (f.viewed || f.generated || f.additions + f.deletions > LARGE_DIFF_LINES) S.collapsed.add(f.path);
+        if (!f.viewed && lockFormat(f.path) && !f.binary) S.lockAuto.add(f.path);
       }
       const fs: FileState = {
         idx,
@@ -202,7 +212,7 @@ export function mountReview(
       S.panel = S.wide;
       const vis = visibleFiles();
       if (vis[0]) S.curFile = vis[0].idx;
-      const first = vis.find((fs) => !S.collapsed.has(fs.f.path));
+      const first = vis.find((fs) => rowsShown(fs));
       const i = first?.rows.findIndex((r) => r.t !== " ") ?? -1;
       if (first && i >= 0) S.cur = S.anchor = { f: first.idx, i };
     } else if (S.cur && !S.files[S.cur.f]?.rows[S.cur.i]) {
@@ -212,6 +222,46 @@ export function mountReview(
     render();
     if (diffEl) diffEl.scrollTop = keepScroll;
     autoExpand();
+    loadLocks();
+  }
+
+  // A lockfile shows the table of its version changes instead of its diff, unless the user asked
+  // for the diff or a thread sits on its lines. It opens once its summary is read, if it was only
+  // folded for being generated; when it cannot be read it stays a folded generated file.
+  const lockOf = (fs: FileState) => lockCache.get(lockKey(fs.f)) ?? null;
+  const lockShown = (fs: FileState) => !!lockOf(fs) && !S.lockRaw.has(fs.f.path) && !threadsOf(fs.f, threads()).length;
+  const rowsShown = (fs: FileState) => !S.collapsed.has(fs.f.path) && !lockShown(fs);
+
+  async function loadLocks() {
+    const todo = S.files.filter(
+      (fs) => lockFormat(fs.f.path) && !fs.f.binary && fs.f.hunks.length && !lockCache.has(lockKey(fs.f)) && !lockLoading.has(lockKey(fs.f)),
+    );
+    if (!todo.length) return;
+    const rev = shownRevision();
+    await Promise.all(
+      todo.map(async (fs) => {
+        const f = fs.f;
+        const key = lockKey(f);
+        const missing = (side: "old" | "new") => (side === "old" ? f.status === "added" : f.status === "deleted");
+        const text = async (side: "old" | "new") =>
+          missing(side) ? null : (await api.file(id, side === "old" ? f.oldPath : f.path, side, rev)).lines.join("\n");
+        lockLoading.add(key);
+        try {
+          const [before, after] = await Promise.all([text("old"), text("new")]);
+          lockCache.set(key, summarizeLock(f.path, before, after));
+        } catch {
+          // A failed request is not cached: the next reload of the review tries again.
+        } finally {
+          lockLoading.delete(key);
+        }
+      }),
+    );
+    for (const fs of todo) {
+      if (!lockCache.has(lockKey(fs.f))) continue;
+      if (lockOf(fs) && S.lockAuto.has(fs.f.path) && !fs.f.viewed) S.collapsed.delete(fs.f.path);
+      S.lockAuto.delete(fs.f.path);
+    }
+    renderDiff();
   }
 
   function build(fs: FileState) {
@@ -807,10 +857,12 @@ export function mountReview(
       f.status === "renamed" ? `<span class="tagx" title="${esc(f.oldPath)}">renamed</span>` : "",
       f.generated ? '<span class="tagx">generated</span>' : "",
       undescribed().has(f.path) ? '<span class="tagx nd-m" title="This file appeared since the manifest was written: the manifest does not describe it yet">not in the manifest yet</span>' : "",
+      lockOf(fs) ? `<span class="lkcount mut">${esc(lockCountLabel(lockOf(fs)!))}</span>` : "",
       f.hasFresh && f.status !== "added" ? '<span class="tagx fr" title="Changed since your last round">updated</span>' : "",
     ].join("");
     let body = "";
-    if (!col) {
+    if (!col && lockShown(fs)) body = lockTableHTML(lockOf(fs)!, fs.idx, S.lockPatches.has(f.path));
+    else if (!col) {
       if (f.binary) body = '<div class="fnote">Binary file.</div>';
       else if (!f.hunks.length) body = `<div class="fnote">${f.status === "renamed" ? `Renamed from ${esc(f.oldPath)}, unchanged.` : "No changed lines (mode change)."}</div>`;
       else {
@@ -818,7 +870,7 @@ export function mountReview(
           ? `<div class="outside"><div class="olabel">Threads outside the shown lines</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
           : "";
         const oneSide = f.status === "added" || f.status === "deleted";
-        body = outside + (S.drawn === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
+        body = (lockOf(fs) ? lockRawBarHTML(fs.idx) : "") + outside + (S.drawn === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
       }
     }
     return `<section class="file${col ? " collapsed" : ""}${f.viewed ? " viewed" : ""}" id="file-${fs.idx}" data-file="${fs.idx}">
@@ -1457,6 +1509,7 @@ export function mountReview(
     const fs = S.files[f];
     if (!fs) return;
     const now = !fs.f.viewed;
+    S.lockAuto.delete(fs.f.path);
     api.viewed(id, fs.f.path, now ? (fs.f.newBlob ?? fs.f.oldBlob) : null).catch((e: Error) => {
       if (fs.f.viewed !== now) return;
       fs.f.viewed = !now;
@@ -1493,6 +1546,7 @@ export function mountReview(
     if (f === null) return;
     const p = S.files[f]?.f.path;
     if (!p) return;
+    S.lockAuto.delete(p);
     if (S.collapsed.has(p)) S.collapsed.delete(p);
     else S.collapsed.add(p);
     renderDiff();
@@ -1506,7 +1560,7 @@ export function mountReview(
     S.curFile = f;
     renderTree();
     const fs = S.files[f]!;
-    if (setCur && !S.collapsed.has(fs.f.path)) {
+    if (setCur && rowsShown(fs)) {
       const i = fs.rows.findIndex((r) => r.t !== " ");
       if (i >= 0) {
         S.cur = S.anchor = { f, i };
@@ -1519,7 +1573,7 @@ export function mountReview(
   function order() {
     const o: { f: number; i: number }[] = [];
     for (const fs of visibleFiles()) {
-      if (S.collapsed.has(fs.f.path)) continue;
+      if (!rowsShown(fs)) continue;
       for (const it of fs.items) if ("row" in it) o.push({ f: fs.idx, i: it.row });
     }
     return o;
@@ -1612,6 +1666,7 @@ export function mountReview(
     S.filter = "";
     if (S.since && !fs.f.hasFresh) S.since = false;
     S.collapsed.delete(path);
+    if (line) S.lockRaw.add(path);
     let i = -1;
     if (line) {
       const rowAt = () => fs.rows.findIndex((r) => r.n === line && r.t !== "-");
@@ -1920,6 +1975,14 @@ export function mountReview(
       case "collapse":
         toggleCollapse(f);
         break;
+      case "lock-raw":
+      case "lock-patches": {
+        const p = S.files[f!]!.f.path;
+        const set = act === "lock-raw" ? S.lockRaw : S.lockPatches;
+        if (!set.delete(p)) set.add(p);
+        renderDiff();
+        break;
+      }
       case "viewed":
         await toggleViewed(f);
         break;

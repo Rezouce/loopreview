@@ -83,6 +83,11 @@ lr serve          # opens http://127.0.0.1:4747
   files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and
   its tests, which you can expand and comment on.
+- Generated files (lockfiles, minified or built files) are folded. A known lockfile
+  (`composer.lock`, `package-lock.json` v2/v3, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`,
+  `poetry.lock`, `uv.lock`) shows instead the table of its version changes, riskiest first, with
+  patch updates folded under one line; "Show the diff" brings back the raw diff. A lockfile that
+  cannot be read, or that has a thread on its lines, shows its diff.
 - The Activity tab shows the history of rounds and the threads, in one list sorted by urgency
   (disputed, open, fixed to verify, resolved). Filter it to what waits for you or to one status;
   the filter is remembered. Click a thread to jump to it.
