@@ -16,6 +16,7 @@ import { generalHTML, type LightboxShot, lightboxShots, overviewHTML } from "./o
 import { defaultTab, reviewHash, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
@@ -104,6 +105,7 @@ export function mountReview(
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     shown: new Set<number>(),
+    showResolved: false,
   };
 
   root.innerHTML = `<div class="app" id="rv">
@@ -979,12 +981,6 @@ export function mountReview(
     for (const x of r.rounds) events.push({ at: x.at, html: roundHTML(x) });
     events.sort((a, b) => b.at.localeCompare(a.at));
 
-    const cols: [string, string, ThreadView[]][] = [
-      ["Disputed", "var(--warning)", threads().filter((t) => !t.draft && t.status === "disputed")],
-      ["Open", "var(--info)", threads().filter((t) => !t.draft && t.status === "open")],
-      ["Fixed, to verify", "var(--brand)", threads().filter((t) => !t.draft && t.status === "fixed")],
-      ["Resolved", "var(--success)", threads().filter((t) => !t.draft && t.status === "resolved")],
-    ];
     el.innerHTML = `<div class="inner">
       ${banners.join("")}
       ${decisionHTML(d, S.acting)}
@@ -994,22 +990,24 @@ export function mountReview(
         <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">No description.</span>'}</div>
         <div class="facts"><span>Owner: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span>Revision ${s.revision}</span><span>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
-      <div class="card"><h2>Threads</h2><div class="board">${cols
-        .map(
-          ([label, color, list]) => `<div class="col" style="--kc:${color}"><h3><span class="dot"></span>${label}<span class="c">${list.length}</span></h3>
-        ${list
-          .map(
-            (t) => `<button class="bcard" data-act="jump" data-tid="${t.id}"><div class="r1">${avatar(t.author, true)}<span class="pill k-${t.kind}">${KIND_LABEL[t.kind]}</span><span class="mut">T${t.id}</span></div>
-          <div class="ex">${md(t.comments[0]?.body ?? "")}</div><div class="fl">${t.target ? esc(placeLabel(t, manifestData())) : `${esc(t.pos.path)}:${t.pos.start}`}</div></button>`,
-          )
-          .join("")}</div>`,
-        )
-        .join("")}</div></div>
+      <div class="card"><h2>Threads</h2>${threadsCardHTML()}</div>
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
       <div class="card"><h2>Commits of revision ${s.revision}</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
         .join("")}</div></div>
     </div>`;
+  }
+
+  function threadsCardHTML() {
+    const d = S.data!;
+    return threadListHTML({
+      threads: d.threads,
+      participants: d.review.participants,
+      me: d.me,
+      manifest: manifestData(),
+      filter: readThreadFilter(d.me),
+      showResolved: S.showResolved,
+    });
   }
 
   function roundHTML(x: Round) {
@@ -1890,6 +1888,14 @@ export function mountReview(
         break;
       case "jump":
         await jumpTo(tid!);
+        break;
+      case "tlist-filter":
+        saveThreadFilter(me(), a.dataset.filter as ThreadFilter);
+        renderActivity();
+        break;
+      case "tlist-resolved":
+        S.showResolved = !S.showResolved;
+        renderActivity();
         break;
         break;
       case "help":
