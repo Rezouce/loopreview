@@ -50,6 +50,15 @@ describe("threadTitle", () => {
     );
     expect(threadTitle("- *Why* not __cache__ it?\nSecond line")).toBe("Why not cache it?");
   });
+  it("skips tilde fences and fences longer than three characters", () => {
+    expect(threadTitle("~~~\ncode\n~~~\nReal text.")).toBe("Real text");
+    expect(threadTitle("````md\n```\ninner\n```\n````\nAfter the block.")).toBe("After the block");
+    expect(threadTitle("```\nnever closed\nstill code")).toBe("");
+  });
+  it("does not cut on a common abbreviation", () => {
+    expect(threadTitle("Use e.g. foo here. Then more.")).toBe("Use e.g. foo here");
+    expect(threadTitle("Cache, logs, etc. are kept. Second.")).toBe("Cache, logs, etc. are kept");
+  });
   it("does not cut on a dot inside a word or a path", () => {
     expect(threadTitle("README.md says v1.2 but the code uses v2")).toBe("README.md says v1.2 but the code uses v2");
   });

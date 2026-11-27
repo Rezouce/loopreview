@@ -13,6 +13,22 @@ const FILTERS: ThreadFilter[] = ["all", "waiting", ...STATUS_ORDER];
 /** Resolved threads past this count fold under one "N resolved" line. */
 export const RESOLVED_SHOWN = 3;
 const TITLE_MAX = 90;
+/** A period after these does not end a sentence. */
+const ABBREVIATION = /(^|[\s(])(e\.g|i\.e|etc|vs|cf|approx)$/i;
+
+/** The lines outside fenced code blocks (``` or ~~~, three or more, closed by a fence as long). */
+function outsideFences(body: string): string[] {
+  const out: string[] = [];
+  let fence = "";
+  for (const line of body.split("\n")) {
+    const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (m && m[1]![0] === fence[0] && m[1]!.length >= fence.length && !m[2]!.trim()) fence = "";
+    } else if (m) fence = m[1]!;
+    else out.push(line);
+  }
+  return out;
+}
 
 /** The threads of the list (drafts are not shown), by status urgency, then by id. */
 export function orderThreads<T extends Pick<ThreadView, "id" | "status" | "draft">>(threads: T[]): T[] {
@@ -21,9 +37,7 @@ export function orderThreads<T extends Pick<ThreadView, "id" | "status" | "draft
 
 /** A one-line title from a comment body: its first sentence, without markdown. */
 export function threadTitle(body: string, max = TITLE_MAX): string {
-  const text = body
-    .replace(/(```|~~~~)[\s\S]*?(\1|$)/g, "\n")
-    .split("\n")
+  const text = outsideFences(body)
     .map((l) =>
       l
         .replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, "")
@@ -36,7 +50,12 @@ export function threadTitle(body: string, max = TITLE_MAX): string {
     )
     .find((l) => l !== "");
   if (!text) return "";
-  const end = text.search(/[.!?](\s|$)/);
+  let end = -1;
+  for (const m of text.matchAll(/[.!?](?=\s|$)/g)) {
+    if (m[0] === "." && ABBREVIATION.test(text.slice(0, m.index))) continue;
+    end = m.index;
+    break;
+  }
   const sentence = end === -1 ? text : text.slice(0, end + 1);
   const clean = sentence.replace(/[.:;]$/, "");
   return clean.length > max ? clean.slice(0, max - 1).trimEnd() + "…" : clean;
