@@ -76,7 +76,7 @@ describe("CLI", () => {
     expect(res.out).toContain("Review #1 created: feat/csv → main (base: the repository's default branch)");
     expect(res.out).toContain("Publication 1/5: revision 1");
     expect(res.out).toContain("manifest version 1 (code review)");
-    expect(res.out).toMatch(/^Web UI: http:\/\/127\.0\.0\.1:4747\/#\/p\/[0-9a-f]{10}\/r\/1 \(needs lr serve running\)$/m);
+    expect(res.out).toMatch(/^Web UI: http:\/\/127\.0\.0\.1:4747\/#\/p\/[0-9a-f]{10}\/r\/1 \(needs lr serve running; use the port it prints\)$/m);
     const key = /^\s+([a-z2-7]{10}\.[a-z2-7]{10}\.[a-z2-7]{10})$/m.exec(res.out)?.[1];
     expect(key).toBeTruthy();
     expect(res.out).toContain("Keep it");
@@ -100,6 +100,7 @@ describe("CLI", () => {
     expect(res.code, res.err).toBe(0);
     const local = new Reviews(repo.dir).store.readLocal();
     expect(local.keys[res.json().key]!.notify).toEqual({ kind: "cmd", command: "echo {message}" });
+    expect(res.json().url).toMatch(/^http:\/\/127\.0\.0\.1:4747\/#\/p\/[0-9a-f]{10}\/r\/1$/);
   });
 
   it("refuses creation on a detached HEAD, on the base or when a review is already open, and lists the errors", async () => {

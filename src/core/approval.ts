@@ -65,7 +65,7 @@ export function reviewerInfos(r: Review): ReviewerInfo[] {
   }));
 }
 
-function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
+export function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
   let found: { verdict: Verdict; name: string } | null = null;
   for (const x of r.rounds) {
     if (x.role === "reviewer" && !x.author.agent && !x.author.pid && x.verdict !== "comment" && x.scope !== "architecture" && onLastPublication(r, x)) {

@@ -42,10 +42,11 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    - A thread that needs a decision only the user can make: ask the user before answering.
 5. **Relaunch** your ephemeral reviewers (see below), then go back to step 3.
 6. **Hand the review to the user** once the agents are done: the context says "Ready for PR:
-   yes", or every reviewer has sent its round on the last publication and you have answered.
-   Send the user the link from the "Web UI" line of `lr resume --key K`, so they can review
-   the branch in turn. Say in a few lines what the reviewers found and what you changed, and
-   that the page needs `lr serve` running. Then wait: their round notifies you like any other.
+   yes". Send the user the link from the "Web UI" line of `lr resume --key K`, so they can
+   review the branch in turn. Say in a few lines what the reviewers found and what you changed,
+   and that the page needs `lr serve` running (if it prints another port, use that one). Then
+   wait: their round notifies you like any other. A round that only comments is not a go: answer
+   it as in step 4.
    - They request changes: go back to step 3.
    - They approve, or tell you to go on: go to step 7.
 7. **Create the PR** when the context says "Ready for PR: yes" and the user has had their turn.

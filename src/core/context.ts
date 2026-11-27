@@ -1,4 +1,4 @@
-import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
+import { displayName, humanVerdict, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { reviewUrl } from "./projects.ts";
@@ -233,7 +233,7 @@ function renderContext(d: ContextData): string {
   const o: string[] = [];
   o.push(`# LoopReview · review #${d.review.id}: ${d.review.title}`, "");
   o.push(`- Review: #${d.review.id} · uid ${d.review.uid} · ${d.review.head} → ${d.review.base} · ${d.review.state === "open" ? "open" : "closed"}`);
-  o.push(`- Web UI: ${d.review.url} (needs lr serve running)`);
+  o.push(`- Web UI: ${d.review.url} (needs lr serve running; use the port it prints)`);
   o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
   o.push(`- Contact: ${d.you.notify}`);
   o.push(
@@ -358,8 +358,7 @@ function ownerNext(
     };
   }
   if (s.readyForPr) {
-    const humanRead = r.rounds.some((x) => x.role === "reviewer" && !x.author.agent && !x.author.pid && onLastPublication(r, x));
-    const text = humanRead
+    const text = humanVerdict(r)
       ? "The review is ready for the PR. Create it (the branch must be pushed):"
       : "The agents approved. Send the user the Web UI link so they can review in turn. " +
         "Once they approve or tell you to go on, create the PR (the branch must be pushed):";

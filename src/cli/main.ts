@@ -251,7 +251,7 @@ const COMMANDS: Record<string, Handler> = {
       ctx.io.out(
         `Review #${r.id} created: ${r.head} → ${r.base}${res.baseDefaulted ? " (base: the repository's default branch)" : ""} · "${r.title}" · uid ${r.uid}\n` +
           `Publication 1/${r.maxRounds}: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n` +
-          `Web UI: ${reviewUrl(ctx.reviews, r.id)} (needs lr serve running)\n\n` +
+          `Web UI: ${reviewUrl(ctx.reviews, r.id)} (needs lr serve running; use the port it prints)\n\n` +
           `Your owner key. Keep it: all your next commands take it (--key), and no one else may use it.\n` +
           `  ${res.key}\n\n` +
           `Next step: launch one or more reviewers (subagents), each with:\n` +
