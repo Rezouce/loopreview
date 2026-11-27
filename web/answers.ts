@@ -1,4 +1,4 @@
-import { ANSWER_LABEL } from "../src/core/attention.ts";
+import { answerLabel } from "../src/core/attention.ts";
 import type { AttentionAnswer, AttentionPointView } from "../src/core/model.ts";
 import { esc, md } from "./util.ts";
 
@@ -8,7 +8,7 @@ export function answersHTML(p: AttentionPointView | undefined, published?: numbe
   if (!p || (!p.answers.length && !p.missing.length)) return "";
   const given = p.answers.map((a) => {
     const older = published !== undefined && a.revision < published ? `<span class="mut" title="The code may have changed since this answer">on revision ${a.revision}</span>` : "";
-    return `<div class="aan"><span class="pill ${ANSWER_CLASS[a.answer]}">${ANSWER_LABEL[a.answer]}</span><b>${esc(a.name)}</b>${older}${a.note ? `<div class="desc">${md(a.note)}</div>` : ""}</div>`;
+    return `<div class="aan"><span class="pill ${ANSWER_CLASS[a.answer]}">${answerLabel(p.kind, a.answer)}</span><b>${esc(a.name)}</b>${older}${a.note ? `<div class="desc">${md(a.note)}</div>` : ""}</div>`;
   });
   const missing = p.missing.length
     ? [`<div class="aan"><span class="pill k-warn">no answer</span><span class="mut">${p.missing.map((x) => esc(x.name)).join(", ")}</span></div>`]

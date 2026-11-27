@@ -21,7 +21,9 @@ What each kind asks:
   the owner's choice holds, and the note gives their view of the options. The decision itself stays the
   human's: the Summary shows decisions first, under "To decide", with the options and the owner's choice
   marked, and the "For you" callout counts a decision until the viewer comments on it or sends a round
-  after the manifest that holds it. The agents' answers do not settle it for the human.
+  after the manifest that holds it. The agents' answers do not settle it for the human, and the UI words
+  them as opinions so that they do not read as settled: "agrees with the choice" (`verified`), "doubts
+  the choice" (`not-verified`), "no opinion" (`out-of-scope`). The stored values do not change.
 - **Note**: it takes no answer. `lr` refuses an answer to a note, never lists it among the points to
   answer, and the context shows notes in their own "Owner's notes" section. The Summary folds them in a
   small section with no "no answer" pill and leaves them out of "For you"; the Code tab does not recall

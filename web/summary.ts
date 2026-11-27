@@ -1,5 +1,5 @@
 import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
-import { ANSWER_LABEL } from "../src/core/attention.ts";
+import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
@@ -317,7 +317,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string)
     r.kind === "note"
       ? ""
       : r.answer
-        ? `<span class="pill ${ANSWER_CLASS[r.answer]}">${ANSWER_LABEL[r.answer]}</span>`
+        ? `<span class="pill ${ANSWER_CLASS[r.answer]}">${answerLabel(r.kind, r.answer)}</span>`
         : '<span class="pill k-none" title="No reviewer answered this point yet">no answer</span>';
   const state = r.threads.length ? r.threads.map(threadPill).join("") : r.kind === "note" ? "" : '<span class="mut">no thread</span>';
   const answers = r.kind === "note" ? "" : answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);

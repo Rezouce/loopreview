@@ -11,6 +11,16 @@ export const ANSWER_LABEL: Record<AttentionAnswer, string> = {
   "out-of-scope": "out of scope",
 };
 
+// On a decision the human decides: an agent's answer is an opinion on the owner's choice, and "verified"
+// would read as "settled". The stored values stay the same; only what the UI says changes.
+export const DECISION_ANSWER_LABEL: Record<AttentionAnswer, string> = {
+  verified: "agrees with the choice",
+  "not-verified": "doubts the choice",
+  "out-of-scope": "no opinion",
+};
+
+export const answerLabel = (kind: AttentionKind, a: AttentionAnswer) => (kind === "decision" ? DECISION_ANSWER_LABEL : ANSWER_LABEL)[a];
+
 export const NOTE_MAX = 1000;
 
 export const ANSWER_SYNTAX = ATTENTION_ANSWERS.join(", ");

@@ -33,3 +33,20 @@ describe("UI: attention point answers", () => {
     expect(answersHTML(undefined)).toBe("");
   });
 });
+
+describe("UI: answers to a decision", () => {
+  it("reads as an opinion on the owner's choice, not as a verification", () => {
+    const html = answersHTML(point({
+      kind: "decision",
+      answers: [
+        { pid: "a", name: "alice", answer: "verified", note: null, at: "", revision: 1 },
+        { pid: "b", name: "bob", answer: "not-verified", note: null, at: "", revision: 1 },
+        { pid: "c", name: "carol", answer: "out-of-scope", note: null, at: "", revision: 1 },
+      ],
+    }));
+    expect(html).toContain('<span class="pill k-ok">agrees with the choice</span><b>alice</b>');
+    expect(html).toContain('<span class="pill k-warn">doubts the choice</span><b>bob</b>');
+    expect(html).toContain('<span class="pill k-nit">no opinion</span><b>carol</b>');
+    expect(html).not.toContain(">verified<");
+  });
+});

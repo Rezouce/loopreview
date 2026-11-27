@@ -357,6 +357,17 @@ describe("UI: Summary screen", () => {
     expect(summaryHTML(ctx(v))).toContain('<details class="card snotes" open>');
   });
 
+  it("words an agent's answer to a decision as an opinion on the choice, and keeps verified for a risk", () => {
+    const att = [{ kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" }, { level: "risk" as const, text: "Lockfile." }];
+    const answer = { pid: "revpid0000", name: "claude", answer: "verified" as const, note: null, at: "", revision: 2 };
+    const point = (index: number, kind: AttentionKind) => ({ index, kind, level: null, text: "", options: [], choice: null, refs: [], answers: [answer], missing: [] });
+    const html = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), attention: [point(0, "decision"), point(1, "risk")] })));
+    const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
+    expect(decision.match(/agrees with the choice/g)).toHaveLength(2);
+    expect(decision).not.toContain(">verified<");
+    expect(html.slice(html.indexOf('id="b-attention-1"'))).toContain('<span class="pill k-ok">verified</span>');
+  });
+
   it("leaves component threads to the Architecture tab when there are diagrams", () => {
     const v = view({ manifest: manifest({ components, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) });
     const c = ctx(v, { hasDiagrams: true });
