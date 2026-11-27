@@ -1,6 +1,6 @@
 ---
 name: loopreview-owner
-description: Run a LoopReview review of your branch before the pull request. Create it with lr publish, launch the reviewers the user asked for, answer their threads, publish again, then create the PR. Use it when the user asks for a LoopReview (or lr) review, or asks you to get your branch reviewed by agents before the PR ("get it reviewed", "launch a review with 3 agents"). Not for ordinary coding tasks.
+description: Run a LoopReview review of your branch before the pull request. Create it with lr publish, launch the reviewers the user asked for, answer their threads, publish again, send the user the review link for their own review, then create the PR. Use it when the user asks for a LoopReview (or lr) review, or asks you to get your branch reviewed by agents before the PR ("get it reviewed", "launch a review with 3 agents"). Not for ordinary coding tasks.
 ---
 
 # LoopReview: owner
@@ -41,8 +41,16 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    - When two reviewers disagree, choose, and say why in both threads.
    - A thread that needs a decision only the user can make: ask the user before answering.
 5. **Relaunch** your ephemeral reviewers (see below), then go back to step 3.
-6. **Create the PR** when the context says "Ready for PR: yes". Push the branch, then run
-   `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
+6. **Hand the review to the user** once the agents are done: the context says "Ready for PR:
+   yes". Send the user the link from the "Web UI" line of `lr resume --key K`, so they can
+   review the branch in turn. Say in a few lines what the reviewers found and what you changed,
+   and that the page needs `lr serve` running (if it prints another port, use that one). Then
+   wait: their round notifies you like any other. A round that only comments is not a go: answer
+   it as in step 4.
+   - They request changes: go back to step 3.
+   - They approve, or tell you to go on: go to step 7.
+7. **Create the PR** when the context says "Ready for PR: yes" and the user has had their turn.
+   Push the branch, then run `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
 
 ## Your contact
 

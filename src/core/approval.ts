@@ -6,6 +6,9 @@ export function sameActor(a: Actor, b: Actor): boolean {
   return a.name === b.name;
 }
 
+/** The human who reviews in the web UI: no key, not an agent. */
+export const isHuman = (a: Actor) => !a.agent && !a.pid;
+
 export function nameIn(participants: Participant[] | undefined, a: Actor): string {
   return (a.pid && participants?.find((p) => p.pid === a.pid)?.name) || a.name;
 }
@@ -65,10 +68,10 @@ export function reviewerInfos(r: Review): ReviewerInfo[] {
   }));
 }
 
-function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
+export function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
   let found: { verdict: Verdict; name: string } | null = null;
   for (const x of r.rounds) {
-    if (x.role === "reviewer" && !x.author.agent && !x.author.pid && x.verdict !== "comment" && x.scope !== "architecture" && onLastPublication(r, x)) {
+    if (x.role === "reviewer" && isHuman(x.author) && x.verdict !== "comment" && x.scope !== "architecture" && onLastPublication(r, x)) {
       found = { verdict: x.verdict, name: x.author.name };
     }
   }
