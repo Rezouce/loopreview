@@ -1,0 +1,28 @@
+import { describe, expect, it } from "vitest";
+import type { AttentionPointView } from "../src/core/model.ts";
+import { answersHTML } from "../web/attention.ts";
+
+const point = (over: Partial<AttentionPointView> = {}): AttentionPointView => ({
+  index: 0, level: "unsure", text: "Ran under PHP 8.5 only.", refs: [], answers: [], missing: [], ...over,
+});
+
+describe("UI: attention point answers", () => {
+  it("shows each reviewer's answer with its note, then who has not answered", () => {
+    const html = answersHTML(point({
+      answers: [
+        { pid: "a", name: "alice", answer: "verified", note: "Ran it under <PHP 8.4>.", at: "", revision: 1 },
+        { pid: "b", name: "bob", answer: "out-of-scope", note: null, at: "", revision: 1 },
+      ],
+      missing: [{ pid: "c", name: "carol" }, { pid: "d", name: "dan" }],
+    }));
+    expect(html).toContain('<span class="pill k-ok">verified</span><b>alice</b><div class="desc">Ran it under &lt;PHP 8.4&gt;.</div>');
+    expect(html).toContain('<span class="pill k-nit">out of scope</span><b>bob</b></div>');
+    expect(html).toContain('<span class="pill k-warn">no answer</span><span class="mut">carol, dan</span>');
+    expect(html.indexOf("alice")).toBeLessThan(html.indexOf("carol"));
+  });
+
+  it("shows nothing without reviewers", () => {
+    expect(answersHTML(point())).toBe("");
+    expect(answersHTML(undefined)).toBe("");
+  });
+});

@@ -1,5 +1,6 @@
 import type { FileView, ManifestMedia, ManifestView, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { ATTENTION_LABEL, extOf } from "../src/core/manifest.ts";
+import { answersHTML } from "./attention.ts";
 import { commentBtn, REVIEW_TARGET, unresolvedOn, type BlockCtx } from "./targets.ts";
 import { ago, esc, md, plural } from "./util.ts";
 
@@ -95,7 +96,7 @@ export function overviewHTML(ctx: BlockCtx): string {
         const target = { type: "attention" as const, index: i };
         const refs = (a.refs ?? []).map((r) => refHTML(r, mv, d.files)).join("");
         return `<div class="att lv-${a.level}" id="b-attention-${i}"><div class="ahd"><span class="pill">${ATTENTION_LABEL[a.level]}</span><span class="mut">${i + 1}</span>
-          <span class="sp"></span>${commentBtn(target)}</div><div class="desc">${md(a.text)}</div>${refs ? `<div class="refs">${refs}</div>` : ""}${ctx.block(target)}</div>`;
+          <span class="sp"></span>${commentBtn(target)}</div><div class="desc">${md(a.text)}</div>${refs ? `<div class="refs">${refs}</div>` : ""}${answersHTML(d.attention[i])}${ctx.block(target)}</div>`;
       })
       .join("")}</div></section>`);
   }

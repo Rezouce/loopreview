@@ -58,7 +58,10 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
       "suggestion": "const cell = escape(value);" },
     { "target": "@review", "kind": "fix", "body": "Saving a 2 MB file freezes the page for 8 s. Steps: …" },
     { "target": "@component:export", "kind": "question", "body": "Why …?" } ],
-  "replies": [ { "thread": "T3", "action": "resolve", "body": "The fix works." } ] }
+  "replies": [ { "thread": "T3", "action": "resolve", "body": "The fix works." } ],
+  "attention": [
+    { "point": 0, "answer": "verified", "note": "Ran the suite under PHP 8.4 and 8.5." },
+    { "point": 1, "answer": "not-verified", "note": "No staging database to try the migration on." } ] }
 ```
 
 - `publication` is the number in your context ("latest: publication N").
@@ -78,6 +81,13 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
 - `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,
   `reopen` (with why) or a reply. `lr` refuses a round that leaves one unanswered. If the thread
   waits for a decision by the user, reply and leave it open.
+- `attention`: one answer per attention point of the manifest, by its index (`point`, counted
+  from 0). `answer` is `verified` (you checked it), `not-verified` (you could not) or
+  `out-of-scope` (not part of your mission), and `note` says briefly what you checked or why
+  not. `lr` refuses `approve` and `changes` while a point has no answer from you. Your answers
+  carry over to your next rounds: answer again only the points that are new or that the owner
+  changed (the context lists them under "Attention points"), or to change an answer. An answer
+  is not a finding: a problem you found still gets its own thread.
 
 ## 4. Afterwards
 
