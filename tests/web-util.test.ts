@@ -11,6 +11,14 @@ describe("UI: utilities", () => {
     expect(html).not.toContain("<script>");
   });
 
+  it("renders lists, with continuation lines, and keeps line breaks elsewhere", () => {
+    expect(md("On the page:\n\n- **Tooltips**: on words\n  and counters\n- `<x>` card\n\n1. first\n2. second\n\nEnd\nhere")).toBe(
+      'On the page:<ul class="mdl"><li><b>Tooltips</b>: on words<br>and counters</li><li><code>&lt;x&gt;</code> card</li></ul>' +
+        '<ol class="mdl"><li>first</li><li>second</li></ol>End<br>here',
+    );
+    expect(md("**Bold** start\n* star item")).toBe('<b>Bold</b> start<ul class="mdl"><li>star item</li></ul>');
+  });
+
   it("only creates http(s) links", () => {
     expect(md("https://example.com/a?b=1")).toContain('href="https://example.com/a?b=1"');
     expect(md("javascript:alert(1)")).not.toContain("href");
