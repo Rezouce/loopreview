@@ -165,7 +165,7 @@ describe("UI: review state banners", () => {
     expect(bannersHTML(view({ summary: { branchMissing: true }, state: "closed" }), noLink)).toEqual([]);
   });
 
-  it("shows alert pills that lead to the Activity tab", () => {
+  it("shows alert pills that lead to the History tab", () => {
     expect(alertPillsHTML(view({ summary: { unpublishedCommits: 2 } }))).toContain(">2 unpublished</button>");
     expect(alertPillsHTML(view({ summary: { unpublishedCommits: 2, branchMissing: true } }))).toMatch(/^<button[^>]*>branch not found<\/button>$/);
     expect(alertPillsHTML(view())).toBe("");
@@ -234,7 +234,7 @@ describe("UI: participants", () => {
     expect(participantTone(participant({ state: "stopped" }))).toBe("off");
     expect(participantTone(participant({ role: "owner", lastError: { at: "", error: "x" } }))).toBe("fix");
     const chips = participantChipsHTML(view());
-    expect(chips).toContain('data-tab="activity"');
+    expect(chips).toContain('data-tab="history"');
     expect(chips.match(/class="pchip /g)).toHaveLength(2);
   });
 });

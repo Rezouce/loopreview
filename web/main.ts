@@ -1,7 +1,7 @@
 import type { ReviewSummary } from "../src/core/model.ts";
 import { CLIENT_ID, projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
 import { mountReview } from "./review.ts";
-import { parseReviewHash } from "./route.ts";
+import { canonicalHash, parseReviewHash } from "./route.ts";
 import { shownReady } from "./status.ts";
 import { toast, who } from "./ui.ts";
 import { dismissedVersion, dismissVersion, updateBannerHTML } from "./update.ts";
@@ -25,6 +25,8 @@ async function loadProjects() {
 
 async function route() {
   const h = location.hash || "#/";
+  const renamed = canonicalHash(h);
+  if (renamed) return location.replace(renamed);
   const r = parseReviewHash(h);
   if (r) {
     const { pid, id, tab } = r;
@@ -288,7 +290,7 @@ function itemHTML(pid: string, s: ReviewSummary) {
   const badges = [
     s.state === "closed" ? '<span class="pill">closed</span>' : "",
     s.branchMissing
-      ? `<span class="pill k-warn" title="${esc(`Branch ${s.head} no longer exists here: open the review (Activity tab) to attach it to a local branch.`)}">branch not found</span>`
+      ? `<span class="pill k-warn" title="${esc(`Branch ${s.head} no longer exists here: open the review (History tab) to attach it to a local branch.`)}">branch not found</span>`
       : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">human decision needed</span>` : "",
     shownReady(s) ? '<span class="pill k-ok">ready for PR</span>' : "",

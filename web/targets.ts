@@ -1,5 +1,4 @@
 import type { Manifest, ManifestView, ReviewView, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { targetSection } from "../src/core/manifest.ts";
 import { ICON_C } from "./ui.ts";
 import { esc } from "./util.ts";
 
@@ -21,7 +20,19 @@ export const targetKey = (t: ThreadTarget): string => {
 
 export const sameTarget = (a: ThreadTarget, b: ThreadTarget) => targetKey(a) === targetKey(b);
 
-export const targetTab = (t: ThreadTarget): "overview" | "architecture" => (targetSection(t) === "Architecture" ? "architecture" : "overview");
+/**
+ * The tab that shows a manifest thread. Components and nodes have the Architecture tab only when the manifest has
+ * diagrams; without them (or after a version that dropped them) the Summary shows them, missing ones included.
+ */
+export const targetTab = (t: ThreadTarget, hasDiagrams: boolean): "summary" | "architecture" =>
+  (t.type === "node" || t.type === "component") && hasDiagrams ? "architecture" : "summary";
+
+export const PANEL_SECTIONS = ["General", "Summary", "Architecture"] as const;
+export type PanelSection = (typeof PANEL_SECTIONS)[number];
+
+/** The group of a manifest thread in the comment list, named after the tab that shows it. */
+export const panelSection = (t: ThreadTarget, hasDiagrams: boolean): PanelSection =>
+  t.type === "review" ? "General" : targetTab(t, hasDiagrams) === "architecture" ? "Architecture" : "Summary";
 
 export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): string {
   switch (t.type) {
@@ -75,7 +86,7 @@ export interface BlockCtx {
   view: ReviewView;
   manifest: ManifestView;
   block(target: ThreadTarget): string;
-  missing(tab: "overview" | "architecture"): string;
+  missing(tab: "summary" | "architecture"): string;
   mediaUrl(mediaId: string): string;
 }
 

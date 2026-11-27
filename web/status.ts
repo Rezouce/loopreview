@@ -43,7 +43,7 @@ export function participantLine(p: ParticipantView): string {
 export function participantChipsHTML(v: StatusView): string {
   if (!v.participants.length) return "";
   const title = v.participants.map(participantLine).join("\n");
-  return `<button class="pchips" data-act="tab" data-tab="activity" title="${esc(title)}" aria-label="Participants: ${esc(v.participants.map(participantLine).join("; "))}">${v.participants
+  return `<button class="pchips" data-act="tab" data-tab="history" title="${esc(title)}" aria-label="Participants: ${esc(v.participants.map(participantLine).join("; "))}">${v.participants
     .map((p) => `<span class="pchip t-${participantTone(p)}">${avatar({ name: p.name, agent: true }, true)}</span>`)
     .join("")}</button>`;
 }
@@ -52,7 +52,7 @@ export function alertPillsHTML(v: StatusView): string {
   const s = v.summary;
   if (v.review.state !== "open") return "";
   const pill = (cls: string, text: string, title: string) =>
-    `<button class="pill ${cls}" data-act="tab" data-tab="activity" title="${esc(title)}">${esc(text)}</button>`;
+    `<button class="pill ${cls}" data-act="tab" data-tab="history" title="${esc(title)}">${esc(text)}</button>`;
   return [
     s.branchMissing ? pill("k-fix", "branch not found", `Branch ${v.review.head} no longer exists here: attach the review to a local branch.`) : "",
     s.publishedHeadLost ? pill("k-fix", "published head lost", "The branch no longer contains what was reviewed.") : "",
