@@ -265,7 +265,7 @@ function attentionHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
   return `<section class="card"><h2>Attention points <span class="c">${rows.length}</span></h2><div class="apts">${rows
     .map((r) => {
       const target = { type: "attention" as const, index: r.index };
-      const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files)).join("");
+      const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files, ctx.hasDiagrams)).join("");
       const answer = r.answer
         ? `<span class="pill ${ANSWER_CLASS[r.answer]}">${ANSWER_LABEL[r.answer]}</span>`
         : '<span class="pill k-none" title="Your answer on this point">no answer</span>';

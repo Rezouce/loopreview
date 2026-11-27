@@ -22,9 +22,12 @@ export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView,
   return { kind: "file", path: current, ...(pos ? { line: pos.start } : {}), ...(symbol ? { symbol } : {}) };
 }
 
-export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "path">[]) {
+export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "path">[], hasDiagrams: boolean) {
   const r = classifyRef(ref, mv, files);
-  if (r.kind === "component") return `<button class="ref rc" data-act="ref-comp" data-id="${esc(r.id)}" title="See the component in the architecture">◇ ${esc(r.name)}</button>`;
+  if (r.kind === "component") {
+    const where = hasDiagrams ? "See the component in the architecture" : "See the component in the summary's reading path";
+    return `<button class="ref rc" data-act="ref-comp" data-id="${esc(r.id)}" title="${where}">◇ ${esc(r.name)}</button>`;
+  }
   if (r.kind === "file") {
     return `<button class="ref rf" data-act="ref-file" data-path="${esc(r.path)}"${r.line ? ` data-line="${r.line}"` : ""} title="Open in the code">${esc(ref)}</button>`;
   }

@@ -279,6 +279,7 @@ describe("UI: Summary screen", () => {
     expect(html).not.toContain("Architecture</button> tab");
     expect(c.seen).toContain(JSON.stringify({ type: "component", id: "deps" }));
     expect(html).toContain('aria-label="Comment on Dependencies"');
+    expect(html).toContain(`title="See the component in the summary's reading path">◇ Dependencies`);
   });
 
   it("leaves component threads to the Architecture tab when there are diagrams", () => {
@@ -287,6 +288,9 @@ describe("UI: Summary screen", () => {
     const html = summaryHTML(c);
     expect(c.seen).not.toContain(JSON.stringify({ type: "component", id: "deps" }));
     expect(html).toContain('data-tab="architecture">Architecture</button> tab');
+    expect(summaryHTML(ctx({ ...v, manifest: manifest({ components, attention, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) }, { hasDiagrams: true }))).toContain(
+      'title="See the component in the architecture">◇ Dependencies',
+    );
   });
 
   it("stays useful without a manifest", () => {
