@@ -211,22 +211,25 @@ describe("lockfiles", () => {
     expect(parseLockfile("uv", text)).toEqual(expected);
   });
 
-  it("marks packages added and removed, and copies installed next to an existing one", () => {
+  it("marks packages added and removed, and a change of installed copies as other", () => {
     const before = new Map([
       ["gone", ["1.0.0"]],
       ["a", ["1.0.0"]],
       ["b", ["2.0.0"]],
+      ["c", ["1.0.0", "2.0.0"]],
       ["same", ["1.0.0"]],
     ]);
     const after = new Map([
       ["new", ["0.1.0"]],
       ["a", ["2.0.0", "1.0.0"]],
       ["b", ["3.0.0"]],
+      ["c", ["2.0.0"]],
       ["same", ["1.0.0"]],
     ]);
     expect(diffPackages(before, after)).toEqual([
       { name: "b", before: ["2.0.0"], after: ["3.0.0"], kind: "major", down: false },
-      { name: "a", before: ["1.0.0"], after: ["1.0.0", "2.0.0"], kind: "added", down: false },
+      { name: "a", before: ["1.0.0"], after: ["1.0.0", "2.0.0"], kind: "other", down: false },
+      { name: "c", before: ["1.0.0", "2.0.0"], after: ["2.0.0"], kind: "other", down: false },
       { name: "new", before: [], after: ["0.1.0"], kind: "added", down: false },
       { name: "gone", before: ["1.0.0"], after: [], kind: "removed", down: false },
     ]);
@@ -238,5 +241,14 @@ describe("lockfiles", () => {
     expect(summarizeLock("composer.lock", text, null)!.counts.removed).toBe(1);
     expect(summarizeLock("composer.lock", "<<<<<<< conflict", text)).toBeNull();
     expect(summarizeLock("Gemfile.lock", "", "")).toBeNull();
+  });
+
+  it("falls back on a side committed with merge conflict markers, in every format", () => {
+    const pnpm = ["lockfileVersion: '9.0'", "packages:", "<<<<<<< HEAD", "  a@1.0.0:", "=======", "  a@1.1.0:", ">>>>>>> other", "  b@1.0.0:"].join("\n");
+    expect(parseLockfile("pnpm", pnpm)).not.toBeNull();
+    expect(summarizeLock("pnpm-lock.yaml", "lockfileVersion: '9.0'\npackages:\n  a@1.0.0:\n", pnpm)).toBeNull();
+    const cargo = ["[[package]]", 'name = "a"', "<<<<<<< HEAD", 'version = "1.0.0"', "=======", 'version = "1.2.0"', ">>>>>>> other"].join("\n");
+    expect(summarizeLock("Cargo.lock", cargo, null)).toBeNull();
+    expect(summarizeLock("uv.lock", null, cargo)).toBeNull();
   });
 });

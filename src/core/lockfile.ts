@@ -209,8 +209,9 @@ export function diffPackages(before: Packages, after: Packages): LockChange[] {
     if (!gone.length && !come.length) continue;
     let kind: ChangeKind;
     let down = false;
-    if (!come.length) kind = "removed";
-    else if (!gone.length) kind = "added";
+    if (!b.length) kind = "added";
+    else if (!a.length) kind = "removed";
+    else if (!gone.length || !come.length) kind = "other";
     else ({ bump: kind, down } = bumpOf(highest(gone), highest(come)));
     changes.push({ name, before: b, after: a, kind, down });
   }
@@ -218,10 +219,17 @@ export function diffPackages(before: Packages, after: Packages): LockChange[] {
   return changes.sort((x, y) => rank(x.kind) - rank(y.kind) || (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
 }
 
-/** The summary of a lockfile's changes, or null when the path is not a known lockfile or a side does not parse. */
+// A side committed in the middle of a merge: the line parsers would read past the markers.
+const CONFLICT = /^(<{7}|={7}|>{7})( |$)/m;
+
+/**
+ * The summary of a lockfile's changes, or null when the path is not a known lockfile, or a side does
+ * not parse or holds merge conflict markers.
+ */
 export function summarizeLock(path: string, before: string | null, after: string | null): LockSummary | null {
   const format = lockFormat(path);
   if (!format) return null;
+  if ([before, after].some((t) => t !== null && CONFLICT.test(t))) return null;
   const empty: Packages = new Map();
   const b = before === null ? empty : parseLockfile(format, before);
   const a = after === null ? empty : parseLockfile(format, after);
