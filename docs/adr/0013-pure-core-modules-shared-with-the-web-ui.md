@@ -6,5 +6,7 @@ git access (`model.ts`, `manifest.ts`, `approval.ts`, `turn.ts`). The web UI imp
 the same rules, such as "ready" in the project counter and in the review page. The code grouping
 (`grouping.ts`) is pure too, but runs on the server: the UI only displays its result from the review
 view. Anything that needs the repository (exact unpublished commit count, missing branch) is computed by
-`Reviews` and passed in. The web UI's own logic (`status.ts`, `code.ts`, `diagram.ts`, `diffmodel.ts`) is also pure
+`Reviews` and passed in. Lockfile summaries (`lockfile.ts`, with
+`versions.ts` for comparing versions) are pure too and run in the browser: the UI reads both sides of
+a lockfile through the file API only when it shows one, so the review view does not pay for them. The web UI's own logic (`status.ts`, `code.ts`, `diagram.ts`, `diffmodel.ts`, `lockview.ts`) is also pure
 functions, tested without a browser.

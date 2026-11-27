@@ -68,6 +68,11 @@ lr serve          # opens http://127.0.0.1:4747
   the diff order), then "Outside components". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and
   its tests, which you can expand and comment on.
+- Generated files (lockfiles, minified or built files) are folded. A known lockfile
+  (`composer.lock`, `package-lock.json` v2/v3, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`,
+  `poetry.lock`, `uv.lock`) shows instead the table of its version changes, riskiest first, with
+  patch updates folded under one line; "Show the diff" brings back the raw diff. A lockfile that
+  cannot be read, or that has a thread on its lines, shows its diff.
 - The Activity tab shows the history of rounds and the state of the threads.
 - The page updates itself when an agent writes or a commit comes in.
 - Shortcuts: `j`/`k` line, `n`/`p` hunk, `]`/`[` file, `c` comment, `v` viewed, `?` help.

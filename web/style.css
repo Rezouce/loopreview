@@ -207,6 +207,17 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .file.viewed .fhead .path { opacity: 0.6; }
 .fbody { font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
 .fnote { padding: 10px 14px; font-family: var(--font-sans); color: var(--muted); font-size: 12px; }
+.lkcount { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lkbar { display: flex; align-items: center; gap: 8px; padding: 6px 14px; font-family: var(--font-sans); font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.lknarrow { display: none; }
+@media (max-width: 640px) { .fhead .lkcount, .lkcap { display: none; } .lknarrow { display: inline; } }
+.lkwrap { overflow-x: auto; padding: 4px 14px 10px; }
+.lktable { border-collapse: collapse; width: 100%; font-size: 12px; }
+.lktable th { text-align: left; font-family: var(--font-sans); font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 6px 8px; border-bottom: 1px solid var(--border); }
+.lktable td { padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: top; white-space: nowrap; }
+.lktable td.lkname { white-space: normal; overflow-wrap: anywhere; font-weight: 600; }
+.lktable .pill { font-family: var(--font-sans); }
+.lktable tr.lkmore td { font-family: var(--font-sans); color: var(--muted); }
 
 .row { display: grid; grid-template-columns: 46px 46px 16px minmax(0, 1fr); position: relative; }
 .g { color: var(--muted); text-align: right; padding-right: 7px; opacity: 0.75; cursor: pointer; user-select: none; font-size: 11px; }
