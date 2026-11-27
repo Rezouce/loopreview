@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { FileView, ManifestDiagram, ManifestView, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
 import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
-import { classifyRef, generalHTML, lightboxShots } from "../web/overview.ts";
-import { defaultTab, parseReviewHash, reviewHash } from "../web/route.ts";
+import { classifyRef, lightboxShots } from "../web/overview.ts";
+import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
 import { REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
 const diagram: ManifestDiagram = {
@@ -53,10 +53,12 @@ const thread = (target: ThreadView["target"], status: ThreadView["status"] = "op
 describe("UI: review URLs", () => {
   it("reads the tab from the URL", () => {
     expect(parseReviewHash("#/p/ab12/r/3")).toEqual({ pid: "ab12", id: 3, tab: null });
-    expect(parseReviewHash("#/p/ab12/r/3/overview")?.tab).toBe("overview");
+    expect(parseReviewHash("#/p/ab12/r/3/summary")?.tab).toBe("summary");
     expect(parseReviewHash("#/p/ab12/r/3/architecture")?.tab).toBe("architecture");
     expect(parseReviewHash("#/p/ab12/r/3/code")?.tab).toBe("code");
-    expect(parseReviewHash("#/p/ab12/r/3/activity")?.tab).toBe("activity");
+    expect(parseReviewHash("#/p/ab12/r/3/history")?.tab).toBe("history");
+    expect(parseReviewHash("#/p/ab12/r/3/overview")?.tab).toBe("summary");
+    expect(parseReviewHash("#/p/ab12/r/3/activity")?.tab).toBe("history");
     expect(parseReviewHash("#/p/ab12/r/3/files")?.tab).toBe("code");
     expect(parseReviewHash("#/p/ab12/r/3/nope")).toBeNull();
     expect(parseReviewHash("#/p/ab12")).toBeNull();
@@ -65,8 +67,22 @@ describe("UI: review URLs", () => {
   it("writes the URL and picks the default tab", () => {
     expect(reviewHash("ab12", 3, "architecture")).toBe("#/p/ab12/r/3/architecture");
     expect(reviewHash("ab12", 3, null)).toBe("#/p/ab12/r/3");
-    expect(defaultTab(true)).toBe("overview");
-    expect(defaultTab(false)).toBe("code");
+    expect(DEFAULT_TAB).toBe("summary");
+  });
+
+  it("redirects the old tab names to the tabs that replaced them", () => {
+    expect(canonicalHash("#/p/ab12/r/3/overview")).toBe("#/p/ab12/r/3/summary");
+    expect(canonicalHash("#/p/ab12/r/3/activity")).toBe("#/p/ab12/r/3/history");
+    expect(canonicalHash("#/p/ab12/r/3/files")).toBe("#/p/ab12/r/3/code");
+    expect(canonicalHash("#/p/ab12/r/3/code")).toBeNull();
+    expect(canonicalHash("#/p/ab12/r/3")).toBeNull();
+    expect(canonicalHash("#/p/ab12")).toBeNull();
+  });
+
+  it("shows the Architecture tab only when the manifest has diagrams", () => {
+    expect(shownTab("architecture", true)).toBe("architecture");
+    expect(shownTab("architecture", false)).toBe("summary");
+    expect(shownTab("code", false)).toBe("code");
   });
 });
 
@@ -163,40 +179,25 @@ describe("UI: references and targets", () => {
     expect(targetKey({ type: "node", diagram: "d", id: "n" })).toBe("node:d/n");
     expect(sameTarget({ type: "attention", index: 1 }, { type: "attention", index: 1 })).toBe(true);
     expect(sameTarget({ type: "media", id: "a" }, { type: "component", id: "a" })).toBe(false);
-    expect(targetTab({ type: "summary" })).toBe("overview");
-    expect(targetTab({ type: "media", id: "x" })).toBe("overview");
-    expect(targetTab({ type: "component", id: "x" })).toBe("architecture");
-    expect(targetTab({ type: "node", diagram: "d", id: "n" })).toBe("architecture");
+    expect(targetTab({ type: "summary" }, true)).toBe("summary");
+    expect(targetTab({ type: "media", id: "x" }, true)).toBe("summary");
+    expect(targetTab({ type: "component", id: "x" }, true)).toBe("architecture");
+    expect(targetTab({ type: "component", id: "x" }, false)).toBe("summary");
+    expect(targetTab({ type: "node", diagram: "d", id: "n" }, true)).toBe("architecture");
     const m = manifest.current.data;
     expect(targetOrder({ type: "summary" }, m)).toBeLessThan(targetOrder({ type: "attention", index: 0 }, m));
     expect(targetOrder({ type: "component", id: "comments" }, m)).toBeLessThan(targetOrder({ type: "component", id: "articles" }, m));
   });
 
-  it("puts the whole review first in the overview", () => {
+  it("puts the whole review first in the summary", () => {
     expect(targetKey(REVIEW_TARGET)).toBe("review");
     expect(sameTarget(REVIEW_TARGET, { type: "review" })).toBe(true);
     expect(sameTarget(REVIEW_TARGET, { type: "summary" })).toBe(false);
-    expect(targetTab(REVIEW_TARGET)).toBe("overview");
+    expect(targetTab(REVIEW_TARGET, false)).toBe("summary");
     expect(targetShort(REVIEW_TARGET, null)).toBe("Whole review");
     expect(targetOrder(REVIEW_TARGET, null)).toBeLessThan(targetOrder({ type: "summary" }, null));
     const threads = [thread({ type: "review" }), thread({ type: "review" }, "resolved"), thread({ type: "summary" }), thread(undefined)];
     expect(unresolvedOn(threads, REVIEW_TARGET)).toBe(1);
-  });
-
-  it("shows the General block with its threads and its Comment button", () => {
-    const seen: unknown[] = [];
-    const block = (t: ThreadTarget) => (seen.push(t), '<div class="tblock">T1</div>');
-    const html = generalHTML([thread({ type: "review" }), thread({ type: "review" }, "resolved"), thread({ type: "summary" })], block);
-    expect(seen).toEqual([{ type: "review" }]);
-    expect(html).toContain('id="b-review"');
-    expect(html).toContain('<h2>General <span class="c">1</span></h2>');
-    expect(html).toContain(`data-act="t-comment" data-target="${'{&quot;type&quot;:&quot;review&quot;}'}"`);
-    expect(html).toContain("Comment on the whole review");
-    expect(html).toContain('<div class="tblock">T1</div>');
-    expect(html).not.toContain("Findings with no code line");
-    const empty = generalHTML([], () => "");
-    expect(empty).toContain("<h2>General</h2>");
-    expect(empty).toContain("Findings with no code line: a bug seen while testing the UI, a performance measure");
   });
 
   it("puts the diff files in the first matching component", () => {

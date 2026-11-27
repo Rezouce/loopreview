@@ -610,3 +610,31 @@ button.tgrp:hover { background: var(--secondary); }
   .sth .btn { margin-left: 0; }
   .tl { grid-template-columns: 32px minmax(0, 1fr); }
 }
+
+/* Summary tab */
+.foryou { padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--kc) 40%, transparent); border-left: 3px solid var(--kc); background: color-mix(in srgb, var(--kc) 8%, transparent); font-size: 13px; overflow-wrap: anywhere; }
+.foryou b { color: var(--kc); }
+.foryou .lnk { color: inherit; text-align: left; }
+.fysince { font-size: 12px; margin-top: 4px; }
+.sdesc { margin-top: 8px; color: var(--muted); }
+.slab { display: inline-block; margin-right: 6px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.sdesc .slab + p, .sdesc .slab + * { display: inline; }
+.sline { font-size: 12px; margin: 8px 0 0; }
+.sgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.apts { display: flex; flex-direction: column; gap: 8px; }
+.apt.att { padding: 6px 10px 8px; }
+.srh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.sstate { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; font-size: 11.5px; }
+.apt .desc { font-size: 12.5px; margin-top: 4px; }
+.apt .refs { margin-top: 6px; }
+.steps { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
+.step { padding: 6px 0; border-top: 1px solid var(--border); min-width: 0; }
+.step:first-child { border-top: 0; }
+.step .srh { font-size: 12.5px; }
+.sdot { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 600; border: 1px solid var(--border); color: var(--muted); }
+.step.done .sdot { background: var(--success); border-color: var(--success); color: #fff; }
+.sname { font-weight: 600; text-align: left; overflow-wrap: anywhere; min-width: 0; }
+.sname:not(:disabled):hover { color: var(--brand-fg); text-decoration: underline; }
+.step.done .sname { color: var(--muted); }
+@media (max-width: 900px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
+.k-none { --kc: var(--muted); }

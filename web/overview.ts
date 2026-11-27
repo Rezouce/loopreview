@@ -1,14 +1,7 @@
-import type { FileView, ManifestMedia, ManifestView, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { ATTENTION_LABEL, extOf } from "../src/core/manifest.ts";
-import { commentBtn, REVIEW_TARGET, unresolvedOn, type BlockCtx } from "./targets.ts";
-import { ago, esc, md, plural } from "./util.ts";
-
-export function generalHTML(threads: ThreadView[], block: (target: ThreadTarget) => string): string {
-  const open = unresolvedOn(threads, REVIEW_TARGET);
-  const list = block(REVIEW_TARGET);
-  return `<section class="card blk" id="b-review"><div class="bh"><h2>General${open ? ` <span class="c">${open}</span>` : ""}</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}</div>
-    ${list || '<div class="desc mut">Findings with no code line: a bug seen while testing the UI, a performance measure…</div>'}</section>`;
-}
+import type { FileView, ManifestMedia, ManifestView, ThreadTarget } from "../src/core/model.ts";
+import { extOf } from "../src/core/manifest.ts";
+import { commentBtn } from "./targets.ts";
+import { esc, md, plural } from "./util.ts";
 
 export type RefTarget =
   | { kind: "component"; id: string; name: string }
@@ -63,10 +56,10 @@ export function lightboxShots(m: ManifestMedia, mediaUrl: (mediaId: string) => s
   });
 }
 
-function mediaSide(ctx: BlockCtx, m: ManifestMedia, side: MediaSide) {
+function mediaSide(mediaUrl: (mediaId: string) => string, m: ManifestMedia, side: MediaSide) {
   const mid = m[side];
   if (!mid) return "";
-  const url = ctx.mediaUrl(mid);
+  const url = mediaUrl(mid);
   const alt = sideAlt(m, side);
   const el = isVideo(mid)
     ? `<video controls preload="metadata" src="${esc(url)}" aria-label="${esc(alt)}"></video>`
@@ -74,48 +67,14 @@ function mediaSide(ctx: BlockCtx, m: ManifestMedia, side: MediaSide) {
   return `<div class="mside"><div class="mlab">${sideLabel(side)}</div>${el}</div>`;
 }
 
-export function overviewHTML(ctx: BlockCtx): string {
-  const mv = ctx.manifest;
-  const m = mv.current.data;
-  const d = ctx.view;
-  const parts: string[] = [];
-  parts.push(`<div class="ovh"><h1>${esc(d.review.title)}</h1>
-    <div class="facts"><span>Manifest ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}</span><span>by ${esc(mv.current.author.name)}</span>
-      <span>${ago(mv.current.at)}</span><span>revision ${mv.current.revision}</span></div></div>`);
-  parts.push(staleBanner(mv));
-  parts.push(generalHTML(d.threads, ctx.block));
-
-  parts.push(`<section class="card blk" id="b-summary"><div class="bh"><h2>Summary</h2><span class="sp"></span>${m.summary?.trim() ? commentBtn({ type: "summary" }) : ""}</div>
-    <div class="desc">${m.summary?.trim() ? md(m.summary) : '<span class="mut">The manifest has no summary.</span>'}</div>${ctx.block({ type: "summary" })}</section>`);
-
-  const att = m.attention ?? [];
-  if (att.length) {
-    parts.push(`<section class="card"><h2>Attention points <span class="c">${att.length}</span></h2><div class="atts">${att
-      .map((a, i) => {
-        const target = { type: "attention" as const, index: i };
-        const refs = (a.refs ?? []).map((r) => refHTML(r, mv, d.files)).join("");
-        return `<div class="att lv-${a.level}" id="b-attention-${i}"><div class="ahd"><span class="pill">${ATTENTION_LABEL[a.level]}</span><span class="mut">${i + 1}</span>
-          <span class="sp"></span>${commentBtn(target)}</div><div class="desc">${md(a.text)}</div>${refs ? `<div class="refs">${refs}</div>` : ""}${ctx.block(target)}</div>`;
-      })
-      .join("")}</div></section>`);
-  }
-
-  const media = m.media ?? [];
-  if (media.length) {
-    parts.push(`<section class="card"><h2>Screenshots and videos <span class="c">${media.length}</span></h2>${media
-      .map((x) => {
-        const target = { type: "media" as const, id: x.id };
-        const two = x.before && x.after;
-        return `<figure class="media" id="b-media-${esc(x.id)}"><div class="bh"><h3>${esc(x.title)}</h3><span class="sp"></span>${commentBtn(target)}</div>
-          <div class="mpair${two ? " two" : ""}">${mediaSide(ctx, x, "before")}${mediaSide(ctx, x, "after")}</div>
-          ${x.caption ? `<figcaption class="desc">${md(x.caption)}</figcaption>` : ""}${ctx.block(target)}</figure>`;
-      })
-      .join("")}</section>`);
-  }
-
-  if (!att.length && !media.length && (m.components?.length || m.diagrams?.length)) {
-    parts.push(`<p class="mut" style="font-size:12px">Components and diagrams are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`);
-  }
-  parts.push(ctx.missing("overview"));
-  return `<div class="inner">${parts.join("")}</div>`;
+export function mediaCardHTML(media: ManifestMedia[], block: (target: ThreadTarget) => string, mediaUrl: (mediaId: string) => string): string {
+  return `<section class="card"><h2>Screenshots and videos <span class="c">${media.length}</span></h2>${media
+    .map((x) => {
+      const target = { type: "media" as const, id: x.id };
+      const two = x.before && x.after;
+      return `<figure class="media" id="b-media-${esc(x.id)}"><div class="bh"><h3>${esc(x.title)}</h3><span class="sp"></span>${commentBtn(target)}</div>
+        <div class="mpair${two ? " two" : ""}">${mediaSide(mediaUrl, x, "before")}${mediaSide(mediaUrl, x, "after")}</div>
+        ${x.caption ? `<figcaption class="desc">${md(x.caption)}</figcaption>` : ""}${block(target)}</figure>`;
+    })
+    .join("")}</section>`;
 }

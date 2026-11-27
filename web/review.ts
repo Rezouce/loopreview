@@ -12,9 +12,10 @@ import {
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
-import { generalHTML, type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
-import { defaultTab, reviewHash, type Tab } from "./route.ts";
+import { type LightboxShot, lightboxShots } from "./overview.ts";
+import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
+import { keepVisit, openVisit, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
 import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -104,6 +105,7 @@ export function mountReview(
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     shown: new Set<number>(),
+    visit: undefined as VisitPoint | null | undefined,
   };
 
   root.innerHTML = `<div class="app" id="rv">
@@ -128,6 +130,8 @@ export function mountReview(
   const threads = () => S.data?.threads ?? [];
   const isMineDraft = (t: ThreadView) => t.draft && sameActor(t.author, me());
   const hasMyDraft = (t: ThreadView) => isMineDraft(t) || t.comments.some((c) => c.draft && sameActor(c.author, me()));
+  const hasDiagrams = () => !!S.data?.manifest?.current.data.diagrams?.length;
+  const visitNow = (): VisitPoint => ({ at: new Date().toISOString(), revision: S.data!.summary.revision });
   const openCount = () => threads().filter((t) => !t.draft && t.status !== "resolved").length;
 
   async function load(first = false) {
@@ -143,7 +147,10 @@ export function mountReview(
     }
     S.stale = false;
     S.sending = null;
-    if (S.tab === null) S.tab = defaultTab(!!S.data.manifest);
+    S.tab = tabShown(S.tab ?? DEFAULT_TAB, hasDiagrams());
+    const vkey = visitKey(ctx.pid, S.data.review.uid);
+    if (S.visit === undefined) S.visit = openVisit(vkey, visitNow());
+    else keepVisit(vkey, visitNow());
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
     const mn = S.data.manifest?.current.n ?? 0;
     if (mn !== S.manifestN) {
@@ -290,15 +297,15 @@ export function mountReview(
     if (!S.data || !S.tab) return;
     renderTop();
     const body = $("#body")!;
-    const restore = S.tab === shownTab && (S.tab === "overview" || S.tab === "architecture") ? docScroll() : null;
+    const restore = S.tab === shownTab && (S.tab === "summary" || S.tab === "architecture") ? docScroll() : null;
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
     shownTab = S.tab;
-    if (S.tab === "activity") {
+    if (S.tab === "history") {
       diffEl = null;
       body.innerHTML = `<div class="activity" id="activity"></div>`;
       renderActivity();
       $("#status")!.hidden = true;
-    } else if (S.tab === "overview" || S.tab === "architecture") {
+    } else if (S.tab === "summary" || S.tab === "architecture") {
       diffEl = null;
       body.innerHTML =
         S.tab === "architecture"
@@ -340,14 +347,15 @@ export function mountReview(
     const arch = ARCH_PILL[s.architecture.state];
     const pills = [
       d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
-      s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="activity" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
-      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Create the PR from the Activity tab">ready for PR</button>' : "",
+      s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="history" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
+      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="history" title="Create the PR from the History tab">ready for PR</button>' : "",
       alertPillsHTML(d),
       arch
-        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
+        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="${hasDiagrams() ? "architecture" : "summary"}" title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
         : "",
     ].join("");
-    const openOn = (tab: "overview" | "architecture") => threads().filter((t) => t.target && !t.draft && t.status !== "resolved" && targetTab(t.target) === tab).length;
+    const openOn = (tab: "summary" | "architecture") =>
+      threads().filter((t) => t.target && !t.draft && t.status !== "resolved" && targetTab(t.target, hasDiagrams()) === tab).length;
     const tabBtn = (k: Tab, label: string, extra: string) =>
       `<button class="tab${S.tab === k ? " on" : ""}" data-act="tab" data-tab="${k}">${label}${extra ? ` <span class="mut">${extra}</span>` : ""}</button>`;
     const cnt = (n: number) => (n ? `${ICON_C}${n}` : "");
@@ -357,9 +365,11 @@ export function mountReview(
       <span class="sp"></span>${participantChipsHTML(d)}
       <button class="btn pri" data-act="send" ${d.review.state === "closed" ? 'disabled title="The review is closed: reopen it to submit."' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
     <div class="t2">
-      <div class="tabs">${tabBtn("overview", "Overview", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
-        "activity",
-        "Activity",
+      <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${tabBtn("code", "Code", String(tot))}${
+        hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
+      }${tabBtn(
+        "history",
+        "History",
         `<span class="tx">round </span>${s.round}/${s.maxRounds}`,
       )}</div>
       ${
@@ -377,7 +387,7 @@ export function mountReview(
       <button class="ib${S.panel ? " on" : ""}" data-act="panel" title="Comment list">${ICON_C} ${openCount()}</button>
       <button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>`
           : `<span class="sp"></span><span class="mut" style="font-size:11.5px">revision ${s.revision} · ${plural(d.commits.length, "commit")}</span>${
-              S.tab === "activity" ? "" : '<button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>'
+              S.tab === "history" ? "" : '<button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>'
             }`
       }
     </div>`;
@@ -622,11 +632,11 @@ export function mountReview(
     if (head) diffEl.scrollTop = head.offsetTop;
   }
 
-  function readComponent(cid: string) {
+  function readComponent(cid: string | null) {
     const d = S.data!;
-    const paths = componentPaths(d, cid);
+    const paths = cid === null ? (d.codeGroups?.find((g) => g.id === null)?.files ?? []) : componentPaths(d, cid);
     if (!paths.length) return toast("No file of the diff matches this component.");
-    if (!d.codeGroups) return gotoCode(paths[0]!);
+    if (!d.codeGroups) return gotoCode(paths.find((p) => !d.files.find((f) => f.path === p)?.viewed) ?? paths[0]!);
     S.mode = "components";
     S.filter = "";
     if (S.since && !paths.some((p) => S.files.find((x) => x.f.path === p)?.f.hasFresh)) S.since = false;
@@ -801,8 +811,8 @@ export function mountReview(
     return `<div class="tblock">${list.map(threadHTML).join("")}${composing ? composerHTML() : ""}</div>`;
   }
 
-  function missingHTML(tab: "overview" | "architecture") {
-    const list = threads().filter((t) => t.target && t.pos.missing && targetTab(t.target) === tab);
+  function missingHTML(tab: "summary" | "architecture") {
+    const list = threads().filter((t) => t.target && t.pos.missing && targetTab(t.target, hasDiagrams()) === tab);
     if (!list.length) return "";
     return `<section class="card"><h2>Threads on blocks missing from the current manifest</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
   }
@@ -836,9 +846,16 @@ export function mountReview(
     const doc = $("#doc");
     if (!doc || !S.data) return;
     const restore = docScroll();
-    if (!S.data.manifest && S.tab === "overview") doc.innerHTML = `<div class="inner">${generalHTML(threads(), blockHTML)}${noManifestHTML(id, "The rest of the overview")}</div>`;
-    else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
-    else if (S.tab === "overview") doc.innerHTML = overviewHTML(bctx());
+    if (S.tab === "summary") {
+      doc.innerHTML = summaryHTML({
+        view: S.data,
+        block: blockHTML,
+        missing: () => missingHTML("summary"),
+        mediaUrl: (mid) => api.mediaUrl(id, mid),
+        anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
+        hasDiagrams: hasDiagrams(),
+      });
+    } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
     else doc.innerHTML = architectureHTML(bctx(), S.arch);
     renderArchPanel();
     restore();
@@ -855,8 +872,8 @@ export function mountReview(
 
   function renderMain() {
     if (S.tab === "code") renderDiff();
-    else if (S.tab === "overview" || S.tab === "architecture") renderDoc();
-    else if (S.tab === "activity") renderActivity();
+    else if (S.tab === "summary" || S.tab === "architecture") renderDoc();
+    else if (S.tab === "history") renderActivity();
   }
 
   function renderPanel() {
@@ -904,10 +921,10 @@ export function mountReview(
   function renderStatus() {
     const st = $("#status");
     if (!st) return;
-    if (S.tab === "overview" || S.tab === "architecture") {
+    if (S.tab === "summary" || S.tab === "architecture") {
       const t = S.tcur !== null ? threads().find((x) => x.id === S.tcur) : undefined;
       const tab = S.tab;
-      const n = threads().filter((x) => x.target && targetTab(x.target) === tab).length;
+      const n = threads().filter((x) => x.target && targetTab(x.target, hasDiagrams()) === tab).length;
       st.innerHTML = `<span><kbd>n</kbd><kbd>p</kbd> next / previous thread</span>${S.tab === "architecture" ? "<span><kbd>Esc</kbd> close the panel</span>" : ""}<span><kbd>?</kbd> help</span>
         <span class="sp"></span><span>${t ? `T${t.id} · ${esc(placeLabel(t, manifestData()))}` : plural(n, "thread")}</span>`;
       return;
@@ -989,9 +1006,8 @@ export function mountReview(
       ${banners.join("")}
       ${decisionHTML(d, S.acting)}
       ${participantsHTML(d)}
-      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Description</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
-        <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">No description.</span>'}</div>
         <div class="facts"><span>Owner: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span>Revision ${s.revision}</span><span>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2><div class="board">${cols
@@ -1041,7 +1057,7 @@ export function mountReview(
         ["s", "suggest code"], ["Alt + 1…3", "comment kind"], ["Ctrl + ↵", "add / send"],
         ["View"], ["v", "mark viewed (moves to the next)"], ["u", "unified / side by side"], ["w", "wrap lines"], ["Esc", "cancel / close"],
         ["click \"n tests\"", "symbol summary and its tests"],
-        ["Overview and architecture"], ["n / p", "next / previous thread"], ["← / →", "before / after in an enlarged screenshot"], ["Esc", "close the panel"],
+        ["Summary and architecture"], ["n / p", "next / previous thread"], ["← / →", "before / after in an enlarged screenshot"], ["Esc", "close the panel"],
       ];
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Keyboard shortcuts</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
@@ -1435,9 +1451,9 @@ export function mountReview(
   }
 
   function jumpToTarget(t: ThreadView & { target: ThreadTarget }) {
-    if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing) S.arch.sel = t.target;
+    if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing && hasDiagrams()) S.arch.sel = t.target;
     if (!S.wide) S.panel = false;
-    go(targetTab(t.target));
+    go(targetTab(t.target, hasDiagrams()));
     S.tcur = t.id;
     render();
     reveal($(`#t${t.id}`));
@@ -1481,11 +1497,12 @@ export function mountReview(
   }
 
   function showComponent(cid: string) {
-    S.arch.sel = { type: "component", id: cid };
-    go("architecture");
+    if (hasDiagrams()) S.arch.sel = { type: "component", id: cid };
+    go(hasDiagrams() ? "architecture" : "summary");
     render();
-    const el = [...app.querySelectorAll<HTMLElement>(".comp[id]")].find((x) => x.id === `comp-${cid}`) ?? null;
-    el?.scrollIntoView({ block: "center" });
+    const el = [...app.querySelectorAll<HTMLElement>(".comp[id], .step[id]")].find((x) => x.id === `comp-${cid}`) ?? null;
+    if (hasDiagrams()) el?.scrollIntoView({ block: "center" });
+    else reveal(el);
   }
 
   function threadStep(d: number) {
@@ -1540,8 +1557,8 @@ export function mountReview(
     if (c.target) {
       where = targetShort(c.target, manifestData());
       const t = c.target;
-      if (t.type === "component" || t.type === "node") S.arch.sel = t;
-      const tab = targetTab(t);
+      if ((t.type === "component" || t.type === "node") && hasDiagrams()) S.arch.sel = t;
+      const tab = targetTab(t, hasDiagrams());
       if (S.tab !== tab) go(tab);
     } else {
       const mv = S.data!.manifest;
@@ -1948,7 +1965,7 @@ export function mountReview(
         await gotoCode(a.dataset.path!, a.dataset.line ? Number(a.dataset.line) : undefined);
         break;
       case "read-code":
-        await readComponent(a.dataset.id!);
+        await readComponent(a.dataset.id || null);
         break;
       case "goto-grp":
         gotoGroup(a.dataset.id || null);
@@ -2233,7 +2250,7 @@ export function mountReview(
       S.modal = "help";
       renderLayer();
     };
-    if (S.tab === "overview" || S.tab === "architecture") {
+    if (S.tab === "summary" || S.tab === "architecture") {
       if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
         e.preventDefault();
         tg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2301,7 +2318,7 @@ export function mountReview(
 
   return {
     setTab(tab: Tab | null) {
-      const next = tab ?? (S.data ? defaultTab(!!S.data.manifest) : null);
+      const next = S.data ? tabShown(tab ?? DEFAULT_TAB, hasDiagrams()) : tab;
       if (S.tab === next) return;
       S.tab = next;
       render();
@@ -2314,6 +2331,7 @@ export function mountReview(
       } else void load();
     },
     destroy() {
+      if (S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
       document.removeEventListener("click", onClick);
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("mouseover", onMouseOver);

@@ -51,9 +51,15 @@ lr serve          # opens http://127.0.0.1:4747
   on its own when you run `lr serve` in it or when an agent creates a review in it
   (`lr publish`). The list is kept in `~/.loopreview/projects.json` (the `LR_HOME` variable
   moves it); removing a project does not touch its reviews.
+- A review opens on the Summary tab: what is left for you (attention points not verified,
+  files not viewed, threads to verify) and what changed since your last visit, then the
+  description, the attention points with their threads, and a reading path through the
+  manifest's components with the files you viewed. A step opens that component in the Code
+  tab. The History tab has the participants, the threads, the timeline and the commits, and
+  creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
-- In the Overview tab, "Comment on the whole review" opens a general thread, for a finding
+- In the Summary tab, "Comment on the whole review" opens a general thread, for a finding
   with no code line (a bug seen while testing the UI, a performance measure).
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches
   a change.
@@ -68,7 +74,6 @@ lr serve          # opens http://127.0.0.1:4747
   the diff order), then "Outside components". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and
   its tests, which you can expand and comment on.
-- The Activity tab shows the history of rounds and the state of the threads.
 - The page updates itself when an agent writes or a commit comes in.
 - Shortcuts: `j`/`k` line, `n`/`p` hunk, `]`/`[` file, `c` comment, `v` viewed, `?` help.
 

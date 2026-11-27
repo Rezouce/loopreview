@@ -1,5 +1,4 @@
 import type { Manifest, ManifestView, ReviewView, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { targetSection } from "../src/core/manifest.ts";
 import { ICON_C } from "./ui.ts";
 import { esc } from "./util.ts";
 
@@ -21,7 +20,9 @@ export const targetKey = (t: ThreadTarget): string => {
 
 export const sameTarget = (a: ThreadTarget, b: ThreadTarget) => targetKey(a) === targetKey(b);
 
-export const targetTab = (t: ThreadTarget): "overview" | "architecture" => (targetSection(t) === "Architecture" ? "architecture" : "overview");
+/** The tab that shows a manifest thread: components have the Architecture tab only when there are diagrams. */
+export const targetTab = (t: ThreadTarget, hasDiagrams: boolean): "summary" | "architecture" =>
+  t.type === "node" || (t.type === "component" && hasDiagrams) ? "architecture" : "summary";
 
 export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): string {
   switch (t.type) {
@@ -75,7 +76,7 @@ export interface BlockCtx {
   view: ReviewView;
   manifest: ManifestView;
   block(target: ThreadTarget): string;
-  missing(tab: "overview" | "architecture"): string;
+  missing(tab: "summary" | "architecture"): string;
   mediaUrl(mediaId: string): string;
 }
 

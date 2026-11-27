@@ -1,0 +1,303 @@
+import { describe, expect, it } from "vitest";
+import type { Actor, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import {
+  attentionRows, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
+} from "../web/summary.ts";
+
+const me: Actor = { name: "alice", agent: false };
+const owner: Actor = { name: "codex", agent: true, pid: "ownerpid00" };
+const bot: Actor = { name: "claude", agent: true, pid: "revpid0000" };
+
+let nextId = 1;
+function thread(o: Omit<Partial<ThreadView>, "comments"> & { comments?: Partial<Comment>[] } = {}): ThreadView {
+  const id = o.id ?? nextId++;
+  const author = o.author ?? me;
+  return {
+    id,
+    uid: `t${id}`,
+    path: "",
+    side: "new",
+    start: 0,
+    end: 0,
+    revision: 1,
+    sha: "",
+    snippet: [],
+    kind: "fix",
+    status: "open",
+    draft: false,
+    createdAt: "2026-11-20T10:00:00Z",
+    pos: { path: "", start: 0, end: 0, outdated: false },
+    ...o,
+    author,
+    comments: (o.comments ?? [{}]).map((c, i) => ({ id: i + 1, uid: `c${id}-${i}`, author, body: "x", at: o.createdAt ?? "2026-11-20T10:00:00Z", draft: false, ...c })),
+  } as ThreadView;
+}
+
+const manifest = (o: Partial<ManifestView["current"]["data"]> = {}): ManifestView => ({
+  current: { n: 1, uid: "mmmmmmmmmm", revision: 1, at: "2026-11-20T10:00:00Z", author: owner, data: { version: 1, ...o } },
+  versions: 1,
+  behind: 0,
+  symbols: [],
+  changedComponents: [],
+});
+
+const file = (path: string, viewed = false) => ({ path, viewed, status: "modified", additions: 1, deletions: 1 }) as FileView;
+
+function view(o: Omit<Partial<SummaryView>, "summary"> & { summary?: Partial<ReviewSummary>; rounds?: Round[]; state?: "open" | "closed" } = {}): SummaryView {
+  return {
+    me,
+    review: {
+      id: 1,
+      uid: "rrrrrrrrrr",
+      title: "Export CSV",
+      description: "Why: users asked.",
+      base: "main",
+      head: "feat/csv",
+      author: owner,
+      state: o.state ?? "open",
+      participants: [{ pid: owner.pid!, name: owner.name, role: "owner" }],
+      rounds: o.rounds ?? [],
+      revisions: [],
+    } as unknown as SummaryView["review"],
+    summary: { revision: 2, needsHuman: null, readyForPr: false, ...o.summary } as ReviewSummary,
+    files: o.files ?? [],
+    threads: o.threads ?? [],
+    commits: o.commits ?? [],
+    drafts: o.drafts ?? 0,
+    manifest: o.manifest ?? null,
+    codeGroups: o.codeGroups ?? null,
+  };
+}
+
+const attention = [
+  { level: "breaking" as const, text: "Sessions move", refs: ["deps"] },
+  { level: "unsure" as const, text: "Not run under PHP 8.4" },
+];
+const components = [
+  { id: "deps", name: "Dependencies", status: "modified" as const, files: ["composer.*"] },
+  { id: "docs", name: "Docs", status: "added" as const, files: ["docs/**"] },
+];
+
+describe("UI: Summary attention points", () => {
+  it("lists each point with its level, its linked threads and no answer yet", () => {
+    const t = thread({ target: { type: "attention", index: 0 }, status: "resolved" });
+    const draft = thread({ target: { type: "attention", index: 1 }, draft: true });
+    const rows = attentionRows(view({ manifest: manifest({ attention }), threads: [t, draft] }));
+    expect(rows.map((r) => [r.level, r.threads, r.answer])).toEqual([
+      ["breaking", [{ id: t.id, status: "resolved" }], null],
+      ["unsure", [], null],
+    ]);
+    expect(rows[0]!.refs).toEqual(["deps"]);
+  });
+
+  it("has no attention rows without a manifest", () => {
+    expect(attentionRows(view())).toEqual([]);
+  });
+});
+
+describe("UI: Summary reading path", () => {
+  it("follows the components in order, with their files viewed, then the files outside them", () => {
+    const v = view({
+      manifest: manifest({ components }),
+      files: [file("composer.json", true), file("composer.lock", true), file("docs/a.md"), file("README.md")],
+      codeGroups: [
+        { id: "deps", files: ["composer.json", "composer.lock"] },
+        { id: "docs", files: ["docs/a.md"] },
+        { id: null, files: ["README.md"] },
+      ],
+    });
+    const steps = readingPath(v);
+    expect(steps.map((s) => [s.id, s.paths.length, s.viewed, stepDone(s)])).toEqual([
+      ["deps", 2, 2, true],
+      ["docs", 1, 0, false],
+      [null, 1, 0, false],
+    ]);
+  });
+
+  it("matches files to components itself when the server sent no grouping", () => {
+    const v = view({ manifest: manifest({ components }), files: [file("docs/a.md", true), file("x.ts")] });
+    expect(readingPath(v).map((s) => [s.id, s.paths])).toEqual([
+      ["deps", []],
+      ["docs", ["docs/a.md"]],
+      [null, ["x.ts"]],
+    ]);
+    expect(stepDone(readingPath(v)[0]!)).toBe(false);
+  });
+
+  it("has no steps without components", () => {
+    expect(readingPath(view({ manifest: manifest({ attention }) }))).toEqual([]);
+    expect(readingPath(view())).toEqual([]);
+  });
+});
+
+describe("UI: Summary visits", () => {
+  const at = (min: number) => new Date(Date.parse("2026-11-20T10:00:00Z") + min * 60_000).toISOString();
+
+  it("starts a new visit after a long absence and keeps the anchor across quick reloads", () => {
+    const first = startVisit(null, { at: at(0), revision: 1 });
+    expect(first).toEqual({ last: { at: at(0), revision: 1 }, anchor: null });
+    const later = startVisit({ ...first, last: { at: at(10), revision: 1 } }, { at: at(10 + VISIT_GAP_MS / 60_000 + 1), revision: 2 });
+    expect(later.anchor).toEqual({ at: at(10), revision: 1 });
+    const reload = startVisit(later, { at: at(45), revision: 2 });
+    expect(reload.anchor).toEqual({ at: at(10), revision: 1 });
+    expect(reload.last.at).toBe(at(45));
+  });
+
+  it("ignores a stored visit it cannot read", () => {
+    expect(parseVisit(null)).toBeNull();
+    expect(parseVisit("{")).toBeNull();
+    expect(parseVisit(JSON.stringify({ last: { at: "nope", revision: 1 }, anchor: null }))).toBeNull();
+    expect(parseVisit(JSON.stringify({ last: { at: at(0), revision: 1 }, anchor: { at: at(0) } }))).toBeNull();
+    const ok: VisitRecord = { last: { at: at(0), revision: 1 }, anchor: null };
+    expect(parseVisit(JSON.stringify(ok))).toEqual(ok);
+  });
+
+  it("stores visits and works without storage", () => {
+    const data = new Map<string, string>();
+    const storage = () => ({ getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) }) as Storage;
+    expect(openVisit("k", { at: at(0), revision: 1 }, storage)).toBeNull();
+    keepVisit("k", { at: at(5), revision: 1 }, storage);
+    expect(openVisit("k", { at: at(120), revision: 2 }, storage)).toEqual({ at: at(5), revision: 1 });
+    const broken = () => {
+      throw new Error("denied");
+    };
+    expect(openVisit("k", { at: at(0), revision: 1 }, broken)).toBeNull();
+    expect(() => keepVisit("k", { at: at(0), revision: 1 }, broken)).not.toThrow();
+  });
+
+  it("compares with the later of the last visit and the viewer's last round", () => {
+    const round = (author: Actor, t: string, revision: number) => ({ author, at: t, revision });
+    const rounds = [round(me, at(0), 1), round(bot, at(50), 2)];
+    expect(sinceAnchor(null, rounds, me)).toEqual({ at: at(0), revision: 1 });
+    expect(sinceAnchor({ at: at(30), revision: 2 }, rounds, me)).toEqual({ at: at(30), revision: 2 });
+    expect(sinceAnchor({ at: at(-30), revision: 1 }, rounds, me)).toEqual({ at: at(0), revision: 1 });
+    expect(sinceAnchor(null, [], me)).toBeNull();
+  });
+
+  it("lists what changed since: a new revision, commits, new threads and threads that changed state", () => {
+    const anchor = { at: at(0), revision: 1 };
+    const fixed = thread({ status: "fixed", createdAt: at(-60), comments: [{}, { author: owner, action: "fixed", at: at(5) }] });
+    const fresh = thread({ author: bot, createdAt: at(10) });
+    const mine = thread({ createdAt: at(10) });
+    const old = thread({ createdAt: at(-60) });
+    const resolvedByMe = thread({ status: "resolved", createdAt: at(-60), comments: [{}, { action: "resolve", at: at(5) }] });
+    const v = view({
+      threads: [fixed, fresh, mine, old, resolvedByMe, thread({ draft: true, author: bot, createdAt: at(10) })],
+      commits: [{ sha: "a", subject: "", author: "", at: at(-5) }, { sha: "b", subject: "", author: "", at: at(5) }],
+    });
+    const c = sinceChanges(v, anchor)!;
+    expect(c).toEqual({ revision: 2, commits: 1, threads: [{ id: fixed.id, status: "fixed", isNew: false }, { id: fresh.id, status: "open", isNew: true }] });
+    expect(sinceText(c)).toBe(`revision 2, 1 commit, 1 new thread (T${fresh.id}), T${fixed.id} fixed, to verify`);
+    expect(sinceText({ revision: null, commits: 0, threads: [] })).toBe("nothing new");
+    expect(sinceText({ revision: null, commits: 0, threads: [{ id: 1, status: "resolved", isNew: true }, { id: 2, status: "resolved", isNew: false }, { id: 3, status: "open", isNew: false }] })).toBe(
+      "T1, T2 resolved, T3 reopened",
+    );
+    expect(sinceChanges(v, null)).toBeNull();
+  });
+});
+
+describe("UI: Summary for you", () => {
+  it("tells a reviewer about attention points, files and threads to verify", () => {
+    const fixed = thread({ status: "fixed", comments: [{}, { author: owner, action: "fixed" }] });
+    const other = thread({ author: bot, status: "fixed" });
+    const v = view({
+      manifest: manifest({ attention }),
+      files: [file("a.ts", true), file("b.ts"), file("c.ts")],
+      threads: [fixed, other],
+      drafts: 2,
+    });
+    expect(forYou(v)).toEqual([
+      { text: "2 attention points not verified" },
+      { text: "2 files not viewed", act: { tab: "code" } },
+      { text: `1 thread to verify (T${fixed.id})`, act: { jump: fixed.id } },
+      { text: "2 drafts not submitted yet" },
+    ]);
+  });
+
+  it("tells the owner about threads waiting for an answer, not about files", () => {
+    const open = thread({ author: bot });
+    const v = view({ files: [file("a.ts")], threads: [open], manifest: manifest({ attention }) });
+    v.me = owner;
+    expect(forYou(v)).toEqual([{ text: `1 thread waiting for your answer (T${open.id})`, act: { jump: open.id } }]);
+  });
+
+  it("puts a needed human decision first and says nothing on a closed review", () => {
+    expect(forYou(view({ summary: { needsHuman: "T3 is disputed" } }))[0]).toEqual({ text: "a human decision is needed", act: { tab: "history" } });
+    expect(forYou(view({ state: "closed", files: [file("a.ts")] }))).toEqual([]);
+  });
+
+  it("renders the callout with its links and the since line", () => {
+    const v = view({ files: [file("a.ts")] });
+    const html = forYouHTML(v, [], { at: "2026-11-19T10:00:00Z", revision: 1 });
+    expect(html).toContain("<b>For you:</b>");
+    expect(html).toContain('data-act="tab" data-tab="code">1 file not viewed</button>');
+    expect(html).toContain("Since your last visit");
+    expect(html).toContain("revision 2");
+    const done = forYouHTML(view({ summary: { readyForPr: true } }), [], null);
+    expect(done).toContain("Nothing left for you");
+    expect(done).toContain('data-tab="history">ready for PR');
+    expect(done).not.toContain("Since your last visit");
+    expect(forYouHTML(view({ state: "closed" }), [], null)).toContain("The review is closed.");
+  });
+});
+
+describe("UI: Summary screen", () => {
+  const ctx = (v: SummaryView, o: Partial<SummaryCtx> = {}): SummaryCtx & { seen: string[] } => {
+    const seen: string[] = [];
+    return {
+      view: v,
+      block: (t: ThreadTarget) => (seen.push(JSON.stringify(t)), ""),
+      missing: () => "",
+      mediaUrl: (m) => `/m/${m}`,
+      anchor: null,
+      hasDiagrams: false,
+      seen,
+      ...o,
+    };
+  };
+
+  it("shows the description, the manifest summary, the attention points and the reading path", () => {
+    const v = view({
+      manifest: manifest({ summary: "Bumps **Symfony**.", attention, components }),
+      files: [file("composer.json"), file("docs/a.md", true)],
+      threads: [thread({ target: { type: "attention", index: 0 } })],
+    });
+    const c = ctx(v);
+    const html = summaryHTML(c);
+    expect(html).toContain("<b>Symfony</b>");
+    expect(html).toContain("Why: users asked.");
+    expect(html).toContain('id="b-attention-0"');
+    expect(html).toContain("no answer");
+    expect(html).toContain("· open</button>");
+    expect(html).toContain("no thread");
+    expect(html).toContain('data-act="read-code" data-id="deps"');
+    expect(html).toContain('id="comp-docs"');
+    expect(html).toContain("1/2 viewed");
+    expect(html).toContain("Comment on the whole review");
+    expect(html).not.toContain('id="b-review"');
+    expect(html).not.toContain("Architecture</button> tab");
+    expect(c.seen).toContain(JSON.stringify({ type: "component", id: "deps" }));
+    expect(html).toContain('aria-label="Comment on Dependencies"');
+  });
+
+  it("leaves component threads to the Architecture tab when there are diagrams", () => {
+    const v = view({ manifest: manifest({ components, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) });
+    const c = ctx(v, { hasDiagrams: true });
+    const html = summaryHTML(c);
+    expect(c.seen).not.toContain(JSON.stringify({ type: "component", id: "deps" }));
+    expect(html).toContain('data-tab="architecture">Architecture</button> tab');
+  });
+
+  it("stays useful without a manifest", () => {
+    const v = view({ files: [file("a.ts"), file("b.ts", true)], threads: [thread({ target: { type: "review" } })] });
+    const html = summaryHTML(ctx(v, { block: (t) => (t.type === "review" ? '<div class="tblock">T1</div>' : "") }));
+    expect(html).toContain("<b>For you:</b>");
+    expect(html).toContain("Why: users asked.");
+    expect(html).toContain("No manifest");
+    expect(html).toContain("1/2 viewed");
+    expect(html).toContain("No components described");
+    expect(html).toContain('id="b-review"');
+    expect(html).toContain('<div class="tblock">T1</div>');
+  });
+});
