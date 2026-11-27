@@ -134,8 +134,9 @@ function shotHTML(m: ManifestMedia, side: MediaSide, url: string, info: MediaInf
 const zoomBtn = (m: ManifestMedia, side: MediaSide) =>
   `<button class="btn sm mzoom" data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}" title="Open at full size">${ZOOM} Full size</button>`;
 
+// The frame's 1px border is inside its width (border-box): the cap adds it, so the image keeps its natural width.
 const frameStyle = (w: number | null, extra = "") => {
-  const s = [extra, w ? `width:min(100%,${w}px)` : ""].filter(Boolean).join(";");
+  const s = [extra, w ? `width:min(100%,${w + 2}px)` : ""].filter(Boolean).join(";");
   return s ? ` style="${s}"` : "";
 };
 
@@ -187,6 +188,29 @@ function sidesHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: 
   }).join("")}</div>`;
 }
 
+/** A short fingerprint of a string (FNV-1a), so the page can tell whether a media body would change. */
+export function fingerprint(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193);
+  return (h >>> 0).toString(36);
+}
+
+/** What a media item shows (toggle, view, slider), without its title, caption and threads. */
+export function mediaBodyHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState = NO_MEDIA_STATE): string {
+  const layout = mediaLayout(m);
+  return layout === "compare" ? compareHTML(m, mediaUrl, st) : layout === "sides" ? sidesHTML(m, mediaUrl, st) : singleHTML(m, mediaUrl, st);
+}
+
+/**
+ * The body in its wrapper. The page redraws only this wrapper when an image loads or the viewer
+ * switches sides, and only when the fingerprint changes: an open comment, a playing video or the
+ * rest of the Summary are left alone.
+ */
+export function mediaBodyBox(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState = NO_MEDIA_STATE): string {
+  const body = mediaBodyHTML(m, mediaUrl, st);
+  return `<div class="mbody" data-mbody="${esc(m.id)}" data-fp="${fingerprint(body)}">${body}</div>`;
+}
+
 export function mediaCardHTML(
   media: ManifestMedia[],
   block: (target: ThreadTarget) => string,
@@ -196,10 +220,8 @@ export function mediaCardHTML(
   return `<section class="card"><h2>Screenshots and videos <span class="c">${media.length}</span></h2>${media
     .map((x) => {
       const target = { type: "media" as const, id: x.id };
-      const layout = mediaLayout(x);
-      const body = layout === "compare" ? compareHTML(x, mediaUrl, st) : layout === "sides" ? sidesHTML(x, mediaUrl, st) : singleHTML(x, mediaUrl, st);
       return `<figure class="media" id="b-media-${esc(x.id)}"><div class="bh"><h3>${esc(x.title)}</h3><span class="sp"></span>${commentBtn(target)}</div>
-        ${body}
+        ${mediaBodyBox(x, mediaUrl, st)}
         ${x.caption ? `<figcaption class="desc">${md(x.caption)}</figcaption>` : ""}${block(target)}</figure>`;
     })
     .join("")}</section>`;

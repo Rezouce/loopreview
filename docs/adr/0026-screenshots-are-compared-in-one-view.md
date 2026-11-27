@@ -23,7 +23,8 @@ A pair with a video stays side by side, as before: a toggle would hide a playing
 
 ## Never larger than the natural size
 
-A view is never wider than the widest natural width of its images (`frameWidth`) and is centered, so a
+A view is never wider than the widest natural width of its images (`frameWidth`), plus the frame's
+two 1px borders so the image itself is not resampled, and is centered, so a
 phone screenshot keeps its size. One image pixel is one CSS pixel: a screenshot taken at a device pixel
 ratio of 2 is shown twice as large as the screen it came from, which is why the owner skill asks for a
 device scale factor of 1. Videos follow the same rule (`max-width: 100%`, no `width: 100%`).
@@ -47,5 +48,10 @@ The check runs in two places, because neither alone is enough:
   the lightbox, and its toggle button says "Before (empty)". This also covers media published before the
   check and formats `lr` does not decode.
 
-What the page learns from a loaded image (natural size, empty) is kept per media URL while the page lives;
-each image is read once and the Summary is drawn again when it learns something.
+What the page learns from a loaded image (natural size, empty) is kept per media URL while the page lives,
+and each image is read once. Images load lazily, while the viewer scrolls and may be typing a comment, so a
+load never redraws the Summary: it redraws only the body of the media items showing that image (toggle,
+view, slider), and only when that body's HTML fingerprint changes. The item's title, caption and threads,
+an open comment and a playing video elsewhere are left alone. A pair with a video does not depend on the
+image's size, so loading its image redraws nothing unless the image is empty. Switching sides redraws the
+same body and keeps the focus on the button pressed.

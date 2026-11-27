@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
 import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
-import { canSlide, classifyRef, compareModes, frameWidth, lightboxShots, type MediaInfo, mediaCardHTML, mediaLayout, NO_MEDIA_STATE, shownMode } from "../web/overview.ts";
+import { canSlide, classifyRef, compareModes, fingerprint, frameWidth, lightboxShots, mediaBodyBox, mediaBodyHTML, type MediaInfo, mediaCardHTML, mediaLayout, NO_MEDIA_STATE, shownMode } from "../web/overview.ts";
 import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
 import { panelSection, REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
@@ -291,7 +291,8 @@ describe("UI: screenshots in one large view", () => {
     expect(html).not.toContain("mpair");
     expect(html).toContain('data-mode="slide"');
     expect(html).toContain('aria-pressed="true">After</button>');
-    expect(html).toContain("width:min(100%,390px)");
+    // The frame's 1px border on each side is added, so the image itself stays 390px wide.
+    expect(html).toContain("width:min(100%,392px)");
     expect(html).toContain("Full size");
     expect(html).toMatch(/<img class="mshot" data-side="before" aria-hidden="true"/);
   });
@@ -302,6 +303,19 @@ describe("UI: screenshots in one large view", () => {
     expect(html).toContain("Empty screenshot");
     expect(html).not.toContain('src="/media/a1.png"');
     expect(html).not.toContain('data-mode="slide"');
+  });
+
+  it("wraps each item's body with a fingerprint that changes only when its view changes", () => {
+    const loaded = state({ "/media/a1.png": phone, "/media/b2.png": phone });
+    const box = mediaBodyBox(pair, url, loaded);
+    expect(box).toContain('data-mbody="page"');
+    expect(box).toContain(`data-fp="${fingerprint(mediaBodyHTML(pair, url, loaded))}"`);
+    expect(fingerprint(mediaBodyHTML(pair, url, loaded))).toBe(fingerprint(mediaBodyHTML(pair, url, state({ "/media/a1.png": phone, "/media/b2.png": phone }))));
+    expect(fingerprint(mediaBodyHTML(pair, url, loaded))).not.toBe(fingerprint(mediaBodyHTML(pair, url, NO_MEDIA_STATE)));
+    // A pair with a video does not depend on the image's size: loading it redraws nothing, so the video keeps playing.
+    const withVideo = { ...pair, after: "b2.webm" };
+    expect(mediaBodyHTML(withVideo, url, state({ "/media/a1.png": phone }))).toBe(mediaBodyHTML(withVideo, url, NO_MEDIA_STATE));
+    expect(mediaCardHTML([pair], () => "<i>threads</i>", url, loaded)).toContain(`${box}`);
   });
 
   it("puts the slider on the frame in slide mode", () => {

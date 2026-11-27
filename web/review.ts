@@ -15,7 +15,7 @@ import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gap
 import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
-import { type CompareMode, type LightboxShot, lightboxShots, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
+import { type CompareMode, fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
@@ -1099,9 +1099,28 @@ export function mountReview(
     split: (mid) => S.media.split.get(mid) ?? 50,
   };
 
+  /**
+   * Redraws one media item's body (toggle, view, slider) when its HTML would change, and nothing else:
+   * a full render would take the focus from an open comment and restart a playing video.
+   */
+  function redrawMedia(mid: string, focus?: string) {
+    const box = [...app.querySelectorAll<HTMLElement>("[data-mbody]")].find((b) => b.dataset.mbody === mid);
+    const m = S.data?.manifest?.current.data.media?.find((x) => x.id === mid);
+    if (!box || !m) return;
+    const html = mediaBodyHTML(m, (x) => api.mediaUrl(id, x), mediaState);
+    const fp = fingerprint(html);
+    if (box.dataset.fp === fp) return;
+    // Keep the focus on the control the viewer was using when it is redrawn under them.
+    const had = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
+    const key = focus ?? (had?.dataset.mode ? `[data-mode="${had.dataset.mode}"]` : had?.classList.contains("mslide") ? ".mslide" : had?.classList.contains("mzoom") ? ".mzoom" : "");
+    box.dataset.fp = fp;
+    box.innerHTML = html;
+    if (key && (had || focus)) box.querySelector<HTMLElement>(key)?.focus();
+    probeMedia(box);
+  }
+
   // An image tells its natural size and whether it is empty once it loads (ADR 0026). Each URL is read
-  // once; the Summary is drawn again when what it learnt changes the view (width, slider, empty).
-  let mediaRedraw = 0;
+  // once; then only the media items showing it are redrawn, when what it told changes their view.
   function probeMedia(scope: HTMLElement) {
     for (const img of scope.querySelectorAll<HTMLImageElement>("img[data-probe]")) {
       const url = img.dataset.probe!;
@@ -1109,12 +1128,9 @@ export function mountReview(
       const read = () => {
         if (S.media.info.has(url) || !img.naturalWidth) return;
         S.media.info.set(url, { w: img.naturalWidth, h: img.naturalHeight, blank: blankPixels(img) });
-        if (!mediaRedraw) {
-          mediaRedraw = requestAnimationFrame(() => {
-            mediaRedraw = 0;
-            if (S.tab === "summary") renderDoc();
-          });
-        }
+        if (S.tab !== "summary") return;
+        const mids = new Set([...app.querySelectorAll<HTMLImageElement>("img[data-probe]")].filter((i) => i.dataset.probe === url).map((i) => i.closest<HTMLElement>("[data-mbody]")?.dataset.mbody));
+        for (const mid of mids) if (mid) redrawMedia(mid);
       };
       if (img.complete) read();
       else img.addEventListener("load", read, { once: true });
@@ -2396,8 +2412,7 @@ export function mountReview(
         break;
       case "media-mode":
         S.media.mode.set(a.dataset.media!, a.dataset.mode as CompareMode);
-        renderDoc();
-        (app.querySelector<HTMLElement>(`#b-media-${CSS.escape(a.dataset.media!)} [data-act="media-mode"][data-mode="${a.dataset.mode}"]`))?.focus();
+        redrawMedia(a.dataset.media!, `[data-act="media-mode"][data-mode="${a.dataset.mode}"]`);
         break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";
