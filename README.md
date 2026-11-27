@@ -54,13 +54,20 @@ lr serve          # opens http://127.0.0.1:4747
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
 - In the Overview tab, "Comment on the whole review" opens a general thread, for a finding
-  with no code line (a bug seen while testing the UI, a performance measure).
+  with no code line (a bug seen while testing the UI, a performance measure). The "General"
+  card shows only once there are general threads.
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches
   a change.
 - Comments stay drafts until you submit, in one click and with no dialog: with comments,
   "Submit round" requests changes; with no comment, the button becomes "Approve review". If
   the owner is waiting for feedback on the architecture, the verdict is about the architecture.
-- "Since my last round" shows only what changed since your last round.
+- "Since my last round" shows only what changed since your last round. When you come back to
+  a review after your round and something changed, it is already on, and the Code tab says so.
+- The first visit shows a short welcome card (dismiss it; the help, `?`, brings it back). Words
+  with a dotted underline (round, revision, manifest, statuses, verdicts…) show their definition
+  on hover, focus or tap; the help lists them all, in the words of [GLOSSARY.md](GLOSSARY.md).
+- Before you submit, a "!" next to the button tells what you have not looked at yet (files not
+  marked viewed, threads that wait for you). It never blocks.
 - Threads follow the code from one commit to the next. Those whose code changed are marked
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").

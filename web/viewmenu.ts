@@ -96,7 +96,7 @@ export function viewMenuHTML(s: ViewMenuState): string {
       .join("")}</span></div>`,
     `<div class="vm-row"><span class="vm-l">Lines</span><span class="vm-seg">${check("wrap", "Wrap lines <kbd>w</kbd>", s.wrap)}</span></div>`,
     `<div class="vm-row"><span class="vm-l">Panel</span><span class="vm-seg">${check("panel", "Comments", s.panel, ` <span class="mut">${s.comments}</span>`)}</span></div>`,
-    `<div class="vm-row"><span class="vm-seg"><button role="menuitem" class="vm-opt" data-act="help">Keyboard shortcuts <kbd>?</kbd></button></span></div>`,
+    `<div class="vm-row"><span class="vm-seg"><button role="menuitem" class="vm-opt" data-act="help">Help and shortcuts <kbd>?</kbd></button></span></div>`,
   );
   return `<div class="vm">${btn}<div class="vm-pop" id="view-pop" role="menu" aria-label="View">${rows.join("")}</div></div>`;
 }

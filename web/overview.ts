@@ -3,12 +3,17 @@ import { ATTENTION_LABEL, extOf } from "../src/core/manifest.ts";
 import { answersHTML } from "./answers.ts";
 import { commentBtn, REVIEW_TARGET, unresolvedOn, type BlockCtx } from "./targets.ts";
 import { ago, esc, md, plural } from "./util.ts";
+import { LEVEL_TERM, termAttrs } from "./terms.ts";
 
+// The general threads get a card only when there are some (or one is being written); otherwise a
+// single button opens the first one, with no empty card in the way.
 export function generalHTML(threads: ThreadView[], block: (target: ThreadTarget) => string): string {
   const open = unresolvedOn(threads, REVIEW_TARGET);
   const list = block(REVIEW_TARGET);
-  return `<section class="card blk" id="b-review"><div class="bh"><h2>General${open ? ` <span class="c">${open}</span>` : ""}</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}</div>
-    ${list || '<div class="desc mut">Findings with no code line: a bug seen while testing the UI, a performance measure…</div>'}</section>`;
+  const btn = commentBtn(REVIEW_TARGET, "Comment on the whole review");
+  if (!list) return `<div class="gencta" id="b-review">${btn}<span class="mut">for a finding with no code line: a bug seen while testing the UI, a performance measure…</span></div>`;
+  return `<section class="card blk" id="b-review"><div class="bh"><h2><span class="term"${termAttrs("general")}>General</span>${open ? ` <span class="c">${open}</span>` : ""}</h2><span class="sp"></span>${btn}</div>
+    ${list}</section>`;
 }
 
 export type RefTarget =
@@ -81,8 +86,8 @@ export function overviewHTML(ctx: BlockCtx): string {
   const d = ctx.view;
   const parts: string[] = [];
   parts.push(`<div class="ovh"><h1>${esc(d.review.title)}</h1>
-    <div class="facts"><span>Manifest ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}</span><span>by ${esc(mv.current.author.name)}</span>
-      <span>${ago(mv.current.at)}</span><span>revision ${mv.current.revision}</span></div></div>`);
+    <div class="facts"><span><span class="term"${termAttrs("manifest")}>Manifest</span> ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}</span><span>by ${esc(mv.current.author.name)}</span>
+      <span>${ago(mv.current.at)}</span><span class="term"${termAttrs("revision")}>revision ${mv.current.revision}</span></div></div>`);
   parts.push(staleBanner(mv));
   parts.push(generalHTML(d.threads, ctx.block));
 
@@ -91,11 +96,11 @@ export function overviewHTML(ctx: BlockCtx): string {
 
   const att = m.attention ?? [];
   if (att.length) {
-    parts.push(`<section class="card"><h2>Attention points <span class="c">${att.length}</span></h2><div class="atts">${att
+    parts.push(`<section class="card"><h2><span class="term"${termAttrs("attention")}>Attention points</span> <span class="c">${att.length}</span></h2><div class="atts">${att
       .map((a, i) => {
         const target = { type: "attention" as const, index: i };
         const refs = (a.refs ?? []).map((r) => refHTML(r, mv, d.files)).join("");
-        return `<div class="att lv-${a.level}" id="b-attention-${i}"><div class="ahd"><span class="pill">${ATTENTION_LABEL[a.level]}</span><span class="mut">${i + 1}</span>
+        return `<div class="att lv-${a.level}" id="b-attention-${i}"><div class="ahd"><span class="pill"${termAttrs(LEVEL_TERM[a.level])}>${ATTENTION_LABEL[a.level]}</span><span class="mut">${i + 1}</span>
           <span class="sp"></span>${commentBtn(target)}</div><div class="desc">${md(a.text)}</div>${refs ? `<div class="refs">${refs}</div>` : ""}${answersHTML(d.attention[i], d.publication?.revision)}${ctx.block(target)}</div>`;
       })
       .join("")}</div></section>`);

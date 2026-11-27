@@ -4,6 +4,7 @@ import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, Thr
 import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc } from "./util.ts";
+import { termAttrs, VERDICT_TERM } from "./terms.ts";
 
 export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "publication" | "drafts"> & {
   review: Pick<ReviewView["review"], "id" | "state" | "head" | "base" | "revisions">;
@@ -77,15 +78,15 @@ export function participantsHTML(v: StatusView): string {
       p.role === "owner"
         ? ""
         : p.verdict
-          ? `<span class="pill ${VERDICT_CLASS[p.verdict]}">${VERDICT_LABEL[p.verdict]}</span>`
+          ? `<span class="pill ${VERDICT_CLASS[p.verdict]}"${termAttrs(VERDICT_TERM[p.verdict])}>${VERDICT_LABEL[p.verdict]}</span>`
           : '<span class="mut">no verdict on the last publication</span>';
-    return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag">${p.role}</span>
+    return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag"${termAttrs(p.role === "owner" ? "owner" : p.relayed ? "ephemeral" : "reviewer")}>${p.relayed ? "ephemeral reviewer" : p.role}</span>
       <span class="pill ${STATE_CLASS[shownState(p)]}">${STATE_LABEL[shownState(p)]}</span>${verdict}</div>
-      ${p.mission ? `<div class="pl2 pmis">Mission: ${esc(p.mission)}</div>` : ""}
+      ${p.mission ? `<div class="pl2 pmis"><span class="term"${termAttrs("mission")}>Mission</span>: ${esc(p.mission)}</div>` : ""}
       ${notes.length ? `<div class="pl2">${notes.join(" · ")}</div>` : ""}</div>`;
   });
   const n = v.publication?.n;
-  return `<div class="card"><h2>Participants${n ? ` <span class="c">verdicts on publication ${n}</span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
+  return `<div class="card"><h2>Participants${n ? ` <span class="c"><span class="term"${termAttrs("verdict")}>verdicts</span> on <span class="term"${termAttrs("publication")}>publication ${n}</span></span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
 }
 
 const SHOWN_APART: ReadinessCode[] = ["unpublished", "head-lost", "closed"];

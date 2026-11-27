@@ -184,20 +184,22 @@ describe("UI: references and targets", () => {
     expect(unresolvedOn(threads, REVIEW_TARGET)).toBe(1);
   });
 
-  it("shows the General block with its threads and its Comment button", () => {
+  it("shows the General card only with threads, and otherwise just its Comment button", () => {
     const seen: unknown[] = [];
     const block = (t: ThreadTarget) => (seen.push(t), '<div class="tblock">T1</div>');
     const html = generalHTML([thread({ type: "review" }), thread({ type: "review" }, "resolved"), thread({ type: "summary" })], block);
     expect(seen).toEqual([{ type: "review" }]);
     expect(html).toContain('id="b-review"');
-    expect(html).toContain('<h2>General <span class="c">1</span></h2>');
+    expect(html).toContain('General</span> <span class="c">1</span></h2>');
     expect(html).toContain(`data-act="t-comment" data-target="${'{&quot;type&quot;:&quot;review&quot;}'}"`);
     expect(html).toContain("Comment on the whole review");
     expect(html).toContain('<div class="tblock">T1</div>');
     expect(html).not.toContain("Findings with no code line");
     const empty = generalHTML([], () => "");
-    expect(empty).toContain("<h2>General</h2>");
-    expect(empty).toContain("Findings with no code line: a bug seen while testing the UI, a performance measure");
+    expect(empty).not.toContain("card");
+    expect(empty).not.toContain("<h2>");
+    expect(empty).toContain("Comment on the whole review");
+    expect(empty).toContain('id="b-review"');
   });
 
   it("puts the diff files in the first matching component", () => {
