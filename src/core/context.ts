@@ -357,8 +357,10 @@ function ownerNext(
       example: null,
     };
   }
-  if (s.readyForPr) {
-    const text = humanVerdict(r)
+  const human = humanVerdict(r);
+  // Without the user's verdict, threads waiting for the owner (a question from the user's round) come before the handoff.
+  if (s.readyForPr && (human || !toAnswer.length)) {
+    const text = human
       ? "The review is ready for the PR. Create it (the branch must be pushed):"
       : "The agents approved. Send the user the Web UI link so they can review in turn. " +
         "Once they approve or tell you to go on, create the PR (the branch must be pushed):";

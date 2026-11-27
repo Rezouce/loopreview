@@ -392,8 +392,14 @@ describe("approval", () => {
     expect(context.markdown).toContain(`- Web UI: ${context.data.review.url} (needs lr serve running; use the port it prints)`);
     expect(context.data.next.text).toContain("Send the user the Web UI link");
     expect(context.data.next.command).toBe(`lr create-pr --key ${c.key}`);
-    reviews.submit(c.review.id, human, { verdict: "comment", body: "Why a new port constant?" });
+    reviews.submit(c.review.id, human, { verdict: "comment", body: "Looks fine so far." });
     expect(buildContext(reviews, ownerRef(c)).data.next.text).toContain("Send the user the Web UI link");
+    reviews.addThread(c.review.id, human, { path: "src/csv.ts", start: 1, kind: "question", body: "Why a new port constant?" });
+    reviews.submit(c.review.id, human, { verdict: "comment" });
+    expect(summary(r).readyForPr).toBe(true);
+    const asked = buildContext(reviews, ownerRef(c)).data.next;
+    expect(asked.text).toContain("Handle each open thread");
+    expect(asked.example).toMatchObject({ replies: [{ thread: "T1" }] });
     reviews.submit(c.review.id, human, { verdict: "approve" });
     expect(buildContext(reviews, ownerRef(c)).data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
   });
