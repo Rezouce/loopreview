@@ -16,7 +16,9 @@ words like "Auto/Unified", "package-lock.json" or "1000px" pass. `details` needs
 second part of the card, never the whole.
 
 The card shows the summary as its lead, the review description under "Context" (why the branch exists),
-then `details` folded under "How it's built", closed when the page opens. A fold the viewer opens stays open
+then `details` folded under "How it's built", closed when the page opens. A context longer than a summary
+may be (300 characters) is clamped to two lines under the lead, with a "more" toggle to read it whole: in
+real reviews it ran to 550 characters and, on a phone, took more room than the lead it supports. A fold the viewer opens stays open
 while the page lives (renders and tab switches rebuild the card), and is not remembered beyond it: the next
 visit opens on the lead again. The PR body puts `details` under a "How it's built" heading after the summary.
 

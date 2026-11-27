@@ -1076,6 +1076,7 @@ export function mountReview(
         mediaUrl: (mid) => api.mediaUrl(id, mid),
         anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
+        folds: S.folds,
       });
     } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
     else doc.innerHTML = architectureHTML(bctx(), S.arch);
@@ -2228,6 +2229,12 @@ export function mountReview(
         S.modal = "edit";
         renderLayer();
         break;
+      case "fold": {
+        const key = a.dataset.key!;
+        S.folds[key] = !S.folds[key];
+        renderDoc();
+        break;
+      }
       case "t-comment": {
         let target: ThreadTarget | null = null;
         try {

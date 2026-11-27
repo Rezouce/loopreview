@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, decisionOptions, decisionPending, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -382,6 +382,23 @@ describe("UI: Summary screen", () => {
     expect(at('<span class="slab">Context</span>')).toBeLessThan(at("How it's built"));
     expect(html).toContain('<details class="sbuilt" data-keep="built"><summary>How it\'s built</summary><div class="desc">Built on a <b>stream</b>.</div></details>');
     expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("How it's built");
+  });
+
+  it("clamps a context longer than a summary may be under the lead, with a toggle to read it whole", () => {
+    const long = "Support copies the table by hand. ".repeat(10);
+    const v = view({ manifest: manifest({ summary: "Exports the list." }) });
+    v.review = { ...v.review, description: long };
+    const html = summaryHTML(ctx(v));
+    expect(html).toContain('<div class="sctx clamp"><span class="slab">Context</span>');
+    expect(html).toContain('data-act="fold" data-key="context" aria-expanded="false">more</button>');
+    const open = summaryHTML(ctx(v, { folds: { context: true } }));
+    expect(open).toContain('<div class="sctx">');
+    expect(open).toContain('aria-expanded="true">less</button>');
+    // A short context, or one with no lead above it, stays whole.
+    expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("sctx");
+    expect(contextClamped(long, false)).toBe(false);
+    expect(contextClamped("x".repeat(301), true)).toBe(true);
+    expect(contextClamped("x".repeat(300), true)).toBe(false);
   });
 
   it("cuts a long summary written before details existed", () => {
