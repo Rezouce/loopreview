@@ -5,7 +5,7 @@ because otherwise the owner and the reviewer wait for each other. Each of the re
 waits for them (the owner marked it fixed, or replied last) gets `resolve`, `reopen` or a reply.
 `approve` leaves none of their blocking threads unresolved. `changes` leaves at least one blocking
 thread for the owner: a new `fix`, a reopened `fix`, or an open `fix` that is not waiting for the
-reviewer (or that they reply to in this round). `comment` carries at least one comment or reply. On an earlier publication (stale context)
+reviewer (or that they reply to in this round). `comment` carries at least one comment, reply or answer to an attention point (ADR 0022). On an earlier publication (stale context)
 only the `changes` rule applies, and `approve` is refused there: an approval only covers what the
 reviewer read.
 
