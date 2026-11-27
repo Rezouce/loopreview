@@ -540,6 +540,8 @@ function reviewerNext(
       "`publication` is the one in this context: your lines and targets refer to it. `verdict`: approve, changes or comment " +
       "(approve only on the latest publication). `kind`: fix (blocking), suggest, question. " +
       "A finding with no known code line (UI test, performance measure) goes on `\"target\": \"@review\"`, the whole review. " +
+      "List what you checked in `checks`, one short line each with how (read, ran, browser or measured) and the result: " +
+      "it is what a human sees first of your round. " +
       "You only resolve (resolve) or reopen (reopen) your own threads; a plain reply works on any thread." +
       (toAnswer.length
         ? ` Before approve or changes, answer each attention point still to answer (${toAnswer.map((i) => `point ${i}`).join(", ")}) in \`attention\`: ` +
@@ -553,6 +555,11 @@ function reviewerNext(
       publication,
       verdict: "changes",
       body: "Summary of your round.",
+      checks: [
+        { how: "ran", what: "typecheck and the test suite", result: "all pass" },
+        { how: "browser", what: "the export dialog at 390px", result: "the CSV downloads" },
+        { how: "read", what: "the whole diff" },
+      ],
       comments: [
         { path: "src/file.ts", line: 12, endLine: 14, kind: "fix", body: "What is wrong and why." },
         { target: "@summary", kind: "question", body: "Question about the manifest." },

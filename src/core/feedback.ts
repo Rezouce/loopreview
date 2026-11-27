@@ -1,7 +1,8 @@
 import { nameIn } from "./approval.ts";
 import { ANSWER_LABEL, pointKey } from "./attention.ts";
+import { checkLine } from "./checks.ts";
 import { pointLabel, TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
-import type { Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
+import type { Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundCheck, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
 const anchor: Placer = (t) => ({ path: t.path, start: t.start, end: t.end, side: t.side, outdated: false });
@@ -51,6 +52,7 @@ export interface FeedbackInput {
   scope?: RoundScope;
   manifest?: Manifest | null;
   attention?: AttentionReply[];
+  checks?: RoundCheck[];
 }
 
 const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, component: 4, node: 5 };
@@ -67,6 +69,7 @@ export function renderFeedback(i: FeedbackInput): string {
   const what = i.role === "author" ? authorWhat : VERDICT_LABEL[i.verdict];
   const name = (a: Actor) => nameIn(i.review.participants, a);
   out.push(`${i.review.head} → ${i.review.base} · revision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
+  if (i.checks?.length) out.push("", "Checked:", "", ...i.checks.map(checkLine));
   if (i.body.trim()) out.push("", i.body.trim());
 
   type Item = { group: string; targeted: boolean; line: number; text: string };
@@ -124,7 +127,7 @@ export function renderFeedback(i: FeedbackInput): string {
       );
     }
   }
-  if (!items.length && !i.body.trim() && !i.attention?.length) out.push("", "_No comments._");
+  if (!items.length && !i.body.trim() && !i.attention?.length && !i.checks?.length) out.push("", "_No comments._");
 
   out.push("", "---");
   if (i.role === "reviewer") {
@@ -165,5 +168,6 @@ export function feedbackForRound(review: Review, round: Round, place?: Placer): 
     scope: round.scope,
     manifest: review.manifests?.at(-1)?.data ?? null,
     ...(round.attention?.length ? { attention: round.attention } : {}),
+    ...(round.checks?.length ? { checks: round.checks } : {}),
   });
 }

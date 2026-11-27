@@ -53,6 +53,10 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
 
 ```json
 { "publication": 2, "verdict": "changes", "body": "What you checked and what you found.",
+  "checks": [
+    { "how": "ran", "what": "npm test (412 tests) and the typecheck", "result": "all pass" },
+    { "how": "browser", "what": "Exported 40 rows in headless Chrome at 390px", "result": "a cell starting with = runs as a formula" },
+    { "how": "read", "what": "The whole diff and the manifest's claims" } ],
   "comments": [
     { "path": "src/export.ts", "line": 12, "endLine": 14, "kind": "fix", "body": "Fields are not escaped.",
       "suggestion": "const cell = escape(value);" },
@@ -70,6 +74,13 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
     reviewers handle theirs);
   - `changes` needs at least one blocking (`fix`) thread;
   - `comment` otherwise.
+- `checks`: what you checked, one entry per thing, so a human sees at a glance what was verified
+  and how. It is the first thing they see of your round, on the review's Summary. `how` is `read`
+  (the code or the docs), `ran` (a command, a script, the tests), `browser` (you drove the UI) or
+  `measured` (time, memory, size); `what` and `result` are one line each (`result` is optional).
+  List what you actually did in this round, including what passed: "ran the suite, all pass" is
+  what the human needs to know. A problem you found still gets its own thread; `body` keeps the
+  details.
 - `kind` is `fix` (blocking), `suggest` or `question`.
 - A comment goes on one of these:
   - code lines: `path`, `line` and `endLine` in the published revision, or `side: "old"` for

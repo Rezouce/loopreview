@@ -6,6 +6,7 @@ import { SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
+import { checkedRows, checksCardHTML } from "./checks.ts";
 import { mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
@@ -453,8 +454,10 @@ export function summaryHTML(ctx: SummaryCtx): string {
 
   const kinds = rowsByKind(rows);
   const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
-  const path = pathHTML(ctx, readingPath(v));
-  parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${path}</div>` : path);
+  // What the reviewers checked sits under the reading path: next to the attention points on a wide screen, after the
+  // path on a narrow one, so it never pushes either down (ADR 0025).
+  const side = `<div class="scol">${pathHTML(ctx, readingPath(v))}${checksCardHTML(checkedRows(v), ctx.folds)}</div>`;
+  parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${side}</div>` : side);
 
   const media = m?.media ?? [];
   if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl));

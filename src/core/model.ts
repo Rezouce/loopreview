@@ -119,6 +119,19 @@ export interface Round {
   scope?: RoundScope;
   publication?: Uid;
   attention?: AttentionReply[];
+  /** What a reviewer checked and how (see checks.ts); absent on rounds sent before checks existed. */
+  checks?: RoundCheck[];
+}
+
+// How a reviewer checked something: read the code, ran a command or the tests, drove the UI in a browser, or
+// measured (time, memory, size).
+export type CheckHow = "read" | "ran" | "browser" | "measured";
+export const CHECK_HOWS: CheckHow[] = ["read", "ran", "browser", "measured"];
+
+export interface RoundCheck {
+  how: CheckHow;
+  what: string;
+  result?: string;
 }
 
 export type AttentionAnswer = "verified" | "not-verified" | "out-of-scope";

@@ -42,6 +42,11 @@ How `lr` wakes a participant when something happens in the review: a URL, a comm
 Everything one participant sends in one go (verdict, comments, replies, for a reviewer the answers
 to the attention points, and for the owner a publication).
 
+**Check**:
+One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI
+in a browser, or measured; with the result. The Summary shows each reviewer's checks.
+_Avoid_: test (a check can be reading the code)
+
 **Publication**:
 The owner's round: it fixes a revision to review and, optionally, a new manifest.
 

@@ -26,6 +26,7 @@ import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LA
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
 import { type DiffLayout, hintPending, markHintSeen, readLayout, readWrap, saveLayout, saveWrap, shownLayout, toggledLayout, viewMenuHTML, type LayoutChoice } from "./viewmenu.ts";
 import { autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, welcomeHTML, welcomeSeen } from "./onboarding.ts";
+import { checksListHTML } from "./checks.ts";
 import { HELP_TERMS, TERMS, termAttrs, termText, VERDICT_TERM } from "./terms.ts";
 import { mountTips } from "./tooltip.ts";
 
@@ -1263,6 +1264,7 @@ export function mountReview(
     return `<div class="ev"><span class="dot">✉</span><div><div class="line1">${who(x.author, true)}${what}
       <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
+      ${x.checks?.length ? checksListHTML(x.checks) : ""}
       ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body)}</div>` : ""}
       ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }
