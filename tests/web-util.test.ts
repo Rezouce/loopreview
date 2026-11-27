@@ -17,6 +17,7 @@ describe("UI: utilities", () => {
         '<ol class="mdl"><li>first</li><li>second</li></ol>End<br>here',
     );
     expect(md("**Bold** start\n* star item")).toBe('<b>Bold</b> start<ul class="mdl"><li>star item</li></ul>');
+    expect(md("3. Agreed\n4. Done")).toBe('<ol class="mdl" start="3"><li>Agreed</li><li>Done</li></ol>');
   });
 
   it("only creates http(s) links", () => {

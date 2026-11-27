@@ -24,7 +24,7 @@ const LIST_ITEM = /^\s{0,3}([-*+]|\d{1,3}[.)])\s+(.*)$/;
 
 // Lines with <br>, and runs of "- item" or "1. item" lines as lists (an indented line continues the item).
 function textHTML(p: string): string {
-  type Seg = { lines: string[] } | { tag: "ul" | "ol"; items: string[] };
+  type Seg = { lines: string[] } | { tag: "ul" | "ol"; start: number; items: string[] };
   const segs: Seg[] = [];
   for (const line of p.split("\n")) {
     const last = segs.at(-1);
@@ -32,14 +32,15 @@ function textHTML(p: string): string {
     if (m) {
       const tag = /\d/.test(m[1]!) ? "ol" : "ul";
       if (last && "tag" in last && last.tag === tag) last.items.push(m[2]!);
-      else segs.push({ tag, items: [m[2]!] });
+      else segs.push({ tag, start: tag === "ol" ? parseInt(m[1]!, 10) : 1, items: [m[2]!] });
     } else if (last && "tag" in last && /^\s+\S/.test(line)) last.items[last.items.length - 1] += "\n" + line.trim();
     else if (last && "lines" in last) last.lines.push(line);
     else segs.push({ lines: [line] });
   }
   return segs
     .map((s, i) => {
-      if ("tag" in s) return `<${s.tag} class="mdl">${s.items.map((x) => `<li>${inline(x).replace(/\n/g, "<br>")}</li>`).join("")}</${s.tag}>`;
+      // An ordered list keeps the number it starts from ("3. Agreed" stays 3).
+      if ("tag" in s) return `<${s.tag} class="mdl"${s.start !== 1 ? ` start="${s.start}"` : ""}>${s.items.map((x) => `<li>${inline(x).replace(/\n/g, "<br>")}</li>`).join("")}</${s.tag}>`;
       // A list is a block: the blank lines around it add nothing.
       let lines = s.lines;
       if (i > 0) while (lines.length && !lines[0]!.trim()) lines = lines.slice(1);
