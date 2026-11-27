@@ -19,6 +19,7 @@ import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, target
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
+import { type DiffLayout, hintPending, markHintSeen, readLayout, readWrap, saveLayout, saveWrap, shownLayout, toggledLayout, viewMenuHTML, type LayoutChoice } from "./viewmenu.ts";
 
 interface FileState extends FileDiffModel {
   idx: number;
@@ -67,8 +68,11 @@ export function mountReview(
     tab: initialTab as Tab | null,
     data: null as ReviewView | null,
     files: [] as FileState[],
-    view: "unified" as "unified" | "split",
-    wrap: true,
+    layout: readLayout(),
+    drawn: "unified" as DiffLayout,
+    menu: false,
+    hint: hintPending(),
+    wrap: readWrap(),
     since: false,
     filter: "",
     mode: readCodeMode(),
@@ -182,7 +186,6 @@ export function mountReview(
     if (first) {
       layout();
       S.panel = S.wide;
-      S.view = app.clientWidth >= 1300 ? "split" : "unified";
       const vis = visibleFiles();
       if (vis[0]) S.curFile = vis[0].idx;
       const first = vis.find((fs) => !S.collapsed.has(fs.f.path));
@@ -288,6 +291,7 @@ export function mountReview(
 
   function render() {
     if (!S.data || !S.tab) return;
+    if (S.tab !== "code") S.menu = false;
     renderTop();
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "overview" || S.tab === "architecture") ? docScroll() : null;
@@ -322,6 +326,7 @@ export function mountReview(
         <aside class="panel" id="panel" hidden></aside></div>`;
       diffEl = $("#diff")!;
       diffEl.addEventListener("scroll", onScroll, { passive: true });
+      watchRoom(diffEl);
       $("#status")!.hidden = false;
       renderTree();
       renderDiff();
@@ -351,6 +356,8 @@ export function mountReview(
     const tabBtn = (k: Tab, label: string, extra: string) =>
       `<button class="tab${S.tab === k ? " on" : ""}" data-act="tab" data-tab="${k}">${label}${extra ? ` <span class="mut">${extra}</span>` : ""}</button>`;
     const cnt = (n: number) => (n ? `${ICON_C}${n}` : "");
+    const focused = document.activeElement instanceof HTMLElement && document.activeElement.closest("#top .vm") ? document.activeElement : null;
+    const refocus = focused && `[data-act="${focused.dataset.act}"]${focused.dataset.v ? `[data-v="${focused.dataset.v}"]` : ""}${focused.dataset.mode ? `[data-mode="${focused.dataset.mode}"]` : ""}`;
     $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
@@ -365,22 +372,15 @@ export function mountReview(
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
-      ${
-        d.codeGroups
-          ? `<div class="seg" role="group" aria-label="File grouping"><button data-act="code-mode" data-mode="components" class="${mode() === "components" ? "on" : ""}" title="In the order of the manifest's components">By component</button><button data-act="code-mode" data-mode="files" class="${mode() === "files" ? "on" : ""}" title="All files, in diff order">By file</button></div>`
-          : ""
-      }
-      <span class="sp"></span>
-      <div class="seg"><button data-act="view" data-v="unified" class="${S.view === "unified" ? "on" : ""}">Unified</button><button data-act="view" data-v="split" class="${S.view === "split" ? "on" : ""}">Side by side</button></div>
-      <button class="ib${S.wrap ? " on" : ""}" data-act="wrap" title="Wrap lines (w)">↵</button>
       <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
-      <button class="ib${S.panel ? " on" : ""}" data-act="panel" title="Comment list">${ICON_C} ${openCount()}</button>
-      <button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>`
+      <span class="sp"></span>
+      ${viewMenuHTML({ open: S.menu, mode: d.codeGroups ? mode() : null, layout: S.layout, shown: layoutNow(), wrap: S.wrap, panel: S.panel, comments: openCount() })}`
           : `<span class="sp"></span><span class="mut" style="font-size:11.5px">revision ${s.revision} · ${plural(d.commits.length, "commit")}</span>${
               S.tab === "activity" ? "" : '<button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>'
             }`
       }
     </div>`;
+    if (refocus) app.querySelector<HTMLElement>(`#top ${refocus}`)?.focus();
   }
 
   function renderTree() {
@@ -443,8 +443,11 @@ export function mountReview(
       <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button></div></div>`;
   }
 
+  const layoutNow = () => shownLayout(S.layout, diffEl?.clientWidth ?? app.clientWidth);
+
   function renderDiff() {
     if (!diffEl) return;
+    S.drawn = layoutNow();
     diffEl.classList.toggle("wrap", S.wrap);
     const blocks: [string, string][] = [];
     for (const sec of sections()) {
@@ -605,6 +608,69 @@ export function mountReview(
     focusComposer(false);
   }
 
+  function setMenu(open: boolean, focus = true) {
+    S.menu = open;
+    renderTop();
+    if (!focus) return;
+    const sel = open ? '#view-pop .vm-opt[aria-checked="true"], #view-pop .vm-opt' : "#top .vm-btn";
+    $<HTMLElement>(sel)?.focus();
+  }
+
+  function menuKey(e: KeyboardEvent): boolean {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setMenu(false);
+      return true;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return false;
+    const opts = [...app.querySelectorAll<HTMLElement>("#view-pop .vm-opt")];
+    if (!opts.length) return false;
+    e.preventDefault();
+    const k = opts.indexOf(document.activeElement as HTMLElement);
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    opts[k < 0 ? 0 : (k + step + opts.length) % opts.length]!.focus();
+    return true;
+  }
+
+  /** Redraws the diff (for a new layout or line wrap) and puts the first visible row back where it was. */
+  function redrawKeepingTop() {
+    if (!diffEl) return;
+    const top = diffEl.getBoundingClientRect().top;
+    const row = [...diffEl.querySelectorAll<HTMLElement>("[data-f][data-i].row, [data-f][data-i].side")].find((x) => x.getBoundingClientRect().bottom > top);
+    const off = row ? row.getBoundingClientRect().top - top : 0;
+    renderDiff();
+    const again = row && diffEl.querySelector(`[data-f="${row.dataset.f}"][data-i="${row.dataset.i}"]`);
+    if (again) diffEl.scrollTop += again.getBoundingClientRect().top - top - off;
+  }
+
+  function setLayout(choice: LayoutChoice) {
+    S.layout = choice;
+    saveLayout(choice);
+    if (S.tab === "code") redrawKeepingTop();
+    renderTop();
+  }
+
+  function toggleWrap() {
+    S.wrap = !S.wrap;
+    saveWrap(S.wrap);
+    if (S.tab === "code") redrawKeepingTop();
+    renderTop();
+  }
+
+  let roomObserver: ResizeObserver | null = null;
+
+  /** In "auto", the diff switches layout whenever its own width crosses the threshold: window resize, tree or panel. */
+  function watchRoom(el: HTMLElement) {
+    roomObserver?.disconnect();
+    if (typeof ResizeObserver === "undefined") return;
+    roomObserver = new ResizeObserver(() => {
+      if (diffEl !== el || !el.isConnected || S.tab !== "code" || layoutNow() === S.drawn) return;
+      redrawKeepingTop();
+      renderTop();
+    });
+    roomObserver.observe(el);
+  }
+
   function setMode(m: CodeMode) {
     S.mode = m;
     saveCodeMode(m);
@@ -658,7 +724,7 @@ export function mountReview(
           ? `<div class="outside"><div class="olabel">Threads outside the shown lines</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
           : "";
         const oneSide = f.status === "added" || f.status === "deleted";
-        body = outside + (S.view === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
+        body = outside + (S.drawn === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
       }
     }
     return `<section class="file${col ? " collapsed" : ""}${f.viewed ? " viewed" : ""}" id="file-${fs.idx}" data-file="${fs.idx}">
@@ -894,32 +960,24 @@ export function mountReview(
       h += `<div class="pgroup">${esc(path)}</div>`;
       h += lined.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start).map(item).join("");
     }
-    const d = S.data!;
-    p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span>${S.wide ? "" : '<button class="x" data-act="panel" aria-label="Close">✕</button>'}</div>
+    p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span><button class="x" data-act="panel" aria-label="Close the comments panel" title="Close (reopen it from the View menu)">✕</button></div>
       <div class="ptabs">${tabs.map(([k, l, a]) => `<button class="ptab${S.panelTab === k ? " on" : ""}" data-act="ptab" data-k="${k}">${l} ${a.length}</button>`).join("")}</div>
       <div class="plist">${h || '<div class="pempty">Nothing here.<br>Click a line number to comment.</div>'}</div>
-      <div class="pfoot"><button class="btn pri full" data-act="send" ${d.review.state === "closed" ? 'disabled title="The review is closed: reopen it to submit."' : ""}>${esc(plan().label)}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
+`;
   }
+
+  let hintMarked = false;
 
   function renderStatus() {
     const st = $("#status");
     if (!st) return;
-    if (S.tab === "overview" || S.tab === "architecture") {
-      const t = S.tcur !== null ? threads().find((x) => x.id === S.tcur) : undefined;
-      const tab = S.tab;
-      const n = threads().filter((x) => x.target && targetTab(x.target) === tab).length;
-      st.innerHTML = `<span><kbd>n</kbd><kbd>p</kbd> next / previous thread</span>${S.tab === "architecture" ? "<span><kbd>Esc</kbd> close the panel</span>" : ""}<span><kbd>?</kbd> help</span>
-        <span class="sp"></span><span>${t ? `T${t.id} · ${esc(placeLabel(t, manifestData()))}` : plural(n, "thread")}</span>`;
-      return;
+    st.hidden = !S.hint;
+    if (!S.hint) return;
+    if (!hintMarked && app.clientWidth >= 760) {
+      hintMarked = true;
+      markHintSeen();
     }
-    if (S.tab !== "code") return;
-    let pos = "";
-    const P = S.sel ?? (S.cur ? { f: S.cur.f, a: S.cur.i, b: S.cur.i } : null);
-    if (P && S.files[P.f]?.rows[P.a]) {
-      const fs = S.files[P.f]!;
-      pos = `${fs.f.path.split("/").pop()} · ${lineLabel(selToInput(fs, P.a, P.b))}`;
-    }
-    st.innerHTML = `<span><kbd>j</kbd><kbd>k</kbd> line</span><span><kbd>⇧</kbd>+<kbd>j</kbd> range</span><span><kbd>n</kbd><kbd>p</kbd> hunk</span><span><kbd>]</kbd><kbd>[</kbd> file</span><span><kbd>c</kbd> comment</span><span><kbd>v</kbd> viewed</span><span><kbd>?</kbd> help</span><span class="sp"></span><span class="mono">${esc(pos)}</span>`;
+    st.innerHTML = `<span>Tip: press <kbd>?</kbd> for the keyboard shortcuts (<kbd>j</kbd><kbd>k</kbd> line, <kbd>n</kbd><kbd>p</kbd> hunk, <kbd>c</kbd> comment, <kbd>v</kbd> viewed…).</span><span class="sp"></span><button class="x" data-act="hint-off" aria-label="Dismiss the tip">✕</button>`;
   }
 
   function renderRefresh() {
@@ -1732,6 +1790,7 @@ export function mountReview(
   }
 
   const onClick = async (e: MouseEvent) => {
+    if (S.menu && !(e.target as HTMLElement).closest?.(".vm")) setMenu(false, false);
     const a = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
     if (!a || !app.contains(a)) return;
     const act = a.dataset.act!;
@@ -1864,15 +1923,18 @@ export function mountReview(
           toast((err as Error).message, true);
         }
         break;
+      case "hint-off":
+        S.hint = false;
+        renderStatus();
+        break;
+      case "view-menu":
+        setMenu(!S.menu);
+        break;
       case "view":
-        S.view = a.dataset.v as "unified" | "split";
-        renderTop();
-        renderDiff();
+        setLayout(a.dataset.v as LayoutChoice);
         break;
       case "wrap":
-        S.wrap = !S.wrap;
-        renderTop();
-        renderDiff();
+        toggleWrap();
         break;
       case "since":
         S.since = !S.since;
@@ -1893,8 +1955,11 @@ export function mountReview(
         break;
         break;
       case "help":
+        if (S.menu) setMenu(false, false);
         S.modal = "help";
+        S.hint = false;
         renderLayer();
+        renderStatus();
         break;
       case "close":
         closeLayer();
@@ -2189,6 +2254,7 @@ export function mountReview(
     if (trapTab(e)) return;
     const tg = e.target as HTMLElement;
     const field = tg.matches?.("textarea, input, select");
+    if (S.menu && !S.modal && S.tab === "code" && menuKey(e)) return;
     if (e.key === "Escape") {
       if (S.modal) closeLayer();
       else if (S.composer) cancelComposer();
@@ -2230,8 +2296,11 @@ export function mountReview(
     }
     if (S.modal || e.ctrlKey || e.metaKey || e.altKey) return;
     const help = () => {
+      if (S.menu) setMenu(false, false);
       S.modal = "help";
+      S.hint = false;
       renderLayer();
+      renderStatus();
     };
     if (S.tab === "overview" || S.tab === "architecture") {
       if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
@@ -2260,16 +2329,8 @@ export function mountReview(
       s: () => commentHere("suggest", true),
       v: () => void toggleViewed(curF()),
       x: () => toggleCollapse(curF()),
-      u: () => {
-        S.view = S.view === "split" ? "unified" : "split";
-        renderTop();
-        renderDiff();
-      },
-      w: () => {
-        S.wrap = !S.wrap;
-        renderTop();
-        renderDiff();
-      },
+      u: () => setLayout(toggledLayout(S.drawn)),
+      w: toggleWrap,
       "?": help,
     };
     const fn = map[e.key];
@@ -2321,6 +2382,7 @@ export function mountReview(
       document.removeEventListener("input", onInput);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
+      roomObserver?.disconnect();
     },
   };
 }
