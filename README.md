@@ -64,6 +64,10 @@ lr serve          # opens http://127.0.0.1:4747
 - Threads follow the code from one commit to the next. Those whose code changed are marked
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").
+- In the Overview tab, each attention point of the manifest shows every agent reviewer's answer
+  (verified, not verified or out of scope, with their note) and who has not answered yet. An
+  agent reviewer cannot approve or request changes before answering every point; an answer holds
+  until the owner changes the point's level or text.
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
   the diff order), then "Outside components". Each component header gives its step in the
   reading order, and the attention points that cite a component or a file are recalled at the top

@@ -1,10 +1,11 @@
 import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
-import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
-import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
+import { ATTENTION_LABEL, formatTarget, targetExists, targetLabel } from "./manifest.ts";
+import type { AttentionPointView, ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
-import { behindAdvice, STOP_LABEL } from "./agents.ts";
+import { behindAdvice, manifestOfPublication, STOP_LABEL } from "./agents.ts";
+import { ANSWER_LABEL, attentionPoints } from "./attention.ts";
 import { ownerAnswered, waitingFor } from "./turn.ts";
 
 const STATUS_LABEL: Record<ThreadStatus, string> = { open: "open", fixed: "fixed according to the owner", disputed: "disputed", resolved: "resolved" };
@@ -59,6 +60,8 @@ export interface ContextData {
     commands: string[];
   };
   missingCommits: string | null;
+  attention: AttentionPointView[];
+  toAnswer: number[];
   threads: ContextThread[];
   rounds: { author: string; role: Round["role"]; verdict: Round["verdict"]; publication: number | null; revision: number; at: string; markdown: string }[];
   next: { text: string; command: string | null; file: string | null; example: unknown };
@@ -163,6 +166,9 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
   });
   const latest = lastPublication(r);
+  const publishedManifest = latest ? manifestOfPublication(r, latest) : manifest;
+  const attention = attentionPoints(r, publishedManifest?.data);
+  const toAnswer = p.role === "reviewer" ? attention.filter((a) => !a.answers.some((x) => x.pid === p.pid)).map((a) => a.index) : [];
   const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
   const ranForLatest = (pid: string) => {
     const mark = ranFor.get(pid);
@@ -176,7 +182,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const next =
     p.role === "owner"
       ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
-      : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
+      : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)), attention, toAnswer);
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
     you: {
@@ -193,6 +199,8 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     manifest: manifest ? { version: manifest.n, revision: manifest.revision, data: manifest.data } : null,
     published,
     missingCommits: reviews.missingCommits(r),
+    attention,
+    toAnswer,
     threads,
     rounds: roundItems,
     next,
@@ -227,6 +235,30 @@ function reviewersSection(d: ContextData, o: string[]) {
   }
 }
 
+function attentionSection(d: ContextData, o: string[]) {
+  if (!d.attention.length) return;
+  const reviewer = d.you.role === "reviewer";
+  o.push("", `## Attention points (${d.attention.length})`, "");
+  o.push(
+    reviewer
+      ? `Answer each point in your round (\`attention\`): verified, not-verified or out-of-scope, with a short note. ` +
+          `Your answers carry over to later rounds; a new or changed point needs a new answer. ` +
+          (d.toAnswer.length ? `Still to answer: ${d.toAnswer.map((i) => `point ${i}`).join(", ")}.` : "You answered every point.")
+      : "Each agent reviewer answers every point (verified, not verified or out of scope) before approving or requesting changes.",
+    "",
+  );
+  for (const a of d.attention) {
+    o.push(`- **Point ${a.index}** (${ATTENTION_LABEL[a.level]}): ${oneLine(a.text)}`);
+    const shown = reviewer ? a.answers.filter((x) => x.pid === d.you.pid) : a.answers;
+    for (const x of shown) {
+      const older = x.revision < d.published.revision ? ` (given on revision ${x.revision})` : "";
+      o.push(`  - ${reviewer ? "Your answer" : x.name}: **${ANSWER_LABEL[x.answer]}**${older}${x.note ? `. ${oneLine(x.note)}` : ""}`);
+    }
+    if (reviewer && !shown.length) o.push("  - Your answer: **to give in your round**");
+    if (!reviewer && a.missing.length) o.push(`  - No answer yet from: ${a.missing.map((x) => x.name).join(", ")}`);
+  }
+}
+
 function renderContext(d: ContextData): string {
   const s = d.summary;
   const o: string[] = [];
@@ -252,6 +284,8 @@ function renderContext(d: ContextData): string {
     const json = JSON.stringify(d.manifest.data, null, 2);
     o.push("", `Version ${d.manifest.version}, sent at revision ${d.manifest.revision}.`, "", `${fence(json)}json`, json, fence(json));
   } else o.push("", "No manifest.");
+
+  attentionSection(d, o);
 
   o.push("", `## Code to review: publication ${d.published.publication}, revision ${d.published.revision}`, "");
   o.push("Read the code of the published revision with git, not in a working copy (it may be on another commit):", "");
@@ -453,7 +487,14 @@ function ownerNext(
   };
 }
 
-function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: number, reviewed: boolean): ContextData["next"] {
+function reviewerNext(
+  ref: KeyRef,
+  toHandle: ContextThread[],
+  publication: number,
+  reviewed: boolean,
+  attention: AttentionPointView[],
+  toAnswer: number[],
+): ContextData["next"] {
   const k = ref.key;
   if (ref.participant.stopped) return { text: "You are no longer reviewing this review: your key now only accepts lr resume.", command: null, file: null, example: null };
   if (ref.review.state !== "open") return { text: "The review is closed: nothing to review.", command: null, file: null, example: null };
@@ -484,7 +525,13 @@ function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: numbe
       "`publication` is the one in this context: your lines and targets refer to it. `verdict`: approve, changes or comment " +
       "(approve only on the latest publication). `kind`: fix (blocking), suggest, question. " +
       "A finding with no known code line (UI test, performance measure) goes on `\"target\": \"@review\"`, the whole review. " +
-      "You only resolve (resolve) or reopen (reopen) your own threads; a plain reply works on any thread.",
+      "You only resolve (resolve) or reopen (reopen) your own threads; a plain reply works on any thread." +
+      (toAnswer.length
+        ? ` Before approve or changes, answer each attention point still to answer (${toAnswer.map((i) => `point ${i}`).join(", ")}) in \`attention\`: ` +
+          "`verified` (you checked it: say how), `not-verified` (you could not: say why) or `out-of-scope` (not your mission), with a short `note`."
+        : attention.length
+          ? " You answered every attention point: send `attention` again only to change an answer."
+          : ""),
     command: `lr publish --key ${k} --file round.json`,
     file: "round.json",
     example: {
@@ -497,6 +544,17 @@ function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: numbe
         { target: "@review", kind: "fix", body: "A bug found while testing, with no known code line: how to reproduce it." },
       ],
       ...(replies.length ? { replies } : {}),
+      ...(toAnswer.length
+        ? {
+            attention: toAnswer.map((i, n) =>
+              n === 0
+                ? { point: i, answer: "verified", note: "What you checked and how." }
+                : n === 1
+                  ? { point: i, answer: "not-verified", note: "Why you could not check it." }
+                  : { point: i, answer: "out-of-scope", note: "Why it is outside your mission." },
+            ),
+          }
+        : {}),
     },
   };
 }

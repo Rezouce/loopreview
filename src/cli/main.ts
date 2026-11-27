@@ -559,7 +559,8 @@ function reviewerText(res: ReviewerPublishResult): string {
   const t = res.threads;
   return (
     `Round sent: ${VERDICT_LABEL[res.round.verdict].toLowerCase()} on revision ${res.round.revision}, ` +
-    `${plural(t.length, "thread")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "reply", "replies")}.\n`
+    `${plural(t.length, "thread")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "reply", "replies")}` +
+    `${res.round.attention?.length ? `, ${plural(res.round.attention.length, "attention point answered", "attention points answered")}` : ""}.\n`
   );
 }
 

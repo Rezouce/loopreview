@@ -34,7 +34,9 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
 2. **Launch the reviewers** (see below).
 3. **Read what came back** with `lr resume --key K`, even when a notification carries a copy of
    the context: that copy may already be stale. It gives the state, the threads, the rounds
-   received, and a **Next step** with the exact command and an example file. Follow it.
+   received, each reviewer's answer to your attention points, and a **Next step** with the exact
+   command and an example file. Follow it. A point answered "not verified" is still open: check
+   it yourself, or tell the user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
    `dispute` with why, or a plain reply). Add a new manifest when the code changed notably.
    - Answer every thread, duplicates included.

@@ -118,6 +118,37 @@ export interface Round {
   commentRefs: [number, number][];
   scope?: RoundScope;
   publication?: Uid;
+  attention?: AttentionReply[];
+}
+
+export type AttentionAnswer = "verified" | "not-verified" | "out-of-scope";
+export const ATTENTION_ANSWERS: AttentionAnswer[] = ["verified", "not-verified", "out-of-scope"];
+
+// A reviewer's answer to one attention point, with the point's level and text at the time of the answer:
+// they identify the point across manifest versions (see attention.ts).
+export interface AttentionReply {
+  level: AttentionLevel;
+  text: string;
+  answer: AttentionAnswer;
+  note?: string;
+}
+
+export interface AttentionAnswerView {
+  pid: Uid;
+  name: string;
+  answer: AttentionAnswer;
+  note: string | null;
+  at: string;
+  revision: number;
+}
+
+export interface AttentionPointView {
+  index: number;
+  level: AttentionLevel;
+  text: string;
+  refs: string[];
+  answers: AttentionAnswerView[];
+  missing: { pid: Uid; name: string }[];
 }
 
 export type AttentionLevel = "risk" | "unsure" | "breaking";
@@ -412,4 +443,5 @@ export interface ReviewView {
   hiddenTests: string[];
   participants: ParticipantView[];
   publication: { uid: Uid; n: number; revision: number; review: ReviewType; at: string } | null;
+  attention: AttentionPointView[];
 }

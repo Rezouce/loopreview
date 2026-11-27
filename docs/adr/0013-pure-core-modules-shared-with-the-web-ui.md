@@ -2,9 +2,9 @@
 
 The model, the manifest validation, the approval rules and whose move it is (ADR 0004: which threads
 wait for whom, what blocks, what a round must contain, the default verdict) are modules without disk or
-git access (`model.ts`, `manifest.ts`, `approval.ts`, `turn.ts`). The web UI imports them, so the browser and the server apply
+git access (`model.ts`, `manifest.ts`, `approval.ts`, `turn.ts`, and `attention.ts` for the answers to attention points). The web UI imports them, so the browser and the server apply
 the same rules, such as "ready" in the project counter and in the review page. The code grouping
 (`grouping.ts`) is pure too, but runs on the server: the UI only displays its result from the review
 view. Anything that needs the repository (exact unpublished commit count, missing branch) is computed by
-`Reviews` and passed in. The web UI's own logic (`status.ts`, `code.ts`, `diagram.ts`, `diffmodel.ts`, `attention.ts`, `threadlist.ts`) is also pure
+`Reviews` and passed in. The web UI's own logic (`status.ts`, `code.ts`, `diagram.ts`, `diffmodel.ts`, `attention.ts`, `answers.ts`, `threadlist.ts`) is also pure
 functions, tested without a browser.

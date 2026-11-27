@@ -61,7 +61,11 @@ A `code` review needs at least one commit.
 
 - `version` (1) and `review` (`architecture` or `code`) are required. Everything else is optional.
 - `attention[]`: `level` is `risk`, `unsure` or `breaking`, and `text` is required. `refs` cites
-  components, files or `path#Symbol`.
+  components, files or `path#Symbol`. Every reviewer must answer every point (verified, not
+  verified, out of scope) before approving or requesting changes, and an answer holds as long as
+  the point's level and text stay the same: change them only when the point really changed, since
+  that asks every reviewer for a new answer. Moving a point or editing its `refs` keeps the
+  answers. An answer given on an earlier revision shows that revision.
 - `media[]`: `id` and `title` are required, plus `before` and/or `after`. Paths are relative to
   the JSON file. Accepted types: png, jpg, jpeg, gif, webp, mp4, webm (no svg). `lr` warns above
   10 MB and refuses above 100 MB. Once published, paths become media ids in the manifest of your

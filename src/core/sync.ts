@@ -1,10 +1,10 @@
 import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import type {
-  Actor, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
+  Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
   ThreadTarget, Uid, Verdict,
 } from "./model.ts";
-import { KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
+import { ATTENTION_ANSWERS, ATTENTION_LEVELS, KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
 import { blankReview, byAt, derivedUid, insertComment, insertRound, insertThread, publishedOrder, settle, UID } from "./rounds.ts";
 
 export class SyncError extends Error {}
@@ -109,6 +109,7 @@ export interface SnapshotRound {
   comments: [Uid, Uid][];
   scope?: RoundScope;
   publication?: Uid;
+  attention?: AttentionReply[];
 }
 
 export interface SnapshotManifest {
@@ -193,6 +194,7 @@ export function exportReview(r: Review): Snapshot {
       }),
       ...(x.scope ? { scope: x.scope } : {}),
       ...(x.publication ? { publication: x.publication } : {}),
+      ...(x.attention?.length ? { attention: x.attention } : {}),
     }))
     .sort(byAt);
   const manifests: SnapshotManifest[] = r.manifests
@@ -390,8 +392,16 @@ function readRound(file: string, raw: unknown): SnapshotRound {
     }),
     ...opt("scope", R.oneOf(o, "scope", ROUND_SCOPES, true)),
     ...opt("publication", o.publication === undefined ? undefined : R.uid(o.publication, "publication uid")),
+    ...opt("attention", Array.isArray(o.attention) ? readAnswers(o.attention) : undefined),
   };
 }
+
+const readAnswers = (list: unknown[]): AttentionReply[] =>
+  list.flatMap((a) =>
+    isObj(a) && ATTENTION_LEVELS.includes(a.level as AttentionLevel) && typeof a.text === "string" && ATTENTION_ANSWERS.includes(a.answer as AttentionAnswer)
+      ? [{ level: a.level as AttentionLevel, text: a.text, answer: a.answer as AttentionAnswer, ...(typeof a.note === "string" ? { note: a.note } : {}) }]
+      : [],
+  );
 
 function readManifest(file: string, raw: unknown): SnapshotManifest {
   const R = new Reader(file);
@@ -554,6 +564,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
       commentRefs: sr.comments.map(([tu, cu]) => commentId(tu, cu)).filter((x): x is [number, number] => !!x),
       ...(sr.scope ? { scope: sr.scope } : {}),
       ...(sr.publication ? { publication: sr.publication } : {}),
+      ...(sr.attention?.length ? { attention: sr.attention } : {}),
     });
   }
   r.rounds.sort(byAt);

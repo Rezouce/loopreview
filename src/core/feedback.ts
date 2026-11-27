@@ -1,6 +1,7 @@
 import { nameIn } from "./approval.ts";
-import { TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
-import type { Actor, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
+import { ANSWER_LABEL, pointKey } from "./attention.ts";
+import { ATTENTION_LABEL, TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
+import type { Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
 const anchor: Placer = (t) => ({ path: t.path, start: t.start, end: t.end, side: t.side, outdated: false });
@@ -49,6 +50,7 @@ export interface FeedbackInput {
   place?: Placer;
   scope?: RoundScope;
   manifest?: Manifest | null;
+  attention?: AttentionReply[];
 }
 
 const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, component: 4, node: 5 };
@@ -110,7 +112,19 @@ export function renderFeedback(i: FeedbackInput): string {
     const list = items.filter((x) => x.group === group && x.targeted === targeted).sort((a, b) => a.line - b.line);
     for (const it of list) out.push("", it.text);
   }
-  if (!items.length && !i.body.trim()) out.push("", "_No comments._");
+  if (i.attention?.length) {
+    out.push("", "## Attention points", "");
+    const keys = (i.manifest?.attention ?? []).map(pointKey);
+    for (const a of i.attention) {
+      const at = keys.indexOf(pointKey(a));
+      const text = a.text.replace(/\s+/g, " ").trim();
+      out.push(
+        `- ${at >= 0 ? `Point ${at}` : "Point no longer in the manifest"} (${ATTENTION_LABEL[a.level]}: ${text}): **${ANSWER_LABEL[a.answer]}**` +
+          (a.note ? `. ${a.note.replace(/\n/g, "\n  ")}` : ""),
+      );
+    }
+  }
+  if (!items.length && !i.body.trim() && !i.attention?.length) out.push("", "_No comments._");
 
   out.push("", "---");
   if (i.role === "reviewer") {
@@ -123,7 +137,7 @@ export function renderFeedback(i: FeedbackInput): string {
     out.push(
       `To review (reviewer): ${arch ? "read the manifest" : "read the code of the published revision with git"}, then a single ` +
         `\`lr publish --key <your key> --file round.json\` with \`publication\`, \`verdict\` (approve, changes or comment), ` +
-        `your \`comments\` and your \`replies\` (\`resolve\` or \`reopen\`).`,
+        `your \`comments\`, your \`replies\` (\`resolve\` or \`reopen\`) and an \`attention\` answer to each new or changed attention point.`,
     );
   }
   return out.join("\n") + "\n";
@@ -150,5 +164,6 @@ export function feedbackForRound(review: Review, round: Round, place?: Placer): 
     place,
     scope: round.scope,
     manifest: review.manifests?.at(-1)?.data ?? null,
+    ...(round.attention?.length ? { attention: round.attention } : {}),
   });
 }

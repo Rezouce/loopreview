@@ -485,6 +485,9 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; col
 .lv-unsure { --kc: var(--info); }
 .lv-breaking { --kc: var(--destructive); }
 .ahd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.aans { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
+.aan { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12.5px; min-width: 0; }
+.aan .desc { flex-basis: 100%; margin: 0; padding-left: 2px; color: var(--muted); overflow-wrap: anywhere; }
 .refs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .ref { font-family: var(--font-mono); font-size: 11px; line-height: 18px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--border); background: var(--secondary); color: var(--muted); overflow-wrap: anywhere; max-width: 100%; text-align: left; }
 button.ref:hover { border-color: currentColor; }

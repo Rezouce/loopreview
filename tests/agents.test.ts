@@ -752,7 +752,7 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     const c = create();
     const r = join_(c);
     expect(issues(() => publish(r, { publication: 1, verdict: "comment", body: "Seen." }))).toEqual([
-      { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment" },
+      { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment or attention answer" },
     ]);
     publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@summary", kind: "question", body: "Why?" }] });
     expect(reviews.get(c.review.id).rounds.at(-1)!.verdict).toBe("comment");

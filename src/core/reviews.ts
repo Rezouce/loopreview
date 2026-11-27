@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { hunksByPath, parseDiff } from "./diff.ts";
+import { attentionPoints } from "./attention.ts";
 import { feedbackForRound, renderFeedback, VERDICT_LABEL, type Placer } from "./feedback.ts";
 import { isGenerated } from "./generated.ts";
 import { groupFiles } from "./grouping.ts";
@@ -836,6 +837,7 @@ export class Reviews {
         const pub = pubs.at(-1);
         return pub ? { uid: pub.uid, n: pubs.length, revision: pub.revision, review: pub.scope === "architecture" ? "architecture" : "code", at: pub.at } : null;
       })(),
+      attention: attentionPoints(r, mv?.current.data),
     };
   }
 

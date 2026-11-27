@@ -35,8 +35,8 @@ How `lr` wakes a participant when something happens in the review: a URL, a comm
 ### Exchanges
 
 **Round**:
-Everything one participant sends in one go (verdict, comments, replies, and for the owner a
-publication).
+Everything one participant sends in one go (verdict, comments, replies, for a reviewer the answers
+to the attention points, and for the owner a publication).
 
 **Publication**:
 The owner's round: it fixes a revision to review and, optionally, a new manifest.
@@ -47,6 +47,16 @@ The branch head (and its merge-base) frozen by a publication; it is what reviewe
 **Manifest**:
 The owner's description of the branch: summary, attention points, media, components, diagrams,
 symbols and their tests.
+
+**Attention point**:
+A point of the manifest the owner wants checked, with a level: breaking, risky or unsure. It is
+identified by its level and its text, so it is "changed" when either changes.
+
+**Answer**:
+A reviewer's reply to one attention point in their round: verified, not verified or out of scope,
+with an optional note. Every attention point needs one before approve or changes; it carries over
+until the point changes.
+_Avoid_: using "answer" for a reply in a thread
 
 **Thread**:
 A discussion anchored to code lines, to a manifest block or to the whole review, with a status
