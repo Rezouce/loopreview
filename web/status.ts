@@ -221,10 +221,12 @@ export function decisionHTML(v: StatusView, busy: boolean): string {
   if (v.review.state !== "open" || !v.publication || s.readyForPr) return "";
   const urgent = !!s.needsHuman;
   const a = approveEffect(v);
-  const title = urgent ? "Human decision needed" : "Decide without waiting for the agents";
+  const title = urgent ? "Human decision needed" : s.awaitingUser ? "Your decision" : "Decide without waiting for the agents";
   const why = urgent
     ? `${esc(s.needsHuman!)}. The agents stop here: it is up to you to decide.`
-    : `Not ready yet: ${esc(s.notReady ?? "")}. You can decide now.`;
+    : s.awaitingUser
+      ? "The agents approved. Approve to make the review ready for the PR, or send a round that requests changes."
+      : `Not ready yet: ${esc(s.notReady ?? "")}. You can decide now.`;
   return `<div class="card decide${urgent ? " urgent" : ""}" style="--kc:var(--${urgent ? "warning" : "border"})"><h2>${title}</h2>
     <p class="dwhy">${why}</p>
     <div class="dopts">

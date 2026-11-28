@@ -7,7 +7,9 @@ that came next was lost. `lr` cannot recall a notification it has sent, so it ma
 and safe instead.
 
 Each local key stores `seen`, a short hash of what its holder can have read: rounds, published comments
-and thread statuses, reviewers' stops, the review state and the relaunch date. `lr resume` and
+and thread statuses, reviewers' stops, the review state, the relaunch date, the auto-approval, the
+publication limit and the branch the review follows. A human can change the last three without any
+notification (the limit from the web UI, to clear a "limit reached" decision), so they must count. `lr resume` and
 `lr start-reviewing` record it after printing the context; review creation records it too. `lr publish`
 records it only if the key had read the latest state before the write: its output does not show other
 people's activity, so marking it read would hide a round that landed between the key's last resume and

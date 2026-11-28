@@ -52,7 +52,7 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    of `lr resume --key K`, so they can review the branch in turn. Say in a few lines what the reviewers found and what you changed,
    and that the page needs `lr serve` running (if it prints another port, use that one). Then
    wait: their round notifies you like any other. A round that only comments is not a go: answer
-   it as in step 4.
+   its threads as in step 4, and its message, with no thread, in your conversation with the user.
    - They request changes: go back to step 3.
    - They approve in the web UI: go to step 7.
    - They tell you instead that they will not review: run `lr auto-approve --key K`, then go to

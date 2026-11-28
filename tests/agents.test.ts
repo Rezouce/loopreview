@@ -432,7 +432,9 @@ describe("approval", () => {
     expect(context.data.next.text).toContain("Send the user the Web UI link");
     expect(context.data.next.command).toBe(`lr auto-approve --key ${c.key}`);
     reviews.submit(c.review.id, human, { verdict: "comment", body: "Looks fine so far." });
-    expect(buildContext(reviews, ownerRef(c)).data.next.text).toContain("Send the user the Web UI link");
+    const commented = buildContext(reviews, ownerRef(c)).data.next.text;
+    expect(commented).toMatch(/^The user commented in their last round \(under Rounds received\): answer them first/);
+    expect(commented).toContain("Send the user the Web UI link");
     reviews.addThread(c.review.id, human, { path: "src/csv.ts", start: 1, kind: "question", body: "Why a new port constant?" });
     reviews.submit(c.review.id, human, { verdict: "comment" });
     expect(summary(r).awaitingUser).toBe(true);
@@ -442,7 +444,13 @@ describe("approval", () => {
     reviews.submit(c.review.id, human, { verdict: "approve" });
     const approved = buildContext(reviews, ownerRef(c));
     expect(approved.data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
-    expect(approved.markdown).toContain("- User's approval: given");
+    expect(approved.markdown).toContain(`- User's approval: given (${human.name})`);
+    // The user's approval stays given when something else holds the PR back.
+    repo.write("src/csv.ts", lines(21));
+    repo.commit("not published");
+    const held = buildContext(reviews, ownerRef(c));
+    expect(held.data.summary.readyForPr).toBe(false);
+    expect(held.markdown).toContain(`- User's approval: given (${human.name})`);
   });
 
   it("tells a branch behind the published head from a lost published head", () => {

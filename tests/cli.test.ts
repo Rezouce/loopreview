@@ -209,6 +209,9 @@ describe("CLI", () => {
     expect(round.out).not.toContain("Nothing new since");
     expect(round.out).toContain(`lr publish --key ${owner.key} --file reply.json`);
 
+    const reviews0 = new Reviews(repo.dir);
+    reviews0.update(reviews0.store.list().find((x) => x.uid === owner.uid)!.id, { maxRounds: 7 });
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(false);
     const late = await ok("resume", "--key", owner.key);
     expect(late.out).toContain("- Since your last call with this key: nothing new");
     expect(late.out).toContain("keep your contact working: the human can still comment. Otherwise: Handle each open thread");

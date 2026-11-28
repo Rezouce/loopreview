@@ -195,6 +195,10 @@ describe("UI: human decision", () => {
 
   it("also offers it with no decision needed, but not on a review that is ready, closed or without a publication", () => {
     expect(decisionHTML(view(), false)).toContain("Decide without waiting for the agents");
+    const turn = decisionHTML(view({ summary: { awaitingUser: true, approvedBy: ["reviewer 1"] } }), false);
+    expect(turn).toContain("<h2>Your decision</h2>");
+    expect(turn).toContain("The agents approved. Approve to make the review ready for the PR");
+    expect(turn).not.toContain("Not ready yet");
     expect(decisionHTML(view({ summary: { readyForPr: true, notReady: null } }), false)).toBe("");
     expect(decisionHTML(view({ state: "closed" }), false)).toBe("");
     expect(decisionHTML({ ...view(), publication: null }, false)).toBe("");

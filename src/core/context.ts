@@ -299,7 +299,11 @@ function renderContext(d: ContextData): string {
       `revision ${d.published.revision} (${short(d.published.head)})`,
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
-  const userApproval = s.autoApprove ? "not needed (auto-approved: the user said they will not review)" : s.readyForPr ? "given" : "required";
+  const userApproval = s.humanApprover
+    ? `given (${s.humanApprover})`
+    : s.autoApprove
+      ? "not needed (auto-approved: the user said they will not review)"
+      : "required";
   o.push(`- User's approval: ${userApproval}`);
   o.push(`- Human decision: ${s.needsHuman ?? "none"}`);
   if (d.you.role === "reviewer") o.push(`- Reviewers: ${d.reviewers.length ? d.reviewers.map(verdictLabel).join("; ") : "none"}`);
@@ -433,8 +437,16 @@ function ownerNext(
     return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
   }
   if (s.awaitingUser && !userAsks) {
+    // A comment round with a body and no thread has nothing to reply to in lr: it is answered to the user directly.
+    const said = r.rounds.filter((x) => x.role === "reviewer" && isHuman(x.author) && onLastPublication(r, x)).at(-1);
+    const answer =
+      said?.verdict === "comment" && said.body.trim()
+        ? "The user commented in their last round (under Rounds received): answer them first, in your conversation with them, " +
+          "or fix, commit and publish if they ask for a change. "
+        : "";
     return {
       text:
+        answer +
         "The agents approved: the PR now waits for the user's approval. Send the user the Web UI link so they can review in turn, " +
         "then end your turn: their round notifies you. If they tell you instead that they will not review, run:",
       command: `lr auto-approve --key ${k}`,

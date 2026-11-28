@@ -383,6 +383,16 @@ describe("UI: Summary for you", () => {
     expect(forYouHTML({ ...viewed, me: owner }, [], null)).toContain("Nothing left for you:");
   });
 
+  it("tells a human it is their turn once the agents approved and only their approval is missing", () => {
+    const waiting = view({ summary: { awaitingUser: true }, files: [file("a.ts", true)] });
+    const html = forYouHTML(waiting, [], null);
+    expect(html).toContain('<b>Your turn:</b> the agents approved, the <button class="lnk" data-act="tab" data-tab="history">PR</button> waits for you: <span>approve or request changes</span>.');
+    expect(html).toContain("--kc:var(--success)");
+    const left = view({ summary: { awaitingUser: true }, files: [file("a.ts")] });
+    expect(forYouHTML(left, [], null)).toContain(">1 file not viewed</button>, then approve or request changes.");
+    expect(forYouHTML({ ...waiting, me: owner }, [], null)).not.toContain("Your turn");
+  });
+
   it("tells the owner about threads waiting for an answer, not about files", () => {
     const open = thread({ author: bot });
     const v = view({ files: [file("a.ts")], threads: [open], manifest: manifest({ attention }) });
