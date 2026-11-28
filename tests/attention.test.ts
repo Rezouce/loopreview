@@ -353,6 +353,14 @@ describe("kinds of attention point", () => {
     expect(parseSnapshot(files).rounds.find((x) => x.uid === sent.uid)!.attention).toEqual(sent.attention);
   });
 
+  it("lists a thread on an old note with the threads on missing blocks, and refuses a new one", () => {
+    const c = create([...kinds, { level: "risk", text: note.text }]);
+    reviews.addThread(c.review.id, human, { target: { type: "attention", index: 2 }, kind: "fix", body: "Rebase first." });
+    reviews.store.modify(c.review.id, (r) => ((r.manifests.at(-1)!.data.attention![2] = note), true));
+    expect(reviews.view(c.review.id, human).threads[0]!.pos).toMatchObject({ missing: true });
+    expect(() => reviews.addThread(c.review.id, human, { target: { type: "attention", index: 2 }, body: "x" })).toThrow(/Target missing in the current manifest/);
+  });
+
   it("puts decisions with their choice in the PR body, and leaves an old note out", () => {
     const c = createOld();
     const body = prBody(review(c), reviews.summary(review(c)));

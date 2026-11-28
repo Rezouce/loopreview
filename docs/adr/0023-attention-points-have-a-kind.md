@@ -54,4 +54,6 @@ kinds it accepts are `decision` and `risk`. The kind stays readable (ADR 0011), 
 and "praise" thread kinds: a snapshot whose manifest holds notes still loads, and a note still takes no
 answer and is never one of the points to answer. Old notes are shown nowhere: not in the Summary, not
 in the context, not in the Code tab, not in the PR body. They keep their index in the manifest, so the
-other points keep theirs and the answers given to them hold.
+other points keep theirs and the answers given to them hold. A thread on an old note lists with the threads on blocks
+missing from the current manifest, so it stays reachable and can be resolved; `lr` refuses a new thread
+on a note.

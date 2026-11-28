@@ -143,10 +143,11 @@ describe("manifest validation", () => {
     expect(paths({ version: 1, attention: [{ kind: "note", level: "risk", text: "x" }] }, { ...env, retiredKinds: true })).toEqual(["attention[0].level"]);
   });
 
-  it("labels a thread on a decision or an old note by its kind", () => {
+  it("labels a thread on a decision by its kind, and one on an old note as missing", () => {
     const k: Manifest = { version: 1, review: "code", attention: [{ kind: "decision" as const, text: "Which threshold?" }, { kind: "note" as const, text: "Parallel branch." }] };
     expect(targetLabel({ type: "attention", index: 0 }, k)).toBe("Attention point 0 (decision): Which threshold?");
-    expect(targetLabel({ type: "attention", index: 1 }, k)).toBe("Attention point 1 (note): Parallel branch.");
+    expect(targetExists(k, { type: "attention", index: 1 })).toBe(false);
+    expect(targetLabel({ type: "attention", index: 1, text: "Parallel branch." }, k)).toBe("Attention point 1: Parallel branch. (missing from the current manifest)");
   });
 
   it("checks the media: before or after, type, readable file, unique ids", () => {

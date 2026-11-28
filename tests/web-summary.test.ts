@@ -469,7 +469,7 @@ describe("UI: Summary screen", () => {
     expect(html).toContain(`data-target="${JSON.stringify({ type: "attention", index: 2 }).replace(/"/g, "&quot;")}"`);
   });
 
-  it("shows an old owner's note nowhere, even with a thread on it", () => {
+  it("shows an old owner's note nowhere among the points, even with a thread on it", () => {
     const v = view({ manifest: manifest({ attention: [{ kind: "note", text: "Machine load." }] }), threads: [thread({ target: { type: "attention", index: 0 } })] });
     expect(attentionRows(v)).toEqual([]);
     const html = summaryHTML(ctx(v));

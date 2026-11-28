@@ -435,7 +435,8 @@ function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
       return m.summary?.trim() ? { summary: m.summary } : null;
     case "attention": {
       const a = m.attention?.[t.index];
-      return a && (t.text === undefined || a.text === t.text) ? a : null;
+      // An old note is shown nowhere (ADR 0023): a thread on it lists with the threads on missing blocks, so it stays reachable.
+      return a && kindOf(a) !== "note" && (t.text === undefined || a.text === t.text) ? a : null;
     }
     case "media":
       return m.media?.find((x) => x.id === t.id) ?? null;
