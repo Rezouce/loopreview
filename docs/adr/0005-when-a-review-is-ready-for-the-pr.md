@@ -6,7 +6,7 @@ until it is verified, whatever its kind and even after the human's approve. A fi
 not ready: the thread's author resolves or reopens it, or the human does from the UI. When no agent will
 do it (the author stopped, is unreachable, was relaunched or used its rounds, or the thread is the
 human's own), the owner's next step names the thread and asks the human to verify it: as the whole step
-when nothing else is left (or once the human approved), otherwise after what the step asks. A removed reviewer's threads never block. Without a human verdict, the review needs at least one reviewer, every counted
+when nothing else is left (or once the human approved), otherwise before what the step asks. A removed reviewer's threads never block. Without a human verdict, the review needs at least one reviewer, every counted
 reviewer approving, no blocking or disputed thread, and the user's approval. The agents being done is
 not the end: an owner that read "ready" stopped expecting anything, and paused the contact that would
 have brought the user's comments. When only the user's approval is missing (`awaitingUser`), the owner

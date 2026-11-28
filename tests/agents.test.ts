@@ -563,12 +563,34 @@ describe("approval", () => {
     expect(summary(ownerRef(c))).toMatchObject({ readyForPr: false, notReady: "1 fix to verify" });
     const asked = buildContext(reviews, ownerRef(c)).data.next.text;
     expect(asked).toMatch(new RegExp(`^T${t.id} \\(works used its rounds\\) is marked fixed`));
-    // After a relaunch, starting new reviewers still comes first: the request follows it.
+    // After a relaunch, the owner still starts new reviewers: the request comes before that step.
     reviews.relaunch(c.review.id);
     const relaunched = buildContext(reviews, ownerRef(c)).data.next;
-    expect(relaunched.text).toMatch(/^No active reviewer: start one or more/);
-    expect(relaunched.text).toContain(`Also: T${t.id} (works was relaunched) is marked fixed`);
+    expect(relaunched.text).toMatch(new RegExp(`^T${t.id} \\(works was relaunched\\) is marked fixed`));
+    expect(relaunched.text).toContain("reopen otherwise. Meanwhile: No active reviewer: start one or more");
     expect(relaunched.command).toBe(`lr start-reviewing ${c.review.uid} --notify owner`);
+  });
+
+  it("keeps relaunching the reviewers when another fix still waits for one, even approved", () => {
+    const c = create({ title: "Export CSV", manifest });
+    const a = join_(c, "active");
+    const w = join_(c, "works");
+    publish(a, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] });
+    const t1 = reviews.get(c.review.id).threads.at(-1)!;
+    publish(w, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 6, kind: "fix", body: "Off by one." }] });
+    const t2 = reviews.get(c.review.id).threads.at(-1)!;
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = escaped\n").replace("line 6\n", "line 6 = fixed\n"));
+    const fix = repo.commit("fix");
+    publish(ownerRef(c), { replies: [{ thread: `T${t1.id}`, action: "fixed", commit: fix }, { thread: `T${t2.id}`, action: "fixed", commit: fix }] });
+    const pubs = reviews.get(c.review.id).rounds.filter((x) => x.role === "author");
+    reviews.approve(c.review.id, human, pubs.at(-1)!.uid, "", true);
+    agents.stopReviewing(fresh(w));
+    expect(summary(ownerRef(c))).toMatchObject({ readyForPr: false, toVerify: 2 });
+    const next = buildContext(reviews, ownerRef(c)).data.next;
+    // T1 still waits for "active": the owner keeps its step, and the request about T2 comes first.
+    expect(next.text).toMatch(new RegExp(`^T${t2.id} \\(works stopped\\) is marked fixed`));
+    expect(next.text).toContain("Meanwhile: ");
+    expect(next.text).not.toContain("Do not start anything else");
   });
 
   it("tells a branch behind the published head from a lost published head", () => {

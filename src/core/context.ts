@@ -440,10 +440,12 @@ function withOrphanFixes(ref: KeyRef, s: ReviewSummary, next: ContextData["next"
   const ask =
     `${list} ${one ? "is" : "are"} marked fixed, but no reviewer will verify ${one ? "it" : "them"}, and only whoever opened a thread resolves it: ` +
     `the review is not ready until the user does. Ask the user to verify ${one ? "it" : "them"} in the web UI (lr serve): resolve if the fix is right, reopen otherwise.`;
-  // Once the user approved, these fixes are all that is left: new reviewers could not resolve them.
-  const onlyThese = !!s.humanApprover && s.notReadyReasons.every((x) => x.code === "to-verify");
+  // Once the user approved, these fixes may be all that is left: new reviewers could not resolve them. Not while
+  // another fix still waits for a reviewer, nor while the branch is behind (the owner catches up first).
+  const onlyThese = !!s.humanApprover && !s.branchBehind && orphans.length === s.toVerify && s.notReadyReasons.every((x) => x.code === "to-verify");
   const idle = onlyThese || next.text.startsWith("Wait for the reviewers' rounds") || next.text.startsWith("Human decision needed");
-  if (!idle) return { ...next, text: `${next.text} Also: ${ask}` };
+  // The request comes first: the step's text usually ends with ":" before its command.
+  if (!idle) return { ...next, text: `${ask} Meanwhile: ${next.text}` };
   return {
     text: (s.needsHuman ? `Human decision needed: ${s.needsHuman}. ` : "") + `${ask} Do not start anything else, and end your turn. To check the state afterwards:`,
     command: `lr resume --key ${ref.key}`,
