@@ -1840,8 +1840,17 @@ export function mountReview(
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
   }
 
+  // Picks run one after the other: leaving "Other…" saves it, and the click that left it (another option, or the
+  // Other row) waits for that save instead of being refused.
+  let pickQueue: Promise<void> = Promise.resolve();
   /** Picks `text` on decision `i`: writes, rewrites or removes the viewer's choice draft (src/core/choice.ts). */
-  async function pickChoice(i: number, text: string) {
+  function pickChoice(i: number, text: string): Promise<void> {
+    const run = pickQueue.then(() => savePick(i, text));
+    pickQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function savePick(i: number, text: string) {
     const d = S.data!;
     const a = d.manifest?.current.data.attention?.[i];
     if (!a) return;
@@ -3008,7 +3017,7 @@ export function mountReview(
   // Leaving a decision's "Other…" field with text in it picks that text, as Enter does.
   const onChange = (e: Event) => {
     const el = e.target as HTMLElement;
-    if (el instanceof HTMLInputElement && el.classList.contains("dother-in") && app.contains(el) && el.value.trim() && !S.busy) void pickChoice(Number(el.dataset.i), el.value);
+    if (el instanceof HTMLInputElement && el.classList.contains("dother-in") && app.contains(el) && el.value.trim()) void pickChoice(Number(el.dataset.i), el.value);
   };
   document.addEventListener("change", onChange);
   document.addEventListener("paste", onPaste);
@@ -3039,7 +3048,8 @@ export function mountReview(
   return {
     setRoute(tab: Tab | null, zoom: RouteZoom = {}) {
       // The address leads: the back button collapses a component, or returns to the file a breadcrumb was on.
-      const comp = tab === "summary" ? (zoom.component ?? null) : S.comp;
+      // The bare review link (no tab) shows the Summary: it reads as the Summary with no component open.
+      const comp = (tab ?? DEFAULT_TAB) === "summary" ? (zoom.component ?? null) : S.comp;
       const crumb = tab === "code" && zoom.component && zoom.file ? { component: zoom.component, file: zoom.file } : null;
       const crumbMoved = (crumb?.file ?? null) !== (S.crumb?.file ?? null) || (crumb?.component ?? null) !== (S.crumb?.component ?? null);
       const compMoved = comp !== S.comp;
