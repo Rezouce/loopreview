@@ -483,7 +483,7 @@ function notesHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
   if (!rows.length) return "";
   // Folded, unless one of them has a thread: then it is part of the discussion.
   const open = rows.some((r) => r.threads.length) ? " open" : "";
-  return `<details class="card snotes"${open}><summary><span class="term"${termAttrs("a-note")}>Owner's notes</span> <span class="c">${rows.length}</span>
+  return `<details class="card snotes" data-keep="notes"${open}><summary><span class="term"${termAttrs("a-note")}>Owner's notes</span> <span class="c">${rows.length}</span>
     <span class="mut">about the review itself, nothing to check</span></summary><div class="apts">${rows.map((r) => pointHTML(ctx, r, "", "")).join("")}</div></details>`;
 }
 

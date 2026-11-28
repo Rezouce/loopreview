@@ -44,6 +44,8 @@ export function lockTableHTML(s: LockSummary, f: number, patchesOpen: boolean): 
   return `${bar}<div class="lkwrap"><table class="lktable"><thead><tr><th>Package</th><th>Before</th><th>After</th><th>Change</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
-/** The bar above a lockfile's raw diff, to go back to the summary. */
-export const lockRawBarHTML = (f: number) =>
-  `<div class="lkbar"><span>Raw diff of the lockfile.</span><span class="sp"></span><button class="btn sm" data-act="lock-raw" data-f="${f}">Show the summary</button></div>`;
+/** The bar above a lockfile's raw diff, to go back to the summary; a thread on the file pins the raw diff, so no button then. */
+export const lockRawBarHTML = (f: number, pinned = false) =>
+  pinned
+    ? `<div class="lkbar"><span>Raw diff of the lockfile: a thread is on its lines.</span></div>`
+    : `<div class="lkbar"><span>Raw diff of the lockfile.</span><span class="sp"></span><button class="btn sm" data-act="lock-raw" data-f="${f}">Show the summary</button></div>`;

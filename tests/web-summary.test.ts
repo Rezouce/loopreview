@@ -454,7 +454,8 @@ describe("UI: Summary screen", () => {
     expect(html).toContain('<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">1000px</span><span class="pill k-ok">owner\'s choice</span></li>');
     expect(html).toContain('<li><span class="dmark" aria-hidden="true"></span><span class="dtext">1200px</span></li>');
     expect(html).toContain("No choice from the owner: you decide.");
-    expect(html).toContain('<details class="card snotes">');
+    // data-keep: a render (an agent publishing, a note unfolded) keeps the card as the viewer left it.
+    expect(html).toContain('<details class="card snotes" data-keep="notes">');
     const note = html.slice(at('id="b-attention-1"'));
     expect(note.slice(0, note.indexOf("</div></div>") + 1)).not.toContain("no answer");
     expect(html).not.toContain("no answer");
@@ -463,7 +464,7 @@ describe("UI: Summary screen", () => {
 
   it("opens the owner's notes when one of them has a thread", () => {
     const v = view({ manifest: manifest({ attention: [{ kind: "note", text: "Machine load." }] }), threads: [thread({ target: { type: "attention", index: 0 } })] });
-    expect(summaryHTML(ctx(v))).toContain('<details class="card snotes" open>');
+    expect(summaryHTML(ctx(v))).toContain('<details class="card snotes" data-keep="notes" open>');
   });
 
   it("words an agent's answer to a decision as an opinion on the choice, and keeps verified for a risk", () => {

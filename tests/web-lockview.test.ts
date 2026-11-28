@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
-import { lockCountLabel, lockTableHTML } from "../web/lockview.ts";
+import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "../web/lockview.ts";
 
 const lock = (pkgs: Record<string, string>) => JSON.stringify({ packages: Object.entries(pkgs).map(([name, version]) => ({ name, version })) });
 const summary = (before: Record<string, string>, after: Record<string, string>) => summarizeLock("composer.lock", lock(before), lock(after)) as LockSummary;
@@ -29,5 +29,11 @@ describe("UI: lockfile summary", () => {
     const html = lockTableHTML(summary({ "<x>": "2.0.0" }, { "<x>": "1.0.0" }), 0, false);
     expect(html).toContain("&lt;x&gt;");
     expect(html).toContain("major ↓");
+  });
+
+  it("offers the summary from the raw diff, except when a thread pins the raw lines", () => {
+    expect(lockRawBarHTML(3)).toContain('data-act="lock-raw" data-f="3"');
+    expect(lockRawBarHTML(3, true)).not.toContain("data-act");
+    expect(lockRawBarHTML(3, true)).toContain("a thread is on its lines");
   });
 });

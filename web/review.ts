@@ -274,7 +274,8 @@ export function mountReview(
     );
     for (const fs of todo) {
       if (!lockCache.has(lockKey(fs.f))) continue;
-      if (lockOf(fs) && S.lockAuto.has(fs.f.path) && !fs.f.viewed) S.collapsed.delete(fs.f.path);
+      // Unfolded only to show its summary: with a thread on it, the lockfile shows its raw diff and stays folded.
+      if (lockShown(fs) && S.lockAuto.has(fs.f.path) && !fs.f.viewed) S.collapsed.delete(fs.f.path);
       S.lockAuto.delete(fs.f.path);
     }
     renderDiff();
@@ -893,7 +894,7 @@ export function mountReview(
           ? `<div class="outside"><div class="olabel">Threads outside the shown lines</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
           : "";
         const oneSide = f.status === "added" || f.status === "deleted";
-        body = (lockOf(fs) ? lockRawBarHTML(fs.idx) : "") + outside + (S.drawn === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
+        body = (lockOf(fs) ? lockRawBarHTML(fs.idx, threadsOf(f, threads()).length > 0) : "") + outside + (S.drawn === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
       }
     }
     return `<section class="file${col ? " collapsed" : ""}${f.viewed ? " viewed" : ""}" id="file-${fs.idx}" data-file="${fs.idx}">
@@ -1427,6 +1428,8 @@ export function mountReview(
     if (!el || !diffEl) return;
     const box = diffEl;
     stopSettling();
+    // A target inside a closed fold (the owner's notes) is out of sight: open the folds around it.
+    for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
     if (center) {
       stopSettling = settleScroll({
         offset: () => (el.isConnected ? el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.getBoundingClientRect().height / 3 : null),

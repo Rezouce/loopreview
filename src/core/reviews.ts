@@ -819,7 +819,7 @@ export class Reviews {
     const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...rest } = r;
     const review = { ...rest, author: named(r).author, rounds: r.rounds.map(named) };
     const d = this.drafts(r, me);
-    const mv = this.manifestView(r, rev);
+    const mv = this.manifestView(r, rev, files);
     const grouping = mv ? groupFiles(mv.current.data, mv.symbols, files) : null;
     return {
       me,
@@ -843,7 +843,8 @@ export class Reviews {
     };
   }
 
-  manifestView(r: Review, rev: Revision): ManifestView | null {
+  /** `files` is the base..head diff of `rev` when the caller has parsed it already. */
+  manifestView(r: Review, rev: Revision, files?: FileDiff[]): ManifestView | null {
     const current = currentManifest(r);
     if (!current) return null;
     const from = revisionOf(r, current.revision).head;
@@ -859,7 +860,7 @@ export class Reviews {
       const described = revisionOf(r, current.revision);
       if (g.hasCommit(this.root, described.base)) {
         const before = new Set(parseDiff(g.diff(this.root, described.base, from, { context: 0 })).map((f) => f.path));
-        newFiles = parseDiff(g.diff(this.root, rev.base, rev.head, { context: 0 }))
+        newFiles = (files ?? parseDiff(g.diff(this.root, rev.base, rev.head, { context: 0 })))
           .map((f) => f.path)
           .filter((p) => !before.has(p));
       }
