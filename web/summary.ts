@@ -6,7 +6,6 @@ import { pointTitle, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { answersHTML } from "./answers.ts";
 import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
-import { checkedRows, checksCardHTML } from "./checks.ts";
 import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
@@ -179,6 +178,7 @@ export interface SinceChanges {
   threads: { id: number; status: ThreadStatus; isNew: boolean }[];
 }
 
+/** What changed since the anchor, or null without an anchor or when nothing changed: "nothing new" is not news. */
 export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceChanges | null {
   if (!anchor) return null;
   const after = (at: string) => Date.parse(at) > Date.parse(anchor.at);
@@ -192,6 +192,7 @@ export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceCh
     const moved = t.comments.some((c) => !c.draft && !!c.action && after(c.at) && !mine(c.author));
     if (isNew || moved) threads.push({ id: t.id, status: t.status, isNew });
   }
+  if (!revision && !commits && !threads.length) return null;
   return { revision, commits, threads };
 }
 
@@ -335,7 +336,7 @@ export function sinceText(c: SinceChanges): string {
     const ids = moved.filter((t) => t.status === st).map((t) => `T${t.id}`);
     if (ids.length) bits.push(`${ids.join(", ")} ${st === "open" ? "reopened" : STATUS_LABEL[st].toLowerCase()}`);
   }
-  return bits.length ? bits.join(", ") : "nothing new";
+  return bits.join(", ");
 }
 
 export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null): string {
@@ -503,10 +504,7 @@ export function summaryHTML(ctx: SummaryCtx): string {
 
   const kinds = rowsByKind(rows);
   const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
-  // What the reviewers checked sits next to the attention points on a wide screen, after them on a narrow one, so it
-  // never pushes them down (ADR 0025).
-  const side = checksCardHTML(checkedRows(v), ctx.folds);
-  parts.push(att && side ? `<div class="sgrid"><div class="scol">${att}</div><div class="scol">${side}</div></div>` : att + side);
+  parts.push(att);
 
   const media = m?.media ?? [];
   if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media));

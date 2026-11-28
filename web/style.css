@@ -753,7 +753,6 @@ button.tgrp:hover { background: var(--secondary); }
 .sbuilt > summary:hover { color: var(--foreground); }
 .sbuilt[open] > summary::before { transform: rotate(90deg); }
 .sbuilt > .desc { margin-top: 6px; font-size: 12.5px; overflow-wrap: anywhere; }
-.sgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .apts { display: flex; flex-direction: column; gap: 8px; }
 .apt.att { padding: 6px 10px 8px; }
 .srh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
@@ -775,8 +774,6 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .apt .dopts, .apt .dnone { margin-left: 16px; }
 .att.acode .atitle { font-size: 12.5px; padding: 1px 0; }
 @media (max-width: 640px) { .acbtn .cbl { display: none; } .acbtn { padding: 0 7px; } }
-@media (max-width: 900px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
-.scol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .sdecide { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
 .sdecide h2 { color: var(--brand-fg); }
 .sdecide > .sline { margin: -4px 0 10px; }
@@ -798,12 +795,7 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .snotes .apt.att { border-left-width: 1px; }
 .k-none { --kc: var(--muted); }
 .att.acode .achoice { font-size: 12px; margin: 3px 0 0 16px; overflow-wrap: anywhere; }
-/* Summary: checked by reviewers */
-.crows { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
-.crow { padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; font-size: 12.5px; }
-.crow:first-child { border-top: 0; padding-top: 2px; }
-.crow .srh { font-size: 12px; }
-.cname { font-size: 12.5px; }
+/* A round's checks, in the History (ADR 0025) */
 .chks { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
 .chks li { display: flex; align-items: baseline; gap: 6px; min-width: 0; line-height: 1.4; }
 .chow { flex: none; min-width: 74px; text-align: center; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; padding: 1px 5px; border-radius: 4px; color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, transparent); }
@@ -812,20 +804,6 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .chow.h-measured { color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
 .cwhat { min-width: 0; overflow-wrap: anywhere; }
 .cres { color: var(--muted); }
-.crow .clead { margin-top: 4px; font-size: 12.5px; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.crow .clead p { margin: 0; }
-.cnone { margin-top: 4px; font-size: 12px; }
-.crow .smore { margin-top: 2px; }
-.cmore { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
-.cmission { font-size: 12px; overflow-wrap: anywhere; }
-.cbody { font-size: 12.5px; overflow-wrap: anywhere; }
-.cearly { border-left: 2px solid var(--border); padding-left: 8px; min-width: 0; }
-.cearly .srh { font-size: 11.5px; }
-.crec { display: flex; align-items: baseline; gap: 6px; margin-top: 3px; min-width: 0; font-size: 12px; color: var(--muted); }
-.crev { flex: none; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
-.crl { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.crl p { display: inline; margin: 0; }
-.crv { flex: none; font-size: 10px; padding: 0 5px; }
 .cimg { display: block; margin: 6px 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--card); cursor: zoom-in; max-width: 100%; overflow: hidden; }
 .cimg img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
 .cimg-ph { color: var(--muted); font-style: italic; }
