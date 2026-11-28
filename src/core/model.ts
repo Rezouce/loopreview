@@ -170,6 +170,11 @@ export interface AttentionPointView {
   since: string | null;
   answers: AttentionAnswerView[];
   missing: { pid: Uid; name: string }[];
+  /**
+   * Reviewers who approved or requested changes on the last publication, holding the point, without answering it: their
+   * lr did not ask for answers yet (see attention.ts), so the missing answer is not a skipped check.
+   */
+  unasked: { pid: Uid; name: string }[];
 }
 
 export type AttentionLevel = "risk" | "unsure" | "breaking";

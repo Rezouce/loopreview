@@ -3,7 +3,7 @@ import {
 } from "./approval.ts";
 import * as g from "./git.ts";
 import { parseChecks } from "./checks.ts";
-import { ANSWER_SYNTAX, NOTE_MAX, needsAnswers, pointKey, replyId, takesAnswer, unanswered } from "./attention.ts";
+import { ANSWER_SYNTAX, manifestOfPublication, NOTE_MAX, needsAnswers, pointKey, replyId, takesAnswer, unanswered } from "./attention.ts";
 import { ATTENTION_LABEL, formatIssues, kindOf, pointLabel, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
 import { importMedia } from "./media.ts";
 import type {
@@ -591,9 +591,7 @@ export function behindAdvice(publishedHead: string): string {
   );
 }
 
-export function manifestOfPublication(r: Review, pub: Round): ManifestVersion | null {
-  return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
-}
+export { manifestOfPublication };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

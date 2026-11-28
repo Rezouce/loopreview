@@ -1,7 +1,7 @@
-import { counted, displayName, reviewersOf } from "./approval.ts";
+import { counted, displayName, lastPublication, onLastPublication, reviewersOf } from "./approval.ts";
 import { kindOf } from "./manifest.ts";
 import type {
-  AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, AttentionReply, Manifest, ManifestAttention, Participant, Review, Round, Uid, Verdict,
+  AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, AttentionReply, Manifest, ManifestAttention, ManifestVersion, Participant, Review, Round, Uid, Verdict,
 } from "./model.ts";
 import { ATTENTION_ANSWERS } from "./model.ts";
 
@@ -90,8 +90,32 @@ export function pointSince(r: Pick<Review, "manifests">, key: string): string | 
   return since;
 }
 
-// Each attention point of the manifest with every reviewer's current answer, and the active reviewers who
-// have not answered it yet (nobody, for a note). Shared by the context (owner and reviewer) and the review view.
+// The manifest a publication asked the reviewers to read: the latest version stored when it was sent.
+export function manifestOfPublication(r: Pick<Review, "manifests">, pub: Pick<Round, "at">): ManifestVersion | null {
+  return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
+}
+
+// Reviewers who approved or requested changes on the last publication, whose manifest holds this point, and never
+// answered it. Since ADR 0022, lr refuses such a round while a point of the reviewed manifest has no answer from
+// this reviewer, so the round can only come from an lr that did not ask for answers yet: the missing answer is not
+// a skipped check, and the human is told so. Only the last publication counts, as for readiness
+// (onLastPublication): once the owner publishes again, a reviewer whose old round went without answers is asked
+// at their next round, and their missing answer is an ordinary one until they send it.
+function unaskedBy(r: Review, key: string, answered: (pid: Uid) => boolean): { pid: Uid; name: string }[] {
+  const pub = lastPublication(r);
+  const m = pub ? manifestOfPublication(r, pub) : null;
+  if (!m?.data.attention?.some((a) => takesAnswer(a) && pointKey(a) === key)) return [];
+  const out = new Map<Uid, string>();
+  for (const x of r.rounds) {
+    const pid = x.author.pid;
+    if (x.role !== "reviewer" || !pid || !needsAnswers(x.verdict) || answered(pid) || out.has(pid) || !onLastPublication(r, x)) continue;
+    out.set(pid, displayName(r, x.author));
+  }
+  return [...out].map(([pid, name]) => ({ pid, name }));
+}
+
+// Each attention point of the manifest with every reviewer's current answer, the active reviewers who have not
+// answered it yet (nobody, for a note), and those who judged it with an lr that did not ask for answers. Shared by the context (owner and reviewer) and the review view.
 export function attentionPoints(r: Review, m: Manifest | null | undefined): AttentionPointView[] {
   const reviewers = reviewersOf(r);
   const answers = new Map(reviewers.map((p) => [p.pid, answersOf(r, p.pid)]));
@@ -105,6 +129,7 @@ export function attentionPoints(r: Review, m: Manifest | null | undefined): Atte
         })
       : [];
     const missing = asks ? reviewers.filter((p) => waitedOn(r, p) && !answers.get(p.pid)!.has(key)).map((p) => ({ pid: p.pid, name: p.name })) : [];
+    const unasked = asks ? unaskedBy(r, key, (pid) => !!answers.get(pid)?.has(key)) : [];
     return {
       index,
       kind: kindOf(a),
@@ -116,6 +141,7 @@ export function attentionPoints(r: Review, m: Manifest | null | undefined): Atte
       since: pointSince(r, key),
       answers: given,
       missing,
+      unasked,
     };
   });
 }

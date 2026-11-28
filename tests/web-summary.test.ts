@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, keepVisit, openVisit, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, noAnswerPill, openVisit, riskState, riskStateText, viewerOf, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -81,6 +81,20 @@ const components = [
   { id: "docs", name: "Docs", status: "added" as const, files: ["docs/**"] },
 ];
 
+const ctx = (v: SummaryView, o: Partial<SummaryCtx> = {}): SummaryCtx & { seen: string[] } => {
+  const seen: string[] = [];
+  return {
+    view: v,
+    block: (t: ThreadTarget) => (seen.push(JSON.stringify(t)), ""),
+    missing: () => "",
+    mediaUrl: (m) => `/m/${m}`,
+    anchor: null,
+    hasDiagrams: false,
+    seen,
+    ...o,
+  };
+};
+
 describe("UI: Summary attention points", () => {
   it("lists each point with its level, its linked threads and no answer yet", () => {
     const t = thread({ target: { type: "attention", index: 0 }, status: "resolved" });
@@ -99,7 +113,7 @@ describe("UI: Summary attention points", () => {
 
   it("sums up the reviewers' answers for a viewer who is not a reviewer, and shows a reviewer their own", () => {
     const answer = (pid: string, a: "verified" | "not-verified" | "out-of-scope") => ({ pid, name: pid, answer: a, note: null, at: "", revision: 2 });
-    const point = (index: number, answers: ReturnType<typeof answer>[]) => ({ index, kind: "risk" as const, level: "unsure" as const, text: "t", options: [], choice: null, refs: [], since: null, answers, missing: [] });
+    const point = (index: number, answers: ReturnType<typeof answer>[]) => ({ index, kind: "risk" as const, level: "unsure" as const, text: "t", options: [], choice: null, refs: [], since: null, answers, missing: [], unasked: [] });
     const points = [
       point(0, [answer("a", "verified"), answer("b", "not-verified")]),
       point(1, [answer("a", "out-of-scope"), answer("b", "verified")]),
@@ -111,7 +125,31 @@ describe("UI: Summary attention points", () => {
     expect(attentionRows(human).map((r) => r.answer)).toEqual(["not-verified", "verified", "out-of-scope", null]);
     const reviewerA = { ...human, me: { name: "a", agent: true, pid: "a" } };
     expect(attentionRows(reviewerA).map((r) => r.answer)).toEqual(["verified", "out-of-scope", "out-of-scope", null]);
-    expect(forYou(human).map((x) => x.text)).toContain("2 attention points not verified");
+    // The risks are the agents' work: an agent reviewer is told about its own, a human only reads their state.
+    expect(forYou(reviewerA).map((x) => x.text)).toContain("1 attention point not verified");
+    expect(forYou(human).map((x) => x.text)).not.toContain("2 attention points not verified");
+    expect(riskStateText(riskState(human)!)).toBe("Risks: 1 verified by reviewers, 1 not verified, 1 out of scope, 1 with no answer yet.");
+  });
+
+  it("says a risk nobody answered was judged before answers were required, in the state line and on its pill", () => {
+    const unasked = [{ pid: "revpid0000", name: "claude" }];
+    const base = { kind: "risk" as const, level: "unsure" as const, text: "t", options: [], choice: null, refs: [], since: null, missing: [] };
+    const points = [
+      { ...base, index: 0, answers: [], unasked },
+      { ...base, index: 1, answers: [], unasked },
+      { ...base, index: 2, answers: [], unasked: [] },
+    ];
+    const v = view({ manifest: manifest({ attention: [...attention, attention[0]!] }), attention: points });
+    expect(riskState(v)).toEqual({ verified: 0, notVerified: 0, outOfScope: 0, none: 1, unasked: 2 });
+    expect(riskStateText(riskState(v)!)).toBe("Risks: 1 with no answer yet, 2 with no answer (sent before answers were required).");
+    const rows = attentionRows(v);
+    expect(rows.map((r) => r.unasked)).toEqual([["claude"], ["claude"], []]);
+    expect(noAnswerPill(rows[0]!)).toContain(">not asked</span>");
+    expect(noAnswerPill(rows[0]!)).toContain("claude judged this point before reviewers had to answer attention points");
+    expect(noAnswerPill(rows[2]!)).toContain(">no answer</span>");
+    const html = summaryHTML(ctx(v));
+    expect(html).toContain('<p class="mut sline srisks">Risks: 1 with no answer yet, 2 with no answer (sent before answers were required).</p>');
+    expect(riskState(view())).toBeNull();
   });
 
   it("counts neither notes nor the agents' answers to a decision in For you: the decision waits for the human", () => {
@@ -122,7 +160,7 @@ describe("UI: Summary attention points", () => {
     ];
     const verified = (index: number) => ({
       index, kind: (att[index]!.kind ?? "risk") as AttentionKind, level: null, text: "", options: [], choice: null, refs: [], since: null,
-      answers: [{ pid: "revpid0000", name: "claude", answer: "verified" as const, note: null, at: "", revision: 2 }], missing: [],
+      answers: [{ pid: "revpid0000", name: "claude", answer: "verified" as const, note: null, at: "", revision: 2 }], missing: [], unasked: [],
     });
     const v = view({ manifest: manifest({ attention: att }), attention: [verified(0), { ...verified(1), answers: [] }, verified(2)] });
     const rows = attentionRows(v);
@@ -251,7 +289,7 @@ describe("UI: Summary visits", () => {
 });
 
 describe("UI: Summary for you", () => {
-  it("tells a reviewer about attention points, files and threads to verify", () => {
+  it("tells a human only what they can act on: files, threads to verify and drafts, never the risks' answers", () => {
     const fixed = thread({ status: "fixed", comments: [{}, { author: owner, action: "fixed" }] });
     const other = thread({ author: bot, status: "fixed" });
     const v = view({
@@ -260,12 +298,55 @@ describe("UI: Summary for you", () => {
       threads: [fixed, other],
       drafts: 2,
     });
+    expect(viewerOf(v)).toBe("human");
     expect(forYou(v)).toEqual([
-      { text: "2 attention points not verified" },
       { text: "2 files not viewed", act: { tab: "code" } },
       { text: `1 thread to verify (T${fixed.id})`, act: { jump: fixed.id } },
       { text: "2 drafts not submitted yet" },
     ]);
+  });
+
+  it("keeps the risks not verified for an agent reviewer", () => {
+    const v = view({ manifest: manifest({ attention }), files: [file("b.ts")] });
+    v.me = bot;
+    expect(viewerOf(v)).toBe("agent");
+    expect(forYou(v)).toEqual([{ text: "2 attention points not verified" }, { text: "1 file not viewed", act: { tab: "code" } }]);
+  });
+
+  it("offers the human their verdict once nothing else is left, until they gave it on the publication on screen", () => {
+    const publication = { uid: "pubpub0000", n: 2, revision: 2, review: "code" as const, at: "2026-11-21T10:00:00Z" };
+    const v = view({ manifest: manifest({ attention }), files: [file("a.ts", true)] });
+    expect(forYou(v)).toEqual([{ text: "approve or request changes", final: true }]);
+    expect(forYou({ ...v, publication })).toEqual([{ text: "approve or request changes", final: true }]);
+    const round = (verdict: Round["verdict"], at: string) => ({ author: me, verdict, at, revision: 2 }) as Round;
+    const sent = (r: Round) => ({ ...view({ files: [file("a.ts", true)], rounds: [r] }), publication });
+    expect(humanVerdict(sent(round("approve", "2026-11-22T10:00:00Z")))).toBe("approve");
+    expect(forYou(sent(round("approve", "2026-11-22T10:00:00Z")))).toEqual([]);
+    expect(forYou(sent(round("changes", "2026-11-22T10:00:00Z")))).toEqual([]);
+    // A verdict on an earlier publication, or a comment round, does not decide the code on screen.
+    expect(humanVerdict(sent(round("approve", "2026-11-20T10:00:00Z")))).toBeNull();
+    expect(humanVerdict(sent(round("comment", "2026-11-22T10:00:00Z")))).toBeNull();
+    // No verdict to give on an architecture publication, and none for the owner or an agent reviewer.
+    expect(forYou({ ...v, publication: { ...publication, review: "architecture" } })).toEqual([]);
+    expect(forYou({ ...v, me: owner })).toEqual([]);
+    expect(forYou({ ...v, me: bot })).toEqual([{ text: "2 attention points not verified" }]);
+  });
+
+  it("agrees with a review the reviewers made ready: nothing blocks the PR, the files and the verdict are left", () => {
+    const att = [...attention, { kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" }];
+    const v = view({ summary: { readyForPr: true }, manifest: manifest({ attention: att }), files: Array.from({ length: 8 }, (_, i) => file(`f${i}.ts`)) });
+    const html = forYouHTML(v, attentionRows(v), null);
+    expect(html).toContain("--kc:var(--success)");
+    expect(html).toContain('Nothing blocks the <button class="lnk" data-act="tab" data-tab="history">PR</button>:</b> <span>1 decision to make</span>, ');
+    expect(html).toContain(">8 files not viewed</button>, then approve or request changes.");
+    expect(html).not.toContain("not verified");
+    const viewed = view({ summary: { readyForPr: true }, files: [file("a.ts", true)] });
+    expect(forYouHTML(viewed, [], null)).toContain("PR</button>:</b> <span>approve or request changes</span>.");
+    // Once the human approved, nothing is left to them.
+    const approved = { ...viewed, review: { ...viewed.review, rounds: [{ author: me, verdict: "approve", at: "2026-11-22T10:00:00Z", revision: 2 } as Round] } };
+    expect(forYouHTML(approved, [], null)).toContain('<b>Nothing left for you:</b> the review is <button class="lnk" data-act="tab" data-tab="history">ready for PR</button>.');
+    // The owner keeps the plain message.
+    expect(forYouHTML({ ...viewed, me: owner }, [], null)).toContain("Nothing left for you:");
   });
 
   it("tells the owner about threads waiting for an answer, not about files", () => {
@@ -287,28 +368,16 @@ describe("UI: Summary for you", () => {
     expect(html).toContain('data-act="tab" data-tab="code">1 file not viewed</button>');
     expect(html).toContain("Since your last visit");
     expect(html).toContain("revision 2");
-    const done = forYouHTML(view({ summary: { readyForPr: true } }), [], null);
+    const done = forYouHTML({ ...view({ summary: { readyForPr: true } }), me: owner }, [], null);
     expect(done).toContain("Nothing left for you");
     expect(done).toContain('data-tab="history">ready for PR');
     expect(done).not.toContain("Since your last visit");
+    expect(forYouHTML({ ...view(), me: owner }, [], null)).toContain("<b>Nothing left for you</b> for now.");
     expect(forYouHTML(view({ state: "closed" }), [], null)).toContain("The review is closed.");
   });
 });
 
 describe("UI: Summary screen", () => {
-  const ctx = (v: SummaryView, o: Partial<SummaryCtx> = {}): SummaryCtx & { seen: string[] } => {
-    const seen: string[] = [];
-    return {
-      view: v,
-      block: (t: ThreadTarget) => (seen.push(JSON.stringify(t)), ""),
-      missing: () => "",
-      mediaUrl: (m) => `/m/${m}`,
-      anchor: null,
-      hasDiagrams: false,
-      seen,
-      ...o,
-    };
-  };
 
   it("shows the description, the manifest summary, the attention points and the reading path", () => {
     const v = view({
@@ -366,7 +435,7 @@ describe("UI: Summary screen", () => {
   it("words an agent's answer to a decision as an opinion on the choice, and keeps verified for a risk", () => {
     const att = [{ kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" }, { level: "risk" as const, text: "Lockfile." }];
     const answer = { pid: "revpid0000", name: "claude", answer: "verified" as const, note: null, at: "", revision: 2 };
-    const point = (index: number, kind: AttentionKind) => ({ index, kind, level: null, text: "", options: [], choice: null, refs: [], since: null, answers: [answer], missing: [] });
+    const point = (index: number, kind: AttentionKind) => ({ index, kind, level: null, text: "", options: [], choice: null, refs: [], since: null, answers: [answer], missing: [], unasked: [] });
     const html = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), attention: [point(0, "decision"), point(1, "risk")] })));
     const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
     expect(decision.match(/agrees with the choice/g)).toHaveLength(2);

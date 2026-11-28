@@ -52,6 +52,8 @@ export interface AttentionRow {
   threads: { id: number; status: ThreadStatus }[];
   /** Always null for a note: it takes no answer. */
   answer: AttentionAnswer | null;
+  /** The reviewers who judged the point before answers were required (see attention.ts). */
+  unasked: string[];
 }
 
 export function attentionRows(v: SummaryView): AttentionRow[] {
@@ -67,6 +69,7 @@ export function attentionRows(v: SummaryView): AttentionRow[] {
       .filter((t) => !t.draft)
       .map((t) => ({ id: t.id, status: t.status })),
     answer: kindOf(a) === "note" ? null : attentionAnswer(v, index),
+    unasked: (v.attention?.[index]?.unasked ?? []).map((p) => p.name),
   }));
 }
 
@@ -228,30 +231,101 @@ export interface ForYouItem {
   text: string;
   /** A button: a thread to jump to, or a tab to open. */
   act?: { jump: number } | { tab: "code" | "history" };
+  /** The human's own verdict, offered once nothing else is left to them. */
+  final?: true;
 }
 
+/** Who reads the Summary: the owner, an agent reviewer, or a human (any viewer who is neither). */
+export type Viewer = "owner" | "agent" | "human";
+
+export const viewerOf = (v: Pick<SummaryView, "review" | "me">): Viewer => (isOwner(v.review, v.me) ? "owner" : v.me.agent ? "agent" : "human");
+
+/**
+ * The human's verdict on what is on screen: their latest approve or changes sent since the last publication, or
+ * null. Without the publication in the view, a verdict on the current revision counts.
+ */
+export function humanVerdict(v: SummaryView): "approve" | "changes" | null {
+  const mine = v.review.rounds.filter((x) => sameActor(x.author, v.me) && x.verdict !== "comment").at(-1);
+  if (!mine) return null;
+  const current = v.publication ? Date.parse(mine.at) >= Date.parse(v.publication.at) : mine.revision >= v.summary.revision;
+  return current ? (mine.verdict as "approve" | "changes") : null;
+}
+
+/**
+ * What the viewer can act on. A human gets only what is theirs to do: a human decision the agents stopped on,
+ * decisions to make, threads waiting for them, files not viewed, drafts not sent, and, once nothing else is left,
+ * their verdict. The reviewers' answers to the risks are the agents' work, not the human's: they are told apart
+ * (riskState), since a human cannot answer them (ADR 0022). An agent reviewer also gets the risks it has not
+ * verified; the owner, the threads waiting for its answer.
+ */
 export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
   const out: ForYouItem[] = [];
   if (v.review.state !== "open") return out;
   const s = v.summary;
   if (s.needsHuman) out.push({ text: "a human decision is needed", act: { tab: "history" } });
-  const owner = isOwner(v.review, v.me);
+  const who = viewerOf(v);
   const waiting = waitingFor({ participants: v.review.participants, threads: v.threads }, v.me).sort((a, b) => a.id - b.id);
-  if (!owner) {
+  if (who !== "owner") {
     // Notes ask nothing of anyone: only decisions and risks count.
     const decisions = rows.filter((r) => r.kind === "decision" && decisionPending(v, r)).length;
-    const att = rows.filter((r) => r.kind === "risk" && attentionPending(r.answer)).length;
     if (decisions) out.push({ text: `${plural(decisions, "decision")} to make` });
-    if (att) out.push({ text: `${plural(att, "attention point")} not verified` });
+    if (who === "agent") {
+      const att = rows.filter((r) => r.kind === "risk" && attentionPending(r.answer)).length;
+      if (att) out.push({ text: `${plural(att, "attention point")} not verified` });
+    }
     const left = v.files.filter((f) => !f.viewed).length;
     if (left) out.push({ text: `${plural(left, "file")} not viewed`, act: { tab: "code" } });
   }
   if (waiting.length) {
     const ids = waiting.map((t) => `T${t.id}`).join(", ");
-    out.push({ text: owner ? `${plural(waiting.length, "thread")} waiting for your answer (${ids})` : `${plural(waiting.length, "thread")} to verify (${ids})`, act: { jump: waiting[0]!.id } });
+    out.push({ text: who === "owner" ? `${plural(waiting.length, "thread")} waiting for your answer (${ids})` : `${plural(waiting.length, "thread")} to verify (${ids})`, act: { jump: waiting[0]!.id } });
   }
   if (v.drafts) out.push({ text: `${plural(v.drafts, "draft")} not submitted yet` });
+  // The human's verdict wins (ADR 0005): it is always theirs to give on the code on screen, even when the
+  // reviewers already made the review ready, until they gave it.
+  const code = v.publication?.review !== "architecture";
+  if (who === "human" && !out.length && code && !humanVerdict(v)) out.push({ text: "approve or request changes", final: true });
   return out;
+}
+
+// ---- State of the risks ----
+
+/** The reviewers' answers to the risks, summed per point as the pills show them, for every viewer alike. */
+export interface RiskState {
+  verified: number;
+  notVerified: number;
+  outOfScope: number;
+  /** No answer from anyone, and some reviewer will be asked (a current lr). */
+  none: number;
+  /** No answer, but the reviewers who judged it sent their rounds before answers were required. */
+  unasked: number;
+}
+
+export function riskState(v: SummaryView): RiskState | null {
+  const risks = (v.attention ?? []).filter((p) => p.kind === "risk");
+  if (!risks.length) return null;
+  const s: RiskState = { verified: 0, notVerified: 0, outOfScope: 0, none: 0, unasked: 0 };
+  for (const p of risks) {
+    const has = (x: AttentionAnswer) => p.answers.some((a) => a.answer === x);
+    if (has("not-verified")) s.notVerified++;
+    else if (has("verified")) s.verified++;
+    else if (has("out-of-scope")) s.outOfScope++;
+    else if (p.unasked.length) s.unasked++;
+    else s.none++;
+  }
+  return s;
+}
+
+export const UNASKED_TEXT = "no answer (sent before answers were required)";
+
+export function riskStateText(s: RiskState): string {
+  const bits: string[] = [];
+  if (s.verified) bits.push(`${s.verified} verified by reviewers`);
+  if (s.notVerified) bits.push(`${s.notVerified} not verified`);
+  if (s.outOfScope) bits.push(`${s.outOfScope} out of scope`);
+  if (s.none) bits.push(`${s.none} with no answer yet`);
+  if (s.unasked) bits.push(`${s.unasked} with ${UNASKED_TEXT}`);
+  return `Risks: ${bits.join(", ")}.`;
 }
 
 // ---- Rendering ----
@@ -303,10 +377,16 @@ export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPo
   const s = v.summary;
   const since = sinceChanges(v, anchor);
   const closed = v.review.state !== "open";
-  const tone = closed ? "border" : s.needsHuman ? "warning" : items.length ? "info" : "success";
+  // A human still to give their verdict on a review the reviewers made ready: the callout says that nothing blocks
+  // the PR, so that what is left to them never reads as a reason it is not ready.
+  const ready = s.readyForPr && viewerOf(v) === "human" && !humanVerdict(v);
+  const tone = closed ? "border" : s.needsHuman ? "warning" : items.length && !ready ? "info" : "success";
+  const list = items.map(itemHTML).join(", ");
   const lead = closed
     ? "<b>The review is closed.</b>"
-    : items.length
+    : ready
+      ? `<b>Nothing blocks the <button class="lnk" data-act="tab" data-tab="history">PR</button>:</b> ${!items.length ? "approve or request changes" : items.some((x) => x.final) ? list : `${list}, then approve or request changes`}.`
+      : items.length
       ? `<b>For you:</b> ${items.map(itemHTML).join(", ")}.`
       : s.readyForPr
         ? `<b>Nothing left for you:</b> the review is <button class="lnk" data-act="tab" data-tab="history">ready for PR</button>.`
@@ -319,6 +399,14 @@ function levelPill(level: AttentionLevel | null) {
   return level ? `<span class="pill"${termAttrs(LEVEL_TERM[level])}>${ATTENTION_LABEL[level]}</span>` : "";
 }
 
+/** "No answer", saying when it comes from rounds sent before answers were required rather than a skipped check. */
+export function noAnswerPill(r: Pick<AttentionRow, "unasked">): string {
+  if (!r.unasked.length) return '<span class="pill k-none" title="No reviewer answered this point yet">no answer</span>';
+  const who = r.unasked.join(", ");
+  const title = `${who} judged this point before reviewers had to answer attention points: not a skipped check.`;
+  return `<span class="pill k-none" title="${esc(title)}">not asked</span>`;
+}
+
 function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string): string {
   const mv = ctx.view.manifest!;
   const target = { type: "attention" as const, index: r.index };
@@ -328,7 +416,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string)
       ? ""
       : r.answer
         ? `<span class="pill ${ANSWER_CLASS[r.answer]}">${answerLabel(r.kind, r.answer)}</span>`
-        : '<span class="pill k-none" title="No reviewer answered this point yet">no answer</span>';
+        : noAnswerPill(r);
   const state = r.threads.length ? r.threads.map(threadPill).join("") : r.kind === "note" ? "" : '<span class="mut">no thread</span>';
   const answers = r.kind === "note" ? "" : answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
@@ -359,7 +447,10 @@ function decisionsHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
 
 function risksHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
   if (!rows.length) return "";
-  return `<section class="card"><h2><span class="term"${termAttrs("attention")}>Attention points</span> <span class="c">${rows.length}</span></h2><div class="apts">${rows
+  // The reviewers' work on the risks, in one line: it is information for the human, not something they must do.
+  const state = riskState(ctx.view);
+  const line = state ? `<p class="mut sline srisks">${esc(riskStateText(state))}</p>` : "";
+  return `<section class="card"><h2><span class="term"${termAttrs("attention")}>Attention points</span> <span class="c">${rows.length}</span></h2>${line}<div class="apts">${rows
     .map((r) => pointHTML(ctx, r, levelPill(r.level ?? "risk"), ""))
     .join("")}</div></section>`;
 }

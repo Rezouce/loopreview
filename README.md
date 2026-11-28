@@ -51,8 +51,9 @@ lr serve          # opens http://127.0.0.1:4747
   on its own when you run `lr serve` in it or when an agent creates a review in it
   (`lr publish`). The list is kept in `~/.loopreview/projects.json` (the `LR_HOME` variable
   moves it); removing a project does not touch its reviews.
-- A review opens on the Summary tab: what is left for you (decisions to make, attention points
-  not verified, files not viewed, threads to verify) and what changed since your last visit, then
+- A review opens on the Summary tab: what is left for you (decisions to make, threads to verify,
+  files not viewed, drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers
+  made the review ready) and what changed since your last visit, then
   what changes for the user, with the description as context and how it is built folded, the decisions the owner leaves to you ("To decide", with the options and the
   owner's choice), the attention points with their threads, the owner's notes about the review
   itself (folded: they ask nothing of you), a reading path through the
@@ -81,7 +82,9 @@ lr serve          # opens http://127.0.0.1:4747
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").
 - Each decision and risk of the manifest shows every agent reviewer's answer (verified, not
-  verified or out of scope, with their note) and who has not answered yet. An agent reviewer
+  verified or out of scope, with their note) and who has not answered yet; one line sums up the
+  risks ("Risks: 2 verified by reviewers, 1 not verified, 1 with no answer yet"). A point judged by
+  reviewers whose lr did not ask for answers yet says so ("not asked"). An agent reviewer
   cannot approve or request changes before answering every decision and risk; an answer holds
   until the owner changes the point's kind, level, text or, for a decision, choice. Owner's notes
   take no answer.

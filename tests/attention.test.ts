@@ -209,6 +209,7 @@ describe("attention points in the review view", () => {
       {
         index: 0, kind: "risk", level: "unsure", text: points[0]!.text, options: [], choice: null, refs: [], since: expect.any(String), answers: [],
         missing: [{ pid: a.participant.pid, name: "alice" }, { pid: b.participant.pid, name: "bob" }],
+        unasked: [],
       },
       {
         index: 1,
@@ -221,9 +222,40 @@ describe("attention points in the review view", () => {
         since: expect.any(String),
         answers: [{ pid: a.participant.pid, name: "alice", answer: "verified", note: "Read the cache code.", at: expect.any(String), revision: 1 }],
         missing: [{ pid: b.participant.pid, name: "bob" }],
+        unasked: [],
       },
     ]);
     expect(attentionPoints(review(c), null)).toEqual([]);
+  });
+
+  it("tells who approved a point with an lr that did not ask for answers, and nobody else", () => {
+    const c = create();
+    const owner = agents.key(c.key);
+    const a = join_(c, "alice");
+    const b = join_(c, "bob");
+    const d = join_(c, "dave");
+    publish(a, { publication: 1, verdict: "approve", attention: [{ point: 0, answer: "verified" }, { point: 1, answer: "verified" }] });
+    publish(b, { publication: 1, verdict: "changes", attention: [{ point: 0, answer: "verified" }, { point: 1, answer: "verified" }], comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "Escape commas." }] });
+    publish(d, { publication: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "question", body: "Why a comma?" }] });
+    // A round sent with an lr from before ADR 0022 carries no answers: strip them, as such a round was stored.
+    const old = structuredClone(review(c));
+    for (const x of old.rounds) if (x.author.pid === a.participant.pid || x.author.pid === b.participant.pid) delete x.attention;
+    const at = (r: Review) => attentionPoints(r, r.manifests.at(-1)!.data).map((p) => p.unasked.map((x) => x.name));
+    expect(at(old)).toEqual([["alice", "bob"], ["alice", "bob"]]);
+    // Once the owner publishes again, the old rounds no longer judge what is on screen: lr waits on those reviewers
+    // and will ask them, so their missing answers are ordinary ones, on the old points as on a new one.
+    publish(owner, { manifest: manifest([...points, { level: "breaking", text: "The CSV header changes." }]) });
+    const later = structuredClone(review(c));
+    for (const x of later.rounds) if (x.author.pid === a.participant.pid) delete x.attention;
+    expect(at(later)).toEqual([[], [], []]);
+    expect(attentionPoints(later, later.manifests.at(-1)!.data)[0]!.missing.map((x) => x.name)).toContain("alice");
+    // A reviewer who approves the new publication with an old lr again is not asked, on every point it holds.
+    publish(a, { publication: 2, verdict: "approve", attention: [{ point: 2, answer: "verified" }] });
+    const again = structuredClone(review(c));
+    for (const x of again.rounds) if (x.author.pid === a.participant.pid) delete x.attention;
+    expect(at(again)).toEqual([["alice"], ["alice"], ["alice"]]);
+    // Once the reviewer answers, the point is no longer unasked by them; answers stored with a round count as given.
+    expect(at(review(c))).toEqual([[], [], []]);
   });
 
   it("keeps the answers when the review is shared with another machine", () => {

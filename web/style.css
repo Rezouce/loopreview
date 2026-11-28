@@ -760,6 +760,7 @@ button.tgrp:hover { background: var(--secondary); }
 .sdecide { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
 .sdecide h2 { color: var(--brand-fg); }
 .sdecide > .sline { margin: -4px 0 10px; }
+.srisks { margin: -4px 0 10px; }
 .dopts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
 .dopts li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; min-width: 0; }
 .dopts li.chosen { background: color-mix(in srgb, var(--success) 9%, transparent); font-weight: 600; }
