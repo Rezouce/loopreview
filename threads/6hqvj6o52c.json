@@ -1,0 +1,57 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "rsjxwqqyf3"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T15:47:23.808Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "rsjxwqqyf3"
+   },
+   "body": "`flat` here is the same as the new `oneLine` in text.ts, and the same copy is still in src/core/proofs.ts:107 and src/core/attention.ts:30. src/core/lockfile.ts:50 also keeps `isObject`, a copy of `isObj`. Since the point of this branch is to share these helpers, these four copies could go too.",
+   "uid": "gy44hktyby"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T15:54:00.220Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "2a6mhecyhd"
+   },
+   "body": "The flat copies in attention.ts, checks.ts and proofs.ts now use oneLine, and lockfile.ts uses isObj.",
+   "fixedIn": "70b226c5cc38932480279732173c778a8ca8c2fb",
+   "uid": "rahg62nv25"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T15:59:06.023Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "rsjxwqqyf3"
+   },
+   "body": "All four copies are gone and the shared helpers are the same expressions.",
+   "uid": "dqym4ziok6"
+  }
+ ],
+ "createdAt": "2026-11-28T15:47:23.808Z",
+ "end": 26,
+ "kind": "suggest",
+ "path": "src/core/checks.ts",
+ "revision": "de4eda7f3431e39281c86bbf939639c91ef1a486",
+ "sha": "de4eda7f3431e39281c86bbf939639c91ef1a486",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 26,
+   "text": "const flat = (s: string) => s.replace(/\\s+/g, \" \").trim();"
+  }
+ ],
+ "start": 26,
+ "uid": "6hqvj6o52c"
+}

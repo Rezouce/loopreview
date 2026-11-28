@@ -1,0 +1,32 @@
+{
+ "at": "2026-11-28T15:54:00.220Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "2a6mhecyhd"
+ },
+ "body": "The review base was stale: local main was fast-forwarded to origin/main, so the diff now shows only this branch.",
+ "comments": [
+  [
+   "2mnvj6dxfk",
+   "lakbcqqbp6"
+  ],
+  [
+   "6hqvj6o52c",
+   "rahg62nv25"
+  ],
+  [
+   "hqsfq63iss",
+   "rz6gl3qeb5"
+  ],
+  [
+   "nc76r3zfij",
+   "siqrnq5aio"
+  ]
+ ],
+ "revision": "70b226c5cc38932480279732173c778a8ca8c2fb",
+ "role": "author",
+ "threads": [],
+ "uid": "xssv42z55s",
+ "verdict": "comment"
+}

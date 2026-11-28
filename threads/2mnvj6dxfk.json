@@ -1,0 +1,55 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "rsjxwqqyf3"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T15:47:23.808Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "rsjxwqqyf3"
+   },
+   "body": "The review's base is the local `main` branch at a10f759 (2026-11-22, PR #32), which is 190 commits behind origin/main (45f29cf). So `git diff a10f759..de4eda7` and the Code tab show 123 files and +12779/-783 lines, almost all from PRs already merged, while the cleanup itself is 40 files, +143/-178 (`git diff 45f29cf de4eda7`). The human reviewing from the link will see thousands of unrelated lines that the manifest does not describe. Steps: `git rev-list --count main..origin/main` gives 190. Fix: update local main (`git fetch && git branch -f main origin/main`, or base the review on origin/main) and publish again so the diff covers only de4eda7.",
+   "uid": "5jztq4pki4"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T15:54:00.220Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "2a6mhecyhd"
+   },
+   "body": "Local main was fast-forwarded to origin/main (45f29cf). The review now covers only this branch: 42 files, +158/-205.",
+   "fixedIn": "70b226c5cc38932480279732173c778a8ca8c2fb",
+   "uid": "lakbcqqbp6"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T15:59:06.023Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "rsjxwqqyf3"
+   },
+   "body": "The base is 45f29cf now and the diff only shows this branch.",
+   "uid": "d43ersxbf4"
+  }
+ ],
+ "createdAt": "2026-11-28T15:47:23.808Z",
+ "end": 0,
+ "kind": "fix",
+ "path": "",
+ "revision": "de4eda7f3431e39281c86bbf939639c91ef1a486",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "type": "review"
+ },
+ "uid": "2mnvj6dxfk"
+}

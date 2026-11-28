@@ -1,0 +1,65 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "rsjxwqqyf3"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T15:47:23.808Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "rsjxwqqyf3"
+   },
+   "body": "Not every removed comment repeated the code. The For you one said that a point citing a component is answered in that component's card (ADR 0031), and that its entry here leads there. That is behaviour you can't see from `forYouHTML(...)`. The ADR pointers (0024, 0031) also helped readers find the design. Consider keeping a one-line comment with the ADR reference for For you and Components.",
+   "uid": "lr7wcufelb"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T15:54:00.220Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "2a6mhecyhd"
+   },
+   "body": "Kept a one-line comment on For you (answered in the component card, ADR 0031) and the ADR 0024 pointer on Subject.",
+   "fixedIn": "70b226c5cc38932480279732173c778a8ca8c2fb",
+   "uid": "rz6gl3qeb5"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T15:59:06.023Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "rsjxwqqyf3"
+   },
+   "body": "The For you and Subject pointers are back.",
+   "uid": "idklu4s6eg"
+  }
+ ],
+ "createdAt": "2026-11-28T15:47:23.808Z",
+ "end": 561,
+ "kind": "suggest",
+ "path": "web/summary.ts",
+ "revision": "de4eda7f3431e39281c86bbf939639c91ef1a486",
+ "sha": "de4eda7f3431e39281c86bbf939639c91ef1a486",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 559,
+   "text": "  const subject = blockHTML(\"subject\", [subjectHTML(ctx), mv ? staleBanner(mv) : \"\"]);"
+  },
+  {
+   "line": 560,
+   "text": "  const forYouBlock = blockHTML(\"for-you\", [forYouHTML(v, rows, ctx.anchor, ctx)]);"
+  },
+  {
+   "line": 561,
+   "text": "  // The media items are shown here, as proofs (ADR 0032)."
+  }
+ ],
+ "start": 559,
+ "uid": "hqsfq63iss"
+}

@@ -1,0 +1,356 @@
+{
+ "at": "2026-11-28T15:54:00.220Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "2a6mhecyhd"
+ },
+ "data": {
+  "attention": [
+   {
+    "kind": "risk",
+    "level": "unsure",
+    "refs": [
+     "module-api"
+    ],
+    "text": "Removing export from file-local symbols assumes nothing outside the TypeScript sources imports them."
+   },
+   {
+    "choice": "Keep the re-export in web/util.ts",
+    "kind": "decision",
+    "options": [
+     "Keep the re-export in web/util.ts",
+     "Import plural from src/core/text.ts in every web file"
+    ],
+    "refs": [
+     "helpers"
+    ],
+    "text": "web/util.ts keeps plural as a re-export of the shared helper, unlike the other re-exports this branch removes."
+   }
+  ],
+  "checks": [
+   {
+    "command": "npm run typecheck",
+    "name": "typecheck",
+    "result": "pass"
+   },
+   {
+    "command": "npm run build",
+    "name": "build",
+    "output": "dist\\lr.js  318.1kb\ndist\\web\\app.js  253.4kb",
+    "result": "pass"
+   },
+   {
+    "command": "npx vitest run",
+    "name": "tests",
+    "output": "Test Files  44 passed (44)\nTests  689 passed (689)",
+    "result": "pass",
+    "summary": "689 tests"
+   }
+  ],
+  "components": [
+   {
+    "changes": [
+     "text.ts holds plural, oneLine, fence, cmp and the new shortSha, used by the CLI, the core and the web page.",
+     "json.ts holds Obj, isObj and show, used by the manifest, proofs, checks, agents, lockfile and sync validators.",
+     "The flat copies in attention.ts, checks.ts and proofs.ts are replaced by oneLine.",
+     "Every sha.slice(0, 8) on a commit hash now goes through shortSha."
+    ],
+    "files": [
+     {
+      "note": "plural, oneLine, fence, cmp, shortSha",
+      "path": "src/core/text.ts"
+     },
+     {
+      "note": "Obj, isObj, show for validators",
+      "path": "src/core/json.ts"
+     },
+     "src/core/agents.ts",
+     "src/core/approval.ts",
+     "src/core/checks.ts",
+     "src/core/context.ts",
+     "src/core/feedback.ts",
+     "src/core/manifest.ts",
+     "src/core/notify.ts",
+     "src/core/proofs.ts",
+     "src/core/rounds.ts",
+     "src/core/sync.ts",
+     "src/cli/main.ts",
+     "web/util.ts",
+     "web/threads.ts",
+     "src/core/attention.ts",
+     "src/core/lockfile.ts"
+    ],
+    "id": "helpers",
+    "name": "Shared helpers",
+    "status": "added",
+    "summary": "Small text and JSON helpers live in one place instead of being redefined in each file."
+   },
+   {
+    "changes": [
+     "repoRoot is gone: repoDirs is the only caller of rev-parse --show-toplevel.",
+     "mediaCardHTML is gone: media are shown as proofs in the Verification block; its tests now check mediaBodyHTML directly.",
+     "The .media CSS rules, used only by that card, are gone."
+    ],
+    "files": [
+     {
+      "note": "mediaCardHTML removed, SIDES shared with lightboxShots",
+      "path": "web/overview.ts"
+     },
+     "src/core/git.ts",
+     "web/style.css"
+    ],
+    "id": "dead-code",
+    "name": "Unused code removed",
+    "status": "removed",
+    "summary": "Removes a git helper and a media card renderer that no screen uses any more, with the styles only that card used."
+   },
+   {
+    "changes": [
+     "Pass-through re-exports are removed (shownReady, prBlocked, manifestOfPublication, blockingCount, isBlocking, decisionOptions, SUMMARY_MAX, ANSWER_LABEL): callers import from the defining module.",
+     "About 65 constants and functions used only in their own file are no longer exported."
+    ],
+    "files": [
+     "src/core/blank.ts",
+     "src/core/choice.ts",
+     "src/core/keys.ts",
+     "src/core/media.ts",
+     "src/core/pr.ts",
+     "src/core/projects.ts",
+     "src/core/reviews.ts",
+     "src/core/share.ts",
+     "src/core/turn.ts",
+     "src/core/update.ts",
+     "web/attention.ts",
+     "web/diffmodel.ts",
+     "web/main.ts",
+     "web/review.ts",
+     "web/route.ts",
+     "web/status.ts",
+     "web/threadlist.ts"
+    ],
+    "id": "module-api",
+    "name": "Module boundaries",
+    "status": "modified",
+    "summary": "Each module exports only what other modules use, and imports come from where a symbol is defined."
+   },
+   {
+    "changes": [
+     "sentThreadOn names the 'viewer sent a thread on this point' check that decisionPending and pointAnswered both spelled out.",
+     "A stale comment (notes take no answer) is removed: notes are never rows.",
+     "The block comments in summaryHTML that repeated the function names are removed; the one on where a point is answered stays."
+    ],
+    "files": [
+     {
+      "note": "sentThreadOn, decisionPending, pointAnswered",
+      "path": "web/summary.ts"
+     }
+    ],
+    "id": "summary-tab",
+    "name": "Summary tab code",
+    "status": "modified",
+    "summary": "The Summary code names a check it repeated, and drops comments that only restated the code."
+   },
+   {
+    "files": [
+     "tests/**"
+    ],
+    "id": "tests",
+    "name": "Tests",
+    "status": "modified",
+    "summary": "Tests import from the defining modules and check the media body instead of the removed card.",
+    "supporting": true
+   }
+  ],
+  "diagrams": [
+   {
+    "edges": [
+     {
+      "from": "validators",
+      "label": "isObj, show",
+      "status": "added",
+      "to": "json"
+     },
+     {
+      "from": "validators",
+      "label": "cmp",
+      "status": "added",
+      "to": "text"
+     },
+     {
+      "from": "cli",
+      "label": "plural, shortSha, fence",
+      "status": "added",
+      "to": "text"
+     },
+     {
+      "from": "web",
+      "label": "plural, shortSha",
+      "status": "added",
+      "to": "text"
+     }
+    ],
+    "id": "helpers-map",
+    "nodes": [
+     {
+      "component": "helpers",
+      "id": "text",
+      "label": "text helpers",
+      "status": "added"
+     },
+     {
+      "component": "helpers",
+      "id": "json",
+      "label": "JSON helpers",
+      "status": "added"
+     },
+     {
+      "component": "helpers",
+      "id": "validators",
+      "label": "Manifest, proofs, checks, sync",
+      "status": "modified"
+     },
+     {
+      "component": "helpers",
+      "id": "cli",
+      "label": "CLI and agent context",
+      "status": "modified"
+     },
+     {
+      "component": "helpers",
+      "id": "web",
+      "label": "Review page",
+      "status": "modified"
+     }
+    ],
+    "title": "Who uses the shared helpers"
+   }
+  ],
+  "proofs": [
+   {
+    "command": "npx vitest run",
+    "id": "suite-green",
+    "kind": "command",
+    "output": "Test Files  44 passed (44)\n     Tests  689 passed (689)",
+    "title": "The whole test suite still passes after the cleanup, with the same number of tests as on main"
+   }
+  ],
+  "review": "code",
+  "summary": "Nothing changes for the user: the CLI and the review page behave exactly as before. The code is smaller and easier to read, with unused parts removed and repeated helpers shared.",
+  "symbols": [
+   {
+    "endLine": 10,
+    "line": 1,
+    "name": "text.ts",
+    "path": "src/core/text.ts",
+    "summary": "Shared text helpers: plural, oneLine, fence, cmp, shortSha.",
+    "tests": [
+     {
+      "endLine": 85,
+      "explanation": "Unchanged behaviour of blockingCount, now imported from approval.ts.",
+      "line": 73,
+      "name": "counts open fix threads and fixed threads of any kind as blocking, never drafts",
+      "path": "tests/turn.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 6,
+    "line": 1,
+    "name": "json.ts",
+    "path": "src/core/json.ts",
+    "summary": "Shared JSON helpers for validators: Obj, isObj, show.",
+    "tests": []
+   },
+   {
+    "endLine": 98,
+    "line": 92,
+    "name": "decisionPending",
+    "path": "web/summary.ts",
+    "summary": "Uses sentThreadOn instead of its own copy of the check.",
+    "tests": [
+     {
+      "endLine": 216,
+      "explanation": "A decision still waits for the human until they act on it.",
+      "line": 190,
+      "name": "leaves an old note out, and counts not the agents' answers to a decision in For you: the decision waits for the human",
+      "path": "tests/web-summary.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 103,
+    "line": 102,
+    "name": "sentThreadOn",
+    "path": "web/summary.ts",
+    "summary": "Whether the viewer sent a thread on an attention point that is still there.",
+    "tests": []
+   },
+   {
+    "endLine": 118,
+    "line": 115,
+    "name": "pointAnswered",
+    "path": "web/summary.ts",
+    "summary": "Uses sentThreadOn; same result as before.",
+    "tests": [
+     {
+      "endLine": 513,
+      "explanation": "The answered pill still shows after a pick.",
+      "line": 487,
+      "name": "selects the viewer's pick from their choice draft, and says they answered",
+      "path": "tests/web-summary.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 576,
+    "line": 553,
+    "name": "summaryHTML",
+    "path": "web/summary.ts",
+    "summary": "Same blocks, with the comments that repeated their names removed.",
+    "tests": [
+     {
+      "endLine": 433,
+      "explanation": "The Summary still renders every block.",
+      "line": 408,
+      "name": "shows the description, the manifest summary, the attention points and the components",
+      "path": "tests/web-summary.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 68,
+    "line": 63,
+    "name": "lightboxShots",
+    "path": "web/overview.ts",
+    "summary": "Uses the shared SIDES list.",
+    "tests": [
+     {
+      "endLine": 263,
+      "explanation": "Before then after, as before.",
+      "line": 257,
+      "name": "offers before then after when the screenshot has both images",
+      "path": "tests/web-manifest.test.ts"
+     },
+     {
+      "endLine": 313,
+      "explanation": "Now checks mediaBodyHTML instead of the removed card.",
+      "line": 301,
+      "name": "shows images of different sizes side by side, labelled, with no buttons but the zoom, and a click enlarges each",
+      "path": "tests/web-manifest.test.ts"
+     },
+     {
+      "endLine": 362,
+      "explanation": "Drops its last assertion, which only checked the removed card wrapped the body.",
+      "line": 350,
+      "name": "wraps each item's body with a fingerprint that changes only when its view changes",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   }
+  ],
+  "version": 1
+ },
+ "revision": "70b226c5cc38932480279732173c778a8ca8c2fb",
+ "uid": "k6t3orm7ms"
+}

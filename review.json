@@ -1,0 +1,44 @@
+{
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "2a6mhecyhd"
+ },
+ "base": "main",
+ "createdAt": "2026-11-28T15:40:25.254Z",
+ "description": "A cleanup pass with no change in behaviour: remove code nothing calls any more, small helpers copied from file to file, and comments that repeat the code, so that the modules are easier to read.",
+ "head": "t3/refactor-cleanup-dead-code-1",
+ "maxRounds": 3,
+ "metaAt": "2026-11-28T15:40:25.254Z",
+ "participants": [
+  {
+   "agent": true,
+   "joinedAt": "2026-11-28T15:40:25.252Z",
+   "name": "owner",
+   "pid": "2a6mhecyhd",
+   "role": "owner"
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-28T15:40:39.667Z",
+   "name": "reviewer",
+   "pid": "rsjxwqqyf3",
+   "role": "reviewer"
+  }
+ ],
+ "revisions": [
+  {
+   "at": "2026-11-28T15:40:25.254Z",
+   "base": "a10f75917b03d8247194bbef3c8977f780029490",
+   "head": "de4eda7f3431e39281c86bbf939639c91ef1a486"
+  },
+  {
+   "at": "2026-11-28T15:53:59.716Z",
+   "base": "45f29cf83a0937911d4b14bf3c891fa27bec461a",
+   "head": "70b226c5cc38932480279732173c778a8ca8c2fb"
+  }
+ ],
+ "state": "open",
+ "title": "Clean up dead code and duplicated helpers",
+ "uid": "6uei2qik7e"
+}

@@ -1,0 +1,80 @@
+{
+ "at": "2026-11-28T15:47:23.808Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "level": "unsure",
+   "note": "Grepped every de-exported name in all non-TS files (scripts/install-global.mjs, build.mjs, package.json, docs/, skills/, README): no hit. package.json has no exports map, only bin dist/lr.js, which is bundled. The typecheck covers the tests.",
+   "text": "Removing export from file-local symbols assumes nothing outside the TypeScript sources imports them."
+  },
+  {
+   "answer": "verified",
+   "choice": "Keep the re-export in web/util.ts",
+   "kind": "decision",
+   "note": "Keeping the re-export holds: 11 web files import plural with esc etc. from ./util.ts, and web/util.ts is the web's own helper module, so one re-export line saves 11 extra imports. It is slightly against the branch's rule of importing from the defining module, but it's a reasonable exception. I'd keep it.",
+   "text": "web/util.ts keeps plural as a re-export of the shared helper, unlike the other re-exports this branch removes."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "rsjxwqqyf3"
+ },
+ "body": "The cleanup commit (de4eda7) is correct: every removed export has no caller left, the merged helpers are the same as the copies they replace (context.ts's plural gains a default for `many` and keeps its behaviour), sentThreadOn keeps the order and result of decisionPending and pointAnswered, and the shortSha calls give the same strings. One blocking problem is with the review, not the code: its base is a stale local `main` (a10f759, 190 commits behind origin/main), so the diff covers 123 files and 12.8k lines of already-merged work instead of the 40 files of this commit. I also found two small leftovers in the dedup and some double blank lines.",
+ "checks": [
+  {
+   "how": "read",
+   "result": "matches the summary; no change in behaviour found",
+   "what": "The whole diff of de4eda7 (src, web, tests) and the manifest's claims"
+  },
+  {
+   "how": "ran",
+   "result": "review base a10f759 is 190 commits behind origin/main; the real change is 40 files, +143/-178",
+   "what": "git rev-list main..origin/main and the diff against origin/main"
+  },
+  {
+   "how": "ran",
+   "result": "pass; dist/web/app.js 253.4kb as claimed",
+   "what": "npm run typecheck and npm run build"
+  },
+  {
+   "how": "ran",
+   "result": "689/689 pass twice; one run had 1 failure while a second vitest ran at the same time, not reproduced alone",
+   "what": "npx vitest run, three times"
+  },
+  {
+   "how": "read",
+   "result": "no reference outside the TypeScript sources",
+   "what": "grep for every de-exported name in .mjs/.js/.json/.md/.html files, scripts/, docs/ and package.json bin"
+  },
+  {
+   "how": "read",
+   "result": "no sha.slice left; three copies of oneLine (named flat) and one of isObj are still there",
+   "what": "grep for remaining copies of the shared helpers and for sha.slice(0, 8)"
+  },
+  {
+   "how": "read",
+   "result": "class no longer used; b-media id still comes from verification.ts",
+   "what": "grep for the removed .media CSS class and the b-media anchor"
+  }
+ ],
+ "comments": [],
+ "publication": "qv7m6axx57",
+ "reproduced": [
+  {
+   "id": "suite-green",
+   "result": "reproduced",
+   "title": "The whole test suite still passes after the cleanup, with the same number of tests as on main"
+  }
+ ],
+ "revision": "de4eda7f3431e39281c86bbf939639c91ef1a486",
+ "role": "reviewer",
+ "threads": [
+  "2mnvj6dxfk",
+  "6hqvj6o52c",
+  "hqsfq63iss",
+  "nc76r3zfij"
+ ],
+ "uid": "tnv3u4rx6a",
+ "verdict": "changes"
+}
