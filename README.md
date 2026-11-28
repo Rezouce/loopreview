@@ -74,8 +74,9 @@ lr serve          # opens http://127.0.0.1:4747
   creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
-- In the Summary tab, "Comment on the whole review" opens a general thread, for a finding
-  with no code line (a bug seen while testing the UI, a performance measure).
+- In the History tab, "Comment on the whole review" (on the Review card) opens a general thread, for a finding
+  with no code line (a bug seen while testing the UI, a performance measure). These threads
+  live in the History tab, under the thread list: the Summary does not show them.
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches
   a change.
 - Comments stay drafts until you submit, in one click and with no dialog: with comments,

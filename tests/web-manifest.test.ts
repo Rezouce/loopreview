@@ -181,6 +181,8 @@ describe("UI: references and targets", () => {
     expect(sameTarget({ type: "attention", index: 1 }, { type: "attention", index: 1 })).toBe(true);
     expect(sameTarget({ type: "media", id: "a" }, { type: "component", id: "a" })).toBe(false);
     expect(targetTab({ type: "summary" }, true)).toBe("summary");
+    expect(targetTab(REVIEW_TARGET, false)).toBe("history");
+    expect(targetTab(REVIEW_TARGET, true)).toBe("history");
     expect(targetTab({ type: "media", id: "x" }, true)).toBe("summary");
     expect(targetTab({ type: "component", id: "x" }, true)).toBe("architecture");
     expect(targetTab({ type: "component", id: "x" }, false)).toBe("summary");
@@ -200,7 +202,6 @@ describe("UI: references and targets", () => {
     expect(targetKey(REVIEW_TARGET)).toBe("review");
     expect(sameTarget(REVIEW_TARGET, { type: "review" })).toBe(true);
     expect(sameTarget(REVIEW_TARGET, { type: "summary" })).toBe(false);
-    expect(targetTab(REVIEW_TARGET, false)).toBe("summary");
     expect(targetShort(REVIEW_TARGET, null)).toBe("Whole review");
     expect(targetOrder(REVIEW_TARGET, null)).toBeLessThan(targetOrder({ type: "summary" }, null));
     const threads = [thread({ type: "review" }), thread({ type: "review" }, "resolved"), thread({ type: "summary" }), thread(undefined)];

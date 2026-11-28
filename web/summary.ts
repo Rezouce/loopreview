@@ -525,12 +525,6 @@ function pathHTML(ctx: SummaryCtx, steps: ReadingStep[]): string {
     .join("")}</ol></section>`;
 }
 
-function generalHTML(ctx: SummaryCtx) {
-  const list = ctx.block(REVIEW_TARGET);
-  if (!list) return "";
-  return `<section class="card blk" id="b-review"><div class="bh"><h2>Whole review</h2></div>${list}</section>`;
-}
-
 /**
  * When the owner last published: the latest revision or manifest. Not the review's updatedAt, which moves with every
  * write, the viewer's own (a file marked viewed, a draft).
@@ -579,7 +573,6 @@ export function summaryHTML(ctx: SummaryCtx): string {
   parts.push(subjectHTML(ctx));
   parts.push(forYouHTML(v, rows, ctx.anchor));
   if (mv) parts.push(staleBanner(mv));
-  parts.push(generalHTML(ctx));
 
   const kinds = rowsByKind(rows);
   const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
