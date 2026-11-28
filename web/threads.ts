@@ -13,6 +13,7 @@ export interface ThreadUi {
   manifest: Manifest | null;
   editId?: number;
   composer: () => string;
+  mediaUrl: (mediaId: string) => string;
 }
 
 export function lineLabel(t: { start: number; end: number; side: string }) {
@@ -50,13 +51,13 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
       ${mine ? `<span class="tools"><button class="lk" data-act="edit" data-tid="${t.id}">Edit</button><button class="lk" data-act="del" data-tid="${t.id}">Delete</button></span>` : ""}</div>
       ${t.quote ? `<div class="quote" style="margin:4px 0 6px">"${esc(t.quote)}"</div>` : ""}
       ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:4px 0 6px"><div class="sh">Commented code (revision ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
-      <div class="body">${md(first?.body ?? "")}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
+      <div class="body">${md(first?.body ?? "", ui.mediaUrl)}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
   t.comments.slice(1).forEach((c) => {
     const mineC = c.draft && sameActor(c.author, me);
     const act = c.action ? `<span class="act">${ACTION_TEXT[c.action]}${c.fixedIn ? ` in <span class="mono">${esc(c.fixedIn.slice(0, 8))}</span>` : ""}</span>` : "";
     h += `<div class="msg${c.draft ? " rdraft" : ""}"><div class="who">${who(c.author)}${act}${c.draft ? '<span class="pill k-warn">draft</span>' : `<span class="when">${ago(c.at)}</span>`}
       ${mineC ? `<span class="tools"><button class="lk" data-act="del-comment" data-tid="${t.id}" data-cid="${c.id}">Delete</button></span>` : ""}</div>
-      ${c.body ? `<div class="body">${md(c.body)}</div>` : ""}${c.suggestion !== undefined ? suggHTML(t, c.suggestion) : ""}</div>`;
+      ${c.body ? `<div class="body">${md(c.body, ui.mediaUrl)}</div>` : ""}${c.suggestion !== undefined ? suggHTML(t, c.suggestion) : ""}</div>`;
   });
   if (ui.reply?.tid === t.id) {
     const a = ui.reply.action;
@@ -97,7 +98,7 @@ export function composerHTML(c: ComposerView, me: Actor, where: string, code: st
     <div class="chead">${avatar(me, true)}<b>${c.editId ? "Edit comment" : "New comment"}</b><span class="mut">${esc(where)}</span></div>
     ${c.quote ? `<div class="quote">"${esc(c.quote)}"</div>` : ""}
     <div class="kinds">${KIND_ORDER.map((k, n) => `<button class="kchip k-${k}${c.kind === k ? " on" : ""}" data-act="kind" data-kind="${k}" title="Alt+${n + 1}">${KIND_LABEL[k]}</button>`).join("")}</div>
-    <textarea class="ta main-ta" placeholder="Your comment… (\`code\` and **bold** accepted)">${esc(c.text)}</textarea>
+    <textarea class="ta main-ta" placeholder="Your comment… (\`code\`, **bold** and pasted images accepted)">${esc(c.text)}</textarea>
     ${code !== null && c.sugg !== null ? `<div class="sedit"><div class="sh">Suggested code (replaces ${esc(code)})<button class="lk" data-act="sugg-off">Remove</button></div><textarea class="ta code-ta" spellcheck="false">${esc(c.sugg)}</textarea></div>` : ""}
     ${c.error ? `<div class="err" style="padding-top:6px">${esc(c.error)}</div>` : ""}
     <div class="cbar">${code !== null && c.sugg === null ? '<button class="btn" data-act="sugg-on">± Suggest code</button>' : ""}

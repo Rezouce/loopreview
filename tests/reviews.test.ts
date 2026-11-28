@@ -494,3 +494,27 @@ describe("Manifest", () => {
     expect(s).toMatchObject({ round: 0, needsHuman: null, readyForPr: false, approvedBy: [] });
   });
 });
+
+describe("Pasted images", () => {
+  it("stores an image once, by content, and gives agents its path", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const id = reviews.addImage(review.id, PNG);
+    expect(id).toMatch(/^[0-9a-f]{12}\.png$/);
+    expect(reviews.addImage(review.id, PNG)).toBe(id);
+    expect(readFileSync(reviews.mediaFile(review.id, id))).toEqual(PNG);
+    reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: `Broken layout:\n![image](media:${id})` });
+    const md = reviews.preview(review.id, claude, "changes");
+    expect(md).toContain(`![image](${join(reviews.store.dir, "media", String(review.id), id)})`);
+    expect(md).not.toContain("media:");
+  });
+
+  it("refuses what is not an image, and closed reviews", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    expect(() => reviews.addImage(review.id, Buffer.from("<svg/>"))).toThrow(/Not a PNG, JPEG, GIF or WebP/);
+    expect(() => reviews.addImage(review.id, Buffer.alloc(0))).toThrow(/empty/);
+    const mp4 = Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0]);
+    expect(() => reviews.addImage(review.id, mp4)).toThrow(/Not a PNG/);
+    reviews.setState(review.id, "closed");
+    expect(() => reviews.addImage(review.id, PNG)).toThrow();
+  });
+});

@@ -3,7 +3,7 @@ import http from "node:http";
 import { extname, join, normalize, sep } from "node:path";
 import * as g from "../core/git.ts";
 import { extOf } from "../core/manifest.ts";
-import { MEDIA_MIME } from "../core/media.ts";
+import { IMAGE_MAX_BYTES, MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
 import { shownReady } from "../core/approval.ts";
 import { browse, type Project, type Projects } from "../core/projects.ts";
@@ -46,6 +46,8 @@ const MIME: Record<string, string> = {
   ".map": "application/json",
   ...Object.fromEntries(Object.entries(MEDIA_MIME).map(([ext, type]) => [`.${ext}`, type])),
 };
+
+const IMAGE_UPLOAD = /^\/reviews\/(\d+)\/images$/;
 
 const CSP =
   "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; connect-src 'self'; script-src 'self'; frame-ancestors 'none'";
@@ -370,6 +372,12 @@ export function createServer(opts: ServerOptions): LocalServer {
       handle: (e, m, b) => ({ head: e.reviews.link(num(m[1]), req(b.branch, "branch")).head }),
     },
     {
+      method: "POST",
+      pattern: IMAGE_UPLOAD,
+      readOnly: true,
+      handle: (e, m, b) => ({ id: e.reviews.addImage(num(m[1]), b as Buffer) }),
+    },
+    {
       method: "GET",
       pattern: /^\/reviews\/(\d+)\/media\/([^/]+)$/,
       handle: (e, m) => {
@@ -401,8 +409,9 @@ export function createServer(opts: ServerOptions): LocalServer {
 
       if (url.pathname.startsWith("/api/")) {
         if (method !== "GET" && rq.headers["x-loopreview"] !== "1") throw new HttpError(403, "Missing x-loopreview header.");
-        const body = method === "GET" || method === "DELETE" ? {} : await readJson(rq);
         const pm = /^\/api\/p\/([0-9a-f]+)(\/.*)$/.exec(url.pathname);
+        const upload = method === "POST" && !!pm && IMAGE_UPLOAD.test(pm[2]!);
+        const body = method === "GET" || method === "DELETE" ? {} : upload ? await readBody(rq, IMAGE_MAX_BYTES, "Images are limited to 10 MB.") : await readJson(rq);
         let result: unknown;
         let changed: [string | null, number | null] = [null, null];
         let readOnly = method === "GET";
@@ -542,30 +551,29 @@ function sendFile(rq: http.IncomingMessage, rs: http.ServerResponse, f: RawFile)
     .pipe(rs);
 }
 
-function readJson(rq: http.IncomingMessage): Promise<any> {
+function readBody(rq: http.IncomingMessage, limit: number, tooLarge = "Request too large."): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];
     rq.on("data", (c: Buffer) => {
       size += c.length;
-      if (size > 4 * 1024 * 1024) {
-        reject(new HttpError(413, "Request too large."));
-        rq.destroy();
-        return;
-      }
-      chunks.push(c);
+      if (size <= limit) chunks.push(c);
+      else chunks.length = 0;
     });
-    rq.on("end", () => {
-      if (!chunks.length) return resolve({});
-      try {
-        const v = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        resolve(v && typeof v === "object" ? v : {});
-      } catch {
-        reject(new HttpError(400, "Invalid JSON."));
-      }
-    });
+    rq.on("end", () => (size > limit ? reject(new HttpError(413, tooLarge)) : resolve(Buffer.concat(chunks))));
     rq.on("error", reject);
   });
+}
+
+async function readJson(rq: http.IncomingMessage): Promise<any> {
+  const raw = await readBody(rq, 4 * 1024 * 1024);
+  if (!raw.length) return {};
+  try {
+    const v = JSON.parse(raw.toString("utf8"));
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    throw new HttpError(400, "Invalid JSON.");
+  }
 }
 
 function serveStatic(webDir: string | null, pathname: string, rs: http.ServerResponse) {

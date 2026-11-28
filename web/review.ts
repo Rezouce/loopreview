@@ -18,6 +18,7 @@ import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, target
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
+import { imageRef } from "../src/core/mediaref.ts";
 
 interface FileState extends FileDiffModel {
   idx: number;
@@ -762,7 +763,7 @@ export function mountReview(
       if (c && c.editId === undefined && c.f === fs.idx && c.b === i) h += composerHTML();
       const p = S.sending;
       if (p && p.f === fs.idx && p.b === i) {
-        h += `<div class="thread draft sending"><div class="msg"><div class="who">${who(me())}<span class="pill k-${p.kind}">${KIND_LABEL[p.kind]}</span><span class="when">Adding…</span></div><div class="body">${md(p.text)}</div></div></div>`;
+        h += `<div class="thread draft sending"><div class="msg"><div class="who">${who(me())}<span class="pill k-${p.kind}">${KIND_LABEL[p.kind]}</span><span class="when">Adding…</span></div><div class="body">${md(p.text, mediaUrl)}</div></div></div>`;
       }
     }
     return h;
@@ -771,6 +772,7 @@ export function mountReview(
   const editableKind = (k: Kind): Kind => (KIND_ORDER.includes(k) ? k : "suggest");
 
   const manifestData = () => S.data?.manifest?.current.data ?? null;
+  const mediaUrl = (mid: string) => api.mediaUrl(id, mid);
   const tui = (): ThreadUi => ({
     me: me(),
     isAuthor: isAuthor(),
@@ -780,6 +782,7 @@ export function mountReview(
     manifest: manifestData(),
     editId: S.composer?.editId,
     composer: composerHTML,
+    mediaUrl,
   });
   const threadHTML = (t: ThreadView) => renderThread(t, tui());
 
@@ -1022,7 +1025,7 @@ export function mountReview(
     return `<div class="ev"><span class="dot">✉</span><div><div class="line1">${who(x.author, true)}${what}
       <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
-      ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body)}</div>` : ""}
+      ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body, mediaUrl)}</div>` : ""}
       ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }
 
@@ -1183,6 +1186,7 @@ export function mountReview(
     const c = S.composer;
     if (!c) return;
     if (S.busy) return toast("A save is in progress: try again in a moment.");
+    if (uploading(c.text)) return toast("An image is still uploading: try again in a moment.");
     if (!c.text.trim() && !(c.sugg && c.sugg.trim())) {
       const el = $("[data-composer]");
       el?.classList.remove("shake");
@@ -1254,6 +1258,7 @@ export function mountReview(
     const r = S.reply;
     if (!r) return;
     if (S.busy) return toast("A save is in progress: try again in a moment.");
+    if (uploading(r.text)) return toast("An image is still uploading: try again in a moment.");
     if (!r.text.trim() && (!r.action || r.action === "dispute")) {
       r.error = r.action === "dispute" ? "Explain why you disagree." : "The reply is empty.";
       renderMain();
@@ -2019,6 +2024,14 @@ export function mountReview(
         renderLayer();
         break;
       }
+      case "cimg": {
+        const src = a.dataset.src;
+        if (!src) break;
+        S.lightbox = { shots: [{ side: "after", label: "", src, alt: a.dataset.alt || "image" }], i: 0 };
+        S.modal = "lightbox";
+        renderLayer();
+        break;
+      }
       case "lb-go":
         showShot(Number(a.dataset.i));
         break;
@@ -2173,6 +2186,46 @@ export function mountReview(
     }
   };
 
+  let uploads = 0;
+  const UPLOADING = /!\[Uploading image \d+…\]\(\)/;
+  const uploading = (text: string) => UPLOADING.test(text);
+
+  const pastedImage = (e: ClipboardEvent): File | null => {
+    const dt = e.clipboardData;
+    if (!dt || dt.getData("text/plain")) return null;
+    for (const item of dt.items) if (item.kind === "file" && item.type.startsWith("image/")) return item.getAsFile();
+    return null;
+  };
+
+  const onPaste = (e: ClipboardEvent) => {
+    const ta = e.target;
+    if (!(ta instanceof HTMLTextAreaElement) || !app.contains(ta)) return;
+    const sel = ta.matches("[data-composer] .main-ta") ? "[data-composer] .main-ta" : ta.matches(".reply .ta") ? ".reply .ta" : null;
+    if (!sel) return;
+    const file = pastedImage(e);
+    if (!file) return;
+    e.preventDefault();
+    const mark = `![Uploading image ${++uploads}…]()`;
+    ta.setRangeText(mark, ta.selectionStart, ta.selectionEnd, "end");
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    const swap = (text: string) => {
+      const cur = $<HTMLTextAreaElement>(sel);
+      if (cur?.value.includes(mark)) {
+        const at = cur.value.indexOf(mark);
+        cur.setRangeText(text, at, at + mark.length, cur === document.activeElement && cur.selectionStart >= at + mark.length ? "end" : "preserve");
+        cur.dispatchEvent(new Event("input", { bubbles: true }));
+      } else if (sel.startsWith("[data-composer]") && S.composer) S.composer.text = S.composer.text.replace(mark, text);
+      else if (S.reply) S.reply.text = S.reply.text.replace(mark, text);
+    };
+    api.uploadImage(id, file).then(
+      (r) => swap(imageRef(r.id)),
+      (err) => {
+        swap("");
+        toast(`Image not added: ${(err as Error).message}`, true);
+      },
+    );
+  };
+
   const onKey = (e: KeyboardEvent) => {
     if (trapTab(e)) return;
     const tg = e.target as HTMLElement;
@@ -2282,6 +2335,7 @@ export function mountReview(
   document.addEventListener("mouseover", onMouseOver);
   document.addEventListener("mouseup", onMouseUp);
   document.addEventListener("input", onInput);
+  document.addEventListener("paste", onPaste);
   document.addEventListener("keydown", onKey);
   window.addEventListener("resize", onResize);
 
@@ -2307,6 +2361,7 @@ export function mountReview(
       document.removeEventListener("mouseover", onMouseOver);
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("input", onInput);
+      document.removeEventListener("paste", onPaste);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
     },

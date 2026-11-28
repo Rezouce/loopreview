@@ -1,7 +1,31 @@
+import { IMAGE_REF } from "../src/core/mediaref.ts";
+
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function md(src: string): string {
+const inline = (h: string) =>
+  h
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/\bhttps?:\/\/[^\s<)]+/g, (u) => `<a href="${u}" target="_blank" rel="noreferrer noopener">${u}</a>`)
+    .replace(/\n/g, "<br>");
+
+function withImages(h: string, media?: (mediaId: string) => string): string {
+  let out = "";
+  let last = 0;
+  for (const m of h.matchAll(IMAGE_REF)) {
+    out += inline(h.slice(last, m.index));
+    const alt = m[1] || "image";
+    const src = media ? esc(media(m[2]!)) : "";
+    out += media
+      ? `<button class="cimg" data-act="cimg" data-src="${src}" data-alt="${alt}" title="Enlarge" aria-label="Enlarge the image: ${alt}"><img src="${src}" alt="${alt}" loading="lazy"></button>`
+      : `<span class="cimg-ph">[${alt}]</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + inline(h.slice(last));
+}
+
+export function md(src: string, media?: (mediaId: string) => string): string {
   const parts = src.split(/(```[\s\S]*?```|~~~~[\s\S]*?~~~~)/g);
   return parts
     .map((p, i) => {
@@ -9,11 +33,7 @@ export function md(src: string): string {
         const body = p.replace(/^(```|~~~~)[^\n]*\n?/, "").replace(/\n?(```|~~~~)$/, "");
         return `<pre class="mdpre">${esc(body)}</pre>`;
       }
-      return esc(p)
-        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-        .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-        .replace(/\bhttps?:\/\/[^\s<)]+/g, (u) => `<a href="${u}" target="_blank" rel="noreferrer noopener">${u}</a>`)
-        .replace(/\n/g, "<br>");
+      return withImages(esc(p), media);
     })
     .join("");
 }

@@ -256,6 +256,20 @@ describe("manifest API", () => {
     expect(Buffer.from(await part.arrayBuffer())).toEqual(PNG.subarray(8, 12));
   });
 
+  it("uploads a pasted image and serves it back", async () => {
+    const up = (body: Buffer, headers: Record<string, string> = { "x-loopreview": "1" }) =>
+      fetch(`${base}${P}/reviews/1/images`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers }, body: new Uint8Array(body) });
+    const res = await up(PNG);
+    expect(res.status).toBe(200);
+    const { id } = await res.json();
+    expect(id).toMatch(/^[0-9a-f]{12}\.png$/);
+    const got = await call("GET", `${P}/reviews/1/media/${id}`);
+    expect(Buffer.from(await got.arrayBuffer())).toEqual(PNG);
+    expect((await up(Buffer.from("not an image"))).status).toBe(400);
+    expect((await up(PNG, {})).status).toBe(403);
+    expect((await up(Buffer.alloc(10 * 1024 * 1024 + 2))).status).toBe(413);
+  });
+
   it("rejects malformed or unknown media ids", async () => {
     for (const bad of ["..%2F..%2Freviews%2F1.json", "a.png", `${mediaId}.svg`, mediaId.replace(".png", ".svg"), "ABCDEF012345.png"]) {
       const r = await call("GET", `${P}/reviews/1/media/${bad}`);

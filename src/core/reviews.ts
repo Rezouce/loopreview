@@ -9,7 +9,7 @@ import { mapRange } from "./linemap.ts";
 import {
   componentsTouched, formatIssues, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue, type ValidationResult,
 } from "./manifest.ts";
-import { importMedia, inspectMedia, isStoredMedia } from "./media.ts";
+import { importMedia, inspectMedia, isStoredMedia, storeImage } from "./media.ts";
 import type {
   Actor, ArchitectureState, Comment, CommentAction, FileDiff, FileView, Hunk, Kind, Manifest, ManifestVersion, ManifestView,
   ParticipantView, Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
@@ -551,6 +551,17 @@ export class Reviews {
     return file;
   }
 
+  addImage(id: number, content: Buffer): string {
+    assertOpen(this.get(id));
+    const res = storeImage(content, this.store.mediaDir(id));
+    if (!res.id) throw new ReviewError(res.error!, res.error!.includes("10 MB") ? 413 : 400);
+    return res.id;
+  }
+
+  mediaPath(r: Pick<Review, "id">) {
+    return (mediaId: string) => join(this.store.mediaDir(r.id), mediaId);
+  }
+
   addThread(id: number, actor: Actor, input: ThreadInput): Thread {
     const r = this.get(id);
     assertOpen(r);
@@ -691,6 +702,7 @@ export class Reviews {
       threads: d.threads,
       replies: d.replies,
       place: this.placer(r, lastRev(r).n),
+      mediaPath: this.mediaPath(r),
       scope: checkScope(scope),
       manifest: currentManifest(r)?.data ?? null,
     });
@@ -727,7 +739,7 @@ export class Reviews {
   }
 
   feedback(r: Review, round: Round): string {
-    return feedbackForRound(r, round, this.placer(r, round.revision));
+    return feedbackForRound(r, round, this.placer(r, round.revision), this.mediaPath(r));
   }
 
   placer(r: Review, n: number): Placer {

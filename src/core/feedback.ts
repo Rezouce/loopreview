@@ -1,5 +1,6 @@
 import { nameIn } from "./approval.ts";
 import { TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
+import { withImagePaths } from "./mediaref.ts";
 import type { Actor, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
@@ -49,6 +50,7 @@ export interface FeedbackInput {
   place?: Placer;
   scope?: RoundScope;
   manifest?: Manifest | null;
+  mediaPath?: (mediaId: string) => string;
 }
 
 const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, component: 4, node: 5 };
@@ -64,8 +66,9 @@ export function renderFeedback(i: FeedbackInput): string {
     : arch ? "architecture review request" : "owner's reply";
   const what = i.role === "author" ? authorWhat : VERDICT_LABEL[i.verdict];
   const name = (a: Actor) => nameIn(i.review.participants, a);
+  const text = (s: string) => (i.mediaPath ? withImagePaths(s, i.mediaPath) : s);
   out.push(`${i.review.head} → ${i.review.base} · revision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
-  if (i.body.trim()) out.push("", i.body.trim());
+  if (i.body.trim()) out.push("", text(i.body.trim()));
 
   type Item = { group: string; targeted: boolean; line: number; text: string };
   const items: Item[] = [];
@@ -86,7 +89,7 @@ export function renderFeedback(i: FeedbackInput): string {
       parts.push(`${fence(code)}${lang}`, code, fence(code));
     }
     if (t.quote) parts.push(`> "${t.quote}"`, "");
-    if (first?.body) parts.push(first.body);
+    if (first?.body) parts.push(text(first.body));
     if (first?.suggestion !== undefined) {
       parts.push("", `Suggested change (replaces ${lineLabel(pos)}):`, `${fence(first.suggestion)}${lang}`, first.suggestion, fence(first.suggestion));
     }
@@ -98,7 +101,7 @@ export function renderFeedback(i: FeedbackInput): string {
     const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (thread by ${name(t.author)})`];
     const root = t.comments[0]?.body.split("\n")[0];
     if (root) parts.push(`> ${root}`, "");
-    if (c.body) parts.push(c.body);
+    if (c.body) parts.push(text(c.body));
     if (c.fixedIn) parts.push(`Fixed in ${c.fixedIn.slice(0, 10)}.`);
     if (c.suggestion !== undefined) parts.push("", `${fence(c.suggestion)}${langOf(t.path)}`, c.suggestion, fence(c.suggestion));
     items.push({ ...slot(t, pos), text: parts.join("\n") });
@@ -129,7 +132,7 @@ export function renderFeedback(i: FeedbackInput): string {
   return out.join("\n") + "\n";
 }
 
-export function feedbackForRound(review: Review, round: Round, place?: Placer): string {
+export function feedbackForRound(review: Review, round: Round, place?: Placer, mediaPath?: (mediaId: string) => string): string {
   const threads = review.threads.filter((t) => round.threadIds.includes(t.id));
   const replies = round.commentRefs
     .map(([tid, cid]) => {
@@ -150,5 +153,6 @@ export function feedbackForRound(review: Review, round: Round, place?: Placer): 
     place,
     scope: round.scope,
     manifest: review.manifests?.at(-1)?.data ?? null,
+    mediaPath,
   });
 }

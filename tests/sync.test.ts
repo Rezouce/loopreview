@@ -86,14 +86,14 @@ function addReply(r: Review, t: Thread, o: { uid?: string; author: Actor; at: st
   return c;
 }
 
-function addRound(r: Review, o: { uid: string; author: Actor; at: string; threads?: Thread[]; replies?: [Thread, Comment][] }): Round {
+function addRound(r: Review, o: { uid: string; author: Actor; at: string; threads?: Thread[]; replies?: [Thread, Comment][]; body?: string }): Round {
   const x: Round = {
     id: r.nextId++,
     uid: o.uid,
     author: o.author,
     role: o.author.name === r.author.name ? "author" : "reviewer",
     verdict: "comment",
-    body: "",
+    body: o.body ?? "",
     at: o.at,
     revision: r.revisions.at(-1)!.n,
     threadIds: (o.threads ?? []).map((t) => t.id),
@@ -149,6 +149,14 @@ describe("export", () => {
     expect(all).not.toContain('"status"');
     expect(Object.keys(s.threads[0]!)).not.toContain("id");
     expect(s.threads[0]!.revision).toBe(H1);
+  });
+
+  it("exports the images pasted in published comments and rounds", () => {
+    const r = review();
+    const t = addThread(r, { uid: "tttttttttt", author: claude, at: at(1), body: "See ![image](media:aaaaaaaaaaaa.png)" });
+    addReply(r, t, { author: codex, at: at(2), body: "![image](media:bbbbbbbbbbbb.jpg)", draft: true });
+    addRound(r, { uid: "cccccccccc", author: claude, at: at(1), threads: [t], body: "![x](media:cccccccccccc.webp)" });
+    expect(snap(r).media).toEqual(["aaaaaaaaaaaa.png", "cccccccccccc.webp"]);
   });
 
   it("produces the same bytes whatever the local order", () => {
