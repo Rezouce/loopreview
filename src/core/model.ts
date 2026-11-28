@@ -81,6 +81,7 @@ export type ThreadTarget =
   | { type: "summary" }
   | { type: "attention"; index: number; text?: string }
   | { type: "media"; id: string }
+  | { type: "proof"; id: string }
   | { type: "component"; id: string }
   | { type: "node"; diagram: string; id: string };
 export interface Thread {
@@ -122,8 +123,22 @@ export interface Round {
   attention?: AttentionReply[];
   /** What a reviewer checked and how (see checks.ts); absent on rounds sent before checks existed. */
   checks?: RoundCheck[];
+  /** The owner's proofs the reviewer reproduced, or failed to (see proofs.ts); absent before proofs existed. */
+  reproduced?: ProofReproduction[];
   /** On a human approval: create the PR once the review is ready. Absent reads as false (ADR 0011). */
   createPrWhenReady?: boolean;
+}
+
+// A reviewer's attempt at one of the owner's proofs. `title` is the proof's title at the time: a proof that changed
+// since is a different claim, and needs to be reproduced again.
+export type ReproductionResult = "reproduced" | "failed";
+export const REPRODUCTION_RESULTS: ReproductionResult[] = ["reproduced", "failed"];
+
+export interface ProofReproduction {
+  id: string;
+  title: string;
+  result: ReproductionResult;
+  note?: string;
 }
 
 // How a reviewer checked something: read the code, ran a command or the tests, drove the UI in a browser, or
@@ -213,6 +228,45 @@ export interface ManifestMedia {
   after?: string;
 }
 
+// Evidence that the change works (ADR 0032): a before/after (a media item of the manifest), a test that fails on the
+// base and passes on the branch, or a command run end to end.
+export type ProofKind = "media" | "test" | "command";
+export const PROOF_KINDS: ProofKind[] = ["media", "test", "command"];
+
+export type RunResult = "pass" | "fail";
+export const RUN_RESULTS: RunResult[] = ["pass", "fail"];
+
+export interface ProofRun {
+  result: RunResult;
+  output?: string;
+}
+
+export interface ManifestProof {
+  id: string;
+  kind: ProofKind;
+  /** What the proof proves, in one line. */
+  title: string;
+  /** kind "media": the id of a media item of the manifest. */
+  media?: string;
+  /** kind "test": the test, then how it ran on the base and on the branch. */
+  test?: { path: string; name: string };
+  base?: ProofRun;
+  head?: ProofRun;
+  /** kind "command": what was run and its relevant output. */
+  command?: string;
+  output?: string;
+}
+
+/** A project check the owner ran before publishing (typecheck, build, tests). */
+export interface ManifestCheck {
+  name: string;
+  command?: string;
+  result: RunResult;
+  /** What the line shows in place of the name ("604 tests"). */
+  summary?: string;
+  output?: string;
+}
+
 /** A key file of a component: one path, with what changed in it in one line. */
 export interface ComponentKeyFile {
   path: string;
@@ -294,6 +348,10 @@ export interface Manifest {
   details?: string;
   attention?: ManifestAttention[];
   media?: ManifestMedia[];
+  /** Evidence that the change works, shown first in the Summary's Verification block (ADR 0032). */
+  proofs?: ManifestProof[];
+  /** The project checks the owner ran (typecheck, build, tests), on one line under the proofs. */
+  checks?: ManifestCheck[];
   components?: ManifestComponent[];
   diagrams?: ManifestDiagram[];
   symbols?: ManifestSymbol[];

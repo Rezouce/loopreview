@@ -69,7 +69,11 @@ lr serve          # opens http://127.0.0.1:4747
     ready) and what changed since your last visit, then the decisions the owner leaves to you
     ("To decide", with the options and the owner's choice), and the attention points with their
     threads.
-  - **Verification**: the screenshots and videos.
+  - **Verification**: the owner's proofs that the change works (before/after screenshots, a test
+    red on the base and green on the branch, a command run end to end), each with the reviewers who
+    reproduced it and a Comment button, then the project checks on one line (`✓ typecheck  ✓ build
+    ✓ 604 tests`) with their output folded. It warns when the branch changes UI files without any
+    screenshot.
   - **Components**: one card per component, with one sentence and the titles of the decisions and
     risks that live in it; supporting components (tests, docs) come after, under "Supporting". A
     click expands the card in place: its changes, its decisions and risks with their actions, its
@@ -84,7 +88,7 @@ lr serve          # opens http://127.0.0.1:4747
   creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
-- In the Summary tab, "Comment on the whole review" opens a general thread, for a finding
+- In the History tab, "Comment on the whole review" (on the Review card) opens a general thread, for a finding
   with no code line (a bug seen while testing the UI, a performance measure). These threads
   live in the History tab, under the thread list: the Summary does not show them.
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches

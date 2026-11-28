@@ -1,9 +1,10 @@
 import { nameIn } from "./approval.ts";
 import { ANSWER_LABEL, pointKey } from "./attention.ts";
 import { checkLine } from "./checks.ts";
+import { reproducedLine } from "./proofs.ts";
 import { pointLabel, TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
 import { withImagePaths } from "./mediaref.ts";
-import type { Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, Participant, Review, Round, RoundCheck, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
+import type { Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, Participant, ProofReproduction, Review, Round, RoundCheck, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
 
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
 const anchor: Placer = (t) => ({ path: t.path, start: t.start, end: t.end, side: t.side, outdated: false });
@@ -55,9 +56,10 @@ export interface FeedbackInput {
   mediaPath?: (mediaId: string) => string;
   attention?: AttentionReply[];
   checks?: RoundCheck[];
+  reproduced?: ProofReproduction[];
 }
 
-const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, component: 4, node: 5 };
+const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, proof: 3, component: 4, node: 5 };
 const targetOrder = (t: ThreadTarget) => TARGET_RANK[t.type] * 10_000 + (t.type === "attention" ? t.index : 0);
 
 export function renderFeedback(i: FeedbackInput): string {
@@ -73,6 +75,7 @@ export function renderFeedback(i: FeedbackInput): string {
   const text = (s: string) => (i.mediaPath ? withImagePaths(s, i.mediaPath) : s);
   out.push(`${i.review.head} → ${i.review.base} · revision ${i.revision} · ${name(i.author)}${i.author.agent ? " (agent)" : ""} · ${what}`);
   if (i.checks?.length) out.push("", "Checked:", "", ...i.checks.map(checkLine));
+  if (i.reproduced?.length) out.push("", "Proofs:", "", ...i.reproduced.map(reproducedLine));
   if (i.body.trim()) out.push("", text(i.body.trim()));
 
   type Item = { group: string; targeted: boolean; line: number; text: string };
@@ -130,7 +133,7 @@ export function renderFeedback(i: FeedbackInput): string {
       );
     }
   }
-  if (!items.length && !i.body.trim() && !i.attention?.length && !i.checks?.length) out.push("", "_No comments._");
+  if (!items.length && !i.body.trim() && !i.attention?.length && !i.checks?.length && !i.reproduced?.length) out.push("", "_No comments._");
 
   out.push("", "---");
   if (i.role === "reviewer") {
@@ -173,5 +176,6 @@ export function feedbackForRound(review: Review, round: Round, place?: Placer, m
     mediaPath,
     ...(round.attention?.length ? { attention: round.attention } : {}),
     ...(round.checks?.length ? { checks: round.checks } : {}),
+    ...(round.reproduced?.length ? { reproduced: round.reproduced } : {}),
   });
 }

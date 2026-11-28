@@ -31,6 +31,41 @@ describe("the summary of a manifest", () => {
     ]);
   });
 
+  it("refuses a summary of more than 2 sentences, without counting dots in numbers, file names or abbreviations", () => {
+    expect(summaryIssues("Exports the list. Opens it in a new tab! Is it fast? Yes.")).toEqual([
+      expect.stringMatching(/^expected at most 2 sentences \(got 4\): say what changes for the user, and put how it is built in the components' changes$/),
+    ]);
+    expect(summaryIssues("Exports the list.\n\nOpens it.\n\nCloses it.")).toEqual([expect.stringContaining("got 3")]);
+    // A list item or a line with no full stop is one sentence too.
+    expect(summaryIssues("The export:\n- adds CSV\n- adds JSON\n- opens a tab")).toEqual([expect.stringContaining("got 4")]);
+    expect(summaryIssues("Exports the list\nOpens it\nCloses it")).toEqual([expect.stringContaining("got 3")]);
+    expect(summaryIssues("The export:\n- adds CSV")).toEqual([]);
+    // A sentence wrapped by hand is still one: the next line is indented or starts in lowercase.
+    expect(
+      summaryIssues(
+        "Agents approving is no longer enough: the PR now waits for your\napproval, unless you switch on auto-approve. An agent woken up late\nabout something already handled is now told that nothing changed.",
+      ),
+    ).toEqual([]);
+    expect(summaryIssues("The export:\n- adds CSV and\n  JSON")).toEqual([]);
+    expect(summaryIssues("The export:\n- adds CSV and\n  JSON\n- opens a tab")).toEqual([expect.stringContaining("got 3")]);
+    expect(summaryIssues("Exports the list as CSV in about\n2 seconds instead of 10. It opens in a\n(new) tab.")).toEqual([]);
+    // A nested item counts, at any depth.
+    expect(summaryIssues("The export:\n- formats:\n    - CSV\n    - JSON\n\t- XML")).toEqual([expect.stringContaining("got 5")]);
+    for (const s of [
+      "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed.",
+      "Version 2.5 reads the package-lock.json of a branch, e.g. a lockfile bump. It shows 1.5 times more rows, i.e. every change.",
+      "Exports the list",
+    ]) {
+      expect(summaryIssues(s), s).toEqual([]);
+    }
+  });
+
+  it("refuses an lr command in the summary, naming it", () => {
+    expect(summaryIssues("Run lr publish twice and the page updates.")).toEqual([expect.stringMatching(/^no lr command in the summary \(found lr publish\): describe the effect for the user/)]);
+    expect(summaryIssues("The page updates (lr start-reviewing).")).toEqual([expect.stringContaining("found lr start-reviewing")]);
+    expect(summaryIssues("The page updates as the URL changes.")).toEqual([]);
+  });
+
   it("lets plain words through: slashes without an extension, file names alone, numbers and hex-looking words", () => {
     for (const s of [
       "Pick Auto, Unified or Side by side (v2/v3 lockfiles), and/or hide it.",
@@ -143,7 +178,7 @@ describe("cutting an older summary into a lead and the rest", () => {
   });
 });
 
-describe("the lead of the What changes card", () => {
+describe("the lead of the Subject card", () => {
   it("takes a short summary as written, and ignores the retired details", () => {
     const older = { summary: " Adds the export. ", details: "\nBuilt with a stream.\n" };
     expect(summaryLead(older)).toBe("Adds the export.");

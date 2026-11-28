@@ -1,4 +1,4 @@
-import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import type { CommentAction, FileView, Kind, LinePosition, ProofReproduction, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { componentSentence, targetExists, toTarget } from "../src/core/manifest.ts";
@@ -21,7 +21,7 @@ import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { generalCardHTML, noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -1357,7 +1357,7 @@ export function mountReview(
       ${banners.join("")}
       ${decisionHTML(d, S.acting, S.createPr)}
       ${participantsHTML(d)}
-      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}<button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span>Publication ${s.round}</span><span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
@@ -1382,6 +1382,12 @@ export function mountReview(
     });
   }
 
+  function reproducedHTML(list: ProofReproduction[]) {
+    return `<ul class="chks">${list
+      .map((p) => `<li><span class="pill ${p.result === "reproduced" ? "k-ok" : "k-fix"}">${p.result === "reproduced" ? "reproduced" : "not reproduced"}</span><span class="cwhat">${esc(p.title)}${p.note ? `<span class="cres"> → ${esc(p.note)}</span>` : ""}</span></li>`)
+      .join("")}</ul>`;
+  }
+
   function roundHTML(x: Round) {
     const arch = x.scope === "architecture";
     const what =
@@ -1394,6 +1400,7 @@ export function mountReview(
       <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
       ${x.checks?.length ? checksListHTML(x.checks) : ""}
+      ${x.reproduced?.length ? reproducedHTML(x.reproduced) : ""}
       ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body, mediaUrl)}</div>` : ""}
       ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }

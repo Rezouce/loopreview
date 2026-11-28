@@ -3,6 +3,7 @@ import {
 } from "./approval.ts";
 import * as g from "./git.ts";
 import { parseChecks } from "./checks.ts";
+import { parseReproduced, reproducibleProofs } from "./proofs.ts";
 import { ANSWER_SYNTAX, manifestOfPublication, NOTE_MAX, needsAnswers, pointKey, replyId, takesAnswer, unanswered } from "./attention.ts";
 import { ATTENTION_LABEL, formatIssues, kindOf, pointLabel, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
 import { importMedia } from "./media.ts";
@@ -28,9 +29,9 @@ const iso = () => new Date().toISOString();
 
 const CREATE_FIELDS = ["title", "base", "description", "autoApprove", "manifest"];
 const OWNER_FIELDS = ["manifest", "replies", "message"];
-const REVIEWER_FIELDS = ["publication", "verdict", "body", "checks", "comments", "replies", "attention"];
+const REVIEWER_FIELDS = ["publication", "verdict", "body", "checks", "reproduced", "comments", "replies", "attention"];
 const CREATE_ONLY = ["title", "base", "description", "autoApprove"];
-const REVIEWER_ONLY = ["publication", "verdict", "body", "checks", "comments", "attention"];
+const REVIEWER_ONLY = ["publication", "verdict", "body", "checks", "reproduced", "comments", "attention"];
 const OWNER_ONLY = ["manifest", "message"];
 
 type Form = "create" | "owner" | "reviewer";
@@ -385,6 +386,8 @@ export class Agents {
     for (const x of checked.issues) issues.add(x.path, x.message);
     const revision = pub?.revision ?? null;
     const reviewed = pub ? manifestOfPublication(r, pub) : null;
+    const repro = parseReproduced(o.reproduced, reproducibleProofs(reviewed?.data));
+    if (pub) for (const x of repro.issues) issues.add(x.path, x.message);
     const threads = this.reviewerComments(r, o, revision, reviewed, issues);
     const replies = this.reviewerReplies(r, p, o, issues);
     const attention = reviewerAnswers(o, reviewed?.data ?? null, pub !== null, issues);
@@ -422,6 +425,7 @@ export class Agents {
         replies,
         attention: attention ?? [],
         checks: checked.checks,
+        reproduced: repro.reproduced,
         ...(scope ? { scope } : {}),
       });
     });

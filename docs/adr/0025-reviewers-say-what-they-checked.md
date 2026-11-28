@@ -29,3 +29,8 @@ rounds behind "more". A human found it hard to read, a list of RAN / BROWSER / R
 repeated the History, which shows the same lines in each round. It is removed, with the lead cut out of a round's
 body that only it used. The rounds keep recording `checks` and the History keeps showing them; the coming
 Verification block of the Summary will reuse them.
+
+## Amended by ADR 0032
+
+A reviewer's round also takes `reproduced`, the owner's proofs it reproduced (or failed to), validated
+like `checks`. The proofs and their reproductions are shown in the Summary's Verification block.

@@ -1,12 +1,15 @@
 import type { Manifest } from "./model.ts";
 
-// The "What changes" card shows what changes for the user, and nothing of how it is built (ADR 0024): the
+// The Subject card of the Summary shows what changes for the user, and nothing of how it is built (ADR 0024): the
 // components carry that. A manifest written before the summary rules may say both in its summary: its first
 // paragraph, or its first sentences, become the lead and the rest is not shown. The retired `details` of an older
 // manifest is not shown either. Pure: shared by the CLI and the web UI (ADR 0013).
 
 /** The longest summary a manifest may carry, and the longest lead cut out of an older one. */
 export const SUMMARY_MAX = 300;
+
+/** The most sentences a published summary may have: it is read by a human before the code. */
+export const SUMMARY_SENTENCES = 2;
 
 export interface SummaryParts {
   /** Markdown shown: what changes for the user. */
