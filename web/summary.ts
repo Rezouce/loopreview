@@ -8,7 +8,8 @@ import { classifyRef } from "./overview.ts";
 import { componentsHTML, pointHomes } from "./components.ts";
 import { answersHTML } from "./answers.ts";
 import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
-import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
+import { type MediaState, refHTML, staleBanner } from "./overview.ts";
+import { verificationHTML } from "./verification.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
 import { STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
@@ -505,8 +506,7 @@ function contextHTML(desc: string, labelled: boolean, clamped: boolean, open: bo
 }
 
 // The Summary stacks four blocks in one column, most important first (ADR 0031). A block that is not built yet
-// holds its current equivalent: the attention points in For you, the media in Verification, the link to the
-// diagrams in Components.
+// holds its current equivalent: the attention points in For you, the link to the diagrams in Components.
 const blockHTML = (name: string, parts: string[]) => {
   const body = parts.filter(Boolean).join("");
   return body ? `<div class="scol sblk" data-block="${name}">${body}</div>` : "";
@@ -554,9 +554,9 @@ export function summaryHTML(ctx: SummaryCtx): string {
     risksHTML(ctx, kinds.risk),
   ]);
 
-  // Verification: the proofs.
-  const media = m?.media ?? [];
-  const verification = blockHTML("verification", [media.length ? mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media) : ""]);
+  // Verification: the proofs that the change works, then the project checks (ADR 0032); the media items are shown
+  // here, as proofs.
+  const verification = blockHTML("verification", [verificationHTML({ view: v, block: ctx.block, mediaUrl: ctx.mediaUrl, media: ctx.media, folds: ctx.folds })]);
 
   // Components: the map of the branch, zoomed in three levels (ADR 0031), with its diagrams in the Architecture tab.
   const byIndex = new Map(rows.map((x) => [x.index, x]));

@@ -46,6 +46,8 @@ export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): st
       return `Attention point ${t.index + 1}`;
     case "media":
       return `Media "${m?.media?.find((x) => x.id === t.id)?.title ?? t.id}"`;
+    case "proof":
+      return `Proof "${m?.proofs?.find((x) => x.id === t.id)?.title ?? t.id}"`;
     case "component":
       return `Component "${m?.components?.find((x) => x.id === t.id)?.name ?? t.id}"`;
     case "node": {
@@ -66,6 +68,8 @@ export function targetOrder(t: ThreadTarget, m: Manifest | null | undefined): nu
       return 1000 + t.index;
     case "media":
       return 2000 + idx(m?.media?.findIndex((x) => x.id === t.id));
+    case "proof":
+      return 1900 + idx(m?.proofs?.findIndex((x) => x.id === t.id));
     case "component":
       return 3000 + idx(m?.components?.findIndex((x) => x.id === t.id));
     case "node": {

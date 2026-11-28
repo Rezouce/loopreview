@@ -29,3 +29,8 @@ stacked them. One column gives one order to read in.
 
 The order is a rendering choice: nothing stored changes, and reviews written by earlier versions render in the
 new order (ADR 0011).
+
+## Amended by ADR 0032
+
+The Verification block holds the owner's proofs (media items among them) and the project checks, with who
+reproduced each proof, and warns when the branch changes UI files without a screenshot.
