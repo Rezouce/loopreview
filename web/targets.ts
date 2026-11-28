@@ -76,6 +76,15 @@ export function targetOrder(t: ThreadTarget, m: Manifest | null | undefined): nu
   }
 }
 
+/**
+ * The History tab's card of the threads on the whole review, in full with their composer (`block` renders them):
+ * the Summary does not show them. Nothing when there is no such thread and no composer on it.
+ */
+export function generalCardHTML(block: (target: ThreadTarget) => string): string {
+  const list = block(REVIEW_TARGET);
+  return list ? `<div class="card blk" id="b-review"><h2>Whole review</h2>${list}</div>` : "";
+}
+
 export const threadsOn = (threads: ThreadView[], target: ThreadTarget) =>
   threads.filter((t) => t.target && sameTarget(t.target, target));
 
