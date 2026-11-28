@@ -1,0 +1,84 @@
+{
+ "at": "2026-11-28T19:37:34.587Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "choice": "Default to data",
+   "kind": "decision",
+   "note": "kindOf defaults to data, and old manifests validate and render unchanged (existing diagram tests still pass). Defaulting is the right call: requiring a kind would reject every stored manifest at sync. The legend and context both show the kind, so a forgotten kind is visible to reviewers.",
+   "text": "A diagram without a kind is read as a data model. Existing manifests render as before, but an owner who forgets the kind on a flow gets it drawn top to bottom with plain arrows."
+  },
+  {
+   "answer": "verified",
+   "level": "breaking",
+   "note": "sync.ts readManifest calls validateManifest with c.keys unknown-field checks; on base the new diagram fields fail with \"unknown field\" (seen when running the proof test on base). Same as proofs/checks before.",
+   "text": "An older lr refuses a synced manifest whose diagrams use the new fields. lr sync validates stored manifests with the same unknown-field check as lr publish, so a teammate on an older version gets \"manifest rejected\". Proofs and checks already have this problem."
+  },
+  {
+   "answer": "verified",
+   "level": "unsure",
+   "note": "validateDiagrams only checks that proof ids exist and that a test is declared under some symbol; nothing ties the test to the node. Acceptable since reviewers are now asked to check diagrams against the code.",
+   "text": "\"Unproven\" counts only changed parts with no proof or test listed. The owner declares the evidence; lr checks the ids exist, not that the test really covers the step."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "6kqs2rvbie"
+ },
+ "body": "Read the whole diff (core validation, diagrams.ts, context, web drawing, targets, skills/ADR) and checked both diagrams against the code. Validation, the @diagram target (parse, resolve, label, section, tab, ordering) and the context section are consistent and tested. The breaking-risk claim about lr sync holds (sync.ts:434 runs validateManifest with the unknown-field check). Nothing blocking; three small suggestions: the ! marks also appear on the Before side, removed parts never count as unproven (worth one line in the ADR), and the model diagram misses Edge → Test.",
+ "checks": [
+  {
+   "how": "read",
+   "what": "The whole diff 9ddaaa9..8f670bb and the manifest's claims, symbols and diagrams"
+  },
+  {
+   "how": "ran",
+   "result": "typecheck clean, 697/697 tests pass",
+   "what": "npm run typecheck and npx vitest run --testTimeout=30000"
+  },
+  {
+   "how": "ran",
+   "result": "fails on base with the unknown-field errors quoted, passes on the branch",
+   "what": "The kinds-accepted test copied onto the base in a temporary worktree"
+  },
+  {
+   "how": "ran",
+   "result": "the modified node is marked unproven in both modes",
+   "what": "layoutInput on a flow with a modified node in Before and After modes (tsx script)"
+  },
+  {
+   "how": "read",
+   "result": "chip, ! marks, legend, stacked Before/After and Evidence panel match the code",
+   "what": "The architecture screenshot against architecture.ts and diagram.ts"
+  },
+  {
+   "how": "read",
+   "result": "a synced manifest goes through validateManifest, so an older lr rejects the new fields as stated",
+   "what": "src/core/sync.ts readManifest"
+  }
+ ],
+ "comments": [],
+ "publication": "ue7hnnega7",
+ "reproduced": [
+  {
+   "id": "kinds-accepted",
+   "result": "reproduced",
+   "title": "A flow and a states diagram are accepted, where main refused their fields"
+  },
+  {
+   "id": "architecture-ui",
+   "result": "reproduced",
+   "title": "In the real app, the flow reads left to right, unproven changes carry a !, and a node lists its proof and test"
+  }
+ ],
+ "revision": "8f670bba7d57230405ec121df340f46984a1e3db",
+ "role": "reviewer",
+ "threads": [
+  "6kl6u5onzs",
+  "i5mbwtcysd",
+  "nzfmywddvm"
+ ],
+ "uid": "wttp54s3et",
+ "verdict": "approve"
+}

@@ -1,0 +1,55 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "6kqs2rvbie"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T19:37:34.587Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "6kqs2rvbie"
+   },
+   "body": "A removed node or edge is never unproven and never counted as a change in the chip (\"3 of 5 changes\"). Removing a branch (say the \"if invalid\" path) is a behavior change that can deserve a test as much as adding one. Is excluding `removed` deliberate? If so, ADR 0033 only says unchanged parts are exempt; a sentence on removed parts would make the rule explicit.",
+   "uid": "mxbk2vy2bb"
+  },
+  {
+   "at": "2026-11-28T19:38:52.924Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "dgi3dyah36"
+   },
+   "body": "Deliberate: a removed part is gone from the code the evidence is about, and the effect of a removal shows on the parts that remain (the step that now refuses, the branch that replaced it). ADR 0033 now says so, with the Before drawing carrying no mark for the same reason (c24f54c).",
+   "uid": "rq7pgkonjf"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:41:16.813Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "6kqs2rvbie"
+   },
+   "body": "The reasoning holds, and the ADR now makes the rule explicit.",
+   "uid": "6b3gmkzx4h"
+  }
+ ],
+ "createdAt": "2026-11-28T19:37:34.587Z",
+ "end": 13,
+ "kind": "question",
+ "path": "src/core/diagrams.ts",
+ "revision": "8f670bba7d57230405ec121df340f46984a1e3db",
+ "sha": "8f670bba7d57230405ec121df340f46984a1e3db",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 13,
+   "text": "  return owesEvidence(m) && (p.status === \"added\" || p.status === \"modified\") && !hasEvidence(p);"
+  }
+ ],
+ "start": 13,
+ "uid": "i5mbwtcysd"
+}

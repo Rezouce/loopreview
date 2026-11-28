@@ -1,0 +1,28 @@
+{
+ "at": "2026-11-28T19:38:52.924Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "dgi3dyah36"
+ },
+ "body": "Answers the three threads: no ! on the Before drawing, removed parts explained in ADR 0033, Edge → Test added to the model diagram.",
+ "comments": [
+  [
+   "6kl6u5onzs",
+   "kycmhs5ij6"
+  ],
+  [
+   "i5mbwtcysd",
+   "rq7pgkonjf"
+  ],
+  [
+   "nzfmywddvm",
+   "wsxw3n6b6a"
+  ]
+ ],
+ "revision": "c24f54cae53df2b1b2b5172cd7521bce0174e7e3",
+ "role": "author",
+ "threads": [],
+ "uid": "zum35tcclp",
+ "verdict": "comment"
+}

@@ -1,0 +1,53 @@
+{
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "dgi3dyah36"
+ },
+ "base": "main",
+ "createdAt": "2026-11-28T19:33:07.808Z",
+ "description": "The owner's diagrams all looked the same: the reader could not tell what an arrow meant, and nothing showed what was proven. ADR 0033 gives diagrams a kind (data model, flow, states) and puts the proofs and tests on them, so a human understands the task faster and reviewers know where to look.",
+ "head": "t3/extend-task-graph-types",
+ "maxRounds": 3,
+ "metaAt": "2026-11-28T19:33:07.808Z",
+ "participants": [
+  {
+   "agent": true,
+   "joinedAt": "2026-11-28T19:33:07.805Z",
+   "name": "owner",
+   "pid": "dgi3dyah36",
+   "role": "owner"
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-28T19:33:31.821Z",
+   "name": "reviewer",
+   "pid": "6kqs2rvbie",
+   "role": "reviewer"
+  }
+ ],
+ "pr": {
+  "at": "2026-11-28T20:23:24.183Z",
+  "url": "https://github.com/Rezouce/loopreview/pull/75"
+ },
+ "revisions": [
+  {
+   "at": "2026-11-28T19:33:07.808Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "8f670bba7d57230405ec121df340f46984a1e3db"
+  },
+  {
+   "at": "2026-11-28T19:38:52.316Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "c24f54cae53df2b1b2b5172cd7521bce0174e7e3"
+  },
+  {
+   "at": "2026-11-28T20:16:20.300Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "f0f84f29329ae85f051dd7a5727e2f5b8f2024ce"
+  }
+ ],
+ "state": "open",
+ "title": "Diagrams with a kind and their evidence",
+ "uid": "cblyrdlmxw"
+}

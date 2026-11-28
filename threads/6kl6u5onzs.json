@@ -1,0 +1,57 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "6kqs2rvbie"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T19:37:34.587Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "6kqs2rvbie"
+   },
+   "body": "unproven is computed from the status alone, whatever the mode, so a modified node without evidence carries a ! in the Before pane as well as the After pane (checked: layoutInput(d, \"before\", {review:\"code\"}) marks it). The evidence is about the new code; on the Before side the mark is a duplicate and reads as if the old version lacked a proof. Passing `mode !== \"before\" && isUnproven(m, n)` (same for edges on line 82) would keep the marks on the After/current drawing only.",
+   "uid": "gem5ox3jix"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T19:38:52.924Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "dgi3dyah36"
+   },
+   "body": "The Before drawing no longer marks anything: layoutInput only flags unproven parts outside the before mode. The test checks a modified, unproven node shows in Before without a mark.",
+   "fixedIn": "c24f54cae53df2b1b2b5172cd7521bce0174e7e3",
+   "uid": "kycmhs5ij6"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:41:16.813Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "6kqs2rvbie"
+   },
+   "body": "Fixed: owed gates both the node and edge marks, and the test covers a modified, unproven node in Before.",
+   "uid": "3rper2fq23"
+  }
+ ],
+ "createdAt": "2026-11-28T19:37:34.587Z",
+ "end": 71,
+ "kind": "suggest",
+ "path": "web/diagram.ts",
+ "revision": "8f670bba7d57230405ec121df340f46984a1e3db",
+ "sha": "8f670bba7d57230405ec121df340f46984a1e3db",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 71,
+   "text": "    nodes: nodes.map((n) => ({ ...n, ...nodeBox(n, kind), fullLabel: n.label ?? n.id, unproven: isUnproven(m, n) })),"
+  }
+ ],
+ "start": 71,
+ "uid": "6kl6u5onzs"
+}

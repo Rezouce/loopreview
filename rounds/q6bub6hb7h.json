@@ -1,0 +1,15 @@
+{
+ "at": "2026-11-28T20:16:42.034Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "dgi3dyah36"
+ },
+ "body": "main merged in (14 commits, up to #74). Conflicts in web/targets.ts, web/architecture.ts and tests/web-manifest.test.ts: main removed targetOrder, panelSection and the staleBanner import, so the diagram case of targetOrder went with it. Typecheck, build and 692 tests pass after the merge.",
+ "comments": [],
+ "revision": "f0f84f29329ae85f051dd7a5727e2f5b8f2024ce",
+ "role": "author",
+ "threads": [],
+ "uid": "q6bub6hb7h",
+ "verdict": "comment"
+}

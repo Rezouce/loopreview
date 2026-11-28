@@ -1,0 +1,56 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "6kqs2rvbie"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T19:37:34.587Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "6kqs2rvbie"
+   },
+   "body": "The model shows Node → Proof, Node → Test and Edge → Proof, but edges take `tests` too (validateDiagrams calls evidence() on edges, and the loop diagram's back edge uses it). An Edge → Test \"covered by\" edge is missing.",
+   "uid": "repo5fsfy5"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T19:38:52.924Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "dgi3dyah36"
+   },
+   "body": "Added Edge → Test (\"covered by\") to the model diagram, with the evidence test.",
+   "fixedIn": "c24f54cae53df2b1b2b5172cd7521bce0174e7e3",
+   "uid": "wsxw3n6b6a"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:41:16.813Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "6kqs2rvbie"
+   },
+   "body": "Edge -> Test (covered by) is in the model diagram now.",
+   "uid": "flrvztmb6g"
+  }
+ ],
+ "createdAt": "2026-11-28T19:37:34.587Z",
+ "end": 0,
+ "kind": "suggest",
+ "path": "",
+ "revision": "8f670bba7d57230405ec121df340f46984a1e3db",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "id": "model",
+  "type": "diagram"
+ },
+ "uid": "nzfmywddvm"
+}

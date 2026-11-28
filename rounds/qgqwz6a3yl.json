@@ -1,0 +1,48 @@
+{
+ "at": "2026-11-28T19:41:16.813Z",
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "6kqs2rvbie"
+ },
+ "body": "Checked the three fixes in c24f54c. layoutInput now skips the unproven mark in Before mode for both nodes and edges, and the new test would have failed on revision 1 (db is modified with no evidence). ADR 0033 now states why removed parts are exempt. The model diagram has Edge -> Test. Full suite and typecheck pass. Nothing blocking remains.",
+ "checks": [
+  {
+   "how": "read",
+   "result": "all three threads addressed",
+   "what": "The diff since revision 1 (web/diagram.ts, ADR 0033, web-manifest test) and the updated model diagram"
+  },
+  {
+   "how": "ran",
+   "result": "697 tests pass, typecheck clean",
+   "what": "npx vitest run --testTimeout=30000 and npm run typecheck at c24f54c"
+  }
+ ],
+ "comments": [
+  [
+   "6kl6u5onzs",
+   "3rper2fq23"
+  ],
+  [
+   "i5mbwtcysd",
+   "6b3gmkzx4h"
+  ],
+  [
+   "nzfmywddvm",
+   "flrvztmb6g"
+  ]
+ ],
+ "publication": "zum35tcclp",
+ "reproduced": [
+  {
+   "id": "kinds-accepted",
+   "result": "reproduced",
+   "title": "A flow and a states diagram are accepted, where main refused their fields"
+  }
+ ],
+ "revision": "c24f54cae53df2b1b2b5172cd7521bce0174e7e3",
+ "role": "reviewer",
+ "threads": [],
+ "uid": "qgqwz6a3yl",
+ "verdict": "approve"
+}

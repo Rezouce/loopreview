@@ -1,0 +1,998 @@
+{
+ "at": "2026-11-28T19:38:52.924Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "dgi3dyah36"
+ },
+ "data": {
+  "attention": [
+   {
+    "choice": "Default to data",
+    "kind": "decision",
+    "options": [
+     "Default to data",
+     "Require the kind on every new diagram"
+    ],
+    "refs": [
+     "manifest"
+    ],
+    "text": "A diagram without a kind is read as a data model. Existing manifests render as before, but an owner who forgets the kind on a flow gets it drawn top to bottom with plain arrows."
+   },
+   {
+    "kind": "risk",
+    "level": "breaking",
+    "refs": [
+     "src/core/sync.ts:434",
+     "manifest"
+    ],
+    "text": "An older lr refuses a synced manifest whose diagrams use the new fields. lr sync validates stored manifests with the same unknown-field check as lr publish, so a teammate on an older version gets \"manifest rejected\". Proofs and checks already have this problem."
+   },
+   {
+    "kind": "risk",
+    "level": "unsure",
+    "refs": [
+     "context",
+     "src/core/diagrams.ts#isUnproven"
+    ],
+    "text": "\"Unproven\" counts only changed parts with no proof or test listed. The owner declares the evidence; lr checks the ids exist, not that the test really covers the step."
+   }
+  ],
+  "checks": [
+   {
+    "command": "npm run typecheck",
+    "name": "typecheck",
+    "result": "pass"
+   },
+   {
+    "command": "npm run build",
+    "name": "build",
+    "result": "pass"
+   },
+   {
+    "command": "npx vitest run --testTimeout=30000",
+    "name": "tests",
+    "output": "Test Files  44 passed (44)\nTests  697 passed (697)\nWith the default 5 s timeout, 5 to 11 git-heavy tests (agents, cli, decision, share) time out on this machine; they pass when run alone or with 30 s.",
+    "result": "pass",
+    "summary": "697 tests"
+   }
+  ],
+  "components": [
+   {
+    "changes": [
+     "A diagram takes kind: data (the default), flow or states; a flow's nodes and edges take a type, a state may be initial or final.",
+     "A branch needs its condition and a transition its event; a field of one kind on another kind is refused.",
+     "In a code review, nodes and edges list proofs and tests; unknown ids and undeclared tests are refused, and an architecture review takes none.",
+     "A diagram is a thread target: @diagram:<id>."
+    ],
+    "files": [
+     {
+      "note": "validateDiagrams, and the @diagram target",
+      "path": "src/core/manifest.ts"
+     },
+     {
+      "note": "DiagramKind, node and edge types, DiagramEvidence",
+      "path": "src/core/model.ts"
+     },
+     "src/core/feedback.ts"
+    ],
+    "id": "manifest",
+    "name": "Diagram kinds in the manifest",
+    "status": "modified",
+    "summary": "lr publish accepts a diagram's kind, its node and edge types, and the proofs and tests that cover each part."
+   },
+   {
+    "changes": [
+     "Flow and states read left to right and stack Before above After; a data model keeps top to bottom and two columns.",
+     "A node's type is its shape (pointed sides, end bars, round ends, initial dot, double border), never a color or a dash.",
+     "Unproven parts carry a !, the header counts them, the legend lists the shapes used.",
+     "A node's panel lists its proofs (jump to the Summary) and tests (jump to the code); a diagram has its own Comment button and threads."
+    ],
+    "files": [
+     {
+      "note": "Layout by kind, shapes, unproven marks",
+      "path": "web/diagram.ts"
+     },
+     {
+      "note": "Evidence chip, legend, Evidence panel, diagram threads",
+      "path": "web/architecture.ts"
+     },
+     "web/style.css",
+     "web/review.ts",
+     "web/targets.ts"
+    ],
+    "id": "drawing",
+    "name": "Architecture tab",
+    "status": "modified",
+    "summary": "Draws each diagram by its kind and marks the changes no proof or test covers."
+   },
+   {
+    "changes": [
+     "A Diagrams section gives each diagram's kind, its @diagram target and its unproven parts.",
+     "The reviewer is asked to check the drawing against the code; the owner to give unproven parts their evidence."
+    ],
+    "dependsOn": [
+     "manifest"
+    ],
+    "files": [
+     {
+      "note": "diagramsSection and the diagrams of ContextData",
+      "path": "src/core/context.ts"
+     },
+     {
+      "note": "Pure rules: kind default, unproven, counts",
+      "path": "src/core/diagrams.ts"
+     }
+    ],
+    "id": "context",
+    "name": "Agent context",
+    "status": "modified",
+    "summary": "Lists each diagram with its target and its unproven parts, for reviewers to check against the code."
+   },
+   {
+    "changes": [
+     "ADR 0033 records the kinds, the evidence and the reviewers' check.",
+     "The owner skill gets a \"Choosing diagrams\" section and a flow in its example; the reviewer skill checks diagrams and knows @diagram."
+    ],
+    "files": [
+     "docs/**",
+     "skills/**",
+     "GLOSSARY.md"
+    ],
+    "id": "docs",
+    "name": "Skills, ADR and glossary",
+    "status": "modified",
+    "summary": "Tells owners which diagrams to draw and reviewers how to check them.",
+    "supporting": true
+   },
+   {
+    "files": [
+     "tests/**"
+    ],
+    "id": "tests",
+    "name": "Tests",
+    "status": "modified",
+    "summary": "Cover validation, drawing, evidence and the agent context.",
+    "supporting": true
+   }
+  ],
+  "diagrams": [
+   {
+    "edges": [
+     {
+      "from": "owner",
+      "label": "lr publish",
+      "status": "unchanged",
+      "to": "validate"
+     },
+     {
+      "from": "validate",
+      "label": "if refused",
+      "status": "modified",
+      "tests": [
+       {
+        "name": "refuses a kind's fields on another kind, and a branch or a transition without its label",
+        "path": "tests/manifest.test.ts"
+       }
+      ],
+      "to": "owner",
+      "type": "back"
+     },
+     {
+      "from": "validate",
+      "label": "if valid",
+      "status": "modified",
+      "to": "draw",
+      "type": "branch"
+     },
+     {
+      "from": "validate",
+      "label": "if valid",
+      "status": "added",
+      "to": "context",
+      "type": "branch"
+     },
+     {
+      "from": "context",
+      "status": "added",
+      "to": "reviewer"
+     },
+     {
+      "from": "reviewer",
+      "label": "@node, @diagram threads",
+      "status": "added",
+      "to": "draw"
+     }
+    ],
+    "id": "loop",
+    "kind": "flow",
+    "nodes": [
+     {
+      "id": "owner",
+      "label": "Owner writes diagrams",
+      "status": "modified",
+      "type": "human"
+     },
+     {
+      "component": "manifest",
+      "id": "validate",
+      "label": "Valid kind and evidence?",
+      "proofs": [
+       "kinds-accepted"
+      ],
+      "status": "modified",
+      "tests": [
+       {
+        "name": "accepts a flow and a states diagram with their node and edge types",
+        "path": "tests/manifest.test.ts"
+       },
+       {
+        "name": "refuses a kind's fields on another kind, and a branch or a transition without its label",
+        "path": "tests/manifest.test.ts"
+       },
+       {
+        "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+        "path": "tests/manifest.test.ts"
+       }
+      ],
+      "type": "decision"
+     },
+     {
+      "component": "drawing",
+      "id": "draw",
+      "label": "Architecture tab draws it",
+      "proofs": [
+       "architecture-ui"
+      ],
+      "status": "modified",
+      "tests": [
+       {
+        "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+        "path": "tests/web-manifest.test.ts"
+       },
+       {
+        "name": "shows the evidence in the diagram header, the legend and the node panel",
+        "path": "tests/web-manifest.test.ts"
+       }
+      ]
+     },
+     {
+      "component": "context",
+      "id": "context",
+      "label": "Reviewer context lists it",
+      "status": "added",
+      "tests": [
+       {
+        "name": "lists the diagrams with their target and unproven parts, to check against the code",
+        "path": "tests/agents.test.ts"
+       }
+      ]
+     },
+     {
+      "id": "reviewer",
+      "label": "Reviewer checks it",
+      "status": "modified",
+      "type": "human"
+     }
+    ],
+    "title": "From the owner's diagram to the reviewer's check"
+   },
+   {
+    "edges": [
+     {
+      "from": "Diagram",
+      "label": "has",
+      "status": "unchanged",
+      "to": "Node"
+     },
+     {
+      "from": "Diagram",
+      "label": "has",
+      "status": "unchanged",
+      "to": "Edge"
+     },
+     {
+      "from": "Node",
+      "label": "proven by",
+      "status": "added",
+      "tests": [
+       {
+        "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+        "path": "tests/manifest.test.ts"
+       }
+      ],
+      "to": "Proof"
+     },
+     {
+      "from": "Node",
+      "label": "covered by",
+      "status": "added",
+      "tests": [
+       {
+        "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+        "path": "tests/manifest.test.ts"
+       }
+      ],
+      "to": "Test"
+     },
+     {
+      "from": "Edge",
+      "label": "proven by",
+      "status": "added",
+      "tests": [
+       {
+        "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+        "path": "tests/manifest.test.ts"
+       }
+      ],
+      "to": "Proof"
+     },
+     {
+      "from": "Edge",
+      "label": "covered by",
+      "status": "added",
+      "tests": [
+       {
+        "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+        "path": "tests/manifest.test.ts"
+       }
+      ],
+      "to": "Test"
+     }
+    ],
+    "id": "model",
+    "nodes": [
+     {
+      "component": "manifest",
+      "id": "Diagram",
+      "note": "kind: data, flow, states",
+      "status": "modified",
+      "tests": [
+       {
+        "name": "accepts a flow and a states diagram with their node and edge types",
+        "path": "tests/manifest.test.ts"
+       }
+      ]
+     },
+     {
+      "component": "manifest",
+      "id": "Node",
+      "note": "type, initial, final",
+      "status": "modified",
+      "tests": [
+       {
+        "name": "refuses a kind's fields on another kind, and a branch or a transition without its label",
+        "path": "tests/manifest.test.ts"
+       }
+      ]
+     },
+     {
+      "component": "manifest",
+      "id": "Edge",
+      "note": "type, required label",
+      "status": "modified",
+      "tests": [
+       {
+        "name": "refuses a kind's fields on another kind, and a branch or a transition without its label",
+        "path": "tests/manifest.test.ts"
+       }
+      ]
+     },
+     {
+      "id": "Proof",
+      "status": "unchanged"
+     },
+     {
+      "id": "Test",
+      "label": "Declared test",
+      "status": "unchanged"
+     }
+    ],
+    "title": "What a diagram holds"
+   }
+  ],
+  "media": [
+   {
+    "after": "157d3a251533.png",
+    "caption": "A demo review: the flow stacked Before/After, the \"3 of 5 changes unproven\" chip, the ! marks, the legend, and the Evidence panel of a decision node.",
+    "id": "architecture",
+    "title": "Architecture tab with a flow, states and a node's evidence"
+   }
+  ],
+  "proofs": [
+   {
+    "base": {
+     "output": "AssertionError: expected [ …(10) ] to deeply equal []\n+     \"message\": \"unknown field (expected: id, title, description, nodes, edges)\",\n+     \"path\": \"diagrams[0].kind\",\n+     \"message\": \"unknown field (expected: id, label, status, component, note)\",\n+     \"path\": \"diagrams[0].nodes[0].type\",",
+     "result": "fail"
+    },
+    "head": {
+     "output": "Tests  1 passed | 43 skipped (44)",
+     "result": "pass"
+    },
+    "id": "kinds-accepted",
+    "kind": "test",
+    "test": {
+     "name": "accepts a flow and a states diagram with their node and edge types",
+     "path": "tests/manifest.test.ts"
+    },
+    "title": "A flow and a states diagram are accepted, where main refused their fields"
+   },
+   {
+    "id": "architecture-ui",
+    "kind": "media",
+    "media": "architecture",
+    "title": "In the real app, the flow reads left to right, unproven changes carry a !, and a node lists its proof and test"
+   }
+  ],
+  "review": "code",
+  "summary": "The Architecture tab now draws flows and state machines, not only data models, and marks every change no proof or test covers. Reviewers are asked to check each diagram against the code.",
+  "symbols": [
+   {
+    "endLine": 4,
+    "line": 4,
+    "name": "kindOf",
+    "path": "src/core/diagrams.ts",
+    "summary": "A diagram without a kind is a data model.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "The flow is laid out left to right and the data diagram without kind top to bottom.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 7,
+    "line": 7,
+    "name": "owesEvidence",
+    "path": "src/core/diagrams.ts",
+    "summary": "Only a code review owes evidence.",
+    "tests": [
+     {
+      "endLine": 200,
+      "explanation": "An architecture review counts no unproven part.",
+      "line": 192,
+      "name": "counts the changed parts nothing proves, only in a code review",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 14,
+    "line": 12,
+    "name": "isUnproven",
+    "path": "src/core/diagrams.ts",
+    "summary": "A changed part with no proof or test, in a code review.",
+    "tests": [
+     {
+      "endLine": 200,
+      "explanation": "A modified node without evidence is unproven, an unchanged one is not.",
+      "line": 192,
+      "name": "counts the changed parts nothing proves, only in a code review",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 28,
+    "line": 22,
+    "name": "unprovenParts",
+    "path": "src/core/diagrams.ts",
+    "summary": "Names the unproven nodes and edges for an agent.",
+    "tests": [
+     {
+      "endLine": 469,
+      "explanation": "The context names a node by its id and an edge as \"Build rows → write (rows)\".",
+      "line": 443,
+      "name": "lists the diagrams with their target and unproven parts, to check against the code",
+      "path": "tests/agents.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 35,
+    "line": 31,
+    "name": "evidenceCount",
+    "path": "src/core/diagrams.ts",
+    "summary": "Counts the changed parts and the unproven ones.",
+    "tests": [
+     {
+      "endLine": 200,
+      "explanation": "6 changed parts, 3 unproven; 0 unproven in an architecture review.",
+      "line": 192,
+      "name": "counts the changed parts nothing proves, only in a code review",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 467,
+    "line": 361,
+    "name": "validateManifest",
+    "path": "src/core/manifest.ts",
+    "summary": "Hands the diagrams to validateDiagrams.",
+    "tests": [
+     {
+      "endLine": 243,
+      "explanation": "The earlier diagram errors keep their paths.",
+      "line": 226,
+      "name": "checks the diagrams: nodes required, known component and endpoints",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 549,
+    "line": 470,
+    "name": "validateDiagrams",
+    "path": "src/core/manifest.ts",
+    "summary": "Checks kinds, node and edge types, required labels and evidence.",
+    "tests": [
+     {
+      "endLine": 269,
+      "explanation": "A flow with every node and edge type and a states diagram give no error.",
+      "line": 245,
+      "name": "accepts a flow and a states diagram with their node and edge types",
+      "path": "tests/manifest.test.ts"
+     },
+     {
+      "endLine": 305,
+      "explanation": "An unknown kind, a type on a data diagram, a final on a flow, a branch and a transition without label are refused with their paths.",
+      "line": 271,
+      "name": "refuses a kind's fields on another kind, and a branch or a transition without its label",
+      "path": "tests/manifest.test.ts"
+     },
+     {
+      "endLine": 340,
+      "explanation": "Unknown proofs and undeclared tests are refused; an architecture review refuses evidence.",
+      "line": 307,
+      "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 551,
+    "line": 551,
+    "name": "listOf",
+    "path": "src/core/manifest.ts",
+    "summary": "The objects of a raw list, or none.",
+    "tests": [
+     {
+      "endLine": 340,
+      "explanation": "Reads the proofs and the symbols' tests of the raw manifest.",
+      "line": 307,
+      "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 590,
+    "line": 568,
+    "name": "cleanInputPaths",
+    "path": "src/core/manifest.ts",
+    "summary": "Also cleans the test paths a diagram cites.",
+    "tests": [
+     {
+      "endLine": 340,
+      "explanation": "./tests\\comments.test.ts is stored as tests/comments.test.ts.",
+      "line": 307,
+      "name": "checks the evidence of nodes and edges against the proofs and the declared tests",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 670,
+    "line": 650,
+    "name": "toTarget",
+    "path": "src/core/manifest.ts",
+    "summary": "Accepts a diagram target from the API.",
+    "tests": [
+     {
+      "endLine": 416,
+      "explanation": "@diagram:domain round-trips.",
+      "line": 408,
+      "name": "parses and formats CLI targets",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 686,
+    "line": 674,
+    "name": "parseTarget",
+    "path": "src/core/manifest.ts",
+    "summary": "Parses @diagram:<id>.",
+    "tests": [
+     {
+      "endLine": 416,
+      "explanation": "@diagram:domain parses, @diagram alone does not.",
+      "line": 408,
+      "name": "parses and formats CLI targets",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 728,
+    "line": 703,
+    "name": "resolveTarget",
+    "path": "src/core/manifest.ts",
+    "summary": "Finds a diagram target in the manifest.",
+    "tests": [
+     {
+      "endLine": 439,
+      "explanation": "The diagram domain exists.",
+      "line": 426,
+      "name": "finds the target in the manifest and gives its title",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 735,
+    "line": 734,
+    "name": "targetSection",
+    "path": "src/core/manifest.ts",
+    "summary": "Puts diagram threads under Architecture.",
+    "tests": [
+     {
+      "endLine": 439,
+      "explanation": "A diagram target is in the Architecture section.",
+      "line": 426,
+      "name": "finds the target in the manifest and gives its title",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 788,
+    "line": 754,
+    "name": "targetLabel",
+    "path": "src/core/manifest.ts",
+    "summary": "Labels a diagram target, or says it is missing.",
+    "tests": [
+     {
+      "endLine": 439,
+      "explanation": "Diagram \"Data model\", and the missing label for an unknown id.",
+      "line": 426,
+      "name": "finds the target in the manifest and gives its title",
+      "path": "tests/manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 296,
+    "line": 132,
+    "name": "buildContext",
+    "path": "src/core/context.ts",
+    "summary": "Collects the published diagrams with their unproven parts.",
+    "tests": [
+     {
+      "endLine": 469,
+      "explanation": "data.diagrams holds the kind, target and unproven parts; null for a diagram with no change.",
+      "line": 443,
+      "name": "lists the diagrams with their target and unproven parts, to check against the code",
+      "path": "tests/agents.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 402,
+    "line": 385,
+    "name": "diagramsSection",
+    "path": "src/core/context.ts",
+    "summary": "Writes the Diagrams section, worded for the reviewer or the owner.",
+    "tests": [
+     {
+      "endLine": 469,
+      "explanation": "The reviewer reads \"Check each one against the code\", the owner \"Give an unproven part its evidence\".",
+      "line": 443,
+      "name": "lists the diagrams with their target and unproven parts, to check against the code",
+      "path": "tests/agents.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 482,
+    "line": 404,
+    "name": "renderContext",
+    "path": "src/core/context.ts",
+    "summary": "Adds the Diagrams section after the proofs.",
+    "tests": [
+     {
+      "endLine": 469,
+      "explanation": "## Diagrams (2) is in the markdown.",
+      "line": 443,
+      "name": "lists the diagrams with their target and unproven parts, to check against the code",
+      "path": "tests/agents.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 49,
+    "line": 42,
+    "name": "nodeBox",
+    "path": "web/diagram.ts",
+    "summary": "Widens a decision for its pointed sides.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "A decision is 24 px wider in a flow than in a data diagram.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 58,
+    "line": 52,
+    "name": "evidenceText",
+    "path": "web/diagram.ts",
+    "summary": "The evidence line of a tooltip.",
+    "tests": [
+     {
+      "endLine": 200,
+      "explanation": "\"Covered by 1 proof and 2 tests\", \"No proof or test\", or nothing.",
+      "line": 192,
+      "name": "counts the changed parts nothing proves, only in a code review",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 88,
+    "line": 66,
+    "name": "layoutInput",
+    "path": "web/diagram.ts",
+    "summary": "Carries the kind and each part's unproven flag to the layout.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "Three parts are marked unproven, none in an architecture review.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 128,
+    "line": 103,
+    "name": "layoutDiagram",
+    "path": "web/diagram.ts",
+    "summary": "Lays flow and states out left to right.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "form, check and save have growing x.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     },
+     {
+      "endLine": 157,
+      "explanation": "An empty input returns its kind with no node.",
+      "line": 141,
+      "name": "places nodes without overlap and within bounds",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 172,
+    "line": 156,
+    "name": "nodeShape",
+    "path": "web/diagram.ts",
+    "summary": "The outline of a node by its kind and type.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "Decision path, round human, external with side bars.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     },
+     {
+      "endLine": 241,
+      "explanation": "Initial dot and final double border.",
+      "line": 229,
+      "name": "draws the initial and final marks of a states diagram",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 181,
+    "line": 177,
+    "name": "nodeTypeText",
+    "path": "web/diagram.ts",
+    "summary": "What a node is, for its tooltip and panel.",
+    "tests": [
+     {
+      "endLine": 241,
+      "explanation": "\"initial state\"; nothing for a step or a data node.",
+      "line": 229,
+      "name": "draws the initial and final marks of a states diagram",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 184,
+    "line": 183,
+    "name": "unprovenMark",
+    "path": "web/diagram.ts",
+    "summary": "The ! mark of an unproven part.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "Exactly three marks.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 189,
+    "line": 187,
+    "name": "midPoint",
+    "path": "web/diagram.ts",
+    "summary": "Where the mark of an edge without label goes.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "The unlabelled save → db edge gets its mark.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 231,
+    "line": 191,
+    "name": "diagramSVG",
+    "path": "web/diagram.ts",
+    "summary": "Draws shapes, dotted back edges, italic conditions and marks.",
+    "tests": [
+     {
+      "endLine": 227,
+      "explanation": "Back and branch classes, marks, evidence tooltips.",
+      "line": 202,
+      "name": "lays a flow out left to right, with its shapes, dotted back edges and unproven marks",
+      "path": "tests/web-manifest.test.ts"
+     },
+     {
+      "endLine": 172,
+      "explanation": "Statuses, dashes and badges still render.",
+      "line": 159,
+      "name": "draws the SVG: statuses, dashes in Changes mode, badges, escaping",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 40,
+    "line": 28,
+    "name": "diagramLayout",
+    "path": "web/architecture.ts",
+    "summary": "Passes the manifest so the layout knows the review type.",
+    "tests": []
+   },
+   {
+    "endLine": 57,
+    "line": 51,
+    "name": "evidenceChip",
+    "path": "web/architecture.ts",
+    "summary": "The header chip: N of M changes unproven, or all proven.",
+    "tests": [
+     {
+      "endLine": 264,
+      "explanation": "\"3 of 6 changes unproven\", \"all changes proven\", nothing in an architecture review.",
+      "line": 243,
+      "name": "shows the evidence in the diagram header, the legend and the node panel",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 82,
+    "line": 73,
+    "name": "kindLegend",
+    "path": "web/architecture.ts",
+    "summary": "Lists the shapes a diagram uses.",
+    "tests": [
+     {
+      "endLine": 264,
+      "explanation": "Decision, external, person, goes back, no proof; nothing for an architecture data model.",
+      "line": 243,
+      "name": "shows the evidence in the diagram header, the legend and the node panel",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 139,
+    "line": 84,
+    "name": "architectureHTML",
+    "path": "web/architecture.ts",
+    "summary": "Adds the chip, the Comment button, the diagram threads, the legend, and stacks flows.",
+    "tests": []
+   },
+   {
+    "endLine": 184,
+    "line": 159,
+    "name": "archPanelHTML",
+    "path": "web/architecture.ts",
+    "summary": "Shows the node's type and its Evidence section.",
+    "tests": []
+   },
+   {
+    "endLine": 203,
+    "line": 187,
+    "name": "evidenceHTML",
+    "path": "web/architecture.ts",
+    "summary": "The node's proofs and tests as links.",
+    "tests": [
+     {
+      "endLine": 264,
+      "explanation": "A test links to its line, a proof to the Summary, an unproven node says so.",
+      "line": 243,
+      "name": "shows the evidence in the diagram header, the legend and the node panel",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 30,
+    "line": 29,
+    "name": "targetTab",
+    "path": "web/targets.ts",
+    "summary": "Opens diagram threads in the Architecture tab.",
+    "tests": [
+     {
+      "endLine": 318,
+      "explanation": "A diagram target goes to architecture.",
+      "line": 296,
+      "name": "identifies targets and their tab",
+      "path": "tests/web-manifest.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 60,
+    "line": 39,
+    "name": "targetShort",
+    "path": "web/targets.ts",
+    "summary": "Names a diagram target in the thread list.",
+    "tests": []
+   },
+   {
+    "endLine": 86,
+    "line": 62,
+    "name": "targetOrder",
+    "path": "web/targets.ts",
+    "summary": "Lists a diagram's threads before its nodes'.",
+    "tests": []
+   },
+   {
+    "endLine": 2673,
+    "line": 2224,
+    "name": "onClick",
+    "path": "web/review.ts",
+    "summary": "Handles goto-proof: opens the Summary on the proof.",
+    "tests": []
+   }
+  ],
+  "version": 1
+ },
+ "revision": "c24f54cae53df2b1b2b5172cd7521bce0174e7e3",
+ "uid": "dahjhjmxja"
+}
