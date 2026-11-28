@@ -8,8 +8,8 @@ unfold the details.
 
 The Summary is now four blocks in one column, in this order, on every screen width:
 
-1. **Subject**: the title and its facts, then the "What changes" card (ADR 0024): what the branch does, in plain
-   words. The banner saying the manifest is older than the code stays right under it, since it qualifies what the
+1. **Subject**: the Subject card (ADR 0024, amended): the title, where the branch goes, the summary and the
+   description under "Why?": what the branch does, in plain words. The banner saying the manifest is older than the code stays right under it, since it qualifies what the
    card says.
 2. **For you**: the "For you" callout (ADR 0027), then the decisions and the risks (ADR 0023):
    what waits for the human, and the points it leads to.

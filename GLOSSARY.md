@@ -68,7 +68,8 @@ The owner's description of the branch: summary, details, attention points, media
 checks, components, diagrams, symbols and their tests.
 
 **Summary**:
-What the branch changes for the user, in 2 or 3 sentences without code: the lead of the review.
+What the branch changes for the user, in at most 2 sentences without code: the lead of the review,
+shown in the Subject card under its title.
 _Avoid_: describing the implementation in it (that is the details)
 
 **Details**:

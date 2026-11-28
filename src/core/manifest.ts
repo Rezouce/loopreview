@@ -1,4 +1,4 @@
-import { SUMMARY_MAX } from "./lead.ts";
+import { splitSentences, SUMMARY_MAX, SUMMARY_SENTENCES } from "./lead.ts";
 import { mapRange } from "./linemap.ts";
 import type {
   AttentionKind, AttentionLevel, ComponentFile, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
@@ -289,29 +289,63 @@ export function componentIssues(o: Record<string, unknown>, p: string): Manifest
   return out;
 }
 
-export { SUMMARY_MAX };
+export { SUMMARY_MAX, SUMMARY_SENTENCES };
 
 const MOVE = "move how it is built into details";
 const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;
+const LR_COMMAND = /(?:^|[\s("'])(lr\s+[a-z][\w-]*)/;
 const SHA = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
 
 /**
  * Why a summary is not for a human, if it is not (ADR 0024). The summary is the lead of the review, read before
- * the code: what changes for the user, in a few sentences. Code, file paths and commits belong in details.
+ * the code: what changes for the user, in at most 2 sentences. Code, lr commands, file paths and commits belong in
+ * details.
  */
 export function summaryIssues(summary: string): string[] {
   const s = summary.trim();
   const out: string[] = [];
   if (s.length > SUMMARY_MAX) {
-    out.push(`expected at most ${SUMMARY_MAX} characters (got ${s.length}): say what changes for the user in 2 or 3 sentences, and ${MOVE}`);
+    out.push(`expected at most ${SUMMARY_MAX} characters (got ${s.length}): say what changes for the user in ${SUMMARY_SENTENCES} sentences, and ${MOVE}`);
+  }
+  const sentences = countSentences(s);
+  if (sentences > SUMMARY_SENTENCES) {
+    out.push(`expected at most ${SUMMARY_SENTENCES} sentences (got ${sentences}): say what changes for the user, and ${MOVE}`);
   }
   const code = /```|`[^`\n]+`/.exec(s)?.[0];
   if (code) out.push(`no code in the summary (found ${code === "```" ? "a code block" : code}): say it in words, and ${MOVE}`);
+  const command = LR_COMMAND.exec(s)?.[1];
+  if (command) out.push(`no lr command in the summary (found ${command}): describe the effect for the user, and ${MOVE}`);
   const path = PATH.exec(s)?.[1];
   if (path) out.push(`no file path in the summary (found ${path}): say which screen or behaviour changes, and ${MOVE}`);
   const sha = SHA.exec(s)?.[0];
   if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and ${MOVE}`);
   return out;
+}
+
+// A list item at any depth: a nested item is one more thing said.
+const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s+/;
+
+/**
+ * The sentences of a summary. Each paragraph, list item and line counts as at least one, so that a list or lines with
+ * no full stop do not slip past the limit. A line that is indented, or whose first letter or digit is not a
+ * capital, continues the line before (a sentence wrapped by hand). A code block is left out: it has its own error.
+ */
+function countSentences(s: string): number {
+  const units: string[] = [];
+  let joinable = false;
+  for (const raw of s.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n")) {
+    if (!raw.trim()) {
+      joinable = false;
+      continue;
+    }
+    const item = LIST_ITEM.test(raw);
+    const line = raw.replace(LIST_ITEM, "").trim();
+    const capital = /^\p{Lu}/u.test(/[\p{L}\p{N}]/u.exec(line)?.[0] ?? "");
+    if (joinable && !item && (/^\s/.test(raw) || !capital)) units[units.length - 1] += " " + line;
+    else units.push(line);
+    joinable = true;
+  }
+  return units.reduce((n, u) => n + Math.max(1, splitSentences(u).length), 0);
 }
 
 export interface ValidationResult {

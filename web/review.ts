@@ -21,7 +21,7 @@ import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { generalCardHTML, noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -1357,7 +1357,7 @@ export function mountReview(
       ${banners.join("")}
       ${decisionHTML(d, S.acting, S.createPr)}
       ${participantsHTML(d)}
-      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}<button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span>Publication ${s.round}</span><span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
