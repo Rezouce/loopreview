@@ -770,18 +770,12 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .afold > .desc { font-size: 12.5px; margin: 0; overflow-wrap: anywhere; }
 .afold .refs { margin-top: 6px; }
 .aunask { font-size: 12px; margin-top: 6px; }
-.apt .dopts, .apt .dnone { margin-left: 16px; }
+.apt .dpick, .apt .dnone { margin-left: 16px; }
 .att.acode .atitle { font-size: 12.5px; padding: 1px 0; }
 @media (max-width: 640px) { .acbtn .cbl { display: none; } .acbtn { padding: 0 7px; } }
 .scol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
-.sdecide { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
-.sdecide h2 { color: var(--brand-fg); }
-.sdecide > .sline { margin: -4px 0 10px; }
 .srisks { margin: -4px 0 10px; }
 .dopts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
-.dopts li { display: flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; min-width: 0; }
-.dopts li.chosen { background: color-mix(in srgb, var(--success) 9%, transparent); font-weight: 600; }
-.dmark { width: 14px; flex: none; text-align: center; color: var(--success); }
 .dtext { min-width: 0; overflow-wrap: anywhere; }
 .dnone { font-size: 12px; margin-top: 6px; }
 .k-none { --kc: var(--muted); }
@@ -865,7 +859,6 @@ pre.vout, pre.vcmd { background: var(--code-bg); border: 1px solid var(--border)
 .cmore { display: block; width: 100%; text-align: left; padding: 6px 10px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--brand-fg); }
 .cmore:hover { background: var(--secondary); }
 .cout { margin-top: 10px; }
-.dopts li.dother { padding-left: 26px; }
 .apt .acode-link { margin: 4px 0 0 16px; font-size: 12px; }
 @media (max-width: 640px) {
   .cf { grid-template-columns: minmax(0, 1fr) auto auto auto; row-gap: 2px; gap: 2px 8px; }
@@ -880,3 +873,23 @@ pre.vout, pre.vcmd { background: var(--code-bg); border: 1px solid var(--border)
 .cgk .lnk { font-family: var(--font-mono); font-size: 11.5px; text-align: left; }
 .ccrumb { display: inline-flex; align-items: baseline; gap: 2px; font-size: 12px; min-width: 0; white-space: nowrap; overflow: hidden; }
 .ccrumb .mono { overflow: hidden; text-overflow: ellipsis; }
+/* Summary: For you, an index of the decisions and risks, each answered at its home (ADR 0027) */
+.sfy { display: flex; flex-direction: column; }
+.sfy > .foryou { margin-bottom: 12px; }
+.fyh h2 { font-size: 14px; }
+.sfy > .sline { margin: 2px 0 10px; }
+.fyhome { font-size: 11.5px; color: var(--brand-fg); overflow-wrap: anywhere; text-align: left; }
+.fyhome:hover { text-decoration: underline; }
+/* A decision's options as choices: the owner's selected until the human picks another, then "Other…". */
+.dpick { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; font-size: 12.5px; min-width: 0; }
+.dopt2 { box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 7px; text-align: left; min-width: 0; color: var(--foreground); background: transparent; }
+button.dopt2:not(:disabled) { cursor: pointer; }
+button.dopt2:not(:disabled):hover { border-color: color-mix(in srgb, var(--brand) 45%, var(--border)); }
+.dopt2.sel { border-color: var(--brand); background: color-mix(in srgb, var(--brand) 7%, transparent); }
+.dopt2 .dtext { flex: 1; }
+.ddot { width: 13px; height: 13px; flex: none; border-radius: 50%; border: 2px solid var(--muted); }
+.dopt2.sel .ddot { border-color: var(--brand); background: radial-gradient(var(--brand) 40%, transparent 46%); }
+.dtag { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.dav { width: 16px; height: 16px; font-size: 9.5px; background: var(--secondary); color: var(--muted); }
+.dother .dother-in { flex: 1; min-width: 0; padding: 3px 7px; font: inherit; min-height: 0; resize: none; }
+.fyaway .ameta { margin-left: 0; }

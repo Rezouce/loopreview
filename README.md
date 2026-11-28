@@ -66,9 +66,11 @@ lr serve          # opens http://127.0.0.1:4747
     folded.
   - **For you**: what is left for you (decisions to make, threads to verify, drafts
     not sent, then your verdict; "Nothing blocks the PR" when the reviewers made the review
-    ready) and what changed since your last visit, then the decisions the owner leaves to you
-    ("To decide", with the options and the owner's choice), and the attention points with their
-    threads.
+    ready) and what changed since your last visit, then every decision and risk. A point that
+    cites a component is answered in that component's card, and its entry here leads there; the
+    others are answered here. A decision's options are choices, the owner's selected: picking
+    another, or writing your own under "Other…", adds a draft thread "I choose: …" for the owner,
+    sent with your next round.
   - **Verification**: the owner's proofs that the change works (before/after screenshots, a test
     red on the base and green on the branch, a command run end to end), each with the reviewers who
     reproduced it and a Comment button, then the project checks on one line (`✓ typecheck  ✓ build

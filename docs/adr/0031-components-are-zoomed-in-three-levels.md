@@ -14,8 +14,8 @@ The owner now describes each component at three zoom levels, and the web UI show
    "Supporting". The files no component covers are one link to the Code tab.
 2. **A component**: a click on a card expands it in place, full width, one at a time, with a "Collapse"
    control. It shows the component's `changes` (a few bullets), its decisions and risks with their actions (a
-   decision's options with "Other…", which opens a comment; Comment; a link to the code the point cites
-   first), its key files, one line each (path, the owner's note, +/- counts, a marker when a point cites the
+   decision's options as choices with "Other…", a free text, see ADR 0027; Comment; a link to the code the
+   point cites first), its key files, one line each (path, the owner's note, +/- counts, a marker when a point cites the
    file, a small ✓ when viewed, and "diff →"), then the other files folded under "+ N follow-on edits".
 3. **A file**: "diff →" opens the Code tab on that file, with a breadcrumb (`← component › file`) that goes back
    to the Summary with the component expanded. A point that cites a line (`path:42`) or a symbol
@@ -30,8 +30,8 @@ shared. A zoom belongs to its tab: elsewhere it is dropped.
 ## Where a point lives
 
 A decision or a risk lives in the first component its `refs` cite, directly or through one of its files, in
-the order of the refs. It is rendered there, with its actions, and no longer in the Summary's "To decide" or
-"Attention points" cards, which keep the points that cite no component. An owner's note of an older manifest
+the order of the refs. It is rendered there, with its actions; the Summary's For you block lists it as a link to
+it, and answers there the points that cite no component (ADR 0027). An owner's note of an older manifest
 (a retired kind, ADR 0023) never lives in a component. `pointHome()` (`web/components.ts`) is the pure rule, shared by the
 Summary and the jumps to a thread: a jump to a thread on such a point expands its component first, and so does
 "Submit" when a comment is still being typed in a collapsed component.

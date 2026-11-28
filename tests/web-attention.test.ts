@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, Manifest, ManifestView, ThreadView } from "../src/core/model.ts";
 import {
-  attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, attentionThreads, pointCommentBtn, pointRefs, pointTitleHTML, threadState, undescribedFiles,
+  attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, attentionThreads, choicePickerHTML, pickState, pickToast, pointCommentBtn, typedOther, pointRefs, pointTitleHTML, threadState, undescribedFiles,
 } from "../web/attention.ts";
 
 const data: Manifest = {
@@ -195,5 +195,54 @@ describe("UI: kinds of attention point in the code", () => {
     expect(html).toContain('<span class="pill k-brand">decision</span><span class="pill">breaking</span>');
     expect(html).toContain('Owner\'s choice: <b>7.3</b> <span class="mut">(options: 7.3 · 7.4)</span>');
     expect(html).toContain("No choice from the owner: you decide.");
+  });
+});
+
+describe("UI: a decision answered at its home", () => {
+  it("marks the reviewers who agree with the owner's choice and keeps a free pick in Other", () => {
+    const html = choicePickerHTML({ options: ["Agent", "User"], choice: "Agent" }, 3, { draft: "Nobody", sent: null, agreed: ["claude"], editable: false });
+    expect(html).toContain('<span class="dtag">owner\'s choice · <span class="av s dav" title="claude: agrees with the choice">c</span></span>');
+    expect(html).toContain('<div class="dopt2 dother sel">');
+    expect(html).toContain('value="Nobody"');
+    expect(html).not.toContain('class="dopt2 sel"');
+    expect(html.match(/ disabled/g)).toHaveLength(4);
+  });
+  it("selects the pick the viewer sent once no draft changes it, and keeps a free text being typed", () => {
+    const r = { options: ["Agent", "User"], choice: "Agent" };
+    const sent = choicePickerHTML(r, 0, { draft: null, sent: "User", agreed: [], editable: true });
+    expect(sent).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="1">');
+    expect(sent).toContain("You sent this choice to the owner.");
+    const free = choicePickerHTML(r, 0, { draft: null, sent: "Nobody", agreed: [], editable: true });
+    expect(free).toContain('<div class="dopt2 dother sel">');
+    expect(free).toContain('value="Nobody"');
+    // What the viewer is typing wins over the pick in "Other…", and a cleared field stays cleared.
+    expect(choicePickerHTML(r, 0, { draft: "Nobody", sent: null, typed: "Nobody at all", agreed: [], editable: true })).toContain('value="Nobody at all"');
+    expect(choicePickerHTML(r, 0, { draft: "Nobody", sent: null, typed: "", agreed: [], editable: true })).toContain('value=""');
+    const typing = choicePickerHTML(r, 0, { draft: null, sent: null, typed: "Half typed", agreed: [], editable: true });
+    expect(typing).toContain('value="Half typed"');
+    expect(typing).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="0">');
+  });
+
+  it("keeps the text typed in Other with its point, not with its index", () => {
+    const typed = new Map([[0, { point: "Who may switch it?", value: "Nobody" }], [1, { point: "Gone", value: "x" }]]);
+    // Same point at index 0; index 1 now holds another point; index 5 no longer exists.
+    expect(typedOther(typed, [{ text: "Who may switch it?" }, { text: "A new decision" }])).toEqual(new Map([[0, "Nobody"]]));
+    expect(typedOther(new Map([[5, { point: "Far", value: "y" }]]), [])).toEqual(new Map());
+  });
+
+  it("says where a pick leaves the viewer", () => {
+    expect(pickToast("create", false)).toBe("Your choice is a draft, sent with your next round");
+    expect(pickToast("edit", true)).toBe("Your choice is a draft, sent with your next round");
+    expect(pickToast("delete", false)).toBe("Back to the owner's choice");
+    expect(pickToast("delete", true)).toBe("Back to the choice you sent");
+  });
+
+  it("lets only a human pick, on an open review", () => {
+    const me = { name: "alice", agent: false };
+    const review = { participants: [{ pid: "ownerpid00", name: "codex", role: "owner" as const }], state: "open" as const } as never;
+    expect(pickState({ me, threads: [], review }, 0).editable).toBe(true);
+    expect(pickState({ me: { name: "codex", agent: true, pid: "ownerpid00" }, threads: [], review }, 0).editable).toBe(false);
+    expect(pickState({ me: { name: "claude", agent: true }, threads: [], review }, 0).editable).toBe(false);
+    expect(pickState({ me, threads: [], review: { ...(review as object), state: "closed" } as never }, 0).editable).toBe(false);
   });
 });

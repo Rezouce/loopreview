@@ -12,7 +12,8 @@ import {
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
-import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, undescribedFiles } from "./attention.ts";
+import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, decisionOptions, pickToast, typedOther, undescribedFiles } from "./attention.ts";
+import { choicePlan, viewerChoices } from "../src/core/choice.ts";
 import { componentFileLines, pointHome } from "./components.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
@@ -140,6 +141,11 @@ export function mountReview(
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     attOpen: new Set<number>(),
+    /**
+     * What the viewer typed in a decision's "Other…", by the point's index, until they choose it. The point's text
+     * goes with it: a new manifest that puts another point at that index does not inherit it.
+     */
+    otherText: new Map<number, { point: string; value: string }>(),
     shown: new Set<number>(),
     folds: {} as Record<string, boolean>,
     showResolved: false,
@@ -1143,6 +1149,7 @@ export function mountReview(
         anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
+        typed: typedOther(S.otherText, S.data.manifest?.current.data.attention ?? []),
         expanded: S.comp,
       });
     } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
@@ -1823,6 +1830,31 @@ export function mountReview(
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
   }
 
+  /** Picks `text` on decision `i`: writes, rewrites or removes the viewer's choice draft (src/core/choice.ts). */
+  async function pickChoice(i: number, text: string) {
+    const d = S.data!;
+    const a = d.manifest?.current.data.attention?.[i];
+    if (!a) return;
+    if (S.busy) return toast("A save is in progress: try again in a moment.");
+    const plan = choicePlan(viewerChoices(d.threads, i, d.me), text, a.choice ?? null);
+    if (plan.op === "none") return;
+    S.busy = true;
+    try {
+      if (plan.op === "create") await api.addThread(id, { target: { type: "attention", index: i }, kind: "suggest", body: plan.body });
+      else if (plan.op === "edit") await api.editThread(id, plan.tid, { body: plan.body });
+      else await api.deleteThread(id, plan.tid);
+      // Saved: the text typed in "Other…" is now the pick. A failed save keeps it in the field.
+      S.otherText.delete(i);
+      S.busy = false;
+      await load();
+      toast(pickToast(plan.op, !!viewerChoices(d.threads, i, d.me).sent));
+    } catch (err) {
+      toast((err as Error).message, true);
+    } finally {
+      S.busy = false;
+    }
+  }
+
   /** Expands a component in place in the Summary (level 2), or collapses it with null (ADR 0031). */
   function openComponent(cid: string | null, focus?: string) {
     S.comp = cid;
@@ -2479,6 +2511,18 @@ export function mountReview(
       case "comp-point":
         openComponent(a.dataset.id!, `#b-attention-${Number(a.dataset.i)}`);
         break;
+      case "att-pick": {
+        const i = Number(a.dataset.i);
+        const p = S.data!.manifest?.current.data.attention?.[i];
+        const o = p && decisionOptions({ options: p.options ?? [], choice: p.choice ?? null })[Number(a.dataset.o)];
+        if (o) await pickChoice(i, o.text);
+        break;
+      }
+      case "att-other": {
+        const input = a.closest(".dother")?.querySelector<HTMLInputElement>(".dother-in");
+        if (input) await pickChoice(Number(a.dataset.i), input.value);
+        break;
+      }
       case "comp-diff":
         // Level 3: the file in the Code tab, with a breadcrumb back to the component.
         S.crumb = { component: a.dataset.id!, file: a.dataset.path! };
@@ -2735,6 +2779,11 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
+    else if (el.matches("input.dother-in")) {
+      const i = Number(el.dataset.i);
+      const point = S.data?.manifest?.current.data.attention?.[i]?.text;
+      if (point !== undefined) S.otherText.set(i, { point, value: el.value });
+    }
     else if (el.matches("input[data-cpr]")) {
       // The same choice in the top bar and in the decision card.
       S.createPr = (el as HTMLInputElement).checked;
@@ -2883,6 +2932,9 @@ export function mountReview(
         e.preventDefault();
         if (tg.closest("[data-composer]")) void saveComposer();
         else if (tg.closest(".reply")) void saveReply();
+      } else if (e.key === "Enter" && tg instanceof HTMLInputElement && tg.classList.contains("dother-in")) {
+        e.preventDefault();
+        void pickChoice(Number(tg.dataset.i), tg.value);
       } else if (e.altKey && /^[1-3]$/.test(e.key) && tg.closest("[data-composer]") && S.composer) {
         e.preventDefault();
         S.composer.kind = KIND_ORDER[Number(e.key) - 1]!;
@@ -2999,7 +3051,9 @@ export function mountReview(
       else if (S.tab !== was || compMoved || crumbMoved) render();
     },
     onRemoteChange() {
-      const typing = !!S.composer || !!S.reply || S.modal === "edit";
+      // A free answer being typed in a decision's "Other…" is kept in S.otherText, but a reload would take the focus.
+      const other = document.activeElement instanceof HTMLInputElement && document.activeElement.classList.contains("dother-in");
+      const typing = !!S.composer || !!S.reply || S.modal === "edit" || other;
       if (typing) {
         S.stale = true;
         renderRefresh();
