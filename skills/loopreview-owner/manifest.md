@@ -65,7 +65,7 @@ A `code` review needs at least one commit.
 
 ## Writing for a human
 
-The Summary tab opens on "What changes": your `summary` first, then the review `description`
+The Summary tab opens on its Subject block, "What changes": your `summary` first, then the review `description`
 under "Context", then `details` folded under "How it's built". A human reads it in a few
 seconds, before any code. Each field has one job:
 

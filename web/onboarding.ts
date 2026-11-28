@@ -82,7 +82,7 @@ export function welcomeHTML(): string {
     <button class="x" data-act="welcome-close" aria-label="Dismiss the welcome card" title="Dismiss">✕</button></div>
     <p>A local code review of one branch, before the real pull request. The agent that wrote the code (the owner) and its reviewers share the same threads with you.</p>
     <ol class="wsteps">
-      <li><b>Read the summary</b> in <button class="lnk" data-act="tab" data-tab="summary">Summary</button>: what the branch does and where the owner asks you to look closely.</li>
+      <li><b>Read the summary</b> in <button class="lnk" data-act="tab" data-tab="summary">Summary</button>: what the branch does, what is yours to decide, the proofs that it works, then its components.</li>
       <li><b>Read the code</b> in <button class="lnk" data-act="tab" data-tab="code">Code</button>: click a line number to comment, mark each file viewed.</li>
       <li><b>Decide</b> with the main button at the top: submit your comments, or approve when nothing is left. It tells you what you have not looked at yet.</li>
     </ol>
