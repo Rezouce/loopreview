@@ -355,7 +355,7 @@ export function mountReview(
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
       <span class="sp"></span>${participantChipsHTML(d)}
-      <button class="btn pri" data-act="send" ${d.review.state === "closed" ? 'disabled title="The review is closed: reopen it to submit."' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
+      <button class="btn pri" data-act="send" ${sendDisabled(d)}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
     <div class="t2">
       <div class="tabs">${tabBtn("overview", "Overview", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
         "activity",
@@ -898,7 +898,7 @@ export function mountReview(
     p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span>${S.wide ? "" : '<button class="x" data-act="panel" aria-label="Close">✕</button>'}</div>
       <div class="ptabs">${tabs.map(([k, l, a]) => `<button class="ptab${S.panelTab === k ? " on" : ""}" data-act="ptab" data-k="${k}">${l} ${a.length}</button>`).join("")}</div>
       <div class="plist">${h || '<div class="pempty">Nothing here.<br>Click a line number to comment.</div>'}</div>
-      <div class="pfoot"><button class="btn pri full" data-act="send" ${d.review.state === "closed" ? 'disabled title="The review is closed: reopen it to submit."' : ""}>${esc(plan().label)}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
+      <div class="pfoot"><button class="btn pri full" data-act="send" ${sendDisabled(d)}>${esc(plan().label)}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
   }
 
   function renderStatus() {
@@ -1533,7 +1533,20 @@ export function mountReview(
   }
 
   const plan = () =>
-    sendPlan({ author: isAuthor(), archRequested: S.data!.summary.architecture.state === "requested", threads: threads(), me: me() });
+    sendPlan({
+      author: isAuthor(),
+      archRequested: S.data!.summary.architecture.state === "requested",
+      threads: threads(),
+      me: me(),
+      approver: S.data!.summary.humanApprover,
+      publication: S.data!.publication?.n ?? 0,
+    });
+
+  function sendDisabled(d: ReviewView): string {
+    if (d.review.state === "closed") return 'disabled title="The review is closed: reopen it to submit."';
+    const refused = plan().refused;
+    return refused ? `disabled title="${esc(refused)}"` : "";
+  }
 
   function revealComposer(c: Composer): string {
     let where = "";
@@ -1573,9 +1586,10 @@ export function mountReview(
       $<HTMLTextAreaElement>(".reply .ta")?.focus({ preventScroll: true });
       return;
     }
+    const p = plan();
+    if (p.refused) return toast(p.refused, true);
     S.busy = true;
     hideFbar();
-    const p = plan();
     const buttons = app.querySelectorAll<HTMLButtonElement>('[data-act="send"]');
     buttons.forEach((b) => (b.disabled = true));
     try {
