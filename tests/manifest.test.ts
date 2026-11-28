@@ -94,13 +94,12 @@ describe("manifest validation", () => {
     expect(paths({ version: 1, attention: {} })).toEqual(["attention"]);
   });
 
-  it("accepts the three kinds of attention point, a risk by default", () => {
+  it("accepts decisions and risks, a risk by default", () => {
     const attention = [
       { kind: "decision", text: "Two columns from 1000px?", options: [" 1000px ", "1200px"], choice: "1000px " },
       { kind: "decision", level: "breaking", text: "Label a 0.x minor bump as minor?" },
       { kind: "risk", level: "risk", text: "composer.lock updates 59 packages." },
       { level: "unsure", text: "Written before kinds existed." },
-      { kind: "note", text: "Commits 3f771a4 and 7465b5b are shared with a sibling branch." },
     ];
     const { manifest, errors } = validateManifest({ version: 1, attention }, { requireReview: false });
     expect(errors).toEqual([]);
@@ -122,8 +121,9 @@ describe("manifest validation", () => {
       ],
     });
     expect(e.map((x) => `${x.path}: ${x.message}`)).toEqual([
-      "attention[0].kind: expected one of: decision, risk, note (got: \"question\")",
-      "attention[1].level: a note has no level: it asks nothing of the reviewers (use \"kind\": \"risk\" for something to check)",
+      "attention[0].kind: expected one of: decision, risk (got: \"question\")",
+      "attention[1].kind: the \"note\" kind is retired: write facts about the review itself (other branches, inherited commits, machine load) " +
+        "in the \"message\" of your next publication (lr publish --key), or in the \"description\" when creating the review",
       "attention[2].level: expected one of: risk, unsure, breaking (got: missing)",
       "attention[3].options: only a decision has options (add \"kind\": \"decision\")",
       "attention[3].choice: only a decision has choice (add \"kind\": \"decision\")",
@@ -137,7 +137,13 @@ describe("manifest validation", () => {
     ]);
   });
 
-  it("labels a thread on a decision or a note by its kind", () => {
+  it("still reads the retired note kind from a stored manifest, with no level", () => {
+    const attention = [{ kind: "note", text: "Commits 3f771a4 and 7465b5b are shared with a sibling branch." }];
+    expect(validateManifest({ version: 1, attention }, { requireReview: false, retiredKinds: true })).toEqual({ manifest: { version: 1, attention }, errors: [] });
+    expect(paths({ version: 1, attention: [{ kind: "note", level: "risk", text: "x" }] }, { ...env, retiredKinds: true })).toEqual(["attention[0].level"]);
+  });
+
+  it("labels a thread on a decision or an old note by its kind", () => {
     const k: Manifest = { version: 1, review: "code", attention: [{ kind: "decision" as const, text: "Which threshold?" }, { kind: "note" as const, text: "Parallel branch." }] };
     expect(targetLabel({ type: "attention", index: 0 }, k)).toBe("Attention point 0 (decision): Which threshold?");
     expect(targetLabel({ type: "attention", index: 1 }, k)).toBe("Attention point 1 (note): Parallel branch.");

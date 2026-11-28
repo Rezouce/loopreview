@@ -1,4 +1,4 @@
-import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
+import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ManifestAttention, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
@@ -42,9 +42,12 @@ export function attentionAnswer(view: SummaryView, index: number): AttentionAnsw
 /** An attention point still asks something of the viewer until they answer it, unless they verified it or ruled it out. */
 export const attentionPending = (a: AttentionAnswer | null) => a === null || a === "not-verified";
 
+/** The kinds the Summary shows: an owner's note, a retired kind (ADR 0023), is not shown, even from an old manifest. */
+type ShownKind = Exclude<AttentionKind, "note">;
+
 export interface AttentionRow {
   index: number;
-  kind: AttentionKind;
+  kind: ShownKind;
   level: AttentionLevel | null;
   text: string;
   refs: string[];
@@ -58,9 +61,16 @@ export interface AttentionRow {
 }
 
 export function attentionRows(v: SummaryView): AttentionRow[] {
-  return (v.manifest?.current.data.attention ?? []).map((a, index) => ({
+  return (v.manifest?.current.data.attention ?? []).flatMap((a, index) => {
+    const kind = kindOf(a);
+    return kind === "note" ? [] : [row(v, a, index, kind)];
+  });
+}
+
+function row(v: SummaryView, a: ManifestAttention, index: number, kind: ShownKind): AttentionRow {
+  return {
     index,
-    kind: kindOf(a),
+    kind,
     level: a.level ?? null,
     text: a.text,
     refs: a.refs ?? [],
@@ -69,9 +79,9 @@ export function attentionRows(v: SummaryView): AttentionRow[] {
     threads: threadsOn(v.threads, { type: "attention", index })
       .filter((t) => !t.draft)
       .map((t) => ({ id: t.id, status: t.status })),
-    answer: kindOf(a) === "note" ? null : attentionAnswer(v, index),
+    answer: attentionAnswer(v, index),
     unasked: (v.attention?.[index]?.unasked ?? []).map((p) => p.name),
-  }));
+  };
 }
 
 /**
@@ -90,9 +100,9 @@ export function decisionPending(v: SummaryView, r: Pick<AttentionRow, "index">):
 
 const myAnswer = (v: SummaryView, index: number) => (v.me.pid ? v.attention?.[index]?.answers.find((a) => a.pid === v.me.pid) : undefined);
 
-/** The rows split as the Summary shows them: decisions first, then risks, and the owner's notes apart. */
-export function rowsByKind(rows: AttentionRow[]): Record<AttentionKind, AttentionRow[]> {
-  return { decision: rows.filter((r) => r.kind === "decision"), risk: rows.filter((r) => r.kind === "risk"), note: rows.filter((r) => r.kind === "note") };
+/** The rows split as the Summary shows them: decisions first, then risks. */
+export function rowsByKind(rows: AttentionRow[]): Record<ShownKind, AttentionRow[]> {
+  return { decision: rows.filter((r) => r.kind === "decision"), risk: rows.filter((r) => r.kind === "risk") };
 }
 
 /** A decision's options as shown, the owner's choice marked; a choice outside the options (or with none) comes last. */
@@ -267,7 +277,6 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
   const who = viewerOf(v);
   const waiting = waitingFor({ participants: v.review.participants, threads: v.threads }, v.me).sort((a, b) => a.id - b.id);
   if (who !== "owner") {
-    // Notes ask nothing of anyone: only decisions and risks count.
     const decisions = rows.filter((r) => r.kind === "decision" && decisionPending(v, r)).length;
     if (decisions) out.push({ text: `${plural(decisions, "decision")} to make` });
     if (who === "agent") {
@@ -414,13 +423,13 @@ export interface StatePill {
  */
 export function statePills(r: Pick<AttentionRow, "kind" | "threads" | "answer">): StatePill[] {
   const out: StatePill[] = r.threads.map((t) => ({ text: `T${t.id} · ${STATUS_LABEL[t.status].toLowerCase()}`, cls: STATUS_CLASS[t.status], tid: t.id }));
-  if (r.kind !== "note" && r.answer) out.push({ text: answerLabel(r.kind, r.answer), cls: ANSWER_CLASS[r.answer] });
+  if (r.answer) out.push({ text: answerLabel(r.kind, r.answer), cls: ANSWER_CLASS[r.answer] });
   return out;
 }
 
 /** Why nobody answered a point whose reviewers judged it before answers were required (ADR 0027); empty otherwise. */
 export function unaskedText(r: Pick<AttentionRow, "kind" | "answer" | "unasked">): string {
-  if (r.kind === "note" || r.answer || !r.unasked.length) return "";
+  if (r.answer || !r.unasked.length) return "";
   return `Not asked: ${r.unasked.join(", ")} judged this point before reviewers had to answer attention points.`;
 }
 
@@ -441,7 +450,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string)
   const target = { type: "attention" as const, index: r.index };
   const { title, rest } = pointTitle(r.text);
   const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files, ctx.hasDiagrams)).join("");
-  const answers = r.kind === "note" ? "" : answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);
+  const answers = answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);
   const unasked = unaskedText(r);
   const fold = `${rest ? `<div class="desc">${md(rest)}</div>` : ""}${refs ? `<div class="refs">${refs}</div>` : ""}${answers}${unasked ? `<div class="aunask mut">${esc(unasked)}</div>` : ""}`;
   const key = pointFoldKey(r.index);
@@ -481,14 +490,6 @@ function risksHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
   return `<section class="card"><h2><span class="term"${termAttrs("attention")}>Attention points</span> <span class="c">${rows.length}</span></h2>${line}<div class="apts">${rows
     .map((r) => pointHTML(ctx, r, levelPill(r.level ?? "risk"), ""))
     .join("")}</div></section>`;
-}
-
-function notesHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
-  if (!rows.length) return "";
-  // Folded, unless one of them has a thread: then it is part of the discussion.
-  const open = rows.some((r) => r.threads.length) ? " open" : "";
-  return `<details class="card snotes" data-keep="notes"${open}><summary><span class="term"${termAttrs("a-note")}>Owner's notes</span> <span class="c">${rows.length}</span>
-    <span class="mut">about the review itself, nothing to check</span></summary><div class="apts">${rows.map((r) => pointHTML(ctx, r, "", "")).join("")}</div></details>`;
 }
 
 // The risk line counts the points nobody answered: the list in the fold only shows the answers given.
@@ -574,7 +575,7 @@ export function summaryHTML(ctx: SummaryCtx): string {
   parts.push(generalHTML(ctx));
 
   const kinds = rowsByKind(rows);
-  const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
+  const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk);
   // What the reviewers checked sits under the reading path: next to the attention points on a wide screen, after the
   // path on a narrow one, so it never pushes either down (ADR 0025).
   const side = `<div class="scol">${pathHTML(ctx, readingPath(v))}${checksCardHTML(checkedRows(v), ctx.folds)}</div>`;
