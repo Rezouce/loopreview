@@ -1,0 +1,414 @@
+{
+ "at": "2026-11-28T07:07:17.817Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "qxc2gr7noj"
+ },
+ "data": {
+  "attention": [
+   {
+    "level": "breaking",
+    "refs": [
+     "src/core/approval.ts#decide"
+    ],
+    "text": "Every existing review without autoApprove stops being ready for the PR until the user approves, including open reviews created before this branch."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "src/core/keys.ts#seenMark"
+    ],
+    "text": "The seen fingerprint does not include autoApprove: switching it does not count as new activity for the agents."
+   },
+   {
+    "level": "risk",
+    "refs": [
+     "tests/review-fixture.ts",
+     "tests/agents.test.ts",
+     "tests/cli.test.ts"
+    ],
+    "text": "Tests now default to auto-approved reviews (fixture and helpers), so the agent-only readiness tests keep running; the default (user approval required) is covered by dedicated tests only."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "skills/loopreview-owner/SKILL.md"
+    ],
+    "text": "I did not set up T3's webhook coalescing: if it keeps one delivery out of several, a user's comment could be dropped, which is the bug this branch fixes."
+   }
+  ],
+  "components": [
+   {
+    "files": [
+     "src/core/**"
+    ],
+    "id": "core",
+    "name": "Readiness, seen fingerprint, notifications",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "core"
+    ],
+    "files": [
+     "src/cli/**"
+    ],
+    "id": "cli",
+    "name": "CLI",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "core"
+    ],
+    "files": [
+     "web/**"
+    ],
+    "id": "web",
+    "name": "Web UI",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "cli"
+    ],
+    "files": [
+     "skills/**",
+     "docs/**",
+     "GLOSSARY.md"
+    ],
+    "id": "docs",
+    "name": "Skills, ADRs and glossary",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "core",
+     "cli",
+     "web"
+    ],
+    "files": [
+     "tests/**"
+    ],
+    "id": "tests",
+    "name": "Tests",
+    "status": "modified"
+   }
+  ],
+  "review": "code",
+  "summary": "Two changes around the end of a review. 1) Late notifications: lr resume says \"Nothing new since your last call with this key\" when the review has not changed since that key last ran publish, start-reviewing or resume, and the next step tells the agent to end its turn if it already did what follows, and to keep its contact working. A publication made here no longer sends the owner a relay notification about its ephemeral reviewers (its own lr publish already lists them); an imported one still does. 2) The user's approval: agents approving no longer makes a review ready for the PR. When only the user's approval is missing, the owner's next step is to send the user the Web UI link and wait. A review created with \"autoApprove\": true, or switched with lr auto-approve --key K (--undo reverts), needs only the agents; the context, the UI (pill and banner) and the PR body say so, and the flag syncs between machines. The owner skill, ADRs 0005, 0009 and the new 0022, and the glossary follow. main is merged in.",
+  "symbols": [
+   {
+    "endLine": 122,
+    "line": 113,
+    "name": "seenMark",
+    "path": "src/core/keys.ts",
+    "summary": "Short hash of what a participant can have read.",
+    "tests": [
+     {
+      "endLine": 219,
+      "explanation": "A join, a round, a reviewer's publication and a human comment make the next resume report new activity; a second resume with no change reports nothing new; a round the owner never read before publishing still counts as new.",
+      "line": 180,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 129,
+    "line": 124,
+    "name": "markSeen",
+    "path": "src/core/keys.ts",
+    "summary": "Stores the fingerprint in the key's local entry.",
+    "tests": [
+     {
+      "endLine": 219,
+      "explanation": "A join, a round, a reviewer's publication and a human comment make the next resume report new activity; a second resume with no change reports nothing new; a round the owner never read before publishing still counts as new.",
+      "line": 180,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 162,
+    "line": 97,
+    "name": "decide",
+    "path": "src/core/approval.ts",
+    "summary": "Adds the \"user\" reason unless the review is auto-approved; it does not trigger the publication-limit human decision.",
+    "tests": [
+     {
+      "endLine": 411,
+      "explanation": "Without autoApprove the readiness reasons include the user's approval; once the agent approves only it is missing, the context says the user's approval is required and the next step hands over; a human question comes first; the human's approve makes it ready.",
+      "line": 389,
+      "name": "asks the owner to hand the review to the user once the agents approve",
+      "path": "tests/agents.test.ts"
+     },
+     {
+      "endLine": 313,
+      "explanation": "After the agents approve, the review waits for the user (awaitingUser, next step lr auto-approve, create-pr refused); a reviewer cannot auto-approve; lr auto-approve makes it ready, a second call is refused, and the PR body says the user did not review it.",
+      "line": 284,
+      "name": "create-pr --dry-run refuses a review that is not ready, then prints the command and the body",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 215,
+    "line": 161,
+    "name": "Agents.create",
+    "path": "src/core/agents.ts",
+    "summary": "Accepts and validates autoApprove at creation.",
+    "tests": [
+     {
+      "endLine": 164,
+      "explanation": "A non-boolean autoApprove at creation is rejected with its path.",
+      "line": 156,
+      "name": "lists every error without saving anything",
+      "path": "tests/agents.test.ts"
+     },
+     {
+      "endLine": 313,
+      "explanation": "After the agents approve, the review waits for the user (awaitingUser, next step lr auto-approve, create-pr refused); a reviewer cannot auto-approve; lr auto-approve makes it ready, a second call is refused, and the PR body says the user did not review it.",
+      "line": 284,
+      "name": "create-pr --dry-run refuses a review that is not ready, then prints the command and the body",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 541,
+    "line": 536,
+    "name": "Agents.autoApprove",
+    "path": "src/core/agents.ts",
+    "summary": "Owner only, open review; turns the flag on or off.",
+    "tests": [
+     {
+      "endLine": 313,
+      "explanation": "After the agents approve, the review waits for the user (awaitingUser, next step lr auto-approve, create-pr refused); a reviewer cannot auto-approve; lr auto-approve makes it ready, a second call is refused, and the PR body says the user did not review it.",
+      "line": 284,
+      "name": "create-pr --dry-run refuses a review that is not ready, then prints the command and the body",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 523,
+    "line": 521,
+    "name": "Agents.seen",
+    "path": "src/core/agents.ts",
+    "summary": "Records the fingerprint for a key.",
+    "tests": [
+     {
+      "endLine": 219,
+      "explanation": "A join, a round, a reviewer's publication and a human comment make the next resume report new activity; a second resume with no change reports nothing new; a round the owner never read before publishing still counts as new.",
+      "line": 180,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 584,
+    "line": 565,
+    "name": "prBody",
+    "path": "src/core/agents.ts",
+    "summary": "Says the user did not review an auto-approved PR.",
+    "tests": [
+     {
+      "endLine": 313,
+      "explanation": "After the agents approve, the review waits for the user (awaitingUser, next step lr auto-approve, create-pr refused); a reviewer cannot auto-approve; lr auto-approve makes it ready, a second call is refused, and the PR body says the user did not review it.",
+      "line": 284,
+      "name": "create-pr --dry-run refuses a review that is not ready, then prints the command and the body",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 424,
+    "line": 416,
+    "name": "Reviews.setAutoApprove",
+    "path": "src/core/reviews.ts",
+    "summary": "Writes the flag and touches metaAt.",
+    "tests": [
+     {
+      "endLine": 353,
+      "explanation": "The flag is exported only when set, imported, and a newer meta from another machine without it clears it.",
+      "line": 341,
+      "name": "shares the auto-approval, and the latest change of it wins",
+      "path": "tests/sync.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 581,
+    "line": 454,
+    "name": "mergeInto",
+    "path": "src/core/sync.ts",
+    "summary": "The flag follows the newest meta.",
+    "tests": [
+     {
+      "endLine": 353,
+      "explanation": "The flag is exported only when set, imported, and a newer meta from another machine without it clears it.",
+      "line": 341,
+      "name": "shares the auto-approval, and the latest change of it wins",
+      "path": "tests/sync.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 331,
+    "line": 272,
+    "name": "planDeliveries",
+    "path": "src/core/notify.ts",
+    "summary": "relay: false drops the owner relay.",
+    "tests": [
+     {
+      "endLine": 398,
+      "explanation": "A local publication notifies the reviewer with its own contact, nothing to the owner, still records the ephemeral reviewer as notified, and the owner's next step relaunches it.",
+      "line": 389,
+      "name": "does not tell the owner about its own publication made here: its lr publish already lists the reviewers to relaunch",
+      "path": "tests/notify.test.ts"
+     },
+     {
+      "endLine": 439,
+      "explanation": "The relay still goes out for an imported publication.",
+      "line": 400,
+      "name": "relays to the owner, in one notification, those of the reviewers on --notify owner, with their key and mission, for a publication imported from another machine",
+      "path": "tests/notify.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 111,
+    "line": 77,
+    "name": "Dispatcher.send",
+    "path": "src/core/dispatch.ts",
+    "summary": "No relay for a publication made here.",
+    "tests": [
+     {
+      "endLine": 398,
+      "explanation": "A local publication notifies the reviewer with its own contact, nothing to the owner, still records the ephemeral reviewer as notified, and the owner's next step relaunches it.",
+      "line": 389,
+      "name": "does not tell the owner about its own publication made here: its lr publish already lists the reviewers to relaunch",
+      "path": "tests/notify.test.ts"
+     },
+     {
+      "endLine": 439,
+      "explanation": "The relay still goes out for an imported publication.",
+      "line": 400,
+      "name": "relays to the owner, in one notification, those of the reviewers on --notify owner, with their key and mission, for a publication imported from another machine",
+      "path": "tests/notify.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 212,
+    "line": 80,
+    "name": "buildContext",
+    "path": "src/core/context.ts",
+    "summary": "Computes unchanged and prefixes the next step.",
+    "tests": [
+     {
+      "endLine": 219,
+      "explanation": "A join, a round, a reviewer's publication and a human comment make the next resume report new activity; a second resume with no change reports nothing new; a round the owner never read before publishing still counts as new.",
+      "line": 180,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 310,
+    "line": 241,
+    "name": "renderContext",
+    "path": "src/core/context.ts",
+    "summary": "Prints the since-last-call and user's-approval lines.",
+    "tests": [
+     {
+      "endLine": 411,
+      "explanation": "Without autoApprove the readiness reasons include the user's approval; once the agent approves only it is missing, the context says the user's approval is required and the next step hands over; a human question comes first; the human's approve makes it ready.",
+      "line": 389,
+      "name": "asks the owner to hand the review to the user once the agents approve",
+      "path": "tests/agents.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 490,
+    "line": 348,
+    "name": "ownerNext",
+    "path": "src/core/context.ts",
+    "summary": "Hands over to the user when only their approval is missing; auto-approved reviews go straight to the PR.",
+    "tests": [
+     {
+      "endLine": 411,
+      "explanation": "Without autoApprove the readiness reasons include the user's approval; once the agent approves only it is missing, the context says the user's approval is required and the next step hands over; a human question comes first; the human's approve makes it ready.",
+      "line": 389,
+      "name": "asks the owner to hand the review to the user once the agents approve",
+      "path": "tests/agents.test.ts"
+     },
+     {
+      "endLine": 313,
+      "explanation": "After the agents approve, the review waits for the user (awaitingUser, next step lr auto-approve, create-pr refused); a reviewer cannot auto-approve; lr auto-approve makes it ready, a second call is refused, and the PR body says the user did not review it.",
+      "line": 284,
+      "name": "create-pr --dry-run refuses a review that is not ready, then prints the command and the body",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 286,
+    "line": 218,
+    "name": "COMMANDS.publish",
+    "path": "src/cli/main.ts",
+    "summary": "Records the fingerprint only when the key was up to date before its publish.",
+    "tests": [
+     {
+      "endLine": 219,
+      "explanation": "A join, a round, a reviewer's publication and a human comment make the next resume report new activity; a second resume with no change reports nothing new; a round the owner never read before publishing still counts as new.",
+      "line": 180,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 345,
+    "line": 332,
+    "name": "COMMANDS.auto-approve",
+    "path": "src/cli/main.ts",
+    "summary": "lr auto-approve --key K [--undo].",
+    "tests": [
+     {
+      "endLine": 313,
+      "explanation": "After the agents approve, the review waits for the user (awaitingUser, next step lr auto-approve, create-pr refused); a reviewer cannot auto-approve; lr auto-approve makes it ready, a second call is refused, and the PR body says the user did not review it.",
+      "line": 284,
+      "name": "create-pr --dry-run refuses a review that is not ready, then prints the command and the body",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 175,
+    "line": 107,
+    "name": "bannersHTML",
+    "path": "web/status.ts",
+    "summary": "\"Your turn\" banner and auto-approved note.",
+    "tests": [
+     {
+      "endLine": 134,
+      "explanation": "The \"Your turn\" banner when only the user's approval is missing, and the auto-approved note on the ready banner.",
+      "line": 127,
+      "name": "tells the user it is their turn once the agents approved, and says when the PR did not need them",
+      "path": "tests/web-status.test.ts"
+     }
+    ]
+   }
+  ],
+  "version": 1
+ },
+ "revision": "4775dc003bac4f32dd442a1216b3e24089fa73e3",
+ "uid": "c5fkbz2243"
+}

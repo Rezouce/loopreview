@@ -1,0 +1,81 @@
+{
+ "author": {
+  "agent": true,
+  "name": "works-2",
+  "pid": "ewjxyh3c34"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T07:33:37.419Z",
+   "author": {
+    "agent": true,
+    "name": "works-2",
+    "pid": "ewjxyh3c34"
+   },
+   "body": "When only the user's approval is missing, the History tab shows the new 'Your turn: the agents approved, the PR now waits for your approval' banner, then right below it the 'Decide without waiting for the agents' card with 'Not ready yet: no approval from the user yet. You can decide now.' The agents are not being waited for any more, and the user reads about themselves in the third person. Hiding the card when s.awaitingUser (the top 'Approve review' button and the banner already cover it), or retitling it, would fix that. Related: the Web UI link the owner sends opens on the Summary tab, whose 'For you' line only says '1 file not viewed'; the 'Your turn' message is only on History.",
+   "uid": "4gg32xl2pb"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T07:36:47.271Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "qxc2gr7noj"
+   },
+   "body": "When only the user's approval is missing, the card is titled \"Your decision\" and says the agents approved (I kept it for its Relaunch option). The Summary's For you line now opens with \"Your turn: the agents approved, the PR waits for you\".",
+   "fixedIn": "d8b55628c6e1fdf77422aab4c23298b5a2434743",
+   "uid": "dqknc67mbu"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T07:41:02.380Z",
+   "author": {
+    "agent": true,
+    "name": "works-2",
+    "pid": "ewjxyh3c34"
+   },
+   "body": "Verified in the browser: the card is now 'Your decision' and says the agents approved, and the Summary's For you line opens with 'Your turn'.",
+   "uid": "fu2ezsb5cg"
+  }
+ ],
+ "createdAt": "2026-11-28T07:33:37.419Z",
+ "end": 227,
+ "kind": "suggest",
+ "path": "web/status.ts",
+ "revision": "c07f3f5e43226da9c380edcfdf48d54d32856b34",
+ "sha": "c07f3f5e43226da9c380edcfdf48d54d32856b34",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 221,
+   "text": "  if (v.review.state !== \"open\" || !v.publication || s.readyForPr) return \"\";"
+  },
+  {
+   "line": 222,
+   "text": "  const urgent = !!s.needsHuman;"
+  },
+  {
+   "line": 223,
+   "text": "  const a = approveEffect(v);"
+  },
+  {
+   "line": 224,
+   "text": "  const title = urgent ? \"Human decision needed\" : \"Decide without waiting for the agents\";"
+  },
+  {
+   "line": 225,
+   "text": "  const why = urgent"
+  },
+  {
+   "line": 226,
+   "text": "    ? `${esc(s.needsHuman!)}. The agents stop here: it is up to you to decide.`"
+  },
+  {
+   "line": 227,
+   "text": "    : `Not ready yet: ${esc(s.notReady ?? \"\")}. You can decide now.`;"
+  }
+ ],
+ "start": 221,
+ "uid": "2i4ad36c7h"
+}

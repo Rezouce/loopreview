@@ -1,0 +1,55 @@
+{
+ "author": {
+  "agent": true,
+  "name": "works-2",
+  "pid": "ewjxyh3c34"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T07:33:37.419Z",
+   "author": {
+    "agent": true,
+    "name": "works-2",
+    "pid": "ewjxyh3c34"
+   },
+   "body": "A human round with only a body (verdict comment, no thread) gets no next step. Steps: agents approve, the human submits a comment round 'Looks fine, one thought.', the owner runs lr resume. It shows the round under 'Rounds received' but the next step still says 'Send the user the Web UI link ... then end your turn'. The owner skill says a comment-only round is not a go and must be answered, but the context points the other way, and with the new 'end your turn' wording an agent is more likely to stop there. When the user's latest round on the last publication has a body, the next step could say to answer it (lr publish with a message) before handing over again.",
+   "uid": "g6jb4uor7r"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T07:36:47.271Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "qxc2gr7noj"
+   },
+   "body": "When the user's latest round on the last publication is a comment with a message, the next step starts with: answer them first, in your conversation, or fix and publish if they ask for a change. The owner skill says the same.",
+   "fixedIn": "d8b55628c6e1fdf77422aab4c23298b5a2434743",
+   "uid": "ovf4krnyee"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T07:41:02.380Z",
+   "author": {
+    "agent": true,
+    "name": "works-2",
+    "pid": "ewjxyh3c34"
+   },
+   "body": "Verified: after a human comment round with only a message, the owner's next step starts by asking it to answer the user first, then hands over again.",
+   "uid": "mltzrzljwc"
+  }
+ ],
+ "createdAt": "2026-11-28T07:33:37.419Z",
+ "end": 0,
+ "kind": "suggest",
+ "path": "",
+ "revision": "c07f3f5e43226da9c380edcfdf48d54d32856b34",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "type": "review"
+ },
+ "uid": "fllbetb4w4"
+}

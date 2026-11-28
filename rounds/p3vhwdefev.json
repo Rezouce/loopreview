@@ -1,0 +1,15 @@
+{
+ "at": "2026-11-28T07:07:17.817Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "qxc2gr7noj"
+ },
+ "body": "The user's approval is now required unless auto-approved; no owner relay for its own publication; main merged in.",
+ "comments": [],
+ "revision": "4775dc003bac4f32dd442a1216b3e24089fa73e3",
+ "role": "author",
+ "threads": [],
+ "uid": "p3vhwdefev",
+ "verdict": "comment"
+}

@@ -1,0 +1,19 @@
+{
+ "at": "2026-11-28T07:12:15.114Z",
+ "author": {
+  "agent": true,
+  "name": "works",
+  "pid": "i2fgg6s6jx"
+ },
+ "body": "Checked that publication 4 works, mostly end to end with node dist/lr.js in a throwaway repo (own LR_HOME, owner on a cmd: contact that logs each wakeup, one ephemeral reviewer, lr serve on another port for the human). typecheck, the 386 tests and the build pass. Late notifications: the second resume with no change says 'nothing new' and adds the prefix in front of the normal next step. A reviewer's round, a human thread and a human round all count as new activity. The owner's reply-only publication 2 sent the owner no relay, and its own lr publish listed the reviewer to relaunch. User's approval: once the agent approves, the review shows 'no approval from the user yet', create-pr --dry-run refuses it, and the owner's next step is to hand over the link. An open question from the user comes before the handoff. The human's approve through the API notifies the owner and makes the review ready (PR body: 'approved by rev, Rezouce'). lr auto-approve makes it ready, a second call is refused (exit 1), a reviewer key gets a 403, the PR body says 'Auto-approved: the user did not review it.', and --undo brings back the wait. Sync tie case: an older peer echoing the snapshot without the field at the same metaAt keeps the flag (checked with a script against src/core/sync.ts). Two small suggestions below, nothing blocking. Note: origin/main has moved on since (the round 'checks' field, among others), so expect a merge.\n\nAttention points (this branch has no attention field): #0 (breaking): verified. decide() adds the 'user' reason whenever autoApprove is absent, and only a human approve on the latest publication removes it. Seen end to end: create-pr refused until the user approved or lr auto-approve ran. The limit-of-publications decision ignores that reason, as intended. #1 (seen fingerprint): verified. Observed: after lr auto-approve, the owner's resume says nothing new, and create-pr only comes after 'Otherwise:'. That is acceptable because only the owner flips the flag, but see my suggestion on lr auto-approve's output. #2 (test defaults): verified. The default path (user approval required) was exercised end to end in my run, not only by the dedicated tests: handoff step, refused create-pr, the human's approve via the server, auto-approve and --undo. #3 (T3 coalescing): not-verified. No T3 webhook setup here. A cmd: contact received every wakeup (agent round, human round), and none was dropped.",
+ "comments": [],
+ "publication": "p3vhwdefev",
+ "revision": "4775dc003bac4f32dd442a1216b3e24089fa73e3",
+ "role": "reviewer",
+ "threads": [
+  "72wayw2pek",
+  "mg5zxh2j5d"
+ ],
+ "uid": "w2dxjh5zer",
+ "verdict": "approve"
+}

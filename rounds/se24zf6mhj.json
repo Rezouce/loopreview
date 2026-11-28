@@ -1,0 +1,24 @@
+{
+ "at": "2026-11-28T07:18:01.848Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "qxc2gr7noj"
+ },
+ "body": "main merged in again; T4: lr auto-approve prints its next step and the switch counts as activity; T5: the context says when the user approved.",
+ "comments": [
+  [
+   "72wayw2pek",
+   "jow2rzlsn3"
+  ],
+  [
+   "mg5zxh2j5d",
+   "pb5fcyuymj"
+  ]
+ ],
+ "revision": "c07f3f5e43226da9c380edcfdf48d54d32856b34",
+ "role": "author",
+ "threads": [],
+ "uid": "se24zf6mhj",
+ "verdict": "comment"
+}

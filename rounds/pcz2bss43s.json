@@ -1,0 +1,72 @@
+{
+ "at": "2026-11-28T07:41:02.380Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "level": "unsure",
+   "note": "Went through every write the web API exposes. Edits and deletes of threads and comments are limited to drafts, so a published thread or comment keeps its uid and status; joins, stops, state, relaunch, auto-approval, the limit and the branch are all hashed. A title, description or manifest edit is left out, which is fine because the agent has nothing to do about it. Tested the limit and a human comment and approval end to end.",
+   "text": "Does the seen fingerprint cover everything an agent must notice? It covers rounds, comments, statuses, stops, state, relaunch, auto-approval, the publication limit and the branch."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "works-2",
+  "pid": "ewjxyh3c34"
+ },
+ "body": "Checked the fixes for T6 to T9 on revision 6, in the tests and end to end with the built lr, a real lr serve and a headless browser. All four fixes work and I found nothing new.",
+ "checks": [
+  {
+   "how": "ran",
+   "result": "all pass",
+   "what": "npm run typecheck, npm run build, vitest (604 tests)"
+  },
+  {
+   "how": "ran",
+   "result": "'User's approval: given (Tester)' stays next to 'Ready for PR: no (1 commit not yet published)'; after the next publication it goes back to 'required'",
+   "what": "E2E: human approves through the web API, then the owner commits without publishing"
+  },
+  {
+   "how": "ran",
+   "result": "the owner's next step starts with 'The user commented in their last round ... answer them first'",
+   "what": "E2E: human comment round with a message and no thread, after the agents approved"
+  },
+  {
+   "how": "ran",
+   "result": "'new activity', publications 1/7",
+   "what": "E2E: PATCH maxRounds from the web API, then lr resume"
+  },
+  {
+   "how": "browser",
+   "result": "Summary: 'Your turn: the agents approved, the PR waits for you'; History: 'Your turn' banner and a 'Your decision' card",
+   "what": "Summary and History tabs once only the user's approval is missing"
+  },
+  {
+   "how": "read",
+   "what": "The diff since revision 5, ADR 0030 and the owner skill change"
+  }
+ ],
+ "comments": [
+  [
+   "26p4shefiy",
+   "53v56madwr"
+  ],
+  [
+   "2i4ad36c7h",
+   "fu2ezsb5cg"
+  ],
+  [
+   "4vxoeclchy",
+   "kv2lityyyb"
+  ],
+  [
+   "fllbetb4w4",
+   "mltzrzljwc"
+  ]
+ ],
+ "publication": "yb4oqxhcit",
+ "revision": "d8b55628c6e1fdf77422aab4c23298b5a2434743",
+ "role": "reviewer",
+ "threads": [],
+ "uid": "pcz2bss43s",
+ "verdict": "approve"
+}

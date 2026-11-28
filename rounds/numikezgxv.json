@@ -1,0 +1,24 @@
+{
+ "at": "2026-11-27T22:21:09.823Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "qxc2gr7noj"
+ },
+ "body": "T1: publish no longer marks unseen activity as read. T2: conditional wording.",
+ "comments": [
+  [
+   "35fduf7b5t",
+   "byz3xcu6hl"
+  ],
+  [
+   "7ae7xy56jd",
+   "f4fc4f4ho5"
+  ]
+ ],
+ "revision": "182761df7fc1d76c6f409d106622c7c6801b4d96",
+ "role": "author",
+ "threads": [],
+ "uid": "numikezgxv",
+ "verdict": "comment"
+}

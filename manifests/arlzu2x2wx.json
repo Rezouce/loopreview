@@ -1,0 +1,195 @@
+{
+ "at": "2026-11-27T22:21:09.823Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "qxc2gr7noj"
+ },
+ "data": {
+  "attention": [
+   {
+    "level": "unsure",
+    "refs": [
+     "src/core/keys.ts#seenMark"
+    ],
+    "text": "The fingerprint covers rounds, non-draft comments, thread statuses, participants' stops, the review state and relaunchedAt. Anything else (a new manifest alone, unpublished commits, media) does not count as new activity. I believe every notified event is covered, but check it."
+   },
+   {
+    "level": "risk",
+    "refs": [
+     "src/core/context.ts#buildContext"
+    ],
+    "text": "The JSON context of every notification is built with buildContext too, so its `unchanged` reflects the recipient's last call. It is always false for a real new event, but nothing tests it."
+   },
+   {
+    "level": "unsure",
+    "refs": [
+     "src/core/keys.ts#seenMark"
+    ],
+    "text": "A reviewer joining counts as new activity for the owner (the participants list changes). That seems right but is not a notified event."
+   }
+  ],
+  "components": [
+   {
+    "files": [
+     "src/core/**"
+    ],
+    "id": "core",
+    "name": "Seen fingerprint and context",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "core"
+    ],
+    "files": [
+     "src/cli/**"
+    ],
+    "id": "cli",
+    "name": "CLI commands that record it",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "cli"
+    ],
+    "files": [
+     "skills/**"
+    ],
+    "id": "skills",
+    "name": "Owner and reviewer skills",
+    "status": "modified"
+   },
+   {
+    "dependsOn": [
+     "cli"
+    ],
+    "files": [
+     "tests/**"
+    ],
+    "id": "tests",
+    "name": "Tests",
+    "status": "modified"
+   }
+  ],
+  "review": "code",
+  "summary": "lr resume now says \"Nothing new since your last call with this key\" when the review has not changed since that key last ran publish, start-reviewing or resume. The Next step keeps its usual instruction, prefixed with: end your turn with one short line if you already did this, and keep your contact working. The context gets a line \"Since your last call with this key: nothing new / new activity\" and a JSON field `unchanged` (null when the key has no record yet). The owner skill forbids pausing or deleting the contact before the PR or the closing; both skills say what to do with a \"Nothing new\" resume.",
+  "symbols": [
+   {
+    "endLine": 122,
+    "line": 113,
+    "name": "seenMark",
+    "path": "src/core/keys.ts",
+    "summary": "Short hash of what a participant can have read in a review.",
+    "tests": [
+     {
+      "endLine": 217,
+      "explanation": "A reviewer joining, a round, a reviewer publication and a human comment each make the next resume report new activity; a second resume with no change reports nothing new; a round the owner never read before publishing still counts as new.",
+      "line": 178,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 129,
+    "line": 124,
+    "name": "markSeen",
+    "path": "src/core/keys.ts",
+    "summary": "Stores the fingerprint in the key's local.json entry.",
+    "tests": [
+     {
+      "endLine": 217,
+      "explanation": "The owner's own publish records the fingerprint: the resume right after it says nothing new.",
+      "line": 178,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 46,
+    "line": 38,
+    "name": "LocalKey",
+    "path": "src/core/model.ts",
+    "summary": "New optional field `seen`.",
+    "tests": []
+   },
+   {
+    "endLine": 519,
+    "line": 516,
+    "name": "Agents.seen",
+    "path": "src/core/agents.ts",
+    "summary": "Records that the key's holder read the review as it is in ref.",
+    "tests": []
+   },
+   {
+    "endLine": 47,
+    "line": 44,
+    "name": "NOTHING_NEW",
+    "path": "src/core/context.ts",
+    "summary": "Prefix of the Next step when nothing changed.",
+    "tests": [
+     {
+      "endLine": 217,
+      "explanation": "Checks the prefix and that the usual next step (Handle each open thread) still follows it.",
+      "line": 178,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 211,
+    "line": 79,
+    "name": "buildContext",
+    "path": "src/core/context.ts",
+    "summary": "Computes `unchanged` against the key's stored fingerprint and prefixes the Next step.",
+    "tests": []
+   },
+   {
+    "endLine": 307,
+    "line": 240,
+    "name": "renderContext",
+    "path": "src/core/context.ts",
+    "summary": "Prints the \"Since your last call with this key\" line.",
+    "tests": []
+   },
+   {
+    "endLine": 283,
+    "line": 217,
+    "name": "COMMANDS.publish",
+    "path": "src/cli/main.ts",
+    "summary": "Records the fingerprint after creating the review, and after a publish only when the key had read the latest state before it.",
+    "tests": [
+     {
+      "endLine": 217,
+      "explanation": "A second reviewer's round lands between the owner's resume and its publish: the next resume still reports new activity and lists T2. Fails without the up-to-date guard.",
+      "line": 178,
+      "name": "tells a late notification about what the key already read from new activity",
+      "path": "tests/cli.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 300,
+    "line": 285,
+    "name": "COMMANDS.start-reviewing",
+    "path": "src/cli/main.ts",
+    "summary": "Records the fingerprint after joining.",
+    "tests": []
+   },
+   {
+    "endLine": 313,
+    "line": 302,
+    "name": "COMMANDS.resume",
+    "path": "src/cli/main.ts",
+    "summary": "Records the fingerprint after building the context.",
+    "tests": []
+   }
+  ],
+  "version": 1
+ },
+ "revision": "182761df7fc1d76c6f409d106622c7c6801b4d96",
+ "uid": "arlzu2x2wx"
+}

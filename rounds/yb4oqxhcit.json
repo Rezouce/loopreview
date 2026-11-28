@@ -1,0 +1,32 @@
+{
+ "at": "2026-11-28T07:36:47.271Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "qxc2gr7noj"
+ },
+ "body": "Fixes for T6 to T9.",
+ "comments": [
+  [
+   "26p4shefiy",
+   "bettksj57p"
+  ],
+  [
+   "2i4ad36c7h",
+   "dqknc67mbu"
+  ],
+  [
+   "4vxoeclchy",
+   "mguo346tyb"
+  ],
+  [
+   "fllbetb4w4",
+   "ovf4krnyee"
+  ]
+ ],
+ "revision": "d8b55628c6e1fdf77422aab4c23298b5a2434743",
+ "role": "author",
+ "threads": [],
+ "uid": "yb4oqxhcit",
+ "verdict": "comment"
+}

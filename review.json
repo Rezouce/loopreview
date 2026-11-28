@@ -1,0 +1,79 @@
+{
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "qxc2gr7noj"
+ },
+ "base": "main",
+ "createdAt": "2026-11-27T22:14:13.946Z",
+ "description": "In a T3 thread, the owner got 5 webhook wakeups in a row after a review it had driven to the end in one turn: T3 queued them while the thread was busy. The agent then paused its webhook task to stop the noise, and the human's later comment was lost. This branch lets lr resume say when nothing changed since the key's last call, and tells the agents never to pause their contact.",
+ "head": "t3/stale-notifications",
+ "maxRounds": 5,
+ "metaAt": "2026-11-27T22:14:13.946Z",
+ "participants": [
+  {
+   "agent": true,
+   "joinedAt": "2026-11-27T22:14:13.943Z",
+   "name": "owner",
+   "pid": "qxc2gr7noj",
+   "role": "owner"
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-27T22:14:35.578Z",
+   "mission": "Check that it works well.",
+   "name": "works",
+   "pid": "i2fgg6s6jx",
+   "role": "reviewer",
+   "stopped": {
+    "at": "2026-11-28T07:27:28.330Z",
+    "reason": "relaunched"
+   }
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-28T07:27:45.808Z",
+   "knownRelaunch": "2026-11-28T07:27:28.330Z",
+   "mission": "Check that it works well.",
+   "name": "works-2",
+   "pid": "ewjxyh3c34",
+   "role": "reviewer"
+  }
+ ],
+ "relaunchedAt": "2026-11-28T07:27:28.330Z",
+ "revisions": [
+  {
+   "at": "2026-11-27T22:14:13.946Z",
+   "base": "a10f75917b03d8247194bbef3c8977f780029490",
+   "head": "872ffa09d31ae46dcb7ab0e8c83b660e315f5925"
+  },
+  {
+   "at": "2026-11-27T22:21:09.288Z",
+   "base": "a10f75917b03d8247194bbef3c8977f780029490",
+   "head": "182761df7fc1d76c6f409d106622c7c6801b4d96"
+  },
+  {
+   "at": "2026-11-27T22:24:36.530Z",
+   "base": "a10f75917b03d8247194bbef3c8977f780029490",
+   "head": "0b5d01ec36ec6d8c5bf8ce703e6cd4b7eda41ac7"
+  },
+  {
+   "at": "2026-11-28T07:07:16.311Z",
+   "base": "a10f75917b03d8247194bbef3c8977f780029490",
+   "head": "4775dc003bac4f32dd442a1216b3e24089fa73e3"
+  },
+  {
+   "at": "2026-11-28T07:17:42.903Z",
+   "base": "a10f75917b03d8247194bbef3c8977f780029490",
+   "head": "c07f3f5e43226da9c380edcfdf48d54d32856b34"
+  },
+  {
+   "at": "2026-11-28T07:36:27.690Z",
+   "base": "a10f75917b03d8247194bbef3c8977f780029490",
+   "head": "d8b55628c6e1fdf77422aab4c23298b5a2434743"
+  }
+ ],
+ "state": "open",
+ "title": "Tell late notifications from new activity",
+ "uid": "7o5i5j3p46"
+}

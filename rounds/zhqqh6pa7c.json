@@ -1,0 +1,97 @@
+{
+ "at": "2026-11-28T07:33:37.419Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "level": "breaking",
+   "note": "Ran it: without autoApprove, two approving reviewers leave the review at 'no approval from the user yet' and create-pr is refused until the human approves or lr auto-approve runs. Open reviews from before the branch get the same rule since autoApprove is absent.",
+   "text": "Existing reviews without autoApprove are no longer ready until the user approves. That includes open reviews created before this branch."
+  },
+  {
+   "answer": "verified",
+   "choice": "Owner agent may switch it",
+   "kind": "decision",
+   "note": "The owner's choice holds: only the owner key can switch it (a reviewer gets 403), the UI shows an auto-approved pill and the PR body says the user did not review. Letting the agent switch it keeps the 'user said in chat they will not review' case cheap; misuse stays visible afterwards, which seems acceptable for a local tool.",
+   "text": "Should the owner's agent be allowed to switch auto-approval on? lr auto-approve trusts the agent's word that the user opted out."
+  },
+  {
+   "answer": "verified",
+   "level": "unsure",
+   "note": "Rounds, human comments, approvals and auto-approval all register as new activity in my runs. Not covered: maxRounds and the linked branch; see my thread on src/core/keys.ts.",
+   "text": "Does the seen fingerprint cover everything an agent must notice? It covers rounds, comments, statuses, stops, state, relaunch and auto-approval."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "works-2",
+  "pid": "ewjxyh3c34"
+ },
+ "body": "Ran the suite and drove the whole flow end to end in a throwaway repo with its own LR_HOME: owner with a cmd: contact, two ephemeral reviewers, lr serve on another port, human rounds posted through the API, and the History tab checked in a headless browser. The late-notification part works: a second resume says nothing new, a reviewer's round, a human round and the human's approve each show up as new activity, and an owner publication no longer relays a notification to the owner (the log stayed at the same count). The handoff works too: once the agents approve, the next step hands the review to the user, create-pr is refused, and after the human's approve the context says ready and create-pr --dry-run prints the body. auto-approve and --undo print the right state and next step. One blocking problem: the T5 fix keys the 'User's approval' line on readyForPr, so it says 'required' again after the user approved as soon as anything else blocks readiness. Three suggestions: the History decision card contradicts the new 'Your turn' banner, the seen fingerprint misses the publication limit, and a human round with only a body gets no next step.",
+ "checks": [
+  {
+   "how": "ran",
+   "result": "all pass",
+   "what": "npm run typecheck and vitest (603 tests)"
+  },
+  {
+   "how": "ran",
+   "result": "dist/lr.js identical to the committed build",
+   "what": "npm run build on the published head"
+  },
+  {
+   "how": "ran",
+   "result": "handoff, ready state and PR body correct",
+   "what": "End to end in a temp repo: create, 2 reviewers approve, human comment round, human approve, create-pr --dry-run"
+  },
+  {
+   "how": "ran",
+   "result": "nothing new / new activity as expected; no relay to the owner for its own publication",
+   "what": "Repeated lr resume after each event, and after the owner's own publish"
+  },
+  {
+   "how": "ran",
+   "result": "state, next step and 409 refusal correct",
+   "what": "lr auto-approve and --undo, including a second call"
+  },
+  {
+   "how": "ran",
+   "result": "context says 'User's approval: required' after the user approved",
+   "what": "Human approves, then the owner commits without publishing"
+  },
+  {
+   "how": "ran",
+   "result": "'nothing new' although the limit changed",
+   "what": "Human changes the publication limit (PATCH maxRounds), then the owner resumes"
+  },
+  {
+   "how": "browser",
+   "result": "'Your turn' banner, then a 'Decide without waiting for the agents' card that contradicts it",
+   "what": "History tab while only the user's approval is missing"
+  },
+  {
+   "how": "read",
+   "what": "The branch's own diff (bcf32f0..c07f3f5e), skills, ADRs 0005, 0009, 0030 and the glossary"
+  }
+ ],
+ "comments": [
+  [
+   "72wayw2pek",
+   "mqkxbgpenq"
+  ],
+  [
+   "mg5zxh2j5d",
+   "sxvuewz2nz"
+  ]
+ ],
+ "publication": "se24zf6mhj",
+ "revision": "c07f3f5e43226da9c380edcfdf48d54d32856b34",
+ "role": "reviewer",
+ "threads": [
+  "26p4shefiy",
+  "2i4ad36c7h",
+  "4vxoeclchy",
+  "fllbetb4w4"
+ ],
+ "uid": "zhqqh6pa7c",
+ "verdict": "changes"
+}

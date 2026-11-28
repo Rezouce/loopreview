@@ -1,0 +1,19 @@
+{
+ "at": "2026-11-27T22:18:35.517Z",
+ "author": {
+  "agent": true,
+  "name": "works",
+  "pid": "i2fgg6s6jx"
+ },
+ "body": "Typecheck, build and the full suite pass (373 tests). I ran dist/lr.js end to end in a throwaway repo (isolated LR_HOME, cmd: contact for the owner, two reviewers). The basic flow works: resume right after resume says nothing new, a reviewer round or a human comment flips it to new activity, and the Next step keeps its usual text after the prefix. The fingerprint covers every notified event I found in writes.ts/importEvents (round, stopped, unreachable, closed, reopened, relaunched, publication). One blocking problem: publish records as seen activity that its output never showed, so the exact late-notification case this branch is for can hide a reviewer's or a human's new threads. Minor: `lr close` and `lr stop-reviewing` don't record the mark, so the owner's own close reads as new activity on the next resume. That's harmless, so no thread for it.",
+ "comments": [],
+ "publication": "nj5v2a4mrg",
+ "revision": "872ffa09d31ae46dcb7ab0e8c83b660e315f5925",
+ "role": "reviewer",
+ "threads": [
+  "35fduf7b5t",
+  "7ae7xy56jd"
+ ],
+ "uid": "usioyuw6gh",
+ "verdict": "changes"
+}
