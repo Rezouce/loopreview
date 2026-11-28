@@ -9,7 +9,8 @@ import { mapRange } from "./linemap.ts";
 import {
   componentsTouched, formatIssues, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue, type ValidationResult,
 } from "./manifest.ts";
-import { importMedia, inspectMedia, isStoredMedia, storeImage } from "./media.ts";
+import { importMedia, inspectMedia, isStoredMedia, pruneMedia, referencedMedia, storeImage } from "./media.ts";
+import { imageRefs } from "./mediaref.ts";
 import type {
   Actor, ArchitectureState, Comment, CommentAction, FileDiff, FileView, Hunk, Kind, Manifest, ManifestVersion, ManifestView,
   ParticipantView, Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
@@ -555,7 +556,12 @@ export class Reviews {
     assertOpen(this.get(id));
     const res = storeImage(content, this.store.mediaDir(id));
     if (!res.id) throw new ReviewError(res.error!, res.error!.includes("10 MB") ? 413 : 400);
+    this.pruneImages(id);
     return res.id;
+  }
+
+  pruneImages(id: number, removed: Iterable<string> = []): string[] {
+    return pruneMedia(this.store.mediaDir(id), referencedMedia(this.store.require(id)), removed);
   }
 
   mediaPath(r: Pick<Review, "id">) {
@@ -616,7 +622,8 @@ export class Reviews {
   }
 
   editThread(id: number, tid: number, actor: Actor, patch: { body?: string; kind?: Kind; suggestion?: string | null }): Thread {
-    return this.store.update(id, (r) => {
+    let before: string[] = [];
+    const out = this.store.update(id, (r) => {
       assertOpen(r);
       const t = this.thread(r, tid);
       if (!t.draft || !same(t.author, actor)) throw new ReviewError("Only your drafts can be edited.", 403);
@@ -625,20 +632,25 @@ export class Reviews {
         if (!INPUT_KINDS.includes(patch.kind)) throw new ReviewError(`Unknown kind: ${patch.kind} (expected: ${INPUT_KINDS.join(", ")}).`);
         t.kind = patch.kind;
       }
+      before = imageRefs(c.body);
       if (patch.body !== undefined) c.body = patch.body.trim();
       if (patch.suggestion === null) delete c.suggestion;
       else if (patch.suggestion !== undefined) c.suggestion = patch.suggestion;
       if (!c.body && c.suggestion === undefined) throw new ReviewError("The comment is empty.");
       return t;
     });
+    this.pruneImages(id, before);
+    return out;
   }
 
   deleteThread(id: number, tid: number, actor: Actor): void {
-    this.store.update(id, (r) => {
+    const before = this.store.update(id, (r) => {
       const t = this.thread(r, tid);
       if (!t.draft || !same(t.author, actor)) throw new ReviewError("Only your drafts can be deleted.", 403);
       r.threads = r.threads.filter((x) => x.id !== tid);
+      return t.comments.flatMap((c) => imageRefs(c.body));
     });
+    this.pruneImages(id, before);
   }
 
   reply(id: number, tid: number, actor: Actor, input: ReplyInput): { thread: Thread; comment: Comment } {
@@ -666,14 +678,16 @@ export class Reviews {
   }
 
   deleteComment(id: number, tid: number, cid: number, actor: Actor): void {
-    this.store.update(id, (r) => {
+    const before = this.store.update(id, (r) => {
       const t = this.thread(r, tid);
       const i = t.comments.findIndex((c) => c.id === cid);
       const c = t.comments[i];
       if (!c || i === 0) throw new ReviewError("Comment not found.", 404);
       if (!c.draft || !same(c.author, actor)) throw new ReviewError("Only your drafts can be deleted.", 403);
       removeDraftComment(t, cid);
+      return imageRefs(c.body);
     });
+    this.pruneImages(id, before);
   }
 
   drafts(r: Review, actor: Actor) {

@@ -98,7 +98,7 @@ export function composerHTML(c: ComposerView, me: Actor, where: string, code: st
     <div class="chead">${avatar(me, true)}<b>${c.editId ? "Edit comment" : "New comment"}</b><span class="mut">${esc(where)}</span></div>
     ${c.quote ? `<div class="quote">"${esc(c.quote)}"</div>` : ""}
     <div class="kinds">${KIND_ORDER.map((k, n) => `<button class="kchip k-${k}${c.kind === k ? " on" : ""}" data-act="kind" data-kind="${k}" title="Alt+${n + 1}">${KIND_LABEL[k]}</button>`).join("")}</div>
-    <textarea class="ta main-ta" placeholder="Your comment… (\`code\`, **bold** and pasted images accepted)">${esc(c.text)}</textarea>
+    <textarea class="ta main-ta" placeholder="Your comment… (\`code\`, **bold** and pasted or dropped images accepted)">${esc(c.text)}</textarea>
     ${code !== null && c.sugg !== null ? `<div class="sedit"><div class="sh">Suggested code (replaces ${esc(code)})<button class="lk" data-act="sugg-off">Remove</button></div><textarea class="ta code-ta" spellcheck="false">${esc(c.sugg)}</textarea></div>` : ""}
     ${c.error ? `<div class="err" style="padding-top:6px">${esc(c.error)}</div>` : ""}
     <div class="cbar">${code !== null && c.sugg === null ? '<button class="btn" data-act="sugg-on">± Suggest code</button>' : ""}

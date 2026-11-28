@@ -2197,18 +2197,27 @@ export function mountReview(
     return null;
   };
 
-  const onPaste = (e: ClipboardEvent) => {
-    const ta = e.target;
-    if (!(ta instanceof HTMLTextAreaElement) || !app.contains(ta)) return;
-    const sel = ta.matches("[data-composer] .main-ta") ? "[data-composer] .main-ta" : ta.matches(".reply .ta") ? ".reply .ta" : null;
-    if (!sel) return;
-    const file = pastedImage(e);
-    if (!file) return;
-    e.preventDefault();
-    const mark = `![Uploading image ${++uploads}…]()`;
-    ta.setRangeText(mark, ta.selectionStart, ta.selectionEnd, "end");
+  const imageField = (el: EventTarget | null): { ta: HTMLTextAreaElement; sel: string } | null => {
+    if (!(el instanceof Element) || !app.contains(el)) return null;
+    const box = el.closest("[data-composer], .reply");
+    const sel = box?.matches("[data-composer]") ? "[data-composer] .main-ta" : box ? ".reply .ta" : null;
+    const ta = sel ? $<HTMLTextAreaElement>(sel) : null;
+    return ta && sel ? { ta, sel } : null;
+  };
+
+  function addImages(ta: HTMLTextAreaElement, sel: string, files: File[]) {
+    const marks = files.map(() => `![Uploading image ${++uploads}…]()`);
+    let a = ta.selectionStart;
+    let b = ta.selectionEnd;
+    let lead = "";
+    if (document.activeElement !== ta) {
+      a = b = ta.value.length;
+      if (a && !ta.value.endsWith("\n")) lead = "\n";
+    }
+    ta.focus({ preventScroll: true });
+    ta.setRangeText(lead + marks.join("\n"), a, b, "end");
     ta.dispatchEvent(new Event("input", { bubbles: true }));
-    const swap = (text: string) => {
+    const swap = (mark: string, text: string) => {
       const cur = $<HTMLTextAreaElement>(sel);
       if (cur?.value.includes(mark)) {
         const at = cur.value.indexOf(mark);
@@ -2217,13 +2226,54 @@ export function mountReview(
       } else if (sel.startsWith("[data-composer]") && S.composer) S.composer.text = S.composer.text.replace(mark, text);
       else if (S.reply) S.reply.text = S.reply.text.replace(mark, text);
     };
-    api.uploadImage(id, file).then(
-      (r) => swap(imageRef(r.id)),
-      (err) => {
-        swap("");
-        toast(`Image not added: ${(err as Error).message}`, true);
-      },
-    );
+    files.forEach((file, k) => {
+      const mark = marks[k]!;
+      api.uploadImage(id, file).then(
+        (r) => swap(mark, imageRef(r.id)),
+        (err) => {
+          swap(mark, "");
+          toast(`${file.name || "Image"} not added: ${(err as Error).message}`, true);
+        },
+      );
+    });
+  }
+
+  const onPaste = (e: ClipboardEvent) => {
+    const f = e.target instanceof HTMLTextAreaElement ? imageField(e.target) : null;
+    if (!f || f.ta !== e.target) return;
+    const file = pastedImage(e);
+    if (!file) return;
+    e.preventDefault();
+    addImages(f.ta, f.sel, [file]);
+  };
+
+  const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  const clearDrop = () => app.querySelectorAll(".dropping").forEach((x) => x.classList.remove("dropping"));
+
+  const onDragOver = (e: DragEvent) => {
+    if (!hasFiles(e) || !app.contains(e.target as Node)) return;
+    e.preventDefault();
+    const f = imageField(e.target);
+    e.dataTransfer!.dropEffect = f ? "copy" : "none";
+    const box = f?.ta.closest("[data-composer], .reply") ?? null;
+    app.querySelectorAll(".dropping").forEach((x) => x !== box && x.classList.remove("dropping"));
+    box?.classList.add("dropping");
+  };
+
+  const onDragLeave = (e: DragEvent) => {
+    if (!e.relatedTarget || !app.contains(e.relatedTarget as Node)) clearDrop();
+  };
+
+  const onDrop = (e: DragEvent) => {
+    if (!hasFiles(e) || !app.contains(e.target as Node)) return;
+    e.preventDefault();
+    clearDrop();
+    const f = imageField(e.target);
+    if (!f) return;
+    const all = [...e.dataTransfer!.files];
+    const images = all.filter((x) => x.type.startsWith("image/"));
+    if (images.length < all.length) toast("Only images can be added to a comment.", true);
+    if (images.length) addImages(f.ta, f.sel, images);
   };
 
   const onKey = (e: KeyboardEvent) => {
@@ -2336,6 +2386,9 @@ export function mountReview(
   document.addEventListener("mouseup", onMouseUp);
   document.addEventListener("input", onInput);
   document.addEventListener("paste", onPaste);
+  document.addEventListener("dragover", onDragOver);
+  document.addEventListener("dragleave", onDragLeave);
+  document.addEventListener("drop", onDrop);
   document.addEventListener("keydown", onKey);
   window.addEventListener("resize", onResize);
 
@@ -2362,6 +2415,9 @@ export function mountReview(
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("input", onInput);
       document.removeEventListener("paste", onPaste);
+      document.removeEventListener("dragover", onDragOver);
+      document.removeEventListener("dragleave", onDragLeave);
+      document.removeEventListener("drop", onDrop);
       document.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
     },

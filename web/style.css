@@ -614,3 +614,4 @@ button.tgrp:hover { background: var(--secondary); }
 .cimg { display: block; margin: 6px 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--card); cursor: zoom-in; max-width: 100%; overflow: hidden; }
 .cimg img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
 .cimg-ph { color: var(--muted); font-style: italic; }
+.dropping .main-ta, .reply.dropping .ta { border-style: dashed; border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--background)); }
