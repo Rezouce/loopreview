@@ -10,6 +10,11 @@ The review of one branch in LoopReview: its publications, threads, participants 
 or closed). It has a local number (`#3`) and a uid shared by every machine.
 _Avoid_: using "review" for what a reviewer sends (that is a round)
 
+**Project**:
+A git repository listed in the web UI, with its reviews. It is named after the repository (its
+`origin` remote, else its main checkout's folder), not after the folder it was added from, which
+may be a worktree.
+
 ### Participants
 
 **Owner**:

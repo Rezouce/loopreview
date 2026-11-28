@@ -24,7 +24,7 @@ import { noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, ta
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
-import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
+import { ago, esc, hl, md, plural, wdiff, worktreeTag } from "./util.ts";
 import { type DiffLayout, hintPending, markHintSeen, readLayout, readWrap, saveLayout, saveWrap, shownLayout, toggledLayout, viewMenuHTML, type LayoutChoice } from "./viewmenu.ts";
 import { autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, welcomeHTML, welcomeSeen } from "./onboarding.ts";
 import { checksListHTML } from "./checks.ts";
@@ -73,7 +73,7 @@ const lockKey = (f: FileView) => `${f.oldPath}@${f.oldBlob}>${f.path}@${f.newBlo
 
 export function mountReview(
   root: HTMLElement,
-  ctx: { pid: string; projectName: string; api: ProjectApi },
+  ctx: { pid: string; projectName: string; worktree: string | null; api: ProjectApi },
   id: number,
   initialTab: Tab | null,
   navigate: (hash: string) => void,
@@ -440,7 +440,7 @@ export function mountReview(
     const cnt = (n: number) => (n ? `${ICON_C}${n}` : "");
     const focused = document.activeElement instanceof HTMLElement && document.activeElement.closest("#top .vm") ? document.activeElement : null;
     const refocus = focused && `[data-act="${focused.dataset.act}"]${focused.dataset.v ? `[data-v="${focused.dataset.v}"]` : ""}${focused.dataset.mode ? `[data-mode="${focused.dataset.mode}"]` : ""}`;
-    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
+    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a>${worktreeTag(ctx.worktree)}<span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
       <span class="sp"></span>${participantChipsHTML(d)}

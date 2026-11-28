@@ -454,7 +454,8 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .phead .crumb { font-size: 18px; }
 .crumb:hover { text-decoration: underline; }
 .t1 .crumb { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.narrow .t1 .crumb, .narrow .t1 .crumb-sep { display: none; }
+.narrow .t1 .crumb, .narrow .t1 .crumb-sep, .narrow .t1 .wt { display: none; }
+.wt { flex-shrink: 0; cursor: default; }
 .pswitch { font-size: 18px; font-weight: 600; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 2px 4px; max-width: 50vw; }
 .pswitch:hover, .pswitch:focus { border-color: var(--border); background: var(--card); outline: none; }
 .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }

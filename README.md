@@ -50,7 +50,10 @@ lr serve          # opens http://127.0.0.1:4747
   lets you browse folders; repositories are marked `git` there. A repository is also added
   on its own when you run `lr serve` in it or when an agent creates a review in it
   (`lr publish`). The list is kept in `~/.loopreview/projects.json` (the `LR_HOME` variable
-  moves it); removing a project does not touch its reviews.
+  moves it); removing a project does not touch its reviews. A project is named after its
+  repository (the `origin` remote, else the main checkout's folder), so one added from a git
+  worktree does not show the worktree's folder name; a muted "worktree" tag marks it, with the
+  folder in its tooltip.
 - A review opens on the Summary tab: what is left for you (decisions to make, threads to verify,
   files not viewed, drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers
   made the review ready) and what changed since your last visit, then

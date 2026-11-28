@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { esc, hl, md, showInvisible, wdiff } from "../web/util.ts";
+import { esc, hl, md, showInvisible, wdiff, worktreeTag } from "../web/util.ts";
 
 describe("UI: utilities", () => {
+  it("tags a worktree project, with its folder in the tooltip, and nothing else", () => {
+    expect(worktreeTag("t3-8ff4d699")).toBe('<span class="tag wt" title="Git worktree of this repository, in the folder t3-8ff4d699">worktree</span>');
+    expect(worktreeTag('a"<b>')).toContain('folder a&quot;&lt;b&gt;"');
+    expect(worktreeTag(null)).toBe("");
+  });
+
   it("escapes HTML, including in Markdown", () => {
     expect(esc(`<img src=x onerror="a">`)).toBe("&lt;img src=x onerror=&quot;a&quot;&gt;");
     const html = md("See `<b>` and **bold**\n```\n<script>x</script>\n```");

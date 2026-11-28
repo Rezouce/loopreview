@@ -5,7 +5,7 @@ import { canonicalHash, parseReviewHash } from "./route.ts";
 import { shownReady } from "./status.ts";
 import { toast, who } from "./ui.ts";
 import { dismissedVersion, dismissVersion, updateBannerHTML } from "./update.ts";
-import { ago, esc, plural } from "./util.ts";
+import { ago, esc, plural, worktreeTag } from "./util.ts";
 
 const root = document.getElementById("app")!;
 let current: { pid: string; id: number; view: ReturnType<typeof mountReview> } | null = null;
@@ -37,7 +37,7 @@ async function route() {
     teardown();
     if (!projects.some((p) => p.id === pid)) await loadProjects().catch(() => []);
     const project = projects.find((p) => p.id === pid);
-    current = { pid, id, view: mountReview(root, { pid, projectName: project?.name ?? "project", api: projectApi(pid) }, id, tab, navigate) };
+    current = { pid, id, view: mountReview(root, { pid, projectName: project?.name ?? "project", worktree: project?.worktree ?? null, api: projectApi(pid) }, id, tab, navigate) };
     document.title = `#${id} · ${project?.name ?? ""} · LoopReview`;
     return;
   }
@@ -122,7 +122,7 @@ function projectCard(p: ProjectInfo) {
         p.ready ? `<span class="pill k-ok">${p.ready} ready for PR</span>` : "",
       ].join("");
   return `<a class="pcard${p.missing ? " missing" : ""}" href="${p.missing ? "#/" : `#/p/${p.id}`}">
-    <div class="pc1"><span class="pname">${esc(p.name)}</span>${p.branch ? `<span class="br">${esc(p.branch)}</span>` : ""}
+    <div class="pc1"><span class="pname">${esc(p.name)}</span>${worktreeTag(p.worktree)}${p.branch ? `<span class="br">${esc(p.branch)}</span>` : ""}
       <span class="sp"></span><button class="x" data-l="remove" data-pid="${p.id}" title="Remove from the list" aria-label="Remove ${esc(p.name)}">✕</button></div>
     <div class="ppath mono" title="${esc(p.path)}">${esc(p.path)}</div>
     <div class="pstats">${stats}</div></a>`;
@@ -242,7 +242,7 @@ async function renderProject(pid: string) {
   const closed = list.filter((s) => s.state !== "open").length;
   root.innerHTML = `<div class="page">
     <div class="phead"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="#/">Projects</a><span class="mut">/</span>
-      <select class="pswitch" id="pswitch" aria-label="Switch project">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <select class="pswitch" id="pswitch" aria-label="Switch project">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>${worktreeTag(p.worktree)}
       <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Hide" : "Show"} closed (${closed})</button>` : ""}
       <button class="btn" data-l="sync" title="Fetches the reviews shared through git, then shares yours (lr sync)">Sync</button>
       <button class="btn pri" data-l="new">New review</button></div>

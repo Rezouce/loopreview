@@ -132,4 +132,8 @@ export function ago(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-US", { day: "numeric", month: "short" });
 }
 
+/** A muted "worktree" tag for a project checked out in a linked git worktree, its folder in the tooltip. */
+export const worktreeTag = (folder: string | null | undefined) =>
+  folder ? `<span class="tag wt" title="${esc(`Git worktree of this repository, in the folder ${folder}`)}">worktree</span>` : "";
+
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
