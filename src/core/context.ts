@@ -443,7 +443,8 @@ function withOrphanFixes(ref: KeyRef, s: ReviewSummary, next: ContextData["next"
   // Once the user approved, these fixes may be all that is left: new reviewers could not resolve them. Not while
   // another fix still waits for a reviewer, nor while the branch is behind (the owner catches up first).
   const onlyThese = !!s.humanApprover && !s.branchBehind && orphans.length === s.toVerify && s.notReadyReasons.every((x) => x.code === "to-verify");
-  const idle = onlyThese || next.text.startsWith("Wait for the reviewers' rounds") || next.text.startsWith("Human decision needed");
+  // Waiting for the reviewers is no idle step: it carries the hint to relaunch a stalled ephemeral reviewer.
+  const idle = onlyThese || next.text.startsWith("Human decision needed");
   // The request comes first: the step's text usually ends with ":" before its command.
   if (!idle) return { ...next, text: `${ask} Meanwhile: ${next.text}` };
   return {

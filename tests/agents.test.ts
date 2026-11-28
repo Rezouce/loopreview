@@ -591,6 +591,12 @@ describe("approval", () => {
     expect(next.text).toMatch(new RegExp(`^T${t2.id} \\(works stopped\\) is marked fixed`));
     expect(next.text).toContain("Meanwhile: ");
     expect(next.text).not.toContain("Do not start anything else");
+    // Once "active" is relaunched, the owner waits for it, and still learns how to relaunch it if it stalls.
+    agents.resume(a.key);
+    const waiting = buildContext(reviews, ownerRef(c)).data.next;
+    expect(waiting.text).toContain("Meanwhile: Wait for the reviewers' rounds");
+    expect(waiting.text).toContain("relaunch it once more");
+    expect(waiting.text).not.toContain("Do not start anything else");
   });
 
   it("tells a branch behind the published head from a lost published head", () => {
