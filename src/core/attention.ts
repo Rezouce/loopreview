@@ -1,4 +1,4 @@
-import { counted, displayName, publications, reviewersOf } from "./approval.ts";
+import { counted, displayName, lastPublication, onLastPublication, reviewersOf } from "./approval.ts";
 import { kindOf } from "./manifest.ts";
 import type {
   AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, AttentionReply, Manifest, ManifestAttention, ManifestVersion, Participant, Review, Round, Uid, Verdict,
@@ -95,27 +95,21 @@ export function manifestOfPublication(r: Pick<Review, "manifests">, pub: Pick<Ro
   return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
 }
 
-// The owner's publication a reviewer's round judged: the one it names, or, for a round sent before rounds
-// named it, the last publication before it.
-function reviewedPublication(r: Review, x: Round): Round | null {
-  const pubs = publications(r);
-  if (x.publication) return pubs.find((p) => p.uid === x.publication) ?? null;
-  const at = r.rounds.indexOf(x);
-  return pubs.filter((p) => r.rounds.indexOf(p) < at).at(-1) ?? null;
-}
-
-// Reviewers who approved or requested changes on a publication whose manifest held this point and never answered
-// it. Since ADR 0022, lr refuses such a round while a point of the reviewed manifest has no answer from this
-// reviewer, so the round can only come from an lr that did not ask for answers yet: the missing answer is not
-// a skipped check, and the human is told so.
+// Reviewers who approved or requested changes on the last publication, whose manifest holds this point, and never
+// answered it. Since ADR 0022, lr refuses such a round while a point of the reviewed manifest has no answer from
+// this reviewer, so the round can only come from an lr that did not ask for answers yet: the missing answer is not
+// a skipped check, and the human is told so. Only the last publication counts, as for readiness
+// (onLastPublication): once the owner publishes again, a reviewer whose old round went without answers is asked
+// at their next round, and their missing answer is an ordinary one until they send it.
 function unaskedBy(r: Review, key: string, answered: (pid: Uid) => boolean): { pid: Uid; name: string }[] {
+  const pub = lastPublication(r);
+  const m = pub ? manifestOfPublication(r, pub) : null;
+  if (!m?.data.attention?.some((a) => takesAnswer(a) && pointKey(a) === key)) return [];
   const out = new Map<Uid, string>();
   for (const x of r.rounds) {
     const pid = x.author.pid;
-    if (x.role !== "reviewer" || !pid || !needsAnswers(x.verdict) || answered(pid) || out.has(pid)) continue;
-    const pub = reviewedPublication(r, x);
-    const m = pub ? manifestOfPublication(r, pub) : null;
-    if (m?.data.attention?.some((a) => takesAnswer(a) && pointKey(a) === key)) out.set(pid, displayName(r, x.author));
+    if (x.role !== "reviewer" || !pid || !needsAnswers(x.verdict) || answered(pid) || out.has(pid) || !onLastPublication(r, x)) continue;
+    out.set(pid, displayName(r, x.author));
   }
   return [...out].map(([pid, name]) => ({ pid, name }));
 }

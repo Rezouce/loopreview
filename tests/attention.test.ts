@@ -242,11 +242,18 @@ describe("attention points in the review view", () => {
     for (const x of old.rounds) if (x.author.pid === a.participant.pid || x.author.pid === b.participant.pid) delete x.attention;
     const at = (r: Review) => attentionPoints(r, r.manifests.at(-1)!.data).map((p) => p.unasked.map((x) => x.name));
     expect(at(old)).toEqual([["alice", "bob"], ["alice", "bob"]]);
-    // A point the owner added after those rounds was never put to them: its missing answers are ordinary ones.
+    // Once the owner publishes again, the old rounds no longer judge what is on screen: lr waits on those reviewers
+    // and will ask them, so their missing answers are ordinary ones, on the old points as on a new one.
     publish(owner, { manifest: manifest([...points, { level: "breaking", text: "The CSV header changes." }]) });
     const later = structuredClone(review(c));
     for (const x of later.rounds) if (x.author.pid === a.participant.pid) delete x.attention;
-    expect(at(later)).toEqual([["alice"], ["alice"], []]);
+    expect(at(later)).toEqual([[], [], []]);
+    expect(attentionPoints(later, later.manifests.at(-1)!.data)[0]!.missing.map((x) => x.name)).toContain("alice");
+    // A reviewer who approves the new publication with an old lr again is not asked, on every point it holds.
+    publish(a, { publication: 2, verdict: "approve", attention: [{ point: 2, answer: "verified" }] });
+    const again = structuredClone(review(c));
+    for (const x of again.rounds) if (x.author.pid === a.participant.pid) delete x.attention;
+    expect(at(again)).toEqual([["alice"], ["alice"], ["alice"]]);
     // Once the reviewer answers, the point is no longer unasked by them; answers stored with a round count as given.
     expect(at(review(c))).toEqual([[], [], []]);
   });

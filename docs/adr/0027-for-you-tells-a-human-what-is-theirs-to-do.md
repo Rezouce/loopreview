@@ -28,10 +28,11 @@ own section and are the human's to make.
 A risk nobody answered is said to be "no answer (sent before answers were required)" in that line, and its
 pill says "not asked" (the tooltip names the reviewers), when a reviewer judged it without an lr that asked
 for answers. The view gives each point `unasked`: the reviewers who sent an `approve` or `changes` round on
-a publication whose manifest held the point (same key, ADR 0022), and never answered it. The reviewed
-manifest is the latest version stored when that publication was sent (the publication the round names, or
-for older rounds the last one before it), the same rule `lr` uses to ask for answers. Since ADR 0022, `lr`
-refuses such a round while a point of the reviewed manifest has no answer from that reviewer, so the round
-can only come from an earlier lr: the detection needs no version number and no date. A point added after
-those rounds, or judged only by `comment` rounds, is an ordinary "no answer yet". A reviewer who answers
-later is no longer counted.
+the last publication (the rounds that count for readiness, `onLastPublication`), whose manifest holds the
+point (same key, ADR 0022), and who never answered it. That manifest is the latest version stored when the
+publication was sent, the same rule `lr` uses to ask for answers. Since ADR 0022, `lr` refuses such a round
+while a point of the reviewed manifest has no answer from that reviewer, so the round can only come from an
+earlier lr: the detection needs no version number and no date. Only the last publication counts: once the
+owner publishes again, `lr` waits on those reviewers and will ask them, so their missing answer is an
+ordinary "no answer yet" until they send their next round. A point only judged by `comment` rounds is an
+ordinary "no answer yet" too, and a reviewer who answers is no longer counted.
