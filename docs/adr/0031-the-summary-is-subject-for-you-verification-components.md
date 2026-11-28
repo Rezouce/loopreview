@@ -2,7 +2,7 @@
 
 In review #10 (97 files), a human opened the Summary and was flooded. The topic of the branch did not stand
 out under the "For you" callout, the decisions and risks sat in the left column of a two-column grid, where the
-eye does not land first, and the reading path and the reviewers' checks took the right column, next to them. The
+eye does not land first, and the reading path took the right column, next to them. The
 screenshots came last, after both columns. A human is lazy: the page must show the essential first and let them
 unfold the details.
 
@@ -13,8 +13,8 @@ The Summary is now four blocks in one column, in this order, on every screen wid
    card says.
 2. **For you**: the "For you" callout (ADR 0027), then the decisions, the risks and the owner's notes (ADR 0023):
    what waits for the human, and the points it leads to.
-3. **Verification**: the proofs (the screenshots and videos, ADR 0026), then what the reviewers checked
-   (ADR 0025).
+3. **Verification**: the proofs (the screenshots and videos, ADR 0026). What the reviewers checked is in the
+   History tab, under each round (ADR 0025).
 4. **Components**: the reading path through the manifest's components, followed by the line pointing to the
    Architecture tab when the manifest has diagrams.
 
@@ -23,9 +23,9 @@ show is left out. Each block is rendered as its current equivalent until its own
 "Subject block", "For you block", "Verification block" and "Components overview with zoom" change what a block
 holds, not where it sits.
 
-The two-column grid is gone. It put the reviewers' checks beside the attention points so that neither pushed the
-other down (ADR 0025), but on a wide screen it split the reader's eye between two unrelated lists, and on a narrow
-one it already stacked them. One column gives one order to read in.
+The two-column grid is gone. It put the reading path beside the attention points so that neither pushed the other
+down, but on a wide screen it split the reader's eye between two unrelated lists, and on a narrow one it already
+stacked them. One column gives one order to read in.
 
 The order is a rendering choice: nothing stored changes, and reviews written by earlier versions render in the
 new order (ADR 0011).

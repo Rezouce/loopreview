@@ -314,11 +314,11 @@ describe("UI: Summary visits", () => {
     const c = sinceChanges(v, anchor)!;
     expect(c).toEqual({ revision: 2, commits: 1, threads: [{ id: fixed.id, status: "fixed", isNew: false }, { id: fresh.id, status: "open", isNew: true }] });
     expect(sinceText(c)).toBe(`revision 2, 1 commit, 1 new thread (T${fresh.id}), T${fixed.id} fixed, to verify`);
-    expect(sinceText({ revision: null, commits: 0, threads: [] })).toBe("nothing new");
     expect(sinceText({ revision: null, commits: 0, threads: [{ id: 1, status: "resolved", isNew: true }, { id: 2, status: "resolved", isNew: false }, { id: 3, status: "open", isNew: false }] })).toBe(
       "T1, T2 resolved, T3 reopened",
     );
     expect(sinceChanges(v, null)).toBeNull();
+    expect(sinceChanges(view({ threads: [old, mine], commits: [{ sha: "a", subject: "", author: "", at: at(-5) }] }), { at: at(0), revision: 2 })).toBeNull();
   });
 });
 
@@ -416,6 +416,9 @@ describe("UI: Summary for you", () => {
     expect(done).toContain("Nothing left for you");
     expect(done).toContain('data-tab="history">ready for PR');
     expect(done).not.toContain("Since your last visit");
+    const quiet = forYouHTML(view({ files: [file("a.ts")] }), [], { at: "2099-01-01T00:00:00Z", revision: 2 });
+    expect(quiet).toContain("<b>For you:</b>");
+    expect(quiet).not.toContain("Since your last visit");
     expect(forYouHTML({ ...view(), me: owner }, [], null)).toContain("<b>Nothing left for you</b> for now.");
     expect(forYouHTML(view({ state: "closed" }), [], null)).toContain("The review is closed.");
   });
@@ -548,7 +551,7 @@ describe("UI: Summary screen", () => {
     expect(at("<b>For you:</b>")).toBeGreaterThan(at('data-block="for-you"'));
     expect(at('id="b-attention-0"')).toBeLessThan(at('data-block="verification"'));
     expect(at("Screen")).toBeGreaterThan(at('data-block="verification"'));
-    expect(at('id="b-checks"')).toBeGreaterThan(at("Screen"));
+    expect(at("Reading path")).toBeGreaterThan(at("Screen"));
     expect(at("Reading path")).toBeGreaterThan(at('data-block="components"'));
     expect(at("Architecture</button> tab")).toBeGreaterThan(at("Reading path"));
     expect(html).not.toContain("sgrid");
