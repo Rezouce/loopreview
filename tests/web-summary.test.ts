@@ -501,12 +501,25 @@ describe("UI: Summary screen", () => {
 
   it("stays useful without a manifest", () => {
     const v = view({ files: [file("a.ts"), file("b.ts", true)], threads: [thread({ target: { type: "review" } })] });
-    const html = summaryHTML(ctx(v, { block: (t) => (t.type === "review" ? '<div class="tblock">T1</div>' : "") }));
+    const html = summaryHTML(ctx(v));
     expect(html).toContain("<b>For you:</b>");
     expect(html).toContain("Why: users asked.");
     expect(html).toContain("No manifest");
     expect(html).not.toContain("Reading path");
-    expect(html).toContain('id="b-review"');
-    expect(html).toContain('<div class="tblock">T1</div>');
+  });
+
+  it("shows no Whole review section, whatever the threads on the whole review", () => {
+    const block = (t: ThreadTarget) => (t.type === "review" ? '<div class="tblock">T1</div>' : "");
+    for (const status of ["open", "resolved"] as const) {
+      const v = view({ threads: [thread({ target: { type: "review" }, status })] });
+      for (const m of [undefined, manifest({ components, attention })]) {
+        const html = summaryHTML(ctx(m ? { ...v, manifest: m } : v, { block }));
+        expect(html).not.toContain('id="b-review"');
+        expect(html).not.toContain("<h2>Whole review</h2>");
+        expect(html).not.toContain('<div class="tblock">T1</div>');
+        // Writing a thread on the whole review stays possible.
+        expect(html).toContain("Comment on the whole review");
+      }
+    }
   });
 });

@@ -20,7 +20,7 @@ import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { generalCardHTML, noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -379,11 +379,14 @@ export function mountReview(
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "summary" || S.tab === "architecture") ? docScroll() : null;
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
+    // A reply or a resolve in the Whole review card re-renders the History tab: keep its scroll.
+    const historyTop = S.tab === "history" && shownTab === "history" ? ($("#activity")?.scrollTop ?? 0) : 0;
     shownTab = S.tab;
     if (S.tab === "history") {
       diffEl = null;
       body.innerHTML = `<div class="activity" id="activity"></div>`;
       renderActivity();
+      $("#activity")!.scrollTop = historyTop;
       $("#status")!.hidden = true;
     } else if (S.tab === "summary" || S.tab === "architecture") {
       diffEl = null;
@@ -1303,6 +1306,7 @@ export function mountReview(
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span>Publication ${s.round}</span><span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2>${threadsCardHTML()}</div>
+      ${generalCardHTML(blockHTML)}
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
       <div class="card"><h2>Commits of revision ${s.revision}</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
@@ -1500,7 +1504,12 @@ export function mountReview(
     }
     S.composer = { f: -1, a: -1, b: -1, target, ...(at && S.tab === "code" ? { at } : {}), kind: S.lastKind, text: "", sugg: null, quote: "" };
     S.reply = null;
-    renderMain();
+    // A thread on the whole review is written where it will be read: the History tab.
+    const tab = S.composer.at ? null : targetTab(target, hasDiagrams());
+    if (tab === "history" && S.tab !== tab) {
+      go(tab);
+      render();
+    } else renderMain();
     focusComposer(false);
   }
 
