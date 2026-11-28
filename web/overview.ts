@@ -11,6 +11,9 @@ export type RefTarget =
 export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView, "path">[]): RefTarget {
   const comp = mv.current.data.components?.find((c) => c.id === ref);
   if (comp) return { kind: "component", id: comp.id, name: comp.name };
+  // "path:42" cites one line of the branch head.
+  const lineRef = /^(.+):(\d+)$/.exec(ref);
+  if (lineRef && files.some((f) => f.path === lineRef[1])) return { kind: "file", path: lineRef[1]!, line: Number(lineRef[2]) };
   const hash = ref.indexOf("#");
   const path = hash >= 0 ? ref.slice(0, hash) : ref;
   const symbol = hash >= 0 ? ref.slice(hash + 1) : undefined;
@@ -22,11 +25,10 @@ export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView,
   return { kind: "file", path: current, ...(pos ? { line: pos.start } : {}), ...(symbol ? { symbol } : {}) };
 }
 
-export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "path">[], hasDiagrams: boolean) {
+export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "path">[]) {
   const r = classifyRef(ref, mv, files);
   if (r.kind === "component") {
-    const where = hasDiagrams ? "See the component in the architecture" : "See the component in the summary's reading path";
-    return `<button class="ref rc" data-act="ref-comp" data-id="${esc(r.id)}" title="${where}">◇ ${esc(r.name)}</button>`;
+    return `<button class="ref rc" data-act="ref-comp" data-id="${esc(r.id)}" title="Open the component">◇ ${esc(r.name)}</button>`;
   }
   if (r.kind === "file") {
     return `<button class="ref rf" data-act="ref-file" data-path="${esc(r.path)}"${r.line ? ` data-line="${r.line}"` : ""} title="Open in the code">${esc(ref)}</button>`;

@@ -1,7 +1,7 @@
 import { SUMMARY_MAX } from "./lead.ts";
 import { mapRange } from "./linemap.ts";
 import type {
-  AttentionKind, AttentionLevel, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
+  AttentionKind, AttentionLevel, ComponentFile, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
 } from "./model.ts";
 import { ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
 
@@ -133,6 +133,61 @@ function decisionChoices(c: Check, a: Obj, p: string) {
 
 export const OPTION_MAX = 120;
 
+/** The one sentence of a component's overview card, the bullets of its expanded card, and a key file's note (ADR 0031). */
+export const COMPONENT_SUMMARY_MAX = 160;
+export const COMPONENT_CHANGES_MAX = 5;
+export const COMPONENT_CHANGE_MAX = 200;
+export const FILE_NOTE_MAX = 100;
+
+// A component's files: glob patterns (follow-on edits), or key files, one path each with a note.
+function componentFiles(c: Check, o: Obj, p: string) {
+  const v = o.files;
+  if (v === undefined) return;
+  if (!Array.isArray(v)) return c.add(at(p, "files"), 'expected a list of patterns or { "path", "note" } objects');
+  v.forEach((x, i) => {
+    const fp = `${at(p, "files")}[${i}]`;
+    if (typeof x === "string") {
+      if (!x.trim()) c.add(fp, `expected a non-empty pattern (got: ${show(x)})`);
+      return;
+    }
+    if (!isObj(x)) return c.add(fp, `expected a pattern or { "path", "note" } (got: ${show(x)})`);
+    c.keys(x, fp, ["path", "note"]);
+    c.text(x, "path", fp, true);
+    c.text(x, "note", fp, true);
+    if (typeof x.path === "string" && /[*?]/.test(x.path)) {
+      c.add(at(fp, "path"), `a key file is one path, not a pattern (got: ${x.path}): put the pattern as a plain string`);
+    }
+  });
+}
+
+/**
+ * Why a component is not short enough to scan (ADR 0031), if it is not: like the summary's rules, they hold for what
+ * is published, not for stored data.
+ */
+export function componentIssues(o: Record<string, unknown>, p: string): ManifestIssue[] {
+  const out: ManifestIssue[] = [];
+  const len = (v: unknown) => (typeof v === "string" ? v.trim().length : 0);
+  if (len(o.summary) > COMPONENT_SUMMARY_MAX) {
+    out.push({ path: at(p, "summary"), message: `expected at most ${COMPONENT_SUMMARY_MAX} characters (got ${len(o.summary)}): say what the component does in one sentence, and put the rest in changes` });
+  }
+  if (Array.isArray(o.changes)) {
+    if (o.changes.length > COMPONENT_CHANGES_MAX) {
+      out.push({ path: at(p, "changes"), message: `expected at most ${COMPONENT_CHANGES_MAX} bullets (got ${o.changes.length}): keep the main changes, the code tells the rest` });
+    }
+    o.changes.forEach((x, i) => {
+      if (len(x) > COMPONENT_CHANGE_MAX) out.push({ path: `${at(p, "changes")}[${i}]`, message: `expected at most ${COMPONENT_CHANGE_MAX} characters (got ${len(x)}): one change per bullet` });
+    });
+  }
+  if (Array.isArray(o.files)) {
+    o.files.forEach((x, i) => {
+      if (isObj(x) && len(x.note) > FILE_NOTE_MAX) {
+        out.push({ path: `${at(p, "files")}[${i}].note`, message: `expected at most ${FILE_NOTE_MAX} characters (got ${len(x.note)}): say what changed in the file in one line` });
+      }
+    });
+  }
+  return out;
+}
+
 export { SUMMARY_MAX };
 
 const MOVE = "move how it is built into details";
@@ -226,13 +281,17 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
   const components = c.list(input, "components", "");
   c.unique(components, "id", "id");
   for (const [o, p] of components) {
-    c.keys(o, p, ["id", "name", "status", "description", "files", "dependsOn"]);
+    c.keys(o, p, ["id", "name", "status", "description", "summary", "changes", "files", "dependsOn", "supporting"]);
     c.id(o, "id", p);
     c.text(o, "name", p, true);
     c.oneOf(o, "status", p, CHANGE_STATUSES, true);
     c.text(o, "description", p, false);
-    c.strings(o, "files", p);
+    c.text(o, "summary", p, false);
+    c.strings(o, "changes", p);
+    componentFiles(c, o, p);
     c.strings(o, "dependsOn", p);
+    if (o.supporting !== undefined && typeof o.supporting !== "boolean") c.add(at(p, "supporting"), `expected true or false (got: ${show(o.supporting)})`);
+    if (env.summaryRules !== false) for (const e of componentIssues(o, p)) c.add(e.path, e.message);
   }
   const componentIds = new Set(components.map(([o]) => o.id).filter((x): x is string => typeof x === "string"));
 
@@ -316,6 +375,9 @@ function cleanInputPaths(input: Record<string, unknown>): Record<string, unknown
       if (isObj(s) && Array.isArray(s.tests)) s.tests.forEach(fix);
     }
   }
+  if (Array.isArray(out.components)) {
+    for (const c of out.components) if (isObj(c) && Array.isArray(c.files)) c.files.forEach(fix);
+  }
   if (Array.isArray(out.attention)) {
     for (const a of out.attention) if (isObj(a) && Array.isArray(a.refs)) a.refs = a.refs.map((r) => (typeof r === "string" ? cleanPath(r) : r));
   }
@@ -357,8 +419,21 @@ export function globToRegExp(pattern: string): RegExp {
 
 export const matchGlob = (pattern: string, path: string) => globToRegExp(pattern).test(path);
 
+/** The path or pattern of one of a component's files. */
+export const filePattern = (f: ComponentFile) => (typeof f === "string" ? f : f.path);
+
+/** A component's key files (the ones with a note), by path, in the manifest's order. */
+export function keyFiles(c: Pick<ManifestComponent, "files">): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const f of c.files ?? []) if (typeof f !== "string" && !out.has(f.path)) out.set(f.path, f.note);
+  return out;
+}
+
+/** The one sentence of a component's card: its summary, or the description of a manifest written before summaries. */
+export const componentSentence = (c: Pick<ManifestComponent, "summary" | "description">): string => (c.summary?.trim() || c.description?.trim() || "");
+
 export function componentOf(components: ManifestComponent[] | undefined, path: string): string | null {
-  for (const c of components ?? []) if ((c.files ?? []).some((f) => matchGlob(f, path))) return c.id;
+  for (const c of components ?? []) if ((c.files ?? []).some((f) => matchGlob(filePattern(f), path))) return c.id;
   return null;
 }
 

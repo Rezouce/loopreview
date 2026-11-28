@@ -62,15 +62,18 @@ lr serve          # opens http://127.0.0.1:4747
   worktree does not show the worktree's folder name; a muted "worktree" tag marks it, with the
   folder in its tooltip.
 - A review opens on the Summary tab: what is left for you (decisions to make, threads to verify,
-  files not viewed, drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers
+  drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers
   made the review ready) and what changed since your last visit, then
   what changes for the user, with the description as context and how it is built folded, the decisions the owner leaves to you ("To decide", with the options and the
   owner's choice), the attention points with their threads, the owner's notes about the review
-  itself (folded: they ask nothing of you), a reading path through the
-  manifest's components with the files you viewed, and what each reviewer checked in their
+  itself (folded: they ask nothing of you), what each reviewer checked in their
   latest round (ran the tests, drove the UI in a browser, read the code…), marked "older code"
-  when the code changed since. A step opens that component in the Code
-  tab. The History tab has the participants, the threads, the timeline and the commits, and
+  when the code changed since, then the components. Each component is a card with one sentence
+  and the titles of the decisions and risks that live in it; supporting components (tests,
+  docs) come after, under "Supporting". A click expands the card in place: its changes, its
+  decisions and risks with their actions, its key files with what changed in each and a
+  "diff →" link, and the other files folded as follow-on edits. "diff →" opens the Code tab on
+  the file, with a breadcrumb back to the component. A viewed file has a small ✓. The History tab has the participants, the threads, the timeline and the commits, and
   creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
@@ -108,9 +111,9 @@ lr serve          # opens http://127.0.0.1:4747
   until the owner changes the point's kind, level, text or, for a decision, choice. Owner's notes
   take no answer.
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
-  the diff order), then "Outside components". Each component header gives its step in the
-  reading order, and the decisions and risks that cite a component or a file are recalled at the top
-  of that component (or above the file, by file), with the same title and fold, the state of
+  the diff order), then "Outside components". Each component header gives its sentence, its
+  changes and its key files, and the decisions and risks that cite a component or a file are recalled at the top
+  of that component (or above the file, by file, or at the line they cite), with the same title and fold, the state of
   their threads and a "Comment" button. When commits came after the manifest, the Code tab says so once, and the
   files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and

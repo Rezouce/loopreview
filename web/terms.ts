@@ -67,7 +67,7 @@ export const TERMS = {
   component: {
     label: "Component",
     glossary: true,
-    text: "A part of the branch declared in the manifest, with the files it covers; the Code tab groups files by component.",
+    text: "A part of the branch declared in the manifest, with the files it covers, one sentence on what it does and its main changes. The Summary shows one card per component, expanded in place on a click, and the Code tab groups files by component.",
   },
   symbol: {
     label: "Symbol",

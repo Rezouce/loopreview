@@ -1,17 +1,18 @@
 import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
-import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
+import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
 import { pointTitle, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
-import { componentPaths, statusPill } from "./architecture.ts";
+import { classifyRef } from "./overview.ts";
+import { componentsHTML, pointHomes } from "./components.ts";
 import { answersHTML } from "./answers.ts";
 import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
 import { checkedRows, checksCardHTML } from "./checks.ts";
 import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
-import { ICON_C, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
+import { STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
 import { ago, esc, md, plural } from "./util.ts";
 
 // The Summary tab: what is expected of the viewer and where to look. Everything here is pure; review.ts
@@ -101,36 +102,6 @@ export function decisionOptions(r: Pick<AttentionRow, "options" | "choice">): { 
   if (r.choice && !r.options.includes(r.choice)) out.push({ text: r.choice, chosen: true });
   return out;
 }
-
-// ---- Reading path ----
-
-export interface ReadingStep {
-  /** The component id, or null for the files outside every component. */
-  id: string | null;
-  name: string;
-  status?: "added" | "modified" | "removed";
-  paths: string[];
-  viewed: number;
-  changed: boolean;
-}
-
-export function readingPath(v: SummaryView): ReadingStep[] {
-  const comps = v.manifest?.current.data.components ?? [];
-  if (!comps.length) return [];
-  const viewed = new Set(v.files.filter((f) => f.viewed).map((f) => f.path));
-  const count = (paths: string[]) => paths.filter((p) => viewed.has(p)).length;
-  const steps: ReadingStep[] = comps.map((c) => {
-    const paths = componentPaths(v, c.id);
-    return { id: c.id, name: c.name, status: c.status, paths, viewed: count(paths), changed: !!v.manifest?.changedComponents.includes(c.id) };
-  });
-  const outside = v.codeGroups
-    ? (v.codeGroups.find((g) => g.id === null)?.files ?? [])
-    : v.files.filter((f) => componentOf(comps, f.path) === null).map((f) => f.path);
-  if (outside.length) steps.push({ id: null, name: "Outside components", paths: outside, viewed: count(outside), changed: false });
-  return steps;
-}
-
-export const stepDone = (s: ReadingStep) => s.paths.length > 0 && s.viewed === s.paths.length;
 
 // ---- Since the last visit ----
 
@@ -254,7 +225,7 @@ export function humanVerdict(v: SummaryView): "approve" | "changes" | null {
 
 /**
  * What the viewer can act on. A human gets only what is theirs to do: a human decision the agents stopped on,
- * decisions to make, threads waiting for them, files not viewed, drafts not sent, and, once nothing else is left,
+ * decisions to make, threads waiting for them, drafts not sent, and, once nothing else is left,
  * their verdict. The reviewers' answers to the risks are the agents' work, not the human's: they are told apart
  * (riskState), since a human cannot answer them (ADR 0022). An agent reviewer also gets the risks it has not
  * verified; the owner, the threads waiting for its answer.
@@ -274,8 +245,6 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
       const att = rows.filter((r) => r.kind === "risk" && attentionPending(r.answer)).length;
       if (att) out.push({ text: `${plural(att, "attention point")} not verified` });
     }
-    const left = v.files.filter((f) => !f.viewed).length;
-    if (left) out.push({ text: `${plural(left, "file")} not viewed`, act: { tab: "code" } });
   }
   if (waiting.length) {
     const ids = waiting.map((t) => `T${t.id}`).join(", ");
@@ -343,6 +312,8 @@ export interface SummaryCtx {
   hasDiagrams: boolean;
   /** The folds the viewer opened on this page ("context": the whole description). */
   folds?: Record<string, boolean>;
+  /** The component expanded in place in the Components block (ADR 0031). */
+  expanded?: string | null;
 }
 
 /** A description longer than a summary may be is clamped to two lines under the lead, the rest one click away. */
@@ -436,11 +407,11 @@ function pillHTML(p: StatePill) {
  * A point leads with its title, in bold (ADR 0028). The rest of its text, its refs and the reviewers' answers fold
  * under it, opened from the title; a decision's options stay in view, and so do the threads on the point.
  */
-function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string): string {
+function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string, acts = ""): string {
   const mv = ctx.view.manifest!;
   const target = { type: "attention" as const, index: r.index };
   const { title, rest } = pointTitle(r.text);
-  const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files, ctx.hasDiagrams)).join("");
+  const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files)).join("");
   const answers = r.kind === "note" ? "" : answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);
   const unasked = unaskedText(r);
   const fold = `${rest ? `<div class="desc">${md(rest)}</div>` : ""}${refs ? `<div class="refs">${refs}</div>` : ""}${answers}${unasked ? `<div class="aunask mut">${esc(unasked)}</div>` : ""}`;
@@ -450,19 +421,41 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string)
   const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
   return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
         <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
-        ${body}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
+        ${body}${acts}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
-function choicesHTML(r: AttentionRow): string {
+/** A decision at its home in a component also offers "Other…": a comment on the point, to answer outside the options. */
+function choicesHTML(r: AttentionRow, other = false): string {
   const opts = decisionOptions(r);
-  if (!opts.length) return '<div class="dnone mut">No choice from the owner: you decide.</div>';
+  const otherBtn = other
+    ? `<li class="dother"><button class="lnk" data-act="t-comment" data-target="${esc(JSON.stringify({ type: "attention", index: r.index }))}" title="Answer with a comment">Other…</button></li>`
+    : "";
+  if (!opts.length) return `${otherBtn ? `<ul class="dopts" aria-label="Options">${otherBtn}</ul>` : ""}<div class="dnone mut">No choice from the owner: you decide.</div>`;
   return `<ul class="dopts" aria-label="Options">${opts
     .map((o) =>
       o.chosen
         ? `<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">${esc(o.text)}</span><span class="pill k-ok">owner's choice</span></li>`
         : `<li><span class="dmark" aria-hidden="true"></span><span class="dtext">${esc(o.text)}</span></li>`,
     )
-    .join("")}</ul>${r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>'}`;
+    .join("")}${otherBtn}</ul>${r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>'}`;
+}
+
+/** The code a point cites first, as a link: "See in src/a.ts:42 →". */
+function codeLinkHTML(ctx: SummaryCtx, r: AttentionRow): string {
+  const mv = ctx.view.manifest!;
+  for (const ref of r.refs) {
+    const x = classifyRef(ref, mv, ctx.view.files);
+    if (x.kind !== "file") continue;
+    const at = x.line ? `${x.path}:${x.line}` : x.path;
+    return `<div class="acode-link"><button class="lnk" data-act="ref-file" data-path="${esc(x.path)}"${x.line ? ` data-line="${x.line}"` : ""}>See in ${esc(at)} →</button></div>`;
+  }
+  return "";
+}
+
+/** A decision or a risk at its home, in its component's expanded card (ADR 0031). */
+export function homePointHTML(ctx: SummaryCtx, r: AttentionRow): string {
+  if (r.kind === "decision") return pointHTML(ctx, r, `<span class="pill k-brand">decision</span>${levelPill(r.level)}`, choicesHTML(r, true), codeLinkHTML(ctx, r));
+  return pointHTML(ctx, r, levelPill(r.level ?? "risk"), "", codeLinkHTML(ctx, r));
 }
 
 function decisionsHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
@@ -493,40 +486,6 @@ function notesHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
 
 // The risk line counts the points nobody answered: the list in the fold only shows the answers given.
 const givenOnly = (p: AttentionPointView | undefined) => (p ? { ...p, missing: [] } : p);
-
-function progressHTML(viewed: number, total: number) {
-  return `<span class="prog">${viewed}/${total} viewed<span class="bar"><i style="width:${total ? (viewed / total) * 100 : 0}%"></i></span></span>`;
-}
-
-function pathHTML(ctx: SummaryCtx, steps: ReadingStep[]): string {
-  const v = ctx.view;
-  const viewed = v.files.filter((f) => f.viewed).length;
-  const head = `<div class="bh"><h2>Reading path</h2><span class="sp"></span>${progressHTML(viewed, v.files.length)}</div>`;
-  if (!steps.length) {
-    const body = v.files.length
-      ? `<p class="mut sline">No components described: read the files in diff order.</p><div class="cacts"><button class="btn sm" data-act="tab" data-tab="code">Read the code</button></div>`
-      : '<p class="mut sline">The branch changes no file.</p>';
-    return `<section class="card">${head}${body}</section>`;
-  }
-  let n = 0;
-  return `<section class="card">${head}<ol class="steps">${steps
-    .map((s) => {
-      const done = stepDone(s);
-      const num = s.id === null ? "…" : String(++n);
-      const files = s.paths.length ? `${plural(s.paths.length, "file")}${s.viewed && !done ? ` · ${s.viewed} viewed` : ""}` : "no diff file";
-      const target = s.id === null ? null : ({ type: "component", id: s.id } as const);
-      const comment =
-        target && !ctx.hasDiagrams
-          ? `<button class="ib" data-act="t-comment" data-target="${esc(JSON.stringify(target))}" title="Comment on ${esc(s.name)}" aria-label="Comment on ${esc(s.name)}">${ICON_C}</button>`
-          : "";
-      const threads = target && !ctx.hasDiagrams ? ctx.block(target) : "";
-      return `<li class="step${done ? " done" : ""}" id="comp-${esc(s.id ?? "")}"><div class="srh"><span class="sdot" aria-label="${done ? "all viewed" : "not all viewed"}">${done ? "✓" : num}</span>
-        <button class="sname" data-act="read-code" data-id="${esc(s.id ?? "")}" ${s.paths.length ? 'title="Read it in the Code tab"' : 'disabled title="No diff file matches its patterns"'}>${esc(s.name)}</button>
-        ${s.status ? statusPill(s.status) : ""}${s.changed ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since</span>' : ""}
-        <span class="sp"></span><span class="mut">${files}</span>${comment}</div>${threads}</li>`;
-    })
-    .join("")}</ol></section>`;
-}
 
 function generalHTML(ctx: SummaryCtx) {
   const list = ctx.block(REVIEW_TARGET);
@@ -573,18 +532,30 @@ export function summaryHTML(ctx: SummaryCtx): string {
     ${ctx.block({ type: "summary" })}</section>`);
   parts.push(generalHTML(ctx));
 
-  const kinds = rowsByKind(rows);
+  // A decision or a risk that cites a component lives in that component's card (ADR 0031): the Summary's own cards
+  // keep the others.
+  const homes = pointHomes(v);
+  const kinds = rowsByKind(rows.filter((x) => !homes.has(x.index)));
   const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
-  // What the reviewers checked sits under the reading path: next to the attention points on a wide screen, after the
-  // path on a narrow one, so it never pushes either down (ADR 0025).
-  const side = `<div class="scol">${pathHTML(ctx, readingPath(v))}${checksCardHTML(checkedRows(v), ctx.folds)}</div>`;
-  parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${side}</div>` : side);
+  // What the reviewers checked sits next to the attention points on a wide screen, after them on a narrow one
+  // (ADR 0025).
+  const checks = checksCardHTML(checkedRows(v), ctx.folds);
+  if (att || checks) parts.push(att && checks ? `<div class="sgrid"><div class="scol">${att}</div><div class="scol">${checks}</div></div>` : att || checks);
+
+  const byIndex = new Map(rows.map((x) => [x.index, x]));
+  parts.push(
+    componentsHTML({
+      view: v,
+      expanded: ctx.expanded ?? null,
+      folds: ctx.folds,
+      point: (i) => (byIndex.has(i) ? homePointHTML(ctx, byIndex.get(i)!) : ""),
+      block: ctx.block,
+      hasDiagrams: ctx.hasDiagrams,
+    }),
+  );
 
   const media = m?.media ?? [];
   if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media));
-  if (ctx.hasDiagrams) {
-    parts.push(`<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`);
-  }
   parts.push(ctx.missing());
   return `<div class="inner">${parts.join("")}</div>`;
 }
