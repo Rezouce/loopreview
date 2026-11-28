@@ -1,0 +1,15 @@
+{
+ "at": "2026-11-28T19:53:14.976Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "body": "After a human approves, a banner lists the fixes only they can verify (the reason nothing happened after the approval) with links and a Resolve all button. This publication voids the earlier approval: approve again, then use the banner.",
+ "comments": [],
+ "revision": "16d91260cc360404ba3d5c7dba3fe0087cc72638",
+ "role": "author",
+ "threads": [],
+ "uid": "sddcfjckn6",
+ "verdict": "comment"
+}

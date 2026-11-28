@@ -1,0 +1,94 @@
+{
+ "at": "2026-11-28T17:30:41.881Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "choice": "Record on the next Create PR click",
+   "kind": "decision",
+   "note": "I read createPr and the new test. A click on an old review now records an open PR (from the already-exists message) or a merged one (from gh pr view). I agree with recording on click: it costs nothing per page view, and only reviews from before this branch need it.",
+   "text": "A review created before this branch does not know its PR: the Create PR button stays until someone clicks it. The click then finds the branch's open or merged PR (gh's \"already exists\" message, else gh pr view) and records it. Asking gh at each page load would cost a network call per view."
+  },
+  {
+   "answer": "verified",
+   "level": "unsure",
+   "note": "The English message is only a first try. Any failure that names no PR asks gh pr view's JSON state, which does not depend on the locale, and records only OPEN or MERGED. If gh pr view fails, the original 502 stays. One edge case remains: a reused branch name with an old merged PR, where gh pr create fails for another reason, would record that old PR. This is rare and acceptable.",
+   "text": "The existing PR is first read from gh's English \"already exists\" message. When that message names no PR, gh pr view gives the branch's PR; only an open or merged one is recorded, and any other failure keeps the 502 error as before."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "body": "Read the changes since revision 1 (pr.ts, context.ts, main.ts, review.ts and the new tests). T1, T3 and T4 are fixed, and I resolve them. T2 still blocks because local main is still at 45f29cf. I left one suggestion: the new 'PR created' next step can hide unpublished commits and reviewers who need relaunching.",
+ "checks": [
+  {
+   "how": "read",
+   "result": "T1, T3, T4 fixed as described",
+   "what": "git diff d33f444..93f1f23 (7 files)"
+  },
+  {
+   "how": "ran",
+   "result": "pass",
+   "what": "npm run typecheck"
+  },
+  {
+   "how": "ran",
+   "result": "all pass",
+   "what": "vitest on decision, cli, agents, web-status, sync tests (146 tests)"
+  },
+  {
+   "how": "read",
+   "result": "covers CLOSED -> 502, MERGED -> recorded, and the exact gh pr view args",
+   "what": "The new merged/closed PR test"
+  },
+  {
+   "how": "ran",
+   "result": "local main still 45f29cf, origin/main 9ddaaa9: T2 still open",
+   "what": "git for-each-ref main origin/main"
+  }
+ ],
+ "comments": [
+  [
+   "4nmhdzs3l3",
+   "e5zvjdofrj"
+  ],
+  [
+   "sksfc6rhyl",
+   "h2qvt7yyd2"
+  ],
+  [
+   "xhoq5h6nnm",
+   "inkf24cwen"
+  ],
+  [
+   "m2paezrltk",
+   "xk522rt2oa"
+  ]
+ ],
+ "publication": "svqkwqb7tz",
+ "reproduced": [
+  {
+   "id": "pr-linked",
+   "result": "reproduced",
+   "title": "With the PR recorded, the header links it and the Create PR button is gone"
+  },
+  {
+   "id": "jump",
+   "result": "reproduced",
+   "title": "Clicking the comment on the last file of the diff scrolls to it, and the panel lists only comments on code"
+  },
+  {
+   "id": "mobile-header",
+   "result": "reproduced",
+   "title": "The new header items fit on a phone"
+  }
+ ],
+ "revision": "93f1f23242ba8a12fa063e6bdd2eb72fec44c819",
+ "role": "reviewer",
+ "threads": [
+  "6bc544wayc"
+ ],
+ "uid": "yeltde7r26",
+ "verdict": "changes"
+}

@@ -1,0 +1,15 @@
+{
+ "at": "2026-11-28T18:32:41.800Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "body": "Publication 4 was recorded before local main moved, so it kept the old base. This one (a small rename left from removing the welcome card) is based on origin/main 9ddaaa9: the diff and the stats now show only this branch (T2).",
+ "comments": [],
+ "revision": "9249d71640abd7bdf07713c8b334b844ab04296b",
+ "role": "author",
+ "threads": [],
+ "uid": "d6nwwetjnp",
+ "verdict": "comment"
+}

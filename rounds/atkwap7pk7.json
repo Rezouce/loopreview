@@ -1,0 +1,20 @@
+{
+ "at": "2026-11-28T17:35:54.413Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "body": "Fixes T5. T2 (stale local main) still waits for the user's go-ahead.",
+ "comments": [
+  [
+   "6bc544wayc",
+   "a3regpnx4i"
+  ]
+ ],
+ "revision": "3e358d3ba3265fe1056ad0f70d33c6b9b726a30e",
+ "role": "author",
+ "threads": [],
+ "uid": "atkwap7pk7",
+ "verdict": "comment"
+}

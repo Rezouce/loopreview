@@ -1,0 +1,20 @@
+{
+ "at": "2026-11-28T18:31:46.447Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "body": "Local main fast-forwarded to origin/main (T2). New commit 1c09736 with the user's feedback on the Summary: no welcome card, no decision count in the callout, clearer stale banner, clickable decision cards without numbers, \"picked, not sent yet\", Other picked by its row, back returns to the list, and resolves that repeat the fix show as their label. The attention points are unchanged.",
+ "comments": [
+  [
+   "m2paezrltk",
+   "nad3ql5zzg"
+  ]
+ ],
+ "revision": "1c09736baa7c8c1dd1995139784a8bcff1373592",
+ "role": "author",
+ "threads": [],
+ "uid": "zve327q7bn",
+ "verdict": "comment"
+}

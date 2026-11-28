@@ -1,0 +1,89 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T17:13:45.444Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "This next step ignores r.pr. Once the PR is recorded, through the page or lr create-pr, the owner's context still says \"Create the PR\" or \"create it once ready\" and gives `lr create-pr --key K`. planPr now refuses that with a 409 (\"already has its pull request\"). An owner agent following createPrWhenReady will run it and hit the error. The \"Ready for PR: yes\" line (here at 376, and stateLines in src/cli/main.ts:180) also doesn't mention the PR. Suggestion: when s.pr is set, the next step should say the PR exists and give its URL, with no command, and the state line should read something like `Ready for PR: yes · PR created: <url>`. A test in the context tests would cover it.",
+   "uid": "egi4rd3tic"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T17:27:51.751Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "With a PR recorded and nothing left to answer, the next step now says \"The pull request is created: <url>. Nothing is left to do in lr…\" with no command. The Ready for PR line in the context and in the publish/resume output reads \"yes · PR created: <url>\". Open threads still come first. Covered in cli.test.ts (full loop) and agents.test.ts.",
+   "fixedIn": "93f1f23242ba8a12fa063e6bdd2eb72fec44c819",
+   "uid": "chcs5xiifc"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T17:30:41.881Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "Checked: with s.pr set and nothing to answer, the next step names the URL and gives no command. The context line and stateLines read '· PR created: <url>'. The full-loop CLI test covers it.",
+   "uid": "e5zvjdofrj"
+  }
+ ],
+ "createdAt": "2026-11-28T17:13:45.444Z",
+ "end": 551,
+ "kind": "fix",
+ "path": "src/core/context.ts",
+ "revision": "d33f444f7236825f91bb898770a9c96b65d30f90",
+ "sha": "d33f444f7236825f91bb898770a9c96b65d30f90",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 543,
+   "text": "  if (s.readyForPr && (human || !userAsks)) {"
+  },
+  {
+   "line": 544,
+   "text": "    const text = !human"
+  },
+  {
+   "line": 545,
+   "text": "      ? \"The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):\""
+  },
+  {
+   "line": 546,
+   "text": "      : s.createPrWhenReady"
+  },
+  {
+   "line": 547,
+   "text": "        ? \"The review is ready for the PR, and the user asked you to create it once ready: push the branch, check the PR \" +"
+  },
+  {
+   "line": 548,
+   "text": "          \"and its description with --dry-run, then create it:\""
+  },
+  {
+   "line": 549,
+   "text": "        : \"The review is ready for the PR. The user approved without asking you to create it: they create it from the web UI, or ask you to. \" +"
+  },
+  {
+   "line": 550,
+   "text": "          \"Do not create it unless they ask, and end your turn. When they ask (the branch must be pushed):\";"
+  },
+  {
+   "line": 551,
+   "text": "    return { text, command: `lr create-pr --key ${k}`, file: null, example: null };"
+  }
+ ],
+ "start": 543,
+ "uid": "4nmhdzs3l3"
+}

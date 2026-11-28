@@ -1,0 +1,28 @@
+{
+ "at": "2026-11-28T19:37:14.103Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "body": "Fixes T11 to T13: decision 1 matches the Code tab, the manifest is consistent with the code, and the example no longer suggests manifestUnchanged by default.",
+ "comments": [
+  [
+   "3ytqdph7s4",
+   "g53htfusfn"
+  ],
+  [
+   "ejmflh6nlx",
+   "ixv75akuvl"
+  ],
+  [
+   "juazfod6ed",
+   "lvaoo4cyzq"
+  ]
+ ],
+ "revision": "c2055fb6ad26dea23b86e7b2d88f0dfc4c2f599c",
+ "role": "author",
+ "threads": [],
+ "uid": "v7q55iwaqn",
+ "verdict": "comment"
+}

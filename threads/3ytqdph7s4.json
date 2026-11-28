@@ -1,0 +1,56 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T19:34:23.448Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "This point is stale. It says the Code tab now shows open comments on code, with the choice \"Open comments on code\". Since c08a383 (T7, where the user chose \"Nothing at all\") the Code tab has no count: renderTop puts openCount() only in the View menu. The header component already says \"Code shows no count\". Update the text and the choice to match the code (or drop the point now that the user has decided). A human reading the Summary sees a recorded choice that contradicts both their own pick and the code.",
+   "uid": "7rcrl2rw7x"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T19:37:14.103Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "Decision 1 now says the Code tab shows no count, with \"Nothing at all\" as the choice (the user's pick in T7).",
+   "fixedIn": "c2055fb6ad26dea23b86e7b2d88f0dfc4c2f599c",
+   "uid": "g53htfusfn"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:54:15.853Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "",
+   "uid": "paimqbybvf"
+  }
+ ],
+ "createdAt": "2026-11-28T19:34:23.448Z",
+ "end": 0,
+ "kind": "fix",
+ "path": "",
+ "revision": "ca11ace1d32cd07386a6067b92a05f53908ddf56",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "index": 1,
+  "text": "The Code tab's count now shows open comments on code, like the other tabs, instead of the number of files. The file count moved to the hover of the new diff stats in the header.",
+  "type": "attention"
+ },
+ "uid": "3ytqdph7s4"
+}

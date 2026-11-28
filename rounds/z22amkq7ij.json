@@ -1,0 +1,102 @@
+{
+ "at": "2026-11-28T17:13:45.444Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "choice": "Record on the next Create PR click",
+   "kind": "decision",
+   "note": "The flow works for an open PR (decision.test.ts covers it). My view: it's fine to avoid a gh call per page load, but it doesn't cover a PR that is already merged (see my question on this point).",
+   "text": "A review created before this branch does not know its PR: the Create PR button stays until someone clicks it. Clicking it then finds the open PR through gh's \"already exists\" error and records it. Asking gh at each page load would cost a network call per view."
+  },
+  {
+   "answer": "verified",
+   "choice": "Open comments on code",
+   "kind": "decision",
+   "note": "Checked in the browser: Code shows the open code-thread count and the diff stats hover shows the file count. I agree with the choice: it matches the other tabs.",
+   "text": "The Code tab's count now shows open comments on code, like the other tabs, instead of the number of files. The file count moved to the hover of the new diff stats in the header."
+  },
+  {
+   "answer": "verified",
+   "level": "unsure",
+   "note": "existingPrUrl requires both 'already exists' and a /pull/N URL; anything else, including 'already exists' with no URL (tested), still gives 502. It depends on gh's English wording, but if that wording changes it fails safe.",
+   "text": "The existing PR is found by parsing gh's English error text. The URL is taken only when the message says \"already exists\" and contains a /pull/N link; any other failure keeps the 502 error as before."
+  },
+  {
+   "answer": "verified",
+   "level": "risk",
+   "note": "Only the jumped-to file is forced to visible, one file per jump, so growth stays bounded by how many files the user jumps to. Acceptable. Resetting the property once settleScroll finishes would remove the risk if it matters.",
+   "text": "Scrolling to a thread now forces its file to be laid out (content-visibility: visible) and leaves it so. A long session jumping through many files keeps more of the diff laid out, which can slow very large diffs."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "body": "Read the commit and the manifest, ran the typecheck and the suite, and drove the page at 1280px and 390px. The page side works: the comments panel lists only code threads, a click on the last thread of review #18 brings it into view, and the header fits on a phone. Two blocking points. First, once the PR is recorded, the owner's lr context still tells them to run lr create-pr, and that command now fails with 409. Second, the review's base is a stale local main (45f29cf), so the diff and the new header stats include PR #72, which is already merged: 50 files and +319 −294 instead of 20 files and +161 −89.",
+ "checks": [
+  {
+   "how": "read",
+   "what": "Commit d33f444 (the 20 files this branch changes) and the manifest's claims"
+  },
+  {
+   "how": "ran",
+   "result": "all pass, 693 tests",
+   "what": "npm run typecheck and npx vitest run on d33f444"
+  },
+  {
+   "how": "browser",
+   "result": "shows +319 −294, 50 files: the base is stale and PR #72 is in the diff",
+   "what": "Review #19 header on the running server"
+  },
+  {
+   "how": "browser",
+   "result": "only the 3 code threads are listed, and the thread lands in view (top at 461px of 800)",
+   "what": "Review #18 Code tab: panel content, then a click on the web/summary.ts thread near the end of the diff"
+  },
+  {
+   "how": "browser",
+   "result": "no horizontal scroll, and the diff stats stay on the first line",
+   "what": "Header at 390px"
+  },
+  {
+   "how": "read",
+   "result": "matches",
+   "what": "The PR pill screenshot (summary after) and the prPillHTML test"
+  },
+  {
+   "how": "read",
+   "result": "still points at lr create-pr",
+   "what": "src/core/context.ts next-step logic for a review that already has its PR"
+  }
+ ],
+ "comments": [],
+ "publication": "w3tudhtgwa",
+ "reproduced": [
+  {
+   "id": "pr-linked",
+   "result": "reproduced",
+   "title": "With the PR recorded, the header links it and the Create PR button is gone"
+  },
+  {
+   "id": "jump",
+   "result": "reproduced",
+   "title": "Clicking the comment on the last file of the diff scrolls to it, and the panel lists only comments on code"
+  },
+  {
+   "id": "mobile-header",
+   "result": "reproduced",
+   "title": "The new header items fit on a phone"
+  }
+ ],
+ "revision": "d33f444f7236825f91bb898770a9c96b65d30f90",
+ "role": "reviewer",
+ "threads": [
+  "4nmhdzs3l3",
+  "m2paezrltk",
+  "sksfc6rhyl",
+  "xhoq5h6nnm"
+ ],
+ "uid": "z22amkq7ij",
+ "verdict": "changes"
+}

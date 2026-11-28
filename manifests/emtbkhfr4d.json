@@ -1,0 +1,759 @@
+{
+ "at": "2026-11-28T19:37:14.103Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "data": {
+  "attention": [
+   {
+    "choice": "Record on the next Create PR click",
+    "kind": "decision",
+    "options": [
+     "Record on the next Create PR click",
+     "Ask gh when the page loads"
+    ],
+    "refs": [
+     "pr-record"
+    ],
+    "text": "A review created before this branch does not know its PR: the Create PR button stays until someone clicks it. The click then finds the branch's open or merged PR (gh's \"already exists\" message, else gh pr view) and records it. Asking gh at each page load would cost a network call per view."
+   },
+   {
+    "choice": "Nothing at all",
+    "kind": "decision",
+    "options": [
+     "Nothing at all",
+     "Open comments on code"
+    ],
+    "refs": [
+     "header"
+    ],
+    "text": "The Code tab shows no count next to its name, as the user chose. The file count moved to the hover of the diff stats in the header."
+   },
+   {
+    "kind": "risk",
+    "level": "unsure",
+    "refs": [
+     "src/core/pr.ts#existingPrUrl",
+     "src/core/pr.ts#branchPrUrl"
+    ],
+    "text": "The existing PR is first read from gh's English \"already exists\" message. When that message names no PR, gh pr view gives the branch's PR; only an open or merged one is recorded, and any other failure keeps the 502 error as before."
+   },
+   {
+    "kind": "risk",
+    "level": "risk",
+    "refs": [
+     "web/review.ts#scrollToEl"
+    ],
+    "text": "Scrolling to a thread lays out its file for one second (content-visibility: visible), then goes back to skipping it off screen. That relies on the browser remembering the drawn height (contain-intrinsic-size: auto); a browser that doesn't would fall back to the 800px estimate."
+   }
+  ],
+  "checks": [
+   {
+    "command": "npm run typecheck",
+    "name": "typecheck",
+    "result": "pass"
+   },
+   {
+    "command": "npm run build",
+    "name": "build",
+    "result": "pass"
+   },
+   {
+    "command": "npx vitest run --testTimeout 30000",
+    "name": "tests",
+    "output": "Test Files  44 passed (44)\n     Tests  680 passed (680)",
+    "result": "pass",
+    "summary": "680 tests"
+   }
+  ],
+  "components": [
+   {
+    "changes": [
+     "createPr stores the URL (Reviews.setPr) before sharing the review; the summary exposes it as pr.",
+     "When gh pr create fails, the branch's open or merged PR (from gh's message, else gh pr view) is recorded and returned with existing: true; a closed PR is not.",
+     "planPr refuses a review that already has its PR, so neither lr create-pr nor the page creates a second one.",
+     "Snapshots carry pr; on merge the first PR recorded wins on every clone.",
+     "The project list no longer counts a review with a PR as ready; once it is recorded, the owner's next step gives its URL and no lr create-pr command."
+    ],
+    "files": [
+     {
+      "note": "Records the PR, detects the one already open",
+      "path": "src/core/pr.ts"
+     },
+     {
+      "note": "Exports, reads and merges pr",
+      "path": "src/core/sync.ts"
+     },
+     "src/core/model.ts",
+     "src/core/reviews.ts",
+     "src/cli/main.ts",
+     "src/server/server.ts",
+     "web/api.ts",
+     "src/core/context.ts"
+    ],
+    "id": "pr-record",
+    "name": "The review remembers its PR",
+    "status": "added",
+    "summary": "The pull request created from a review is stored with it and travels with the shared review."
+   },
+   {
+    "changes": [
+     "Diff stats (+added −removed) follow the branches, with the file count on hover.",
+     "The readiness pill becomes a \"PR #N ↗\" link once the PR exists, even on a closed review.",
+     "The Ready for PR banner and the Create PR main button are dropped when the PR exists; the list shows \"PR created\".",
+     "Code shows no count: the file count is in the hover of the diff stats."
+    ],
+    "files": [
+     {
+      "note": "PR pill, no banner once the PR exists",
+      "path": "web/status.ts"
+     },
+     "web/review.ts",
+     "web/main.ts",
+     "web/style.css"
+    ],
+    "id": "header",
+    "name": "Header and tabs",
+    "status": "modified",
+    "summary": "The header shows the diff size and the PR link; the tabs read Summary, Architecture, Code, History."
+   },
+   {
+    "changes": [
+     "The \"Diagrams of the components are in the Architecture tab\" sentence is gone (the For you callout is in Summary reading)."
+    ],
+    "files": [
+     "web/components.ts"
+    ],
+    "id": "notices",
+    "name": "Fewer notices",
+    "status": "removed",
+    "summary": "The Summary no longer says where the diagrams are."
+   },
+   {
+    "changes": [
+     "The panel and the View menu count use codeThreads(): threads without a manifest target.",
+     "scrollToEl lays out the target's file first: an off-screen file kept an estimated height and the scroll stopped short at the end of the diff.",
+     "panelSection, PANEL_SECTIONS and targetOrder, now unused, are removed."
+    ],
+    "files": [
+     {
+      "note": "renderPanel and scrollToEl",
+      "path": "web/review.ts"
+     },
+     "web/targets.ts"
+    ],
+    "id": "comments-panel",
+    "name": "Comments panel",
+    "status": "modified",
+    "summary": "The Code tab's comments panel lists only comments on code, and a click always reaches the comment."
+   },
+   {
+    "changes": [
+     "The welcome card, the For you callout with its \"since your last visit\" line, and the stale-description banner are gone.",
+     "Decision and risk cards in the list are clickable, without numbers, and show their threads' state and the reviewers' answer.",
+     "\"picked, not sent yet\" replaces \"your choice, draft\"; Other is picked from its row, by Enter or by leaving the field.",
+     "Back returns to where the Summary was scrolled, from the bare link too.",
+     "A resolve that only repeats the fix shows as its label."
+    ],
+    "files": [
+     {
+      "note": "Decision cards and the For you callout",
+      "path": "web/summary.ts"
+     },
+     "web/attention.ts",
+     "web/onboarding.ts",
+     "web/overview.ts",
+     "web/threads.ts",
+     "skills/loopreview-reviewer/SKILL.md"
+    ],
+    "id": "summary-ui",
+    "name": "Summary reading",
+    "status": "modified",
+    "summary": "Fewer notices, decisions answered in fewer clicks, and back returns to the list."
+   },
+   {
+    "changes": [
+     "Rounds count from the human's last changes round (ADR 0022).",
+     "lr publish refuses new commits without an updated manifest or \"manifestUnchanged\": true; the owner skill and next steps say so."
+    ],
+    "files": [
+     {
+      "note": "Rounds since the human's last changes",
+      "path": "src/core/approval.ts"
+     },
+     {
+      "note": "The manifest rule at publish",
+      "path": "src/core/agents.ts"
+     },
+     "skills/loopreview-owner/SKILL.md",
+     "docs/adr/**"
+    ],
+    "id": "lr-rules",
+    "name": "Rounds and descriptions",
+    "status": "modified",
+    "summary": "A human's request for changes gives the reviewers their rounds back, and new commits come with an up-to-date description."
+   },
+   {
+    "files": [
+     "tests/**"
+    ],
+    "id": "tests",
+    "name": "Tests",
+    "status": "modified",
+    "summary": "Covers the recorded PR, its sharing, the PR link and the removed notices.",
+    "supporting": true
+   }
+  ],
+  "diagrams": [
+   {
+    "edges": [
+     {
+      "from": "create",
+      "label": "runs",
+      "status": "unchanged",
+      "to": "gh"
+     },
+     {
+      "from": "gh",
+      "label": "URL, or the one already open",
+      "status": "added",
+      "to": "review"
+     },
+     {
+      "from": "review",
+      "label": "pr travels",
+      "status": "added",
+      "to": "sync"
+     },
+     {
+      "from": "review",
+      "label": "summary.pr",
+      "status": "added",
+      "to": "header"
+     }
+    ],
+    "id": "pr-flow",
+    "nodes": [
+     {
+      "component": "pr-record",
+      "id": "create",
+      "label": "Create PR (page or lr create-pr)",
+      "status": "modified"
+     },
+     {
+      "id": "gh",
+      "label": "gh pr create",
+      "status": "unchanged"
+     },
+     {
+      "component": "pr-record",
+      "id": "review",
+      "label": "Review (pr field)",
+      "note": "url, at",
+      "status": "added"
+     },
+     {
+      "component": "pr-record",
+      "id": "sync",
+      "label": "Shared review (sync)",
+      "status": "modified"
+     },
+     {
+      "component": "header",
+      "id": "header",
+      "label": "Header: PR #N link",
+      "status": "added"
+     }
+    ],
+    "title": "Where the PR link comes from"
+   }
+  ],
+  "media": [
+   {
+    "after": "7bac4f310648.png",
+    "before": "78a98e12c328.png",
+    "caption": "After: PR #72 linked in the header (recorded on a copy of review #18), diff stats, Architecture before Code, no \"Nothing left for you\" callout, no Create PR button.",
+    "id": "summary",
+    "title": "Summary tab"
+   },
+   {
+    "after": "a507116f4602.png",
+    "before": "dc9e537a2df1.png",
+    "caption": "Before: the panel lists general comments too and the click leaves the thread off screen. After: comments on code only, and the thread is in view.",
+    "id": "code",
+    "title": "Code tab after clicking the web/summary.ts comment"
+   },
+   {
+    "after": "301bc2c4075c.png",
+    "caption": "Diff stats and the PR link fit on the first line.",
+    "id": "mobile",
+    "title": "Header on a phone"
+   }
+  ],
+  "proofs": [
+   {
+    "id": "pr-linked",
+    "kind": "media",
+    "media": "summary",
+    "title": "With the PR recorded, the header links it and the Create PR button is gone"
+   },
+   {
+    "id": "jump",
+    "kind": "media",
+    "media": "code",
+    "title": "Clicking the comment on the last file of the diff scrolls to it, and the panel lists only comments on code"
+   },
+   {
+    "id": "mobile-header",
+    "kind": "media",
+    "media": "mobile",
+    "title": "The new header items fit on a phone"
+   }
+  ],
+  "review": "code",
+  "summary": "Once the pull request exists, the page links it and no longer offers to create one. The Summary loses its notices and is quicker to act on, a human who requests changes gives the reviewers their rounds back, and a new commit always comes with an up-to-date description.",
+  "symbols": [
+   {
+    "endLine": 102,
+    "line": 72,
+    "name": "createPr",
+    "path": "src/core/pr.ts",
+    "summary": "Creates the PR with gh, records it on the review, then shares the review.",
+    "tests": [
+     {
+      "endLine": 402,
+      "explanation": "gh failures leave no PR recorded; a created PR is recorded and a second preview is refused.",
+      "line": 352,
+      "name": "refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review",
+      "path": "tests/decision.test.ts"
+     },
+     {
+      "endLine": 418,
+      "explanation": "gh's already-exists error with a URL returns that URL with existing: true and records it.",
+      "line": 404,
+      "name": "records the pull request gh says is already open for the branch",
+      "path": "tests/decision.test.ts"
+     },
+     {
+      "endLine": 441,
+      "explanation": "A failure without a PR in gh's message asks gh pr view: a closed PR keeps the 502, a merged one is recorded.",
+      "line": 420,
+      "name": "records the merged pull request of the branch, not a closed one",
+      "path": "tests/decision.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 123,
+    "line": 120,
+    "name": "existingPrUrl",
+    "path": "src/core/pr.ts",
+    "summary": "Extracts the PR URL from gh's already-exists error.",
+    "tests": [
+     {
+      "endLine": 418,
+      "explanation": "The URL on the second line of gh's message is found.",
+      "line": 404,
+      "name": "records the pull request gh says is already open for the branch",
+      "path": "tests/decision.test.ts"
+     },
+     {
+      "endLine": 402,
+      "explanation": "An already-exists message without a URL still fails with 502.",
+      "line": 352,
+      "name": "refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review",
+      "path": "tests/decision.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 63,
+    "line": 39,
+    "name": "planPr",
+    "path": "src/core/pr.ts",
+    "summary": "Refuses a review that already has its PR.",
+    "tests": [
+     {
+      "endLine": 402,
+      "explanation": "After creation the preview answers 409 with the PR URL.",
+      "line": 352,
+      "name": "refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review",
+      "path": "tests/decision.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 471,
+    "line": 466,
+    "name": "Reviews.setPr",
+    "path": "src/core/reviews.ts",
+    "summary": "Stores the PR URL and its date on the review.",
+    "tests": [
+     {
+      "endLine": 402,
+      "explanation": "The view's summary.pr holds the URL after creation.",
+      "line": 352,
+      "name": "refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review",
+      "path": "tests/decision.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 152,
+    "line": 96,
+    "name": "summarize",
+    "path": "src/core/reviews.ts",
+    "summary": "Exposes pr in the review summary (null when none).",
+    "tests": [
+     {
+      "endLine": 402,
+      "explanation": "summary.pr is null before creation and set after.",
+      "line": 352,
+      "name": "refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review",
+      "path": "tests/decision.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 237,
+    "line": 158,
+    "name": "exportReview",
+    "path": "src/core/sync.ts",
+    "summary": "Puts pr in the snapshot when the review has one.",
+    "tests": [
+     {
+      "endLine": 398,
+      "explanation": "A snapshot carries pr, and has no pr key when there is none.",
+      "line": 385,
+      "name": "shares the pull request, and the first one recorded wins on every side",
+      "path": "tests/sync.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 343,
+    "line": 317,
+    "name": "readReview",
+    "path": "src/core/sync.ts",
+    "summary": "Reads an optional pr object from review.json.",
+    "tests": [
+     {
+      "endLine": 398,
+      "explanation": "The parsed snapshot gives back the same url and date.",
+      "line": 385,
+      "name": "shares the pull request, and the first one recorded wins on every side",
+      "path": "tests/sync.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 623,
+    "line": 491,
+    "name": "mergeInto",
+    "path": "src/core/sync.ts",
+    "summary": "Keeps the first PR recorded when two clones disagree.",
+    "tests": [
+     {
+      "endLine": 398,
+      "explanation": "The earlier PR replaces a later one; a snapshot without pr keeps the local one.",
+      "line": 385,
+      "name": "shares the pull request, and the first one recorded wins on every side",
+      "path": "tests/sync.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 377,
+    "line": 361,
+    "name": "create-pr",
+    "path": "src/cli/main.ts",
+    "summary": "Says when the PR was already open and was only recorded.",
+    "tests": []
+   },
+   {
+    "endLine": 73,
+    "line": 67,
+    "name": "prPillHTML",
+    "path": "web/status.ts",
+    "summary": "The \"PR #N ↗\" link, or a plain pill when gh gave no URL.",
+    "tests": [
+     {
+      "endLine": 271,
+      "explanation": "Exact HTML of the link, and the plain pill for an empty URL.",
+      "line": 263,
+      "name": "links the PR once created, even on a closed review",
+      "path": "tests/web-status.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 86,
+    "line": 76,
+    "name": "readinessPillHTML",
+    "path": "web/status.ts",
+    "summary": "Shows the PR link first, even on a closed review.",
+    "tests": [
+     {
+      "endLine": 271,
+      "explanation": "A ready review with a PR shows the link, open or closed.",
+      "line": 263,
+      "name": "links the PR once created, even on a closed review",
+      "path": "tests/web-status.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 202,
+    "line": 133,
+    "name": "bannersHTML",
+    "path": "web/status.ts",
+    "summary": "No Ready for PR banner once the PR exists.",
+    "tests": [
+     {
+      "endLine": 153,
+      "explanation": "No banner and no pr-open button for a ready review with a PR.",
+      "line": 148,
+      "name": "offers nothing more once the PR exists",
+      "path": "tests/web-status.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 237,
+    "line": 218,
+    "name": "componentsHTML",
+    "path": "web/components.ts",
+    "summary": "Drops the sentence pointing at the Architecture tab.",
+    "tests": [
+     {
+      "endLine": 176,
+      "explanation": "With diagrams, the block has no link to the Architecture tab any more.",
+      "line": 170,
+      "name": "offers a comment on the component only when its threads live in the Summary",
+      "path": "tests/web-components.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 305,
+    "line": 288,
+    "name": "itemHTML",
+    "path": "web/main.ts",
+    "summary": "A review with a PR shows \"PR created\" in the list.",
+    "tests": []
+   },
+   {
+    "endLine": 117,
+    "line": 108,
+    "name": "branchPrUrl",
+    "path": "src/core/pr.ts",
+    "summary": "The branch's open or merged PR, from gh pr view.",
+    "tests": [
+     {
+      "endLine": 441,
+      "explanation": "CLOSED gives null, MERGED gives the URL; the exact gh pr view arguments are checked.",
+      "line": 420,
+      "name": "records the merged pull request of the branch, not a closed one",
+      "path": "tests/decision.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 181,
+    "line": 179,
+    "name": "stateLines",
+    "path": "src/cli/main.ts",
+    "summary": "The publish and resume output names the PR once created.",
+    "tests": []
+   },
+   {
+    "endLine": 263,
+    "line": 239,
+    "name": "choicePickerHTML",
+    "path": "web/attention.ts",
+    "summary": "The Other row is a radio picked by a click on it; no Choose button.",
+    "tests": [
+     {
+      "endLine": 211,
+      "explanation": "Not editable: the row has no data-act and no Choose button.",
+      "line": 202,
+      "name": "marks the reviewers who agree with the owner's choice and keeps a free pick in Other",
+      "path": "tests/web-attention.test.ts"
+     },
+     {
+      "endLine": 228,
+      "explanation": "Editable: the row carries att-other and aria-checked.",
+      "line": 212,
+      "name": "selects the pick the viewer sent once no draft changes it, and keeps a free text being typed",
+      "path": "tests/web-attention.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 94,
+    "line": 36,
+    "name": "threadHTML",
+    "path": "web/threads.ts",
+    "summary": "A resolve that repeats the message before it shows its label alone.",
+    "tests": [
+     {
+      "endLine": 35,
+      "explanation": "The echoed text appears once; a resolve with new text keeps it.",
+      "line": 29,
+      "name": "shows a resolve that only repeats the owner's reply as its label alone",
+      "path": "tests/web-threads.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 198,
+    "line": 186,
+    "name": "forYouHTML",
+    "path": "web/summary.ts",
+    "summary": "The Decisions and risks index, with no callout above it.",
+    "tests": [
+     {
+      "endLine": 309,
+      "explanation": "No callout; the card is clickable and shows its thread's state.",
+      "line": 275,
+      "name": "gives a point at its home in a component its actions: the options with Other…, Comment and a link to the code",
+      "path": "tests/web-summary.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 216,
+    "line": 210,
+    "name": "awayEntryHTML",
+    "path": "web/summary.ts",
+    "summary": "A clickable card with its threads' state and the reviewers' answer.",
+    "tests": [
+     {
+      "endLine": 309,
+      "explanation": "No callout; the card is clickable and shows its thread's state.",
+      "line": 275,
+      "name": "gives a point at its home in a component its actions: the options with Other…, Comment and a link to the code",
+      "path": "tests/web-summary.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 120,
+    "line": 117,
+    "name": "answeredPill",
+    "path": "web/summary.ts",
+    "summary": "\"picked, not sent yet\".",
+    "tests": [
+     {
+      "endLine": 340,
+      "explanation": "The pill and the hint read as saved, not sent.",
+      "line": 311,
+      "name": "selects the viewer's pick from their choice draft, and says they answered",
+      "path": "tests/web-summary.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 491,
+    "line": 446,
+    "name": "renderTop",
+    "path": "web/review.ts",
+    "summary": "Diff stats and tab order; no count on Code.",
+    "tests": []
+   },
+   {
+    "endLine": 1271,
+    "line": 1236,
+    "name": "renderPanel",
+    "path": "web/review.ts",
+    "summary": "Lists only the threads on code.",
+    "tests": []
+   },
+   {
+    "endLine": 1517,
+    "line": 1492,
+    "name": "scrollToEl",
+    "path": "web/review.ts",
+    "summary": "Lays out the target's file for one second.",
+    "tests": []
+   },
+   {
+    "endLine": 1833,
+    "line": 1828,
+    "name": "go",
+    "path": "web/review.ts",
+    "summary": "Remembers the scroll of the address it leaves.",
+    "tests": []
+   },
+   {
+    "endLine": 1843,
+    "line": 1839,
+    "name": "pickChoice",
+    "path": "web/review.ts",
+    "summary": "Queues picks so a blur and a click don't collide.",
+    "tests": []
+   },
+   {
+    "endLine": 3013,
+    "line": 3010,
+    "name": "onChange",
+    "path": "web/review.ts",
+    "summary": "Leaving the Other field with text picks it.",
+    "tests": []
+   },
+   {
+    "endLine": 39,
+    "line": 36,
+    "name": "reviewerRounds",
+    "path": "src/core/approval.ts",
+    "summary": "Counts a reviewer's rounds since the human's last changes round.",
+    "tests": [
+     {
+      "endLine": 156,
+      "explanation": "Comment keeps the count, changes resets it to 0, later rounds count again.",
+      "line": 140,
+      "name": "gives every reviewer its rounds back when the human requests changes, not when the human comments or approves",
+      "path": "tests/approval.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 323,
+    "line": 233,
+    "name": "Agents.publishOwner",
+    "path": "src/core/agents.ts",
+    "summary": "Refuses new commits without a manifest or manifestUnchanged.",
+    "tests": [
+     {
+      "endLine": 218,
+      "explanation": "Missing both is refused with the path and the advice; false, both at once and a reviewer's flag are refused; replies alone need neither.",
+      "line": 196,
+      "name": "asks for an updated manifest, or the owner's word that it still holds, once the code moved past it",
+      "path": "tests/agents.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 678,
+    "line": 512,
+    "name": "ownerNext",
+    "path": "src/core/context.ts",
+    "summary": "The PR step only when nothing else is left; examples carry manifestUnchanged.",
+    "tests": []
+   },
+   {
+    "endLine": 440,
+    "line": 363,
+    "name": "renderContext",
+    "path": "src/core/context.ts",
+    "summary": "The Ready for PR line names the PR.",
+    "tests": []
+   }
+  ],
+  "version": 1
+ },
+ "revision": "c2055fb6ad26dea23b86e7b2d88f0dfc4c2f599c",
+ "uid": "emtbkhfr4d"
+}

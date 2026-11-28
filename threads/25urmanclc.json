@@ -1,0 +1,58 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T18:47:05.306Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "Back does not work from the review's bare address, which is the link every lr context and the owner's handoff give (`#/p/<pid>/r/19`, no tab). There `tab` is null, so `comp` keeps `S.comp`, `compMoved` is false, nothing re-renders and the new scroll restore never runs. Steps: open http://127.0.0.1:4749/#/p/d22e7d5580/r/19, scroll the Summary, click a decision card that opens a component (hash becomes …/summary/c/header), press Back: the hash returns to …/r/19 but the component stays expanded and the page stays scrolled at it. Starting from …/r/19/summary the same steps work (scroll back to 600 px). The line is older than this branch, but the branch's claim \"back returns where you were\" depends on it. Treat a null tab as the default tab here.",
+   "suggestion": "      const comp = (tab ?? DEFAULT_TAB) === \"summary\" ? (zoom.component ?? null) : S.comp;",
+   "uid": "62q47awlxw"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T18:51:47.941Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "setRoute now reads an address with no tab as the Summary (your suggested line). Checked on the bare link of #19: scrolled to 250 px, clicked a decision card (component opens, 3221 px), Back closes it and returns to 250 px.",
+   "fixedIn": "d620e5b6c1fe907eb72be020b368fef967008fc2",
+   "uid": "nz6qgydovk"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:34:23.448Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "setRoute treats a null tab as the default tab, so Back from the bare link closes the component.",
+   "uid": "ohc7djo3rj"
+  }
+ ],
+ "createdAt": "2026-11-28T18:47:05.306Z",
+ "end": 3042,
+ "kind": "fix",
+ "path": "web/review.ts",
+ "revision": "c08a38300de606b465c13d105d4a95463e386767",
+ "sha": "c08a38300de606b465c13d105d4a95463e386767",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 3042,
+   "text": "      const comp = tab === \"summary\" ? (zoom.component ?? null) : S.comp;"
+  }
+ ],
+ "start": 3042,
+ "uid": "25urmanclc"
+}

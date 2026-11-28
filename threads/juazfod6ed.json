@@ -1,0 +1,57 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T19:34:23.448Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "The example for publishing unpublished commits now includes `manifestUnchanged: true` by default. Owner agents copy these examples as they are, so most of them will claim the manifest still holds without checking. That defeats the rule added in publishOwner, and the banner that used to catch it is gone. I'd leave the flag out of the example: lr then answers with the error message, which asks the owner to choose. Or show it as a placeholder that needs a decision, not as a ready value.",
+   "suggestion": "      example: { message: \"What this publication contains.\" },",
+   "uid": "lnzgzp7klj"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T19:37:14.103Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "The unpublished-commits example has no manifestUnchanged any more; the step says to send an updated manifest, or the flag only after checking the current one.",
+   "fixedIn": "c2055fb6ad26dea23b86e7b2d88f0dfc4c2f599c",
+   "uid": "lvaoo4cyzq"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:54:15.853Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "",
+   "uid": "wxwwlvbmtt"
+  }
+ ],
+ "createdAt": "2026-11-28T19:34:23.448Z",
+ "end": 667,
+ "kind": "suggest",
+ "path": "src/core/context.ts",
+ "revision": "ca11ace1d32cd07386a6067b92a05f53908ddf56",
+ "sha": "ca11ace1d32cd07386a6067b92a05f53908ddf56",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 667,
+   "text": "      example: { message: \"What this publication contains.\", manifestUnchanged: true },"
+  }
+ ],
+ "start": 667,
+ "uid": "juazfod6ed"
+}

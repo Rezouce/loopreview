@@ -1,0 +1,84 @@
+{
+ "at": "2026-11-28T18:47:05.306Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "level": "risk",
+   "note": "In Chrome on #18/#19 the target file gets content-visibility: visible and the property is gone after 1 s, with the thread in view. contain-intrinsic-size: auto is supported by current Chrome, Firefox and Safari, so the 800px fallback only concerns old browsers. A second jump into the same file within the second has its forced layout cut short by the first timer; harmless.",
+   "text": "Scrolling to a thread lays out its file for one second (content-visibility: visible), then goes back to skipping it off screen. That relies on the browser remembering the drawn height (contain-intrinsic-size: auto); a browser that doesn't would fall back to the 800px estimate."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "body": "Read the changes since revision 2 (context.ts PR step, welcome card removal, decision cards, Other row, back scroll, one-second layout, echoed resolves) and drove the page at :4749. T2 and T5 hold. Two findings: the new back-scroll does nothing when the review was opened from its bare link (the link lr hands out), and leaving the Other field by clicking another option picks Other and drops the click.",
+ "checks": [
+  {
+   "how": "read",
+   "what": "git diff 93f1f23..c08a383 and the manifest's new claims"
+  },
+  {
+   "how": "ran",
+   "result": "typecheck passes; 12 tests timed out at 5 s under load, the 6 affected files pass with --testTimeout 30000 (149 tests)",
+   "what": "npm run typecheck and npx vitest run"
+  },
+  {
+   "how": "browser",
+   "result": "as described",
+   "what": "Summary of #19: no welcome card, no point numbers, Code tab without count, whole decision card opens its component"
+  },
+  {
+   "how": "browser",
+   "result": "scroll returns to 600 px",
+   "what": "Back from an opened component, starting at #/p/…/r/19/summary"
+  },
+  {
+   "how": "browser",
+   "result": "nothing happens: the component stays open and the scroll stays at the component",
+   "what": "Back from an opened component, starting at the bare #/p/…/r/19"
+  },
+  {
+   "how": "browser",
+   "result": "panel lists only the 3 code threads; the file gets content-visibility: visible and loses it after one second",
+   "what": "Code tab panel jump"
+  }
+ ],
+ "comments": [
+  [
+   "m2paezrltk",
+   "v5iwdyf336"
+  ],
+  [
+   "6bc544wayc",
+   "wkhsjg7zwh"
+  ]
+ ],
+ "publication": "xb6qsic2ri",
+ "reproduced": [
+  {
+   "id": "pr-linked",
+   "result": "reproduced",
+   "title": "With the PR recorded, the header links it and the Create PR button is gone"
+  },
+  {
+   "id": "jump",
+   "result": "reproduced",
+   "title": "Clicking the comment on the last file of the diff scrolls to it, and the panel lists only comments on code"
+  },
+  {
+   "id": "mobile-header",
+   "result": "reproduced",
+   "title": "The new header items fit on a phone"
+  }
+ ],
+ "revision": "c08a38300de606b465c13d105d4a95463e386767",
+ "role": "reviewer",
+ "threads": [
+  "25urmanclc",
+  "aubx7in5cz"
+ ],
+ "uid": "ywh6zt5yvz",
+ "verdict": "changes"
+}

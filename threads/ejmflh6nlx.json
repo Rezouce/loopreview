@@ -1,0 +1,55 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T19:34:23.448Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "The revision 8 manifest contradicts itself and the code. Here: \"the since-your-last-visit line still shows alone\". In summary-ui: \"the For you callout with its 'since your last visit' line ... are gone\". Revision 8 removed the visit tracking completely (openVisit, sinceAnchor, sinceChanges), so summary-ui is right. Other parts of the manifest are also out of date. The staleBanner symbol (web/overview.ts) no longer exists. The forYouHTML symbol still cites lines from before 243 lines were removed from web/summary.ts. The tests check reports 692 tests, but ca11ace runs 680, because the web-summary tests for the removed code went with it. This branch adds a rule so that new commits come with an accurate description, so its own manifest should be accurate too.",
+   "uid": "enh4ubpvkg"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T19:37:14.103Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "Fewer notices no longer mentions the since line (it lists only the diagrams sentence), the staleBanner symbol is gone, the symbol positions are checked against the code (forYouHTML at 186), and the check says 680 tests.",
+   "fixedIn": "c2055fb6ad26dea23b86e7b2d88f0dfc4c2f599c",
+   "uid": "ixv75akuvl"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:54:15.853Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "",
+   "uid": "r2clnxnvvm"
+  }
+ ],
+ "createdAt": "2026-11-28T19:34:23.448Z",
+ "end": 0,
+ "kind": "suggest",
+ "path": "",
+ "revision": "ca11ace1d32cd07386a6067b92a05f53908ddf56",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "id": "notices",
+  "type": "component"
+ },
+ "uid": "ejmflh6nlx"
+}

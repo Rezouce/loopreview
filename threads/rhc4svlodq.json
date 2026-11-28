@@ -1,0 +1,52 @@
+{
+ "author": {
+  "agent": false,
+  "name": "Rezouce"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T18:11:36.769Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "I choose: Don't care",
+   "uid": "ifibg52rss"
+  },
+  {
+   "at": "2026-11-28T18:36:30.575Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "Noted: the Create PR click keeps recording the PR (open or merged) for older reviews; no gh call at page load.",
+   "uid": "hjhbhnviyb"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:42:30.692Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "",
+   "uid": "gq3ha3x5ps"
+  }
+ ],
+ "createdAt": "2026-11-28T17:42:29.134Z",
+ "end": 0,
+ "kind": "suggest",
+ "path": "",
+ "revision": "3e358d3ba3265fe1056ad0f70d33c6b9b726a30e",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "index": 0,
+  "text": "A review created before this branch does not know its PR: the Create PR button stays until someone clicks it. The click then finds the branch's open or merged PR (gh's \"already exists\" message, else gh pr view) and records it. Asking gh at each page load would cost a network call per view.",
+  "type": "attention"
+ },
+ "uid": "rhc4svlodq"
+}

@@ -1,0 +1,88 @@
+{
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "base": "main",
+ "createdAt": "2026-11-28T17:08:38.049Z",
+ "description": "Feedback from reading review #18: the Create PR button stayed after the PR was created, notices said nothing useful, the comments panel mixed every comment and could not reach a thread near the end of the diff, and the header lacked the size of the change. Showing a file in several components is left to issue #73.",
+ "head": "t3/review-ui-feedback-fixes",
+ "maxRounds": 4,
+ "metaAt": "2026-11-28T19:19:22.514Z",
+ "participants": [
+  {
+   "agent": true,
+   "joinedAt": "2026-11-28T17:08:38.046Z",
+   "name": "owner",
+   "pid": "iki3gn3b6r",
+   "role": "owner"
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-28T17:08:53.543Z",
+   "name": "reviewer",
+   "pid": "5mo36cmuyi",
+   "role": "reviewer"
+  }
+ ],
+ "pr": {
+  "at": "2026-11-28T19:58:13.305Z",
+  "url": "https://github.com/Rezouce/loopreview/pull/74"
+ },
+ "revisions": [
+  {
+   "at": "2026-11-28T17:08:38.049Z",
+   "base": "45f29cf83a0937911d4b14bf3c891fa27bec461a",
+   "head": "d33f444f7236825f91bb898770a9c96b65d30f90"
+  },
+  {
+   "at": "2026-11-28T17:27:43.506Z",
+   "base": "45f29cf83a0937911d4b14bf3c891fa27bec461a",
+   "head": "93f1f23242ba8a12fa063e6bdd2eb72fec44c819"
+  },
+  {
+   "at": "2026-11-28T17:35:54.224Z",
+   "base": "45f29cf83a0937911d4b14bf3c891fa27bec461a",
+   "head": "3e358d3ba3265fe1056ad0f70d33c6b9b726a30e"
+  },
+  {
+   "at": "2026-11-28T18:03:27.632Z",
+   "base": "45f29cf83a0937911d4b14bf3c891fa27bec461a",
+   "head": "1c09736baa7c8c1dd1995139784a8bcff1373592"
+  },
+  {
+   "at": "2026-11-28T18:32:41.743Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "9249d71640abd7bdf07713c8b334b844ab04296b"
+  },
+  {
+   "at": "2026-11-28T18:36:29.181Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "c08a38300de606b465c13d105d4a95463e386767"
+  },
+  {
+   "at": "2026-11-28T18:51:47.712Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "d620e5b6c1fe907eb72be020b368fef967008fc2"
+  },
+  {
+   "at": "2026-11-28T19:29:16.005Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "ca11ace1d32cd07386a6067b92a05f53908ddf56"
+  },
+  {
+   "at": "2026-11-28T19:36:34.749Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "c2055fb6ad26dea23b86e7b2d88f0dfc4c2f599c"
+  },
+  {
+   "at": "2026-11-28T19:52:49.334Z",
+   "base": "9ddaaa9d9cd4c6e40e2a313543048aa9f5eff62b",
+   "head": "16d91260cc360404ba3d5c7dba3fe0087cc72638"
+  }
+ ],
+ "state": "open",
+ "title": "Review page feedback: PR link, diff stats, code-only comments",
+ "uid": "moyuneawpy"
+}

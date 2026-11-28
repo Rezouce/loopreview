@@ -1,0 +1,72 @@
+{
+ "at": "2026-11-28T19:34:23.448Z",
+ "attention": [
+  {
+   "answer": "not-verified",
+   "choice": "Open comments on code",
+   "kind": "decision",
+   "note": "The point no longer matches the code: the Code tab has no count since c08a383. See my thread on @attention:1.",
+   "text": "The Code tab's count now shows open comments on code, like the other tabs, instead of the number of files. The file count moved to the hover of the new diff stats in the header."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "body": "Revisions 7 and 8 fix T9 and T10, and the new rules hold: rounds reset after a human's changes round, and lr refuses new commits that come with no manifest. But the manifest sent with revision 8 describes the code as it was before those commits. Attention point 1 says the opposite of the code, and the user chose that option explicitly. Two components contradict each other about the callout, and the test count is out of date. I opened one fix and two suggestions.",
+ "checks": [
+  {
+   "how": "read",
+   "what": "git diff c08a383..ca11ace (revisions 7 and 8) and the manifest sent at revision 8"
+  },
+  {
+   "how": "ran",
+   "result": "pass",
+   "what": "npm run typecheck on ca11ace"
+  },
+  {
+   "how": "ran",
+   "result": "44 files, 680 tests pass (the manifest says 692)",
+   "what": "npx vitest run --testTimeout 30000 on ca11ace"
+  },
+  {
+   "how": "read",
+   "result": "both fixed as described",
+   "what": "setRoute with a null tab (T9) and the pick queue in pickChoice/savePick (T10)"
+  },
+  {
+   "how": "read",
+   "result": "correct; a publish with only replies still needs neither field",
+   "what": "reviewerRounds reset and its test, and the manifest rule in publishOwner and its test"
+  }
+ ],
+ "comments": [
+  [
+   "25urmanclc",
+   "ohc7djo3rj"
+  ],
+  [
+   "aubx7in5cz",
+   "slxktr67eq"
+  ],
+  [
+   "qgpdfmpwun",
+   "vfzu2paoja"
+  ],
+  [
+   "v4zy57eysx",
+   "wafacy6674"
+  ]
+ ],
+ "publication": "y3nfgjkqgd",
+ "revision": "ca11ace1d32cd07386a6067b92a05f53908ddf56",
+ "role": "reviewer",
+ "threads": [
+  "3ytqdph7s4",
+  "ejmflh6nlx",
+  "juazfod6ed"
+ ],
+ "uid": "xitbv5whsl",
+ "verdict": "changes"
+}

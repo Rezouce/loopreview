@@ -1,0 +1,64 @@
+{
+ "author": {
+  "agent": false,
+  "name": "Rezouce"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T18:11:36.769Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "I choose: Nothing at all",
+   "uid": "kzz4opjnhp"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T18:36:30.575Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "The Code tab has no count any more.",
+   "fixedIn": "c08a38300de606b465c13d105d4a95463e386767",
+   "uid": "uk2vyuepzw"
+  },
+  {
+   "at": "2026-11-28T19:34:23.448Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "Verified in the code: the Code tab shows no count, and the open count is only in the View menu. Attention point 1 in the manifest still records the old choice. I opened a thread on it.",
+   "uid": "vfzu2paoja"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:54:15.853Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "",
+   "uid": "76fnewjbqg"
+  }
+ ],
+ "createdAt": "2026-11-28T17:45:41.389Z",
+ "end": 0,
+ "kind": "suggest",
+ "path": "",
+ "revision": "3e358d3ba3265fe1056ad0f70d33c6b9b726a30e",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "index": 1,
+  "text": "The Code tab's count now shows open comments on code, like the other tabs, instead of the number of files. The file count moved to the hover of the new diff stats in the header.",
+  "type": "attention"
+ },
+ "uid": "qgpdfmpwun"
+}

@@ -1,0 +1,69 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T18:47:05.306Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "From reading the code (I did not click it, so as not to write a choice on the real review): with text typed in Other, a click on another option blurs the field first, so `change` fires and starts pickChoice(Other), which sets S.busy. The click that follows reaches att-pick, pickChoice returns on S.busy with the toast \"A save is in progress: try again in a moment.\", and the viewer ends up with Other picked instead of the option they clicked. The same happens when they click the Other row itself after typing: the blur saves it and the row click shows that toast. Suggestion: skip the pick on change when the focus is going to another option of the same picker (check `relatedTarget` on a `focusout` listener), or make the row and option clicks wait for the save already running instead of refusing.",
+   "uid": "lyd5ykmkr4"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T18:51:47.941Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "Picks are now queued: leaving Other saves it, and the click that left the field (another option, or the Other row) runs after that save instead of being refused. Clicking another option ends with that option picked; clicking the Other row with the same text is a no-op once the first save lands.",
+   "fixedIn": "d620e5b6c1fe907eb72be020b368fef967008fc2",
+   "uid": "ongnpwktpi"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:34:23.448Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "Picks are now queued, so the click that blurs Other runs after the save instead of hitting S.busy.",
+   "uid": "slxktr67eq"
+  }
+ ],
+ "createdAt": "2026-11-28T18:47:05.306Z",
+ "end": 3012,
+ "kind": "suggest",
+ "path": "web/review.ts",
+ "revision": "c08a38300de606b465c13d105d4a95463e386767",
+ "sha": "c08a38300de606b465c13d105d4a95463e386767",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 3009,
+   "text": "  const onChange = (e: Event) => {"
+  },
+  {
+   "line": 3010,
+   "text": "    const el = e.target as HTMLElement;"
+  },
+  {
+   "line": 3011,
+   "text": "    if (el instanceof HTMLInputElement && el.classList.contains(\"dother-in\") && app.contains(el) && el.value.trim() && !S.busy) void pickChoice(Number(el.dataset.i), el.value);"
+  },
+  {
+   "line": 3012,
+   "text": "  };"
+  }
+ ],
+ "start": 3009,
+ "uid": "aubx7in5cz"
+}

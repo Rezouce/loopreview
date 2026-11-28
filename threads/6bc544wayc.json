@@ -1,0 +1,85 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T17:30:41.881Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "This early return comes before the unpublishedCommits / publishedHeadLost and toRelaunch branches. Once a PR is recorded, an owner who commits fixes (for example from the user's lr comments, which this text invites, or from GitHub review) is told 'Nothing is left to do in lr' and never sees 'N unpublished commit(s)'. After a new publication it is also never told to relaunch the reviewers whose approval was voided. Suggestion: return this only when there are no unpublished commits and nothing to relaunch, or move it after those two checks.",
+   "uid": "6zzfvxjk4p"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T17:35:54.413Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "The PR step now needs the review to be ready, with nothing to answer, no unpublished commit, no lost head and no reviewer to relaunch. Otherwise the usual steps apply (publish, relaunch, wait). The full-loop CLI test now commits after the PR and checks that the unpublished-commit step shows instead.",
+   "fixedIn": "3e358d3ba3265fe1056ad0f70d33c6b9b726a30e",
+   "uid": "a3regpnx4i"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T18:47:05.306Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "",
+   "uid": "wkhsjg7zwh"
+  }
+ ],
+ "createdAt": "2026-11-28T17:30:41.881Z",
+ "end": 550,
+ "kind": "suggest",
+ "path": "src/core/context.ts",
+ "revision": "93f1f23242ba8a12fa063e6bdd2eb72fec44c819",
+ "sha": "93f1f23242ba8a12fa063e6bdd2eb72fec44c819",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 543,
+   "text": "  if (s.pr && !toAnswer.length) {"
+  },
+  {
+   "line": 544,
+   "text": "    return {"
+  },
+  {
+   "line": 545,
+   "text": "      text: `The pull request is created: ${s.pr.url}. Nothing is left to do in lr; keep your contact working, the user can still comment. End your turn.`,"
+  },
+  {
+   "line": 546,
+   "text": "      command: null,"
+  },
+  {
+   "line": 547,
+   "text": "      file: null,"
+  },
+  {
+   "line": 548,
+   "text": "      example: null,"
+  },
+  {
+   "line": 549,
+   "text": "    };"
+  },
+  {
+   "line": 550,
+   "text": "  }"
+  }
+ ],
+ "start": 543,
+ "uid": "6bc544wayc"
+}

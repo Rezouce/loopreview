@@ -1,0 +1,15 @@
+{
+ "at": "2026-11-28T19:30:06.337Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "body": "Your feedback from the Summary: no For you callout nor stale banner (lr now makes the owner update the manifest, or confirm it, with every new commit), cards show their threads' state, and a human's changes round gives the reviewers their rounds back. Threads T7 to T10 still wait for you to verify. Attention points unchanged.",
+ "comments": [],
+ "revision": "ca11ace1d32cd07386a6067b92a05f53908ddf56",
+ "role": "author",
+ "threads": [],
+ "uid": "y3nfgjkqgd",
+ "verdict": "comment"
+}

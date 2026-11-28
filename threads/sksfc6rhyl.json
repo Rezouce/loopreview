@@ -1,0 +1,57 @@
+{
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "5mo36cmuyi"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T17:13:45.444Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "The Code tab's count repeats openCount() (line 196), which is now exactly the open code threads. `cnt(openCount())` would keep the tab and the View menu count from drifting apart.",
+   "uid": "skuatayjwb"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T17:27:51.751Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "The Code tab now uses cnt(openCount()).",
+   "fixedIn": "93f1f23242ba8a12fa063e6bdd2eb72fec44c819",
+   "uid": "exx7m2bwh5"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T17:30:41.881Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "The Code tab now uses cnt(openCount()).",
+   "uid": "h2qvt7yyd2"
+  }
+ ],
+ "createdAt": "2026-11-28T17:13:45.444Z",
+ "end": 535,
+ "kind": "suggest",
+ "path": "web/review.ts",
+ "revision": "d33f444f7236825f91bb898770a9c96b65d30f90",
+ "sha": "d33f444f7236825f91bb898770a9c96b65d30f90",
+ "side": "new",
+ "snippet": [
+  {
+   "line": 535,
+   "text": "  function renderWelcome() {"
+  }
+ ],
+ "start": 535,
+ "uid": "sksfc6rhyl"
+}

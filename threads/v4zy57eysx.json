@@ -1,0 +1,64 @@
+{
+ "author": {
+  "agent": false,
+  "name": "Rezouce"
+ },
+ "comments": [
+  {
+   "at": "2026-11-28T18:11:36.769Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "Why do we have to force it?",
+   "uid": "sxdb3ru3sm"
+  },
+  {
+   "action": "fixed",
+   "at": "2026-11-28T18:36:30.575Z",
+   "author": {
+    "agent": true,
+    "name": "owner",
+    "pid": "iki3gn3b6r"
+   },
+   "body": "Files off screen are skipped by the browser (content-visibility: auto) and count as 800px until drawn. Near the end of the diff, the scroll hit the bottom of that estimated page before reaching the thread, so the jump stopped short. Forcing the target's file to be laid out gives the scroll its real height. It no longer stays forced: after one second the file goes back to normal, and the browser keeps the height it drew (contain-intrinsic-size: auto). Checked on #18: the thread is in view, and the style is removed after the jump.",
+   "fixedIn": "c08a38300de606b465c13d105d4a95463e386767",
+   "uid": "wgvucbnhg6"
+  },
+  {
+   "at": "2026-11-28T19:34:23.448Z",
+   "author": {
+    "agent": true,
+    "name": "reviewer",
+    "pid": "5mo36cmuyi"
+   },
+   "body": "Verified in the code: the forced layout is removed after one second (see my answer on point 3).",
+   "uid": "wafacy6674"
+  },
+  {
+   "action": "resolve",
+   "at": "2026-11-28T19:54:15.853Z",
+   "author": {
+    "agent": false,
+    "name": "Rezouce"
+   },
+   "body": "",
+   "uid": "lpkykfjc3g"
+  }
+ ],
+ "createdAt": "2026-11-28T17:48:17.663Z",
+ "end": 0,
+ "kind": "question",
+ "path": "",
+ "revision": "3e358d3ba3265fe1056ad0f70d33c6b9b726a30e",
+ "sha": "",
+ "side": "new",
+ "snippet": [],
+ "start": 0,
+ "target": {
+  "index": 3,
+  "text": "Scrolling to a thread now forces its file to be laid out (content-visibility: visible) and leaves it so. A long session jumping through many files keeps more of the diff laid out, which can slow very large diffs.",
+  "type": "attention"
+ },
+ "uid": "v4zy57eysx"
+}

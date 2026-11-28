@@ -1,0 +1,32 @@
+{
+ "at": "2026-11-28T17:27:51.751Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "iki3gn3b6r"
+ },
+ "body": "Fixes T1, T3, T4 in 93f1f232 with a new manifest (decision 0 and risk 2 reworded for the merged-PR lookup). T2, the stale local main, waits for the user's go-ahead: main is checked out in another worktree.",
+ "comments": [
+  [
+   "4nmhdzs3l3",
+   "chcs5xiifc"
+  ],
+  [
+   "m2paezrltk",
+   "edvzyawfl6"
+  ],
+  [
+   "sksfc6rhyl",
+   "exx7m2bwh5"
+  ],
+  [
+   "xhoq5h6nnm",
+   "klxgzwn7a7"
+  ]
+ ],
+ "revision": "93f1f23242ba8a12fa063e6bdd2eb72fec44c819",
+ "role": "author",
+ "threads": [],
+ "uid": "svqkwqb7tz",
+ "verdict": "comment"
+}
