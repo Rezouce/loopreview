@@ -27,7 +27,7 @@ describe("the summary of a manifest", () => {
     expect(summaryIssues("Before:\n```\nx\n```")).toEqual([expect.stringContaining("found a code block")]);
     expect(summaryIssues("The scroll fix lives in web/scroll.ts.")).toEqual([expect.stringContaining("no file path in the summary (found web/scroll.ts)")]);
     expect(summaryIssues("It also carries 3f771a4 from the base.")).toEqual([
-      "no commit in the summary (found 3f771a4): say what it changes for the user, and name a commit inherited from a base branch in an owner's note",
+      "no commit in the summary (found 3f771a4): say what it changes for the user, and mention a commit inherited from another branch in the review's description or the publication's message",
     ]);
   });
 

@@ -26,7 +26,7 @@ What each kind asks:
   the human again. The agents' answers do not settle it for the human, and the UI words
   them as opinions so that they do not read as settled: "agrees with the choice" (`verified`), "doubts
   the choice" (`not-verified`), "no opinion" (`out-of-scope`). The stored values do not change.
-- **Note**: it takes no answer. `lr` refuses an answer to a note, never lists it among the points to
+- **Note** (retired, see the amendment below): it takes no answer. `lr` refuses an answer to a note, never lists it among the points to
   answer, and the context shows notes in their own "Owner's notes" section. The Summary folds them in a
   small section with no "no answer" pill and leaves them out of "For you"; the Code tab does not recall
   them next to the code; the PR body leaves them out, since they describe the local review, not the
@@ -41,3 +41,19 @@ before.
 
 An earlier `lr` rejects a manifest that uses `kind`, like any manifest with a field it does not know:
 a snapshot holding one cannot be read there until that machine updates.
+
+## Amendment: the note kind is retired
+
+Notes did not earn their place. By definition a note asked nothing of the human, and its fold was so
+well hidden that the human in a real review never saw it. What a note said (main merged in, inherited
+commits, machine load) belongs in the owner's publication message, which the History tab already
+shows (or in the review's description at creation).
+
+`lr publish` now refuses `"kind": "note"`, with an error that points at the publication message; the
+kinds it accepts are `decision` and `risk`. The kind stays readable (ADR 0011), like the retired "nit"
+and "praise" thread kinds: a snapshot whose manifest holds notes still loads, and a note still takes no
+answer and is never one of the points to answer. Old notes are shown nowhere: not in the Summary, not
+in the context, not in the Code tab, not in the PR body. They keep their index in the manifest, so the
+other points keep theirs and the answers given to them hold. A thread on an old note lists with the threads on blocks
+missing from the current manifest, so it stays reachable and can be resolved; `lr` refuses a new thread
+on a note.

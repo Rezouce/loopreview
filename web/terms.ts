@@ -52,17 +52,12 @@ export const TERMS = {
   attention: {
     label: "Attention point",
     glossary: true,
-    text: "A point of the manifest the owner raises for the reviewers, of one kind: a decision, a risk (the default) or an owner's note. A risk has a level: breaking, risky or unsure. Every reviewer answers decisions and risks: verified, not verified or out of scope.",
+    text: "A point of the manifest the owner raises for the reviewers, of one kind: a decision or a risk (the default). A risk has a level: breaking, risky or unsure. Every reviewer answers decisions and risks: verified, not verified or out of scope.",
   },
   "a-decision": {
     label: "Decision",
     glossary: true,
     text: "An attention point that asks a human to choose: the question, its options and the owner's choice, if any. Reviewers give their view; the human decides.",
-  },
-  "a-note": {
-    label: "Owner's note",
-    glossary: true,
-    text: "An attention point that only informs: a fact about the review itself (parallel branches, inherited commits, machine load). It takes no answer and is not one of the points to check.",
   },
   component: {
     label: "Component",
@@ -125,6 +120,6 @@ export const termAttrs = (k: TermKey | undefined, focusable = true): string =>
 
 // The words listed in the help, in the order a newcomer meets them.
 export const HELP_TERMS: TermKey[] = [
-  "review", "owner", "reviewer", "ephemeral", "round", "check", "publication", "revision", "manifest", "attention", "a-decision", "a-note", "component", "symbol",
+  "review", "owner", "reviewer", "ephemeral", "round", "check", "publication", "revision", "manifest", "attention", "a-decision", "component", "symbol",
   "thread", "general", "open", "fixed", "disputed", "resolved", "verdict", "architecture-review",
 ];

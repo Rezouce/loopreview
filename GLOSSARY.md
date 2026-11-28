@@ -76,17 +76,18 @@ Retired: a manifest field that said how the branch is built, folded under "How i
 summary. `lr publish` refuses it; the components say how it is built.
 
 **Attention point**:
-A point of the manifest the owner raises for the reviewers, of one kind: a decision, a risk (the
-default) or an owner's note. A risk has a level: breaking, risky or unsure. Every reviewer answers
-decisions and risks: verified, not verified or out of scope.
+A point of the manifest the owner raises for the reviewers, of one kind: a decision or a risk (the
+default). A risk has a level: breaking, risky or unsure. Every reviewer answers decisions and risks:
+verified, not verified or out of scope.
 
 **Decision**:
 An attention point that asks a human to choose: the question, its options and the owner's choice, if
 any. Reviewers give their view; the human decides.
 
 **Owner's note**:
-An attention point that only informs: a fact about the review itself (parallel branches, inherited
-commits, machine load). It takes no answer and is not one of the points to check.
+A retired kind of attention point that only informed: a fact about the review itself (parallel
+branches, inherited commits, machine load). `lr publish` refuses it; such facts go in the
+publication message. Notes in old manifests still load, but take no answer and are shown nowhere.
 _Avoid_: writing a process fact as a risk
 
 **Answer**:
