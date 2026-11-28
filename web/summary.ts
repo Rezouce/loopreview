@@ -471,43 +471,61 @@ function contextHTML(desc: string, labelled: boolean, clamped: boolean, open: bo
   return `<div class="desc sdesc"><div class="sctx${open ? "" : " clamp"}">${body}</div><button class="lnk smore" data-act="fold" data-key="context" aria-expanded="${open}">${open ? "less" : "more"}</button></div>`;
 }
 
+// The Summary stacks four blocks in one column, most important first (ADR 0031). A block that is not built yet
+// holds its current equivalent: the attention points in For you, the media in Verification, the link to the
+// diagrams in Components.
+const blockHTML = (name: string, parts: string[]) => {
+  const body = parts.filter(Boolean).join("");
+  return body ? `<div class="scol sblk" data-block="${name}">${body}</div>` : "";
+};
+
 export function summaryHTML(ctx: SummaryCtx): string {
   const v = ctx.view;
   const r = v.review;
   const mv = v.manifest;
   const m = mv?.current.data;
   const rows = attentionRows(v);
-  const parts: string[] = [];
-  parts.push(`<div class="ovh"><h1>${esc(r.title)}</h1>
-    <div class="facts"><span>by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span><span>revision ${v.summary.revision}</span>${
-      mv ? `<span>manifest ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}, ${ago(mv.current.at)}</span>` : ""
-    }</div></div>`);
-  parts.push(forYouHTML(v, rows, ctx.anchor));
-  if (mv) parts.push(staleBanner(mv));
 
-  // The lead says what changes for the user; how it is built is left to the components (ADR 0024).
+  // Subject: what the branch does. The lead says what changes for the user; how it is built is left to the
+  // components (ADR 0024).
   const lead = summaryLead(m);
   const summary = lead ? md(lead) : "";
   const desc = r.description?.trim() ? md(r.description) : "";
-  parts.push(`<section class="card blk" id="b-summary"><div class="bh"><h2>What changes</h2><span class="sp"></span>${summary ? commentBtn({ type: "summary" }) : ""}${commentBtn(
-    REVIEW_TARGET,
-    "Comment on the whole review",
-  )}<button class="btn sm" data-act="edit-review" title="Edit the title and description">Edit</button></div>
+  const subject = blockHTML("subject", [
+    `<div class="ovh"><h1>${esc(r.title)}</h1>
+    <div class="facts"><span>by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span><span>revision ${v.summary.revision}</span>${
+      mv ? `<span>manifest ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}, ${ago(mv.current.at)}</span>` : ""
+    }</div></div>`,
+    `<section class="card blk" id="b-summary"><div class="bh"><h2>What changes</h2><span class="sp"></span>${summary ? commentBtn({ type: "summary" }) : ""}${commentBtn(
+      REVIEW_TARGET,
+      "Comment on the whole review",
+    )}<button class="btn sm" data-act="edit-review" title="Edit the title and description">Edit</button></div>
     ${summary ? `<div class="desc slead">${summary}</div>` : ""}
     ${desc ? contextHTML(desc, !!summary, contextClamped(r.description ?? "", !!summary), !!ctx.folds?.context) : ""}
     ${!summary && !desc ? '<div class="desc mut">No description.</div>' : ""}
     ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
-    ${ctx.block({ type: "summary" })}</section>`);
+    ${ctx.block({ type: "summary" })}</section>`,
+    mv ? staleBanner(mv) : "",
+  ]);
 
+  // For you: what waits for the human, then the decisions and risks themselves.
   const kinds = rowsByKind(rows);
-  const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk);
-  parts.push(att);
+  const forYouBlock = blockHTML("for-you", [
+    forYouHTML(v, rows, ctx.anchor),
+    decisionsHTML(ctx, kinds.decision),
+    risksHTML(ctx, kinds.risk),
+  ]);
 
+  // Verification: the proofs.
   const media = m?.media ?? [];
-  if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media));
-  if (ctx.hasDiagrams) {
-    parts.push(`<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`);
-  }
-  parts.push(ctx.missing());
-  return `<div class="inner">${parts.join("")}</div>`;
+  const verification = blockHTML("verification", [media.length ? mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media) : ""]);
+
+  // Components: the map of the branch, with its diagrams in the Architecture tab.
+  const comps = blockHTML("components", [
+    ctx.hasDiagrams
+      ? `<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`
+      : "",
+  ]);
+
+  return `<div class="inner">${subject}${forYouBlock}${verification}${comps}${ctx.missing()}</div>`;
 }

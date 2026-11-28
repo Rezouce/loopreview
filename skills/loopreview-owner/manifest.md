@@ -65,8 +65,9 @@ A `code` review needs at least one commit.
 
 ## Writing for a human
 
-The Summary tab opens on "What changes": your `summary` first, then the review `description`
-under "Context". A human reads it in a few seconds, before any code. Each field has one job:
+The Summary tab opens on its Subject block, "What changes": your `summary` first, then the
+review `description` under "Context". A human reads it in a few seconds, before any code. Each
+field has one job:
 
 - `summary`: what changes for the user, in their words: the screen, the behaviour, the
   command. 2 or 3 sentences, 300 characters at most, with no code span, file path or commit

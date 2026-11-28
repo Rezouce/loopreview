@@ -1,6 +1,7 @@
 # The summary leads, the components say how it is built
 
-The "What changes" card of the Summary tab is the first thing a human reads in a review. Owners are agents,
+The "What changes" card of the Summary tab is the first thing a human reads in a review (since ADR 0031, it is
+the Subject block, at the top of the page). Owners are agents,
 and in 7 real reviews they wrote the summary for agents: one paragraph of 800 to 1700 characters, with
 function names, storage details, ADR numbers, file paths and commit hashes. What changes for the user was
 there, but in the first sentence of a wall of text, and the human had to read it all to know what the branch
