@@ -511,8 +511,10 @@ describe("UI: Summary screen", () => {
     expect(card).not.toContain("Comment on the whole review");
     expect(html).not.toContain("What changes");
     expect(html).not.toMatch(/revision \d|manifest version/);
-    expect(card).toContain(`<details class="sbuilt" data-keep="built"><summary>How it's built</summary><div class="desc">Built on a <b>stream</b>.</div></details>`);
-    expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("How it's built");
+    // The retired details of an older manifest are shown nowhere: the components say how it is built.
+    expect(html).not.toContain("How it's built");
+    expect(html).not.toContain("sbuilt");
+    expect(html).not.toContain("stream");
   });
 
   it("dates the Subject card by the last publication, not by the viewer's own writes", () => {
@@ -541,11 +543,12 @@ describe("UI: Summary screen", () => {
     expect(summaryHTML(ctx(bare))).toContain("No description.");
   });
 
-  it("cuts a long summary written before details existed", () => {
+  it("shows only the lead of a long summary written before the rules", () => {
     const long = `Exports the list. The writer streams rows to the file as it goes${", row after row".repeat(20)}.`;
     const html = summaryHTML(ctx(view({ manifest: manifest({ summary: long }) })));
     expect(html).toContain('<div class="desc slead">Exports the list.</div>');
-    expect(html.slice(html.indexOf("How it's built"))).toContain("The writer streams rows");
+    expect(html).not.toContain("How it's built");
+    expect(html).not.toContain("The writer streams rows");
   });
 
   it("leaves component threads to the Architecture tab when there are diagrams", () => {

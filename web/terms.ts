@@ -48,7 +48,7 @@ export const TERMS = {
   manifest: {
     label: "Manifest",
     glossary: true,
-    text: "The owner's description of the branch: summary, details, attention points, media, proofs, project checks, components, diagrams, symbols and their tests.",
+    text: "The owner's description of the branch: summary, attention points, media, proofs, project checks, components, diagrams, symbols and their tests.",
   },
   attention: {
     label: "Attention point",

@@ -21,7 +21,10 @@ export interface ValidateEnv {
   lineCount?: (path: string) => number | null;
   media?: (ref: string, path: string) => string | null;
   requireReview?: boolean;
-  /** The rules that keep a summary readable by a human (ADR 0024) hold for what is published, not for stored data. */
+  /**
+   * The rules that keep a summary readable by a human, and the refusal of the retired `details` (ADR 0024), hold for
+   * what is published, not for stored data.
+   */
   summaryRules?: boolean;
   /** Stored manifests may hold the retired "note" kind (ADR 0011, ADR 0023); a published one may not. */
   retiredKinds?: boolean;
@@ -291,15 +294,15 @@ export function componentIssues(o: Record<string, unknown>, p: string): Manifest
 
 export { SUMMARY_MAX, SUMMARY_SENTENCES };
 
-const MOVE = "move how it is built into details";
+const MOVE = "put how it is built in the components' changes";
 const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;
 const LR_COMMAND = /(?:^|[\s("'])(lr\s+[a-z][\w-]*)/;
 const SHA = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
 
 /**
  * Why a summary is not for a human, if it is not (ADR 0024). The summary is the lead of the review, read before
- * the code: what changes for the user, in at most 2 sentences. Code, lr commands, file paths and commits belong in
- * details.
+ * the code: what changes for the user, in at most 2 sentences. Code, lr commands, file paths and how it is built
+ * belong in the components.
  */
 export function summaryIssues(summary: string): string[] {
   const s = summary.trim();
@@ -318,7 +321,7 @@ export function summaryIssues(summary: string): string[] {
   const path = PATH.exec(s)?.[1];
   if (path) out.push(`no file path in the summary (found ${path}): say which screen or behaviour changes, and ${MOVE}`);
   const sha = SHA.exec(s)?.[0];
-  if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and ${MOVE}`);
+  if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and mention a commit inherited from another branch in the review's description or the publication's message`);
   return out;
 }
 
@@ -371,11 +374,10 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
     c.add("symbols", "not allowed in an architecture review: publish the symbols with the code review (review: \"code\")");
   }
   c.text(input, "summary", "", false);
-  c.text(input, "details", "", false);
-  const filled = (v: unknown) => typeof v === "string" && !!v.trim();
-  if (typeof input.details === "string" && !filled(input.details)) c.add("details", "expected a non-empty string: leave details out when there is nothing to add");
-  if (filled(input.details) && !filled(input.summary)) {
-    c.add("summary", "required with details: say in a few words what changes for the user, details only says how it is built");
+  // `details` is retired: a stored manifest may still carry it (ADR 0011), a new one says how it is built in its components.
+  if (input.details !== undefined) {
+    if (env.summaryRules !== false) c.add("details", "details is retired: put how it is built in the components' changes, and leave details out");
+    else c.text(input, "details", "", false);
   }
   if (env.summaryRules !== false && typeof input.summary === "string") for (const message of summaryIssues(input.summary)) c.add("summary", message);
 

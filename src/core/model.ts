@@ -341,7 +341,10 @@ export interface Manifest {
   review?: ReviewType;
   /** What changes for the user, short and without code (ADR 0024). */
   summary?: string;
-  /** How it is built: markdown the Summary folds under "How it's built". */
+  /**
+   * Retired (ADR 0024): how it was built, in markdown. `lr publish` refuses it, the components say how it is built
+   * now. Read in stored manifests (ADR 0011), never shown.
+   */
   details?: string;
   attention?: ManifestAttention[];
   media?: ManifestMedia[];

@@ -1,4 +1,4 @@
-# The summary leads, details are folded
+# The summary leads, details are folded (details since retired)
 
 The "What changes" card of the Summary tab is the first thing a human reads in a review (since ADR 0031, it is
 the Subject block, at the top of the page). Owners are agents,
@@ -60,3 +60,17 @@ a line that is indented, or does not start with a capital, continues the one bef
 by hand. A nested list item counts at any depth. An `lr`
 command ("lr publish") is refused like code: it is how the owner works, not what the user sees. As before,
 the rules hold for publishing only, and stored summaries of 3 sentences are read as they are (ADR 0011).
+
+## Amendment: details are retired
+
+Nobody opened "How it's built": the name did not tell a human what it was for, and it was folded. How the
+pieces fit together now belongs to the components, each saying what it does and what changed in it (its
+`summary`, its `changes` and the `note` of its key files). The Subject card shows the summary's lead and the
+description under "Why?", nothing else.
+
+`lr publish` refuses a manifest with `details`, and says to put that content in the components' `changes`
+instead. The summary errors no longer say to move how it is built into `details`: they point at the
+components' `changes`, and a commit hash at the review's description or the publication's message, where a
+commit inherited from another branch belongs. A stored manifest that has `details` still loads (ADR 0011),
+but its `details` is shown nowhere: not on the Summary, not in the PR body. An older summary longer than the
+limit is still cut as above, and only its lead is shown: the rest is not folded any more.

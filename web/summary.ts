@@ -2,7 +2,7 @@ import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { orphanFixes, sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
-import { pointTitle, summaryParts } from "../src/core/lead.ts";
+import { pointTitle, summaryLead } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { classifyRef } from "./overview.ts";
 import { componentsHTML, pointHomes } from "./components.ts";
@@ -508,14 +508,14 @@ export function publishedAt(v: Pick<SummaryView, "review" | "manifest">): string
 
 /**
  * The Subject card: what the branch is about, first on the page. The title, where the branch goes and who owns it,
- * the owner's summary (what changes for the user, ADR 0024), and the description folded under "Why?". Edits go
- * through a comment to the owner; the History tab keeps the Edit button.
+ * the owner's summary (what changes for the user, ADR 0024; how it is built is left to the components), and the
+ * description folded under "Why?". Edits go through a comment to the owner; the History tab keeps the Edit button.
  */
 function subjectHTML(ctx: SummaryCtx): string {
   const v = ctx.view;
   const r = v.review;
   const mv = v.manifest;
-  const { lead, details } = summaryParts(mv?.current.data);
+  const lead = summaryLead(mv?.current.data);
   const summary = lead ? md(lead) : "";
   const desc = r.description?.trim() ? md(r.description) : "";
   const meta = `<div class="smeta"><code class="mono">${esc(r.head)} → ${esc(r.base)}</code> · by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""} · updated ${ago(publishedAt(v))}</div>`;
@@ -525,12 +525,9 @@ function subjectHTML(ctx: SummaryCtx): string {
     : desc
       ? `<div class="desc slead">${desc}</div>`
       : '<div class="desc mut">No description.</div>';
-  const built = details
-    ? `<details class="sbuilt" data-keep="built"><summary>How it's built</summary><div class="desc">${md(details)}</div></details>`
-    : "";
   // With no summary to comment on, the one button comments on the whole review.
   return `<section class="card blk" id="b-summary"><div class="stop"><h1>${esc(r.title)}</h1>${commentBtn(summary ? { type: "summary" } : REVIEW_TARGET)}</div>
-    ${meta}${body}${built}
+    ${meta}${body}
     ${mv ? "" : '<div class="desc mut sline">The owner has not described this branch yet.</div>'}
     ${ctx.block({ type: "summary" })}</section>`;
 }

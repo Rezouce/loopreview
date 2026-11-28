@@ -6,7 +6,7 @@ format, not its content: reviewers judge whether it is true.
 ## What to put in it
 
 - Always a `summary`: what changes for the user, in at most 2 sentences, with no code. Put how
-  it is built in `details`. See "Writing for a human" below.
+  it is built in the components' `changes`. See "Writing for a human" below.
 - When there is UI: a before and after screenshot of each screen touched, and a video for a
   transition or a flow. The Summary warns the human when the branch changes UI files and has no
   screenshot.
@@ -32,7 +32,6 @@ A `code` review needs at least one commit.
   "version": 1,
   "review": "code",
   "summary": "Readers can comment on an article. Comments are shown under the article, oldest first.",
-  "details": "A `Comment` model and `CommentService` (validation, then insert), with `POST /articles/:id/comments`. The article page loads the comments with the article, in one query.",
   "attention": [
     { "kind": "decision", "text": "Comments are shown oldest first. Newest first suits long threads better, but breaks the reading order of a discussion.",
       "options": ["Oldest first", "Newest first"], "choice": "Oldest first", "refs": ["comments"] },
@@ -90,21 +89,22 @@ A `code` review needs at least one commit.
 
 ## Writing for a human
 
-The Summary tab opens on the Subject card: the review title, your `summary` under it, the
-review `description` folded under "Why?", then `details` folded under "How it's built". A
-human reads it in a few seconds, before any code. Each field has one job:
+The Summary tab opens on the Subject card: the review title, your `summary` under it, and the
+review `description` folded under "Why?". A human reads it in a few seconds, before any code.
+Each field has one job:
 
 - `summary`: what changes for the user, in their words: the screen, the behaviour. The
   effect, not the mechanism. At most 2 sentences and 300 characters, with no code span, `lr`
   command, file path or commit hash. `lr` refuses the manifest otherwise and says why.
 - `description` (of the review, not the manifest): why the branch exists, the problem it
   fixes. One or two sentences. The human opens it when they want to know why.
-- `details` (markdown, optional): how it is built: modules, functions, data, storage, ADRs,
-  commits inherited from a base branch. Write it for the reviewers who will read the code.
+- the components: how it is built, in each component's `summary` and `changes` and in the `note`
+  of its key files (see "Cutting components" below). Commits inherited from another branch go in
+  the review `description`, or in the `message` of a later publication.
 - Component `name`s, attention point titles, media and diagram titles: plain words a human
   understands without the code ("Duplicate notifications", not "seen fingerprint"). Keep
-  identifiers (function, field, flag names) for `details`, `symbols` and the text after a
-  point's first sentence.
+  identifiers (function, field, flag names) for the components' `changes`, `symbols` and the text
+  after a point's first sentence.
 
 Bad (one paragraph for an agent, the user's change lost in the implementation):
 
@@ -121,21 +121,30 @@ Good (the effect for the user, in 2 sentences):
 "summary": "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed."
 ```
 
-Good (the change first, the build folded):
+Good (the change first, the build in the components):
 
 ```json
 "summary": "In the Activity tab, threads are now one list, most urgent first, instead of a four-column board. A filter shows only the threads waiting for you, and it is remembered.",
-"details": "The list is a self-contained render function, `threadListHTML` in `web/threadlist.ts`, so other screens can call it. The filter is kept in `localStorage`.\n\nThe branch also carries two commits from `t3/share-test-link` (3f771a4, 7465b5b): a jump to a thread unfolds it."
+"components": [
+  { "id": "threadlist", "name": "Thread list", "status": "added",
+    "summary": "Lists the threads, most urgent first, with a filter on the ones waiting for you.",
+    "changes": ["The list is one render function that other screens can call.", "The filter is remembered in the browser."],
+    "files": [{ "path": "web/threadlist.ts", "note": "Renders the list and its filter" }] }
+]
 ```
 
-A manifest written before `details` existed is cut for display: its first paragraph, or its
-first sentences, become the lead and the rest is folded.
+The two commits inherited from `t3/share-test-link` (3f771a4, 7465b5b) go in the review
+`description`.
+
+A manifest written before these rules is cut for display: its first paragraph, or its first
+sentences, become the lead and the rest is not shown. `details` is retired: `lr publish`
+refuses it, and the `details` of an older manifest is not shown.
 
 ## Format rules
 
 - `version` (1) and `review` (`architecture` or `code`) are required. Everything else is optional.
 - `summary`: 2 sentences and 300 characters at most, no code (`` `x` `` or a code block), `lr`
-  command, file path or commit hash. `details`: markdown, not empty; a manifest with `details` needs a `summary`.
+  command, file path or commit hash. There is no `details` field any more: `lr publish` refuses it.
 - `attention[]`: `text` is required, and `kind` is `decision` or `risk` (the default).
   `refs` cites components, files, `path:line` or `path#Symbol`; a decision or a risk is shown in
   the first component its refs cite. Start `text` with one short sentence (120

@@ -66,18 +66,18 @@ The branch head (and its merge-base) frozen by a publication; it is what reviewe
 _Avoid_: "revision" in web UI labels: say "version" ("version 3")
 
 **Manifest**:
-The owner's description of the branch: summary, details, attention points, media, proofs, project
+The owner's description of the branch: summary, attention points, media, proofs, project
 checks, components, diagrams, symbols and their tests.
 _Avoid_: "manifest" in web UI labels: say "the owner's description"
 
 **Summary**:
 What the branch changes for the user, in at most 2 sentences without code: the lead of the review,
 shown in the Subject card under its title.
-_Avoid_: describing the implementation in it (that is the details)
+_Avoid_: describing the implementation in it (that is the components)
 
 **Details**:
-How the branch is built (modules, data, storage, inherited commits), folded under "How it's built"
-below the summary.
+Retired: a manifest field that said how the branch is built, folded under "How it's built" below the
+summary. `lr publish` refuses it; the components say how it is built.
 
 **Attention point**:
 A point of the manifest the owner raises for the reviewers, of one kind: a decision or a risk (the

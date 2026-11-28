@@ -1,9 +1,9 @@
 import type { Manifest } from "./model.ts";
 
-// The Subject card of the Summary leads with what changes for the user, and folds how it is built (ADR 0024).
-// A manifest with `details` already says which is which. One written before `details` existed holds both in its
-// summary: its first paragraph, or its first sentences, become the lead and the rest is folded. Pure: shared by
-// the CLI and the web UI (ADR 0013).
+// The Subject card of the Summary shows what changes for the user, and nothing of how it is built (ADR 0024): the
+// components carry that. A manifest written before the summary rules may say both in its summary: its first
+// paragraph, or its first sentences, become the lead and the rest is not shown. The retired `details` of an older
+// manifest is not shown either. Pure: shared by the CLI and the web UI (ADR 0013).
 
 /** The longest summary a manifest may carry, and the longest lead cut out of an older one. */
 export const SUMMARY_MAX = 300;
@@ -12,17 +12,15 @@ export const SUMMARY_MAX = 300;
 export const SUMMARY_SENTENCES = 2;
 
 export interface SummaryParts {
-  /** Markdown shown first: what changes for the user. */
+  /** Markdown shown: what changes for the user. */
   lead: string;
-  /** Markdown folded under "How it's built"; empty when there is nothing to fold. */
-  details: string;
+  /** The rest of the text, cut off the lead; empty when the text fits whole. */
+  rest: string;
 }
 
-export function summaryParts(m: Pick<Manifest, "summary" | "details"> | null | undefined): SummaryParts {
-  const summary = norm(m?.summary ?? "");
-  const details = norm(m?.details ?? "");
-  if (details) return { lead: summary, details };
-  return cutSummary(summary);
+/** The lead of a manifest's summary: whole when it fits, the first of it otherwise. */
+export function summaryLead(m: Pick<Manifest, "summary"> | null | undefined): string {
+  return cutSummary(m?.summary ?? "").lead;
 }
 
 const norm = (s: string) => s.replace(/\r\n?/g, "\n").trim();
@@ -47,10 +45,10 @@ function parseBlock(block: string): Block {
   return { intro: intro.join(" ").trim(), items };
 }
 
-/** Cuts a summary that also says how it is built: the lead fits SUMMARY_MAX when it can, the rest is folded. */
+/** Cuts a summary that also says how it is built: the lead fits SUMMARY_MAX when it can, the rest is cut off. */
 export function cutSummary(text: string, max = SUMMARY_MAX): SummaryParts {
   const t = norm(text);
-  if (t.length <= max) return { lead: t, details: "" };
+  if (t.length <= max) return { lead: t, rest: "" };
   const blocks = t.split(/\n[ \t]*\n/).map((b) => b.trim()).filter(Boolean);
   const first = parseBlock(blocks[0]!);
   const after = blocks.slice(1);
@@ -60,26 +58,26 @@ export function cutSummary(text: string, max = SUMMARY_MAX): SummaryParts {
   if (listed) {
     const intro = first.intro;
     const list = first.items.length ? [listBody(blocks[0]!), ...after] : after;
-    // An intro too long to lead with its list is cut like a paragraph, and the list is folded after it.
+    // An intro too long to lead with its list is cut like a paragraph, and the list goes to the rest.
     if (intro.length > max) {
       const p = cutParagraph(intro, max);
-      return { lead: p.lead, details: [p.rest, ...list].filter(Boolean).join("\n\n") };
+      return { lead: p.lead, rest: [p.rest, ...list].filter(Boolean).join("\n\n") };
     }
     // An intro with no room left for even one item leads alone (2 is the blank line between them).
     const lead = [intro, outline(listed.items, max - intro.length - (intro ? 2 : 0), !intro)].filter(Boolean).join("\n\n");
-    // A list that opens the summary is folded whole: the outline only names its items.
-    return { lead, details: (intro ? list : blocks).join("\n\n") };
+    // A list that opens the summary goes whole to the rest: the outline only names its items.
+    return { lead, rest: (intro ? list : blocks).join("\n\n") };
   }
 
-  if (blocks[0]!.length <= max) return { lead: blocks[0]!, details: after.join("\n\n") };
+  if (blocks[0]!.length <= max) return { lead: blocks[0]!, rest: after.join("\n\n") };
   const p = cutParagraph(blocks[0]!, max);
-  return { lead: p.lead, details: [p.rest, ...after].filter(Boolean).join("\n\n") };
+  return { lead: p.lead, rest: [p.rest, ...after].filter(Boolean).join("\n\n") };
 }
 
-/** The first sentences of a paragraph, as many as fit, and the rest of it to fold. */
+/** The first sentences of a paragraph, as many as fit, and the rest of it. */
 function cutParagraph(text: string, max: number): { lead: string; rest: string } {
   const sentences = splitSentences(text);
-  // A first sentence too long on its own loses its asides in the lead, and the paragraph is folded whole.
+  // A first sentence too long on its own loses its asides in the lead, and the paragraph goes whole to the rest.
   if (sentences[0]!.length > max) return { lead: dropAsides(sentences[0]!), rest: text };
   let lead = sentences[0]!;
   let n = 1;
