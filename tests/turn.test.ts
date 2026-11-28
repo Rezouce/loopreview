@@ -69,7 +69,7 @@ describe("whose move", () => {
     expect(waitingFor(r, { name: "renamed", agent: true, pid: rev.pid })).toHaveLength(1);
   });
 
-  it("counts open and fixed fix threads as blocking, never drafts", () => {
+  it("counts open fix threads and fixed threads of any kind as blocking, never drafts", () => {
     const r = review([
       thread(1),
       thread(2, { status: "fixed" }),
@@ -77,8 +77,10 @@ describe("whose move", () => {
       thread(4, { status: "resolved" }),
       thread(5, { kind: "question" }),
       thread(6, { draft: true }),
+      thread(7, { kind: "suggest", status: "fixed" }),
+      thread(8, { kind: "suggest", status: "fixed", draft: true }),
     ]);
-    expect(blockingCount(r)).toBe(2);
+    expect(blockingCount(r)).toBe(3);
   });
 });
 
@@ -101,6 +103,14 @@ describe("what a round must contain", () => {
     expect(roundIssues(r, rev, round({ verdict: "approve", publication: 1 }))).toEqual([
       { path: "publication", message: "publication 1 is stale: the latest is 2, read it with lr resume" },
     ]);
+    expect(roundIssues(r, rev, round({ verdict: "approve", replies: [{ thread: 1 }] }))).toEqual([
+      { path: "verdict", message: "approve leaves T1 blocking: resolve if the fix is right, otherwise changes with reopen" },
+    ]);
+    expect(roundIssues(r, rev, round({ verdict: "approve", replies: [{ thread: 1, action: "resolve" }] }))).toEqual([]);
+  });
+
+  it("refuses approve while a fixed suggestion is left unverified", () => {
+    const r = review([thread(1, { kind: "suggest", status: "fixed", replies: [comment(owner, { action: "fixed" })] })]);
     expect(roundIssues(r, rev, round({ verdict: "approve", replies: [{ thread: 1 }] }))).toEqual([
       { path: "verdict", message: "approve leaves T1 blocking: resolve if the fix is right, otherwise changes with reopen" },
     ]);

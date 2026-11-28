@@ -156,6 +156,18 @@ describe("human decision: approve", () => {
     expect(got("/reviewer")).toEqual([]);
   });
 
+  it("stores the human's 'Create the PR once ready' choice on the approval, false when not sent", async () => {
+    const plain = await ok("POST", `${R()}/approve`, await seen());
+    expect(plain.createPrWhenReady).toBeUndefined();
+    expect((await view()).summary.createPrWhenReady).toBe(false);
+    const round = await ok("POST", `${R()}/submit`, { verdict: "approve", body: "Go.", createPrWhenReady: true });
+    expect(round.createPrWhenReady).toBe(true);
+    expect((await view()).summary.createPrWhenReady).toBe(true);
+    // A comment never carries it.
+    const comment = await ok("POST", `${R()}/submit`, { verdict: "comment", body: "Note.", createPrWhenReady: true });
+    expect(comment.createPrWhenReady).toBeUndefined();
+  });
+
   it("after an approval, still sends an approve round that carries a message or a draft", async () => {
     await ok("POST", `${R()}/approve`, await seen());
     expect((await call("POST", `${R()}/submit`, { verdict: "approve" })).status).toBe(409);

@@ -1,5 +1,5 @@
 import type { ReviewSummary } from "../src/core/model.ts";
-import { DEFAULT_MAX_ROUNDS, roundsUsed } from "../src/core/approval.ts";
+import { DEFAULT_MAX_ROUNDS, roundsUsed, toVerifyText } from "../src/core/approval.ts";
 import { CLIENT_ID, projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
 import { mountReview } from "./review.ts";
 import { canonicalHash, parseReviewHash } from "./route.ts";
@@ -294,6 +294,7 @@ function itemHTML(pid: string, s: ReviewSummary) {
       ? `<span class="pill k-warn" title="${esc(`Branch ${s.head} no longer exists here: open the review (History tab) to attach it to a local branch.`)}">branch not found</span>`
       : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">human decision needed</span>` : "",
+    s.state === "open" && !shownReady(s) && s.toVerify > 0 ? `<span class="pill k-warn" title="Fixed threads nobody verified yet: the review is not ready">${toVerifyText(s.toVerify)}</span>` : "",
     shownReady(s) ? '<span class="pill k-ok">ready for PR</span>' : "",
     !shownReady(s) && s.approvedBy.length ? '<span class="pill k-info">approved</span>' : "",
   ].join("");

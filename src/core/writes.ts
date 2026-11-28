@@ -65,8 +65,8 @@ export function submit(reviews: Reviews, id: number, actor: Actor, input: Submit
   return { round, events: events(id, { event: "round", round }) };
 }
 
-export function approve(reviews: Reviews, id: number, actor: Actor, publication: Uid, body: string): { round: Round; events: Events } {
-  const round = reviews.approve(id, actor, publication, body);
+export function approve(reviews: Reviews, id: number, actor: Actor, publication: Uid, body: string, createPrWhenReady = false): { round: Round; events: Events } {
+  const round = reviews.approve(id, actor, publication, body, createPrWhenReady);
   return { round, events: events(id, { event: "round", round }) };
 }
 

@@ -3,7 +3,7 @@ import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { componentSentence, targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
-import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
+import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, placeOf, readCodeMode, saveCodeMode, testOfThread, testsLabel,
@@ -135,6 +135,8 @@ export function mountReview(
     wide: false,
     stale: false,
     busy: false,
+    /** The "Create the PR once ready" checkbox of the human's approve: checked by default. */
+    createPr: true,
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     attOpen: new Set<number>(),
@@ -447,7 +449,7 @@ export function mountReview(
     const pills = [
       d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
       s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="history" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
-      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="history" title="Create the PR from the History tab">ready for PR</button>' : "",
+      readinessPillHTML(s, d.review.state === "open"),
       s.autoApprove ? `<span class="pill" title="The user said they will not review: the agents' approval is enough for the PR">auto-approved</span>` : "",
       alertPillsHTML(d),
       arch
@@ -511,8 +513,12 @@ export function mountReview(
     // Closed review, or a send the plan refuses (a second approval): disabled, with the reason as its title.
     const off = sendDisabled(d);
     const lines = off ? [] : note();
-    const btn = `<button class="btn pri" data-act="send" ${off || (lines.length ? 'aria-describedby="dnote"' : "")}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
-    return lines.length ? `<span class="sendw">${btn}${decisionNoteHTML(lines)}</span>` : btn;
+    const p = plan();
+    if (p.pr) return `<button class="btn pri" data-act="pr-open" ${S.acting ? "disabled" : ""}>${esc(p.label)}</button>`;
+    const btn = `<button class="btn pri" data-act="send" ${off || (lines.length ? 'aria-describedby="dnote"' : "")}>${esc(p.label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
+    // An approval of the code (not a repeat of one): it carries the "Create the PR once ready" choice.
+    const box = !off && p.verdict === "approve" && !p.scope && !isAuthor() ? createPrBoxHTML(S.createPr, S.busy) : "";
+    return lines.length || box ? `<span class="sendw">${box}${btn}${decisionNoteHTML(lines)}</span>` : btn;
   }
 
   function renderWelcome() {
@@ -1349,7 +1355,7 @@ export function mountReview(
 
     el.innerHTML = `<div class="inner">
       ${banners.join("")}
-      ${decisionHTML(d, S.acting)}
+      ${decisionHTML(d, S.acting, S.createPr)}
       ${participantsHTML(d)}
       <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
@@ -1942,6 +1948,7 @@ export function mountReview(
       me: me(),
       approver: S.data!.summary.humanApprover,
       publication: S.data!.publication?.n ?? 0,
+      ready: S.data!.review.state === "open" && shownReady(S.data!.summary),
     });
 
   function sendDisabled(d: ReviewView): string {
@@ -1992,13 +1999,14 @@ export function mountReview(
       return;
     }
     const p = plan();
+    if (p.pr) return openPr();
     if (p.refused) return toast(p.refused, true);
     S.busy = true;
     hideFbar();
     const buttons = app.querySelectorAll<HTMLButtonElement>('[data-act="send"]');
     buttons.forEach((b) => (b.disabled = true));
     try {
-      const round = await api.submit(id, p.verdict, "", p.scope);
+      const round = await api.submit(id, p.verdict, "", p.scope, p.verdict === "approve" && !p.scope && S.createPr);
       await load();
       const what =
         round.scope === "architecture"
@@ -2097,9 +2105,11 @@ export function mountReview(
     const d = S.data!;
     if (what === "approve") {
       const lines = decisionNote({ me: d.me, author: false, verdict: "approve", architecture: false, files: d.files, threads: d.threads, participants: d.review.participants });
-      if (!confirm(`Approve version ${d.publication!.revision}, the one the owner published?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
+      const createPr = S.createPr;
+      const pr = createPr ? "\nThe owner creates the PR once the review is ready." : "\nNobody creates the PR until you or the owner decide to.";
+      if (!confirm(`Approve version ${d.publication!.revision}, the one the owner published?\nYour verdict overrides the reviewers'; the owner is notified.${pr}${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
       const uid = d.publication!.uid;
-      await act(() => api.approve(id, uid), () => `Version ${d.publication!.revision} approved · owner notified`);
+      await act(() => api.approve(id, uid, "", createPr), () => `Version ${d.publication!.revision} approved · owner notified`);
     } else {
       const active = d.participants.filter((p) => p.role === "reviewer" && p.state === "active").length;
       const msg =
@@ -2718,6 +2728,11 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
+    else if (el.matches("input[data-cpr]")) {
+      // The same choice in the top bar and in the decision card.
+      S.createPr = (el as HTMLInputElement).checked;
+      app.querySelectorAll<HTMLInputElement>("input[data-cpr]").forEach((x) => (x.checked = S.createPr));
+    }
     else if (el.matches("input.mslide")) {
       // Moving the slider repaints its frame only: nothing else on the page depends on it.
       const v = Number(el.value);
