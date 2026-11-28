@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, noAnswerPill, openVisit, riskState, riskStateText, viewerOf, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -107,6 +107,34 @@ describe("UI: Summary attention points", () => {
     expect(rows[0]!.refs).toEqual(["deps"]);
   });
 
+  it("shows on a card only what the risk line does not say: its threads and the reviewers' answer", () => {
+    const threads = [{ id: 3, status: "resolved" as const }, { id: 5, status: "disputed" as const }];
+    expect(statePills({ kind: "risk", threads: [], answer: null })).toEqual([]);
+    expect(statePills({ kind: "risk", threads, answer: "verified" })).toEqual([
+      { text: "T3 · resolved", cls: "k-ok", tid: 3 },
+      { text: "T5 · disputed", cls: expect.any(String), tid: 5 },
+      { text: "verified", cls: "k-ok" },
+    ]);
+    expect(statePills({ kind: "decision", threads: [], answer: "not-verified" })).toEqual([{ text: "doubts the choice", cls: "k-warn" }]);
+    expect(statePills({ kind: "note", threads: [], answer: null })).toEqual([]);
+  });
+
+  it("leads each point with its title and folds the rest, its refs and its answers until the viewer opens it", () => {
+    const att = [{ level: "risk" as const, text: "Sessions move to var/share. Users are logged out once.", refs: ["deps"] }, { level: "unsure" as const, text: "Not run on PHP 8.4." }];
+    const v = view({ manifest: manifest({ attention: att, components }), threads: [thread({ target: { type: "attention", index: 0 } })] });
+    const html = summaryHTML(ctx(v));
+    expect(html).toContain('<button class="atitle" data-act="fold" data-key="att-0" aria-expanded="false" aria-controls="af-0" title="Show more">');
+    expect(html).toContain('<span class="attl">Sessions move to var/share</span>');
+    expect(html).not.toContain("Users are logged out once.");
+    expect(html).not.toContain('class="afold"');
+    // Nothing to fold: the title is plain text.
+    expect(html).toContain('<div class="atitle"><span class="attl">Not run on PHP 8.4</span></div>');
+    const open = summaryHTML(ctx(v, { folds: { "att-0": true } }));
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).toContain('<div class="afold" id="af-0"><div class="desc">Users are logged out once.</div><div class="refs">');
+    expect(pointFoldKey(0)).toBe("att-0");
+  });
+
   it("has no attention rows without a manifest", () => {
     expect(attentionRows(view())).toEqual([]);
   });
@@ -131,7 +159,7 @@ describe("UI: Summary attention points", () => {
     expect(riskStateText(riskState(human)!)).toBe("Risks: 1 verified by reviewers, 1 not verified, 1 out of scope, 1 with no answer yet.");
   });
 
-  it("says a risk nobody answered was judged before answers were required, in the state line and on its pill", () => {
+  it("says a risk nobody answered was judged before answers were required, in the state line and in its fold", () => {
     const unasked = [{ pid: "revpid0000", name: "claude" }];
     const base = { kind: "risk" as const, level: "unsure" as const, text: "t", options: [], choice: null, refs: [], since: null, missing: [] };
     const points = [
@@ -144,11 +172,17 @@ describe("UI: Summary attention points", () => {
     expect(riskStateText(riskState(v)!)).toBe("Risks: 1 with no answer yet, 2 with no answer (sent before answers were required).");
     const rows = attentionRows(v);
     expect(rows.map((r) => r.unasked)).toEqual([["claude"], ["claude"], []]);
-    expect(noAnswerPill(rows[0]!)).toContain(">not asked</span>");
-    expect(noAnswerPill(rows[0]!)).toContain("claude judged this point before reviewers had to answer attention points");
-    expect(noAnswerPill(rows[2]!)).toContain(">no answer</span>");
+    expect(unaskedText(rows[0]!)).toBe("Not asked: claude judged this point before reviewers had to answer attention points.");
+    expect(unaskedText(rows[2]!)).toBe("");
+    expect(unaskedText({ ...rows[0]!, answer: "verified" })).toBe("");
     const html = summaryHTML(ctx(v));
     expect(html).toContain('<p class="mut sline srisks">Risks: 1 with no answer yet, 2 with no answer (sent before answers were required).</p>');
+    // The risk line counts them: no card repeats it in a pill.
+    expect(html).not.toContain("not asked</span>");
+    expect(html).not.toContain(">no answer<");
+    const opened = summaryHTML(ctx(v, { folds: { [pointFoldKey(0)]: true } }));
+    expect(opened).toContain('<div class="aunask mut">Not asked: claude judged this point before reviewers had to answer attention points.</div>');
+    expect(opened.match(/aunask/g)).toHaveLength(1);
     expect(riskState(view())).toBeNull();
   });
 
@@ -385,14 +419,14 @@ describe("UI: Summary screen", () => {
       files: [file("composer.json"), file("docs/a.md", true)],
       threads: [thread({ target: { type: "attention", index: 0 } })],
     });
-    const c = ctx(v);
+    const c = ctx(v, { folds: { "att-0": true } });
     const html = summaryHTML(c);
     expect(html).toContain("<b>Symfony</b>");
     expect(html).toContain("Why: users asked.");
     expect(html).toContain('id="b-attention-0"');
-    expect(html).toContain("no answer");
     expect(html).toContain("· open</button>");
-    expect(html).toContain("no thread");
+    expect(html).not.toContain("no thread");
+    expect(html).not.toContain(">no answer<");
     expect(html).toContain('data-act="read-code" data-id="deps"');
     expect(html).toContain('id="comp-docs"');
     expect(html).toContain("1/2 viewed");
@@ -423,7 +457,7 @@ describe("UI: Summary screen", () => {
     expect(html).toContain('<details class="card snotes">');
     const note = html.slice(at('id="b-attention-1"'));
     expect(note.slice(0, note.indexOf("</div></div>") + 1)).not.toContain("no answer");
-    expect(html.match(/no answer/g)).toHaveLength(3);
+    expect(html).not.toContain("no answer");
     expect(html).toContain(`data-target="${JSON.stringify({ type: "attention", index: 2 }).replace(/"/g, "&quot;")}"`);
   });
 
@@ -438,7 +472,10 @@ describe("UI: Summary screen", () => {
     const point = (index: number, kind: AttentionKind) => ({ index, kind, level: null, text: "", options: [], choice: null, refs: [], since: null, answers: [answer], missing: [], unasked: [] });
     const html = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), attention: [point(0, "decision"), point(1, "risk")] })));
     const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
-    expect(decision.match(/agrees with the choice/g)).toHaveLength(2);
+    // The card says it once; the reviewers' answers, one by one, are in the fold.
+    expect(decision.match(/agrees with the choice/g)).toHaveLength(1);
+    const opened = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), attention: [point(0, "decision"), point(1, "risk")] }), { folds: { [pointFoldKey(0)]: true } }));
+    expect(opened.slice(opened.indexOf('id="b-attention-0"'), opened.indexOf('id="b-attention-1"')).match(/agrees with the choice/g)).toHaveLength(2);
     expect(decision).not.toContain(">verified<");
     expect(html.slice(html.indexOf('id="b-attention-1"'))).toContain('<span class="pill k-ok">verified</span>');
   });
@@ -483,7 +520,7 @@ describe("UI: Summary screen", () => {
     const html = summaryHTML(c);
     expect(c.seen).not.toContain(JSON.stringify({ type: "component", id: "deps" }));
     expect(html).toContain('data-tab="architecture">Architecture</button> tab');
-    expect(summaryHTML(ctx({ ...v, manifest: manifest({ components, attention, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) }, { hasDiagrams: true }))).toContain(
+    expect(summaryHTML(ctx({ ...v, manifest: manifest({ components, attention, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) }, { hasDiagrams: true, folds: { "att-0": true } }))).toContain(
       'title="See the component in the architecture">◇ Dependencies',
     );
   });

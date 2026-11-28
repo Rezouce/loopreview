@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, Manifest, ManifestView, ThreadView } from "../src/core/model.ts";
 import {
-  attentionByFile, attentionByGroup, attentionHTML, attentionThreads, isLongText, pointRefs, stepLabel, threadState, undescribedFiles,
+  attentionByFile, attentionByGroup, attentionHTML, attentionThreads, pointCommentBtn, pointRefs, pointTitleHTML, stepLabel, threadState, undescribedFiles,
 } from "../web/attention.ts";
 
 const data: Manifest = {
@@ -102,10 +102,20 @@ describe("UI: attention points in the code", () => {
     expect(threadState({ id: 4, status: "open", draft: true }).text).toBe("draft, T4");
   });
 
-  it("clamps long texts only", () => {
-    expect(isLongText("short")).toBe(false);
-    expect(isLongText("x".repeat(181))).toBe(true);
-    expect(isLongText("a\nb\nc")).toBe(true);
+  it("makes a point's title the toggle of its fold only when there is a fold", () => {
+    expect(pointTitleHTML("Sessions move", null)).toBe('<div class="atitle"><span class="attl">Sessions move</span></div>');
+    const t = pointTitleHTML("Sessions `move`", { act: "att-more", data: 'data-i="2"', open: false, controls: "acf-x-2" });
+    expect(t).toContain('<button class="atitle" data-act="att-more" data-i="2" aria-expanded="false" aria-controls="acf-x-2" title="Show more">');
+    expect(t).toContain("<code>move</code>");
+    expect(pointTitleHTML("x", { act: "fold", data: "", open: true, controls: "c" })).toContain('aria-expanded="true"');
+  });
+
+  it("gives a point's comment button a label for screen readers that stays when the visible label is hidden", () => {
+    const b = pointCommentBtn(1, "g:deps");
+    expect(b).toContain('aria-label="Comment on point 2"');
+    expect(b).toContain('data-at="g:deps"');
+    expect(b).toContain('<span class="cbl">Comment</span>');
+    expect(pointCommentBtn(0)).not.toContain("data-at");
   });
 
   it("gives the step of a component in the reading order", () => {
@@ -120,19 +130,20 @@ describe("UI: attention points in the code", () => {
     expect([...undescribedFiles(mv({ behind: 1, newFiles: ["docs/deploy.md"] }), { codeGroups: null })]).toEqual(["docs/deploy.md"]);
   });
 
-  it("renders the points with their level, threads, a comment button tied to the place, and a clamp", () => {
-    const long = mv({ current: { ...mv().current, data: { ...data, attention: [{ level: "breaking", text: "<b>x</b> " + "y".repeat(200) }] } } });
+  it("renders the points with a title, their level, threads, a comment button tied to the place, and a fold", () => {
+    const long = mv({ current: { ...mv().current, data: { ...data, attention: [{ level: "breaking", text: "<b>x</b> sessions move. " + "y".repeat(200) }] } } });
     const html = attentionHTML([0], { manifest: long, threads: [thread(7, 0, { status: "resolved" })], open: new Set(), at: "g:deps", composer: () => "" });
     expect(html).toContain("lv-breaking");
     expect(html).toContain(">breaking<");
     expect(html).toContain('data-act="jump" data-tid="7"');
     expect(html).toContain("resolved, T7");
     expect(html).toContain('data-at="g:deps"');
-    expect(html).toContain("desc clamp");
-    expect(html).toContain("Show more");
+    expect(html).toContain('<span class="attl">&lt;b&gt;x&lt;/b&gt; sessions move</span>');
+    expect(html).toContain('aria-expanded="false" aria-controls="acf-g_deps-0" title="Show more"');
+    expect(html).not.toContain("yyyy");
     expect(html).not.toContain("<b>x</b>");
     const open = attentionHTML([0], { manifest: long, threads: [], open: new Set([0]), at: "g:deps", composer: () => "<form>" });
-    expect(open).not.toContain("desc clamp");
+    expect(open).toContain('<div class="afold" id="acf-g_deps-0"><div class="desc">yyyy');
     expect(open).toContain("Show less");
     expect(open).toContain("<form>");
     expect(attentionHTML([9], { manifest: long, threads: [], open: new Set(), at: "x", composer: () => "" })).toBe("");

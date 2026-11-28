@@ -183,3 +183,53 @@ export function roundLead(body: string, max = ROUND_LEAD_MAX): RoundLead {
   const { lead, details } = cutSummary(text, max);
   return { lead, more: !!details || lead !== text || lead.length > max };
 }
+
+/** The longest title cut out of an attention point's text. */
+export const TITLE_MAX = 120;
+
+export interface PointTitle {
+  /** Markdown on one line, shown in bold: what the point is about. */
+  title: string;
+  /** Markdown folded under the title; empty when the title says it all. */
+  rest: string;
+}
+
+/**
+ * The title of an attention point (ADR 0028): its first sentence when it fits, or else that sentence without its
+ * parenthesized asides, or else its first clause (cut at ":", ";", a dash or a comma), or else its first words, with
+ * "…". A whole first sentence leaves the rest of the text to fold; any shorter title folds the whole text, so that
+ * nothing is read out of its sentence. A list item or a heading mark at the start is not part of the title.
+ */
+export function pointTitle(text: string, max = TITLE_MAX): PointTitle {
+  const t = norm(text);
+  if (!t) return { title: "", rest: "" };
+  const blocks = t.split(/\n[ \t]*\n/).map((b) => b.trim()).filter(Boolean);
+  const first = blocks[0]!.split("\n").map((l) => l.replace(ITEM, "").replace(/^#{1,6}\s+/, "").trim()).join(" ");
+  const sentences = splitSentences(first);
+  const s0 = sentences[0]!;
+  if (s0.length <= max) {
+    // A first paragraph with a list or line breaks is folded whole, so that it keeps its layout.
+    if (first !== blocks[0]) return { title: endTitle(s0), rest: s0 === first && blocks.length === 1 ? "" : t };
+    return { title: endTitle(s0), rest: [sentences.slice(1).join(" "), ...blocks.slice(1)].filter(Boolean).join("\n\n") };
+  }
+  const bare = dropAsides(s0);
+  if (bare.length <= max) return { title: endTitle(bare), rest: t };
+  return { title: `${cutClause(bare, max)}…`, rest: t };
+}
+
+// A title is a heading, not a sentence: no final period.
+const endTitle = (s: string) => (/[^.]\.$/.test(s) ? s.slice(0, -1) : s);
+
+const CLAUSE = [/\s*[:;]\s/g, /\s+[—–]\s+/g, /,\s/g];
+
+/** The longest start of the sentence that ends at a clause mark and fits, or else at a word; never shorter than a third of max. */
+function cutClause(s: string, max: number): string {
+  const min = Math.floor(max / 3);
+  for (const mark of CLAUSE) {
+    let best = -1;
+    for (const m of s.matchAll(mark)) if (m.index! >= min && m.index! <= max - 1) best = m.index!;
+    if (best >= 0) return s.slice(0, best).trim();
+  }
+  const space = s.lastIndexOf(" ", max - 1);
+  return (space >= min ? s.slice(0, space) : s.slice(0, max - 1)).replace(/[\s,;:]+$/, "");
+}

@@ -1,5 +1,6 @@
 import type { CodeGroup, FileView, ManifestAttention, ManifestView, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
+import { pointTitle } from "../src/core/lead.ts";
 import { classifyRef } from "./overview.ts";
 import { threadsOn } from "./targets.ts";
 import { ICON_C, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
@@ -113,8 +114,19 @@ export function threadState(t: Pick<ThreadView, "id" | "status" | "draft">): { t
   return { text: `${STATUS_LABEL[t.status].toLowerCase()}, T${t.id}`, cls: STATUS_CLASS[t.status] };
 }
 
-/** Whether a point's text is long enough to be clamped, with a way to expand it. */
-export const isLongText = (text: string) => text.trim().length > 180 || text.trim().split("\n").length > 2;
+/** The title of a point (ADR 0028), as the toggle of its fold when it has one. Shared by the Summary and the Code tab. */
+export function pointTitleHTML(title: string, fold: { act: string; data: string; open: boolean; controls: string } | null): string {
+  if (!fold) return `<div class="atitle"><span class="attl">${md(title)}</span></div>`;
+  const label = fold.open ? "Show less" : "Show more";
+  return `<button class="atitle" data-act="${fold.act}" ${fold.data} aria-expanded="${fold.open}" aria-controls="${fold.controls}" title="${label}"><span class="achev" aria-hidden="true"></span><span class="attl">${md(title)}</span></button>`;
+}
+
+/** A point's Comment button: on a phone its label gives way to the icon alone, so the title line never wraps for it. */
+export function pointCommentBtn(index: number, at?: string): string {
+  const target = esc(JSON.stringify(attentionTarget(index)));
+  const place = at ? ` data-at="${esc(at)}"` : "";
+  return `<button class="btn sm cbtn acbtn" data-act="t-comment" data-target="${target}"${place} aria-label="Comment on point ${index + 1}">${ICON_C}<span class="cbl">Comment</span></button>`;
+}
 
 /** "Step 2 of 5": where a component sits in the manifest's reading order. */
 export function stepLabel(mv: ManifestView, id: string): string | null {
@@ -132,7 +144,7 @@ export function undescribedFiles(mv: ManifestView | null, view: Grouping): Set<s
 export interface AttentionUi {
   manifest: ManifestView;
   threads: ThreadView[];
-  /** Points whose text is shown in full. */
+  /** Points whose fold is open: the rest of their text under the title. */
   open: Set<number>;
   /** Identifies this place in the page, so a comment opened here is written here. */
   at: string;
@@ -146,9 +158,11 @@ export function attentionHTML(indexes: number[], ui: AttentionUi): string {
   const items = indexes.flatMap((i) => {
     const a = att[i];
     if (!a) return [];
-    const target = attentionTarget(i);
-    const long = isLongText(a.text);
+    const { title, rest } = pointTitle(a.text);
     const open = ui.open.has(i);
+    const id = `acf-${ui.at.replace(/[^\w-]/g, "_")}-${i}`;
+    const head = pointTitleHTML(title, rest ? { act: "att-more", data: `data-i="${i}"`, open, controls: id } : null);
+    const cls = kindOf(a) === "decision" ? "kd-decision" : `lv-${a.level ?? "risk"}`;
     const states = attentionThreads(ui.threads, i)
       .map((t) => {
         const s = threadState(t);
@@ -156,9 +170,9 @@ export function attentionHTML(indexes: number[], ui: AttentionUi): string {
       })
       .join("");
     return [
-      `<div class="att acode ${kindOf(a) === "decision" ? "kd-decision" : `lv-${a.level ?? "risk"}`}" data-att="${i}"><div class="ahd">${pointPills(a)}<span class="mut" title="Attention point ${i + 1} of the manifest">${i + 1}</span>${states}
-        <span class="sp"></span><button class="btn sm cbtn" data-act="t-comment" data-target="${esc(JSON.stringify(target))}" data-at="${esc(ui.at)}">${ICON_C} Comment</button></div>
-        <div class="desc${long && !open ? " clamp" : ""}">${md(a.text)}</div>${choiceLine(a)}${long ? `<button class="lnk amore" data-act="att-more" data-i="${i}" aria-expanded="${open}">${open ? "Show less" : "Show more"}</button>` : ""}${ui.composer(i)}</div>`,
+      `<div class="att acode ${cls}" data-att="${i}"><div class="ahead">${head}${pointCommentBtn(i, ui.at)}</div>
+        <div class="ameta">${pointPills(a)}<span class="mut" title="Attention point ${i + 1} of the manifest">${i + 1}</span>${states}</div>
+        ${choiceLine(a)}${rest && open ? `<div class="afold" id="${id}"><div class="desc">${md(rest)}</div></div>` : ""}${ui.composer(i)}</div>`,
     ];
   });
   return items.length ? `<div class="catt" data-at="${esc(ui.at)}">${items.join("")}</div>` : "";

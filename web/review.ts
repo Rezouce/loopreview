@@ -19,7 +19,7 @@ import { type CompareMode, fingerprint, type LightboxShot, lightboxShots, mediaB
 import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
-import { keepVisit, openVisit, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
+import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
 import { noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
@@ -1750,6 +1750,8 @@ export function mountReview(
   function jumpToTarget(t: ThreadView & { target: ThreadTarget }) {
     if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing && hasDiagrams()) S.arch.sel = t.target;
     if (!S.wide) S.panel = false;
+    // A thread on an attention point sits under its fold: open it, so the point is read with its thread.
+    if (t.target.type === "attention") S.folds[pointFoldKey(t.target.index)] = true;
     go(targetTab(t.target, hasDiagrams()));
     S.tcur = t.id;
     render();
@@ -2300,6 +2302,8 @@ export function mountReview(
         const key = a.dataset.key!;
         S.folds[key] = !S.folds[key];
         renderDoc();
+        // The render replaced the toggle: keep the keyboard on it.
+        $(`#doc [data-act="fold"][data-key="${key}"]`)?.focus();
         break;
       }
       case "t-comment": {
@@ -2314,7 +2318,10 @@ export function mountReview(
         const i = Number(a.dataset.i);
         if (S.attOpen.has(i)) S.attOpen.delete(i);
         else S.attOpen.add(i);
+        const at = a.closest<HTMLElement>(".catt")?.dataset.at;
         renderDiff();
+        const place = [...app.querySelectorAll<HTMLElement>(".catt")].find((x) => x.dataset.at === at);
+        place?.querySelector<HTMLElement>(`[data-act="att-more"][data-i="${i}"]`)?.focus();
         break;
       }
       case "ref-comp":

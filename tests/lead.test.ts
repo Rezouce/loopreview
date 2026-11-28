@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prBody } from "../src/core/agents.ts";
-import { cutSummary, dropAsides, splitSentences, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
+import { cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryParts, TITLE_MAX } from "../src/core/lead.ts";
 import { summaryIssues, validateManifest } from "../src/core/manifest.ts";
 import type { Review, ReviewSummary } from "../src/core/model.ts";
 
@@ -146,6 +146,40 @@ describe("the parts of the What changes card", () => {
   it("cuts a summary written before details existed, and has nothing without a manifest", () => {
     expect(summaryParts({ summary: `Adds the export. ${words(60)}.` }).lead).toBe("Adds the export.");
     expect(summaryParts(null)).toEqual({ lead: "", details: "" });
+  });
+});
+
+describe("the title of an attention point", () => {
+  it("is the first sentence without its period, and folds the rest of the text", () => {
+    expect(pointTitle("Sessions move to var/share. Users are logged out once.\n\nSee the deploy notes.")).toEqual({
+      title: "Sessions move to var/share",
+      rest: "Users are logged out once.\n\nSee the deploy notes.",
+    });
+    expect(pointTitle("Not run on PHP 8.4.")).toEqual({ title: "Not run on PHP 8.4", rest: "" });
+    expect(pointTitle("Pin Symfony to 7.3?")).toEqual({ title: "Pin Symfony to 7.3?", rest: "" });
+    expect(pointTitle("  ")).toEqual({ title: "", rest: "" });
+  });
+
+  it("drops the asides of a first sentence too long, and folds the whole text so nothing is read out of its sentence", () => {
+    const text = "The 1000px threshold for two readable columns is a judgement call (about 60 characters of 12px monospace per side plus gutters). At 1440px it shows unified.";
+    expect(pointTitle(text)).toEqual({ title: "The 1000px threshold for two readable columns is a judgement call", rest: text });
+  });
+
+  it("cuts a sentence still too long at its last clause that fits, or else at a word, and says so with an ellipsis", () => {
+    const fr = "Symfony 8.1.12 range par défaut les sessions dans var/share/<env>/sessions au lieu de var/cache/<env>/sessions : au premier déploiement, tous les utilisateurs sont déconnectés une fois.";
+    expect(pointTitle(fr)).toEqual({ title: "Symfony 8.1.12 range par défaut les sessions dans var/share/<env>/sessions au lieu de var/cache/<env>/sessions…", rest: fr });
+    const commas = "The fingerprint covers rounds, non-draft comments, thread statuses, participants' stops, the review state and relaunchedAt as well as the stored drafts.";
+    expect(pointTitle(commas).title).toBe("The fingerprint covers rounds, non-draft comments, thread statuses, participants' stops…");
+    const flat = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ") + ".";
+    const t = pointTitle(flat).title;
+    expect(t.endsWith("…")).toBe(true);
+    expect(t.length).toBeLessThanOrEqual(TITLE_MAX + 1);
+    expect(flat.startsWith(t.slice(0, -1))).toBe(true);
+  });
+
+  it("leaves a list mark out of the title, and folds a list whole", () => {
+    expect(pointTitle("- Two traps found here.\n- The second one.")).toEqual({ title: "Two traps found here", rest: "- Two traps found here.\n- The second one." });
+    expect(pointTitle("A sentence with e.g. an abbreviation stays whole. Then more.").title).toBe("A sentence with e.g. an abbreviation stays whole");
   });
 });
 

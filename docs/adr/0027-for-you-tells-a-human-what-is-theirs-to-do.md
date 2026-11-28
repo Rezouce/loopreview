@@ -26,8 +26,9 @@ once by the reviewers' answers summed up as its pill shows them. Decisions are n
 own section and are the human's to make.
 
 A risk nobody answered is said to be "no answer (sent before answers were required)" in that line, and its
-pill says "not asked" (the tooltip names the reviewers), when a reviewer judged it without an lr that asked
-for answers. The view gives each point `unasked`: the reviewers who sent an `approve` or `changes` round on
+pill said "not asked" (the tooltip named the reviewers), when a reviewer judged it without an lr that asked
+for answers. Since ADR 0028 the cards carry no "no answer" or "not asked" pill: the line counts them, and
+the point's fold names the reviewers. The view gives each point `unasked`: the reviewers who sent an `approve` or `changes` round on
 the last publication (the rounds that count for readiness, `onLastPublication`), whose manifest holds the
 point (same key, ADR 0022), and who never answered it. That manifest is the latest version stored when the
 publication was sent, the same rule `lr` uses to ask for answers. Since ADR 0022, `lr` refuses such a round
