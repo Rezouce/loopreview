@@ -200,13 +200,26 @@ describe("UI: kinds of attention point in the code", () => {
 
 describe("UI: a decision answered at its home", () => {
   it("marks the reviewers who agree with the owner's choice and keeps a free pick in Other", () => {
-    const html = choicePickerHTML({ options: ["Agent", "User"], choice: "Agent" }, 3, { draft: "Nobody", agreed: ["claude"], editable: false });
+    const html = choicePickerHTML({ options: ["Agent", "User"], choice: "Agent" }, 3, { draft: "Nobody", sent: null, agreed: ["claude"], editable: false });
     expect(html).toContain('<span class="dtag">owner\'s choice · <span class="av s dav" title="claude: agrees with the choice">c</span></span>');
     expect(html).toContain('<div class="dopt2 dother sel">');
     expect(html).toContain('value="Nobody"');
     expect(html).not.toContain('class="dopt2 sel"');
     expect(html.match(/ disabled/g)).toHaveLength(4);
   });
+  it("selects the pick the viewer sent once no draft changes it, and keeps a free text being typed", () => {
+    const r = { options: ["Agent", "User"], choice: "Agent" };
+    const sent = choicePickerHTML(r, 0, { draft: null, sent: "User", agreed: [], editable: true });
+    expect(sent).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="1">');
+    expect(sent).toContain("You sent this choice to the owner.");
+    const free = choicePickerHTML(r, 0, { draft: null, sent: "Nobody", agreed: [], editable: true });
+    expect(free).toContain('<div class="dopt2 dother sel">');
+    expect(free).toContain('value="Nobody"');
+    const typing = choicePickerHTML(r, 0, { draft: null, sent: null, typed: "Half typed", agreed: [], editable: true });
+    expect(typing).toContain('value="Half typed"');
+    expect(typing).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="0">');
+  });
+
   it("lets only a human pick, on an open review", () => {
     const me = { name: "alice", agent: false };
     const review = { participants: [{ pid: "ownerpid00", name: "codex", role: "owner" as const }], state: "open" as const } as never;

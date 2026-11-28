@@ -55,7 +55,9 @@ At its home a decision shows its options as choices, the owner's selected and ma
 the reviewers who agree with it as small avatars, then "Other…", a free text. Picking another option, or
 writing in "Other…", writes a draft thread on `@attention:<i>` whose body is "I choose: <the pick>"
 (`src/core/choice.ts`), sent with the human's next round like any draft; picking again rewrites it, and going
-back to the owner's choice deletes it. A pick answers the decision, so it is no longer counted among the
+back to the owner's choice deletes it. Once sent, the pick stays selected and is the one a new pick is measured
+against; a pick made on a point that changed since (its thread is missing from the current manifest) is ignored. A
+pick answers the decision, so it is no longer counted among the
 decisions to make. Only a human picks: the owner made the choice, and agent reviewers answer through `lr`. A
 risk has its Comment button and the link to the code it cites. Nothing has a "done" state or a counter: a
 human who does not act agrees.

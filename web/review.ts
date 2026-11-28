@@ -13,7 +13,7 @@ import {
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
 import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, decisionOptions, undescribedFiles } from "./attention.ts";
-import { choiceDraft, choicePlan } from "../src/core/choice.ts";
+import { choicePlan, viewerChoices } from "../src/core/choice.ts";
 import { componentFileLines, pointHome } from "./components.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
@@ -141,6 +141,8 @@ export function mountReview(
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     attOpen: new Set<number>(),
+    /** What the viewer typed in a decision's "Other…", by the point's index, until they choose it. */
+    otherText: new Map<number, string>(),
     shown: new Set<number>(),
     folds: {} as Record<string, boolean>,
     showResolved: false,
@@ -1144,6 +1146,7 @@ export function mountReview(
         anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
+        typed: S.otherText,
         expanded: S.comp,
       });
     } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
@@ -1830,8 +1833,9 @@ export function mountReview(
     const a = d.manifest?.current.data.attention?.[i];
     if (!a) return;
     if (S.busy) return toast("A save is in progress: try again in a moment.");
-    const plan = choicePlan(choiceDraft(d.threads, i, d.me), text, a.choice ?? null);
+    const plan = choicePlan(viewerChoices(d.threads, i, d.me), text, a.choice ?? null);
     if (plan.op === "none") return;
+    S.otherText.delete(i);
     S.busy = true;
     try {
       if (plan.op === "create") await api.addThread(id, { target: { type: "attention", index: i }, kind: "suggest", body: plan.body });
@@ -2771,6 +2775,7 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
+    else if (el.matches("input.dother-in")) S.otherText.set(Number(el.dataset.i), el.value);
     else if (el.matches("input[data-cpr]")) {
       // The same choice in the top bar and in the decision card.
       S.createPr = (el as HTMLInputElement).checked;
@@ -3038,7 +3043,9 @@ export function mountReview(
       else if (S.tab !== was || compMoved || crumbMoved) render();
     },
     onRemoteChange() {
-      const typing = !!S.composer || !!S.reply || S.modal === "edit";
+      // A free answer being typed in a decision's "Other…" is kept in S.otherText, but a reload would take the focus.
+      const other = document.activeElement instanceof HTMLInputElement && document.activeElement.classList.contains("dother-in");
+      const typing = !!S.composer || !!S.reply || S.modal === "edit" || other;
       if (typing) {
         S.stale = true;
         renderRefresh();

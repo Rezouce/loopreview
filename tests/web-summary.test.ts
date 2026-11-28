@@ -498,6 +498,15 @@ describe("UI: Summary screen", () => {
     expect(other).toContain('value="Nobody"');
     const said = thread({ target: { type: "attention", index: 1 } });
     expect(summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [said] })))).toContain('<span class="pill k-ok">answered</span>');
+    // A draft comment is not an answer until sent, nor a thread left on an earlier form of the point.
+    const unsent = thread({ target: { type: "attention", index: 1 }, draft: true, comments: [{ draft: true }] });
+    const stale = thread({ target: { type: "attention", index: 1 }, pos: { path: "", start: 0, end: 0, outdated: false, missing: true } as ThreadView["pos"] });
+    expect(summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [unsent, stale] })))).not.toContain(">answered<");
+    // A pick on a point that changed since is no pick on the new point.
+    const old = thread({ target: { type: "attention", index: 0 }, draft: true, comments: [{ body: "I choose: User", draft: true }], pos: { path: "", start: 0, end: 0, outdated: false, missing: true } as ThreadView["pos"] });
+    const moved = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [old] })));
+    expect(moved).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="0">');
+    expect(moved).not.toContain("your choice, draft");
     // The owner sees the choices, but does not pick against its own choice.
     expect(summaryHTML(ctx({ ...view({ manifest: manifest({ attention: att }) }), me: owner }))).toContain('data-o="1" disabled>');
   });

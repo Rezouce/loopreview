@@ -1,6 +1,6 @@
 import type { Actor, AttentionPointView, CodeGroup, FileView, ManifestAttention, ManifestView, Review, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { DECISION_ANSWER_LABEL } from "../src/core/attention.ts";
-import { choiceDraft } from "../src/core/choice.ts";
+import { viewerChoices } from "../src/core/choice.ts";
 import { isOwner } from "../src/core/turn.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
 import { pointTitle } from "../src/core/lead.ts";
@@ -207,8 +207,12 @@ export function decisionOptions(r: { options: string[]; choice: string | null })
 }
 
 export interface PickState {
-  /** The viewer's pick, from their choice draft; null when they keep the owner's choice. */
+  /** The viewer's pick not sent yet, from their choice draft. */
   draft: string | null;
+  /** The pick the viewer last sent; null when they kept the owner's choice. */
+  sent: string | null;
+  /** What the viewer typed in "Other…" and did not choose yet: it survives a redraw of the page. */
+  typed?: string;
   /** The reviewers who said they agree with the owner's choice ("verified" on a decision). */
   agreed: string[];
   /** Only a human picks, on an open review: the owner made the choice, and agents answer through lr. */
@@ -217,23 +221,26 @@ export interface PickState {
 
 type PickView = { me: Actor; threads: ThreadView[]; review: Pick<Review, "participants" | "state">; attention?: AttentionPointView[] };
 
-export function pickState(v: PickView, index: number): PickState {
+export function pickState(v: PickView, index: number, typed?: string): PickState {
   const human = !v.me.agent && !isOwner(v.review, v.me);
+  const c = viewerChoices(v.threads, index, v.me);
   return {
-    draft: choiceDraft(v.threads, index, v.me)?.text ?? null,
+    draft: c.draft?.text ?? null,
+    sent: c.sent?.text ?? null,
+    ...(typed ? { typed } : {}),
     agreed: (v.attention?.[index]?.answers ?? []).filter((a) => a.answer === "verified").map((a) => a.name),
     editable: human && v.review.state === "open",
   };
 }
 
 /**
- * A decision's options as clickable choices: the owner's selected until the viewer picks another, then "Other…", a
- * free text. Picking writes or removes the viewer's choice draft (src/core/choice.ts).
+ * A decision's options as clickable choices: the viewer's pick selected (their draft, else the pick they sent, else the
+ * owner's choice), then "Other…", a free text. Picking writes or removes the viewer's choice draft (src/core/choice.ts).
  */
 export function choicePickerHTML(r: { options: string[]; choice: string | null }, index: number, s: PickState): string {
   const opts = decisionOptions(r);
-  const picked = s.draft ?? r.choice;
-  const other = s.draft !== null && !opts.some((o) => o.text === s.draft);
+  const picked = s.draft ?? s.sent ?? r.choice;
+  const other = picked !== null && picked !== r.choice && !opts.some((o) => o.text === picked);
   const dis = s.editable ? "" : " disabled";
   const agreed = s.agreed.length
     ? ` · ${s.agreed.map((n) => `<span class="av s dav" title="${esc(n)}: ${DECISION_ANSWER_LABEL.verified}">${esc([...n][0] ?? "?")}</span>`).join("")}`
@@ -244,7 +251,12 @@ export function choicePickerHTML(r: { options: string[]; choice: string | null }
     return `<button class="dopt2${sel ? " sel" : ""}" role="radio" aria-checked="${sel}" data-act="att-pick" data-i="${index}" data-o="${k}"${dis}><span class="ddot" aria-hidden="true"></span><span class="dtext">${esc(o.text)}</span>${tag}</button>`;
   });
   const none = r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>';
-  const otherRow = `<div class="dopt2 dother${other ? " sel" : ""}"><span class="ddot" aria-hidden="true"></span><input class="ta dother-in" data-i="${index}" value="${other ? esc(s.draft) : ""}" placeholder="Other…  write your own answer" aria-label="Other answer"${dis}><button class="btn sm" data-act="att-other" data-i="${index}"${dis}>Choose</button></div>`;
-  const hint = s.draft !== null ? '<div class="dnone mut">Your choice is a draft, sent with your next round.</div>' : "";
+  const otherRow = `<div class="dopt2 dother${other ? " sel" : ""}"><span class="ddot" aria-hidden="true"></span><input class="ta dother-in" data-i="${index}" value="${esc(other ? picked : (s.typed ?? ""))}" placeholder="Other…  write your own answer" aria-label="Other answer"${dis}><button class="btn sm" data-act="att-other" data-i="${index}"${dis}>Choose</button></div>`;
+  const hint =
+    s.draft !== null
+      ? '<div class="dnone mut">Your choice is a draft, sent with your next round.</div>'
+      : s.sent !== null
+        ? '<div class="dnone mut">You sent this choice to the owner.</div>'
+        : "";
   return `${none}<div class="dpick" role="radiogroup" aria-label="Your choice">${items.join("")}${otherRow}</div>${hint}`;
 }

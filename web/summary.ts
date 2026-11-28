@@ -95,7 +95,7 @@ function row(v: SummaryView, a: ManifestAttention, index: number, kind: ShownKin
 export function decisionPending(v: SummaryView, r: Pick<AttentionRow, "index">): boolean {
   const mine = myAnswer(v, r.index);
   if (mine) return false;
-  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && sameActor(t.author, v.me))) return false;
+  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && !t.pos.missing && sameActor(t.author, v.me))) return false;
   // A pick of theirs answers it, though still a draft: going back to the owner's choice is the way to undo it.
   if (choiceDraft(v.threads, r.index, v.me)) return false;
   const since = v.attention?.[r.index]?.since ?? v.manifest?.current.at;
@@ -112,13 +112,14 @@ export function rowsByKind(rows: AttentionRow[]): Record<ShownKind, AttentionRow
 export { decisionOptions };
 
 /**
- * Whether the viewer answered a decision or a risk: a thread of theirs on it (a choice draft included), their own
- * answer as an agent reviewer, or, on a decision, a round sent since it took its current form (decisionPending). Not
- * answering is not a task left: a human who does not act agrees.
+ * Whether the viewer answered a decision or a risk: a thread of theirs sent on its current form, their own answer as an
+ * agent reviewer, or, on a decision, a pick or a round sent since it took its current form (decisionPending). A draft
+ * comment is not an answer until it is sent. Not answering is not a task left: a human who does not act agrees.
  */
 export function pointAnswered(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): boolean {
-  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => sameActor(t.author, v.me))) return true;
-  return r.kind === "decision" ? !decisionPending(v, r) : !!myAnswer(v, r.index);
+  if (r.kind === "decision") return !decisionPending(v, r);
+  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && !t.pos.missing && sameActor(t.author, v.me))) return true;
+  return !!myAnswer(v, r.index);
 }
 
 /** What an entry says of the viewer's answer: their choice still a draft, or that they answered. */
@@ -346,6 +347,8 @@ export interface SummaryCtx {
   hasDiagrams: boolean;
   /** The folds the viewer opened on this page, by key (a point, a reviewer's round). */
   folds?: Record<string, boolean>;
+  /** What the viewer typed in a decision's "Other…" and did not choose yet, by the point's index. */
+  typed?: ReadonlyMap<number, string>;
   /** The component expanded in place in the Components block (ADR 0031). */
   expanded?: string | null;
 }
@@ -419,7 +422,7 @@ const kindBadge = (r: Pick<AttentionRow, "kind" | "level">) => (r.kind === "deci
 
 /** A point that cites no component: answered here, with its choices or its Comment button. */
 function hereEntryHTML(ctx: SummaryCtx, r: AttentionRow): string {
-  const body = r.kind === "decision" ? choicePickerHTML(r, r.index, pickState(ctx.view, r.index)) : "";
+  const body = r.kind === "decision" ? choicePickerHTML(r, r.index, pickState(ctx.view, r.index, ctx.typed?.get(r.index))) : "";
   return pointHTML(ctx, r, `${kindBadge(r)}${answeredPill(ctx.view, r)}`, body, codeLinkHTML(ctx, r));
 }
 
@@ -502,7 +505,7 @@ function codeLinkHTML(ctx: SummaryCtx, r: AttentionRow): string {
 
 /** A decision or a risk at its home, in its component's expanded card (ADR 0031). */
 export function homePointHTML(ctx: SummaryCtx, r: AttentionRow): string {
-  const body = r.kind === "decision" ? choicePickerHTML(r, r.index, pickState(ctx.view, r.index)) : "";
+  const body = r.kind === "decision" ? choicePickerHTML(r, r.index, pickState(ctx.view, r.index, ctx.typed?.get(r.index))) : "";
   return pointHTML(ctx, r, `${kindBadge(r)}${answeredPill(ctx.view, r)}`, body, codeLinkHTML(ctx, r));
 }
 
