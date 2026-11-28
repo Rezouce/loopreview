@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { hunksByPath, parseDiff } from "./diff.ts";
+import { attentionPoints } from "./attention.ts";
 import { feedbackForRound, renderFeedback, VERDICT_LABEL, type Placer } from "./feedback.ts";
 import { isGenerated } from "./generated.ts";
 import { groupFiles } from "./grouping.ts";
@@ -9,7 +10,8 @@ import { mapRange } from "./linemap.ts";
 import {
   componentsTouched, formatIssues, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue, type ValidationResult,
 } from "./manifest.ts";
-import { importMedia, inspectMedia, isStoredMedia } from "./media.ts";
+import { importMedia, inspectMedia, isStoredMedia, pruneMedia, referencedMedia, storeImage } from "./media.ts";
+import { imageRefs } from "./mediaref.ts";
 import type {
   Actor, ArchitectureState, Comment, CommentAction, FileDiff, FileView, Hunk, Kind, Manifest, ManifestVersion, ManifestView,
   ParticipantView, Review, ReviewSummary, ReviewView, Revision, Round, RoundScope, Side, Thread, ThreadPosition, ThreadStatus, ThreadTarget,
@@ -17,7 +19,7 @@ import type {
 } from "./model.ts";
 import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, approvalRefusal, byRemovedReviewer, DEFAULT_MAX_ROUNDS, decide, displayName, ownerOf, pendingReviewers, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+  actorKey, alreadyApprovedText, approvalRefusal, byRemovedReviewer, DEFAULT_MAX_ROUNDS, decide, displayName, humanVerdict, ownerOf, pendingReviewers, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import {
@@ -51,7 +53,7 @@ function revisionOf(r: Review, n: number | undefined): Revision {
 const same = sameActor;
 const MAX_SNIPPET = 60;
 
-const metaOf = (r: Review) => JSON.stringify([r.title, r.description, r.state, r.maxRounds]);
+const metaOf = (r: Review) => JSON.stringify([r.title, r.description, r.state, r.maxRounds, !!r.autoApprove]);
 function touchMeta(r: Review, before: string) {
   if (metaOf(r) !== before) r.metaAt = iso();
 }
@@ -128,8 +130,11 @@ export function summarize(
     counts,
     blocking,
     approvedBy: d.approvedBy,
+    humanApprover: d.humanApprover,
     needsHuman: d.needsHuman,
     readyForPr: d.ready,
+    awaitingUser: d.reasons.length > 0 && d.reasons.every((x) => x.code === "user"),
+    autoApprove: !!r.autoApprove,
     notReady: d.notReady,
     notReadyReasons: d.reasons,
     owner: owner ? { pid: owner.pid, name: owner.name } : null,
@@ -184,13 +189,20 @@ export interface ReplyInput {
 
 export type { ThreadAnchor };
 
+const humanApprover = (r: Review) => {
+  const h = humanVerdict(r);
+  return h?.verdict === "approve" ? h.name : null;
+};
+
 export class Reviews {
   readonly root: string;
+  readonly commonDir: string;
   readonly store: Store;
 
   constructor(cwd: string, store?: Store) {
     const dirs = g.repoDirs(cwd);
     this.root = dirs.root;
+    this.commonDir = dirs.common;
     this.store = store ?? Store.inGitDir(dirs.common);
   }
 
@@ -434,6 +446,16 @@ export class Reviews {
     return { review, removed };
   }
 
+  setAutoApprove(id: number, on: boolean): Review {
+    return this.store.update(id, (r) => {
+      const before = metaOf(r);
+      if (on) r.autoApprove = true;
+      else delete r.autoApprove;
+      touchMeta(r, before);
+      return r;
+    });
+  }
+
   setState(id: number, state: Review["state"]): Review {
     return this.store.update(id, (r) => {
       const before = metaOf(r);
@@ -479,6 +501,8 @@ export class Reviews {
         publications: pubs.length,
         seen: seen < 0 ? null : seen + 1,
         architecture: pubs.at(-1)?.scope === "architecture",
+        approver: humanApprover(r),
+        me: actor.name,
         drafts: d.threads.length + d.replies.length,
       });
       if (refused) throw new ReviewError(refused.text, 409);
@@ -577,6 +601,29 @@ export class Reviews {
     return file;
   }
 
+  addImage(id: number, content: Buffer): string {
+    assertOpen(this.get(id));
+    const res = storeImage(content, this.store.mediaDir(id));
+    if (!res.id) throw new ReviewError(res.error!, res.error!.includes("10 MB") ? 413 : 400);
+    this.pruneImages(id);
+    return res.id;
+  }
+
+  pruneImages(id: number, removed: Iterable<string> = []): string[] {
+    return pruneMedia(this.store.mediaDir(id), referencedMedia(this.store.require(id)), removed);
+  }
+
+  /** Deletes, in every review, the media files nothing refers to and that are over a day old. */
+  pruneAllImages(): number {
+    let n = 0;
+    for (const r of this.store.list()) n += pruneMedia(this.store.mediaDir(r.id), referencedMedia(r)).length;
+    return n;
+  }
+
+  mediaPath(r: Pick<Review, "id">) {
+    return (mediaId: string) => join(this.store.mediaDir(r.id), mediaId);
+  }
+
   addThread(id: number, actor: Actor, input: ThreadInput): Thread {
     const r = this.get(id);
     assertOpen(r);
@@ -631,7 +678,8 @@ export class Reviews {
   }
 
   editThread(id: number, tid: number, actor: Actor, patch: { body?: string; kind?: Kind; suggestion?: string | null }): Thread {
-    return this.store.update(id, (r) => {
+    let before: string[] = [];
+    const out = this.store.update(id, (r) => {
       assertOpen(r);
       const t = this.thread(r, tid);
       if (!t.draft || !same(t.author, actor)) throw new ReviewError("Only your drafts can be edited.", 403);
@@ -640,20 +688,25 @@ export class Reviews {
         if (!INPUT_KINDS.includes(patch.kind)) throw new ReviewError(`Unknown kind: ${patch.kind} (expected: ${INPUT_KINDS.join(", ")}).`);
         t.kind = patch.kind;
       }
+      before = imageRefs(c.body);
       if (patch.body !== undefined) c.body = patch.body.trim();
       if (patch.suggestion === null) delete c.suggestion;
       else if (patch.suggestion !== undefined) c.suggestion = patch.suggestion;
       if (!c.body && c.suggestion === undefined) throw new ReviewError("The comment is empty.");
       return t;
     });
+    this.pruneImages(id, before);
+    return out;
   }
 
   deleteThread(id: number, tid: number, actor: Actor): void {
-    this.store.update(id, (r) => {
+    const before = this.store.update(id, (r) => {
       const t = this.thread(r, tid);
       if (!t.draft || !same(t.author, actor)) throw new ReviewError("Only your drafts can be deleted.", 403);
       r.threads = r.threads.filter((x) => x.id !== tid);
+      return t.comments.flatMap((c) => imageRefs(c.body));
     });
+    this.pruneImages(id, before);
   }
 
   reply(id: number, tid: number, actor: Actor, input: ReplyInput): { thread: Thread; comment: Comment } {
@@ -681,14 +734,16 @@ export class Reviews {
   }
 
   deleteComment(id: number, tid: number, cid: number, actor: Actor): void {
-    this.store.update(id, (r) => {
+    const before = this.store.update(id, (r) => {
       const t = this.thread(r, tid);
       const i = t.comments.findIndex((c) => c.id === cid);
       const c = t.comments[i];
       if (!c || i === 0) throw new ReviewError("Comment not found.", 404);
       if (!c.draft || !same(c.author, actor)) throw new ReviewError("Only your drafts can be deleted.", 403);
       removeDraftComment(t, cid);
+      return imageRefs(c.body);
     });
+    this.pruneImages(id, before);
   }
 
   drafts(r: Review, actor: Actor) {
@@ -717,6 +772,7 @@ export class Reviews {
       threads: d.threads,
       replies: d.replies,
       place: this.placer(r, lastRev(r).n),
+      mediaPath: this.mediaPath(r),
       scope: checkScope(scope),
       manifest: currentManifest(r)?.data ?? null,
     });
@@ -734,6 +790,11 @@ export class Reviews {
       if (role === "author" && verdict === "approve") throw new ReviewError("You cannot approve your own review.", 403);
       const body = (input.body ?? "").trim();
       const d = draftsOf(r.threads, actor);
+      const approver = humanApprover(r);
+      const human = role === "reviewer" && !actor.agent && !actor.pid;
+      if (human && verdict === "approve" && scope !== "architecture" && approver !== null && !d.threads.length && !d.replies.length && !body) {
+        throw new ReviewError(alreadyApprovedText(approver, actor.name, publications(r).length), 409);
+      }
       const request = scope === "architecture" && role === "author";
       if (request && !currentManifest(r)) {
         throw new ReviewError(`Nothing to review: send a manifest first (the owner publishes it with lr publish).`, 409);
@@ -753,7 +814,7 @@ export class Reviews {
   }
 
   feedback(r: Review, round: Round): string {
-    return feedbackForRound(r, round, this.placer(r, round.revision));
+    return feedbackForRound(r, round, this.placer(r, round.revision), this.mediaPath(r));
   }
 
   placer(r: Review, n: number): Placer {
@@ -843,7 +904,7 @@ export class Reviews {
     const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...rest } = r;
     const review = { ...rest, author: named(r).author, rounds: r.rounds.map(named) };
     const d = this.drafts(r, me);
-    const mv = this.manifestView(r, rev);
+    const mv = this.manifestView(r, rev, files);
     const grouping = mv ? groupFiles(mv.current.data, mv.symbols, files) : null;
     return {
       me,
@@ -863,26 +924,37 @@ export class Reviews {
         const pub = pubs.at(-1);
         return pub ? { uid: pub.uid, n: pubs.length, revision: pub.revision, review: pub.scope === "architecture" ? "architecture" : "code", at: pub.at } : null;
       })(),
+      attention: attentionPoints(r, mv?.current.data),
     };
   }
 
-  manifestView(r: Review, rev: Revision): ManifestView | null {
+  /** `files` is the base..head diff of `rev` when the caller has parsed it already. */
+  manifestView(r: Review, rev: Revision, files?: FileDiff[]): ManifestView | null {
     const current = currentManifest(r);
     if (!current) return null;
     const from = revisionOf(r, current.revision).head;
     let changes = new Map<string, FileDiff>();
     let touched: string[] = [];
     let behind = 0;
+    let newFiles: string[] = [];
     if (from !== rev.head && g.hasCommit(this.root, from) && g.hasCommit(this.root, rev.head)) {
       const diff = parseDiff(g.diff(this.root, from, rev.head, { context: 0 }));
       changes = new Map(diff.map((f) => [f.oldPath, f]));
       touched = [...new Set(diff.flatMap((f) => [f.path, f.oldPath]))];
       behind = g.countCommits(this.root, from, rev.head) ?? 0;
+      const described = revisionOf(r, current.revision);
+      if (g.hasCommit(this.root, described.base)) {
+        const before = new Set(parseDiff(g.diff(this.root, described.base, from, { context: 0 })).map((f) => f.path));
+        newFiles = (files ?? parseDiff(g.diff(this.root, rev.base, rev.head, { context: 0 })))
+          .map((f) => f.path)
+          .filter((p) => !before.has(p));
+      }
     }
     return {
       current,
       versions: r.manifests.length,
       behind,
+      newFiles,
       symbols: mapSymbols(current.data, changes),
       changedComponents: componentsTouched(current.data.components, touched),
     };

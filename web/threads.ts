@@ -3,6 +3,7 @@ import { sameActor } from "../src/core/approval.ts";
 import { targetShort } from "./targets.ts";
 import { ACTION_TEXT, avatar, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, who } from "./ui.ts";
 import { ago, esc, md } from "./util.ts";
+import { KIND_TERM, STATUS_TERM, termAttrs } from "./terms.ts";
 
 export interface ThreadUi {
   me: Actor;
@@ -13,6 +14,7 @@ export interface ThreadUi {
   manifest: Manifest | null;
   editId?: number;
   composer: () => string;
+  mediaUrl?: (mediaId: string) => string;
 }
 
 export function lineLabel(t: { start: number; end: number; side: string }) {
@@ -40,8 +42,12 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
       <span class="ex1">${esc(t.author.name)}: ${esc((first?.body ?? "").split("\n")[0])}</span><button class="lk" data-act="expand-thread" data-tid="${t.id}">Show</button></div></div>`;
   }
   const flags = [
-    `<span class="pill ${"k-" + t.kind}">${KIND_LABEL[t.kind]}</span>`,
-    t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : "",
+    `<span class="pill ${"k-" + t.kind}"${termAttrs(KIND_TERM[t.kind])}>${KIND_LABEL[t.kind]}</span>`,
+    t.draft
+      ? '<span class="pill k-warn">draft</span>'
+      : t.status !== "open"
+        ? `<span class="pill ${STATUS_CLASS[t.status]}"${termAttrs(STATUS_TERM[t.status])}>${STATUS_LABEL[t.status]}</span>`
+        : "",
     t.authorRemoved && t.status !== "resolved" ? '<span class="pill" title="The human removed this reviewer from the review: its threads no longer block">author removed</span>' : "",
     t.pos.outdated ? '<span class="pill" title="The code changed since this comment">code changed since</span>' : "",
     t.target && t.pos.missing ? '<span class="pill" title="The commented block is no longer in the current manifest">missing from the manifest</span>' : "",
@@ -51,13 +57,13 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
       ${mine ? `<span class="tools"><button class="lk" data-act="edit" data-tid="${t.id}">Edit</button><button class="lk" data-act="del" data-tid="${t.id}">Delete</button></span>` : ""}</div>
       ${t.quote ? `<div class="quote" style="margin:4px 0 6px">"${esc(t.quote)}"</div>` : ""}
       ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:4px 0 6px"><div class="sh">Commented code (revision ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
-      <div class="body">${md(first?.body ?? "")}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
+      <div class="body">${md(first?.body ?? "", ui.mediaUrl)}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
   t.comments.slice(1).forEach((c) => {
     const mineC = c.draft && sameActor(c.author, me);
     const act = c.action ? `<span class="act">${ACTION_TEXT[c.action]}${c.fixedIn ? ` in <span class="mono">${esc(c.fixedIn.slice(0, 8))}</span>` : ""}</span>` : "";
     h += `<div class="msg${c.draft ? " rdraft" : ""}"><div class="who">${who(c.author)}${act}${c.draft ? '<span class="pill k-warn">draft</span>' : `<span class="when">${ago(c.at)}</span>`}
       ${mineC ? `<span class="tools"><button class="lk" data-act="del-comment" data-tid="${t.id}" data-cid="${c.id}">Delete</button></span>` : ""}</div>
-      ${c.body ? `<div class="body">${md(c.body)}</div>` : ""}${c.suggestion !== undefined ? suggHTML(t, c.suggestion) : ""}</div>`;
+      ${c.body ? `<div class="body">${md(c.body, ui.mediaUrl)}</div>` : ""}${c.suggestion !== undefined ? suggHTML(t, c.suggestion) : ""}</div>`;
   });
   if (ui.reply?.tid === t.id) {
     const a = ui.reply.action;
@@ -98,7 +104,7 @@ export function composerHTML(c: ComposerView, me: Actor, where: string, code: st
     <div class="chead">${avatar(me, true)}<b>${c.editId ? "Edit comment" : "New comment"}</b><span class="mut">${esc(where)}</span></div>
     ${c.quote ? `<div class="quote">"${esc(c.quote)}"</div>` : ""}
     <div class="kinds">${KIND_ORDER.map((k, n) => `<button class="kchip k-${k}${c.kind === k ? " on" : ""}" data-act="kind" data-kind="${k}" title="Alt+${n + 1}">${KIND_LABEL[k]}</button>`).join("")}</div>
-    <textarea class="ta main-ta" placeholder="Your comment… (\`code\` and **bold** accepted)">${esc(c.text)}</textarea>
+    <textarea class="ta main-ta" placeholder="Your comment… (\`code\`, **bold** and pasted or dropped images accepted)">${esc(c.text)}</textarea>
     ${code !== null && c.sugg !== null ? `<div class="sedit"><div class="sh">Suggested code (replaces ${esc(code)})<button class="lk" data-act="sugg-off">Remove</button></div><textarea class="ta code-ta" spellcheck="false">${esc(c.sugg)}</textarea></div>` : ""}
     ${c.error ? `<div class="err" style="padding-top:6px">${esc(c.error)}</div>` : ""}
     <div class="cbar">${code !== null && c.sugg === null ? '<button class="btn" data-act="sugg-on">± Suggest code</button>' : ""}

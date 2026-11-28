@@ -6,6 +6,9 @@ export function sameActor(a: Actor, b: Actor): boolean {
   return a.name === b.name;
 }
 
+/** The human who reviews in the web UI: no key, not an agent. */
+export const isHuman = (a: Actor) => !a.agent && !a.pid;
+
 export function nameIn(participants: Participant[] | undefined, a: Actor): string {
   return (a.pid && participants?.find((p) => p.pid === a.pid)?.name) || a.name;
 }
@@ -114,10 +117,10 @@ export function reviewerInfos(r: Review): ReviewerInfo[] {
   }));
 }
 
-function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
+export function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
   let found: { verdict: Verdict; name: string } | null = null;
   for (const x of r.rounds) {
-    if (x.role === "reviewer" && !x.author.agent && !x.author.pid && x.verdict !== "comment" && x.scope !== "architecture" && onLastPublication(r, x)) {
+    if (x.role === "reviewer" && isHuman(x.author) && x.verdict !== "comment" && x.scope !== "architecture" && onLastPublication(r, x)) {
       found = { verdict: x.verdict, name: x.author.name };
     }
   }
@@ -137,6 +140,7 @@ export interface Decision {
   notReady: string | null;
   needsHuman: string | null;
   approvedBy: string[];
+  humanApprover: string | null;
   reviewers: ReviewerInfo[];
 }
 
@@ -171,6 +175,7 @@ export function decide(
     notReady: reasonsText(reasons),
     needsHuman,
     approvedBy,
+    humanApprover: human?.verdict === "approve" ? human.name : null,
     reviewers,
   });
   if (human?.verdict === "approve") return result([...(open ? [] : [closed]), ...always], null);
@@ -191,6 +196,7 @@ export function decide(
     if (waitingFor.length) reasons.push({ code: "waiting", text: `waiting for approval from ${names(waitingFor)}` });
     if (counts.blocking) reasons.push({ code: "blocking", text: plural(counts.blocking, "blocking thread") });
     if (counts.disputed) reasons.push({ code: "disputed", text: plural(counts.disputed, "disputed thread") });
+    if (!r.autoApprove) reasons.push({ code: "user", text: "no approval from the user yet" });
   }
   reasons.push(...always);
 
@@ -201,7 +207,7 @@ export function decide(
     else if (gaveUp.length && human?.verdict !== "changes") {
       const why = (x: ReviewerInfo) => (x.state === "unreachable" ? `${x.name} is unreachable` : `${x.name} stopped`);
       needsHuman = `no consensus: ${gaveUp.map(why).join(", ")} without approving`;
-    } else if (reasons.length) {
+    } else if (reasons.some((x) => x.code !== "user")) {
       const limited = roundLimitReached(r.maxRounds, reviewers);
       if (limited) needsHuman = `${ROUND_LIMIT_REACHED}: ${roundLimitText(r.maxRounds, limited)}`;
     }
@@ -209,14 +215,17 @@ export function decide(
   return result(reasons, needsHuman);
 }
 
-export type ApprovalRefusalCode = "no-publication" | "unknown-publication" | "stale-publication" | "architecture" | "drafts";
+export type ApprovalRefusalCode = "no-publication" | "unknown-publication" | "stale-publication" | "architecture" | "already-approved" | "drafts";
 
 export interface ApprovalRefusal {
   code: ApprovalRefusalCode;
   text: string;
 }
 
-export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; drafts: number }): ApprovalRefusal | null {
+export const alreadyApprovedText = (approver: string, me: string, n: number) =>
+  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? `publication ${n}` : "this review"}.`;
+
+export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approver: string | null; me: string; drafts: number }): ApprovalRefusal | null {
   if (!o.publications) return { code: "no-publication", text: `Review #${o.id} has no owner publication: submit your round with the Approve verdict.` };
   if (o.seen === null) return { code: "unknown-publication", text: `Unknown publication in review #${o.id}: reload the page.` };
   if (o.seen !== o.publications) {
@@ -233,6 +242,7 @@ export function approvalRefusal(o: { id: number; publications: number; seen: num
         "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
     };
   }
+  if (o.approver !== null) return { code: "already-approved", text: alreadyApprovedText(o.approver, o.me, o.publications) };
   const n = o.drafts;
   if (n) {
     return {

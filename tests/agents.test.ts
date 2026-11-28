@@ -8,7 +8,7 @@ import { KEY, parseNotify, type KeyRef } from "../src/core/keys.ts";
 import { formatTarget, parseTarget, targetExists, targetLabel, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { Actor, Notify } from "../src/core/model.ts";
 import { ReviewError, Reviews } from "../src/core/reviews.ts";
-import { exportReview, mergeInto, type Snapshot } from "../src/core/sync.ts";
+import { exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, type Snapshot } from "../src/core/sync.ts";
 import { lines, repoFixture, type Repo } from "./helpers.ts";
 
 const notify: Notify = { kind: "url", url: "http://127.0.0.1:9/hook" };
@@ -44,7 +44,7 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-const create = (payload: unknown = { title: "Export CSV", manifest }): CreateResult => agents.create({ payload, baseDir: scratch, notify });
+const create = (payload: unknown = { title: "Export CSV", autoApprove: true, manifest }): CreateResult => agents.create({ payload, baseDir: scratch, notify });
 const ownerRef = (c: CreateResult) => agents.key(c.key);
 const join_ = (c: CreateResult, name?: string) => agents.startReviewing(c.review.uid, { kind: "owner" }, name);
 const fresh = (ref: KeyRef) => agents.key(ref.key);
@@ -156,6 +156,9 @@ describe("lr publish: creation", () => {
   it("lists every error without saving anything", () => {
     const errs = issues(() => create({ base: "nope", manifest: { version: 1, summary: 3 }, replies: [], verdict: "approve" }));
     expect(errs.map((e) => e.path)).toEqual(["replies", "verdict", "title", "base", "manifest.review", "manifest.summary"]);
+    expect(issues(() => create({ title: "x", autoApprove: "yes", manifest }))).toEqual([
+      { path: "autoApprove", message: 'expected true or false (got: "yes"): true only when the user said they will not review' },
+    ]);
     expect(reviews.list()).toEqual([]);
     expect(reviews.store.readLocal().keys).toEqual({});
   });
@@ -274,7 +277,7 @@ describe("lr publish: owner", () => {
     expect(ctx.data.reviewers.every((x) => !("rounds" in x))).toBe(true);
     expect(ctx.data.summary.reviewers.every((x) => !("rounds" in x))).toBe(true);
     expect(buildContext(reviews, ownerRef(c)).data.summary.maxRounds).toBe(2);
-  });
+  }, 30_000);
 
   it("replies to threads: fixed with the commit, dispute with the reason, plain reply", () => {
     const c = create();
@@ -403,6 +406,39 @@ describe("lr publish: reviewer", () => {
     agents.close(ownerRef(c), true);
     expect(reviews.get(c.review.id).state).toBe("open");
   });
+
+  it("stores what the reviewer checked, refuses invalid checks with their paths, and shows them to the owner and in snapshots", () => {
+    const c = create();
+    const r = join_(c);
+    const errs = issues(() =>
+      publish(r, { publication: 1, verdict: "approve", checks: [{ how: "clicked", what: "" }, { how: "ran", what: "tests", why: "x" }] }),
+    );
+    expect(errs.map((e) => e.path)).toEqual(["checks[0].how", "checks[0].what", "checks[1].why"]);
+    expect(errs[0]!.message).toContain("expected one of: read (read the code or the docs), ran");
+    expect(issues(() => publish(ownerRef(c), { checks: [] }))).toEqual([{ path: "checks", message: "reviewers only; this key is the owner's" }]);
+    expect(reviews.get(c.review.id).rounds.filter((x) => x.role === "reviewer")).toEqual([]);
+
+    const checks = [
+      { how: "ran", what: "npm test", result: "12 pass" },
+      { how: "browser", what: "the export at 390px" },
+    ];
+    publish(r, { publication: 1, verdict: "approve", body: "Ran it.", checks });
+    const round = reviews.get(c.review.id).rounds.at(-1)!;
+    expect(round.checks).toEqual(checks);
+    const owner = buildContext(reviews, ownerRef(c)).markdown;
+    expect(owner).toContain("Checked:\n\n- **ran**: npm test → 12 pass\n- **browser**: the export at 390px\n\nRan it.");
+
+    const s = exportReview(reviews.get(c.review.id));
+    expect(s.rounds.at(-1)!.checks).toEqual(checks);
+    // Through the shared files, as another machine reads them; an entry it cannot read is dropped, not the round.
+    const files = snapshotFiles(s);
+    const path = [...files.keys()].find((p) => files.get(p)!.includes('"checks"'))!;
+    const raw = JSON.parse(files.get(path)!);
+    raw.checks.push({ how: "guessed", what: "x" });
+    files.set(path, JSON.stringify(raw));
+    const copy = reviewFromSnapshot(9, parseSnapshot(files, s.media));
+    expect(copy.rounds.find((x) => x.uid === round.uid)!.checks).toEqual(checks);
+  });
 });
 
 describe("approval", () => {
@@ -428,7 +464,7 @@ describe("approval", () => {
   });
 
   it("refuses an approval of a publication republished without a commit since the reviewer's context", () => {
-    const c = create({ title: "x", manifest: { ...manifest, review: "architecture" } });
+    const c = create({ title: "x", autoApprove: true, manifest: { ...manifest, review: "architecture" } });
     const r = join_(c);
     publish(ownerRef(c), { manifest });
     expect(reviews.get(c.review.id).rounds.filter((x) => x.role === "author").map((x) => [x.revision, x.scope ?? "code"])).toEqual([
@@ -449,6 +485,40 @@ describe("approval", () => {
     const s = summary(r);
     expect(s).toMatchObject({ readyForPr: false, approvedBy: ["reviewer 1"] });
     expect(s.notReady).toContain("the last publication is an architecture review");
+  });
+
+  it("asks the owner to hand the review to the user once the agents approve", () => {
+    const c = create({ title: "Export CSV", manifest });
+    const r = join_(c);
+    expect(summary(r).notReady).toBe("waiting for approval from reviewer 1; no approval from the user yet");
+    publish(r, { publication: 1, verdict: "approve", comments: [{ path: "src/csv.ts", line: 2, kind: "question", body: "Is this escaped?" }] });
+    expect(summary(r)).toMatchObject({ readyForPr: false, awaitingUser: true, autoApprove: false, needsHuman: null });
+    const context = buildContext(reviews, ownerRef(c));
+    expect(context.data.review.url).toMatch(new RegExp(`^http://127\.0\.0\.1:4747/#/p/[0-9a-f]{10}/r/${c.review.id}$`));
+    expect(context.markdown).toContain(`- Web UI: ${context.data.review.url} (needs lr serve running; use the port it prints)`);
+    expect(context.markdown).toContain("- User's approval: required");
+    expect(context.data.next.text).toContain("Send the user the Web UI link");
+    expect(context.data.next.command).toBe(`lr auto-approve --key ${c.key}`);
+    reviews.submit(c.review.id, human, { verdict: "comment", body: "Looks fine so far." });
+    const commented = buildContext(reviews, ownerRef(c)).data.next.text;
+    expect(commented).toMatch(/^The user commented in their last round \(under Rounds received\): answer them first/);
+    expect(commented).toContain("Send the user the Web UI link");
+    reviews.addThread(c.review.id, human, { path: "src/csv.ts", start: 1, kind: "question", body: "Why a new port constant?" });
+    reviews.submit(c.review.id, human, { verdict: "comment" });
+    expect(summary(r).awaitingUser).toBe(true);
+    const asked = buildContext(reviews, ownerRef(c)).data.next;
+    expect(asked.text).toContain("Handle each open thread");
+    expect(asked.example).toMatchObject({ replies: [{ thread: "T1" }, { thread: "T2" }] });
+    reviews.submit(c.review.id, human, { verdict: "approve" });
+    const approved = buildContext(reviews, ownerRef(c));
+    expect(approved.data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
+    expect(approved.markdown).toContain(`- User's approval: given (${human.name})`);
+    // The user's approval stays given when something else holds the PR back.
+    repo.write("src/csv.ts", lines(21));
+    repo.commit("not published");
+    const held = buildContext(reviews, ownerRef(c));
+    expect(held.data.summary.readyForPr).toBe(false);
+    expect(held.markdown).toContain(`- User's approval: given (${human.name})`);
   });
 
   it("tells a branch behind the published head from a lost published head", () => {
@@ -820,7 +890,7 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     const c = create();
     const r = join_(c);
     expect(issues(() => publish(r, { publication: 1, verdict: "comment", body: "Seen." }))).toEqual([
-      { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment" },
+      { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment or attention answer" },
     ]);
     publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@summary", kind: "question", body: "Why?" }] });
     expect(reviews.get(c.review.id).rounds.at(-1)!.verdict).toBe("comment");

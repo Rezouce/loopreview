@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -236,6 +236,7 @@ describe("manifest API", () => {
       current: { n: 1, revision: 1, author: { name: "codex" }, data: { summary: "Changes line 3." } },
       versions: 1,
       behind: 0,
+      newFiles: [],
       changedComponents: [],
       symbols: [{ path: "a.ts", start: 3, end: 3, outdated: false, tests: [] }],
     });
@@ -254,6 +255,34 @@ describe("manifest API", () => {
     expect(part.status).toBe(206);
     expect(part.headers.get("content-range")).toBe(`bytes 8-11/${PNG.length}`);
     expect(Buffer.from(await part.arrayBuffer())).toEqual(PNG.subarray(8, 12));
+  });
+
+  it("deletes the day-old media nothing refers to when it opens a project", async () => {
+    await local.close();
+    const dir = reviews.store.mediaDir(1);
+    const old = new Date(Date.now() - 2 * 24 * 3600_000);
+    writeFileSync(join(dir, "0123456789ab.png"), PNG);
+    utimesSync(join(dir, "0123456789ab.png"), old, old);
+    utimesSync(join(dir, mediaId), old, old);
+    local = createServer({ projects, webDir: null, pollMs: 0 });
+    base = `http://127.0.0.1:${await listen(local.server, 0)}`;
+    expect((await call("GET", `${P}/reviews/1`)).status).toBe(200);
+    expect(existsSync(join(dir, "0123456789ab.png"))).toBe(false);
+    expect(existsSync(join(dir, mediaId))).toBe(true);
+  });
+
+  it("uploads a pasted image and serves it back", async () => {
+    const up = (body: Buffer, headers: Record<string, string> = { "x-loopreview": "1" }) =>
+      fetch(`${base}${P}/reviews/1/images`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers }, body: new Uint8Array(body) });
+    const res = await up(PNG);
+    expect(res.status).toBe(200);
+    const { id } = await res.json();
+    expect(id).toMatch(/^[0-9a-f]{12}\.png$/);
+    const got = await call("GET", `${P}/reviews/1/media/${id}`);
+    expect(Buffer.from(await got.arrayBuffer())).toEqual(PNG);
+    expect((await up(Buffer.from("not an image"))).status).toBe(400);
+    expect((await up(PNG, {})).status).toBe(403);
+    expect((await up(Buffer.alloc(10 * 1024 * 1024 + 2))).status).toBe(413);
   });
 
   it("rejects malformed or unknown media ids", async () => {
@@ -316,6 +345,21 @@ describe("projects API", () => {
     } finally {
       other.cleanup();
     }
+  });
+
+  it("names a project registered from a worktree after its repository, without rewriting the list", async () => {
+    repo.git("remote", "add", "origin", "https://github.com/someone/loopreview.git");
+    const wt = join(mkdtempSync(join(tmpdir(), "lr-wt-")), "t3-8ff4d699");
+    repo.git("worktree", "add", "-q", "-b", "wt-branch", wt);
+    const old = { id: "0123456789", name: "t3-8ff4d699", path: wt, addedAt: "2026-01-01T00:00:00.000Z" };
+    writeFileSync(projects.file, JSON.stringify({ projects: [old] }));
+    const list = await (await call("GET", "/api/projects")).json();
+    expect(list[0]).toMatchObject({ id: old.id, name: "loopreview", worktree: "t3-8ff4d699", path: wt, branch: "wt-branch" });
+    expect(projects.list()).toEqual([old]);
+    const me = await (await call("GET", `/api/p/${old.id}/me`)).json();
+    expect(me.project).toMatchObject({ name: "loopreview", worktree: "t3-8ff4d699" });
+    rmSync(wt, { recursive: true, force: true });
+    expect((await (await call("GET", "/api/projects")).json())[0]).toMatchObject({ name: "t3-8ff4d699", worktree: null, missing: true });
   });
 
   it("browses folders and spots repositories", async () => {

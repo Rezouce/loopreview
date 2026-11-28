@@ -7,12 +7,12 @@ import { Agents, type OwnerPublishResult, type ReviewerPublishResult } from "../
 import { buildContext, withoutRoundLimit, type ContextSummary } from "../core/context.ts";
 import { VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
-import { parseNotify } from "../core/keys.ts";
+import { parseNotify, seenMark } from "../core/keys.ts";
 import type { Actor } from "../core/model.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import { deliveryLines, type Delivery, type DeliveryReport } from "../core/notify.ts";
 import { createPr, planPr } from "../core/pr.ts";
-import { configDir, Projects } from "../core/projects.ts";
+import { configDir, DEFAULT_PORT, Projects, reviewUrl } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { installedBin, installMode, npm, npmFailure, npmLatest, runCommand, type Exec } from "../core/selfupdate.ts";
 import type { SyncReport } from "../core/share.ts";
@@ -50,6 +50,7 @@ export const COMMAND_OPTIONS = {
   resume: { key: { type: "string" }, notify: { type: "string" } },
   "stop-reviewing": { key: { type: "string" } },
   close: { key: { type: "string" }, undo: { type: "boolean" } },
+  "auto-approve": { key: { type: "string" }, undo: { type: "boolean" } },
   "create-pr": { key: { type: "string" }, "dry-run": { type: "boolean" } },
   "install-skills": { global: { type: "boolean" }, local: { type: "boolean" }, dir: { type: "string" }, for: { type: "string" } },
   "self-update": { force: { type: "boolean" } },
@@ -202,7 +203,7 @@ const COMMANDS: Record<string, Handler> = {
     noPositionals(positionals, "lr serve [--port 4747] [--no-open]");
     const io = ctx.io;
     if (!io.serve) throw new Error("Server unavailable.");
-    const port = values.port ? Number(values.port) : 4747;
+    const port = values.port ? Number(values.port) : DEFAULT_PORT;
     if (!Number.isInteger(port) || port < 0 || port > 65535) throw new UsageError(`Invalid port: ${values.port}`);
     const updates = updateCheckDisabled(io.env)
       ? null
@@ -223,6 +224,7 @@ const COMMANDS: Record<string, Handler> = {
       const notify = notifyOf(ctx, values.notify, "owner");
       const { data, baseDir } = readPayload(ctx, values.file);
       const res = ctx.agents.create({ payload: data, baseDir, notify, name: values.name });
+      ctx.agents.seen(ctx.agents.key(res.key));
       warn(ctx, res.warnings);
       registerCwd(ctx);
       const r = res.review;
@@ -233,6 +235,7 @@ const COMMANDS: Record<string, Handler> = {
         return json(ctx, {
           id: r.id,
           uid: r.uid,
+          url: reviewUrl(ctx.reviews, r.id),
           title: r.title,
           head: r.head,
           base: r.base,
@@ -249,7 +252,8 @@ const COMMANDS: Record<string, Handler> = {
       }
       ctx.io.out(
         `Review #${r.id} created: ${r.head} → ${r.base}${res.baseDefaulted ? " (base: the repository's default branch)" : ""} · "${r.title}" · uid ${r.uid}\n` +
-          `Publication 1: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n\n` +
+          `Publication 1: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n` +
+          `Web UI: ${reviewUrl(ctx.reviews, r.id)} (needs lr serve running; use the port it prints)\n\n` +
           `Your owner key. Keep it: all your next commands take it (--key), and no one else may use it.\n` +
           `  ${res.key}\n\n` +
           `Next step: launch one or more reviewers (subagents), each with:\n` +
@@ -262,12 +266,15 @@ const COMMANDS: Record<string, Handler> = {
     if (values.notify !== undefined) throw new UsageError("--notify is only for creating the review; to change the contact: lr resume --key K --notify <contact>.");
     if (values.name !== undefined) throw new UsageError("--name is only for creating the review (lr publish without --key) or joining it (lr start-reviewing).");
     const ref = ctx.agents.key(values.key);
+    const upToDate = ref.local.seen === seenMark(ref.review);
     const { data, baseDir } = readPayload(ctx, values.file);
     const res = writes.publish(ctx.agents, ref, data, baseDir, { branch: values.branch });
     if (res.role === "owner") warn(ctx, res.warnings);
     const notifications = await dispatch(ctx, res.events);
     const after = ctx.agents.key(ref.key);
     const context = buildContext(ctx.reviews, after);
+    // The publish output does not show other people's activity: mark it read only if the key had read everything before.
+    if (upToDate) ctx.agents.seen(after);
     const s = context.data.summary;
     if (res.role === "owner") {
       if (values.json) return json(ctx, { ...ownerJson(res), summary: s, notifications, next: context.data.next });
@@ -286,6 +293,7 @@ const COMMANDS: Record<string, Handler> = {
     const notify = notifyOf(ctx, values.notify, "reviewer");
     const ref = ctx.agents.startReviewing(id, notify, values.name, values.mission);
     const context = buildContext(ctx.reviews, ref);
+    ctx.agents.seen(ref);
     if (values.json) return json(ctx, context.data);
     ctx.io.out(
       `You are reviewing review #${ref.review.id} as "${ref.participant.name}".\n` +
@@ -301,6 +309,7 @@ const COMMANDS: Record<string, Handler> = {
     const notify = values.notify === undefined ? undefined : parseNotify(values.notify, key.participant.role);
     const ref = ctx.agents.resume(key.key, notify);
     const context = buildContext(ctx.reviews, ref);
+    ctx.agents.seen(ref);
     if (values.json) return json(ctx, context.data);
     if (notify) ctx.io.out(`Contact updated: ${context.data.you.notify}\n\n`);
     ctx.io.out(context.markdown);
@@ -317,6 +326,28 @@ const COMMANDS: Record<string, Handler> = {
       `You are no longer reviewing review #${ref.review.id} ("${ref.participant.name}"). Your key now only accepts lr resume.\n` +
         deliveryLines(notifications) +
         (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : ""),
+    );
+  },
+
+  "auto-approve"(args, ctx) {
+    const { values, positionals } = parse(args, COMMAND_OPTIONS["auto-approve"]);
+    noPositionals(positionals, "lr auto-approve --key K [--undo]");
+    const ref = ctx.agents.key(values.key);
+    const upToDate = ref.local.seen === seenMark(ref.review);
+    const r = ctx.agents.autoApprove(ref, !!values.undo);
+    const after = ctx.agents.key(ref.key);
+    const context = buildContext(ctx.reviews, after);
+    if (upToDate) ctx.agents.seen(after);
+    const s = context.data.summary;
+    if (values.json) return json(ctx, { ...s, autoApprove: !!r.autoApprove, next: context.data.next });
+    ctx.io.out(
+      (r.autoApprove
+        ? `Review #${r.id} is auto-approved: the agents' approval is enough for the PR. The user can still comment or request changes.
+`
+        : `Review #${r.id} waits for the user's approval again.
+`) +
+        stateLines(s) +
+        nextLines(context.data.next),
     );
   },
 
@@ -559,7 +590,8 @@ function reviewerText(res: ReviewerPublishResult): string {
   const t = res.threads;
   return (
     `Round sent: ${VERDICT_LABEL[res.round.verdict].toLowerCase()} on revision ${res.round.revision}, ` +
-    `${plural(t.length, "thread")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "reply", "replies")}.\n`
+    `${plural(t.length, "thread")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "reply", "replies")}` +
+    `${res.round.attention?.length ? `, ${plural(res.round.attention.length, "attention point answered", "attention points answered")}` : ""}.\n`
   );
 }
 

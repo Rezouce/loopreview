@@ -279,7 +279,18 @@ export type PlannedDelivery =
 
 export type ContextOf = (p: Participant, key: string, local: LocalKey) => string;
 
-export function planDeliveries(r: Review, e: ReviewEvent, targets: Participant[], keys: LocalKeys, context: ContextOf): PlannedDelivery[] {
+/**
+ * relay: false drops the message to the owner about its ephemeral reviewers. For a publication made here, the
+ * owner's own lr publish already lists them, and that message would only wake the owner once more, late.
+ */
+export function planDeliveries(
+  r: Review,
+  e: ReviewEvent,
+  targets: Participant[],
+  keys: LocalKeys,
+  context: ContextOf,
+  opts: { relay?: boolean } = {},
+): PlannedDelivery[] {
   const owner = ownerOf(r);
   const head = `LoopReview #${r.id} "${oneLine(r.title)}"`;
   const review = { id: r.id, uid: r.uid, title: r.title };
@@ -305,7 +316,7 @@ export function planDeliveries(r: Review, e: ReviewEvent, targets: Participant[]
         },
       };
     });
-  if (!relayed.length || !owner) return out;
+  if (opts.relay === false || !relayed.length || !owner) return out;
   // The owner relaunches its subagents only for events that ask them to review; otherwise its own notification is enough.
   if (targets.some((p) => p.pid === owner.pid)) {
     if (e.event !== "rounds" || !keys.get(owner.pid)) return out;

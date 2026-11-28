@@ -1,9 +1,10 @@
-import { approvalRefusal, atRoundLimit, pendingReviewers, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
+import { alreadyApprovedText, approvalRefusal, atRoundLimit, pendingReviewers, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
 import { defaultVerdict, draftsOf, hasComments } from "../src/core/turn.ts";
 import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc } from "./util.ts";
+import { termAttrs, VERDICT_TERM } from "./terms.ts";
 
 export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "publication" | "drafts"> & {
   review: Pick<ReviewView["review"], "id" | "state" | "head" | "base" | "revisions">;
@@ -43,7 +44,7 @@ export function participantLine(p: ParticipantView): string {
 export function participantChipsHTML(v: StatusView): string {
   if (!v.participants.length) return "";
   const title = v.participants.map(participantLine).join("\n");
-  return `<button class="pchips" data-act="tab" data-tab="activity" title="${esc(title)}" aria-label="Participants: ${esc(v.participants.map(participantLine).join("; "))}">${v.participants
+  return `<button class="pchips" data-act="tab" data-tab="history" title="${esc(title)}" aria-label="Participants: ${esc(v.participants.map(participantLine).join("; "))}">${v.participants
     .map((p) => `<span class="pchip t-${participantTone(p)}">${avatar({ name: p.name, agent: true }, true)}</span>`)
     .join("")}</button>`;
 }
@@ -52,7 +53,7 @@ export function alertPillsHTML(v: StatusView): string {
   const s = v.summary;
   if (v.review.state !== "open") return "";
   const pill = (cls: string, text: string, title: string) =>
-    `<button class="pill ${cls}" data-act="tab" data-tab="activity" title="${esc(title)}">${esc(text)}</button>`;
+    `<button class="pill ${cls}" data-act="tab" data-tab="history" title="${esc(title)}">${esc(text)}</button>`;
   return [
     s.branchMissing ? pill("k-fix", "branch not found", `Branch ${v.review.head} no longer exists here: attach the review to a local branch.`) : "",
     s.publishedHeadLost ? pill("k-fix", "published head lost", "The branch no longer contains what was reviewed.") : "",
@@ -84,15 +85,15 @@ export function participantsHTML(v: StatusView): string {
       p.role === "owner"
         ? ""
         : p.verdict
-          ? `<span class="pill ${VERDICT_CLASS[p.verdict]}">${VERDICT_LABEL[p.verdict]}</span>`
+          ? `<span class="pill ${VERDICT_CLASS[p.verdict]}"${termAttrs(VERDICT_TERM[p.verdict])}>${VERDICT_LABEL[p.verdict]}</span>`
           : '<span class="mut">no verdict on the last publication</span>';
-    return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag">${p.role}</span>
+    return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag"${termAttrs(p.role === "owner" ? "owner" : p.relayed ? "ephemeral" : "reviewer")}>${p.relayed ? "ephemeral reviewer" : p.role}</span>
       <span class="pill ${STATE_CLASS[shownState(p)]}">${STATE_LABEL[shownState(p)]}</span>${verdict}</div>
-      ${p.mission ? `<div class="pl2 pmis">Mission: ${esc(p.mission)}</div>` : ""}
+      ${p.mission ? `<div class="pl2 pmis"><span class="term"${termAttrs("mission")}>Mission</span>: ${esc(p.mission)}</div>` : ""}
       ${notes.length ? `<div class="pl2">${notes.join(" · ")}</div>` : ""}</div>`;
   });
   const n = v.publication?.n;
-  return `<div class="card"><h2>Participants${n ? ` <span class="c">verdicts on publication ${n}</span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
+  return `<div class="card"><h2>Participants${n ? ` <span class="c"><span class="term"${termAttrs("verdict")}>verdicts</span> on <span class="term"${termAttrs("publication")}>publication ${n}</span></span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
 }
 
 const SHOWN_APART: ReadinessCode[] = ["unpublished", "head-lost", "closed"];
@@ -167,10 +168,13 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       banner(
         "success",
         "Ready for PR",
-        `Approved by ${esc(s.approvedBy.join(", "))}. Create it from here, or let the owner do it with <code class="mono">lr create-pr --key &lt;key&gt;</code>.`,
+        `Approved by ${esc(s.approvedBy.join(", "))}${s.autoApprove ? " (auto-approved: the user's approval was not required)" : ""}. ` +
+          `Create it from here, or let the owner do it with <code class="mono">lr create-pr --key &lt;key&gt;</code>.`,
         `<span class="sp"></span><button class="btn sm pri" data-act="pr-open" ${o.busy ? "disabled" : ""}>Create PR…</button>`,
       ),
     );
+  } else if (s.awaitingUser) {
+    out.push(banner("info", "Your turn", `The agents approved (${esc(s.approvedBy.join(", "))}). The PR now waits for your approval: approve, or request changes.`));
   } else if (s.approvedBy.length) {
     const rest = otherReasons(v);
     out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but not ready yet${rest.length ? `: ${esc(rest.join("; "))}` : " (see above)"}.`));
@@ -205,6 +209,8 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
     publications: pub?.n ?? 0,
     seen: pub?.n ?? null,
     architecture: pub?.review === "architecture",
+    approver: s.humanApprover,
+    me: v.me.name,
     drafts: v.drafts,
   });
   if (refused || !pub) return { ok: false, text: refused?.text ?? "" };
@@ -249,10 +255,12 @@ export function decisionHTML(v: StatusView, busy: boolean): string {
   if (v.review.state !== "open" || !v.publication || s.readyForPr) return "";
   const urgent = !!s.needsHuman;
   const a = approveEffect(v);
-  const title = urgent ? "Human decision needed" : "Decide without waiting for the agents";
+  const title = urgent ? "Human decision needed" : s.awaitingUser ? "Your decision" : "Decide without waiting for the agents";
   const why = urgent
     ? `${esc(s.needsHuman!)}. The agents stop here: it is up to you to decide.`
-    : `Not ready yet: ${esc(s.notReady ?? "")}. You can decide now.`;
+    : s.awaitingUser
+      ? "The agents approved. Approve to make the review ready for the PR, or send a round that requests changes."
+      : `Not ready yet: ${esc(s.notReady ?? "")}. You can decide now.`;
   return `<div class="card decide${urgent ? " urgent" : ""}" style="--kc:var(--${urgent ? "warning" : "border"})"><h2>${title}</h2>
     <p class="dwhy">${why}</p>
     <div class="dopts">
@@ -266,12 +274,17 @@ export interface SendPlan {
   label: string;
   verdict?: Verdict;
   scope?: RoundScope;
+  /** Why the button is disabled: the round would only repeat an approval already given. */
+  refused?: string;
 }
 
-export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor }): SendPlan {
+export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor; approver: string | null; publication: number }): SendPlan {
   if (o.author) return { label: "Submit reply" };
   const drafts = draftsOf(o.threads, o.me);
   const scope: RoundScope | undefined = o.archRequested ? "architecture" : undefined;
   if (hasComments(drafts)) return { label: scope ? "Submit architecture round" : "Submit round", verdict: defaultVerdict(drafts), scope };
+  if (!scope && o.approver !== null && !drafts.threads.length && !drafts.replies.length) {
+    return { label: "Approve review", verdict: "approve", refused: alreadyApprovedText(o.approver, o.me.name, o.publication) };
+  }
   return { label: scope ? "Approve architecture" : "Approve review", verdict: "approve", scope };
 }

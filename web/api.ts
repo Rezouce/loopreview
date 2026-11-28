@@ -21,6 +21,8 @@ export interface ProjectInfo {
   name: string;
   path: string;
   addedAt: string;
+  /** The checkout folder when the project is a linked git worktree. */
+  worktree: string | null;
   missing: boolean;
   branch: string | null;
   open: number;
@@ -106,6 +108,16 @@ export function projectApi(pid: string) {
       call<{ markdown: string }>("POST", `${P}/reviews/${id}/preview`, { verdict, body, ...(scope ? { scope } : {}) }),
     submit: (id: number, verdict: Verdict | undefined, body: string, scope?: RoundScope) =>
       call<Round>("POST", `${P}/reviews/${id}/submit`, { verdict, body, ...(scope ? { scope } : {}) }),
+    uploadImage: async (id: number, file: Blob) => {
+      const res = await fetch(`${P}/reviews/${id}/images`, {
+        method: "POST",
+        headers: { "x-loopreview": "1", "x-loopreview-client": CLIENT_ID, "content-type": "application/octet-stream" },
+        body: file,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error((data as { error?: string }).error ?? res.statusText);
+      return data as { id: string };
+    },
     mediaUrl: (id: number, mediaId: string) => `${P}/reviews/${id}/media/${encodeURIComponent(mediaId)}`,
     feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
     approve: (id: number, publication: string, body = "") => call<Round>("POST", `${P}/reviews/${id}/approve`, { publication, body }),

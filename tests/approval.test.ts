@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalRefusal, decide } from "../src/core/approval.ts";
+import { alreadyApprovedText, approvalRefusal, decide } from "../src/core/approval.ts";
 import { at, human, join, publish, review, round, tick, verdict } from "./review-fixture.ts";
 
 const none = { blocking: 0, disputed: 0, unpublished: 0 };
@@ -148,14 +148,14 @@ describe("readiness reasons", () => {
 });
 
 describe("approval preconditions (approvalRefusal)", () => {
-  const ok: Parameters<typeof approvalRefusal>[0] = { id: 3, publications: 2, seen: 2, architecture: false, drafts: 0 };
+  const ok: Parameters<typeof approvalRefusal>[0] = { id: 3, publications: 2, seen: 2, architecture: false, approver: null, me: "Human Test", drafts: 0 };
   const code = (o: Partial<typeof ok>) => approvalRefusal({ ...ok, ...o })?.code ?? null;
 
   it("accepts the last code publication without drafts", () => {
     expect(approvalRefusal(ok)).toBeNull();
   });
 
-  it("refuses without a publication, on an unknown or stale one, on an architecture one, and with drafts, in that order", () => {
+  it("refuses without a publication, on an unknown or stale one, on an architecture one, once approved, and with drafts, in that order", () => {
     expect(code({ publications: 0, seen: null, architecture: true, drafts: 1 })).toBe("no-publication");
     expect(code({ seen: null, drafts: 1 })).toBe("unknown-publication");
     expect(approvalRefusal({ ...ok, seen: 1, architecture: true })).toEqual({
@@ -163,6 +163,9 @@ describe("approval preconditions (approvalRefusal)", () => {
       text: "The owner has published since: review publication 2 before approving (you saw publication 1).",
     });
     expect(code({ architecture: true, drafts: 1 })).toBe("architecture");
+    expect(approvalRefusal({ ...ok, approver: "Human Test", drafts: 1 })).toEqual({ code: "already-approved", text: "You have already approved publication 2." });
+    expect(approvalRefusal({ ...ok, approver: "Alice" })?.text).toBe("Alice (human) has already approved publication 2.");
+    expect(alreadyApprovedText("Human Test", "Human Test", 0)).toBe("You have already approved this review.");
     expect(approvalRefusal({ ...ok, drafts: 1 })?.text).toContain("You have 1 draft: send it");
     expect(approvalRefusal({ ...ok, drafts: 2 })?.text).toContain("You have 2 drafts: send them");
   });

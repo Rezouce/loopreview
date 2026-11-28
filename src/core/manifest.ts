@@ -1,8 +1,9 @@
+import { SUMMARY_MAX } from "./lead.ts";
 import { mapRange } from "./linemap.ts";
 import type {
-  FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
+  AttentionKind, AttentionLevel, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
 } from "./model.ts";
-import { ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
+import { ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
 
 export const MEDIA_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"] as const;
 export const MEDIA_ID = /^[0-9a-f]{12}\.(png|jpe?g|gif|webp|mp4|webm)$/;
@@ -19,6 +20,8 @@ export interface ValidateEnv {
   lineCount?: (path: string) => number | null;
   media?: (ref: string, path: string) => string | null;
   requireReview?: boolean;
+  /** The rules that keep a summary readable by a human (ADR 0024) hold for what is published, not for stored data. */
+  summaryRules?: boolean;
 }
 
 type Obj = Record<string, unknown>;
@@ -104,6 +107,57 @@ class Check {
   }
 }
 
+// A decision's options are short distinct answers, and the owner's choice, when given, is one of them.
+function decisionChoices(c: Check, a: Obj, p: string) {
+  c.strings(a, "options", p);
+  c.text(a, "choice", p, false);
+  const options = a.options;
+  if (Array.isArray(options)) {
+    if (options.length < 2) c.add(at(p, "options"), `expected at least 2 options (got ${options.length}): leave options out for an open question`);
+    const seen = new Set<string>();
+    options.forEach((x, i) => {
+      if (typeof x !== "string") return;
+      const k = x.trim();
+      if (k.length > OPTION_MAX) c.add(`${at(p, "options")}[${i}]`, `expected at most ${OPTION_MAX} characters (got ${k.length}): explain the options in text`);
+      if (seen.has(k)) c.add(`${at(p, "options")}[${i}]`, `duplicate option: ${x}`);
+      seen.add(k);
+    });
+  }
+  if (typeof a.choice === "string" && a.choice.trim() && Array.isArray(options) && options.every((x) => typeof x === "string")) {
+    if (!options.some((x) => (x as string).trim() === (a.choice as string).trim())) {
+      c.add(at(p, "choice"), `expected one of the options: ${options.map((x) => JSON.stringify(x)).join(", ")} (got: ${show(a.choice)})`);
+    }
+  }
+  if (typeof a.choice === "string" && !a.choice.trim()) c.add(at(p, "choice"), "expected a non-empty string: leave choice out when you have no preference");
+}
+
+export const OPTION_MAX = 120;
+
+export { SUMMARY_MAX };
+
+const MOVE = "move how it is built into details";
+const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;
+const SHA = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
+
+/**
+ * Why a summary is not for a human, if it is not (ADR 0024). The summary is the lead of the review, read before
+ * the code: what changes for the user, in a few sentences. Code, file paths and commits belong in details.
+ */
+export function summaryIssues(summary: string): string[] {
+  const s = summary.trim();
+  const out: string[] = [];
+  if (s.length > SUMMARY_MAX) {
+    out.push(`expected at most ${SUMMARY_MAX} characters (got ${s.length}): say what changes for the user in 2 or 3 sentences, and ${MOVE}`);
+  }
+  const code = /```|`[^`\n]+`/.exec(s)?.[0];
+  if (code) out.push(`no code in the summary (found ${code === "```" ? "a code block" : code}): say it in words, and ${MOVE}`);
+  const path = PATH.exec(s)?.[1];
+  if (path) out.push(`no file path in the summary (found ${path}): say which screen or behaviour changes, and ${MOVE}`);
+  const sha = SHA.exec(s)?.[0];
+  if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and ${MOVE}`);
+  return out;
+}
+
 export interface ValidationResult {
   manifest: Manifest | null;
   errors: ManifestIssue[];
@@ -116,19 +170,33 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
     return { manifest: null, errors: c.errors };
   }
   const input = cleanInputPaths(raw);
-  c.keys(input, "", ["version", "review", "summary", "attention", "media", "components", "diagrams", "symbols"]);
+  c.keys(input, "", ["version", "review", "summary", "details", "attention", "media", "components", "diagrams", "symbols"]);
   if (input.version !== 1) c.add("version", `expected version: 1 (got: ${show(input.version)})`);
   c.oneOf(input, "review", "", REVIEW_TYPES, env.requireReview !== false);
   if (input.review === "architecture" && input.symbols !== undefined) {
     c.add("symbols", "not allowed in an architecture review: publish the symbols with the code review (review: \"code\")");
   }
   c.text(input, "summary", "", false);
+  c.text(input, "details", "", false);
+  const filled = (v: unknown) => typeof v === "string" && !!v.trim();
+  if (typeof input.details === "string" && !filled(input.details)) c.add("details", "expected a non-empty string: leave details out when there is nothing to add");
+  if (filled(input.details) && !filled(input.summary)) {
+    c.add("summary", "required with details: say in a few words what changes for the user, details only says how it is built");
+  }
+  if (env.summaryRules !== false && typeof input.summary === "string") for (const message of summaryIssues(input.summary)) c.add("summary", message);
 
   for (const [a, p] of c.list(input, "attention", "")) {
-    c.keys(a, p, ["level", "text", "refs"]);
-    c.oneOf(a, "level", p, ATTENTION_LEVELS, true);
+    c.oneOf(a, "kind", p, ATTENTION_KINDS, false);
+    const kind = (ATTENTION_KINDS as unknown[]).includes(a.kind) ? (a.kind as AttentionKind) : a.kind === undefined ? "risk" : null;
+    c.keys(a, p, ["kind", "level", "text", "refs", "options", "choice"]);
+    if (kind === "note" && a.level !== undefined) c.add(at(p, "level"), 'a note has no level: it asks nothing of the reviewers (use "kind": "risk" for something to check)');
+    if (kind && kind !== "decision") {
+      for (const k of ["options", "choice"]) if (a[k] !== undefined) c.add(at(p, k), `only a decision has ${k} (add "kind": "decision")`);
+    }
+    if (kind !== "note") c.oneOf(a, "level", p, ATTENTION_LEVELS, kind === "risk");
     c.text(a, "text", p, true);
     c.strings(a, "refs", p);
+    if (kind === "decision") decisionChoices(c, a, p);
   }
 
   const media = c.list(input, "media", "");
@@ -224,6 +292,10 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
 
 function normalize(input: Manifest): Manifest {
   const m = structuredClone(input);
+  for (const a of m.attention ?? []) {
+    if (a.options) a.options = a.options.map((x) => x.trim());
+    if (a.choice !== undefined) a.choice = a.choice.trim();
+  }
   for (const d of m.diagrams ?? []) for (const e of d.edges ?? []) e.status ??= "unchanged";
   for (const s of m.symbols ?? []) {
     s.endLine ??= s.line;
@@ -376,6 +448,17 @@ export const targetSection = (t: ThreadTarget): TargetSection =>
   t.type === "review" ? "General" : t.type === "component" || t.type === "node" ? "Architecture" : "Overview";
 
 export const ATTENTION_LABEL = { risk: "risky", unsure: "unsure", breaking: "breaking" } as const;
+
+/** A point written before kinds existed is a risk. */
+export const kindOf = (a: { kind?: AttentionKind }): AttentionKind => a.kind ?? "risk";
+
+/** "risky", "decision", "decision, breaking" or "note": what a point is, in one label for text output. */
+export function pointLabel(a: { kind?: AttentionKind; level?: AttentionLevel | null }): string {
+  const kind = kindOf(a);
+  if (kind === "note") return "note";
+  if (kind === "decision") return a.level ? `decision, ${ATTENTION_LABEL[a.level]}` : "decision";
+  return ATTENTION_LABEL[a.level ?? "risk"];
+}
 const clip = (s: string, n = 80) => {
   const line = s.split("\n")[0]!.trim();
   return line.length > n ? line.slice(0, n - 1) + "…" : line;
@@ -390,7 +473,7 @@ export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): st
       return "Summary" + (targetExists(m, t) ? "" : absent);
     case "attention": {
       const a = resolveTarget(m, t) as ManifestAttention | null;
-      if (a) return `Attention point ${t.index} (${ATTENTION_LABEL[a.level]}): ${clip(a.text)}`;
+      if (a) return `Attention point ${t.index} (${pointLabel(a)}): ${clip(a.text)}`;
       return `Attention point ${t.index}${t.text !== undefined ? `: ${clip(t.text)}` : ""}${absent}`;
     }
     case "media": {

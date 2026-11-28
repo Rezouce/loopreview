@@ -10,6 +10,11 @@ The review of one branch in LoopReview: its publications, threads, participants 
 or closed). It has a local number (`#3`) and a uid shared by every machine.
 _Avoid_: using "review" for what a reviewer sends (that is a round)
 
+**Project**:
+A git repository listed in the web UI, with its reviews. It is named after the repository (its
+`origin` remote, else its main checkout's folder), not after the folder it was added from, which
+may be a worktree.
+
 ### Participants
 
 **Owner**:
@@ -23,6 +28,10 @@ An agent or a human who reviews the owner's branch.
 A reviewer the human took out of the review when raising the round limit. It no longer counts
 for the approval and is no longer asked to review.
 _Avoid_: dismissed, dropped
+
+**Ephemeral reviewer**:
+A reviewer the owner starts as a subagent with `--notify owner`: its notifications go to the owner,
+who relaunches it after each publication.
 
 **Mission**:
 What a reviewer is asked to check (read the diff, test the UI, measure performance…), set by the
@@ -40,8 +49,13 @@ How `lr` wakes a participant when something happens in the review: a URL, a comm
 ### Exchanges
 
 **Round**:
-Everything one participant sends in one go (verdict, comments, replies, and for the owner a
-publication).
+Everything one participant sends in one go (verdict, comments, replies, for a reviewer the answers
+to the attention points, and for the owner a publication).
+
+**Check**:
+One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI
+in a browser, or measured; with the result. The Summary shows each reviewer's checks.
+_Avoid_: test (a check can be reading the code)
 
 **Publication**:
 The owner's round: it fixes a revision to review and, optionally, a new manifest.
@@ -50,12 +64,78 @@ The owner's round: it fixes a revision to review and, optionally, a new manifest
 The branch head (and its merge-base) frozen by a publication; it is what reviewers read.
 
 **Manifest**:
-The owner's description of the branch: summary, attention points, media, components, diagrams,
-symbols and their tests.
+The owner's description of the branch: summary, details, attention points, media, components,
+diagrams, symbols and their tests.
+
+**Summary**:
+What the branch changes for the user, in 2 or 3 sentences without code: the lead of the review.
+_Avoid_: describing the implementation in it (that is the details)
+
+**Details**:
+How the branch is built (modules, data, storage, inherited commits), folded under "How it's built"
+below the summary.
+
+**Attention point**:
+A point of the manifest the owner raises for the reviewers, of one kind: a decision, a risk (the
+default) or an owner's note. A risk has a level: breaking, risky or unsure. Every reviewer answers
+decisions and risks: verified, not verified or out of scope.
+
+**Decision**:
+An attention point that asks a human to choose: the question, its options and the owner's choice, if
+any. Reviewers give their view; the human decides.
+
+**Owner's note**:
+An attention point that only informs: a fact about the review itself (parallel branches, inherited
+commits, machine load). It takes no answer and is not one of the points to check.
+_Avoid_: writing a process fact as a risk
+
+**Answer**:
+A reviewer's reply to one decision or risk in their round: verified, not verified or out of scope,
+with an optional note. Every decision and risk needs one before approve or changes; it carries over
+until the point changes. A point is identified by its kind, its level, its text and, for a decision,
+the owner's choice, so it changes when any of them changes. Answers are the agents' work: a human
+reads their state, never has to give one.
+_Avoid_: using "answer" for a reply in a thread
+
+**Not asked**:
+A point a reviewer approved or requested changes on with an lr from before answers were required:
+its missing answer is not a skipped check. The Summary says "no answer (sent before answers were
+required)" in the risk line, and "Not asked" in the point's fold.
+
+**Media**:
+A screenshot or video in the manifest, with a before side, an after side or both. Two images are
+compared in one view (toggle, or a slider when they have the same size).
+
+**Empty screenshot**:
+An image of one uniform or nearly uniform color, usually captured before the page drew. `lr publish`
+warns about it, the page says so instead of showing a blank box.
+_Avoid_: blank image (in UI text)
+
+**Component**:
+A part of the branch declared in the manifest, with the files it covers; the Code tab groups files
+by component.
+
+**Symbol**:
+A function, method or class the branch adds or changes, declared in the manifest with a summary and
+its tests.
 
 **Thread**:
 A discussion anchored to code lines, to a manifest block or to the whole review, with a status
 (open, fixed, disputed, resolved).
+
+**Open**:
+The thread is not settled: it waits for the owner's fix or answer, or, once the owner has answered,
+for the reviewer.
+
+**Fixed, to verify**:
+The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or
+reopens it.
+
+**Disputed**:
+The owner disagrees with the thread; a human decides who is right.
+
+**Resolved**:
+The reviewer who opened the thread is satisfied. It can still be reopened.
 
 **General thread**:
 A thread about the whole review rather than a code line or a manifest block, for findings with no
@@ -73,6 +153,15 @@ _Avoid_: publication limit
 
 **Verdict**:
 A reviewer's judgement on a publication: approve, changes or comment.
+
+**User's approval**:
+The human's approve verdict on the last publication. A review is ready for the PR only with it,
+unless the review is auto-approved.
+
+**Auto-approved**:
+A review whose user said they will not review it: the agents' approval is enough for the PR. The user
+can still comment or request changes.
+_Avoid_: self-approved (the owner does not approve its own code).
 
 ### Review types
 

@@ -1,10 +1,13 @@
-import { atRoundLimit, displayName, lastPublication, onLastPublication, publications, ROUND_LIMIT_REACHED, voidedApproval } from "./approval.ts";
+import { atRoundLimit, displayName, humanVerdict, isHuman, lastPublication, onLastPublication, publications, ROUND_LIMIT_REACHED, voidedApproval } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
-import { notifyLabel, type KeyRef } from "./keys.ts";
-import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
-import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
+import { notifyLabel, seenMark, type KeyRef } from "./keys.ts";
+import { reviewUrl } from "./projects.ts";
+import { formatTarget, pointLabel, targetExists, targetLabel } from "./manifest.ts";
+import { withImagePaths } from "./mediaref.ts";
+import type { AttentionPointView, ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
-import { behindAdvice, STOP_LABEL } from "./agents.ts";
+import { behindAdvice, manifestOfPublication, STOP_LABEL } from "./agents.ts";
+import { ANSWER_LABEL, attentionPoints } from "./attention.ts";
 import { ownerAnswered, waitingFor } from "./turn.ts";
 
 const STATUS_LABEL: Record<ThreadStatus, string> = { open: "open", fixed: "fixed according to the owner", disputed: "disputed", resolved: "resolved" };
@@ -55,11 +58,18 @@ export function withoutRoundLimit(s: ReviewSummary): ContextSummary {
   return { ...rest, needsHuman, reviewers: reviewers.map(({ rounds: _r, ...x }) => x) };
 }
 
+export const NOTHING_NEW =
+  "Nothing new since your last call with this key. If a notification woke you, it is about something you already handled " +
+  "(notifications sent while you were busy arrive late): if you already did what follows, end your turn with one short line, " +
+  "and keep your contact working: the human can still comment. Otherwise:";
+
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 
 export interface ContextData {
-  review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string };
+  review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string; url: string };
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
+  /** true: nothing happened since the last call with this key; null: no earlier command recorded. */
+  unchanged: boolean | null;
   reviewers: ContextReviewer[];
   summary: ContextSummary;
   manifest: { version: number; revision: number; data: unknown } | null;
@@ -73,6 +83,8 @@ export interface ContextData {
     commands: string[];
   };
   missingCommits: string | null;
+  attention: AttentionPointView[];
+  toAnswer: number[];
   threads: ContextThread[];
   rounds: { author: string; role: Round["role"]; verdict: Round["verdict"]; publication: number | null; revision: number; at: string; markdown: string }[];
   next: { text: string; command: string | null; file: string | null; example: unknown };
@@ -101,6 +113,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
 
   const manifest = r.manifests.at(-1) ?? null;
   const place = reviews.placer(r, rev.n);
+  const media = reviews.mediaPath(r);
   const threads: ContextThread[] = r.threads
     .filter((t) => !t.draft && t.status !== "resolved")
     .map((t) => {
@@ -124,7 +137,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
           .filter((c) => !c.draft)
           .map((c) => ({
             author: displayName(r, c.author),
-            body: c.body,
+            body: withImagePaths(c.body, media),
             ...(c.action ? { action: c.action } : {}),
             ...(c.fixedIn ? { fixedIn: c.fixedIn } : {}),
             ...(c.suggestion !== undefined ? { suggestion: c.suggestion } : {}),
@@ -177,6 +190,9 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, rounds: x.rounds, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
   });
   const latest = lastPublication(r);
+  const publishedManifest = latest ? manifestOfPublication(r, latest) : manifest;
+  const attention = attentionPoints(r, publishedManifest?.data);
+  const toAnswer = p.role === "reviewer" ? attention.filter((a) => a.kind !== "note" && !a.answers.some((x) => x.pid === p.pid)).map((a) => a.index) : [];
   const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
   const ranForLatest = (pid: string) => {
     const mark = ranFor.get(pid);
@@ -187,12 +203,14 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const running = waiting.filter((v) => ranForLatest(v.pid));
   const toHandle = new Set(waitingFor(r, p).map((t) => `T${t.id}`));
   const waits = threads.filter((t) => toHandle.has(t.id));
-  const next =
+  const unchanged = ref.local.seen === undefined ? null : ref.local.seen === seenMark(r);
+  const found =
     p.role === "owner"
       ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
-      : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)), reviewers.find((x) => x.pid === p.pid), voidedApproval(r, p.pid));
+      : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)), attention, toAnswer, reviewers.find((x) => x.pid === p.pid), voidedApproval(r, p.pid));
+  const next = unchanged ? { ...found, text: `${NOTHING_NEW} ${found.text}` } : found;
   const data: ContextData = {
-    review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
+    review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state, url: reviewUrl(reviews, r.id) },
     you: {
       role: p.role,
       name: p.name,
@@ -202,11 +220,14 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       stopped: p.stopped ? STOP_LABEL[p.stopped.reason] : null,
       mission: p.role === "reviewer" ? (p.mission ?? null) : null,
     },
+    unchanged,
     reviewers: p.role === "owner" ? reviewers : reviewers.map(({ rounds: _r, ...x }) => x),
     summary: p.role === "owner" ? s : withoutRoundLimit(s),
     manifest: manifest ? { version: manifest.n, revision: manifest.revision, data: manifest.data } : null,
     published,
     missingCommits: reviews.missingCommits(r),
+    attention,
+    toAnswer,
     threads,
     rounds: roundItems,
     next,
@@ -242,18 +263,65 @@ function reviewersSection(d: ContextData, o: string[]) {
   }
 }
 
+function attentionSection(d: ContextData, o: string[]) {
+  const points = d.attention.filter((a) => a.kind !== "note");
+  const notes = d.attention.filter((a) => a.kind === "note");
+  if (!d.attention.length) return;
+  const reviewer = d.you.role === "reviewer";
+  if (points.length) {
+    o.push("", `## Attention points (${points.length})`, "");
+    o.push(
+      reviewer
+        ? `Answer each point in your round (\`attention\`): verified, not-verified or out-of-scope, with a short note. ` +
+            `A decision is the human's to make: \`verified\` means you checked that the owner's choice holds, and your note gives your view. ` +
+            `Your answers carry over to later rounds; a new or changed point needs a new answer. ` +
+            (d.toAnswer.length ? `Still to answer: ${d.toAnswer.map((i) => `point ${i}`).join(", ")}.` : "You answered every point.")
+        : "Each agent reviewer answers every decision and risk (verified, not verified or out of scope) before approving or requesting changes. " +
+            "Decisions are the human's to make.",
+      "",
+    );
+  }
+  for (const a of points) {
+    o.push(`- **Point ${a.index}** (${pointLabel(a)}): ${oneLine(a.text)}`);
+    if (a.kind === "decision") {
+      if (a.options.length) o.push(`  - Options: ${a.options.map((x) => (x === a.choice ? `**${x}** (the owner's choice)` : x)).join(" · ")}`);
+      if (a.choice && !a.options.includes(a.choice)) o.push(`  - The owner's choice: **${a.choice}**`);
+      if (!a.choice) o.push("  - No choice from the owner: the human decides.");
+    }
+    const shown = reviewer ? a.answers.filter((x) => x.pid === d.you.pid) : a.answers;
+    for (const x of shown) {
+      const older = x.revision < d.published.revision ? ` (given on revision ${x.revision})` : "";
+      o.push(`  - ${reviewer ? "Your answer" : x.name}: **${ANSWER_LABEL[x.answer]}**${older}${x.note ? `. ${oneLine(x.note)}` : ""}`);
+    }
+    if (reviewer && !shown.length) o.push("  - Your answer: **to give in your round**");
+    if (!reviewer && a.missing.length) o.push(`  - No answer yet from: ${a.missing.map((x) => x.name).join(", ")}`);
+  }
+  if (notes.length) {
+    o.push("", `## Owner's notes (${notes.length})`, "", "Facts about the review itself, for information: they take no answer.", "");
+    for (const a of notes) o.push(`- **Point ${a.index}**: ${oneLine(a.text)}`);
+  }
+}
+
 function renderContext(d: ContextData): string {
   const s = d.summary;
   const o: string[] = [];
   o.push(`# LoopReview · review #${d.review.id}: ${d.review.title}`, "");
   o.push(`- Review: #${d.review.id} · uid ${d.review.uid} · ${d.review.head} → ${d.review.base} · ${d.review.state === "open" ? "open" : "closed"}`);
+  o.push(`- Web UI: ${d.review.url} (needs lr serve running; use the port it prints)`);
   o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
   o.push(`- Contact: ${d.you.notify}`);
+  if (d.unchanged !== null) o.push(`- Since your last call with this key: ${d.unchanged ? "nothing new" : "new activity"}`);
   o.push(
     `- Publications: ${s.round}${d.you.role === "owner" ? ` · round limit: ${s.maxRounds} per reviewer` : ""} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
       `revision ${d.published.revision} (${short(d.published.head)})`,
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
+  const userApproval = s.humanApprover
+    ? `given (${s.humanApprover})`
+    : s.autoApprove
+      ? "not needed (auto-approved: the user said they will not review)"
+      : "required";
+  o.push(`- User's approval: ${userApproval}`);
   o.push(`- Human decision: ${s.needsHuman ?? "none"}`);
   if (d.you.role === "reviewer") o.push(`- Reviewers: ${d.reviewers.length ? d.reviewers.map(verdictLabel).join("; ") : "none"}`);
   o.push(`- Unpublished commits: ${s.unpublishedCommits}`);
@@ -267,6 +335,8 @@ function renderContext(d: ContextData): string {
     const json = JSON.stringify(d.manifest.data, null, 2);
     o.push("", `Version ${d.manifest.version}, sent at revision ${d.manifest.revision}.`, "", `${fence(json)}json`, json, fence(json));
   } else o.push("", "No manifest.");
+
+  attentionSection(d, o);
 
   o.push("", `## Code to review: publication ${d.published.publication}, revision ${d.published.revision}`, "");
   o.push("Read the code of the published revision with git, not in a working copy (it may be on another commit):", "");
@@ -370,7 +440,37 @@ function ownerNext(
       example: null,
     };
   }
-  if (s.readyForPr) return { text: "The review is ready for the PR. Create it (the branch must be pushed):", command: `lr create-pr --key ${k}`, file: null, example: null };
+  const human = humanVerdict(r);
+  // Without the user's verdict, a thread where the user wrote last (a question from their round) comes before the handoff.
+  // Agents' questions don't: answering them takes a publication, which would undo the approvals.
+  const userAsks = toAnswer.some((t) => {
+    const last = r.threads.find((x) => `T${x.id}` === t.id)?.comments.filter((c) => !c.draft).at(-1);
+    return last !== undefined && isHuman(last.author);
+  });
+  if (s.readyForPr && (human || !userAsks)) {
+    const text = human
+      ? "The review is ready for the PR. Create it (the branch must be pushed):"
+      : "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):";
+    return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
+  }
+  if (s.awaitingUser && !userAsks) {
+    // A comment round with a body and no thread has nothing to reply to in lr: it is answered to the user directly.
+    const said = r.rounds.filter((x) => x.role === "reviewer" && isHuman(x.author) && onLastPublication(r, x)).at(-1);
+    const answer =
+      said?.verdict === "comment" && said.body.trim()
+        ? "The user commented in their last round (under Rounds received): answer them first, in your conversation with them, " +
+          "or fix, commit and publish if they ask for a change. "
+        : "";
+    return {
+      text:
+        answer +
+        "The agents approved: the PR now waits for the user's approval. Send the user the Web UI link so they can review in turn, " +
+        "then end your turn: their round notifies you. If they tell you instead that they will not review, run:",
+      command: `lr auto-approve --key ${k}`,
+      file: null,
+      example: null,
+    };
+  }
   if (s.needsHuman) {
     return {
       text: `Human decision needed: ${s.needsHuman}. Do not start anything: the human decides in the web UI (lr serve). To check the state afterwards:`,
@@ -468,7 +568,16 @@ function ownerNext(
   };
 }
 
-function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: number, reviewed: boolean, me?: ContextReviewer, approved?: number | null): ContextData["next"] {
+function reviewerNext(
+  ref: KeyRef,
+  toHandle: ContextThread[],
+  publication: number,
+  reviewed: boolean,
+  attention: AttentionPointView[],
+  toAnswer: number[],
+  me?: ContextReviewer,
+  approved?: number | null,
+): ContextData["next"] {
   const k = ref.key;
   if (ref.participant.stopped) return { text: "You are no longer reviewing this review: your key now only accepts lr resume.", command: null, file: null, example: null };
   if (ref.review.state !== "open") return { text: "The review is closed: nothing to review.", command: null, file: null, example: null };
@@ -510,19 +619,43 @@ function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: numbe
       "`publication` is the one in this context: your lines and targets refer to it. `verdict`: approve, changes or comment " +
       "(approve only on the latest publication). `kind`: fix (blocking), suggest, question. " +
       "A finding with no known code line (UI test, performance measure) goes on `\"target\": \"@review\"`, the whole review. " +
-      "You only resolve (resolve) or reopen (reopen) your own threads; a plain reply works on any thread.",
+      "List what you checked in `checks`, one short line each with how (read, ran, browser or measured) and the result: " +
+      "it is what a human sees first of your round. " +
+      "You only resolve (resolve) or reopen (reopen) your own threads; a plain reply works on any thread." +
+      (toAnswer.length
+        ? ` Before approve or changes, answer each attention point still to answer (${toAnswer.map((i) => `point ${i}`).join(", ")}) in \`attention\`: ` +
+          "`verified` (you checked it: say how), `not-verified` (you could not: say why) or `out-of-scope` (not your mission), with a short `note`."
+        : attention.some((a) => a.kind !== "note")
+          ? " You answered every attention point: send `attention` again only to change an answer."
+          : ""),
     command: `lr publish --key ${k} --file round.json`,
     file: "round.json",
     example: {
       publication,
       verdict: "changes",
       body: "Summary of your round.",
+      checks: [
+        { how: "ran", what: "typecheck and the test suite", result: "all pass" },
+        { how: "browser", what: "the export dialog at 390px", result: "the CSV downloads" },
+        { how: "read", what: "the whole diff" },
+      ],
       comments: [
         { path: "src/file.ts", line: 12, endLine: 14, kind: "fix", body: "What is wrong and why." },
         { target: "@summary", kind: "question", body: "Question about the manifest." },
         { target: "@review", kind: "fix", body: "A bug found while testing, with no known code line: how to reproduce it." },
       ],
       ...(replies.length ? { replies } : {}),
+      ...(toAnswer.length
+        ? {
+            attention: toAnswer.map((i, n) =>
+              n === 0
+                ? { point: i, answer: "verified", note: "What you checked and how." }
+                : n === 1
+                  ? { point: i, answer: "not-verified", note: "Why you could not check it." }
+                  : { point: i, answer: "out-of-scope", note: "Why it is outside your mission." },
+            ),
+          }
+        : {}),
     },
   };
 }

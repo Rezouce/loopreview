@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Actor } from "../src/core/model.ts";
 import { ManifestError, ReviewError, Reviews, summarize } from "../src/core/reviews.ts";
+import { referencedMedia } from "../src/core/media.ts";
 import { lines, repoFixture, type Repo } from "./helpers.ts";
 
 const codex: Actor = { name: "codex", agent: true };
@@ -354,7 +355,7 @@ describe("Manifest", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     reviews.describe(review.id, codex, manifestOf(), dir);
     let m = reviews.view(review.id, claude).manifest!;
-    expect(m).toMatchObject({ behind: 0, versions: 1, changedComponents: [] });
+    expect(m).toMatchObject({ behind: 0, versions: 1, changedComponents: [], newFiles: [] });
     expect(m.symbols).toEqual([
       { path: "src/app.ts", start: 20, end: 22, outdated: false, tests: [{ path: "src/new.ts", start: 1, end: 1, outdated: false }] },
     ]);
@@ -362,7 +363,7 @@ describe("Manifest", () => {
     repo.write("src/app.ts", "header\n" + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n"));
     repo.commit("header");
     m = reviews.view(review.id, claude).manifest!;
-    expect(m).toMatchObject({ behind: 1, changedComponents: ["app"] });
+    expect(m).toMatchObject({ behind: 1, changedComponents: ["app"], newFiles: [] });
     expect(m.symbols[0]).toMatchObject({ start: 21, end: 23, outdated: false });
 
     repo.write("src/app.ts", "header\n" + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n").replace("line 20\n", "line 20 bis\n"));
@@ -371,6 +372,7 @@ describe("Manifest", () => {
     m = reviews.view(review.id, claude).manifest!;
     expect(m.behind).toBe(2);
     expect(m.changedComponents).toEqual(["app", "new"]);
+    expect(m.newFiles).toEqual(["src/renamed.ts"]);
     expect(m.symbols[0]).toMatchObject({ start: 21, end: 23, outdated: true });
     expect(m.symbols[0]!.tests[0]).toMatchObject({ path: "src/renamed.ts", start: 1, outdated: false });
   });
@@ -492,5 +494,95 @@ describe("Manifest", () => {
 
     const s = summarize(reviews.get(review.id));
     expect(s).toMatchObject({ round: 0, needsHuman: null, readyForPr: false, approvedBy: [] });
+  });
+});
+
+describe("Pasted images", () => {
+  it("stores an image once, by content, and gives agents its path", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const id = reviews.addImage(review.id, PNG);
+    expect(id).toMatch(/^[0-9a-f]{12}\.png$/);
+    expect(reviews.addImage(review.id, PNG)).toBe(id);
+    expect(readFileSync(reviews.mediaFile(review.id, id))).toEqual(PNG);
+    reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: `Broken layout:\n![image](media:${id})` });
+    const md = reviews.preview(review.id, claude, "changes");
+    expect(md).toContain(`![image](${join(reviews.store.dir, "media", String(review.id), id)})`);
+    expect(md).not.toContain("media:");
+  });
+
+  it("gives the path in the quoted root comment of a reply", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const id = reviews.addImage(review.id, PNG);
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: `![image](media:${id}) is broken` });
+    reviews.submit(review.id, claude);
+    reviews.reply(review.id, t.id, codex, { body: "Fixed the layout." });
+    const md = reviews.preview(review.id, codex);
+    expect(md).toContain(`> ![image](${join(reviews.store.dir, "media", String(review.id), id)}) is broken`);
+    expect(md).not.toContain("media:");
+  });
+
+  it("refuses what is not an image, and closed reviews", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    expect(() => reviews.addImage(review.id, Buffer.from("<svg/>"))).toThrow(/Not a PNG, JPEG, GIF or WebP/);
+    expect(() => reviews.addImage(review.id, Buffer.alloc(0))).toThrow(/empty/);
+    const mp4 = Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0, 0, 0, 0]);
+    expect(() => reviews.addImage(review.id, mp4)).toThrow(/Not a PNG/);
+    reviews.setState(review.id, "closed");
+    expect(() => reviews.addImage(review.id, PNG)).toThrow();
+  });
+
+  describe("cleanup", () => {
+    const png = (n: number) => Buffer.concat([PNG, Buffer.from([n])]);
+    const ago = (rid: number, mid: string, minutes: number) => {
+      const t = new Date(Date.now() - minutes * 60_000);
+      utimesSync(join(reviews.store.mediaDir(rid), mid), t, t);
+    };
+    const stored = (rid: number, mid: string) => existsSync(join(reviews.store.mediaDir(rid), mid));
+
+    it("deletes an image once no comment refers to it, keeping recent files", () => {
+      const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+      const [a, b, shared] = [1, 2, 3].map((n) => reviews.addImage(review.id, png(n)));
+      const ref = (mid: string) => `![image](media:${mid})`;
+      const t1 = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: `${ref(a)} ${ref(shared)}` });
+      const t2 = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 21, body: `${ref(b)} ${ref(shared)}` });
+
+      reviews.editThread(review.id, t1.id, claude, { body: "No image any more" });
+      expect(stored(review.id, a)).toBe(true);
+      for (const mid of [a, b, shared]) ago(review.id, mid, 11);
+      reviews.editThread(review.id, t1.id, claude, { body: "Still none" });
+      expect(stored(review.id, a)).toBe(true);
+      reviews.editThread(review.id, t1.id, claude, { body: ref(a) });
+      reviews.editThread(review.id, t1.id, claude, { body: "Removed" });
+      expect(stored(review.id, a)).toBe(false);
+
+      reviews.deleteThread(review.id, t2.id, claude);
+      expect(stored(review.id, b)).toBe(false);
+      expect(stored(review.id, shared)).toBe(false);
+    });
+
+    it("counts the manifest's media, comment and round images as referenced", () => {
+      const r = {
+        manifests: [{ data: { version: 1, media: [{ id: "x", title: "X", before: "aaaaaaaaaaaa.png", after: "bbbbbbbbbbbb.mp4" }] } }],
+        threads: [{ comments: [{ body: "![image](media:cccccccccccc.gif)" }] }],
+        rounds: [{ body: "![s](media:dddddddddddd.webp) media:eeeeeeeeeeee.png" }],
+      } as unknown as Parameters<typeof referencedMedia>[0];
+      expect([...referencedMedia(r)].sort()).toEqual(["aaaaaaaaaaaa.png", "bbbbbbbbbbbb.mp4", "cccccccccccc.gif", "dddddddddddd.webp"]);
+    });
+
+    it("keeps images of other comments, rounds and the manifest; drops abandoned uploads after a day", () => {
+      const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+      const [kept, reply, abandoned, fresh] = [1, 2, 3, 4].map((n) => reviews.addImage(review.id, png(n)));
+      const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: `![image](media:${kept})` });
+      reviews.submit(review.id, claude);
+      const r = reviews.reply(review.id, t.id, codex, { body: `![image](media:${reply})` });
+      for (const mid of [kept, reply, abandoned, fresh]) ago(review.id, mid, 25 * 60);
+      ago(review.id, fresh, 60);
+
+      reviews.deleteComment(review.id, t.id, r.comment.id, codex);
+      expect(stored(review.id, reply)).toBe(false);
+      expect(stored(review.id, kept)).toBe(true);
+      expect(stored(review.id, abandoned)).toBe(false);
+      expect(stored(review.id, fresh)).toBe(true);
+    });
   });
 });

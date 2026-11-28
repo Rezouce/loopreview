@@ -78,7 +78,7 @@ export function roundIssues(r: Turn, me: Participant, input: RoundInput): RoundI
       fixes.some((t) => replied.get(t.id)?.action === "reopen" || (after(t) === "open" && (!ownerAnswered(r, t) || replied.has(t.id))));
     if (!blocking) out.push({ path: "verdict", message: "changes needs at least one `fix` comment (or a reopened `fix` thread); otherwise use comment" });
   } else if (input.verdict === "comment" && last && input.empty) {
-    out.push({ path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment" });
+    out.push({ path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment or attention answer" });
   }
   return out;
 }

@@ -87,14 +87,14 @@ function addReply(r: Review, t: Thread, o: { uid?: string; author: Actor; at: st
   return c;
 }
 
-function addRound(r: Review, o: { uid: string; author: Actor; at: string; threads?: Thread[]; replies?: [Thread, Comment][] }): Round {
+function addRound(r: Review, o: { uid: string; author: Actor; at: string; threads?: Thread[]; replies?: [Thread, Comment][]; body?: string }): Round {
   const x: Round = {
     id: r.nextId++,
     uid: o.uid,
     author: o.author,
     role: o.author.name === r.author.name ? "author" : "reviewer",
     verdict: "comment",
-    body: "",
+    body: o.body ?? "",
     at: o.at,
     revision: r.revisions.at(-1)!.n,
     threadIds: (o.threads ?? []).map((t) => t.id),
@@ -150,6 +150,14 @@ describe("export", () => {
     expect(all).not.toContain('"status"');
     expect(Object.keys(s.threads[0]!)).not.toContain("id");
     expect(s.threads[0]!.revision).toBe(H1);
+  });
+
+  it("exports the images pasted in published comments and rounds", () => {
+    const r = review();
+    const t = addThread(r, { uid: "tttttttttt", author: claude, at: at(1), body: "See ![image](media:aaaaaaaaaaaa.png)" });
+    addReply(r, t, { author: codex, at: at(2), body: "![image](media:bbbbbbbbbbbb.jpg)", draft: true });
+    addRound(r, { uid: "cccccccccc", author: claude, at: at(1), threads: [t], body: "![x](media:cccccccccccc.webp)" });
+    expect(snap(r).media).toEqual(["aaaaaaaaaaaa.png", "cccccccccccc.webp"]);
   });
 
   it("produces the same bytes whatever the local order", () => {
@@ -351,6 +359,20 @@ describe("participants and relaunch", () => {
     expect(counted(b, b.participants[2]!)).toBe(false);
     expect(importEvents(before, [b])[0]!.send).toEqual([{ event: "rounds", maxRounds: 6, reviewers: [], removed: [rev2.pid] }]);
     expect(importEvents(marks([b]), [b])[0]!.send).toEqual([]);
+  });
+
+  it("shares the auto-approval, and the latest change of it wins", () => {
+    const a = review();
+    a.autoApprove = true;
+    a.metaAt = at(5);
+    const s = parseSnapshot(snapshotFiles(snap(a)));
+    expect(s.review.autoApprove).toBe(true);
+    expect(reviewFromSnapshot(3, s).autoApprove).toBe(true);
+    expect(parseSnapshot(snapshotFiles(snap(review()))).review).not.toHaveProperty("autoApprove");
+    const b = review();
+    b.metaAt = at(9);
+    mergeInto(a, parseSnapshot(snapshotFiles(snap(b))));
+    expect(a.autoApprove).toBeUndefined();
   });
 
   it("exports participants and the relaunch, with the authors' pid", () => {

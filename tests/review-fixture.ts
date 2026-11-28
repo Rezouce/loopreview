@@ -14,6 +14,7 @@ export function review(): Review {
     author: { name: "owner", agent: true, pid: "oooooooooo" },
     state: "open",
     maxRounds: 5,
+    autoApprove: true,
     createdAt: at(0),
     updatedAt: at(0),
     revisions: [{ n: 1, head: "a".repeat(40), base: "b".repeat(40), at: at(0) }],

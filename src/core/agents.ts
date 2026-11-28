@@ -1,14 +1,16 @@
 import {
-  atRoundLimit, lastPublication, ownerOf, publicationScope, publications, publishedRevision, reviewerInfos, reviewersOf,
+  atRoundLimit, humanVerdict, lastPublication, ownerOf, publicationScope, publications, publishedRevision, reviewerInfos, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
-import { ATTENTION_LABEL, formatIssues, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
+import { parseChecks } from "./checks.ts";
+import { ANSWER_SYNTAX, manifestOfPublication, NOTE_MAX, needsAnswers, pointKey, replyId, takesAnswer, unanswered } from "./attention.ts";
+import { ATTENTION_LABEL, formatIssues, kindOf, pointLabel, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
 import { importMedia } from "./media.ts";
 import type {
-  Actor, Kind, Manifest, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
+  Actor, AttentionAnswer, AttentionReply, Kind, Manifest, ManifestAttention, ManifestVersion, Notify, Participant, Review, ReviewSummary, Round, Side, Thread, Verdict,
 } from "./model.ts";
-import { INPUT_KINDS, VERDICTS } from "./model.ts";
-import { markRun, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
+import { ATTENTION_ANSWERS, INPUT_KINDS, VERDICTS } from "./model.ts";
+import { markRun, markSeen, resolveKey, saveKey, updateNotify, type KeyRef } from "./keys.ts";
 import { ReviewError, type Reviews } from "./reviews.ts";
 import { newUid, writeRound, type NewReply, type NewThread } from "./rounds.ts";
 import { roundIssues } from "./turn.ts";
@@ -24,11 +26,11 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
 const iso = () => new Date().toISOString();
 
-const CREATE_FIELDS = ["title", "base", "description", "manifest"];
+const CREATE_FIELDS = ["title", "base", "description", "autoApprove", "manifest"];
 const OWNER_FIELDS = ["manifest", "replies", "message"];
-const REVIEWER_FIELDS = ["publication", "verdict", "body", "comments", "replies"];
-const CREATE_ONLY = ["title", "base", "description"];
-const REVIEWER_ONLY = ["publication", "verdict", "body", "comments"];
+const REVIEWER_FIELDS = ["publication", "verdict", "body", "checks", "comments", "replies", "attention"];
+const CREATE_ONLY = ["title", "base", "description", "autoApprove"];
+const REVIEWER_ONLY = ["publication", "verdict", "body", "checks", "comments", "attention"];
 const OWNER_ONLY = ["manifest", "message"];
 
 type Form = "create" | "owner" | "reviewer";
@@ -167,6 +169,9 @@ export class Agents {
     const description = issues.text(o, "description", "description", false) ?? "";
     const baseGiven = issues.text(o, "base", "base", false)?.trim();
     if (o.manifest === undefined) issues.add("manifest", "required: the review's manifest (at least version and review)");
+    if (o.autoApprove !== undefined && typeof o.autoApprove !== "boolean") {
+      issues.add("autoApprove", `expected true or false (got: ${show(o.autoApprove)}): true only when the user said they will not review`);
+    }
 
     const head = g.currentBranch(this.root);
     if (!head) throw new ReviewError("HEAD is detached: switch to the branch to review (git switch <branch>), then run lr publish again.");
@@ -203,6 +208,7 @@ export class Agents {
     const actor = actorOf(participant);
     const review = this.reviews.create({ base: base!, head, title: title!.trim(), description: description.trim(), author: actor }, (r) => {
       r.participants.push(participant);
+      if (o.autoApprove === true) r.autoApprove = true;
       const data = importMedia(manifest!, input.baseDir, this.store.mediaDir(r.id));
       writeRound(r, { author: actor, role: "author", verdict: "comment", body: "", revision: 1, manifest: data, scope: publicationScope }, now);
     });
@@ -375,12 +381,27 @@ export class Agents {
     if (o.verdict === undefined) issues.add("verdict", `required: ${VERDICTS.join(", ")}`);
     else if (!VERDICTS.includes(o.verdict as Verdict)) issues.add("verdict", `expected one of: ${VERDICTS.join(", ")} (got: ${show(o.verdict)})`);
     const body = issues.text(o, "body", "body", false)?.trim() ?? "";
+    const checked = parseChecks(o.checks);
+    for (const x of checked.issues) issues.add(x.path, x.message);
     const revision = pub?.revision ?? null;
-    const threads = this.reviewerComments(r, o, revision, pub ? manifestOfPublication(r, pub) : null, issues);
+    const reviewed = pub ? manifestOfPublication(r, pub) : null;
+    const threads = this.reviewerComments(r, o, revision, reviewed, issues);
     const replies = this.reviewerReplies(r, p, o, issues);
+    const attention = reviewerAnswers(o, reviewed?.data ?? null, pub !== null, issues);
+    if (pub && attention && needsAnswers(o.verdict as Verdict)) {
+      const points = reviewed?.data.attention ?? [];
+      for (const i of unanswered(r, p.pid, reviewed?.data, attention.map(pointKey))) {
+        const a = points[i]!;
+        issues.add(
+          "attention",
+          `point ${i} (${pointLabel(a)}: "${clip(a.text)}") has no answer from you: add ` +
+            `{"point": ${i}, "answer": "verified", "note": "what you checked"} (answer: ${ANSWER_SYNTAX.replace(/, (?=[^,]*$)/, " or ")})`,
+        );
+      }
+    }
     if (pub && VERDICTS.includes(o.verdict as Verdict)) {
       const sent = (k: string) => (Array.isArray(o[k]) ? (o[k] as unknown[]) : []);
-      const input = { newFix: sent("comments").some((c) => isObj(c) && c.kind === "fix"), empty: !sent("comments").length && !sent("replies").length };
+      const input = { newFix: sent("comments").some((c) => isObj(c) && c.kind === "fix"), empty: !sent("comments").length && !sent("replies").length && !sent("attention").length };
       for (const x of roundIssues(r, p, { verdict: o.verdict as Verdict, publication: n as number, latest: pubs.length, ...input, replies })) issues.add(x.path, x.message);
     }
     issues.throwIfAny();
@@ -399,6 +420,8 @@ export class Agents {
         publication: pub!.uid,
         threads,
         replies,
+        attention: attention ?? [],
+        checks: checked.checks,
         ...(scope ? { scope } : {}),
       });
     });
@@ -513,6 +536,11 @@ export class Agents {
     });
   }
 
+  /** Records that the holder of this key has read the review as it is in ref. */
+  seen(ref: KeyRef): void {
+    markSeen(this.store, ref.key, ref.review);
+  }
+
   stopReviewing(ref: KeyRef): KeyRef {
     if (ref.participant.role !== "reviewer") throw new ReviewError("stop-reviewing is for reviewers only: the owner abandons the review with lr close --key <key>.", 403);
     if (ref.participant.stopped) throw new ReviewError(`You already stopped reviewing this review (${STOP_LABEL[ref.participant.stopped.reason]}).`, 409);
@@ -523,12 +551,53 @@ export class Agents {
     return this.key(ref.key);
   }
 
+  /** The user said they will not review (on), or changed their mind (off). */
+  autoApprove(ref: KeyRef, undo: boolean): Review {
+    if (ref.participant.role !== "owner") throw new ReviewError("auto-approve is for the owner only, when the user says they will not review.", 403);
+    if (ref.review.state !== "open") throw new ReviewError(`Review #${ref.review.id} is closed.`, 409);
+    if (!!ref.review.autoApprove === !undo) throw new ReviewError(`Review #${ref.review.id} is already ${undo ? "waiting for the user's approval" : "auto-approved"}.`, 409);
+    return this.reviews.setAutoApprove(ref.review.id, !undo);
+  }
+
   close(ref: KeyRef, undo: boolean): Review {
     if (ref.participant.role !== "owner") throw new ReviewError("close is for the owner only: a reviewer who stops reviewing uses lr stop-reviewing.", 403);
     const want = undo ? "open" : "closed";
     if (ref.review.state === want) throw new ReviewError(`Review #${ref.review.id} is already ${undo ? "open" : "closed"}.`, 409);
     return this.reviews.setState(ref.review.id, want);
   }
+}
+
+const clip = (s: string, n = 60) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+
+function reviewerAnswers(o: Obj, m: Manifest | null, known: boolean, issues: Issues): AttentionReply[] | null {
+  const before = issues.list.length;
+  const points = m?.attention ?? [];
+  const out: AttentionReply[] = [];
+  const seen = new Set<number>();
+  for (const [x, p] of issues.objects(o, "attention")) {
+    issues.keys(x, p, ["point", "answer", "note"]);
+    const i = x.point;
+    let point: (typeof points)[number] | undefined;
+    if (!Number.isInteger(i) || (i as number) < 0) issues.add(`${p}.point`, `expected the index of an attention point in the manifest, starting at 0 (got: ${show(i)})`);
+    else if (known && !(point = points[i as number])) {
+      issues.add(`${p}.point`, points.length ? `no attention point ${i} in the manifest you reviewed (points 0 to ${points.length - 1})` : "the manifest you reviewed has no attention point");
+    } else if (point && !takesAnswer(point)) {
+      issues.add(`${p}.point`, `point ${i} is an owner's note: it takes no answer (answer only decisions and risks)`);
+      point = undefined;
+    } else if (seen.has(i as number)) issues.add(`${p}.point`, `point ${i} is already answered in this round`);
+    else seen.add(i as number);
+    if (x.answer === undefined) issues.add(`${p}.answer`, `required: ${ANSWER_SYNTAX}`);
+    else if (!ATTENTION_ANSWERS.includes(x.answer as AttentionAnswer)) issues.add(`${p}.answer`, `expected one of: ${ANSWER_SYNTAX} (got: ${show(x.answer)})`);
+    const note = issues.text(x, "note", `${p}.note`, false)?.trim();
+    if (note && note.length > NOTE_MAX) issues.add(`${p}.note`, `expected at most ${NOTE_MAX} characters (got ${note.length})`);
+    if (point && ATTENTION_ANSWERS.includes(x.answer as AttentionAnswer)) {
+      out.push({ ...replyId(point), answer: x.answer as AttentionAnswer, ...(note ? { note } : {}) });
+    }
+  }
+  return issues.list.length === before ? out : null;
 }
 
 export function behindAdvice(publishedHead: string): string {
@@ -539,9 +608,7 @@ export function behindAdvice(publishedHead: string): string {
   );
 }
 
-export function manifestOfPublication(r: Review, pub: Round): ManifestVersion | null {
-  return r.manifests.filter((m) => m.at <= pub.at).at(-1) ?? null;
-}
+export { manifestOfPublication };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -550,17 +617,23 @@ export function prBody(r: Review, s: ReviewSummary): string {
   const parts: string[] = [];
   if (r.description) parts.push(r.description);
   if (m?.summary?.trim()) parts.push(m.summary.trim());
-  if (m?.attention?.length) {
-    const items = m.attention.map(
-      (a) => `- **${cap(ATTENTION_LABEL[a.level])}**: ${a.text.trim()}${a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : ""}`,
-    );
-    parts.push(`### Attention points\n\n${items.join("\n")}`);
+  if (m?.details?.trim()) parts.push(`### How it's built\n\n${m.details.trim()}`);
+  // Owner's notes are about the review itself (parallel branches, machine load): they stay out of the PR.
+  const refs = (a: ManifestAttention) => (a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : "");
+  const decisions = (m?.attention ?? []).filter((a) => kindOf(a) === "decision");
+  if (decisions.length) {
+    parts.push(`### Decisions\n\n${decisions.map((a) => `- ${a.text.trim()}${a.choice ? ` **Chosen: ${a.choice}.**` : ""}${refs(a)}`).join("\n")}`);
+  }
+  const risks = (m?.attention ?? []).filter((a) => kindOf(a) === "risk");
+  if (risks.length) {
+    parts.push(`### Attention points\n\n${risks.map((a) => `- **${cap(ATTENTION_LABEL[a.level ?? "risk"])}**: ${a.text.trim()}${refs(a)}`).join("\n")}`);
   }
   const n = s.round;
   const resolved = s.counts.resolved;
   parts.push(
     `---\nReviewed locally with LoopReview: ${n} publication${n === 1 ? "" : "s"}, ${resolved} thread${resolved === 1 ? "" : "s"} resolved` +
-      (s.approvedBy.length ? `, approved by ${s.approvedBy.join(", ")}.` : "."),
+      (s.approvedBy.length ? `, approved by ${s.approvedBy.join(", ")}.` : ".") +
+      (r.autoApprove && humanVerdict(r)?.verdict !== "approve" ? " Auto-approved: the user did not review it." : ""),
   );
   return parts.join("\n\n");
 }

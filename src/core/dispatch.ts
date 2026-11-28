@@ -60,7 +60,7 @@ export class Dispatcher {
     if (x.imported && !this.localKeys(this.review(x.review)).size) return [];
     if (x.received?.length) this.receive(x.review, x.received);
     const reports: DeliveryReport[] = [];
-    for (const e of x.send) reports.push(...(await this.send(x.review, e)));
+    for (const e of x.send) reports.push(...(await this.send(x.review, e, !!x.imported)));
     return x.imported ? reports.filter((r) => r.status !== "remote") : reports;
   }
 
@@ -74,7 +74,7 @@ export class Dispatcher {
     });
   }
 
-  private async send(reviewId: number, produced: Produced): Promise<DeliveryReport[]> {
+  private async send(reviewId: number, produced: Produced, imported = false): Promise<DeliveryReport[]> {
     const r = this.review(reviewId);
     const e = produced.event === "round" ? roundEvent(r, produced.round) : produced;
     if (!e) return [];
@@ -105,7 +105,8 @@ export class Dispatcher {
       return [report];
     };
 
-    const reports = (await Promise.all(planDeliveries(r, e, targets, keys, context).map(run))).flat();
+    const relay = imported || e.event !== "publication";
+    const reports = (await Promise.all(planDeliveries(r, e, targets, keys, context, { relay }).map(run))).flat();
     for (const x of unreachable) reports.push(...(await this.send(r.id, { event: "unreachable", ...x })));
     return reports;
   }

@@ -40,6 +40,13 @@ lr install-skills
 An install of this kind is updated with `git pull`, `npm install` and `npm run build`;
 `lr self-update` refuses it.
 
+`npm link` ties `lr` to that folder: delete it, or check out another branch there, and `lr`
+breaks or changes. `node scripts/install-global.mjs` installs a copy of `origin/main` instead,
+with its skills, and does nothing when the global `lr` is already that commit (`--force` installs anyway): it
+writes the commit to `.installed-from` in the installed package. Claude Code sessions in this repository run it when they start (the `SessionStart` hook
+in `.claude/settings.json`), so agents always use the latest main. It keeps its lock and log in
+`~/.loopreview/global-install.*`.
+
 ## For humans
 
 ```sh
@@ -50,17 +57,37 @@ lr serve          # opens http://127.0.0.1:4747
   lets you browse folders; repositories are marked `git` there. A repository is also added
   on its own when you run `lr serve` in it or when an agent creates a review in it
   (`lr publish`). The list is kept in `~/.loopreview/projects.json` (the `LR_HOME` variable
-  moves it); removing a project does not touch its reviews.
+  moves it); removing a project does not touch its reviews. A project is named after its
+  repository (the `origin` remote, else the main checkout's folder), so one added from a git
+  worktree does not show the worktree's folder name; a muted "worktree" tag marks it, with the
+  folder in its tooltip.
+- A review opens on the Summary tab: what is left for you (decisions to make, threads to verify,
+  files not viewed, drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers
+  made the review ready) and what changed since your last visit, then
+  what changes for the user, with the description as context and how it is built folded, the decisions the owner leaves to you ("To decide", with the options and the
+  owner's choice), the attention points with their threads, the owner's notes about the review
+  itself (folded: they ask nothing of you), a reading path through the
+  manifest's components with the files you viewed, and what each reviewer checked in their
+  latest round (ran the tests, drove the UI in a browser, read the code…), marked "older code"
+  when the code changed since. A step opens that component in the Code
+  tab. The History tab has the participants, the threads, the timeline and the commits, and
+  creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
-- In the Overview tab, "Comment on the whole review" opens a general thread, for a finding
+- In the Summary tab, "Comment on the whole review" opens a general thread, for a finding
   with no code line (a bug seen while testing the UI, a performance measure).
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches
   a change.
 - Comments stay drafts until you submit, in one click and with no dialog: with comments,
   "Submit round" requests changes; with no comment, the button becomes "Approve review". If
   the owner is waiting for feedback on the architecture, the verdict is about the architecture.
-- "Since my last round" shows only what changed since your last round.
+- "Since my last round" shows only what changed since your last round. When you come back to
+  a review after your round and something changed, it is already on, and the Code tab says so.
+- The first visit shows a short welcome card (dismiss it; the help, `?`, brings it back). Words
+  with a dotted underline (round, revision, manifest, statuses, verdicts…) show their definition
+  on hover, focus or tap; the help lists them all, in the words of [GLOSSARY.md](GLOSSARY.md).
+- Before you submit, a "!" next to the button tells what you have not looked at yet (files not
+  marked viewed, threads that wait for you). It never blocks.
 - Threads follow the code from one commit to the next. Those whose code changed are marked
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").
@@ -71,13 +98,41 @@ lr serve          # opens http://127.0.0.1:4747
   that have not approved: those you keep get the new rounds and are asked to review the latest
   publication, the others are removed from the review and their threads no longer block. The
   limit never goes down.
+- Each attention point leads with a short title, in bold (its first sentence); a click on it
+  unfolds the rest of the text, the refs and every agent reviewer's answer (verified, not verified
+  or out of scope, with their note). Its pills say only its threads and the reviewers' answer; one
+  line sums up the risks ("Risks: 2 verified by reviewers, 1 not verified, 1 with no answer yet"),
+  so no card repeats "no answer". A point judged by reviewers whose lr did not ask for answers yet
+  says so in its fold ("not asked"). An agent reviewer
+  cannot approve or request changes before answering every decision and risk; an answer holds
+  until the owner changes the point's kind, level, text or, for a decision, choice. Owner's notes
+  take no answer.
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
-  the diff order), then "Outside components". When you hover any line of a declared symbol,
+  the diff order), then "Outside components". Each component header gives its step in the
+  reading order, and the decisions and risks that cite a component or a file are recalled at the top
+  of that component (or above the file, by file), with the same title and fold, the state of
+  their threads and a "Comment" button. When commits came after the manifest, the Code tab says so once, and the
+  files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and
   its tests, which you can expand and comment on.
-- The Activity tab shows the history of rounds and the state of the threads.
+- Generated files (lockfiles, minified or built files) are folded. A known lockfile
+  (`composer.lock`, `package-lock.json` v2/v3, `yarn.lock`, `pnpm-lock.yaml`, `Cargo.lock`,
+  `poetry.lock`, `uv.lock`) shows instead the table of its version changes, riskiest first, with
+  patch updates folded under one line; "Show the diff" brings back the raw diff. A lockfile that
+  cannot be read, or that has a thread on its lines, shows its diff.
+- The History tab shows the rounds, the commits and the threads, in one list sorted by urgency
+  (disputed, open, fixed to verify, resolved). Each row gives the thread's status, its kind ("To fix"
+  stands out: it blocks the review), a one-line title, the author, the place and the replies, so the
+  titles read as a summary of the discussion. Up to 8 threads all show; past that, resolved threads
+  fold under one line, except those that still fit, blocking ones first, then the most recent. Filter
+  the list to what waits for you or to one status; the filter is remembered. Click a thread to jump to it.
 - The page updates itself when an agent writes or a commit comes in.
-- Shortcuts: `j`/`k` line, `n`/`p` hunk, `]`/`[` file, `c` comment, `v` viewed, `?` help.
+- In the Code tab, the "View" menu holds the file grouping, the diff layout, line wrap and the
+  comments panel. The layout is "Auto" by default: side by side when the diff has room for two
+  columns, unified when the window is small or the tree and the comments panel take the room.
+  "Unified" or "Side by side" forces one. These choices are remembered in the browser.
+- Shortcuts: `j`/`k` line, `n`/`p` hunk, `]`/`[` file, `c` comment, `v` viewed, `u` layout, `w` wrap,
+  `?` help (the full list; a one-line tip mentions it the first time).
 
 The UI runs on 127.0.0.1 only, with git's `user.name` identity. The human has no key: they
 comment and submit their rounds from the UI, and their verdict on the last publication

@@ -1,10 +1,12 @@
 import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
+import { imageRefs } from "./mediaref.ts";
 import type {
-  Actor, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
+  Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundCheck, RoundScope, Side, SnippetLine, Thread,
   ThreadTarget, Uid, Verdict,
 } from "./model.ts";
-import { KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
+import { ATTENTION_ANSWERS, ATTENTION_LEVELS, KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
+import { readChecks } from "./checks.ts";
 import { blankReview, byAt, derivedUid, insertComment, insertRound, insertThread, publishedOrder, settle, UID } from "./rounds.ts";
 
 export class SyncError extends Error {}
@@ -68,6 +70,7 @@ export interface SnapshotReview {
   revisions: SnapshotRevision[];
   participants: Participant[];
   relaunchedAt?: string;
+  autoApprove?: true;
 }
 
 export interface SnapshotComment {
@@ -109,6 +112,8 @@ export interface SnapshotRound {
   comments: [Uid, Uid][];
   scope?: RoundScope;
   publication?: Uid;
+  attention?: AttentionReply[];
+  checks?: RoundCheck[];
 }
 
 export interface SnapshotManifest {
@@ -193,12 +198,15 @@ export function exportReview(r: Review): Snapshot {
       }),
       ...(x.scope ? { scope: x.scope } : {}),
       ...(x.publication ? { publication: x.publication } : {}),
+      ...(x.attention?.length ? { attention: x.attention } : {}),
+      ...(x.checks?.length ? { checks: x.checks } : {}),
     }))
     .sort(byAt);
   const manifests: SnapshotManifest[] = r.manifests
     .map((m) => ({ uid: m.uid, revision: revHead(r, m.revision), at: m.at, author: actor(m.author), data: m.data }))
     .sort(byAt);
-  const media = [...new Set(manifests.flatMap((m) => manifestMedia(m.data)))].sort(cmp);
+  const written = [...threads.flatMap((t) => t.comments.map((c) => c.body)), ...rounds.map((x) => x.body)];
+  const media = [...new Set([...manifests.flatMap((m) => manifestMedia(m.data)), ...written.flatMap(imageRefs)])].sort(cmp);
   return {
     review: {
       uid: r.uid,
@@ -214,6 +222,7 @@ export function exportReview(r: Review): Snapshot {
       revisions: [...r.revisions].sort((a, b) => cmp(a.at, b.at) || cmp(a.head, b.head)).map((v) => ({ head: v.head, base: v.base, at: v.at })),
       participants: (r.participants ?? []).map(participant).sort(byJoin),
       ...(r.relaunchedAt ? { relaunchedAt: r.relaunchedAt } : {}),
+      ...(r.autoApprove ? { autoApprove: true as const } : {}),
     },
     threads,
     rounds,
@@ -314,6 +323,7 @@ function readReview(raw: unknown): SnapshotReview {
   return {
     participants,
     ...opt("relaunchedAt", R.str(o, "relaunchedAt", true)),
+    ...(o.autoApprove === true ? { autoApprove: true as const } : {}),
     uid: R.uid(o.uid),
     title: R.str(o, "title"),
     description: R.str(o, "description"),
@@ -390,8 +400,31 @@ function readRound(file: string, raw: unknown): SnapshotRound {
     }),
     ...opt("scope", R.oneOf(o, "scope", ROUND_SCOPES, true)),
     ...opt("publication", o.publication === undefined ? undefined : R.uid(o.publication, "publication uid")),
+    ...opt("attention", Array.isArray(o.attention) ? readAnswers(o.attention) : undefined),
+    ...opt("checks", Array.isArray(o.checks) ? readChecks(o.checks) : undefined),
   };
 }
+
+// An answer to a risk has a level; an answer to a decision has kind "decision", and a level and a choice when
+// the point had them. Anything else is an answer this machine cannot read, and is dropped.
+const readAnswers = (list: unknown[]): AttentionReply[] =>
+  list.flatMap((a) => {
+    if (!isObj(a) || typeof a.text !== "string" || !ATTENTION_ANSWERS.includes(a.answer as AttentionAnswer)) return [];
+    const decision = a.kind === "decision";
+    if (a.kind !== undefined && !decision) return [];
+    const level = ATTENTION_LEVELS.includes(a.level as AttentionLevel) ? (a.level as AttentionLevel) : undefined;
+    if (!level && (!decision || a.level !== undefined)) return [];
+    return [
+      {
+        ...(decision ? { kind: "decision" as const } : {}),
+        ...(level ? { level } : {}),
+        text: a.text,
+        ...(decision && typeof a.choice === "string" ? { choice: a.choice } : {}),
+        answer: a.answer as AttentionAnswer,
+        ...(typeof a.note === "string" ? { note: a.note } : {}),
+      },
+    ];
+  });
 
 function readManifest(file: string, raw: unknown): SnapshotManifest {
   const R = new Reader(file);
@@ -399,6 +432,7 @@ function readManifest(file: string, raw: unknown): SnapshotManifest {
   const { manifest, errors } = validateManifest(o.data, {
     media: (ref) => (MEDIA_ID.test(ref) ? null : "expected a media id"),
     requireReview: false,
+    summaryRules: false,
   });
   if (!manifest) R.fail(`manifest rejected (${errors[0]?.path || "root"}: ${errors[0]?.message})`);
   return { uid: R.uid(o.uid), revision: R.sha(o, "revision"), at: R.str(o, "at"), author: R.actor(o.author), data: o.data as Manifest };
@@ -445,8 +479,8 @@ function resolveRevision(revs: Revision[], sha: string, at: string): number {
   return (same.filter((v) => v.at <= at).at(-1) ?? same[0]!).n;
 }
 
-const metaKey = (m: { title: string; description: string; state: string; maxRounds: number }) =>
-  stableJson([m.title, m.description, m.state, m.maxRounds]);
+const metaKey = (m: { title: string; description: string; state: string; maxRounds: number; autoApprove?: boolean }) =>
+  stableJson([m.title, m.description, m.state, m.maxRounds, ...(m.autoApprove ? [true] : [])]);
 
 export function mergeInto(r: Review, s: Snapshot): void {
   if (r.uid !== s.review.uid) throw new SyncError(`Snapshot of review ${s.review.uid}, not ${r.uid}.`);
@@ -454,6 +488,8 @@ export function mergeInto(r: Review, s: Snapshot): void {
   const theirs = s.review;
   if (theirs.metaAt > mine || (theirs.metaAt === mine && metaKey(theirs) > metaKey(r))) {
     Object.assign(r, { title: theirs.title, description: theirs.description, state: theirs.state, maxRounds: theirs.maxRounds, metaAt: theirs.metaAt });
+    if (theirs.autoApprove) r.autoApprove = true;
+    else delete r.autoApprove;
   } else r.metaAt = mine;
   r.shared ??= { head: theirs.head, base: theirs.base };
 
@@ -554,6 +590,8 @@ export function mergeInto(r: Review, s: Snapshot): void {
       commentRefs: sr.comments.map(([tu, cu]) => commentId(tu, cu)).filter((x): x is [number, number] => !!x),
       ...(sr.scope ? { scope: sr.scope } : {}),
       ...(sr.publication ? { publication: sr.publication } : {}),
+      ...(sr.attention?.length ? { attention: sr.attention } : {}),
+      ...(sr.checks?.length ? { checks: sr.checks } : {}),
     });
   }
   r.rounds.sort(byAt);
