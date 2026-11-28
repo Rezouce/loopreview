@@ -1,5 +1,5 @@
 import type { CommentAction, FileView, Kind, LinePosition, ProofReproduction, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { roundsUsed, sameActor } from "../src/core/approval.ts";
+import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
@@ -454,18 +454,14 @@ export function mountReview(
     <div class="t2">
       <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${tabBtn("code", "Code", String(tot))}${
         hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
-      }${tabBtn(
-        "history",
-        "History",
-        `<span${termAttrs("round", false)}><span class="tx">rounds </span>${roundsUsed(s.reviewers)}/${s.maxRounds}</span>`,
-      )}</div>
+      }${tabBtn("history", "History", "")}</div>
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
       <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
       <span class="sp"></span>
       ${viewMenuHTML({ open: S.menu, mode: d.codeGroups ? mode() : null, layout: S.layout, shown: layoutNow(), wrap: S.wrap, panel: S.panel, comments: openCount() })}`
-          : `<span class="sp"></span><span class="mut" style="font-size:11.5px"><span class="term"${termAttrs("revision")}>revision ${s.revision}</span> · ${plural(d.commits.length, "commit")}</span>${
+          : `<span class="sp"></span>${
               S.tab === "history" ? "" : '<button class="ib" data-act="help" title="Help and keyboard shortcuts (?)" aria-label="Help">?</button>'
             }`
       }
