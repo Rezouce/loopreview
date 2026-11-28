@@ -209,6 +209,7 @@ export interface SinceChanges {
   threads: { id: number; status: ThreadStatus; isNew: boolean }[];
 }
 
+/** What changed since the anchor, or null without an anchor or when nothing changed: "nothing new" is not news. */
 export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceChanges | null {
   if (!anchor) return null;
   const after = (at: string) => Date.parse(at) > Date.parse(anchor.at);
@@ -222,6 +223,7 @@ export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceCh
     const moved = t.comments.some((c) => !c.draft && !!c.action && after(c.at) && !mine(c.author));
     if (isNew || moved) threads.push({ id: t.id, status: t.status, isNew });
   }
+  if (!revision && !commits && !threads.length) return null;
   return { revision, commits, threads };
 }
 
@@ -365,7 +367,7 @@ export function sinceText(c: SinceChanges): string {
     const ids = moved.filter((t) => t.status === st).map((t) => `T${t.id}`);
     if (ids.length) bits.push(`${ids.join(", ")} ${st === "open" ? "reopened" : STATUS_LABEL[st].toLowerCase()}`);
   }
-  return bits.length ? bits.join(", ") : "nothing new";
+  return bits.join(", ");
 }
 
 export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null): string {
