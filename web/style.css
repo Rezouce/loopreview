@@ -511,7 +511,6 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; col
 .lv-unsure { --kc: var(--info); }
 .lv-breaking { --kc: var(--destructive); }
 .kd-decision { --kc: var(--brand); }
-.kd-note { --kc: var(--border); }
 .aans { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .aan { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12.5px; min-width: 0; }
 .aan .desc { flex-basis: 100%; margin: 0; padding-left: 2px; color: var(--muted); overflow-wrap: anywhere; }
@@ -782,15 +781,6 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .dmark { width: 14px; flex: none; text-align: center; color: var(--success); }
 .dtext { min-width: 0; overflow-wrap: anywhere; }
 .dnone { font-size: 12px; margin-top: 6px; }
-.snotes { padding: 10px 14px; }
-.snotes > summary { cursor: pointer; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
-.snotes > summary .mut { text-transform: none; letter-spacing: 0; font-weight: 400; }
-.snotes > summary { list-style: none; }
-.snotes > summary::-webkit-details-marker { display: none; }
-.snotes > summary::before { content: "▸"; display: inline-block; width: 12px; align-self: center; transition: transform 0.15s; }
-.snotes[open] > summary::before { transform: rotate(90deg); }
-.snotes[open] > summary { margin-bottom: 10px; }
-.snotes .apt.att { border-left-width: 1px; }
 .k-none { --kc: var(--muted); }
 .att.acode .achoice { font-size: 12px; margin: 3px 0 0 16px; overflow-wrap: anywhere; }
 /* A round's checks, in the History (ADR 0025) */

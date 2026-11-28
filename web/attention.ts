@@ -25,7 +25,7 @@ export function pointRefs(point: ManifestAttention, mv: ManifestView, files: Pic
 
 type Grouping = { codeGroups: CodeGroup[] | null };
 
-/** Decisions and risks are recalled next to the code they cite; an owner's note is not. */
+/** Decisions and risks are recalled next to the code they cite; an owner's note (a retired kind, ADR 0023) is not. */
 export const inCode = (a: ManifestAttention) => kindOf(a) !== "note";
 
 /** The pills that open a point's block in the Code tab: "decision" (and its level), or the risk's level. */

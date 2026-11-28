@@ -31,8 +31,8 @@ shared. A zoom belongs to its tab: elsewhere it is dropped.
 
 A decision or a risk lives in the first component its `refs` cite, directly or through one of its files, in
 the order of the refs. It is rendered there, with its actions, and no longer in the Summary's "To decide" or
-"Attention points" cards, which keep the points that cite no component. An owner's note never lives in a
-component: it is about the review. `pointHome()` (`web/components.ts`) is the pure rule, shared by the
+"Attention points" cards, which keep the points that cite no component. An owner's note of an older manifest
+(a retired kind, ADR 0023) never lives in a component. `pointHome()` (`web/components.ts`) is the pure rule, shared by the
 Summary and the jumps to a thread: a jump to a thread on such a point expands its component first, and so does
 "Submit" when a comment is still being typed in a collapsed component.
 

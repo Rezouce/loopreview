@@ -184,7 +184,7 @@ describe("UI: kinds of attention point in the code", () => {
   };
   const m = mv({ current: { ...mv().current, data: kinds } });
 
-  it("recalls decisions next to the code they cite, never the owner's notes", () => {
+  it("recalls decisions next to the code they cite, never an old owner's note", () => {
     expect(attentionByGroup(m, view, files).get("deps")).toEqual([1, 2]);
     expect(attentionByFile(m, view, files, paths).get("composer.json")).toEqual([1, 2]);
   });
