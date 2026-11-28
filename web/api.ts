@@ -21,6 +21,8 @@ export interface ProjectInfo {
   name: string;
   path: string;
   addedAt: string;
+  /** The checkout folder when the project is a linked git worktree. */
+  worktree: string | null;
   missing: boolean;
   branch: string | null;
   open: number;

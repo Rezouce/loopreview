@@ -2,10 +2,11 @@ import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import { imageRefs } from "./mediaref.ts";
 import type {
-  Actor, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundScope, Side, SnippetLine, Thread,
+  Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundCheck, RoundScope, Side, SnippetLine, Thread,
   ThreadTarget, Uid, Verdict,
 } from "./model.ts";
-import { KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
+import { ATTENTION_ANSWERS, ATTENTION_LEVELS, KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
+import { readChecks } from "./checks.ts";
 import { blankReview, byAt, derivedUid, insertComment, insertRound, insertThread, publishedOrder, settle, UID } from "./rounds.ts";
 
 export class SyncError extends Error {}
@@ -110,6 +111,8 @@ export interface SnapshotRound {
   comments: [Uid, Uid][];
   scope?: RoundScope;
   publication?: Uid;
+  attention?: AttentionReply[];
+  checks?: RoundCheck[];
 }
 
 export interface SnapshotManifest {
@@ -194,6 +197,8 @@ export function exportReview(r: Review): Snapshot {
       }),
       ...(x.scope ? { scope: x.scope } : {}),
       ...(x.publication ? { publication: x.publication } : {}),
+      ...(x.attention?.length ? { attention: x.attention } : {}),
+      ...(x.checks?.length ? { checks: x.checks } : {}),
     }))
     .sort(byAt);
   const manifests: SnapshotManifest[] = r.manifests
@@ -392,8 +397,31 @@ function readRound(file: string, raw: unknown): SnapshotRound {
     }),
     ...opt("scope", R.oneOf(o, "scope", ROUND_SCOPES, true)),
     ...opt("publication", o.publication === undefined ? undefined : R.uid(o.publication, "publication uid")),
+    ...opt("attention", Array.isArray(o.attention) ? readAnswers(o.attention) : undefined),
+    ...opt("checks", Array.isArray(o.checks) ? readChecks(o.checks) : undefined),
   };
 }
+
+// An answer to a risk has a level; an answer to a decision has kind "decision", and a level and a choice when
+// the point had them. Anything else is an answer this machine cannot read, and is dropped.
+const readAnswers = (list: unknown[]): AttentionReply[] =>
+  list.flatMap((a) => {
+    if (!isObj(a) || typeof a.text !== "string" || !ATTENTION_ANSWERS.includes(a.answer as AttentionAnswer)) return [];
+    const decision = a.kind === "decision";
+    if (a.kind !== undefined && !decision) return [];
+    const level = ATTENTION_LEVELS.includes(a.level as AttentionLevel) ? (a.level as AttentionLevel) : undefined;
+    if (!level && (!decision || a.level !== undefined)) return [];
+    return [
+      {
+        ...(decision ? { kind: "decision" as const } : {}),
+        ...(level ? { level } : {}),
+        text: a.text,
+        ...(decision && typeof a.choice === "string" ? { choice: a.choice } : {}),
+        answer: a.answer as AttentionAnswer,
+        ...(typeof a.note === "string" ? { note: a.note } : {}),
+      },
+    ];
+  });
 
 function readManifest(file: string, raw: unknown): SnapshotManifest {
   const R = new Reader(file);
@@ -401,6 +429,7 @@ function readManifest(file: string, raw: unknown): SnapshotManifest {
   const { manifest, errors } = validateManifest(o.data, {
     media: (ref) => (MEDIA_ID.test(ref) ? null : "expected a media id"),
     requireReview: false,
+    summaryRules: false,
   });
   if (!manifest) R.fail(`manifest rejected (${errors[0]?.path || "root"}: ${errors[0]?.message})`);
   return { uid: R.uid(o.uid), revision: R.sha(o, "revision"), at: R.str(o, "at"), author: R.actor(o.author), data: o.data as Manifest };
@@ -556,6 +585,8 @@ export function mergeInto(r: Review, s: Snapshot): void {
       commentRefs: sr.comments.map(([tu, cu]) => commentId(tu, cu)).filter((x): x is [number, number] => !!x),
       ...(sr.scope ? { scope: sr.scope } : {}),
       ...(sr.publication ? { publication: sr.publication } : {}),
+      ...(sr.attention?.length ? { attention: sr.attention } : {}),
+      ...(sr.checks?.length ? { checks: sr.checks } : {}),
     });
   }
   r.rounds.sort(byAt);

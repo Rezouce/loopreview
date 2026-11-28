@@ -6,7 +6,7 @@ import { extOf } from "../core/manifest.ts";
 import { IMAGE_MAX_BYTES, MEDIA_MIME } from "../core/media.ts";
 import type { Actor, CommentAction, Kind, RoundScope, Side, ThreadTarget, Verdict } from "../core/model.ts";
 import { shownReady } from "../core/approval.ts";
-import { browse, type Project, type Projects } from "../core/projects.ts";
+import { browse, describeProject, type Project, type Projects } from "../core/projects.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import type { Delivery } from "../core/notify.ts";
 import { createPr, planPr, type GhRunner } from "../core/pr.ts";
@@ -150,13 +150,14 @@ export function createServer(opts: ServerOptions): LocalServer {
   pruning?.unref();
 
   function projectInfo(p: Project) {
-    const empty = { ...p, missing: true, branch: null as string | null, open: 0, needsHuman: 0, ready: 0 };
+    const empty = { ...p, worktree: null as string | null, missing: true, branch: null as string | null, open: 0, needsHuman: 0, ready: 0 };
     if (!existsSync(p.path)) return empty;
     try {
       const reviews = new Reviews(p.path);
       const list = reviews.list().filter((r) => r.state === "open").map((r) => reviews.summary(r));
       return {
         ...p,
+        ...describeProject(p.path),
         missing: false,
         branch: g.currentBranch(p.path),
         open: list.length,

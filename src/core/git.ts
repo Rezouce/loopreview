@@ -59,6 +59,21 @@ export function repoDirs(cwd: string): { root: string; common: string } {
   return { root, common };
 }
 
+export interface RepoIdentity {
+  root: string;
+  common: string;
+  gitDir: string;
+  origin: string | null;
+}
+
+export function repoIdentity(cwd: string): RepoIdentity {
+  const out = tryGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir", "--git-dir"]);
+  if (out === null) throw new GitError("This folder is not in a git repository.", 128, "");
+  const [root = "", common = "", gitDir = ""] = out.split("\n").map((l) => l.trim());
+  const origin = tryGit(cwd, ["config", "--get", "remote.origin.url"])?.trim() || null;
+  return { root, common, gitDir, origin };
+}
+
 export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }

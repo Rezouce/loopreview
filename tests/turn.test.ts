@@ -118,7 +118,7 @@ describe("what a round must contain", () => {
   });
 
   it("refuses an empty comment round on the latest publication", () => {
-    const empty = { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment" };
+    const empty = { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment or attention answer" };
     expect(roundIssues(review([]), rev, round({ empty: true }))).toEqual([empty]);
     expect(roundIssues(review([]), rev, round({ empty: true, publication: 1 }))).toEqual([]);
   });

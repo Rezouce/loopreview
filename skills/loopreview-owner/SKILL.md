@@ -1,6 +1,6 @@
 ---
 name: loopreview-owner
-description: Run a LoopReview review of your branch before the pull request. Create it with lr publish, launch the reviewers the user asked for, answer their threads, publish again, then create the PR. Use it when the user asks for a LoopReview (or lr) review, or asks you to get your branch reviewed by agents before the PR ("get it reviewed", "launch a review with 3 agents"). Not for ordinary coding tasks.
+description: Run a LoopReview review of your branch before the pull request. Create it with lr publish, launch the reviewers the user asked for, answer their threads, publish again, send the user the review link for their own review, then create the PR. Use it when the user asks for a LoopReview (or lr) review, or asks you to get your branch reviewed by agents before the PR ("get it reviewed", "launch a review with 3 agents"). Not for ordinary coding tasks.
 ---
 
 # LoopReview: owner
@@ -29,20 +29,33 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    lr publish --file new-review.json --notify <your contact>
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
+   A human reads the summary first: write it for them, what changes for the user in 2 or 3
+   sentences with no code, and put how it is built in `details` (see manifest.md).
    Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
 2. **Launch the reviewers** (see below).
 3. **Read what came back** with `lr resume --key K`, even when a notification carries a copy of
    the context: that copy may already be stale. It gives the state, the threads, the rounds
-   received, and a **Next step** with the exact command and an example file. Follow it.
+   received (each opens with what the reviewer checked and how, under "Checked:"), each reviewer's
+   answer to your attention points, and a **Next step** with the exact command and an example
+   file. Follow it. A point answered "not verified" is still open: check it yourself, or tell the
+   user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
    `dispute` with why, or a plain reply). Add a new manifest when the code changed notably.
    - Answer every thread, duplicates included.
    - When two reviewers disagree, choose, and say why in both threads.
    - A thread that needs a decision only the user can make: ask the user before answering.
 5. **Relaunch** your ephemeral reviewers (see below), then go back to step 3.
-6. **Create the PR** when the context says "Ready for PR: yes". Push the branch, then run
-   `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
+6. **Hand the review to the user** once the agents are done: the context says "Ready for PR:
+   yes". Send the user the link from the "Web UI" line of `lr resume --key K`, so they can
+   review the branch in turn. Say in a few lines what the reviewers found and what you changed,
+   and that the page needs `lr serve` running (if it prints another port, use that one). Then
+   wait: their round notifies you like any other. A round that only comments is not a go: answer
+   it as in step 4.
+   - They request changes: go back to step 3.
+   - They approve, or tell you to go on: go to step 7.
+7. **Create the PR** when the context says "Ready for PR: yes" and the user has had their turn.
+   Push the branch, then run `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
 
 ## Your contact
 
