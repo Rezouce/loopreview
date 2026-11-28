@@ -528,12 +528,6 @@ function pathHTML(ctx: SummaryCtx, steps: ReadingStep[]): string {
     .join("")}</ol></section>`;
 }
 
-function generalHTML(ctx: SummaryCtx) {
-  const list = ctx.block(REVIEW_TARGET);
-  if (!list) return "";
-  return `<section class="card blk" id="b-review"><div class="bh"><h2>Whole review</h2></div>${list}</section>`;
-}
-
 function contextHTML(desc: string, labelled: boolean, clamped: boolean, open: boolean): string {
   const body = `${labelled ? '<span class="slab">Context</span>' : ""}${desc}`;
   if (!clamped) return `<div class="desc sdesc">${body}</div>`;
@@ -578,7 +572,6 @@ export function summaryHTML(ctx: SummaryCtx): string {
     ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
     ${ctx.block({ type: "summary" })}</section>`,
     mv ? staleBanner(mv) : "",
-    generalHTML(ctx),
   ]);
 
   // For you: what waits for the human, then the decisions and risks themselves.
