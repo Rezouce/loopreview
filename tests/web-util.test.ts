@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { esc, hl, md, showInvisible, wdiff, worktreeTag } from "../web/util.ts";
+import { esc, hl, md, projectLabel, showInvisible, wdiff, worktreeTag } from "../web/util.ts";
 
 describe("UI: utilities", () => {
   it("tags a worktree project, with its folder in the tooltip, and nothing else", () => {
     expect(worktreeTag("t3-8ff4d699")).toBe('<span class="tag wt" title="Git worktree of this repository, in the folder t3-8ff4d699">worktree</span>');
     expect(worktreeTag('a"<b>')).toContain('folder a&quot;&lt;b&gt;"');
     expect(worktreeTag(null)).toBe("");
+  });
+
+  it("adds the folder to a project's name only when another listed project has the same name", () => {
+    const app = { id: "a", name: "loopreview", path: "C:\\code\\app\\" };
+    const fork = { id: "b", name: "loopreview", path: "/home/me/app-fork" };
+    const other = { id: "c", name: "kanbai", path: "/home/me/kanbai" };
+    expect(projectLabel(app, [app, other])).toBe("loopreview");
+    expect(projectLabel(app, [app, fork, other])).toBe("loopreview (app)");
+    expect(projectLabel(fork, [app, fork, other])).toBe("loopreview (app-fork)");
+    expect(projectLabel(other, [app, fork, other])).toBe("kanbai");
   });
 
   it("escapes HTML, including in Markdown", () => {

@@ -28,6 +28,11 @@ the common git directory) do not change.
 
 A project checked out in a linked worktree also carries that worktree's folder. The UI shows a muted
 "worktree" tag next to the name, with the folder in its tooltip, on the project card, the project page
-and the review header (hidden on a narrow review header, like the name). The card and the review
-header already show the branch, which is what tells two checkouts apart; the tag says why the path
+and the review header (hidden on a narrow review header, like the name). The tag says why the path
 is not the main checkout's.
+
+Two projects can now share a name: separate clones of one repository (a fork, a second clone for
+parallel work) both take the remote's name, where their folders used to tell them apart. The card
+shows the path, so it stays clear. Where only the name is shown (the project switcher, the review
+header, the browser tab title, the remove confirmation), a name that another listed project also has
+is followed by the project's folder: `loopreview (app-fork)`. A name nobody else has stays alone.
