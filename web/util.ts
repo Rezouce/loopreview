@@ -132,4 +132,19 @@ export function ago(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-US", { day: "numeric", month: "short" });
 }
 
+/** A muted "worktree" tag for a project checked out in a linked git worktree, its folder in the tooltip. */
+export const worktreeTag = (folder: string | null | undefined) =>
+  folder ? `<span class="tag wt" title="${esc(`Git worktree of this repository, in the folder ${folder}`)}">worktree</span>` : "";
+
+/**
+ * A project's name where only the name is shown (the switcher, the review header, the tab title):
+ * the name alone, or with its folder when another listed project has the same name (two clones of
+ * one repository both take the remote's name).
+ */
+export function projectLabel(p: { id: string; name: string; path: string }, all: { id: string; name: string }[]): string {
+  if (!all.some((x) => x.id !== p.id && x.name === p.name)) return p.name;
+  const folder = p.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  return folder ? `${p.name} (${folder})` : p.name;
+}
+
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;

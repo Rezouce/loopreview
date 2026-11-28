@@ -454,7 +454,8 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .phead .crumb { font-size: 18px; }
 .crumb:hover { text-decoration: underline; }
 .t1 .crumb { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.narrow .t1 .crumb, .narrow .t1 .crumb-sep { display: none; }
+.narrow .t1 .crumb, .narrow .t1 .crumb-sep, .narrow .t1 .wt { display: none; }
+.wt { flex-shrink: 0; cursor: default; }
 .pswitch { font-size: 18px; font-weight: 600; border: 1px solid transparent; border-radius: 6px; background: transparent; padding: 2px 4px; max-width: 50vw; }
 .pswitch:hover, .pswitch:focus { border-color: var(--border); background: var(--card); outline: none; }
 .pgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
@@ -463,7 +464,8 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .pcard.missing { opacity: 0.6; }
 .pc1 { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .pname { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc1 .br { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.pc1 .br { overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-shrink: 1000; }
+.pc1 .pname { flex-shrink: 0; max-width: 60%; }
 .pc1 .x { width: 22px; height: 22px; opacity: 0.5; }
 .pcard:hover .pc1 .x { opacity: 1; }
 .ppath { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
