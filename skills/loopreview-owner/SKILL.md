@@ -32,7 +32,10 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
    A human reads the summary first: write it for them, what changes for the user in 2 or 3
-   sentences with no code, and put how it is built in `details` (see manifest.md).
+   sentences with no code, and put how it is built in `details` (see manifest.md). For a branch of
+   more than a few files, cut a few main components, mark tests and docs as supporting, and give
+   each a one-sentence `summary`, its `changes` and a `note` on its key files only ("Cutting
+   components" in manifest.md).
    Then give your proofs and project checks (manifest.md, "Proofs and project checks"): a
    before/after for a UI change, a test red on the base and green on the branch for a bug fix,
    and the result of the typecheck, the build and the tests on the commit you publish.

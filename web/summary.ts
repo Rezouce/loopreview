@@ -4,6 +4,8 @@ import { sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
 import { pointTitle, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
+import { classifyRef } from "./overview.ts";
+import { componentsHTML, pointHomes } from "./components.ts";
 import { answersHTML } from "./answers.ts";
 import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
 import { type MediaState, refHTML, staleBanner } from "./overview.ts";
@@ -235,7 +237,7 @@ export function humanVerdict(v: SummaryView): "approve" | "changes" | null {
 
 /**
  * What the viewer can act on. A human gets only what is theirs to do: a human decision the agents stopped on,
- * decisions to make, threads waiting for them, files not viewed, drafts not sent, and, once nothing else is left,
+ * decisions to make, threads waiting for them, drafts not sent, and, once nothing else is left,
  * their verdict. The reviewers' answers to the risks are the agents' work, not the human's: they are told apart
  * (riskState), since a human cannot answer them (ADR 0022). An agent reviewer also gets the risks it has not
  * verified; the owner, the threads waiting for its answer.
@@ -254,8 +256,6 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
       const att = rows.filter((r) => r.kind === "risk" && attentionPending(r.answer)).length;
       if (att) out.push({ text: `${plural(att, "attention point")} not verified` });
     }
-    const left = v.files.filter((f) => !f.viewed).length;
-    if (left) out.push({ text: `${plural(left, "file")} not viewed`, act: { tab: "code" } });
   }
   if (waiting.length) {
     const ids = waiting.map((t) => `T${t.id}`).join(", ");
@@ -323,6 +323,8 @@ export interface SummaryCtx {
   hasDiagrams: boolean;
   /** The folds the viewer opened on this page ("context": the whole description). */
   folds?: Record<string, boolean>;
+  /** The component expanded in place in the Components block (ADR 0031). */
+  expanded?: string | null;
 }
 
 /** A description longer than a summary may be is clamped to two lines under the lead, the rest one click away. */
@@ -416,11 +418,11 @@ function pillHTML(p: StatePill) {
  * A point leads with its title, in bold (ADR 0028). The rest of its text, its refs and the reviewers' answers fold
  * under it, opened from the title; a decision's options stay in view, and so do the threads on the point.
  */
-function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string): string {
+function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string, acts = ""): string {
   const mv = ctx.view.manifest!;
   const target = { type: "attention" as const, index: r.index };
   const { title, rest } = pointTitle(r.text);
-  const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files, ctx.hasDiagrams)).join("");
+  const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files)).join("");
   const answers = answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);
   const unasked = unaskedText(r);
   const fold = `${rest ? `<div class="desc">${md(rest)}</div>` : ""}${refs ? `<div class="refs">${refs}</div>` : ""}${answers}${unasked ? `<div class="aunask mut">${esc(unasked)}</div>` : ""}`;
@@ -430,19 +432,41 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string)
   const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
   return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
         <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
-        ${body}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
+        ${body}${acts}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
-function choicesHTML(r: AttentionRow): string {
+/** A decision at its home in a component also offers "Other…": a comment on the point, to answer outside the options. */
+function choicesHTML(r: AttentionRow, other = false): string {
   const opts = decisionOptions(r);
-  if (!opts.length) return '<div class="dnone mut">No choice from the owner: you decide.</div>';
+  const otherBtn = other
+    ? `<li class="dother"><button class="lnk" data-act="t-comment" data-target="${esc(JSON.stringify({ type: "attention", index: r.index }))}" title="Answer with a comment">Other…</button></li>`
+    : "";
+  if (!opts.length) return `${otherBtn ? `<ul class="dopts" aria-label="Options">${otherBtn}</ul>` : ""}<div class="dnone mut">No choice from the owner: you decide.</div>`;
   return `<ul class="dopts" aria-label="Options">${opts
     .map((o) =>
       o.chosen
         ? `<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">${esc(o.text)}</span><span class="pill k-ok">owner's choice</span></li>`
         : `<li><span class="dmark" aria-hidden="true"></span><span class="dtext">${esc(o.text)}</span></li>`,
     )
-    .join("")}</ul>${r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>'}`;
+    .join("")}${otherBtn}</ul>${r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>'}`;
+}
+
+/** The code a point cites first, as a link: "See in src/a.ts:42 →". */
+function codeLinkHTML(ctx: SummaryCtx, r: AttentionRow): string {
+  const mv = ctx.view.manifest!;
+  for (const ref of r.refs) {
+    const x = classifyRef(ref, mv, ctx.view.files);
+    if (x.kind !== "file") continue;
+    const at = x.line ? `${x.path}:${x.line}` : x.path;
+    return `<div class="acode-link"><button class="lnk" data-act="ref-file" data-path="${esc(x.path)}"${x.line ? ` data-line="${x.line}"` : ""}>See in ${esc(at)} →</button></div>`;
+  }
+  return "";
+}
+
+/** A decision or a risk at its home, in its component's expanded card (ADR 0031). */
+export function homePointHTML(ctx: SummaryCtx, r: AttentionRow): string {
+  if (r.kind === "decision") return pointHTML(ctx, r, `<span class="pill k-brand">decision</span>${levelPill(r.level)}`, choicesHTML(r, true), codeLinkHTML(ctx, r));
+  return pointHTML(ctx, r, levelPill(r.level ?? "risk"), "", codeLinkHTML(ctx, r));
 }
 
 function decisionsHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
@@ -511,8 +535,10 @@ export function summaryHTML(ctx: SummaryCtx): string {
     mv ? staleBanner(mv) : "",
   ]);
 
-  // For you: what waits for the human, then the decisions and risks themselves.
-  const kinds = rowsByKind(rows);
+  // For you: what waits for the human, then the decisions and risks themselves. A decision or a risk that cites a
+  // component lives in that component's card instead (ADR 0031).
+  const homes = pointHomes(v);
+  const kinds = rowsByKind(rows.filter((x) => !homes.has(x.index)));
   const forYouBlock = blockHTML("for-you", [
     forYouHTML(v, rows, ctx.anchor),
     decisionsHTML(ctx, kinds.decision),
@@ -523,11 +549,17 @@ export function summaryHTML(ctx: SummaryCtx): string {
   // here, as proofs.
   const verification = blockHTML("verification", [verificationHTML({ view: v, block: ctx.block, mediaUrl: ctx.mediaUrl, media: ctx.media, folds: ctx.folds })]);
 
-  // Components: the map of the branch, with its diagrams in the Architecture tab.
+  // Components: the map of the branch, zoomed in three levels (ADR 0031), with its diagrams in the Architecture tab.
+  const byIndex = new Map(rows.map((x) => [x.index, x]));
   const comps = blockHTML("components", [
-    ctx.hasDiagrams
-      ? `<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`
-      : "",
+    componentsHTML({
+      view: v,
+      expanded: ctx.expanded ?? null,
+      folds: ctx.folds,
+      point: (i) => (byIndex.has(i) ? homePointHTML(ctx, byIndex.get(i)!) : ""),
+      block: ctx.block,
+      hasDiagrams: ctx.hasDiagrams,
+    }),
   ]);
 
   return `<div class="inner">${subject}${forYouBlock}${verification}${comps}${ctx.missing()}</div>`;
