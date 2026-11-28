@@ -29,7 +29,7 @@ import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as re
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff, worktreeTag } from "./util.ts";
 import { type DiffLayout, hintPending, markHintSeen, readLayout, readWrap, saveLayout, saveWrap, shownLayout, toggledLayout, viewMenuHTML, type LayoutChoice } from "./viewmenu.ts";
-import { autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, welcomeHTML, welcomeSeen } from "./onboarding.ts";
+import { autoSince, decisionNote, decisionNoteHTML, sinceBannerHTML } from "./onboarding.ts";
 import { checksListHTML } from "./checks.ts";
 import { HELP_TERMS, TERMS, termAttrs, termText, VERDICT_TERM } from "./terms.ts";
 import { mountTips } from "./tooltip.ts";
@@ -150,7 +150,6 @@ export function mountReview(
     shown: new Set<number>(),
     folds: {} as Record<string, boolean>,
     showResolved: false,
-    welcome: false,
     sinceNote: false,
     visit: undefined as VisitPoint | null | undefined,
   };
@@ -249,7 +248,6 @@ export function mountReview(
     });
     if (S.since && !S.data.since) S.since = false;
     if (first) {
-      S.welcome = !welcomeSeen(() => localStorage, S.data.me.name);
       if (autoSince(S.data)) S.since = S.sinceNote = true;
       layout();
       S.panel = S.wide;
@@ -537,7 +535,7 @@ export function mountReview(
     if (!el) return;
     const d = S.data;
     const since = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
-    const html = (S.welcome && d ? welcomeHTML() : "") + since;
+    const html = since;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
 
@@ -1287,8 +1285,7 @@ export function mountReview(
     const st = $("#status");
     if (!st) return;
     const range = S.tab === "code" && S.sel && S.sel.a !== S.sel.b && S.files[S.sel.f]?.rows[S.sel.b] ? S.sel : null;
-    // The welcome card already points to the help: no second tip while it shows.
-    const hint = S.hint && !S.welcome;
+    const hint = S.hint;
     st.hidden = !hint && !range;
     if (st.hidden) return;
     if (hint && !hintMarked && app.clientWidth >= 760) {
@@ -1431,7 +1428,6 @@ export function mountReview(
       ];
       const words = HELP_TERMS.map((k) => `<dt>${esc(TERMS[k].label)}</dt><dd>${esc(termText(k) ?? "")}</dd>`).join("");
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Help" style="width:min(540px,100%)"><div class="mh"><h3>Help</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
-        <div class="hstart"><span>New here? Read the summary, read the code, then decide.</span><span class="sp"></span><button class="btn sm" data-act="welcome-show">Show the welcome card</button></div>
         <h4 class="hsec">Keyboard shortcuts</h4>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
         <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p>
@@ -1829,7 +1825,12 @@ export function mountReview(
     return a ? pointHome(a, S.data) : null;
   }
 
+  /** Where each address of the page was scrolled when the page left it: the back button returns there. */
+  const scrollMemo = new Map<string, number>();
+  const scroller = () => $<HTMLElement>("#doc") ?? diffEl;
   function go(tab: Tab) {
+    const el = scroller();
+    if (el) scrollMemo.set(location.hash, el.scrollTop);
     S.tab = tab;
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
   }
@@ -2420,22 +2421,6 @@ export function mountReview(
       case "close":
         closeLayer();
         break;
-      case "welcome-close":
-        S.welcome = false;
-        setWelcomeSeen(() => localStorage, me().name, true);
-        // The card said where the help is: the one-line tip would repeat it.
-        S.hint = false;
-        markHintSeen();
-        renderWelcome();
-        renderStatus();
-        break;
-      case "welcome-show":
-        S.welcome = true;
-        setWelcomeSeen(() => localStorage, me().name, false);
-        closeLayer();
-        renderWelcome();
-        $<HTMLElement>("#welcome .welcome")?.scrollIntoView({ block: "nearest" });
-        break;
       case "dnote":
         a.closest(".sendw")?.classList.toggle("open");
         break;
@@ -2523,8 +2508,12 @@ export function mountReview(
         break;
       }
       case "att-other": {
-        const input = a.closest(".dother")?.querySelector<HTMLInputElement>(".dother-in");
-        if (input) await pickChoice(Number(a.dataset.i), input.value);
+        // A click in the field only places the cursor; elsewhere on the row, it picks what is typed, or asks for it.
+        if ((e.target as HTMLElement).matches("input")) break;
+        const input = a.querySelector<HTMLInputElement>(".dother-in");
+        if (!input) break;
+        if (input.value.trim()) await pickChoice(Number(a.dataset.i), input.value);
+        else input.focus();
         break;
       }
       case "comp-diff":
@@ -3011,6 +3000,12 @@ export function mountReview(
   document.addEventListener("mouseover", onMouseOver);
   document.addEventListener("mouseup", onMouseUp);
   document.addEventListener("input", onInput);
+  // Leaving a decision's "Other…" field with text in it picks that text, as Enter does.
+  const onChange = (e: Event) => {
+    const el = e.target as HTMLElement;
+    if (el instanceof HTMLInputElement && el.classList.contains("dother-in") && app.contains(el) && el.value.trim() && !S.busy) void pickChoice(Number(el.dataset.i), el.value);
+  };
+  document.addEventListener("change", onChange);
   document.addEventListener("paste", onPaste);
   document.addEventListener("dragover", onDragOver);
   document.addEventListener("dragleave", onDragLeave);
@@ -3052,7 +3047,13 @@ export function mountReview(
       const was = S.tab;
       showTab(tab ?? DEFAULT_TAB);
       if (S.tab === "code" && crumb && crumbMoved) void gotoCode(crumb.file);
-      else if (S.tab !== was || compMoved || crumbMoved) render();
+      else if (S.tab !== was || compMoved || crumbMoved) {
+        render();
+        // Back (or forward) to an address the page left: scroll where it was then.
+        const top = scrollMemo.get(location.hash);
+        const el = scroller();
+        if (top !== undefined && el) el.scrollTop = top;
+      }
     },
     onRemoteChange() {
       // A free answer being typed in a decision's "Other…" is kept in S.otherText, but a reload would take the focus.
@@ -3070,6 +3071,7 @@ export function mountReview(
       document.removeEventListener("mouseover", onMouseOver);
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("input", onInput);
+      document.removeEventListener("change", onChange);
       document.removeEventListener("paste", onPaste);
       document.removeEventListener("dragover", onDragOver);
       document.removeEventListener("dragleave", onDragLeave);

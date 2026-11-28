@@ -42,7 +42,8 @@ export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "pa
 
 export function staleBanner(mv: ManifestView) {
   if (mv.behind <= 0) return "";
-  return `<div class="banner" style="--kc:var(--warning)"><b>Described at version ${mv.current.revision}</b><span>${plural(mv.behind, "commit")} since. The content may no longer match the code.</span></div>`;
+  const came = `${plural(mv.behind, "commit")} came after it`;
+  return `<div class="banner" style="--kc:var(--warning)"><b>The description may be out of date</b><span>The owner wrote this summary for version ${mv.current.revision} of the branch, and ${came}: what it says may not match the code any more.</span></div>`;
 }
 
 const isVideo = (mediaId: string) => ["mp4", "webm"].includes(extOf(mediaId));

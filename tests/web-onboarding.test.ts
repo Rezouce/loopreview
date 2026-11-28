@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { ATTENTION_LEVELS, type Actor, type Comment, type ThreadStatus, type ThreadView, type Verdict } from "../src/core/model.ts";
 import {
-  autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, sinceText, welcomeHTML, welcomeKey, welcomeSeen, type DecisionInput,
+  autoSince, decisionNote, decisionNoteHTML, sinceBannerHTML, sinceText, type DecisionInput,
 } from "../web/onboarding.ts";
 import { ATTENTION_LABEL } from "../src/core/manifest.ts";
 import { HELP_TERMS, KIND_TERM, LEVEL_TERM, STATUS_TERM, TERMS, termAttrs, termText, VERDICT_TERM } from "../web/terms.ts";
@@ -77,36 +77,6 @@ describe("Since my last round on arrival", () => {
   });
 });
 
-describe("the welcome card", () => {
-  const memory = () => {
-    const m = new Map<string, string>();
-    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
-  };
-
-  it("is remembered per viewer", () => {
-    const store = memory();
-    expect(welcomeSeen(() => store, "Ana")).toBe(false);
-    setWelcomeSeen(() => store, "Ana", true);
-    expect(welcomeSeen(() => store, "Ana")).toBe(true);
-    expect(welcomeSeen(() => store, "Bo")).toBe(false);
-    setWelcomeSeen(() => store, "Ana", false);
-    expect(welcomeSeen(() => store, "Ana")).toBe(false);
-    expect(welcomeKey("Ana")).toBe("lr:welcome-seen:Ana");
-  });
-
-  it("shows again when the storage is missing or throws", () => {
-    const broken = () => {
-      throw new Error("SecurityError");
-    };
-    expect(welcomeSeen(broken, "Ana")).toBe(false);
-    expect(() => setWelcomeSeen(broken, "Ana", true)).not.toThrow();
-  });
-
-  it("names the three things to do and can be dismissed", () => {
-    const html = welcomeHTML();
-    for (const s of ["Read the summary", "Read the code", "Decide", 'data-act="welcome-close"']) expect(html).toContain(s);
-  });
-});
 
 function glossary(): Map<string, string> {
   const text = readFileSync(join(root, "GLOSSARY.md"), "utf8").replace(/\r\n/g, "\n");

@@ -477,6 +477,13 @@ describe("UI: Summary screen", () => {
     const away = shut.slice(shut.indexOf('id="fy-attention-0"'));
     expect(away).toContain('<button class="lnk fyhome" data-act="comp-point" data-id="deps" data-i="0" title="Answer it in the component">in Dependencies →</button>');
     expect(away.slice(0, away.indexOf("</div></div>"))).not.toContain("att-pick");
+    // The whole card leads to the point, and carries no point number.
+    expect(shut).toContain('id="fy-attention-0" data-act="comp-point" data-id="deps" data-i="0" title="Answer it in Dependencies"');
+    expect(shut).not.toContain("of the manifest");
+    expect(shut).not.toContain("of the owner's description");
+    // The decision to make is in the list: the callout above does not count it again.
+    expect(shut).not.toContain("decision to make");
+    expect(forYou(v).map((x) => x.text)).toContain("1 decision to make");
     const html = summaryHTML(ctx(v, { expanded: "deps" }));
     const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
     expect(decision).toContain('data-act="att-pick" data-i="0" data-o="1"');
@@ -491,13 +498,13 @@ describe("UI: Summary screen", () => {
     const pick = thread({ target: { type: "attention", index: 0 }, draft: true, comments: [{ body: "I choose: User", draft: true }] });
     const html = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [pick] })));
     expect(html).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="1">');
-    expect(html).toContain('<span class="pill k-warn" title="Sent with your next round">your choice, draft</span>');
-    expect(html).toContain("Your choice is a draft, sent with your next round.");
+    expect(html).toContain('<span class="pill k-warn" title="Your choice is saved and goes to the owner with your next round (the main button at the top)">picked, not sent yet</span>');
+    expect(html).toContain("Your choice is saved: it goes to the owner with your next round.");
     // A pick answers the decision: it is no longer one to make.
     expect(forYou(view({ manifest: manifest({ attention: att }), threads: [pick] })).map((x) => x.text)).not.toContain("1 decision to make");
     const free = thread({ target: { type: "attention", index: 0 }, draft: true, comments: [{ body: "I choose: Nobody", draft: true }] });
     const other = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [free] })));
-    expect(other).toContain('<div class="dopt2 dother sel">');
+    expect(other).toContain('<div class="dopt2 dother sel" data-act="att-other" data-i="0" role="radio" aria-checked="true">');
     expect(other).toContain('value="Nobody"');
     const said = thread({ target: { type: "attention", index: 1 } });
     expect(summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [said] })))).toContain('<span class="pill k-ok">answered</span>');
@@ -509,7 +516,7 @@ describe("UI: Summary screen", () => {
     const old = thread({ target: { type: "attention", index: 0 }, draft: true, comments: [{ body: "I choose: User", draft: true }], pos: { path: "", start: 0, end: 0, outdated: false, missing: true } as ThreadView["pos"] });
     const moved = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [old] })));
     expect(moved).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="0">');
-    expect(moved).not.toContain("your choice, draft");
+    expect(moved).not.toContain("picked, not sent yet");
     // The owner sees the choices, but does not pick against its own choice.
     expect(summaryHTML(ctx({ ...view({ manifest: manifest({ attention: att }) }), me: owner }))).toContain('data-o="1" disabled>');
   });
@@ -609,8 +616,8 @@ describe("UI: Summary screen", () => {
     const blocks = [...html.matchAll(/data-block="([a-z-]+)"/g)].map((x) => x[1]);
     expect(blocks).toEqual(["subject", "for-you", "verification", "components"]);
     expect(at('id="b-summary"')).toBeLessThan(at("<h1>Export CSV</h1>"));
-    expect(at('id="b-summary"')).toBeLessThan(at("Described at version"));
-    expect(at("Described at version")).toBeLessThan(at('data-block="for-you"'));
+    expect(at('id="b-summary"')).toBeLessThan(at("The description may be out of date"));
+    expect(at("The description may be out of date")).toBeLessThan(at('data-block="for-you"'));
     expect(at("<b>For you:</b>")).toBeGreaterThan(at('data-block="for-you"'));
     expect(at('id="b-attention-0"')).toBeLessThan(at('data-block="verification"'));
     expect(at("Screen")).toBeGreaterThan(at('data-block="verification"'));

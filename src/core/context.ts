@@ -715,7 +715,7 @@ function reviewerNext(
   const fixed = toHandle.filter((t) => t.status === "fixed");
   const replies = toHandle.map((t) =>
     t === fixed[0]
-      ? { thread: t.id, action: "resolve", body: "The fix is right." }
+      ? { thread: t.id, action: "resolve" }
       : t === fixed[1]
         ? { thread: t.id, action: "reopen", body: "Still there: …" }
         : { thread: t.id, body: "Your answer to the owner." },

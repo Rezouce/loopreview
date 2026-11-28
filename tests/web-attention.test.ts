@@ -202,10 +202,12 @@ describe("UI: a decision answered at its home", () => {
   it("marks the reviewers who agree with the owner's choice and keeps a free pick in Other", () => {
     const html = choicePickerHTML({ options: ["Agent", "User"], choice: "Agent" }, 3, { draft: "Nobody", sent: null, agreed: ["claude"], editable: false });
     expect(html).toContain('<span class="dtag">owner\'s choice · <span class="av s dav" title="claude: agrees with the choice">c</span></span>');
-    expect(html).toContain('<div class="dopt2 dother sel">');
+    // Not editable: the Other row is not clickable.
+    expect(html).toContain('<div class="dopt2 dother sel" role="radio" aria-checked="true">');
     expect(html).toContain('value="Nobody"');
     expect(html).not.toContain('class="dopt2 sel"');
-    expect(html.match(/ disabled/g)).toHaveLength(4);
+    expect(html).not.toContain("Choose");
+    expect(html.match(/ disabled/g)).toHaveLength(3);
   });
   it("selects the pick the viewer sent once no draft changes it, and keeps a free text being typed", () => {
     const r = { options: ["Agent", "User"], choice: "Agent" };
@@ -213,7 +215,9 @@ describe("UI: a decision answered at its home", () => {
     expect(sent).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="1">');
     expect(sent).toContain("You sent this choice to the owner.");
     const free = choicePickerHTML(r, 0, { draft: null, sent: "Nobody", agreed: [], editable: true });
-    expect(free).toContain('<div class="dopt2 dother sel">');
+    // The whole Other row, its radio included, picks it: no Choose button.
+    expect(free).toContain('<div class="dopt2 dother sel" data-act="att-other" data-i="0" role="radio" aria-checked="true">');
+    expect(free).not.toContain("Choose");
     expect(free).toContain('value="Nobody"');
     // What the viewer is typing wins over the pick in "Other…", and a cleared field stays cleared.
     expect(choicePickerHTML(r, 0, { draft: "Nobody", sent: null, typed: "Nobody at all", agreed: [], editable: true })).toContain('value="Nobody at all"');
@@ -231,8 +235,8 @@ describe("UI: a decision answered at its home", () => {
   });
 
   it("says where a pick leaves the viewer", () => {
-    expect(pickToast("create", false)).toBe("Your choice is a draft, sent with your next round");
-    expect(pickToast("edit", true)).toBe("Your choice is a draft, sent with your next round");
+    expect(pickToast("create", false)).toBe("Choice saved: it goes to the owner with your next round");
+    expect(pickToast("edit", true)).toBe("Choice saved: it goes to the owner with your next round");
     expect(pickToast("delete", false)).toBe("Back to the owner's choice");
     expect(pickToast("delete", true)).toBe("Back to the choice you sent");
   });

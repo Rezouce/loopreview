@@ -119,7 +119,7 @@ function pointAnswered(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">):
 
 /** What an entry says of the viewer's answer: their choice still a draft, or that they answered. */
 function answeredPill(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): string {
-  if (r.kind === "decision" && choiceDraft(v.threads, r.index, v.me)) return '<span class="pill k-warn" title="Sent with your next round">your choice, draft</span>';
+  if (r.kind === "decision" && choiceDraft(v.threads, r.index, v.me)) return '<span class="pill k-warn" title="Your choice is saved and goes to the owner with your next round (the main button at the top)">picked, not sent yet</span>';
   return pointAnswered(v, r) ? '<span class="pill k-ok">answered</span>' : "";
 }
 
@@ -227,6 +227,8 @@ export interface ForYouItem {
   act?: { jump: number } | { tab: "code" | "history" };
   /** The human's own verdict, offered once nothing else is left to them. */
   final?: true;
+  /** The count of decisions to make, which the Decisions and risks list repeats. */
+  decisions?: true;
 }
 
 /** Who reads the Summary: the owner, an agent reviewer, or a human (any viewer who is neither). */
@@ -261,7 +263,7 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
   const waiting = waitingFor({ participants: v.review.participants, threads: v.threads }, v.me).sort((a, b) => a.id - b.id);
   if (who !== "owner") {
     const decisions = rows.filter((r) => r.kind === "decision" && decisionPending(v, r)).length;
-    if (decisions) out.push({ text: `${plural(decisions, "decision")} to make` });
+    if (decisions) out.push({ text: `${plural(decisions, "decision")} to make`, decisions: true });
     if (who === "agent") {
       const att = rows.filter((r) => r.kind === "risk" && attentionPending(r.answer)).length;
       if (att) out.push({ text: `${plural(att, "attention point")} not verified` });
@@ -375,7 +377,9 @@ export function sinceText(c: SinceChanges): string {
  * leads. Without a SummaryCtx, only the lead sentence.
  */
 export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null, ctx?: SummaryCtx): string {
-  const items = forYou(v, rows);
+  // The decisions to make are listed right below, under "Decisions and risks": the callout does not count them again.
+  const listed = !!ctx && !!v.manifest && rows.some((r) => r.kind === "decision" || r.kind === "risk");
+  const items = forYou(v, rows).filter((x) => !(listed && x.decisions));
   const s = v.summary;
   const since = sinceChanges(v, anchor);
   const closed = v.review.state !== "open";
@@ -424,8 +428,9 @@ function hereEntryHTML(ctx: SummaryCtx, r: AttentionRow): string {
 function awayEntryHTML(ctx: SummaryCtx, r: AttentionRow, home: string): string {
   const name = ctx.view.manifest?.current.data.components?.find((c) => c.id === home)?.name ?? home;
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
-  return `<div class="apt att fyaway ${cls}" id="fy-attention-${r.index}"><div class="ahead"><div class="atitle"><span class="attl">${md(pointTitle(r.text).title)}</span></div></div>
-    <div class="ameta">${kindBadge(r)}<button class="lnk fyhome" data-act="comp-point" data-id="${esc(home)}" data-i="${r.index}" title="Answer it in the component">in ${esc(name)} →</button>${answeredPill(ctx.view, r)}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span></div></div>`;
+  // The whole card leads to the point; the "in Component →" button stays for the keyboard.
+  return `<div class="apt att fyaway ${cls}" id="fy-attention-${r.index}" data-act="comp-point" data-id="${esc(home)}" data-i="${r.index}" title="Answer it in ${esc(name)}"><div class="ahead"><div class="atitle"><span class="attl">${md(pointTitle(r.text).title)}</span></div></div>
+    <div class="ameta">${kindBadge(r)}<button class="lnk fyhome" data-act="comp-point" data-id="${esc(home)}" data-i="${r.index}" title="Answer it in the component">in ${esc(name)} →</button>${answeredPill(ctx.view, r)}</div></div>`;
 }
 
 function levelPill(level: AttentionLevel | null) {
@@ -481,7 +486,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string,
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
   const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
   return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
-        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the owner's description">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
+        <div class="ameta">${head}${statePills(r).map(pillHTML).join("")}</div>
         ${body}${acts}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
