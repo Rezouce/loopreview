@@ -8,6 +8,9 @@ import type { Manifest } from "./model.ts";
 /** The longest summary a manifest may carry, and the longest lead cut out of an older one. */
 export const SUMMARY_MAX = 300;
 
+/** The most sentences a published summary may have: it is read by a human before the code. */
+export const SUMMARY_SENTENCES = 2;
+
 export interface SummaryParts {
   /** Markdown shown first: what changes for the user. */
   lead: string;

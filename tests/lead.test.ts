@@ -28,6 +28,26 @@ describe("the summary of a manifest", () => {
     expect(summaryIssues("It also carries 3f771a4 from the base.")).toEqual([expect.stringContaining("no commit in the summary (found 3f771a4)")]);
   });
 
+  it("refuses a summary of more than 2 sentences, without counting dots in numbers, file names or abbreviations", () => {
+    expect(summaryIssues("Exports the list. Opens it in a new tab! Is it fast? Yes.")).toEqual([
+      expect.stringMatching(/^expected at most 2 sentences \(got 4\): say what changes for the user, and move how it is built into details$/),
+    ]);
+    expect(summaryIssues("Exports the list.\n\nOpens it.\n\nCloses it.")).toEqual([expect.stringContaining("got 3")]);
+    for (const s of [
+      "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed.",
+      "Version 2.5 reads the package-lock.json of a branch, e.g. a lockfile bump. It shows 1.5 times more rows, i.e. every change.",
+      "Exports the list",
+    ]) {
+      expect(summaryIssues(s), s).toEqual([]);
+    }
+  });
+
+  it("refuses an lr command in the summary, naming it", () => {
+    expect(summaryIssues("Run lr publish twice and the page updates.")).toEqual([expect.stringMatching(/^no lr command in the summary \(found lr publish\): describe the effect for the user/)]);
+    expect(summaryIssues("The page updates (lr start-reviewing).")).toEqual([expect.stringContaining("found lr start-reviewing")]);
+    expect(summaryIssues("The page updates as the URL changes.")).toEqual([]);
+  });
+
   it("lets plain words through: slashes without an extension, file names alone, numbers and hex-looking words", () => {
     for (const s of [
       "Pick Auto, Unified or Side by side (v2/v3 lockfiles), and/or hide it.",

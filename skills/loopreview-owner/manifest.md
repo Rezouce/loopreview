@@ -5,7 +5,7 @@ format, not its content: reviewers judge whether it is true.
 
 ## What to put in it
 
-- Always a `summary`: what changes for the user, in 2 or 3 sentences, with no code. Put how
+- Always a `summary`: what changes for the user, in at most 2 sentences, with no code. Put how
   it is built in `details`. See "Writing for a human" below.
 - When there is UI: a before and after screenshot of each screen touched, and a video for a
   transition or a flow.
@@ -65,15 +65,15 @@ A `code` review needs at least one commit.
 
 ## Writing for a human
 
-The Summary tab opens on "What changes": your `summary` first, then the review `description`
-under "Context", then `details` folded under "How it's built". A human reads it in a few
-seconds, before any code. Each field has one job:
+The Summary tab opens on the Subject card: the review title, your `summary` under it, the
+review `description` folded under "Why?", then `details` folded under "How it's built". A
+human reads it in a few seconds, before any code. Each field has one job:
 
-- `summary`: what changes for the user, in their words: the screen, the behaviour, the
-  command. 2 or 3 sentences, 300 characters at most, with no code span, file path or commit
-  hash. `lr` refuses the manifest otherwise and says why.
+- `summary`: what changes for the user, in their words: the screen, the behaviour. The
+  effect, not the mechanism. At most 2 sentences and 300 characters, with no code span, `lr`
+  command, file path or commit hash. `lr` refuses the manifest otherwise and says why.
 - `description` (of the review, not the manifest): why the branch exists, the problem it
-  fixes. One or two sentences.
+  fixes. One or two sentences. The human opens it when they want to know why.
 - `details` (markdown, optional): how it is built: modules, functions, data, storage, ADRs,
   commits inherited from a base branch. Write it for the reviewers who will read the code.
 
@@ -81,6 +81,15 @@ Bad (one paragraph for an agent, the user's change lost in the implementation):
 
 ```json
 "summary": "In the Activity tab, threads are now one compact list sorted by urgency. Each row shows the status, the thread id, a one-line title... The list is a self-contained render function (threadListHTML). The branch also carries 3f771a4 (settleScroll in web/scroll.ts)."
+```
+
+Bad too (agent jargon, even with no code): "Dedupes webhook wakeups by the key's last call, and
+adds a needsHuman flag." The human does not know what a wakeup or a key is: say what they see.
+
+Good (the effect for the user, in 2 sentences):
+
+```json
+"summary": "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed."
 ```
 
 Good (the change first, the build folded):
@@ -96,8 +105,8 @@ first sentences, become the lead and the rest is folded.
 ## Format rules
 
 - `version` (1) and `review` (`architecture` or `code`) are required. Everything else is optional.
-- `summary`: 300 characters at most, no code (`` `x` `` or a code block), file path or commit
-  hash. `details`: markdown, not empty; a manifest with `details` needs a `summary`.
+- `summary`: 2 sentences and 300 characters at most, no code (`` `x` `` or a code block), `lr`
+  command, file path or commit hash. `details`: markdown, not empty; a manifest with `details` needs a `summary`.
 - `attention[]`: `text` is required, and `kind` is `decision`, `risk` (the default) or `note`.
   `refs` cites components, files or `path#Symbol`. Start `text` with one short sentence (120
   characters at most) that says what the point is about: the UI shows it as the point's title and

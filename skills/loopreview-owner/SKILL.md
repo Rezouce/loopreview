@@ -31,8 +31,12 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    lr publish --file new-review.json --notify <your contact>
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
-   A human reads the summary first: write it for them, what changes for the user in 2 or 3
-   sentences with no code, and put how it is built in `details` (see manifest.md).
+   A human reads the summary first: write it for them, what changes for the user (the effect,
+   not the mechanism) in at most 2 sentences with no code, and put how it is built in `details`
+   (see "Writing for a human" in manifest.md). Good: "Agents approving is no longer enough: the PR
+   now waits for your approval, unless you switch on auto-approve. An agent woken up late about
+   something already handled is now told that nothing changed." Bad: "Adds `needsHuman` to
+   `src/core/turn.ts` and dedupes webhook wakeups by the key's last call."
    Add `"autoApprove": true` only if the user said they will not review the branch themselves: the
    agents' approval is then enough for the PR. Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
