@@ -25,7 +25,7 @@ export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView,
 export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "path">[], hasDiagrams: boolean) {
   const r = classifyRef(ref, mv, files);
   if (r.kind === "component") {
-    const where = hasDiagrams ? "See the component in the architecture" : "See the component in the summary's reading path";
+    const where = hasDiagrams ? "See the component in the architecture" : "Read the component in the code";
     return `<button class="ref rc" data-act="ref-comp" data-id="${esc(r.id)}" title="${where}">◇ ${esc(r.name)}</button>`;
   }
   if (r.kind === "file") {

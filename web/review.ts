@@ -565,9 +565,7 @@ export function mountReview(
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
       <span class="sp"></span><span class="mut cstep">${esc(stepLabel(d.manifest!, id) ?? "")}</span>${
-        hasDiagrams()
-          ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>`
-          : `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the summary's reading path">Summary ↗</button>`
+        hasDiagrams() ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>` : ""
       }</div></div>`;
   }
 
@@ -1815,13 +1813,13 @@ export function mountReview(
     }
   }
 
+  /** A component link: the component in the architecture when the review has diagrams, its files in the Code tab otherwise. */
   function showComponent(cid: string) {
-    if (hasDiagrams()) S.arch.sel = { type: "component", id: cid };
-    go(hasDiagrams() ? "architecture" : "summary");
+    if (!hasDiagrams()) return readComponent(cid);
+    S.arch.sel = { type: "component", id: cid };
+    go("architecture");
     render();
-    const el = [...app.querySelectorAll<HTMLElement>(".comp[id], .step[id]")].find((x) => x.id === `comp-${cid}`) ?? null;
-    if (hasDiagrams()) el?.scrollIntoView({ block: "center" });
-    else reveal(el);
+    [...app.querySelectorAll<HTMLElement>(".comp[id]")].find((x) => x.id === `comp-${cid}`)?.scrollIntoView({ block: "center" });
   }
 
   function threadStep(d: number) {

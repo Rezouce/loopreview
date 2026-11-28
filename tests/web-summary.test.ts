@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, sinceAnchor, sinceChanges, sinceText, startVisit, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -221,41 +221,6 @@ describe("UI: Summary attention points", () => {
   });
 });
 
-describe("UI: Summary reading path", () => {
-  it("follows the components in order, with their files viewed, then the files outside them", () => {
-    const v = view({
-      manifest: manifest({ components }),
-      files: [file("composer.json", true), file("composer.lock", true), file("docs/a.md"), file("README.md")],
-      codeGroups: [
-        { id: "deps", files: ["composer.json", "composer.lock"] },
-        { id: "docs", files: ["docs/a.md"] },
-        { id: null, files: ["README.md"] },
-      ],
-    });
-    const steps = readingPath(v);
-    expect(steps.map((s) => [s.id, s.paths.length, s.viewed, stepDone(s)])).toEqual([
-      ["deps", 2, 2, true],
-      ["docs", 1, 0, false],
-      [null, 1, 0, false],
-    ]);
-  });
-
-  it("matches files to components itself when the server sent no grouping", () => {
-    const v = view({ manifest: manifest({ components }), files: [file("docs/a.md", true), file("x.ts")] });
-    expect(readingPath(v).map((s) => [s.id, s.paths])).toEqual([
-      ["deps", []],
-      ["docs", ["docs/a.md"]],
-      [null, ["x.ts"]],
-    ]);
-    expect(stepDone(readingPath(v)[0]!)).toBe(false);
-  });
-
-  it("has no steps without components", () => {
-    expect(readingPath(view({ manifest: manifest({ attention }) }))).toEqual([]);
-    expect(readingPath(view())).toEqual([]);
-  });
-});
-
 describe("UI: Summary visits", () => {
   const at = (min: number) => new Date(Date.parse("2026-11-20T10:00:00Z") + min * 60_000).toISOString();
 
@@ -426,7 +391,7 @@ describe("UI: Summary for you", () => {
 
 describe("UI: Summary screen", () => {
 
-  it("shows the description, the manifest summary, the attention points and the reading path", () => {
+  it("shows the description, the manifest summary and the attention points, without a reading path", () => {
     const v = view({
       manifest: manifest({ summary: "Bumps **Symfony**.", attention, components }),
       files: [file("composer.json"), file("docs/a.md", true)],
@@ -440,15 +405,13 @@ describe("UI: Summary screen", () => {
     expect(html).toContain("· open</button>");
     expect(html).not.toContain("no thread");
     expect(html).not.toContain(">no answer<");
-    expect(html).toContain('data-act="read-code" data-id="deps"');
-    expect(html).toContain('id="comp-docs"');
-    expect(html).toContain("1/2 viewed");
+    expect(html).not.toContain("Reading path");
+    expect(html).not.toContain("1/2 viewed");
+    expect(html).not.toContain("reading path");
     expect(html).toContain("Comment on the whole review");
     expect(html).not.toContain('id="b-review"');
     expect(html).not.toContain("Architecture</button> tab");
-    expect(c.seen).toContain(JSON.stringify({ type: "component", id: "deps" }));
-    expect(html).toContain('aria-label="Comment on Dependencies"');
-    expect(html).toContain(`title="See the component in the summary's reading path">◇ Dependencies`);
+    expect(html).toContain('title="Read the component in the code">◇ Dependencies');
   });
 
   it("puts the decisions first, under To decide, and folds the owner's notes apart", () => {
@@ -545,8 +508,7 @@ describe("UI: Summary screen", () => {
     expect(html).toContain("<b>For you:</b>");
     expect(html).toContain("Why: users asked.");
     expect(html).toContain("No manifest");
-    expect(html).toContain("1/2 viewed");
-    expect(html).toContain("No components described");
+    expect(html).not.toContain("Reading path");
   });
 
   it("shows no Whole review section, whatever the threads on the whole review", () => {
