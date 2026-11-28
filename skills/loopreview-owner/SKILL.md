@@ -48,7 +48,9 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    file. Follow it. A point answered "not verified" is still open: check it yourself, or tell the
    user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
-   `dispute` with why, or a plain reply). Add a new manifest when the code changed notably.
+   `dispute` with why, or a plain reply). Add a new manifest when the code changed notably, and a
+   `message` for what the human should know about this publication (main merged in, commits
+   inherited from another branch, a step you could not run): it is not an attention point.
    - Answer every thread, duplicates included.
    - When two reviewers disagree, choose, and say why in both threads.
    - A thread that needs a decision only the user can make: ask the user before answering.

@@ -116,7 +116,6 @@ describe("UI: Summary attention points", () => {
       { text: "verified", cls: "k-ok" },
     ]);
     expect(statePills({ kind: "decision", threads: [], answer: "not-verified" })).toEqual([{ text: "doubts the choice", cls: "k-warn" }]);
-    expect(statePills({ kind: "note", threads: [], answer: null })).toEqual([]);
   });
 
   it("leads each point with its title and folds the rest, its refs and its answers until the viewer opens it", () => {
@@ -186,7 +185,7 @@ describe("UI: Summary attention points", () => {
     expect(riskState(view())).toBeNull();
   });
 
-  it("counts neither notes nor the agents' answers to a decision in For you: the decision waits for the human", () => {
+  it("leaves an old note out, and counts not the agents' answers to a decision in For you: the decision waits for the human", () => {
     const att = [
       { kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" },
       { kind: "note" as const, text: "Parallel branch." },
@@ -198,7 +197,7 @@ describe("UI: Summary attention points", () => {
     });
     const v = view({ manifest: manifest({ attention: att }), attention: [verified(0), { ...verified(1), answers: [] }, verified(2)] });
     const rows = attentionRows(v);
-    expect(rows.map((r) => [r.kind, r.answer])).toEqual([["decision", "verified"], ["note", null], ["risk", "verified"]]);
+    expect(rows.map((r) => [r.index, r.kind, r.answer])).toEqual([[0, "decision", "verified"], [2, "risk", "verified"]]);
     expect(forYou(v).map((x) => x.text)).toEqual(["1 decision to make"]);
     expect(decisionPending(v, rows[0]!)).toBe(true);
     // A thread of the viewer's on it, or a round of theirs after the manifest, settles it.
@@ -413,7 +412,7 @@ describe("UI: Summary screen", () => {
     expect(html).toContain('title="Read the component in the code">◇ Dependencies');
   });
 
-  it("puts the decisions first, under To decide, and folds the owner's notes apart", () => {
+  it("puts the decisions first, under To decide, and shows an old owner's note nowhere", () => {
     const kinds = [
       { level: "risk" as const, text: "composer.lock updates 59 packages." },
       { kind: "note" as const, text: "Other agents edit web/review.ts at the same time." },
@@ -424,22 +423,23 @@ describe("UI: Summary screen", () => {
     const at = (s: string) => html.indexOf(s);
     expect(at("To decide")).toBeGreaterThan(-1);
     expect(at("To decide")).toBeLessThan(at("Attention points"));
-    expect(at("Attention points")).toBeLessThan(at("Owner's notes"));
+    expect(html).not.toContain("Owner's notes");
+    expect(html).not.toContain("Other agents");
+    expect(html).not.toContain('id="b-attention-1"');
     expect(at('id="b-attention-2"')).toBeLessThan(at('id="b-attention-0"'));
     expect(html).toContain('<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">1000px</span><span class="pill k-ok">owner\'s choice</span></li>');
     expect(html).toContain('<li><span class="dmark" aria-hidden="true"></span><span class="dtext">1200px</span></li>');
     expect(html).toContain("No choice from the owner: you decide.");
-    // data-keep: a render (an agent publishing, a note unfolded) keeps the card as the viewer left it.
-    expect(html).toContain('<details class="card snotes" data-keep="notes">');
-    const note = html.slice(at('id="b-attention-1"'));
-    expect(note.slice(0, note.indexOf("</div></div>") + 1)).not.toContain("no answer");
     expect(html).not.toContain("no answer");
     expect(html).toContain(`data-target="${JSON.stringify({ type: "attention", index: 2 }).replace(/"/g, "&quot;")}"`);
   });
 
-  it("opens the owner's notes when one of them has a thread", () => {
+  it("shows an old owner's note nowhere among the points, even with a thread on it", () => {
     const v = view({ manifest: manifest({ attention: [{ kind: "note", text: "Machine load." }] }), threads: [thread({ target: { type: "attention", index: 0 } })] });
-    expect(summaryHTML(ctx(v))).toContain('<details class="card snotes" data-keep="notes" open>');
+    expect(attentionRows(v)).toEqual([]);
+    const html = summaryHTML(ctx(v));
+    expect(html).not.toContain("Machine load.");
+    expect(html).not.toContain("snotes");
   });
 
   it("words an agent's answer to a decision as an opinion on the choice, and keeps verified for a risk", () => {
