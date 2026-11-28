@@ -775,15 +775,6 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .apt .dopts, .apt .dnone { margin-left: 16px; }
 .att.acode .atitle { font-size: 12.5px; padding: 1px 0; }
 @media (max-width: 640px) { .acbtn .cbl { display: none; } .acbtn { padding: 0 7px; } }
-.steps { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
-.step { padding: 6px 0; border-top: 1px solid var(--border); min-width: 0; }
-.step:first-child { border-top: 0; }
-.step .srh { font-size: 12.5px; }
-.sdot { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 600; border: 1px solid var(--border); color: var(--muted); }
-.step.done .sdot { background: var(--success); border-color: var(--success); color: #fff; }
-.sname { font-weight: 600; text-align: left; overflow-wrap: anywhere; min-width: 0; }
-.sname:not(:disabled):hover { color: var(--brand-fg); text-decoration: underline; }
-.step.done .sname { color: var(--muted); }
 @media (max-width: 900px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
 .scol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .sdecide { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
