@@ -166,12 +166,13 @@ export function summaryIssues(summary: string): string[] {
   return out;
 }
 
-const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+/;
+// A list item at any depth: a nested item is one more thing said.
+const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s+/;
 
 /**
  * The sentences of a summary. Each paragraph, list item and line counts as at least one, so that a list or lines with
- * no full stop do not slip past the limit. A line that is indented or starts in lowercase continues the line before
- * (a sentence wrapped by hand). A code block is left out: it has its own error.
+ * no full stop do not slip past the limit. A line that is indented, or whose first letter or digit is not a
+ * capital, continues the line before (a sentence wrapped by hand). A code block is left out: it has its own error.
  */
 function countSentences(s: string): number {
   const units: string[] = [];
@@ -183,7 +184,8 @@ function countSentences(s: string): number {
     }
     const item = LIST_ITEM.test(raw);
     const line = raw.replace(LIST_ITEM, "").trim();
-    if (joinable && !item && (/^\s/.test(raw) || /^\p{Ll}/u.test(line))) units[units.length - 1] += " " + line;
+    const capital = /^\p{Lu}/u.test(/[\p{L}\p{N}]/u.exec(line)?.[0] ?? "");
+    if (joinable && !item && (/^\s/.test(raw) || !capital)) units[units.length - 1] += " " + line;
     else units.push(line);
     joinable = true;
   }

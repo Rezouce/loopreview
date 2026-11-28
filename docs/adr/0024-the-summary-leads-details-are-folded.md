@@ -55,6 +55,7 @@ button.
 The summary is now at most 2 sentences. A sentence ends at ".", "!" or "?" followed by a space, counted as
 for the cut above, so dots in numbers, file names and common abbreviations ("e.g.") do not count. Each
 paragraph, list item and line counts as at least one sentence, so that a list does not slip past the limit;
-a line that is indented or starts in lowercase continues the one before, as a sentence wrapped by hand. An `lr`
+a line that is indented, or does not start with a capital, continues the one before, as a sentence wrapped
+by hand. A nested list item counts at any depth. An `lr`
 command ("lr publish") is refused like code: it is how the owner works, not what the user sees. As before,
 the rules hold for publishing only, and stored summaries of 3 sentences are read as they are (ADR 0011).

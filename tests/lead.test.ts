@@ -45,6 +45,9 @@ describe("the summary of a manifest", () => {
     ).toEqual([]);
     expect(summaryIssues("The export:\n- adds CSV and\n  JSON")).toEqual([]);
     expect(summaryIssues("The export:\n- adds CSV and\n  JSON\n- opens a tab")).toEqual([expect.stringContaining("got 3")]);
+    expect(summaryIssues("Exports the list as CSV in about\n2 seconds instead of 10. It opens in a\n(new) tab.")).toEqual([]);
+    // A nested item counts, at any depth.
+    expect(summaryIssues("The export:\n- formats:\n    - CSV\n    - JSON\n\t- XML")).toEqual([expect.stringContaining("got 5")]);
     for (const s of [
       "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed.",
       "Version 2.5 reads the package-lock.json of a branch, e.g. a lockfile bump. It shows 1.5 times more rows, i.e. every change.",
