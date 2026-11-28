@@ -101,6 +101,10 @@ Each field has one job:
 - the components: how it is built, in each component's `summary` and `changes` and in the `note`
   of its key files (see "Cutting components" below). Commits inherited from another branch go in
   the review `description`, or in the `message` of a later publication.
+- Component `name`s, attention point titles, media and diagram titles: plain words a human
+  understands without the code ("Duplicate notifications", not "seen fingerprint"). Keep
+  identifiers (function, field, flag names) for the components' `changes`, `symbols` and the text
+  after a point's first sentence.
 
 Bad (one paragraph for an agent, the user's change lost in the implementation):
 

@@ -106,9 +106,9 @@ export interface BlockCtx {
 }
 
 export function noManifestHTML(reviewId: number, what: string) {
-  return `<div class="empty"><h3>No manifest yet</h3>
-    <p>${esc(what)} comes from the manifest the owner publishes with <code class="mono">lr publish</code> (review #${reviewId}):
+  return `<div class="empty"><h3>The owner has not described this branch yet</h3>
+    <p>${esc(what)} comes from the owner's description of the branch (review #${reviewId}):
     summary, before/after screenshots, attention points, components and diagrams.</p>
-    <p>The format and a full example are in the <code class="mono">loopreview-owner</code> skill (<code class="mono">lr install-skills</code>). Meanwhile, the code can be read in the
+    <p>Meanwhile, the code can be read in the
     <button class="lnk" data-act="tab" data-tab="code">Code</button> tab.</p></div>`;
 }

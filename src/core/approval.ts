@@ -196,13 +196,13 @@ export function decide(
   const always: ReadinessReason[] = [];
   const last = lastPublication(r);
   if (last && last.scope === "architecture") {
-    always.push({ code: "architecture", text: "the last publication is an architecture review: publish the code (review: \"code\")" });
+    always.push({ code: "architecture", text: "the published version is up for an architecture review only: publish the code (review: \"code\")" });
   }
   if (counts.headLost) {
     const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
     always.push({
       code: "head-lost",
-      text: `the branch no longer contains the published head (${head}, reset or rebase since the publication): publish the current state (lr publish)`,
+      text: `the branch no longer contains the reviewed commit (${head}, reset or rebase since it was published): publish the current state (lr publish)`,
     });
   }
   if (counts.unpublished) always.push({ code: "unpublished", text: unpublishedText(counts.unpublished) });
@@ -266,22 +266,22 @@ export interface ApprovalRefusal {
 }
 
 export const alreadyApprovedText = (approver: string, me: string, n: number) =>
-  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? `publication ${n}` : "this review"}.`;
+  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? "the published version" : "this review"}.`;
 
 export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approver: string | null; me: string; drafts: number }): ApprovalRefusal | null {
-  if (!o.publications) return { code: "no-publication", text: `Review #${o.id} has no owner publication: submit your round with the Approve verdict.` };
-  if (o.seen === null) return { code: "unknown-publication", text: `Unknown publication in review #${o.id}: reload the page.` };
+  if (!o.publications) return { code: "no-publication", text: `The owner has not published anything to review in #${o.id} yet: submit your round with the Approve verdict.` };
+  if (o.seen === null) return { code: "unknown-publication", text: `Unknown version of review #${o.id}: reload the page.` };
   if (o.seen !== o.publications) {
     return {
       code: "stale-publication",
-      text: `The owner has published since: review publication ${o.publications} before approving (you saw publication ${o.seen}).`,
+      text: `The owner has published a new version since you loaded the page: reload it and review the new version before approving.`,
     };
   }
   if (o.architecture) {
     return {
       code: "architecture",
       text:
-        "The last publication is an architecture review: a human approval there does not count for the code. " +
+        "The published version is up for an architecture review only: a human approval there does not count for the code. " +
         "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
     };
   }

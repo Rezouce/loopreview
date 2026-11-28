@@ -42,7 +42,7 @@ describe("approval rule (decide)", () => {
     round(r, human, { verdict: "approve" });
     expect(decide(r, { ...none, blocking: 2 })).toMatchObject({ ready: true, approvedBy: ["Human"] });
     expect(decide(r, { ...none, unpublished: 1 }).notReady).toBe("1 commit not yet published by the owner");
-    expect(decide(r, { ...none, headLost: true }).notReady).toMatch(/^the branch no longer contains the published head \(aaaaaaaa, reset or rebase/);
+    expect(decide(r, { ...none, headLost: true }).notReady).toMatch(/^the branch no longer contains the reviewed commit \(aaaaaaaa, reset or rebase/);
     verdict(r, a, "approve");
     round(r, human, { verdict: "changes" });
     expect(decide(r, none)).toMatchObject({ ready: false, notReady: "Human (human) requested changes", approvedBy: ["reviewer 1"] });
@@ -86,7 +86,7 @@ describe("approval rule (decide)", () => {
     verdict(r, a, "approve", arch, { scope: "architecture" });
     round(r, human, { verdict: "approve", scope: "architecture" });
     expect(decide(r, none)).toMatchObject({ ready: false, approvedBy: ["reviewer 1"] });
-    expect(decide(r, none).notReady).toContain("the last publication is an architecture review: publish the code");
+    expect(decide(r, none).notReady).toContain("the published version is up for an architecture review only: publish the code");
     publish(r);
     expect(decide(r, none)).toMatchObject({ ready: false, approvedBy: [], notReady: "waiting for approval from reviewer 1" });
   });
@@ -190,11 +190,11 @@ describe("approval preconditions (approvalRefusal)", () => {
     expect(code({ seen: null, drafts: 1 })).toBe("unknown-publication");
     expect(approvalRefusal({ ...ok, seen: 1, architecture: true })).toEqual({
       code: "stale-publication",
-      text: "The owner has published since: review publication 2 before approving (you saw publication 1).",
+      text: "The owner has published a new version since you loaded the page: reload it and review the new version before approving.",
     });
     expect(code({ architecture: true, drafts: 1 })).toBe("architecture");
-    expect(approvalRefusal({ ...ok, approver: "Human Test", drafts: 1 })).toEqual({ code: "already-approved", text: "You have already approved publication 2." });
-    expect(approvalRefusal({ ...ok, approver: "Alice" })?.text).toBe("Alice (human) has already approved publication 2.");
+    expect(approvalRefusal({ ...ok, approver: "Human Test", drafts: 1 })).toEqual({ code: "already-approved", text: "You have already approved the published version." });
+    expect(approvalRefusal({ ...ok, approver: "Alice" })?.text).toBe("Alice (human) has already approved the published version.");
     expect(alreadyApprovedText("Human Test", "Human Test", 0)).toBe("You have already approved this review.");
     expect(approvalRefusal({ ...ok, drafts: 1 })?.text).toContain("You have 1 draft: send it");
     expect(approvalRefusal({ ...ok, drafts: 2 })?.text).toContain("You have 2 drafts: send them");

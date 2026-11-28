@@ -55,7 +55,7 @@ export function missingProofText(owner: boolean): string {
 export function proofBadges(s: ProofState): { text: string; cls: string; title?: string; tid?: number }[] {
   const out: { text: string; cls: string; title?: string; tid?: number }[] = [];
   if (s.reproducedBy.length) {
-    out.push({ text: `✓ reproduced by ${s.reproducedBy.map((x) => x.name).join(", ")}`, cls: "k-ok", title: s.reproducedBy.map((x) => `${x.name} on revision ${x.revision}`).join("; ") });
+    out.push({ text: `✓ reproduced by ${s.reproducedBy.map((x) => x.name).join(", ")}`, cls: "k-ok", title: s.reproducedBy.map((x) => `${x.name} on version ${x.revision}`).join("; ") });
   }
   for (const x of s.failedBy) out.push({ text: `✗ not reproduced by ${x.name}`, cls: "k-fix", title: x.note ?? undefined });
   if (!s.reproducedBy.length && !s.failedBy.length) out.push({ text: "not reproduced", cls: "k-none", title: "No reviewer said they reproduced it yet" });
@@ -81,7 +81,7 @@ function runHTML(side: "base" | "head", run: ProofRun | undefined, branch: strin
 
 function proofBodyHTML(ctx: VerificationCtx, p: ProofItem): string {
   if (p.kind === "media") {
-    if (!p.media) return '<div class="mut">The media item of this proof is missing from the manifest.</div>';
+    if (!p.media) return '<div class="mut">The owner removed the media item of this proof from the description.</div>';
     return `${mediaBodyBox(p.media, ctx.mediaUrl, ctx.media ?? NO_MEDIA_STATE)}${p.media.caption ? `<div class="desc vcap">${md(p.media.caption)}</div>` : ""}`;
   }
   if (p.kind === "test") {
@@ -112,7 +112,7 @@ function checksHTML(m: VerificationModel, open: boolean, separate: boolean): str
   const toggle = hasOutput
     ? ` · <button class="lnk" data-act="fold" data-key="${VCHECKS_FOLD}" aria-expanded="${open}" aria-controls="vchecks-out">${open ? "hide output" : "output"}</button>`
     : "";
-  const where = `<span class="mut vwhere">project checks${m.checksRevision ? ` on revision ${m.checksRevision}` : ""}${failed ? ` · ${plural(failed, "failure")}` : ""}${toggle}</span>`;
+  const where = `<span class="mut vwhere">project checks${m.checksRevision ? ` on version ${m.checksRevision}` : ""}${failed ? ` · ${plural(failed, "failure")}` : ""}${toggle}</span>`;
   const out = open && hasOutput
     ? `<div class="vchout" id="vchecks-out">${m.checks
         .map((c) => `<div class="vchone"><b>${esc(c.name)}</b>${c.command ? ` <code class="mono">${esc(c.command)}</code>` : ""}${c.output ? `<pre class="vout">${esc(c.output)}</pre>` : ""}</div>`)
