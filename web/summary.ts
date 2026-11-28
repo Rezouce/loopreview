@@ -394,11 +394,10 @@ export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPo
       ? `<b>Nothing blocks the <button class="lnk" data-act="tab" data-tab="history">PR</button>:</b> ${!items.length ? "approve or request changes" : items.some((x) => x.final) ? list : `${list}, then approve or request changes`}.`
       : items.length
       ? `<b>For you:</b> ${items.map(itemHTML).join(", ")}.`
-      : s.readyForPr
-        ? `<b>Nothing left for you:</b> the review is <button class="lnk" data-act="tab" data-tab="history">ready for PR</button>.`
-        : "<b>Nothing left for you</b> for now.";
+      : // Nothing to do: no callout to say so, the header already shows where the review stands.
+        "";
   const sinceLine = since ? `<div class="mut fysince">Since your last visit (${ago(anchor!.at)}): ${esc(sinceText(since))}.</div>` : "";
-  const callout = `<div class="foryou" style="--kc:var(--${tone})"><div>${lead}</div>${sinceLine}</div>`;
+  const callout = lead || sinceLine ? `<div class="foryou" style="--kc:var(--${tone})">${lead ? `<div>${lead}</div>` : ""}${sinceLine}</div>` : "";
   const kinds = rowsByKind(rows);
   const points = [...kinds.decision, ...kinds.risk];
   if (!ctx || !v.manifest || !points.length) return callout;

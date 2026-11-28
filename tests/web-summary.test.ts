@@ -356,9 +356,9 @@ describe("UI: Summary for you", () => {
     expect(forYouHTML(viewed, [], null)).toContain("PR</button>:</b> <span>approve or request changes</span>.");
     // Once the human approved, nothing is left to them.
     const approved = { ...viewed, review: { ...viewed.review, rounds: [{ author: me, verdict: "approve", at: "2026-11-22T10:00:00Z", revision: 2 } as Round] } };
-    expect(forYouHTML(approved, [], null)).toContain('<b>Nothing left for you:</b> the review is <button class="lnk" data-act="tab" data-tab="history">ready for PR</button>.');
-    // The owner keeps the plain message.
-    expect(forYouHTML({ ...viewed, me: owner }, [], null)).toContain("Nothing left for you:");
+    // Nothing left to do: no callout says so (the header shows where the review stands).
+    expect(forYouHTML(approved, [], null)).toBe("");
+    expect(forYouHTML({ ...viewed, me: owner }, [], null)).toBe("");
   });
 
   it("tells a human it is their turn once the agents approved and only their approval is missing", () => {
@@ -392,13 +392,15 @@ describe("UI: Summary for you", () => {
     expect(html).toContain("Since your last visit");
     expect(html).toContain("version 2");
     const done = forYouHTML({ ...view({ summary: { readyForPr: true } }), me: owner }, [], null);
-    expect(done).toContain("Nothing left for you");
-    expect(done).toContain('data-tab="history">ready for PR');
-    expect(done).not.toContain("Since your last visit");
+    expect(done).toBe("");
+    // The since line still shows alone when nothing is left to do.
+    const sinceOnly = forYouHTML({ ...view({ summary: { readyForPr: true } }), me: owner }, [], { at: "2026-11-19T10:00:00Z", revision: 1 });
+    expect(sinceOnly).toContain("Since your last visit");
+    expect(sinceOnly).not.toContain("<b>");
     const quiet = forYouHTML(view({ files: [file("a.ts")] }), [], { at: "2099-01-01T00:00:00Z", revision: 2 });
     expect(quiet).toContain("<b>For you:</b>");
     expect(quiet).not.toContain("Since your last visit");
-    expect(forYouHTML({ ...view(), me: owner }, [], null)).toContain("<b>Nothing left for you</b> for now.");
+    expect(forYouHTML({ ...view(), me: owner }, [], null)).toBe("");
     expect(forYouHTML(view({ state: "closed" }), [], null)).toContain("The review is closed.");
   });
 });
@@ -593,9 +595,8 @@ describe("UI: Summary screen", () => {
   it("leaves component threads to the Architecture tab when there are diagrams", () => {
     const v = view({ manifest: manifest({ components, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) });
     const c = ctx(v, { hasDiagrams: true });
-    const html = summaryHTML(c);
+    summaryHTML(c);
     expect(c.seen).not.toContain(JSON.stringify({ type: "component", id: "deps" }));
-    expect(html).toContain('data-tab="architecture">Architecture</button> tab');
     const opened = ctx({ ...v, manifest: manifest({ components, attention, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) }, { hasDiagrams: true, folds: { "att-0": true }, expanded: "deps" });
     expect(summaryHTML(opened)).toContain('title="Open the component">◇ Dependencies');
     expect(opened.seen).not.toContain(JSON.stringify({ type: "component", id: "deps" }));
@@ -614,7 +615,6 @@ describe("UI: Summary screen", () => {
     expect(at('id="b-attention-0"')).toBeLessThan(at('data-block="verification"'));
     expect(at("Screen")).toBeGreaterThan(at('data-block="verification"'));
     expect(at('data-block="components"')).toBeGreaterThan(at("Screen"));
-    expect(at("Architecture</button> tab")).toBeGreaterThan(at('data-block="components"'));
     expect(html).not.toContain("sgrid");
   });
 

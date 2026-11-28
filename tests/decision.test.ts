@@ -368,13 +368,8 @@ describe("create the PR", () => {
       repo.git("remote", "add", "origin", bare);
       repo.git("push", "-q", "-u", "origin", "main", "feat");
       expect((await ok("POST", `${R()}/pr/preview`)).notPushed).toBeNull();
-      const created = await ok("POST", `${R()}/pr`);
-      expect(created).toEqual({ url: "https://github.com/acme/app/pull/7", share: { remote: "origin" } });
-      expect(ghCalls).toHaveLength(1);
-      expect(ghCalls[0]!.args.slice(0, 8)).toEqual(["pr", "create", "--base", "main", "--head", "feat", "--title", "Export CSV"]);
-      expect(ghCalls[0]!.body).toBe(preview.body);
-      expect(repo.git("ls-remote", bare, `refs/loopreview/${owner.review.uid}`)).toContain(owner.review.uid);
 
+      const reply = ghReply;
       ghReply = { status: null, stdout: "", stderr: "", error: Object.assign(new Error("spawn gh ENOENT"), { code: "ENOENT" }) };
       const missing = await call("POST", `${R()}/pr`);
       expect(missing.status).toBe(503);
@@ -383,6 +378,37 @@ describe("create the PR", () => {
       const exists = await call("POST", `${R()}/pr`);
       expect(exists.status).toBe(502);
       expect(exists.json.error).toContain("already exists");
+      expect((await view()).summary.pr).toBeNull();
+      ghCalls = [];
+      ghReply = reply;
+
+      const created = await ok("POST", `${R()}/pr`);
+      expect(created).toEqual({ url: "https://github.com/acme/app/pull/7", share: { remote: "origin" } });
+      expect(ghCalls).toHaveLength(1);
+      expect(ghCalls[0]!.args.slice(0, 8)).toEqual(["pr", "create", "--base", "main", "--head", "feat", "--title", "Export CSV"]);
+      expect(ghCalls[0]!.body).toBe(preview.body);
+      expect(repo.git("ls-remote", bare, `refs/loopreview/${owner.review.uid}`)).toContain(owner.review.uid);
+      // The review keeps its PR: the page shows its link and offers no second one.
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/7" });
+      const again = await call("POST", `${R()}/pr/preview`);
+      expect(again.status).toBe(409);
+      expect(again.json.error).toContain("already has its pull request: https://github.com/acme/app/pull/7");
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("records the pull request gh says is already open for the branch", async () => {
+    await ok("POST", `${R()}/approve`, await seen());
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "-u", "origin", "main", "feat");
+      ghReply = { status: 1, stdout: "", stderr: 'a pull request for branch "feat" into branch "main" already exists:\nhttps://github.com/acme/app/pull/3\n' };
+      const found = await ok("POST", `${R()}/pr`);
+      expect(found).toEqual({ url: "https://github.com/acme/app/pull/3", existing: true, share: { remote: "origin" } });
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/3" });
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }

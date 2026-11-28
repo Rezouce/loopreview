@@ -382,6 +382,21 @@ describe("participants and relaunch", () => {
     expect(a.autoApprove).toBeUndefined();
   });
 
+  it("shares the pull request, and the first one recorded wins on every side", () => {
+    const a = review();
+    a.pr = { url: "https://github.com/acme/app/pull/7", at: at(5) };
+    const s = parseSnapshot(snapshotFiles(snap(a)));
+    expect(s.review.pr).toEqual(a.pr);
+    expect(reviewFromSnapshot(3, s).pr).toEqual(a.pr);
+    expect(parseSnapshot(snapshotFiles(snap(review()))).review).not.toHaveProperty("pr");
+    const b = review();
+    b.pr = { url: "https://github.com/acme/app/pull/8", at: at(9) };
+    mergeInto(b, s);
+    expect(b.pr).toEqual(a.pr);
+    mergeInto(a, parseSnapshot(snapshotFiles(snap(review()))));
+    expect(a.pr).toEqual({ url: "https://github.com/acme/app/pull/7", at: at(5) });
+  });
+
   it("exports participants and the relaunch, with the authors' pid", () => {
     const a = review();
     a.participants = [rev1, owner];

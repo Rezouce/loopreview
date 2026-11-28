@@ -23,7 +23,7 @@ import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -191,7 +191,9 @@ export function mountReview(
     return {};
   }
   const visitNow = (): VisitPoint => ({ at: new Date().toISOString(), revision: S.data!.summary.revision });
-  const openCount = () => threads().filter((t) => !t.draft && t.status !== "resolved").length;
+  /** The threads on lines of code: the Code tab and its comments panel list only these. */
+  const codeThreads = () => threads().filter((t) => !t.target);
+  const openCount = () => codeThreads().filter((t) => !t.draft && t.status !== "resolved").length;
 
   async function load(first = false) {
     const keepScroll = diffEl?.scrollTop ?? 0;
@@ -451,7 +453,9 @@ export function mountReview(
   function renderTop() {
     const d = S.data!;
     const s = d.summary;
-    const tot = d.files.length;
+    const plus = d.files.reduce((n, f) => n + f.additions, 0);
+    const minus = d.files.reduce((n, f) => n + f.deletions, 0);
+    const stats = `<span class="dstat" title="${plural(d.files.length, "file")} changed"><span class="plus">+${plus}</span> <span class="minus">−${minus}</span></span>`;
     const arch = ARCH_PILL[s.architecture.state];
     const pills = [
       d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
@@ -472,13 +476,13 @@ export function mountReview(
     const refocus = focused && `[data-act="${focused.dataset.act}"]${focused.dataset.v ? `[data-v="${focused.dataset.v}"]` : ""}${focused.dataset.mode ? `[data-mode="${focused.dataset.mode}"]` : ""}`;
     $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a>${worktreeTag(ctx.worktree)}<span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
-      <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
+      <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${stats}${pills}
       <span class="sp"></span>${participantChipsHTML(d)}
       ${sendHTML()}</div>
     <div class="t2">
-      <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${tabBtn("code", "Code", String(tot))}${
+      <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${
         hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
-      }${tabBtn("history", "History", "")}</div>
+      }${tabBtn("code", "Code", cnt(codeThreads().filter((t) => !t.draft && t.status !== "resolved").length))}${tabBtn("history", "History", "")}</div>
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
@@ -1249,7 +1253,8 @@ export function mountReview(
     }
     p.hidden = false;
     p.classList.toggle("float", !S.wide);
-    const all = threads();
+    // The Code tab's panel lists the threads on code; the others are read in the Summary, Architecture and History tabs.
+    const all = codeThreads();
     const tabs: [typeof S.panelTab, string, ThreadView[]][] = [
       ["all", "All", all],
       ["mine", "My round", all.filter(hasMyDraft)],
@@ -1265,15 +1270,10 @@ export function mountReview(
         ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
         <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
-    for (const section of PANEL_SECTIONS) {
-      const group = list.filter((t) => t.target && panelSection(t.target, hasDiagrams()) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
-      if (group.length) h += `<div class="pgroup sans">${section}</div>${group.map(item).join("")}`;
-    }
-    const lined = list.filter((t) => !t.target);
-    const paths = [...new Set(lined.map((t) => t.pos.path))].sort();
+    const paths = [...new Set(list.map((t) => t.pos.path))].sort();
     for (const path of paths) {
       h += `<div class="pgroup">${esc(path)}</div>`;
-      h += lined.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start).map(item).join("");
+      h += list.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start).map(item).join("");
     }
     p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span><button class="x" data-act="panel" aria-label="Close the comments panel" title="Close (reopen it from the View menu)">✕</button></div>
       <div class="ptabs">${tabs.map(([k, l, a]) => `<button class="ptab${S.panelTab === k ? " on" : ""}" data-act="ptab" data-k="${k}">${l} ${a.length}</button>`).join("")}</div>
@@ -1448,7 +1448,7 @@ export function mountReview(
         const link = /^https?:\/\//.test(p.created.url)
           ? `<a href="${esc(p.created.url)}" target="_blank" rel="noreferrer noopener">${esc(p.created.url)}</a>`
           : `<span class="mono">${esc(p.created.url || "(gh gave no URL)")}</span>`;
-        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>Pull request created</b><span>${link}</span></div>${shared}
+        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>${p.created.existing ? "Pull request already open" : "Pull request created"}</b><span>${link}</span></div>${shared}
           <div class="mf"><span class="sp"></span><button class="btn pri" data-act="close">Close</button></div>`;
       } else if (p.error && !p.preview) {
         content = `<div class="banner" style="--kc:var(--destructive);margin-top:12px"><b>Cannot create the PR</b><span>${esc(p.error)}</span></div>
@@ -1505,6 +1505,9 @@ export function mountReview(
   function scrollToEl(el: Element | null, pad = 70, center = false) {
     if (!el || !diffEl) return;
     const box = diffEl;
+    // A file off screen is not laid out (content-visibility: auto) and keeps an estimated height: near the end of
+    // the diff, the scroll stops at that estimate, short of the target. Lay out the target's file first.
+    el.closest<HTMLElement>(".file")?.style.setProperty("content-visibility", "visible");
     stopSettling();
     if (center) {
       stopSettling = settleScroll({
@@ -1988,7 +1991,7 @@ export function mountReview(
       me: me(),
       approver: S.data!.summary.humanApprover,
       publication: S.data!.publication?.n ?? 0,
-      ready: S.data!.review.state === "open" && shownReady(S.data!.summary),
+      ready: S.data!.review.state === "open" && shownReady(S.data!.summary) && !S.data!.summary.pr,
     });
 
   function sendDisabled(d: ReviewView): string {

@@ -49,6 +49,7 @@ export function planPr(reviews: Reviews, r: Review): PrPlan {
     const head = r.revisions.find((x) => x.n === s.published)!.head;
     throw new ReviewError(`The local branch ${r.head} is behind the published head. ${behindAdvice(head)}`, 409);
   }
+  if (r.pr) throw new ReviewError(`Review #${r.id} already has its pull request: ${r.pr.url}`, 409);
   if (!s.readyForPr) throw new ReviewError(`Review #${r.id} is not ready for PR: ${s.notReady}.`, 409);
   const args = ["pr", "create", "--base", r.base, "--head", r.head, "--title", r.title];
   return {
@@ -63,6 +64,8 @@ export function planPr(reviews: Reviews, r: Review): PrPlan {
 
 export interface PrResult {
   url: string;
+  /** gh found a pull request already open for the branch: it is recorded instead of a new one. */
+  existing?: true;
   share: { remote: string | null } | { error: string };
 }
 
@@ -73,17 +76,21 @@ export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrR
   const file = join(dir, "body.md");
   writeFileSync(file, plan.body);
   let url: string;
+  let existing = false;
   try {
     const res = gh([...plan.args, "--body-file", file], reviews.root);
     if (res.error?.code === "ENOENT") {
       throw new ReviewError("gh (GitHub CLI) not found: install it (https://cli.github.com), sign in with gh auth login, then try again.", 503);
     }
     if (res.error) throw new ReviewError(`Cannot run gh: ${res.error.message}`, 503);
-    if (res.status !== 0) throw new ReviewError(res.stderr.trim() || "gh pr create failed.", 502);
-    url = res.stdout.trim().split("\n").pop()?.trim() ?? "";
+    const open = res.status !== 0 ? existingPrUrl(res.stderr) : null;
+    if (res.status !== 0 && !open) throw new ReviewError(res.stderr.trim() || "gh pr create failed.", 502);
+    existing = open !== null;
+    url = open ?? res.stdout.trim().split("\n").pop()?.trim() ?? "";
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+  reviews.setPr(r.id, url);
   let share: PrResult["share"];
   try {
     const report = new Share(reviews).push([r.id]);
@@ -91,5 +98,11 @@ export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrR
   } catch (e) {
     share = { error: (e as Error).message };
   }
-  return { url, share };
+  return { url, share, ...(existing ? { existing: true as const } : {}) };
+}
+
+/** gh refuses a second pull request for the same branch and names the one already open: its URL. */
+export function existingPrUrl(stderr: string): string | null {
+  if (!/already exists/i.test(stderr)) return null;
+  return /https?:\/\/\S+\/pull\/\d+/.exec(stderr)?.[0] ?? null;
 }

@@ -62,6 +62,7 @@ export interface PrPreview {
 
 export interface PrCreated {
   url: string;
+  existing?: true;
   share: { remote: string | null } | { error: string };
 }
 

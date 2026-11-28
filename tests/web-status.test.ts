@@ -45,6 +45,7 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   readyForPr: false,
   awaitingUser: false,
   autoApprove: false,
+  pr: null,
   notReady: null,
   notReadyReasons: [],
   owner: { pid: "pppppppppp", name: "owner" },
@@ -142,6 +143,13 @@ describe("UI: review state banners", () => {
     expect(titles(b)).toEqual(["Ready for PR"]);
     expect(b[0]).toContain('data-act="pr-open"');
     expect(b[0]).toContain("lr create-pr --key &lt;key&gt;");
+  });
+
+  it("offers nothing more once the PR exists", () => {
+    const pr = { url: "https://github.com/acme/app/pull/72", at: "2026-11-28T10:00:00Z" };
+    const b = bannersHTML(view({ summary: { readyForPr: true, notReady: null, approvedBy: ["Human Test"], pr } }), noLink);
+    expect(b.join("")).not.toContain('data-act="pr-open"');
+    expect(titles(b)).toEqual([]);
   });
 
   it("does not show as ready a review whose branch is not found or behind", () => {
@@ -250,6 +258,16 @@ describe("UI: readiness pill", () => {
     expect(readinessPillHTML(summary({ toVerify: 1 }), false)).toBe("");
     // Ready, but the PR cannot be created from here: neither pill.
     expect(readinessPillHTML(summary({ readyForPr: true, notReady: null, notReadyReasons: [], branchBehind: true }), true)).toBe("");
+  });
+
+  it("links the PR once created, even on a closed review", () => {
+    const pr = { url: "https://github.com/acme/app/pull/72", at: "2026-11-28T10:00:00Z" };
+    const ready = { readyForPr: true, notReady: null, notReadyReasons: [], pr };
+    expect(readinessPillHTML(summary(ready), true)).toBe(
+      '<a class="pill k-ok" href="https://github.com/acme/app/pull/72" target="_blank" rel="noreferrer noopener" title="Open the pull request created from the review">PR #72 ↗</a>',
+    );
+    expect(readinessPillHTML(summary({ ...ready, state: "closed" }), false)).toContain("PR #72 ↗");
+    expect(readinessPillHTML(summary({ ...ready, pr: { ...pr, url: "" } }), true)).toBe('<span class="pill k-ok" title="Pull request created from the review">PR ↗</span>');
   });
 });
 

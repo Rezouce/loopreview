@@ -138,6 +138,7 @@ export function summarize(
     readyForPr: d.ready,
     awaitingUser: d.reasons.length > 0 && d.reasons.every((x) => x.code === "user"),
     autoApprove: !!r.autoApprove,
+    pr: r.pr ?? null,
     notReady: d.notReady,
     notReadyReasons: d.reasons,
     owner: owner ? { pid: owner.pid, name: owner.name } : null,
@@ -457,6 +458,14 @@ export class Reviews {
       if (on) r.autoApprove = true;
       else delete r.autoApprove;
       touchMeta(r, before);
+      return r;
+    });
+  }
+
+  /** Records the pull request created from the review. */
+  setPr(id: number, url: string): Review {
+    return this.store.update(id, (r) => {
+      r.pr = { url, at: iso() };
       return r;
     });
   }

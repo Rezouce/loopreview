@@ -370,10 +370,10 @@ const COMMANDS: Record<string, Handler> = {
       ctx.io.out(`${plan.command}\n\n${plan.body}\n` + (plan.notPushed ? `\nBefore creating it: ${plan.notPushed}\n` : ""));
       return;
     }
-    const { url, share } = createPr(ctx.reviews, r);
+    const { url, share, existing } = createPr(ctx.reviews, r);
     if ("error" in share) ctx.io.err(`lr: warning, PR created but review not pushed: ${share.error} (run lr sync again)\n`);
-    if (values.json) return json(ctx, { url, share });
-    ctx.io.out(`Pull request created: ${url}\n` + ("remote" in share ? (share.remote ? `Review pushed to ${share.remote}.\n` : "Review saved locally (no origin remote).\n") : ""));
+    if (values.json) return json(ctx, { url, share, ...(existing ? { existing } : {}) });
+    ctx.io.out(`${existing ? "Pull request already open, recorded on the review" : "Pull request created"}: ${url}\n` + ("remote" in share ? (share.remote ? `Review pushed to ${share.remote}.\n` : "Review saved locally (no origin remote).\n") : ""));
   },
 
   async sync(args, ctx) {

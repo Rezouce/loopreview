@@ -162,7 +162,7 @@ export function createServer(opts: ServerOptions): LocalServer {
         branch: g.currentBranch(p.path),
         open: list.length,
         needsHuman: list.filter((s) => s.needsHuman).length,
-        ready: list.filter(shownReady).length,
+        ready: list.filter((s) => shownReady(s) && !s.pr).length,
       };
     } catch {
       return empty;
