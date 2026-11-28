@@ -20,7 +20,7 @@ import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { noManifestHTML, PANEL_SECTIONS, REVIEW_TARGET, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -1305,11 +1305,18 @@ export function mountReview(
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span>Publication ${s.round}</span><span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2>${threadsCardHTML()}</div>
+      ${generalHTML()}
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
       <div class="card"><h2>Commits of revision ${s.revision}</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
         .join("")}</div></div>
     </div>`;
+  }
+
+  /** The threads on the whole review, in full, with their composer: the Summary does not show them. */
+  function generalHTML() {
+    const list = blockHTML(REVIEW_TARGET);
+    return list ? `<div class="card blk" id="b-review"><h2>Whole review</h2>${list}</div>` : "";
   }
 
   function threadsCardHTML() {
@@ -1502,7 +1509,12 @@ export function mountReview(
     }
     S.composer = { f: -1, a: -1, b: -1, target, ...(at && S.tab === "code" ? { at } : {}), kind: S.lastKind, text: "", sugg: null, quote: "" };
     S.reply = null;
-    renderMain();
+    // A thread on the whole review is written where it will be read: the History tab.
+    const tab = S.composer.at ? null : targetTab(target, hasDiagrams());
+    if (tab === "history" && S.tab !== tab) {
+      go(tab);
+      render();
+    } else renderMain();
     focusComposer(false);
   }
 

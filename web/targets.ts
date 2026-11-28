@@ -21,11 +21,13 @@ export const targetKey = (t: ThreadTarget): string => {
 export const sameTarget = (a: ThreadTarget, b: ThreadTarget) => targetKey(a) === targetKey(b);
 
 /**
- * The tab that shows a manifest thread. Components and nodes have the Architecture tab only when the manifest has
- * diagrams; without them (or after a version that dropped them) the Summary shows them, missing ones included.
+ * The tab that shows a thread on a block. Threads on the whole review are in the History tab, under the thread list:
+ * they ask nothing of the reader of the Summary. Components and nodes have the Architecture tab only when the
+ * manifest has diagrams; without them (or after a version that dropped them) the Summary shows them, missing ones
+ * included.
  */
-export const targetTab = (t: ThreadTarget, hasDiagrams: boolean): "summary" | "architecture" =>
-  (t.type === "node" || t.type === "component") && hasDiagrams ? "architecture" : "summary";
+export const targetTab = (t: ThreadTarget, hasDiagrams: boolean): "summary" | "architecture" | "history" =>
+  t.type === "review" ? "history" : (t.type === "node" || t.type === "component") && hasDiagrams ? "architecture" : "summary";
 
 export const PANEL_SECTIONS = ["General", "Summary", "Architecture"] as const;
 export type PanelSection = (typeof PANEL_SECTIONS)[number];
