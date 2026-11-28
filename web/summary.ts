@@ -1,17 +1,15 @@
 import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
-import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
+import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
 import { pointTitle, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
-import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
 import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
-import { checkedRows, checksCardHTML } from "./checks.ts";
 import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
-import { ICON_C, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
+import { STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
 import { ago, esc, md, plural } from "./util.ts";
 
 // The Summary tab: what is expected of the viewer and where to look. Everything here is pure; review.ts
@@ -102,36 +100,6 @@ export function decisionOptions(r: Pick<AttentionRow, "options" | "choice">): { 
   return out;
 }
 
-// ---- Reading path ----
-
-export interface ReadingStep {
-  /** The component id, or null for the files outside every component. */
-  id: string | null;
-  name: string;
-  status?: "added" | "modified" | "removed";
-  paths: string[];
-  viewed: number;
-  changed: boolean;
-}
-
-export function readingPath(v: SummaryView): ReadingStep[] {
-  const comps = v.manifest?.current.data.components ?? [];
-  if (!comps.length) return [];
-  const viewed = new Set(v.files.filter((f) => f.viewed).map((f) => f.path));
-  const count = (paths: string[]) => paths.filter((p) => viewed.has(p)).length;
-  const steps: ReadingStep[] = comps.map((c) => {
-    const paths = componentPaths(v, c.id);
-    return { id: c.id, name: c.name, status: c.status, paths, viewed: count(paths), changed: !!v.manifest?.changedComponents.includes(c.id) };
-  });
-  const outside = v.codeGroups
-    ? (v.codeGroups.find((g) => g.id === null)?.files ?? [])
-    : v.files.filter((f) => componentOf(comps, f.path) === null).map((f) => f.path);
-  if (outside.length) steps.push({ id: null, name: "Outside components", paths: outside, viewed: count(outside), changed: false });
-  return steps;
-}
-
-export const stepDone = (s: ReadingStep) => s.paths.length > 0 && s.viewed === s.paths.length;
-
 // ---- Since the last visit ----
 
 export interface VisitPoint {
@@ -210,6 +178,7 @@ export interface SinceChanges {
   threads: { id: number; status: ThreadStatus; isNew: boolean }[];
 }
 
+/** What changed since the anchor, or null without an anchor or when nothing changed: "nothing new" is not news. */
 export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceChanges | null {
   if (!anchor) return null;
   const after = (at: string) => Date.parse(at) > Date.parse(anchor.at);
@@ -223,6 +192,7 @@ export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceCh
     const moved = t.comments.some((c) => !c.draft && !!c.action && after(c.at) && !mine(c.author));
     if (isNew || moved) threads.push({ id: t.id, status: t.status, isNew });
   }
+  if (!revision && !commits && !threads.length) return null;
   return { revision, commits, threads };
 }
 
@@ -363,7 +333,7 @@ export function sinceText(c: SinceChanges): string {
     const ids = moved.filter((t) => t.status === st).map((t) => `T${t.id}`);
     if (ids.length) bits.push(`${ids.join(", ")} ${st === "open" ? "reopened" : STATUS_LABEL[st].toLowerCase()}`);
   }
-  return bits.length ? bits.join(", ") : "nothing new";
+  return bits.join(", ");
 }
 
 export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null): string {
@@ -491,40 +461,6 @@ function notesHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
 // The risk line counts the points nobody answered: the list in the fold only shows the answers given.
 const givenOnly = (p: AttentionPointView | undefined) => (p ? { ...p, missing: [] } : p);
 
-function progressHTML(viewed: number, total: number) {
-  return `<span class="prog">${viewed}/${total} viewed<span class="bar"><i style="width:${total ? (viewed / total) * 100 : 0}%"></i></span></span>`;
-}
-
-function pathHTML(ctx: SummaryCtx, steps: ReadingStep[]): string {
-  const v = ctx.view;
-  const viewed = v.files.filter((f) => f.viewed).length;
-  const head = `<div class="bh"><h2>Reading path</h2><span class="sp"></span>${progressHTML(viewed, v.files.length)}</div>`;
-  if (!steps.length) {
-    const body = v.files.length
-      ? `<p class="mut sline">No components described: read the files in diff order.</p><div class="cacts"><button class="btn sm" data-act="tab" data-tab="code">Read the code</button></div>`
-      : '<p class="mut sline">The branch changes no file.</p>';
-    return `<section class="card">${head}${body}</section>`;
-  }
-  let n = 0;
-  return `<section class="card">${head}<ol class="steps">${steps
-    .map((s) => {
-      const done = stepDone(s);
-      const num = s.id === null ? "…" : String(++n);
-      const files = s.paths.length ? `${plural(s.paths.length, "file")}${s.viewed && !done ? ` · ${s.viewed} viewed` : ""}` : "no diff file";
-      const target = s.id === null ? null : ({ type: "component", id: s.id } as const);
-      const comment =
-        target && !ctx.hasDiagrams
-          ? `<button class="ib" data-act="t-comment" data-target="${esc(JSON.stringify(target))}" title="Comment on ${esc(s.name)}" aria-label="Comment on ${esc(s.name)}">${ICON_C}</button>`
-          : "";
-      const threads = target && !ctx.hasDiagrams ? ctx.block(target) : "";
-      return `<li class="step${done ? " done" : ""}" id="comp-${esc(s.id ?? "")}"><div class="srh"><span class="sdot" aria-label="${done ? "all viewed" : "not all viewed"}">${done ? "✓" : num}</span>
-        <button class="sname" data-act="read-code" data-id="${esc(s.id ?? "")}" ${s.paths.length ? 'title="Read it in the Code tab"' : 'disabled title="No diff file matches its patterns"'}>${esc(s.name)}</button>
-        ${s.status ? statusPill(s.status) : ""}${s.changed ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since</span>' : ""}
-        <span class="sp"></span><span class="mut">${files}</span>${comment}</div>${threads}</li>`;
-    })
-    .join("")}</ol></section>`;
-}
-
 /**
  * When the owner last published: the latest revision or manifest. Not the review's updatedAt, which moves with every
  * write, the viewer's own (a file marked viewed, a draft).
@@ -576,10 +512,7 @@ export function summaryHTML(ctx: SummaryCtx): string {
 
   const kinds = rowsByKind(rows);
   const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
-  // What the reviewers checked sits under the reading path: next to the attention points on a wide screen, after the
-  // path on a narrow one, so it never pushes either down (ADR 0025).
-  const side = `<div class="scol">${pathHTML(ctx, readingPath(v))}${checksCardHTML(checkedRows(v), ctx.folds)}</div>`;
-  parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${side}</div>` : side);
+  parts.push(att);
 
   const media = m?.media ?? [];
   if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media));
