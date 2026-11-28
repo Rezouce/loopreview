@@ -2189,6 +2189,9 @@ export function mountReview(
   let uploads = 0;
   const UPLOADING = /!\[Uploading image \d+…\]\(\)/;
   const uploading = (text: string) => UPLOADING.test(text);
+  // setRangeText's "preserve" moves a caret sitting exactly at the end of the replaced text back to its start.
+  const caretAtEnd = (ta: HTMLTextAreaElement, end: number) =>
+    ta === document.activeElement && ta.selectionStart === end && ta.selectionEnd === end;
 
   const pastedImage = (e: ClipboardEvent): File | null => {
     const dt = e.clipboardData;
@@ -2221,7 +2224,7 @@ export function mountReview(
       const cur = $<HTMLTextAreaElement>(sel);
       if (cur?.value.includes(mark)) {
         const at = cur.value.indexOf(mark);
-        cur.setRangeText(text, at, at + mark.length, cur === document.activeElement && cur.selectionStart >= at + mark.length ? "end" : "preserve");
+        cur.setRangeText(text, at, at + mark.length, caretAtEnd(cur, at + mark.length) ? "end" : "preserve");
         cur.dispatchEvent(new Event("input", { bubbles: true }));
       } else if (sel.startsWith("[data-composer]") && S.composer) S.composer.text = S.composer.text.replace(mark, text);
       else if (S.reply) S.reply.text = S.reply.text.replace(mark, text);

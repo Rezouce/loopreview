@@ -99,7 +99,7 @@ export function renderFeedback(i: FeedbackInput): string {
     const pos = place(t);
     const title = c.action ? ACTION_LABEL[c.action] : "Reply";
     const parts = [`### T${t.id} · ${where(t, pos)} · ${title} (thread by ${name(t.author)})`];
-    const root = t.comments[0]?.body.split("\n")[0];
+    const root = text(t.comments[0]?.body ?? "").split("\n")[0];
     if (root) parts.push(`> ${root}`, "");
     if (c.body) parts.push(text(c.body));
     if (c.fixedIn) parts.push(`Fixed in ${c.fixedIn.slice(0, 10)}.`);

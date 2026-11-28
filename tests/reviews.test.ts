@@ -509,6 +509,17 @@ describe("Pasted images", () => {
     expect(md).not.toContain("media:");
   });
 
+  it("gives the path in the quoted root comment of a reply", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const id = reviews.addImage(review.id, PNG);
+    const t = reviews.addThread(review.id, claude, { path: "src/app.ts", start: 20, body: `![image](media:${id}) is broken` });
+    reviews.submit(review.id, claude);
+    reviews.reply(review.id, t.id, codex, { body: "Fixed the layout." });
+    const md = reviews.preview(review.id, codex);
+    expect(md).toContain(`> ![image](${join(reviews.store.dir, "media", String(review.id), id)}) is broken`);
+    expect(md).not.toContain("media:");
+  });
+
   it("refuses what is not an image, and closed reviews", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
     expect(() => reviews.addImage(review.id, Buffer.from("<svg/>"))).toThrow(/Not a PNG, JPEG, GIF or WebP/);
