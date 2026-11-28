@@ -220,16 +220,30 @@ export function pointTitle(text: string, max = TITLE_MAX): PointTitle {
   return { title: `${cutClause(bare, max)}…`, rest: t };
 }
 
-/** Markdown links as their text: "[the store](https://…)" reads "the store". */
-export const unlink = (s: string) => s.replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, "$1");
+/** The code spans of s, as [start, end) ranges: a run of backticks up to the next run of the same length. */
+function codeSpans(s: string): [number, number][] {
+  const out: [number, number][] = [];
+  for (const m of s.matchAll(/(`+)(?:[^`]|(?!\1(?!`))`+)*?\1(?!`)/g)) out.push([m.index!, m.index! + m[0].length]);
+  return out;
+}
+
+const LINK = /(!?)\[([^\]\n]+)\]\((?:[^()\s]|\([^()\s]*\))*\)/g;
+
+/** Markdown links and images as their text: "[the store](https://…)" reads "the store". Code spans stay as written. */
+export function unlink(s: string): string {
+  let out = "";
+  let at = 0;
+  for (const [a, b] of [...codeSpans(s), [s.length, s.length] as [number, number]]) {
+    out += s.slice(at, a).replace(LINK, "$2") + s.slice(a, b);
+    at = b;
+  }
+  return out;
+}
 
 // A title is a heading, not a sentence: no final period.
 const endTitle = (s: string) => (/[^.]\.$/.test(s) ? s.slice(0, -1) : s);
 
 const CLAUSE = [/\s*[:;]\s/g, /\s+[—–]\s+/g, /,\s/g];
-
-/** Whether position i of s is outside every code span. */
-const outsideCode = (s: string, i: number) => (s.slice(0, i).match(/`/g)?.length ?? 0) % 2 === 0;
 
 /**
  * The longest start of the sentence that ends at a clause mark and fits, or else at a word; never shorter than a
@@ -237,13 +251,18 @@ const outsideCode = (s: string, i: number) => (s.slice(0, i).match(/`/g)?.length
  */
 function cutClause(s: string, max: number): string {
   const min = Math.floor(max / 3);
+  const spans = codeSpans(s);
+  const inCode = (i: number) => spans.find(([a, b]) => i > a && i < b);
   for (const mark of CLAUSE) {
     let best = -1;
-    for (const m of s.matchAll(mark)) if (m.index! >= min && m.index! <= max - 1 && outsideCode(s, m.index!)) best = m.index!;
+    for (const m of s.matchAll(mark)) if (m.index! >= min && m.index! <= max - 1 && !inCode(m.index!)) best = m.index!;
     if (best >= 0) return s.slice(0, best).trim();
   }
   let space = s.lastIndexOf(" ", max - 1);
-  while (space >= min && !outsideCode(s, space)) space = s.lastIndexOf(" ", space - 1);
-  const cut = (space >= min ? s.slice(0, space) : s.slice(0, max - 1)).replace(/[\s,;:]+$/, "");
-  return outsideCode(cut, cut.length) ? cut : cut.replace(/`/g, "");
+  while (space >= min && inCode(space)) space = s.lastIndexOf(" ", space - 1);
+  if (space >= min) return s.slice(0, space).replace(/[\s,;:]+$/, "");
+  const end = max - 1;
+  const open = inCode(end);
+  const cut = s.slice(0, end);
+  return (open ? cut.slice(0, open[0]) + cut.slice(open[0]).replace(/^`+/, "") : cut).replace(/[\s,;:]+$/, "");
 }

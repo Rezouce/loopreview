@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prBody } from "../src/core/agents.ts";
-import { cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryParts, TITLE_MAX } from "../src/core/lead.ts";
+import { cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryParts, TITLE_MAX, unlink } from "../src/core/lead.ts";
 import { summaryIssues, validateManifest } from "../src/core/manifest.ts";
 import type { Review, ReviewSummary } from "../src/core/model.ts";
 
@@ -196,6 +196,16 @@ describe("the title of an attention point", () => {
     const code = `The call \`${"a ".repeat(70)}\` replaces the old loop and the old cache of the previous version in every module.`;
     const c = pointTitle(code).title;
     expect((c.match(/\`/g) ?? []).length % 2).toBe(0);
+  });
+
+  it("keeps code spans as written, and reads images and URLs with parentheses by their text", () => {
+    expect(unlink("Run `[a](b)` and [x](y).")).toBe("Run `[a](b)` and x.");
+    expect(unlink("Uses [x](https://e.com/a_(b)) here")).toBe("Uses x here");
+    expect(unlink("See ![img](a.png) now")).toBe("See img now");
+    expect(unlink("A ``code ` tick`` and [l](u)")).toBe("A ``code ` tick`` and l");
+    // A double-backtick span holding a backtick is one span: the cut after it keeps its backticks.
+    const dbl = "The call ``" + "a ".repeat(30) + "` b`` replaces " + "word ".repeat(20) + "end.";
+    expect(pointTitle(dbl).title).toBe("The call ``" + "a ".repeat(30) + "` b`` replaces word word word word word word…");
   });
 
   it("leaves a list mark out of the title, and folds a list whole", () => {
