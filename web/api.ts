@@ -106,8 +106,8 @@ export function projectApi(pid: string) {
     viewed: (id: number, path: string, blob: string | null) => call("POST", `${P}/reviews/${id}/viewed`, { path, blob }),
     preview: (id: number, verdict: Verdict | undefined, body: string, scope?: RoundScope) =>
       call<{ markdown: string }>("POST", `${P}/reviews/${id}/preview`, { verdict, body, ...(scope ? { scope } : {}) }),
-    submit: (id: number, verdict: Verdict | undefined, body: string, scope?: RoundScope) =>
-      call<Round>("POST", `${P}/reviews/${id}/submit`, { verdict, body, ...(scope ? { scope } : {}) }),
+    submit: (id: number, verdict: Verdict | undefined, body: string, scope?: RoundScope, createPrWhenReady = false) =>
+      call<Round>("POST", `${P}/reviews/${id}/submit`, { verdict, body, ...(scope ? { scope } : {}), ...(createPrWhenReady ? { createPrWhenReady } : {}) }),
     uploadImage: async (id: number, file: Blob) => {
       const res = await fetch(`${P}/reviews/${id}/images`, {
         method: "POST",
@@ -120,7 +120,8 @@ export function projectApi(pid: string) {
     },
     mediaUrl: (id: number, mediaId: string) => `${P}/reviews/${id}/media/${encodeURIComponent(mediaId)}`,
     feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
-    approve: (id: number, publication: string, body = "") => call<Round>("POST", `${P}/reviews/${id}/approve`, { publication, body }),
+    approve: (id: number, publication: string, body = "", createPrWhenReady = false) =>
+      call<Round>("POST", `${P}/reviews/${id}/approve`, { publication, body, createPrWhenReady }),
     relaunch: (id: number) => call<{ relaunchedAt: string }>("POST", `${P}/reviews/${id}/relaunch`, {}),
     raiseRounds: (id: number, maxRounds: number, reviewers: string[]) =>
       call<{ maxRounds: number }>("POST", `${P}/reviews/${id}/rounds`, { maxRounds, reviewers }),

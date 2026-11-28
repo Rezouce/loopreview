@@ -1,4 +1,7 @@
-import { atRoundLimit, displayName, humanVerdict, isHuman, lastPublication, onLastPublication, publications, ROUND_LIMIT_REACHED, voidedApproval } from "./approval.ts";
+import {
+  atRoundLimit, displayName, humanVerdict, isHuman, lastPublication, onLastPublication, orphanFixes, publications, ROUND_LIMIT_REACHED, voidedApproval,
+  type OrphanReason,
+} from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, seenMark, type KeyRef } from "./keys.ts";
 import { reviewUrl } from "./projects.ts";
@@ -240,7 +243,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const unchanged = ref.local.seen === undefined ? null : ref.local.seen === seenMark(r);
   const found =
     p.role === "owner"
-      ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
+      ? withOrphanFixes(ref, s, ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running))
       : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)), attention, toAnswer, reviewers.find((x) => x.pid === p.pid), voidedApproval(r, p.pid), proofs);
   const next = unchanged ? { ...found, text: `${NOTHING_NEW} ${found.text}` } : found;
   const data: ContextData = {
@@ -374,7 +377,7 @@ function renderContext(d: ContextData): string {
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
   const userApproval = s.humanApprover
-    ? `given (${s.humanApprover})`
+    ? `given (${s.humanApprover})${s.createPrWhenReady ? " · create the PR once ready" : " · they create the PR themselves, or ask you"}`
     : s.autoApprove
       ? "not needed (auto-approved: the user said they will not review)"
       : "required";
@@ -410,7 +413,7 @@ function renderContext(d: ContextData): string {
   if (!d.threads.length) o.push("", "None.");
   for (const t of d.threads) {
     const where = t.label ?? `${t.path} ${lineLabel({ start: t.line, end: t.endLine, side: t.side })}`;
-    o.push("", `### ${t.id} · ${where} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (blocking)" : ""} · ${STATUS_LABEL[t.status]}`);
+    o.push("", `### ${t.id} · ${where} · ${KIND_LABEL[t.kind]}${t.kind === "fix" || t.status === "fixed" ? " (blocking)" : ""} · ${STATUS_LABEL[t.status]}`);
     if (t.target) o.push(`Target: \`${t.target}\``);
     if (t.outdated) o.push("_Code changed since: the snippet is the one from when the thread was anchored._");
     if (t.snippet.length) {
@@ -474,6 +477,42 @@ function relaunchNext(publication: number, toRelaunch: ContextReviewer[]): Conte
   };
 }
 
+const ORPHAN_WHY: Record<OrphanReason, (name: string) => string> = {
+  stopped: (n) => `${n} stopped`,
+  unreachable: (n) => `${n} is unreachable`,
+  relaunched: (n) => `${n} was relaunched`,
+  "round-limit": (n) => `${n} used its rounds`,
+  human: () => "the user opened it",
+};
+
+/**
+ * Fixed threads no agent will verify block the PR until the user resolves or reopens them. When the owner has
+ * nothing else to do, that request is its next step; otherwise it comes after what the step asks.
+ */
+function withOrphanFixes(ref: KeyRef, s: ReviewSummary, next: ContextData["next"]): ContextData["next"] {
+  const r = ref.review;
+  const orphans = r.state === "open" ? orphanFixes(r) : [];
+  if (!orphans.length) return next;
+  const one = orphans.length === 1;
+  const list = orphans.map((x) => `T${x.thread.id} (${ORPHAN_WHY[x.reason](x.author)})`).join(", ");
+  const ask =
+    `${list} ${one ? "is" : "are"} marked fixed, but no reviewer will verify ${one ? "it" : "them"}, and only whoever opened a thread resolves it: ` +
+    `the review is not ready until the user does. Ask the user to verify ${one ? "it" : "them"} in the web UI (lr serve): resolve if the fix is right, reopen otherwise.`;
+  // Once the user approved, these fixes may be all that is left: new reviewers could not resolve them. Not while
+  // another fix still waits for a reviewer, nor while the branch is behind (the owner catches up first).
+  const onlyThese = !!s.humanApprover && !s.branchBehind && orphans.length === s.toVerify && s.notReadyReasons.every((x) => x.code === "to-verify");
+  // Waiting for the reviewers is no idle step: it carries the hint to relaunch a stalled ephemeral reviewer.
+  const idle = onlyThese || next.text.startsWith("Human decision needed");
+  // The request comes first: the step's text usually ends with ":" before its command.
+  if (!idle) return { ...next, text: `${ask} Meanwhile: ${next.text}` };
+  return {
+    text: (s.needsHuman ? `Human decision needed: ${s.needsHuman}. ` : "") + `${ask} Do not start anything else, and end your turn. To check the state afterwards:`,
+    command: `lr resume --key ${ref.key}`,
+    file: null,
+    example: null,
+  };
+}
+
 function ownerNext(
   ref: KeyRef,
   s: ReviewSummary,
@@ -506,9 +545,13 @@ function ownerNext(
     return last !== undefined && isHuman(last.author);
   });
   if (s.readyForPr && (human || !userAsks)) {
-    const text = human
-      ? "The review is ready for the PR. Create it (the branch must be pushed):"
-      : "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):";
+    const text = !human
+      ? "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):"
+      : s.createPrWhenReady
+        ? "The review is ready for the PR, and the user asked you to create it once ready: push the branch, check the PR " +
+          "and its description with --dry-run, then create it:"
+        : "The review is ready for the PR. The user approved without asking you to create it: they create it from the web UI, or ask you to. " +
+          "Do not create it unless they ask, and end your turn. When they ask (the branch must be pushed):";
     return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
   }
   if (s.awaitingUser && !userAsks) {

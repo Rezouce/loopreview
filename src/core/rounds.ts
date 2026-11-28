@@ -169,6 +169,7 @@ export interface RoundInput {
   attention?: AttentionReply[];
   checks?: RoundCheck[];
   reproduced?: ProofReproduction[];
+  createPrWhenReady?: boolean;
 }
 
 export interface WrittenRound {
@@ -233,6 +234,7 @@ export function writeRound(r: Review, input: RoundInput, at = iso()): WrittenRou
       ...(input.attention?.length ? { attention: input.attention } : {}),
       ...(input.checks?.length ? { checks: input.checks } : {}),
       ...(input.reproduced?.length ? { reproduced: input.reproduced } : {}),
+      ...(input.createPrWhenReady ? { createPrWhenReady: true } : {}),
     }),
   );
 

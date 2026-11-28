@@ -1,4 +1,4 @@
-import { alreadyApprovedText, approvalRefusal, atRoundLimit, pendingReviewers, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
+import { alreadyApprovedText, approvalRefusal, atRoundLimit, pendingReviewers, prBlocked, shownReady, toVerifyText, unpublishedText } from "../src/core/approval.ts";
 import { defaultVerdict, draftsOf, hasComments } from "../src/core/turn.ts";
 import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
@@ -12,14 +12,15 @@ export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "p
 
 const short = (sha: string) => sha.slice(0, 8);
 
-const STATE_LABEL: Record<ParticipantView["state"], string> = {
+/** A participant's state, worded the same wherever it appears: header, Summary, History. */
+export const STATE_LABEL: Record<ParticipantView["state"], string> = {
   active: "active",
   stopped: "stopped",
   unreachable: "unreachable",
   relaunched: "relaunched",
   removed: "removed",
 };
-const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn", removed: "" };
+export const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn", removed: "" };
 
 export const shownState = (p: ParticipantView): ParticipantView["state"] => (p.role === "owner" && p.lastError ? "unreachable" : p.state);
 
@@ -61,6 +62,18 @@ export function alertPillsHTML(v: StatusView): string {
       ? pill("k-info", `${s.unpublishedCommits} unpublished`, unpublishedText(s.unpublishedCommits))
       : "",
   ].join("");
+}
+
+/** The readiness pill: "ready for PR", or the fixes nobody verified yet that keep it from being ready. */
+export function readinessPillHTML(s: StatusView["summary"], open: boolean): string {
+  if (!open) return "";
+  if (shownReady(s)) return '<button class="pill k-ok" data-act="tab" data-tab="history" title="Create the PR from the History tab">ready for PR</button>';
+  if (s.toVerify > 0) {
+    return `<button class="pill k-warn" data-act="tab" data-tab="summary" title="${esc(
+      "The owner says these threads are fixed, but nobody verified them yet: the review is not ready until whoever opened them (or you) resolves or reopens them.",
+    )}">${esc(toVerifyText(s.toVerify))}</button>`;
+  }
+  return "";
 }
 
 export function participantsHTML(v: StatusView): string {
@@ -220,7 +233,18 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   if (blockers.length) return { ok: true, text: `Your approval will count for publication ${pub.n}, but the review will not be ready: ${blockers.join("; ")}.` };
   const blocked = prBlocked(s);
   if (blocked) return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) will be approved, but the PR cannot be created from here: ${blocked}. The owner is notified.` };
-  return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) is approved and the review becomes ready for PR, whatever threads are open. The owner is notified.` };
+  if (s.toVerify) {
+    return {
+      ok: true,
+      text:
+        `Publication ${pub.n} (revision ${pub.revision}) will be approved, but the review is not ready while ${toVerifyText(s.toVerify)} ${s.toVerify > 1 ? "are" : "is"} left: ` +
+        `whoever opened ${s.toVerify > 1 ? "them" : "it"}, or you, resolves or reopens ${s.toVerify > 1 ? "them" : "it"}. The owner is notified.`,
+    };
+  }
+  return {
+    ok: true,
+    text: `Publication ${pub.n} (revision ${pub.revision}) is approved and the review becomes ready for PR: open threads no longer block it, only a fix nobody verified would. The owner is notified.`,
+  };
 }
 
 export function raiseRoundsHTML(v: StatusView, busy: boolean): string {
@@ -250,7 +274,14 @@ export function raiseRoundsHTML(v: StatusView, busy: boolean): string {
     )}</span>${picks}</div></div>`;
 }
 
-export function decisionHTML(v: StatusView, busy: boolean): string {
+/** The checkbox that goes with every human approve: checked, the owner creates the PR once the review is ready. */
+export function createPrBoxHTML(checked: boolean, busy: boolean, cls = "cprw"): string {
+  return `<label class="${cls}" title="Checked, the owner is told to create the PR (with its description) as soon as the review is ready. Unchecked, you or the owner create it when you want."><input type="checkbox" data-cpr ${
+    checked ? "checked" : ""
+  } ${busy ? "disabled" : ""}>Create the PR once ready</label>`;
+}
+
+export function decisionHTML(v: StatusView, busy: boolean, createPr = true): string {
   const s = v.summary;
   if (v.review.state !== "open" || !v.publication || s.readyForPr) return "";
   const urgent = !!s.needsHuman;
@@ -264,7 +295,9 @@ export function decisionHTML(v: StatusView, busy: boolean): string {
   return `<div class="card decide${urgent ? " urgent" : ""}" style="--kc:var(--${urgent ? "warning" : "border"})"><h2>${title}</h2>
     <p class="dwhy">${why}</p>
     <div class="dopts">
-      <div class="dopt"><button class="btn${urgent ? " pri" : ""}" data-act="approve" ${a.ok && !busy ? "" : "disabled"}>Approve</button><span class="mut">${esc(a.text)}</span></div>
+      <div class="dopt"><span class="dapp"><button class="btn${urgent ? " pri" : ""}" data-act="approve" ${a.ok && !busy ? "" : "disabled"}>Approve</button>${
+        a.ok ? createPrBoxHTML(createPr, busy, "dchk") : ""
+      }</span><span class="mut">${esc(a.text)}</span></div>
       ${raiseRoundsHTML(v, busy)}
       <div class="dopt"><button class="btn" data-act="relaunch" ${busy ? "disabled" : ""}>Relaunch reviewers…</button><span class="mut">The current verdicts no longer count, the reviewers still reviewing stop, and the new reviewers start with no round used. The owner is notified to launch new reviewers.</span></div>
     </div></div>`;
@@ -276,15 +309,31 @@ export interface SendPlan {
   scope?: RoundScope;
   /** Why the button is disabled: the round would only repeat an approval already given. */
   refused?: string;
+  /** The button opens the "Create PR…" flow instead of sending a round. */
+  pr?: true;
 }
 
-export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor; approver: string | null; publication: number }): SendPlan {
-  if (o.author) return { label: "Submit reply" };
+/**
+ * The main button follows the viewer's state: their drafts first (Submit round), then a review ready for the PR
+ * (Create PR…), then their approval already given (Approved ✓, disabled), else Approve review.
+ */
+export function sendPlan(o: {
+  author: boolean;
+  archRequested: boolean;
+  threads: ThreadView[];
+  me: Actor;
+  approver: string | null;
+  publication: number;
+  ready?: boolean;
+}): SendPlan {
   const drafts = draftsOf(o.threads, o.me);
+  const none = !drafts.threads.length && !drafts.replies.length;
+  if (o.ready && none) return { label: "Create PR…", pr: true };
+  if (o.author) return { label: "Submit reply" };
   const scope: RoundScope | undefined = o.archRequested ? "architecture" : undefined;
   if (hasComments(drafts)) return { label: scope ? "Submit architecture round" : "Submit round", verdict: defaultVerdict(drafts), scope };
-  if (!scope && o.approver !== null && !drafts.threads.length && !drafts.replies.length) {
-    return { label: "Approve review", verdict: "approve", refused: alreadyApprovedText(o.approver, o.me.name, o.publication) };
+  if (!scope && o.approver !== null && none) {
+    return { label: "Approved ✓", verdict: "approve", refused: alreadyApprovedText(o.approver, o.me.name, o.publication) };
   }
   return { label: scope ? "Approve architecture" : "Approve review", verdict: "approve", scope };
 }
