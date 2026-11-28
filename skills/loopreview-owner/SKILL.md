@@ -39,7 +39,8 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    `src/core/turn.ts` and dedupes webhook wakeups by the key's last call." For a branch of
    more than a few files, cut a few main components, mark tests and docs as supporting, and give
    each a one-sentence `summary`, its `changes` and a `note` on its key files only ("Cutting
-   components" in manifest.md).
+   components" in manifest.md), then the diagrams that explain how it works: a data model, a flow
+   with its error paths, or states ("Choosing diagrams" in manifest.md).
    Then give your proofs and project checks (manifest.md, "Proofs and project checks"): a
    before/after for a UI change, a test red on the base and green on the branch for a bug fix,
    and the result of the typecheck, the build and the tests on the commit you publish.

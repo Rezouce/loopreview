@@ -14,7 +14,7 @@ format, not its content: reviewers judge whether it is true.
   that fails on the base and passes on the branch. See "Proofs and project checks" below.
 - The project checks you ran before publishing (`checks`): typecheck, build, tests, with their result.
 - When the branch touches more than a few files: the components (see "Cutting components" below)
-  and at least one diagram.
+  and at least one diagram, of the kinds that explain this branch (see "Choosing diagrams" below).
 - In a `code` review: one symbol per function, method or class added or changed, with its tests
   and one explanation per test. Top-level code (a script) is a symbol too: name it after the
   file (`cli.js`).
@@ -74,7 +74,20 @@ A `code` review needs at least one commit.
         { "id": "Comment", "label": "Comment", "status": "added", "component": "comments", "note": "text, author, date" },
         { "id": "Article", "label": "Article", "status": "unchanged" }
       ],
-      "edges": [ { "from": "Comment", "to": "Article", "label": "belongs to", "status": "added" } ] }
+      "edges": [ { "from": "Comment", "to": "Article", "label": "belongs to", "status": "added" } ] },
+    { "id": "post", "title": "Posting a comment", "kind": "flow",
+      "nodes": [
+        { "id": "form", "label": "Reader sends", "status": "unchanged", "type": "human" },
+        { "id": "check", "label": "Text valid?", "status": "added", "type": "decision", "component": "comments",
+          "tests": [{ "path": "tests/comments.test.ts", "name": "rejects an empty comment" }] },
+        { "id": "save", "label": "Save the comment", "status": "added", "component": "comments" }
+      ],
+      "edges": [
+        { "from": "form", "to": "check" },
+        { "from": "check", "to": "save", "type": "branch", "label": "if valid", "status": "added" },
+        { "from": "check", "to": "form", "type": "back", "label": "error shown", "status": "added",
+          "tests": [{ "path": "tests/comments.test.ts", "name": "rejects an empty comment" }] }
+      ] }
   ],
   "symbols": [
     { "path": "src/comments/service.ts", "name": "CommentService.create", "line": 12, "endLine": 40,
@@ -195,9 +208,17 @@ refuses it, and the `details` of an older manifest is not shown.
   goes in the first component that covers it. `summary` is one sentence (160 characters at most),
   `changes` 5 bullets at most (200 characters each), `supporting` is `true` or `false`. An old
   `description` is still accepted: it is shown when `summary` is missing.
-- `diagrams[]`: `id`, `title` and `nodes` are required. `nodes[].status` is `added`, `modified`,
-  `removed` or `unchanged`. `nodes[].component` must exist. `edges[]` link two nodes of the same
-  diagram.
+- `diagrams[]`: `id`, `title` and `nodes` are required. `kind` is `data` (the default), `flow` or
+  `states` (see "Choosing diagrams" below). `nodes[].status` is `added`, `modified`, `removed` or
+  `unchanged`. `nodes[].component` must exist. `edges[]` link two nodes of the same diagram.
+  - `flow`: `nodes[].type` is `step` (the default), `decision`, `external` or `human`;
+    `edges[].type` is `next` (the default), `branch` (its `label`, the condition, is required) or
+    `back` (a retry or a loop).
+  - `states`: `nodes[].initial` and `nodes[].final` are `true` or `false`; every edge needs its
+    `label`, the event.
+  - In a `code` review, a node or an edge may list its evidence: `proofs` (ids from `proofs[]`)
+    and `tests` (`path` and `name` of a test declared under a symbol's `tests`).
+  `lr` refuses a field of one kind on a diagram of another kind.
 - `symbols[]` (`code` review only): `path`, `name` and `line` are required, with line numbers of
   the branch head. `endLine` defaults to `line`. The same goes for `tests[]`. Declare every test
   the branch touches or breaks, with a range covering all its code: an undeclared test sends its file to "Outside
@@ -223,6 +244,36 @@ opens a file in the Code tab. Write each level for that reader:
 - Cite the component in an attention point's `refs` (its id, or one of its files, or `path:line`
   for one line): the point is then shown in that component, with its actions, and at that line of
   the diff. A point that cites no component stays in the Summary's own cards.
+
+## Choosing diagrams
+
+A diagram shows a human how the branch works now, faster than the components' text. The
+Architecture tab draws each one by its kind, with its diff status, and in a `code` review it marks
+with a "!" every part the branch adds or changes that no proof or test covers. Draw the diagrams
+that explain this branch, not one of each kind:
+
+- `data`: things and their relations, for a new or changed model, schema, file format or set of
+  types. A node is a thing (with its main fields in `note`), an edge a relation, its `label` naming
+  it ("belongs to", "has many").
+- `flow`: what happens, in what order, for a request, a command, a pipeline, a background job, a
+  UI interaction. A node is a step; mark the decisions, the systems outside the branch (`external`:
+  a database, an API, git) and the steps where a person acts (`human`). Give each `branch` its
+  condition and draw retries and loops as `back` edges. This is the diagram that shows the error
+  paths: draw them.
+- `states`: the states something goes through and the events that move it, for a lifecycle (a
+  review open or closed, a thread fixed or reopened, a job queued, running, failed). Mark the
+  `initial` and `final` states and label every transition with its event.
+
+Keep each diagram to what a human can read at once: about 4 to 12 nodes. Keep the unchanged nodes
+that give context (where the flow starts, the thing a new relation points to), and leave out the
+rest. Two small diagrams read better than one large one. A diagram of the files or the modules is
+not useful: the components already show it.
+
+In a `code` review, give each node and edge you add or change its evidence: the `tests` that cover
+it (declared under their symbol) and the `proofs` that show it. A part nothing can show stays
+unproven, and that is fine: the "!" tells reviewers where to look. Reviewers check your diagrams
+against the code and comment on a node (`@node:<diagram>/<node>`) or on the whole diagram
+(`@diagram:<id>`) when the drawing and the code disagree.
 
 ## Useful screenshots
 

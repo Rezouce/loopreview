@@ -18,6 +18,15 @@ export interface EvidenceCount {
   unproven: number;
 }
 
+/** The unproven parts of a diagram, named for an agent: `Label (id)` for a node, `from → to (label)` for an edge. */
+export function unprovenParts(m: Pick<Manifest, "review">, d: ManifestDiagram): string[] {
+  const name = (id: string) => d.nodes.find((n) => n.id === id)?.label ?? id;
+  return [
+    ...d.nodes.filter((n) => isUnproven(m, n)).map((n) => (n.label && n.label !== n.id ? `${n.label} (${n.id})` : n.id)),
+    ...(d.edges ?? []).filter((e) => isUnproven(m, e)).map((e) => `${name(e.from)} → ${name(e.to)}${e.label ? ` (${e.label})` : ""}`),
+  ];
+}
+
 /** The parts of a diagram the branch adds or changes, and how many of them are unproven. */
 export function evidenceCount(m: Pick<Manifest, "review">, d: ManifestDiagram): EvidenceCount {
   const parts: (DiagramNode | DiagramEdge)[] = [...d.nodes, ...(d.edges ?? [])];
