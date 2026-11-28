@@ -40,7 +40,7 @@ export const TERMS = {
   check: {
     label: "Check",
     glossary: true,
-    text: "One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI in a browser, or measured; with the result. The Summary shows each reviewer's checks.",
+    text: "One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI in a browser, or measured; with the result. The History shows them under the reviewer's round.",
   },
   publication: { label: "Publication", glossary: true, text: "The owner's round: it fixes a revision to review and, optionally, a new manifest." },
   revision: { label: "Revision", glossary: true, text: "The branch head (and its merge-base) frozen by a publication; it is what reviewers read." },
@@ -52,22 +52,17 @@ export const TERMS = {
   attention: {
     label: "Attention point",
     glossary: true,
-    text: "A point of the manifest the owner raises for the reviewers, of one kind: a decision, a risk (the default) or an owner's note. A risk has a level: breaking, risky or unsure. Every reviewer answers decisions and risks: verified, not verified or out of scope.",
+    text: "A point of the manifest the owner raises for the reviewers, of one kind: a decision or a risk (the default). A risk has a level: breaking, risky or unsure. Every reviewer answers decisions and risks: verified, not verified or out of scope.",
   },
   "a-decision": {
     label: "Decision",
     glossary: true,
     text: "An attention point that asks a human to choose: the question, its options and the owner's choice, if any. Reviewers give their view; the human decides.",
   },
-  "a-note": {
-    label: "Owner's note",
-    glossary: true,
-    text: "An attention point that only informs: a fact about the review itself (parallel branches, inherited commits, machine load). It takes no answer and is not one of the points to check.",
-  },
   component: {
     label: "Component",
     glossary: true,
-    text: "A part of the branch declared in the manifest, with the files it covers; the Code tab groups files by component.",
+    text: "A part of the branch declared in the manifest, with the files it covers, one sentence on what it does and its main changes. The Summary shows one card per component, expanded in place on a click, and the Code tab groups files by component.",
   },
   symbol: {
     label: "Symbol",
@@ -125,6 +120,6 @@ export const termAttrs = (k: TermKey | undefined, focusable = true): string =>
 
 // The words listed in the help, in the order a newcomer meets them.
 export const HELP_TERMS: TermKey[] = [
-  "review", "owner", "reviewer", "ephemeral", "round", "check", "publication", "revision", "manifest", "attention", "a-decision", "a-note", "component", "symbol",
+  "review", "owner", "reviewer", "ephemeral", "round", "check", "publication", "revision", "manifest", "attention", "a-decision", "component", "symbol",
   "thread", "general", "open", "fixed", "disputed", "resolved", "verdict", "architecture-review",
 ];

@@ -54,7 +54,7 @@ to the attention points, and for the owner a publication).
 
 **Check**:
 One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI
-in a browser, or measured; with the result. The Summary shows each reviewer's checks.
+in a browser, or measured; with the result. The History shows them under the reviewer's round.
 _Avoid_: test (a check can be reading the code)
 
 **Publication**:
@@ -76,17 +76,18 @@ How the branch is built (modules, data, storage, inherited commits), folded unde
 below the summary.
 
 **Attention point**:
-A point of the manifest the owner raises for the reviewers, of one kind: a decision, a risk (the
-default) or an owner's note. A risk has a level: breaking, risky or unsure. Every reviewer answers
-decisions and risks: verified, not verified or out of scope.
+A point of the manifest the owner raises for the reviewers, of one kind: a decision or a risk (the
+default). A risk has a level: breaking, risky or unsure. Every reviewer answers decisions and risks:
+verified, not verified or out of scope.
 
 **Decision**:
 An attention point that asks a human to choose: the question, its options and the owner's choice, if
 any. Reviewers give their view; the human decides.
 
 **Owner's note**:
-An attention point that only informs: a fact about the review itself (parallel branches, inherited
-commits, machine load). It takes no answer and is not one of the points to check.
+A retired kind of attention point that only informed: a fact about the review itself (parallel
+branches, inherited commits, machine load). `lr publish` refuses it; such facts go in the
+publication message. Notes in old manifests still load, but take no answer and are shown nowhere.
 _Avoid_: writing a process fact as a risk
 
 **Answer**:
@@ -104,7 +105,7 @@ required)" in the risk line, and "Not asked" in the point's fold.
 
 **Media**:
 A screenshot or video in the manifest, with a before side, an after side or both. Two images are
-compared in one view (toggle, or a slider when they have the same size).
+shown side by side, or overlaid with a slider when they have the same size; a click enlarges them.
 
 **Empty screenshot**:
 An image of one uniform or nearly uniform color, usually captured before the page drew. `lr publish`
@@ -112,8 +113,17 @@ warns about it, the page says so instead of showing a blank box.
 _Avoid_: blank image (in UI text)
 
 **Component**:
-A part of the branch declared in the manifest, with the files it covers; the Code tab groups files
-by component.
+A part of the branch declared in the manifest, with the files it covers, one sentence on what it does
+and its main changes. The Summary shows one card per component, expanded in place on a click, and the
+Code tab groups files by component.
+
+**Key file**:
+A file of a component that the owner describes in one line (its note); the component's other files are
+follow-on edits, folded.
+_Avoid_: main file
+
+**Supporting component**:
+A component of tests, docs or skills, listed after the main ones, under "Supporting".
 
 **Symbol**:
 A function, method or class the branch adds or changes, declared in the manifest with a summary and

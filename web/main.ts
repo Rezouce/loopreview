@@ -32,13 +32,13 @@ async function route() {
   if (r) {
     const { pid, id, tab } = r;
     if (current?.pid === pid && current.id === id) {
-      current.view.setTab(tab);
+      current.view.setRoute(tab, r);
       return;
     }
     teardown();
     if (!projects.some((p) => p.id === pid)) await loadProjects().catch(() => []);
     const project = projects.find((p) => p.id === pid);
-    current = { pid, id, view: mountReview(root, { pid, projectName: project ? projectLabel(project, projects) : "project", worktree: project?.worktree ?? null, api: projectApi(pid) }, id, tab, navigate) };
+    current = { pid, id, view: mountReview(root, { pid, projectName: project ? projectLabel(project, projects) : "project", worktree: project?.worktree ?? null, api: projectApi(pid) }, id, tab, navigate, r) };
     document.title = `#${id} · ${project ? projectLabel(project, projects) : ""} · LoopReview`;
     return;
   }

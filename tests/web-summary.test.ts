@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, sinceAnchor, sinceChanges, sinceText, startVisit, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -116,20 +116,20 @@ describe("UI: Summary attention points", () => {
       { text: "verified", cls: "k-ok" },
     ]);
     expect(statePills({ kind: "decision", threads: [], answer: "not-verified" })).toEqual([{ text: "doubts the choice", cls: "k-warn" }]);
-    expect(statePills({ kind: "note", threads: [], answer: null })).toEqual([]);
   });
 
   it("leads each point with its title and folds the rest, its refs and its answers until the viewer opens it", () => {
     const att = [{ level: "risk" as const, text: "Sessions move to var/share. Users are logged out once.", refs: ["deps"] }, { level: "unsure" as const, text: "Not run on PHP 8.4." }];
     const v = view({ manifest: manifest({ attention: att, components }), threads: [thread({ target: { type: "attention", index: 0 } })] });
-    const html = summaryHTML(ctx(v));
+    // The first point lives in its component: it is read there once the component is expanded.
+    const html = summaryHTML(ctx(v, { expanded: "deps" }));
     expect(html).toContain('<button class="atitle" data-act="fold" data-key="att-0" aria-expanded="false" title="Show more">');
     expect(html).toContain('<span class="attl">Sessions move to var/share</span>');
     expect(html).not.toContain("Users are logged out once.");
     expect(html).not.toContain('class="afold"');
     // Nothing to fold: the title is plain text.
     expect(html).toContain('<div class="atitle"><span class="attl">Not run on PHP 8.4</span></div>');
-    const open = summaryHTML(ctx(v, { folds: { "att-0": true } }));
+    const open = summaryHTML(ctx(v, { folds: { "att-0": true }, expanded: "deps" }));
     expect(open).toContain('aria-expanded="true" aria-controls="af-0"');
     expect(open).toContain('<div class="afold" id="af-0"><div class="desc">Users are logged out once.</div><div class="refs">');
     expect(pointFoldKey(0)).toBe("att-0");
@@ -186,7 +186,7 @@ describe("UI: Summary attention points", () => {
     expect(riskState(view())).toBeNull();
   });
 
-  it("counts neither notes nor the agents' answers to a decision in For you: the decision waits for the human", () => {
+  it("leaves an old note out, and counts not the agents' answers to a decision in For you: the decision waits for the human", () => {
     const att = [
       { kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" },
       { kind: "note" as const, text: "Parallel branch." },
@@ -198,7 +198,7 @@ describe("UI: Summary attention points", () => {
     });
     const v = view({ manifest: manifest({ attention: att }), attention: [verified(0), { ...verified(1), answers: [] }, verified(2)] });
     const rows = attentionRows(v);
-    expect(rows.map((r) => [r.kind, r.answer])).toEqual([["decision", "verified"], ["note", null], ["risk", "verified"]]);
+    expect(rows.map((r) => [r.index, r.kind, r.answer])).toEqual([[0, "decision", "verified"], [2, "risk", "verified"]]);
     expect(forYou(v).map((x) => x.text)).toEqual(["1 decision to make"]);
     expect(decisionPending(v, rows[0]!)).toBe(true);
     // A thread of the viewer's on it, or a round of theirs after the manifest, settles it.
@@ -218,41 +218,6 @@ describe("UI: Summary attention points", () => {
     expect(decisionOptions({ options: ["a", "b"], choice: "b" })).toEqual([{ text: "a", chosen: false }, { text: "b", chosen: true }]);
     expect(decisionOptions({ options: [], choice: "c" })).toEqual([{ text: "c", chosen: true }]);
     expect(decisionOptions({ options: ["a", "b"], choice: null })).toEqual([{ text: "a", chosen: false }, { text: "b", chosen: false }]);
-  });
-});
-
-describe("UI: Summary reading path", () => {
-  it("follows the components in order, with their files viewed, then the files outside them", () => {
-    const v = view({
-      manifest: manifest({ components }),
-      files: [file("composer.json", true), file("composer.lock", true), file("docs/a.md"), file("README.md")],
-      codeGroups: [
-        { id: "deps", files: ["composer.json", "composer.lock"] },
-        { id: "docs", files: ["docs/a.md"] },
-        { id: null, files: ["README.md"] },
-      ],
-    });
-    const steps = readingPath(v);
-    expect(steps.map((s) => [s.id, s.paths.length, s.viewed, stepDone(s)])).toEqual([
-      ["deps", 2, 2, true],
-      ["docs", 1, 0, false],
-      [null, 1, 0, false],
-    ]);
-  });
-
-  it("matches files to components itself when the server sent no grouping", () => {
-    const v = view({ manifest: manifest({ components }), files: [file("docs/a.md", true), file("x.ts")] });
-    expect(readingPath(v).map((s) => [s.id, s.paths])).toEqual([
-      ["deps", []],
-      ["docs", ["docs/a.md"]],
-      [null, ["x.ts"]],
-    ]);
-    expect(stepDone(readingPath(v)[0]!)).toBe(false);
-  });
-
-  it("has no steps without components", () => {
-    expect(readingPath(view({ manifest: manifest({ attention }) }))).toEqual([]);
-    expect(readingPath(view())).toEqual([]);
   });
 });
 
@@ -314,16 +279,16 @@ describe("UI: Summary visits", () => {
     const c = sinceChanges(v, anchor)!;
     expect(c).toEqual({ revision: 2, commits: 1, threads: [{ id: fixed.id, status: "fixed", isNew: false }, { id: fresh.id, status: "open", isNew: true }] });
     expect(sinceText(c)).toBe(`revision 2, 1 commit, 1 new thread (T${fresh.id}), T${fixed.id} fixed, to verify`);
-    expect(sinceText({ revision: null, commits: 0, threads: [] })).toBe("nothing new");
     expect(sinceText({ revision: null, commits: 0, threads: [{ id: 1, status: "resolved", isNew: true }, { id: 2, status: "resolved", isNew: false }, { id: 3, status: "open", isNew: false }] })).toBe(
       "T1, T2 resolved, T3 reopened",
     );
     expect(sinceChanges(v, null)).toBeNull();
+    expect(sinceChanges(view({ threads: [old, mine], commits: [{ sha: "a", subject: "", author: "", at: at(-5) }] }), { at: at(0), revision: 2 })).toBeNull();
   });
 });
 
 describe("UI: Summary for you", () => {
-  it("tells a human only what they can act on: files, threads to verify and drafts, never the risks' answers", () => {
+  it("tells a human only what they can act on: threads to verify and drafts, never the files viewed or the risks' answers", () => {
     const fixed = thread({ status: "fixed", comments: [{}, { author: owner, action: "fixed" }] });
     const other = thread({ author: bot, status: "fixed" });
     const v = view({
@@ -334,7 +299,6 @@ describe("UI: Summary for you", () => {
     });
     expect(viewerOf(v)).toBe("human");
     expect(forYou(v)).toEqual([
-      { text: "2 files not viewed", act: { tab: "code" } },
       { text: `1 thread to verify (T${fixed.id})`, act: { jump: fixed.id } },
       { text: "2 drafts not submitted yet" },
     ]);
@@ -356,7 +320,7 @@ describe("UI: Summary for you", () => {
     const v = view({ manifest: manifest({ attention }), files: [file("b.ts")] });
     v.me = bot;
     expect(viewerOf(v)).toBe("agent");
-    expect(forYou(v)).toEqual([{ text: "2 attention points not verified" }, { text: "1 file not viewed", act: { tab: "code" } }]);
+    expect(forYou(v)).toEqual([{ text: "2 attention points not verified" }]);
   });
 
   it("offers the human their verdict once nothing else is left, until they gave it on the publication on screen", () => {
@@ -378,13 +342,14 @@ describe("UI: Summary for you", () => {
     expect(forYou({ ...v, me: bot })).toEqual([{ text: "2 attention points not verified" }]);
   });
 
-  it("agrees with a review the reviewers made ready: nothing blocks the PR, the files and the verdict are left", () => {
+  it("agrees with a review the reviewers made ready: nothing blocks the PR, the decisions and the verdict are left", () => {
     const att = [...attention, { kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a" }];
     const v = view({ summary: { readyForPr: true }, manifest: manifest({ attention: att }), files: Array.from({ length: 8 }, (_, i) => file(`f${i}.ts`)) });
     const html = forYouHTML(v, attentionRows(v), null);
     expect(html).toContain("--kc:var(--success)");
     expect(html).toContain('Nothing blocks the <button class="lnk" data-act="tab" data-tab="history">PR</button>:</b> <span>1 decision to make</span>, ');
-    expect(html).toContain(">8 files not viewed</button>, then approve or request changes.");
+    expect(html).toContain("<span>1 decision to make</span>, then approve or request changes.");
+    expect(html).not.toContain("not viewed");
     expect(html).not.toContain("not verified");
     const viewed = view({ summary: { readyForPr: true }, files: [file("a.ts", true)] });
     expect(forYouHTML(viewed, [], null)).toContain("PR</button>:</b> <span>approve or request changes</span>.");
@@ -400,8 +365,8 @@ describe("UI: Summary for you", () => {
     const html = forYouHTML(waiting, [], null);
     expect(html).toContain('<b>Your turn:</b> the agents approved, the <button class="lnk" data-act="tab" data-tab="history">PR</button> waits for you: <span>approve or request changes</span>.');
     expect(html).toContain("--kc:var(--success)");
-    const left = view({ summary: { awaitingUser: true }, files: [file("a.ts")] });
-    expect(forYouHTML(left, [], null)).toContain(">1 file not viewed</button>, then approve or request changes.");
+    const left = view({ summary: { awaitingUser: true }, files: [file("a.ts")], drafts: 1 });
+    expect(forYouHTML(left, [], null)).toContain("<span>1 draft not submitted yet</span>, then approve or request changes.");
     expect(forYouHTML({ ...waiting, me: owner }, [], null)).not.toContain("Your turn");
   });
 
@@ -418,16 +383,20 @@ describe("UI: Summary for you", () => {
   });
 
   it("renders the callout with its links and the since line", () => {
-    const v = view({ files: [file("a.ts")] });
+    const fixed = thread({ status: "fixed", comments: [{}, { author: owner, action: "fixed" }] });
+    const v = view({ files: [file("a.ts")], threads: [fixed] });
     const html = forYouHTML(v, [], { at: "2026-11-19T10:00:00Z", revision: 1 });
     expect(html).toContain("<b>For you:</b>");
-    expect(html).toContain('data-act="tab" data-tab="code">1 file not viewed</button>');
+    expect(html).toContain(`data-act="jump" data-tid="${fixed.id}">1 thread to verify (T${fixed.id})</button>`);
     expect(html).toContain("Since your last visit");
     expect(html).toContain("revision 2");
     const done = forYouHTML({ ...view({ summary: { readyForPr: true } }), me: owner }, [], null);
     expect(done).toContain("Nothing left for you");
     expect(done).toContain('data-tab="history">ready for PR');
     expect(done).not.toContain("Since your last visit");
+    const quiet = forYouHTML(view({ files: [file("a.ts")] }), [], { at: "2099-01-01T00:00:00Z", revision: 2 });
+    expect(quiet).toContain("<b>For you:</b>");
+    expect(quiet).not.toContain("Since your last visit");
     expect(forYouHTML({ ...view(), me: owner }, [], null)).toContain("<b>Nothing left for you</b> for now.");
     expect(forYouHTML(view({ state: "closed" }), [], null)).toContain("The review is closed.");
   });
@@ -435,13 +404,13 @@ describe("UI: Summary for you", () => {
 
 describe("UI: Summary screen", () => {
 
-  it("shows the description, the manifest summary, the attention points and the reading path", () => {
+  it("shows the description, the manifest summary, the attention points and the components", () => {
     const v = view({
       manifest: manifest({ summary: "Bumps **Symfony**.", attention, components }),
       files: [file("composer.json"), file("docs/a.md", true)],
       threads: [thread({ target: { type: "attention", index: 0 } })],
     });
-    const c = ctx(v, { folds: { "att-0": true } });
+    const c = ctx(v, { folds: { "att-0": true }, expanded: "deps" });
     const html = summaryHTML(c);
     expect(html).toContain("<b>Symfony</b>");
     expect(html).toContain("Why: users asked.");
@@ -449,18 +418,21 @@ describe("UI: Summary screen", () => {
     expect(html).toContain("· open</button>");
     expect(html).not.toContain("no thread");
     expect(html).not.toContain(">no answer<");
-    expect(html).toContain('data-act="read-code" data-id="deps"');
-    expect(html).toContain('id="comp-docs"');
-    expect(html).toContain("1/2 viewed");
+    expect(html).toContain('class="ccard open" id="comp-deps"');
+    expect(html).toContain('id="comp-docs" data-act="comp-open" data-id="docs"');
+    expect(html).not.toContain("viewed");
+    // The point that cites a component lives there, not in the Summary's own cards.
+    expect(html.indexOf('id="b-attention-0"')).toBeGreaterThan(html.indexOf('id="comp-deps"'));
+    expect(html.indexOf('id="b-attention-1"')).toBeLessThan(html.indexOf('id="comp-deps"'));
     expect(html).toContain("Comment on the whole review");
     expect(html).not.toContain('id="b-review"');
     expect(html).not.toContain("Architecture</button> tab");
     expect(c.seen).toContain(JSON.stringify({ type: "component", id: "deps" }));
     expect(html).toContain('aria-label="Comment on Dependencies"');
-    expect(html).toContain(`title="See the component in the summary's reading path">◇ Dependencies`);
+    expect(html).toContain(`title="Open the component">◇ Dependencies`);
   });
 
-  it("puts the decisions first, under To decide, and folds the owner's notes apart", () => {
+  it("puts the decisions first, under To decide, and shows an old owner's note nowhere", () => {
     const kinds = [
       { level: "risk" as const, text: "composer.lock updates 59 packages." },
       { kind: "note" as const, text: "Other agents edit web/review.ts at the same time." },
@@ -471,22 +443,44 @@ describe("UI: Summary screen", () => {
     const at = (s: string) => html.indexOf(s);
     expect(at("To decide")).toBeGreaterThan(-1);
     expect(at("To decide")).toBeLessThan(at("Attention points"));
-    expect(at("Attention points")).toBeLessThan(at("Owner's notes"));
+    expect(html).not.toContain("Owner's notes");
+    expect(html).not.toContain("Other agents");
+    expect(html).not.toContain('id="b-attention-1"');
     expect(at('id="b-attention-2"')).toBeLessThan(at('id="b-attention-0"'));
     expect(html).toContain('<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">1000px</span><span class="pill k-ok">owner\'s choice</span></li>');
     expect(html).toContain('<li><span class="dmark" aria-hidden="true"></span><span class="dtext">1200px</span></li>');
     expect(html).toContain("No choice from the owner: you decide.");
-    // data-keep: a render (an agent publishing, a note unfolded) keeps the card as the viewer left it.
-    expect(html).toContain('<details class="card snotes" data-keep="notes">');
-    const note = html.slice(at('id="b-attention-1"'));
-    expect(note.slice(0, note.indexOf("</div></div>") + 1)).not.toContain("no answer");
     expect(html).not.toContain("no answer");
     expect(html).toContain(`data-target="${JSON.stringify({ type: "attention", index: 2 }).replace(/"/g, "&quot;")}"`);
   });
 
-  it("opens the owner's notes when one of them has a thread", () => {
+  it("gives a point at its home in a component its actions: the options with Other…, Comment and a link to the code", () => {
+    const att = [
+      { kind: "decision" as const, text: "Threshold?", options: ["a", "b"], choice: "a", refs: ["deps"] },
+      { level: "breaking" as const, text: "Lock changes.", refs: ["composer.json:42"] },
+      { level: "risk" as const, text: "Stays in the Summary." },
+    ];
+    const v = view({ manifest: manifest({ attention: att, components }), files: [file("composer.json")] });
+    const shut = summaryHTML(ctx(v));
+    expect(shut).not.toContain('id="b-attention-0"');
+    expect(shut).not.toContain("To decide");
+    expect(shut).toContain('id="b-attention-2"');
+    expect(shut).toContain('data-act="comp-point" data-id="deps" data-i="0"');
+    const html = summaryHTML(ctx(v, { expanded: "deps" }));
+    const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
+    expect(decision).toContain('<li class="dother"><button class="lnk" data-act="t-comment"');
+    expect(decision).toContain(">Other…</button>");
+    expect(decision).toContain('aria-label="Comment on point 1"');
+    const risk = html.slice(html.indexOf('id="b-attention-1"'));
+    expect(risk).toContain('data-act="ref-file" data-path="composer.json" data-line="42">See in composer.json:42 →</button>');
+  });
+
+  it("shows an old owner's note nowhere among the points, even with a thread on it", () => {
     const v = view({ manifest: manifest({ attention: [{ kind: "note", text: "Machine load." }] }), threads: [thread({ target: { type: "attention", index: 0 } })] });
-    expect(summaryHTML(ctx(v))).toContain('<details class="card snotes" data-keep="notes" open>');
+    expect(attentionRows(v)).toEqual([]);
+    const html = summaryHTML(ctx(v));
+    expect(html).not.toContain("Machine load.");
+    expect(html).not.toContain("snotes");
   });
 
   it("words an agent's answer to a decision as an opinion on the choice, and keeps verified for a risk", () => {
@@ -543,20 +537,50 @@ describe("UI: Summary screen", () => {
     const html = summaryHTML(c);
     expect(c.seen).not.toContain(JSON.stringify({ type: "component", id: "deps" }));
     expect(html).toContain('data-tab="architecture">Architecture</button> tab');
-    expect(summaryHTML(ctx({ ...v, manifest: manifest({ components, attention, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) }, { hasDiagrams: true, folds: { "att-0": true } }))).toContain(
-      'title="See the component in the architecture">◇ Dependencies',
-    );
+    const opened = ctx({ ...v, manifest: manifest({ components, attention, diagrams: [{ id: "d", title: "D", nodes: [], edges: [] }] }) }, { hasDiagrams: true, folds: { "att-0": true }, expanded: "deps" });
+    expect(summaryHTML(opened)).toContain('title="Open the component">◇ Dependencies');
+    expect(opened.seen).not.toContain(JSON.stringify({ type: "component", id: "deps" }));
+  });
+
+  it("stacks Subject, For you, Verification and Components in one column, the stale banner under the Subject", () => {
+    const mv = { ...manifest({ summary: "Exports the list.", attention, components, media: [{ id: "shot", title: "Screen", after: "a.png" }] }), behind: 2 };
+    const html = summaryHTML(ctx(view({ manifest: mv, files: [file("composer.json")] }), { hasDiagrams: true }));
+    const at = (s: string) => html.indexOf(s);
+    const blocks = [...html.matchAll(/data-block="([a-z-]+)"/g)].map((x) => x[1]);
+    expect(blocks).toEqual(["subject", "for-you", "verification", "components"]);
+    expect(at("<h1>Export CSV</h1>")).toBeLessThan(at('id="b-summary"'));
+    expect(at('id="b-summary"')).toBeLessThan(at("Described at revision"));
+    expect(at("Described at revision")).toBeLessThan(at('data-block="for-you"'));
+    expect(at("<b>For you:</b>")).toBeGreaterThan(at('data-block="for-you"'));
+    expect(at('id="b-attention-0"')).toBeLessThan(at('data-block="verification"'));
+    expect(at("Screen")).toBeGreaterThan(at('data-block="verification"'));
+    expect(at('data-block="components"')).toBeGreaterThan(at("Screen"));
+    expect(at("Architecture</button> tab")).toBeGreaterThan(at('data-block="components"'));
+    expect(html).not.toContain("sgrid");
   });
 
   it("stays useful without a manifest", () => {
     const v = view({ files: [file("a.ts"), file("b.ts", true)], threads: [thread({ target: { type: "review" } })] });
-    const html = summaryHTML(ctx(v, { block: (t) => (t.type === "review" ? '<div class="tblock">T1</div>' : "") }));
+    const html = summaryHTML(ctx(v));
     expect(html).toContain("<b>For you:</b>");
     expect(html).toContain("Why: users asked.");
     expect(html).toContain("No manifest");
-    expect(html).toContain("1/2 viewed");
+    expect(html).not.toContain("viewed");
     expect(html).toContain("No components described");
-    expect(html).toContain('id="b-review"');
-    expect(html).toContain('<div class="tblock">T1</div>');
+  });
+
+  it("shows no Whole review section, whatever the threads on the whole review", () => {
+    const block = (t: ThreadTarget) => (t.type === "review" ? '<div class="tblock">T1</div>' : "");
+    for (const status of ["open", "resolved"] as const) {
+      const v = view({ threads: [thread({ target: { type: "review" }, status })] });
+      for (const m of [undefined, manifest({ components, attention })]) {
+        const html = summaryHTML(ctx(m ? { ...v, manifest: m } : v, { block }));
+        expect(html).not.toContain('id="b-review"');
+        expect(html).not.toContain("<h2>Whole review</h2>");
+        expect(html).not.toContain('<div class="tblock">T1</div>');
+        // Writing a thread on the whole review stays possible.
+        expect(html).toContain("Comment on the whole review");
+      }
+    }
   });
 });

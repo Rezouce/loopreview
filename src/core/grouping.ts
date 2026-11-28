@@ -118,7 +118,9 @@ export function groupFiles(m: Manifest | null | undefined, symbols: SymbolPositi
     else byComponent.set(id, [...(byComponent.get(id) ?? []), f.path]);
   }
 
-  const groups: CodeGroup[] = components.filter((c) => byComponent.has(c.id)).map((c) => ({ id: c.id, files: byComponent.get(c.id)! }));
+  // The main components in the manifest's order, then the supporting ones (tests, docs…), as the Summary lists them (ADR 0031).
+  const ordered = [...components.filter((c) => !c.supporting), ...components.filter((c) => c.supporting)];
+  const groups: CodeGroup[] = ordered.filter((c) => byComponent.has(c.id)).map((c) => ({ id: c.id, files: byComponent.get(c.id)! }));
   if (outside.length) groups.push({ id: null, files: outside });
   return { groups, hiddenTests };
 }

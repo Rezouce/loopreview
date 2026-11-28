@@ -77,7 +77,7 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
   - `changes` needs at least one blocking (`fix`) thread;
   - `comment` otherwise.
 - `checks`: what you checked, one entry per thing, so a human sees at a glance what was verified
-  and how. It is the first thing they see of your round, on the review's Summary. `how` is `read`
+  and how. It is the first thing they see of your round, in the review's History. `how` is `read`
   (the code or the docs), `ran` (a command, a script, the tests), `browser` (you drove the UI) or
   `measured` (time, memory, size); `what` and `result` are one line each (`result` is optional).
   List what you actually did in this round, including what passed: "ran the suite, all pass" is
@@ -98,8 +98,7 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
   from 0). `answer` is `verified` (you checked it), `not-verified` (you could not) or
   `out-of-scope` (not part of your mission), and `note` says briefly what you checked or why
   not. For a decision, the human decides: `verified` means you checked that the owner's choice
-  holds, and your note gives your view of the options. The owner's notes (listed apart in the
-  context) take no answer, and `lr` refuses one. `lr` refuses `approve` and `changes` while a
+  holds, and your note gives your view of the options. `lr` refuses `approve` and `changes` while a
   decision or a risk has no answer from you. Your answers
   carry over to your next rounds: answer again only the points that are new or that the owner
   changed (the context lists them under "Attention points"), or to change an answer. An answer
