@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
-  componentOf, componentsTouched, formatTarget, globToRegExp, matchGlob, MEDIA_ID, parseTarget, targetExists, targetLabel,
+  componentOf, componentsTouched, formatTarget, globToRegExp, matchGlob, MEDIA_ID, parseTarget, targetExists, targetLabel, targetSection,
   toTarget, validateManifest, type ValidateEnv,
 } from "../src/core/manifest.ts";
 import { importMedia, inspectMedia, MEDIA_MAX_BYTES, MEDIA_WARN_BYTES, sniff } from "../src/core/media.ts";
@@ -406,11 +406,11 @@ describe("thread targets", () => {
   const m = validateManifest(EXAMPLE, env).manifest as Manifest;
 
   it("parses and formats CLI targets", () => {
-    for (const s of ["@summary", "@attention:0", "@media:article-page", "@component:comments", "@node:domain/Comment"]) {
+    for (const s of ["@summary", "@attention:0", "@media:article-page", "@component:comments", "@diagram:domain", "@node:domain/Comment"]) {
       expect(formatTarget(parseTarget(s)!)).toBe(s);
     }
     expect(parseTarget("@node:domain/a/b")).toEqual({ type: "node", diagram: "domain", id: "a/b" });
-    for (const s of ["@summary:x", "@attention:-1", "@attention", "@node:domain", "@node:/x", "@file:a", "summary"]) {
+    for (const s of ["@summary:x", "@attention:-1", "@attention", "@diagram", "@node:domain", "@node:/x", "@file:a", "summary"]) {
       expect(parseTarget(s)).toBeNull();
     }
   });
@@ -430,6 +430,10 @@ describe("thread targets", () => {
     expect(targetExists(null, { type: "summary" })).toBe(false);
     expect(targetLabel({ type: "component", id: "comments" }, m)).toBe('Component "Comments"');
     expect(targetLabel({ type: "node", diagram: "domain", id: "Comment" }, m)).toBe('Diagram "Data model", node "Comment"');
+    expect(targetExists(m, { type: "diagram", id: "domain" })).toBe(true);
+    expect(targetLabel({ type: "diagram", id: "domain" }, m)).toBe('Diagram "Data model"');
+    expect(targetLabel({ type: "diagram", id: "gone" }, m)).toBe("Diagram gone (missing from the current manifest)");
+    expect(targetSection({ type: "diagram", id: "domain" })).toBe("Architecture");
     expect(targetLabel({ type: "attention", index: 0 }, m)).toContain("Attention point 0 (risky): The migration");
     expect(targetLabel({ type: "media", id: "gone" }, m)).toBe("Media gone (missing from the current manifest)");
   });

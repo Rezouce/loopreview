@@ -27,7 +27,7 @@ export const sameTarget = (a: ThreadTarget, b: ThreadTarget) => targetKey(a) ===
  * included.
  */
 export const targetTab = (t: ThreadTarget, hasDiagrams: boolean): "summary" | "architecture" | "history" =>
-  t.type === "review" ? "history" : (t.type === "node" || t.type === "component") && hasDiagrams ? "architecture" : "summary";
+  t.type === "review" ? "history" : (t.type === "node" || t.type === "diagram" || t.type === "component") && hasDiagrams ? "architecture" : "summary";
 
 export const PANEL_SECTIONS = ["General", "Summary", "Architecture"] as const;
 export type PanelSection = (typeof PANEL_SECTIONS)[number];
@@ -50,6 +50,8 @@ export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): st
       return `Proof "${m?.proofs?.find((x) => x.id === t.id)?.title ?? t.id}"`;
     case "component":
       return `Component "${m?.components?.find((x) => x.id === t.id)?.name ?? t.id}"`;
+    case "diagram":
+      return `Diagram "${m?.diagrams?.find((x) => x.id === t.id)?.title ?? t.id}"`;
     case "node": {
       const n = m?.diagrams?.find((d) => d.id === t.diagram)?.nodes.find((x) => x.id === t.id);
       return `Node "${n?.label ?? t.id}"`;
@@ -72,10 +74,13 @@ export function targetOrder(t: ThreadTarget, m: Manifest | null | undefined): nu
       return 1900 + idx(m?.proofs?.findIndex((x) => x.id === t.id));
     case "component":
       return 3000 + idx(m?.components?.findIndex((x) => x.id === t.id));
+    // A diagram's own threads come before the threads on its nodes.
+    case "diagram":
+      return 4000 + idx(m?.diagrams?.findIndex((x) => x.id === t.id)) * 1000;
     case "node": {
       const d = m?.diagrams?.findIndex((x) => x.id === t.diagram) ?? -1;
       const n = d >= 0 ? m!.diagrams![d]!.nodes.findIndex((x) => x.id === t.id) : -1;
-      return 4000 + idx(d) * 1000 + idx(n);
+      return 4000 + idx(d) * 1000 + 1 + idx(n);
     }
   }
 }

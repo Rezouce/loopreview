@@ -660,6 +660,7 @@ export function toTarget(v: unknown): ThreadTarget | null {
     case "media":
     case "proof":
     case "component":
+    case "diagram":
       return s(v.id) ? { type: v.type, id: s(v.id)! } : null;
     case "node":
       return s(v.diagram) && s(v.id) ? { type: "node", diagram: s(v.diagram)!, id: s(v.id)! } : null;
@@ -668,10 +669,10 @@ export function toTarget(v: unknown): ThreadTarget | null {
   }
 }
 
-export const TARGET_SYNTAX = "@review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id> or @node:<diagram>/<node>";
+export const TARGET_SYNTAX = "@review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id>, @diagram:<id> or @node:<diagram>/<node>";
 
 export function parseTarget(s: string): ThreadTarget | null {
-  const m = /^@(review|summary|attention|media|proof|component|node)(?::(.+))?$/.exec(s.trim());
+  const m = /^@(review|summary|attention|media|proof|component|diagram|node)(?::(.+))?$/.exec(s.trim());
   if (!m) return null;
   const [, type, arg] = m;
   if (type === "review" || type === "summary") return arg === undefined ? { type } : null;
@@ -716,6 +717,8 @@ function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
       return m.proofs?.find((x) => x.id === t.id) ?? null;
     case "component":
       return m.components?.find((x) => x.id === t.id) ?? null;
+    case "diagram":
+      return m.diagrams?.find((x) => x.id === t.id) ?? null;
     case "node": {
       const d = m.diagrams?.find((x) => x.id === t.diagram);
       const n = d?.nodes.find((x) => x.id === t.id);
@@ -729,7 +732,7 @@ export const targetExists = (m: Manifest | null | undefined, t: ThreadTarget) =>
 export type TargetSection = "General" | "Overview" | "Architecture";
 export const TARGET_SECTIONS: TargetSection[] = ["General", "Overview", "Architecture"];
 export const targetSection = (t: ThreadTarget): TargetSection =>
-  t.type === "review" ? "General" : t.type === "component" || t.type === "node" ? "Architecture" : "Overview";
+  t.type === "review" ? "General" : t.type === "component" || t.type === "diagram" || t.type === "node" ? "Architecture" : "Overview";
 
 export const ATTENTION_LABEL = { risk: "risky", unsure: "unsure", breaking: "breaking" } as const;
 
@@ -771,6 +774,10 @@ export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): st
     case "component": {
       const x = m?.components?.find((y) => y.id === t.id);
       return x ? `Component "${x.name}"` : `Component ${t.id}${absent}`;
+    }
+    case "diagram": {
+      const x = m?.diagrams?.find((y) => y.id === t.id);
+      return x ? `Diagram "${x.title}"` : `Diagram ${t.id}${absent}`;
     }
     case "node": {
       const d = m?.diagrams?.find((y) => y.id === t.diagram);

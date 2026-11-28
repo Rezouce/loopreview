@@ -20,12 +20,13 @@ line pointing there (ADR 0031).
 - `flow`: what happens, in what order: a request, a pipeline, a command. Laid out left to right. A node has a
   `type`: `step` (the default), `decision`, `external` (a system outside the branch) or `human` (someone acts).
   An edge has a `type`: `next` (the default), `branch` (its `label`, required, is the condition: "if
-  invalid") or `back` (a retry or a loop, drawn dashed).
+  invalid") or `back` (a retry or a loop, drawn dotted).
 - `states`: the states something goes through and the events that move it. Laid out left to right. A node may be
-  `initial` or `final`; an edge's `label`, required, is the event.
+  `initial` (a dot points to it) or `final` (a double border); an edge's `label`, required, is the event.
 
-The color keeps showing the diff status. A node's type is shown by its shape (a diamond for a decision, a dashed
-border for an external system), never by another color.
+The color keeps showing the diff status, and a dashed outline keeps meaning "removed" in the Changes mode. A node's
+type is shown by its shape: pointed sides for a decision, a bar at each end for an external system, round ends
+when a person acts. Never by another color or a dashed line. The diagram's legend lists the shapes it uses.
 
 `type`, `initial` and `final` belong to their kind: `lr publish` refuses them on a diagram of another kind, with
 their JSON path, like the rest of the manifest.

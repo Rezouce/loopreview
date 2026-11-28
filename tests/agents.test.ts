@@ -1087,7 +1087,7 @@ describe("general threads (@review)", () => {
     expect(errs).toEqual(expect.arrayContaining([
       {
         path: "comments[0].target",
-        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id> or @node:<diagram>/<node> (got: "@reviews")',
+        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id>, @diagram:<id> or @node:<diagram>/<node> (got: "@reviews")',
       },
       { path: "comments[1].path", message: "not applicable to a comment with a target (whole review or manifest)" },
       { path: "comments[2]", message: "path and line (code) or target (@review for the whole review, or a manifest block) required" },

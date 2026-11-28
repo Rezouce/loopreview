@@ -2538,6 +2538,11 @@ export function mountReview(
       case "ref-file":
         await gotoCode(a.dataset.path!, a.dataset.line ? Number(a.dataset.line) : undefined);
         break;
+      case "goto-proof":
+        go("summary");
+        render();
+        reveal($(`#b-proof-${CSS.escape(a.dataset.id!)}`));
+        break;
       case "read-code":
         await readComponent(a.dataset.id || null);
         break;

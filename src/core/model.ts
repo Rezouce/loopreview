@@ -83,6 +83,7 @@ export type ThreadTarget =
   | { type: "media"; id: string }
   | { type: "proof"; id: string }
   | { type: "component"; id: string }
+  | { type: "diagram"; id: string }
   | { type: "node"; diagram: string; id: string };
 export interface Thread {
   id: number;
