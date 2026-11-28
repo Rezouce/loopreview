@@ -126,11 +126,14 @@ export function splitSentences(text: string): string[] {
   const out: string[] = [];
   let start = 0;
   let depth = 0;
-  let code = false;
+  const spans = spanEnds(text);
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
-    if (ch === "`") code = !code;
-    if (code) continue;
+    const end = spans.get(i);
+    if (end !== undefined) {
+      i = end - 1;
+      continue;
+    }
     if (ch === "(" || ch === "[") depth++;
     else if ((ch === ")" || ch === "]") && depth > 0) depth--;
     if (depth > 0 || (ch !== "." && ch !== "!" && ch !== "?")) continue;
@@ -154,12 +157,19 @@ export function splitSentences(text: string): string[] {
 export function dropAsides(sentence: string): string {
   let out = "";
   let depth = 0;
-  let code = false;
-  for (const ch of sentence) {
-    if (ch === "`" && depth === 0) code = !code;
-    if (!code && ch === "(") depth++;
+  const spans = spanEnds(sentence);
+  for (let i = 0; i < sentence.length; i++) {
+    const ch = sentence[i]!;
+    const end = spans.get(i);
+    if (end !== undefined) {
+      // A code span is kept whole, or dropped whole with the aside around it.
+      if (depth === 0) out += sentence.slice(i, end);
+      i = end - 1;
+      continue;
+    }
+    if (ch === "(") depth++;
     if (depth === 0) out += ch;
-    if (!code && ch === ")" && depth > 0) depth--;
+    if (ch === ")" && depth > 0) depth--;
   }
   return out.replace(/[ \t]+([,.;:!?])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
 }
@@ -220,12 +230,33 @@ export function pointTitle(text: string, max = TITLE_MAX): PointTitle {
   return { title: `${cutClause(bare, max)}…`, rest: t };
 }
 
-/** The code spans of s, as [start, end) ranges: a run of backticks up to the next run of the same length. */
-function codeSpans(s: string): [number, number][] {
+/**
+ * The code spans of s, as [start, end) ranges: a run of backticks up to the next run of the same length, as in
+ * CommonMark. A run never closed is plain text. A scan of the runs, with no regex backtracking.
+ */
+export function codeSpans(s: string): [number, number][] {
+  const runs: [number, number][] = [];
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] !== "`") continue;
+    let j = i;
+    while (j < s.length && s[j] === "`") j++;
+    runs.push([i, j - i]);
+    i = j - 1;
+  }
   const out: [number, number][] = [];
-  for (const m of s.matchAll(/(`+)(?:[^`]|(?!\1(?!`))`+)*?\1(?!`)/g)) out.push([m.index!, m.index! + m[0].length]);
+  for (let r = 0; r < runs.length; r++) {
+    const [at, len] = runs[r]!;
+    let close = r + 1;
+    while (close < runs.length && runs[close]![1] !== len) close++;
+    if (close >= runs.length) continue;
+    out.push([at, runs[close]![0] + len]);
+    r = close;
+  }
   return out;
 }
+
+/** Each code span's end, by its start. */
+const spanEnds = (s: string) => new Map(codeSpans(s));
 
 const LINK = /(!?)\[([^\]\n]+)\]\((?:[^()\s]|\([^()\s]*\))*\)/g;
 
@@ -264,5 +295,5 @@ function cutClause(s: string, max: number): string {
   const end = max - 1;
   const open = inCode(end);
   const cut = s.slice(0, end);
-  return (open ? cut.slice(0, open[0]) + cut.slice(open[0]).replace(/^`+/, "") : cut).replace(/[\s,;:]+$/, "");
+  return (open ? cut.slice(0, open[0]) + cut.slice(open[0]).replace(/`/g, "") : cut).replace(/[\s,;:]+$/, "");
 }

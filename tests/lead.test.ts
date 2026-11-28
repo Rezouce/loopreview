@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prBody } from "../src/core/agents.ts";
-import { cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryParts, TITLE_MAX, unlink } from "../src/core/lead.ts";
+import { codeSpans, cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryParts, TITLE_MAX, unlink } from "../src/core/lead.ts";
 import { summaryIssues, validateManifest } from "../src/core/manifest.ts";
 import type { Review, ReviewSummary } from "../src/core/model.ts";
 
@@ -206,6 +206,25 @@ describe("the title of an attention point", () => {
     // A double-backtick span holding a backtick is one span: the cut after it keeps its backticks.
     const dbl = "The call ``" + "a ".repeat(30) + "` b`` replaces " + "word ".repeat(20) + "end.";
     expect(pointTitle(dbl).title).toBe("The call ``" + "a ".repeat(30) + "` b`` replaces word word word word word word…");
+  });
+
+  it("finds code spans in one pass, an unclosed run being plain text", () => {
+    expect(codeSpans("a `b` c ``d ` e`` f")).toEqual([[2, 5], [8, 17]]);
+    expect(codeSpans("an `unclosed run")).toEqual([]);
+    // A long run of unclosed openers stays fast: the title is cut in the browser on every render.
+    const evil = "`" + "``a".repeat(2000);
+    const t0 = Date.now();
+    pointTitle(evil);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+
+  it("splits sentences and drops asides by the same code spans", () => {
+    expect(splitSentences("Uses ``a`b`` and [l](u). More.")).toEqual(["Uses ``a`b`` and [l](u).", "More."]);
+    expect(splitSentences("A lone ` tick. More.")).toEqual(["A lone ` tick.", "More."]);
+    expect(dropAsides("Keeps ``(a`b)`` here (not this).")).toBe("Keeps ``(a`b)`` here.");
+    // A cut inside a double-backtick span holding a backtick leaves no stray backtick.
+    const t = pointTitle("The call ``" + "a ".repeat(70) + "` b`` replaces it.").title;
+    expect(t).not.toContain("`");
   });
 
   it("leaves a list mark out of the title, and folds a list whole", () => {
