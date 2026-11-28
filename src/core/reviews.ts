@@ -17,7 +17,7 @@ import type {
 } from "./model.ts";
 import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, approvalRefusal, decide, displayName, humanVerdict, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+  actorKey, alreadyApprovedText, approvalRefusal, decide, displayName, humanVerdict, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import {
@@ -128,7 +128,7 @@ export function summarize(
     counts,
     blocking,
     approvedBy: d.approvedBy,
-    humanApproved: d.humanApproved,
+    humanApprover: d.humanApprover,
     needsHuman: d.needsHuman,
     readyForPr: d.ready,
     notReady: d.notReady,
@@ -184,6 +184,11 @@ export interface ReplyInput {
 }
 
 export type { ThreadAnchor };
+
+const humanApprover = (r: Review) => {
+  const h = humanVerdict(r);
+  return h?.verdict === "approve" ? h.name : null;
+};
 
 export class Reviews {
   readonly root: string;
@@ -455,7 +460,8 @@ export class Reviews {
         publications: pubs.length,
         seen: seen < 0 ? null : seen + 1,
         architecture: pubs.at(-1)?.scope === "architecture",
-        approved: humanVerdict(r)?.verdict === "approve",
+        approver: humanApprover(r),
+        me: actor.name,
         drafts: d.threads.length + d.replies.length,
       });
       if (refused) throw new ReviewError(refused.text, 409);
@@ -710,6 +716,11 @@ export class Reviews {
       if (role === "author" && verdict === "approve") throw new ReviewError("You cannot approve your own review.", 403);
       const body = (input.body ?? "").trim();
       const d = draftsOf(r.threads, actor);
+      const approver = humanApprover(r);
+      const human = role === "reviewer" && !actor.agent && !actor.pid;
+      if (human && verdict === "approve" && scope !== "architecture" && approver !== null && !d.threads.length && !d.replies.length && !body) {
+        throw new ReviewError(alreadyApprovedText(approver, actor.name, publications(r).length), 409);
+      }
       const request = scope === "architecture" && role === "author";
       if (request && !currentManifest(r)) {
         throw new ReviewError(`Nothing to review: send a manifest first (the owner publishes it with lr publish).`, 409);

@@ -121,7 +121,7 @@ describe("human decision: approve", () => {
     repo.write("b.ts", "b\n");
     repo.commit("new code");
     await ok("POST", `${R()}/approve`, shown);
-    expect((await view()).summary).toMatchObject({ readyForPr: false, notReady: "1 commit not yet published by the owner", humanApproved: true });
+    expect((await view()).summary).toMatchObject({ readyForPr: false, notReady: "1 commit not yet published by the owner", humanApprover: humanName() });
     await local.deliveries();
     const notified = got("/owner").length;
     const file = join(reviews.store.reviewsDir, `${owner.review.id}.json`);
@@ -129,6 +129,9 @@ describe("human decision: approve", () => {
     const again = await call("POST", `${R()}/approve`, shown);
     expect(again.status).toBe(409);
     expect(again.json.error).toContain("You have already approved publication 1.");
+    const submitted = await call("POST", `${R()}/submit`, { verdict: "approve" });
+    expect(submitted.status).toBe(409);
+    expect(submitted.json.error).toContain("You have already approved publication 1.");
     expect(readFileSync(file, "utf8")).toBe(once);
     agents.publish(agents.key(owner.key), { message: "Second pass." }, scratch);
     const before = readFileSync(file, "utf8");

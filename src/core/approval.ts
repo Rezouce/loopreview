@@ -88,7 +88,7 @@ export interface Decision {
   notReady: string | null;
   needsHuman: string | null;
   approvedBy: string[];
-  humanApproved: boolean;
+  humanApprover: string | null;
   reviewers: ReviewerInfo[];
 }
 
@@ -123,7 +123,7 @@ export function decide(
     notReady: reasonsText(reasons),
     needsHuman,
     approvedBy,
-    humanApproved: human?.verdict === "approve",
+    humanApprover: human?.verdict === "approve" ? human.name : null,
     reviewers,
   });
   if (human?.verdict === "approve") return result([...(open ? [] : [closed]), ...always], null);
@@ -166,7 +166,10 @@ export interface ApprovalRefusal {
   text: string;
 }
 
-export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approved: boolean; drafts: number }): ApprovalRefusal | null {
+export const alreadyApprovedText = (approver: string, me: string, n: number) =>
+  `${approver === me ? "You have" : `${approver} (human) has`} already approved publication ${n}.`;
+
+export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approver: string | null; me: string; drafts: number }): ApprovalRefusal | null {
   if (!o.publications) return { code: "no-publication", text: `Review #${o.id} has no owner publication: submit your round with the Approve verdict.` };
   if (o.seen === null) return { code: "unknown-publication", text: `Unknown publication in review #${o.id}: reload the page.` };
   if (o.seen !== o.publications) {
@@ -183,7 +186,7 @@ export function approvalRefusal(o: { id: number; publications: number; seen: num
         "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
     };
   }
-  if (o.approved) return { code: "already-approved", text: `You have already approved publication ${o.publications}.` };
+  if (o.approver !== null) return { code: "already-approved", text: alreadyApprovedText(o.approver, o.me, o.publications) };
   const n = o.drafts;
   if (n) {
     return {

@@ -123,7 +123,7 @@ describe("readiness reasons", () => {
 });
 
 describe("approval preconditions (approvalRefusal)", () => {
-  const ok: Parameters<typeof approvalRefusal>[0] = { id: 3, publications: 2, seen: 2, architecture: false, approved: false, drafts: 0 };
+  const ok: Parameters<typeof approvalRefusal>[0] = { id: 3, publications: 2, seen: 2, architecture: false, approver: null, me: "Human Test", drafts: 0 };
   const code = (o: Partial<typeof ok>) => approvalRefusal({ ...ok, ...o })?.code ?? null;
 
   it("accepts the last code publication without drafts", () => {
@@ -138,7 +138,8 @@ describe("approval preconditions (approvalRefusal)", () => {
       text: "The owner has published since: review publication 2 before approving (you saw publication 1).",
     });
     expect(code({ architecture: true, drafts: 1 })).toBe("architecture");
-    expect(approvalRefusal({ ...ok, approved: true, drafts: 1 })).toEqual({ code: "already-approved", text: "You have already approved publication 2." });
+    expect(approvalRefusal({ ...ok, approver: "Human Test", drafts: 1 })).toEqual({ code: "already-approved", text: "You have already approved publication 2." });
+    expect(approvalRefusal({ ...ok, approver: "Alice" })?.text).toBe("Alice (human) has already approved publication 2.");
     expect(approvalRefusal({ ...ok, drafts: 1 })?.text).toContain("You have 1 draft: send it");
     expect(approvalRefusal({ ...ok, drafts: 2 })?.text).toContain("You have 2 drafts: send them");
   });
