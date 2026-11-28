@@ -661,10 +661,11 @@ function ownerNext(
     return {
       text: s.publishedHeadLost
         ? "The branch no longer contains the published head (reset or rebase): what the reviewers read is no longer what the PR would contain. Publish the current state:"
-        : `${s.unpublishedCommits} unpublished commit(s): the reviewers do not see them. Publish them when they are ready:`,
+        : `${s.unpublishedCommits} unpublished commit(s): the reviewers do not see them. Publish them when they are ready, with an updated manifest ` +
+          '(or "manifestUnchanged": true only after checking that the current one still describes the code):',
       command: `lr publish --key ${k} --file publication.json`,
       file: "publication.json",
-      example: { message: "What this publication contains.", manifestUnchanged: true },
+      example: { message: "What this publication contains." },
     };
   }
   if (toRelaunch.length) return relaunchNext(publication, toRelaunch);
