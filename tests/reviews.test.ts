@@ -353,9 +353,11 @@ describe("Manifest", () => {
 
   it("carries symbol lines over and reports the components changed since the description", () => {
     const { review } = reviews.open({ base: "main", head: "feat", author: codex });
-    reviews.describe(review.id, codex, manifestOf(), dir);
+    const attention = [{ level: "unsure", text: "Lines.", refs: ["src/app.ts:21", "src/new.ts:1", "src/app.ts:20"] }];
+    reviews.describe(review.id, codex, manifestOf({ attention }), dir);
     let m = reviews.view(review.id, claude).manifest!;
     expect(m).toMatchObject({ behind: 0, versions: 1, changedComponents: [], newFiles: [] });
+    expect(m.lines!["src/app.ts:21"]).toEqual({ path: "src/app.ts", start: 21, end: 21, outdated: false });
     expect(m.symbols).toEqual([
       { path: "src/app.ts", start: 20, end: 22, outdated: false, tests: [{ path: "src/new.ts", start: 1, end: 1, outdated: false }] },
     ]);
@@ -365,6 +367,8 @@ describe("Manifest", () => {
     m = reviews.view(review.id, claude).manifest!;
     expect(m).toMatchObject({ behind: 1, changedComponents: ["app"], newFiles: [] });
     expect(m.symbols[0]).toMatchObject({ start: 21, end: 23, outdated: false });
+    // A "path:42" ref follows the code like a symbol (ADR 0031).
+    expect(m.lines!["src/app.ts:21"]).toMatchObject({ path: "src/app.ts", start: 22, outdated: false });
 
     repo.write("src/app.ts", "header\n" + lines(30).replace("line 10\n", "line 10 changed\nline 10b\n").replace("line 20\n", "line 20 bis\n"));
     repo.git("mv", "src/new.ts", "src/renamed.ts");
@@ -375,6 +379,9 @@ describe("Manifest", () => {
     expect(m.newFiles).toEqual(["src/renamed.ts"]);
     expect(m.symbols[0]).toMatchObject({ start: 21, end: 23, outdated: true });
     expect(m.symbols[0]!.tests[0]).toMatchObject({ path: "src/renamed.ts", start: 1, outdated: false });
+    expect(m.lines!["src/new.ts:1"]).toMatchObject({ path: "src/renamed.ts", start: 1, outdated: false });
+    expect(m.lines!["src/app.ts:21"]).toMatchObject({ outdated: true });
+    expect(m.lines!["src/app.ts:20"]).toMatchObject({ path: "src/app.ts", start: 21, outdated: false });
   });
 
   it("groups the view's files by component and hides the tests covered by declared tests", () => {

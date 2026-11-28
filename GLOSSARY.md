@@ -114,8 +114,17 @@ warns about it, the page says so instead of showing a blank box.
 _Avoid_: blank image (in UI text)
 
 **Component**:
-A part of the branch declared in the manifest, with the files it covers; the Code tab groups files
-by component.
+A part of the branch declared in the manifest, with the files it covers, one sentence on what it does
+and its main changes. The Summary shows one card per component, expanded in place on a click, and the
+Code tab groups files by component.
+
+**Key file**:
+A file of a component that the owner describes in one line (its note); the component's other files are
+follow-on edits, folded.
+_Avoid_: main file
+
+**Supporting component**:
+A component of tests, docs or skills, listed after the main ones, under "Supporting".
 
 **Symbol**:
 A function, method or class the branch adds or changes, declared in the manifest with a summary and

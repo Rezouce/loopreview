@@ -36,7 +36,10 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    (see "Writing for a human" in manifest.md). Good: "Agents approving is no longer enough: the PR
    now waits for your approval, unless you switch on auto-approve. An agent woken up late about
    something already handled is now told that nothing changed." Bad: "Adds `needsHuman` to
-   `src/core/turn.ts` and dedupes webhook wakeups by the key's last call."
+   `src/core/turn.ts` and dedupes webhook wakeups by the key's last call." For a branch of
+   more than a few files, cut a few main components, mark tests and docs as supporting, and give
+   each a one-sentence `summary`, its `changes` and a `note` on its key files only ("Cutting
+   components" in manifest.md).
    Add `"autoApprove": true` only if the user said they will not review the branch themselves: the
    agents' approval is then enough for the PR. Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
