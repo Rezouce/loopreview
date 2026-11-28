@@ -38,6 +38,7 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   counts: { open: 0, fixed: 0, disputed: 0, resolved: 0 },
   blocking: 0,
   approvedBy: [],
+  humanApproved: false,
   needsHuman: null,
   readyForPr: false,
   notReady: null,
@@ -199,6 +200,8 @@ describe("UI: human decision", () => {
     expect(approveEffect(view({ architecture: true }))).toMatchObject({ ok: false, text: expect.stringContaining("does not count for the code") });
     expect(approveEffect(view({ drafts: 2 }))).toMatchObject({ ok: false, text: expect.stringContaining("You have 2 drafts") });
     expect(decisionHTML(view({ drafts: 2 }), false)).toMatch(/data-act="approve" disabled/);
+    expect(approveEffect(view({ summary: { humanApproved: true } }))).toEqual({ ok: false, text: "You have already approved publication 1." });
+    expect(decisionHTML(view({ summary: { humanApproved: true, unpublishedCommits: 1 } }), false)).toMatch(/data-act="approve" disabled/);
   });
 });
 

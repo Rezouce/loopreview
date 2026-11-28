@@ -198,6 +198,7 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
     publications: pub?.n ?? 0,
     seen: pub?.n ?? null,
     architecture: pub?.review === "architecture",
+    approved: s.humanApproved,
     drafts: v.drafts,
   });
   if (refused || !pub) return { ok: false, text: refused?.text ?? "" };

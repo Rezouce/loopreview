@@ -17,7 +17,7 @@ import type {
 } from "./model.ts";
 import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, approvalRefusal, decide, displayName, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+  actorKey, approvalRefusal, decide, displayName, humanVerdict, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import {
@@ -128,6 +128,7 @@ export function summarize(
     counts,
     blocking,
     approvedBy: d.approvedBy,
+    humanApproved: d.humanApproved,
     needsHuman: d.needsHuman,
     readyForPr: d.ready,
     notReady: d.notReady,
@@ -454,6 +455,7 @@ export class Reviews {
         publications: pubs.length,
         seen: seen < 0 ? null : seen + 1,
         architecture: pubs.at(-1)?.scope === "architecture",
+        approved: humanVerdict(r)?.verdict === "approve",
         drafts: d.threads.length + d.replies.length,
       });
       if (refused) throw new ReviewError(refused.text, 409);
