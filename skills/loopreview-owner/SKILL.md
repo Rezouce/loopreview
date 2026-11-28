@@ -32,7 +32,7 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
    A human reads the summary first: write it for them, what changes for the user in 2 or 3
-   sentences with no code, and put how it is built in `details` (see manifest.md).
+   sentences with no code, and put how it is built in the components' descriptions (see manifest.md).
    Add `"autoApprove": true` only if the user said they will not review the branch themselves: the
    agents' approval is then enough for the PR. Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.

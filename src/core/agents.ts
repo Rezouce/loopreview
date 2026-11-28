@@ -617,7 +617,6 @@ export function prBody(r: Review, s: ReviewSummary): string {
   const parts: string[] = [];
   if (r.description) parts.push(r.description);
   if (m?.summary?.trim()) parts.push(m.summary.trim());
-  if (m?.details?.trim()) parts.push(`### How it's built\n\n${m.details.trim()}`);
   // Owner's notes are about the review itself (parallel branches, machine load): they stay out of the PR.
   const refs = (a: ManifestAttention) => (a.refs?.length ? ` (${a.refs.map((x) => `\`${x}\``).join(", ")})` : "");
   const decisions = (m?.attention ?? []).filter((a) => kindOf(a) === "decision");

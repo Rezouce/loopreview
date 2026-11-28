@@ -87,7 +87,7 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
 - A comment goes on one of these:
   - code lines: `path`, `line` and `endLine` in the published revision, or `side: "old"` for
     removed lines. A `suggestion` is the code that replaces lines `line` to `endLine`;
-  - a manifest block: `@summary` (the summary and its details), `@attention:<i>` (counted from 0), `@media:<id>`,
+  - a manifest block: `@summary` (the summary), `@attention:<i>` (counted from 0), `@media:<id>`,
     `@component:<id>` or `@node:<diagram>/<node>`;
   - `@review`, for a finding with no known code line such as a UI bug or a performance problem.
     Put the steps to reproduce and the measurements in the body.

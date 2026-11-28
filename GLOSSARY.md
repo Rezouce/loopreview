@@ -64,16 +64,16 @@ The owner's round: it fixes a revision to review and, optionally, a new manifest
 The branch head (and its merge-base) frozen by a publication; it is what reviewers read.
 
 **Manifest**:
-The owner's description of the branch: summary, details, attention points, media, components,
+The owner's description of the branch: summary, attention points, media, components,
 diagrams, symbols and their tests.
 
 **Summary**:
 What the branch changes for the user, in 2 or 3 sentences without code: the lead of the review.
-_Avoid_: describing the implementation in it (that is the details)
+_Avoid_: describing the implementation in it (that is the components)
 
 **Details**:
-How the branch is built (modules, data, storage, inherited commits), folded under "How it's built"
-below the summary.
+Retired: a manifest field that said how the branch is built, folded under "How it's built" below the
+summary. `lr publish` refuses it; the components say how it is built.
 
 **Attention point**:
 A point of the manifest the owner raises for the reviewers, of one kind: a decision, a risk (the

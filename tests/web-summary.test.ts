@@ -491,14 +491,14 @@ describe("UI: Summary screen", () => {
     expect(html.slice(html.indexOf('id="b-attention-1"'))).toContain('<span class="pill k-ok">verified</span>');
   });
 
-  it("leads What changes with the summary, then the context, and folds how it is built", () => {
+  it("leads What changes with the summary, then the context, and shows no retired details", () => {
     const html = summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list.", details: "Built on a **stream**." }) })));
     const at = (s: string) => html.indexOf(s);
     expect(html).toContain('<div class="desc slead">Exports the list.</div>');
     expect(at("slead")).toBeLessThan(at('<span class="slab">Context</span>'));
-    expect(at('<span class="slab">Context</span>')).toBeLessThan(at("How it's built"));
-    expect(html).toContain('<details class="sbuilt" data-keep="built"><summary>How it\'s built</summary><div class="desc">Built on a <b>stream</b>.</div></details>');
-    expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("How it's built");
+    expect(html).not.toContain("How it's built");
+    expect(html).not.toContain("sbuilt");
+    expect(html).not.toContain("stream");
   });
 
   it("clamps a context longer than a summary may be under the lead, with a toggle to read it whole", () => {
@@ -518,11 +518,12 @@ describe("UI: Summary screen", () => {
     expect(contextClamped("x".repeat(300), true)).toBe(false);
   });
 
-  it("cuts a long summary written before details existed", () => {
+  it("shows only the lead of a long summary written before the rules", () => {
     const long = `Exports the list. The writer streams rows to the file as it goes${", row after row".repeat(20)}.`;
     const html = summaryHTML(ctx(view({ manifest: manifest({ summary: long }) })));
     expect(html).toContain('<div class="desc slead">Exports the list.</div>');
-    expect(html.slice(html.indexOf("How it's built"))).toContain("The writer streams rows");
+    expect(html).not.toContain("How it's built");
+    expect(html).not.toContain("The writer streams rows");
   });
 
   it("leaves component threads to the Architecture tab when there are diagrams", () => {

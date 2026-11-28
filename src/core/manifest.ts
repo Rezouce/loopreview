@@ -20,7 +20,10 @@ export interface ValidateEnv {
   lineCount?: (path: string) => number | null;
   media?: (ref: string, path: string) => string | null;
   requireReview?: boolean;
-  /** The rules that keep a summary readable by a human (ADR 0024) hold for what is published, not for stored data. */
+  /**
+   * The rules that keep a summary readable by a human, and the refusal of the retired `details` (ADR 0024), hold for
+   * what is published, not for stored data.
+   */
   summaryRules?: boolean;
 }
 
@@ -135,13 +138,13 @@ export const OPTION_MAX = 120;
 
 export { SUMMARY_MAX };
 
-const MOVE = "move how it is built into details";
+const MOVE = "put how it is built in the components' descriptions";
 const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;
 const SHA = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
 
 /**
  * Why a summary is not for a human, if it is not (ADR 0024). The summary is the lead of the review, read before
- * the code: what changes for the user, in a few sentences. Code, file paths and commits belong in details.
+ * the code: what changes for the user, in a few sentences. Code, file paths and commits belong in the components.
  */
 export function summaryIssues(summary: string): string[] {
   const s = summary.trim();
@@ -177,11 +180,10 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
     c.add("symbols", "not allowed in an architecture review: publish the symbols with the code review (review: \"code\")");
   }
   c.text(input, "summary", "", false);
-  c.text(input, "details", "", false);
-  const filled = (v: unknown) => typeof v === "string" && !!v.trim();
-  if (typeof input.details === "string" && !filled(input.details)) c.add("details", "expected a non-empty string: leave details out when there is nothing to add");
-  if (filled(input.details) && !filled(input.summary)) {
-    c.add("summary", "required with details: say in a few words what changes for the user, details only says how it is built");
+  // `details` is retired: a stored manifest may still carry it (ADR 0011), a new one says how it is built in its components.
+  if (input.details !== undefined) {
+    if (env.summaryRules !== false) c.add("details", "details is retired: put how it is built in the components' descriptions, and leave details out");
+    else c.text(input, "details", "", false);
   }
   if (env.summaryRules !== false && typeof input.summary === "string") for (const message of summaryIssues(input.summary)) c.add("summary", message);
 

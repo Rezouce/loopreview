@@ -6,7 +6,7 @@ format, not its content: reviewers judge whether it is true.
 ## What to put in it
 
 - Always a `summary`: what changes for the user, in 2 or 3 sentences, with no code. Put how
-  it is built in `details`. See "Writing for a human" below.
+  it is built in the components' descriptions. See "Writing for a human" below.
 - When there is UI: a before and after screenshot of each screen touched, and a video for a
   transition or a flow.
 - When the branch touches more than a few files: the components and at least one diagram.
@@ -26,7 +26,6 @@ A `code` review needs at least one commit.
   "version": 1,
   "review": "code",
   "summary": "Readers can comment on an article. Comments are shown under the article, oldest first.",
-  "details": "A `Comment` model and `CommentService` (validation, then insert), with `POST /articles/:id/comments`. The article page loads the comments with the article, in one query.",
   "attention": [
     { "kind": "decision", "text": "Comments are shown oldest first. Newest first suits long threads better, but breaks the reading order of a discussion.",
       "options": ["Oldest first", "Newest first"], "choice": "Oldest first", "refs": ["comments"] },
@@ -40,9 +39,10 @@ A `code` review needs at least one commit.
     { "id": "post-comment", "title": "Post a comment", "after": "shots/post-comment.webm" }
   ],
   "components": [
-    { "id": "comments", "name": "Comments", "status": "added", "description": "Model, service and routes.",
+    { "id": "comments", "name": "Comments", "status": "added", "description": "A `Comment` model and `CommentService` (validation, then insert), with `POST /articles/:id/comments`.",
       "files": ["src/comments/**", "src/models/comment.ts"], "dependsOn": ["articles", "users"] },
-    { "id": "articles", "name": "Article page", "status": "modified", "files": ["src/articles/*.tsx"] }
+    { "id": "articles", "name": "Article page", "status": "modified", "description": "Loads the comments with the article, in one query.",
+      "files": ["src/articles/*.tsx"] }
   ],
   "diagrams": [
     { "id": "domain", "title": "Data model",
@@ -66,16 +66,16 @@ A `code` review needs at least one commit.
 ## Writing for a human
 
 The Summary tab opens on "What changes": your `summary` first, then the review `description`
-under "Context", then `details` folded under "How it's built". A human reads it in a few
-seconds, before any code. Each field has one job:
+under "Context". A human reads it in a few seconds, before any code. Each field has one job:
 
 - `summary`: what changes for the user, in their words: the screen, the behaviour, the
   command. 2 or 3 sentences, 300 characters at most, with no code span, file path or commit
   hash. `lr` refuses the manifest otherwise and says why.
 - `description` (of the review, not the manifest): why the branch exists, the problem it
   fixes. One or two sentences.
-- `details` (markdown, optional): how it is built: modules, functions, data, storage, ADRs,
-  commits inherited from a base branch. Write it for the reviewers who will read the code.
+- each component's `description`: what the component does and what changed in it: modules,
+  functions, data, storage, ADRs. Write it for the reviewers who will read the code. Commits
+  inherited from a base branch go in an owner's note.
 
 Bad (one paragraph for an agent, the user's change lost in the implementation):
 
@@ -83,21 +83,29 @@ Bad (one paragraph for an agent, the user's change lost in the implementation):
 "summary": "In the Activity tab, threads are now one compact list sorted by urgency. Each row shows the status, the thread id, a one-line title... The list is a self-contained render function (threadListHTML). The branch also carries 3f771a4 (settleScroll in web/scroll.ts)."
 ```
 
-Good (the change first, the build folded):
+Good (the change first, the build in the components):
 
 ```json
 "summary": "In the Activity tab, threads are now one list, most urgent first, instead of a four-column board. A filter shows only the threads waiting for you, and it is remembered.",
-"details": "The list is a self-contained render function, `threadListHTML` in `web/threadlist.ts`, so other screens can call it. The filter is kept in `localStorage`.\n\nThe branch also carries two commits from `t3/share-test-link` (3f771a4, 7465b5b): a jump to a thread unfolds it."
+"components": [
+  { "id": "threadlist", "name": "Thread list", "status": "added",
+    "description": "A self-contained render function, `threadListHTML`, so other screens can call it. The filter is kept in `localStorage`.",
+    "files": ["web/threadlist.ts"] }
+],
+"attention": [
+  { "kind": "note", "text": "The branch also carries two commits from t3/share-test-link (3f771a4, 7465b5b): a jump to a thread unfolds it." }
+]
 ```
 
-A manifest written before `details` existed is cut for display: its first paragraph, or its
-first sentences, become the lead and the rest is folded.
+A manifest written before these rules is cut for display: its first paragraph, or its first
+sentences, become the lead and the rest is not shown. `details` is retired: `lr publish`
+refuses it, and the `details` of an older manifest is not shown.
 
 ## Format rules
 
 - `version` (1) and `review` (`architecture` or `code`) are required. Everything else is optional.
 - `summary`: 300 characters at most, no code (`` `x` `` or a code block), file path or commit
-  hash. `details`: markdown, not empty; a manifest with `details` needs a `summary`.
+  hash. There is no `details` field any more: `lr publish` refuses it.
 - `attention[]`: `text` is required, and `kind` is `decision`, `risk` (the default) or `note`.
   `refs` cites components, files or `path#Symbol`. Start `text` with one short sentence (120
   characters at most) that says what the point is about: the UI shows it as the point's title and
