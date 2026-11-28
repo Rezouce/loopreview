@@ -97,7 +97,8 @@ export class Dispatcher {
         return d.relayed.map((x) => ({ event: e.event, recipient: who(x.participant), via, ...outcome }));
       }
       const report: DeliveryReport = { event: e.event, recipient: who(d.to), via: notifyLabel(d.notify), ...outcome };
-      if (!res.ok && d.to.role === "reviewer" && e.event === "publication" && this.markUnreachable(r.id, d.to.pid)) {
+      const asked = e.event === "publication" || (e.event === "rounds" && e.reviewers.includes(d.to.pid));
+      if (!res.ok && d.to.role === "reviewer" && asked && this.markUnreachable(r.id, d.to.pid)) {
         unreachable.push({ pid: d.to.pid, error: res.error });
         return [{ ...report, stopped: true }];
       }

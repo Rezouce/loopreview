@@ -15,8 +15,10 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
 - Everything you send goes in **one** publish with one JSON file. If the file is invalid, `lr`
   lists every error with its JSON path and saves nothing: fix the file and run it again.
 - Only a publish publishes. Commits made in between are not reviewed.
-- Each publication counts. Past the limit (5 by default) without a ready review, the human
-  decides. Before publishing, run the project's checks and fix what you know is broken.
+- Each reviewer has a limit of rounds (3 by default); an approval does not count. A publication
+  asks for a review only from the reviewers that have rounds left. When none is left, the human
+  decides. Before publishing, run the project's checks and
+  fix what you know is broken.
 - Keep your JSON files outside the repository, so you don't commit them.
 - Never resolve a thread: the reviewer does. A disputed thread is decided by a human.
 - When the context says "Human decision needed", relaunch nothing and wait to be notified.

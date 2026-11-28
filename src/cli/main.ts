@@ -4,11 +4,11 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { Agents, type OwnerPublishResult, type ReviewerPublishResult } from "../core/agents.ts";
-import { buildContext } from "../core/context.ts";
+import { buildContext, withoutRoundLimit, type ContextSummary } from "../core/context.ts";
 import { VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
 import { parseNotify, seenMark } from "../core/keys.ts";
-import type { Actor, ReviewSummary } from "../core/model.ts";
+import type { Actor } from "../core/model.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import { deliveryLines, type Delivery, type DeliveryReport } from "../core/notify.ts";
 import { createPr, planPr } from "../core/pr.ts";
@@ -178,7 +178,7 @@ function warn(ctx: Ctx, warnings: { path: string; message: string }[]) {
   for (const w of warnings) ctx.io.err(`lr: warning, ${w.path}: ${w.message}\n`);
 }
 
-function stateLines(s: ReviewSummary): string {
+function stateLines(s: ContextSummary): string {
   return `Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}\n` + (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : "");
 }
 
@@ -252,7 +252,7 @@ const COMMANDS: Record<string, Handler> = {
       }
       ctx.io.out(
         `Review #${r.id} created: ${r.head} → ${r.base}${res.baseDefaulted ? " (base: the repository's default branch)" : ""} · "${r.title}" · uid ${r.uid}\n` +
-          `Publication 1/${r.maxRounds}: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n` +
+          `Publication 1: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n` +
           `Web UI: ${reviewUrl(ctx.reviews, r.id)} (needs lr serve running; use the port it prints)\n\n` +
           `Your owner key. Keep it: all your next commands take it (--key), and no one else may use it.\n` +
           `  ${res.key}\n\n` +
@@ -320,7 +320,7 @@ const COMMANDS: Record<string, Handler> = {
     noPositionals(positionals, "lr stop-reviewing --key K");
     const { ref, events } = writes.stopReviewing(ctx.agents, ctx.agents.key(values.key));
     const notifications = await dispatch(ctx, events);
-    const s = ctx.reviews.summary(ref.review);
+    const s = withoutRoundLimit(ctx.reviews.summary(ref.review));
     if (values.json) return json(ctx, { review: ref.review.id, name: ref.participant.name, stopped: ref.participant.stopped, summary: s, notifications });
     ctx.io.out(
       `You are no longer reviewing review #${ref.review.id} ("${ref.participant.name}"). Your key now only accepts lr resume.\n` +
@@ -572,14 +572,14 @@ function ownerJson(res: OwnerPublishResult) {
   };
 }
 
-function ownerText(res: OwnerPublishResult, s: ReviewSummary): string {
+function ownerText(res: OwnerPublishResult, s: ContextSummary): string {
   const rev = res.review.revisions.find((x) => x.n === res.round.revision)!;
   const parts = [
     res.manifest ? `manifest version ${res.manifest.n} (${res.manifest.data.review} review)` : "",
     res.replies ? plural(res.replies, "reply", "replies") : "",
     res.linked ? `review attached to ${res.linked}` : "",
   ].filter(Boolean);
-  return `Publication ${s.round}/${s.maxRounds} saved: revision ${rev.n} (${short(rev.head)})${parts.length ? ", " + parts.join(", ") : ""}.\n`;
+  return `Publication ${s.round} saved: revision ${rev.n} (${short(rev.head)})${parts.length ? ", " + parts.join(", ") : ""}.\n`;
 }
 
 function reviewerJson(res: ReviewerPublishResult) {

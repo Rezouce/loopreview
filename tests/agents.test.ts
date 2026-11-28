@@ -203,13 +203,81 @@ describe("lr publish: owner", () => {
     expect(res.round.revision).toBe(2);
   });
 
-  it("stops at the publication limit without a ready review", () => {
+  it("lets the owner publish past the round limit, without asking the reviewers who used their rounds", () => {
     const c = create();
-    reviews.update(c.review.id, { maxRounds: 2 });
-    publish(ownerRef(c), { manifest: { ...manifest, summary: "v2" } });
-    expect(refused(() => publish(ownerRef(c), { manifest }))).toBe("Limit of 2 publications reached: the human must decide in the web UI (lr serve).");
-    expect(summary(ownerRef(c)).needsHuman).toBe("limit of 2 publications reached");
+    reviews.store.update(c.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    const a = join_(c);
+    const b = join_(c, "reviewer 2");
+    publish(a, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] });
+    const t = reviews.get(c.review.id).threads.at(-1)!;
+    publish(b, { publication: 1, verdict: "comment", body: "A question.", comments: [{ path: "src/csv.ts", line: 6, kind: "question", body: "Why?" }] });
+    const q = reviews.get(c.review.id).threads.at(-1)!;
+    expect(summary(ownerRef(c)).needsHuman).toBe("round limit reached: reviewer 1, reviewer 2 used their 1 round without approving");
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = escaped\n"));
+    const fix = repo.commit("fix");
+    const replies = [{ thread: `T${t.id}`, action: "fixed", commit: fix, body: "Escaped." }, { thread: `T${q.id}`, body: "Because." }];
+    expect(publish(ownerRef(c), { replies }).round.role).toBe("author");
+    expect(buildContext(reviews, ownerRef(c)).data.next.text).toMatch(/^Human decision needed: round limit reached/);
+    const next = buildContext(reviews, fresh(a)).data.next;
+    expect(next.text).toBe("No review is asked of you on publication 2 for now: send nothing and end your turn. The owner relaunches you if the human asks you to go on.");
+    const seen = buildContext(reviews, fresh(a));
+    expect(seen.data.summary.needsHuman).toBe("the human decides how the review goes on");
+    expect(seen.markdown).toContain("- Human decision: the human decides how the review goes on");
+    expect(seen.markdown).not.toMatch(/round limit|1 round/);
+    expect(refused(() => publish(a, { publication: 2, verdict: "approve", replies: [{ thread: `T${t.id}`, action: "resolve" }] }))).toBe(
+      "No review is asked of you for now: send nothing and end your turn. You will be notified if the human asks you to go on.",
+    );
   });
+
+  it("raising the round limit keeps the reviewers chosen by the human and removes the others", () => {
+    const c = create();
+    reviews.store.update(c.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    const a = join_(c);
+    const b = join_(c, "reviewer 2");
+    const done = join_(c, "reviewer 3");
+    publish(a, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] });
+    const t = reviews.get(c.review.id).threads.at(-1)!;
+    publish(b, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 6, kind: "fix", body: "Off by one." }] });
+    publish(done, { publication: 1, verdict: "approve" });
+    const id = c.review.id;
+    expect(() => reviews.raiseRounds(id, 1, [a.participant.pid])).toThrow("The new round limit must be an integer above 1.");
+    expect(() => reviews.raiseRounds(id, 2, [])).toThrow("Keep at least one reviewer, or relaunch the reviewers instead.");
+    expect(() => reviews.raiseRounds(id, 2, [done.participant.pid])).toThrow(/no longer wait for a review/);
+    expect(reviews.raiseRounds(id, 2, [a.participant.pid]).removed).toEqual([b.participant.pid]);
+    const s = summary(ownerRef(c));
+    expect(s.reviewers.map((x) => [x.name, x.state, x.counted])).toEqual([
+      ["reviewer 1", "active", true],
+      ["reviewer 2", "removed", false],
+      ["reviewer 3", "active", true],
+    ]);
+    expect(s.needsHuman).toBeNull();
+    expect(s.notReady).toMatch(/^reviewer 1 requests changes; 1 blocking thread/);
+    expect(s.reviewers.find((x) => x.name === "reviewer 2")!.blocking).toHaveLength(1);
+    expect(reviews.view(id, human).threads.map((x) => [x.author.name, x.authorRemoved ?? false])).toEqual([
+      ["reviewer 1", false],
+      ["reviewer 2", true],
+    ]);
+    expect(refused(() => publish(b, { publication: 1, verdict: "approve" }))).toContain("You are no longer reviewing this review (removed by the human)");
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = escaped\n"));
+    const fix = repo.commit("fix");
+    publish(ownerRef(c), { replies: [{ thread: `T${t.id}`, action: "fixed", commit: fix, body: "Escaped." }] });
+    expect(buildContext(reviews, fresh(a)).data.next.text).toMatch(/^Review publication 2/);
+    publish(a, { publication: 2, verdict: "approve", replies: [{ thread: `T${t.id}`, action: "resolve", body: "OK." }] });
+    expect(summary(ownerRef(c)).reviewers.find((x) => x.name === "reviewer 1")!.rounds).toBe(1);
+    expect(summary(ownerRef(c)).approvedBy).toEqual(["reviewer 1"]);
+    publish(done, { publication: 2, verdict: "approve" });
+    expect(summary(ownerRef(c))).toMatchObject({ readyForPr: true, approvedBy: ["reviewer 1", "reviewer 3"] });
+    repo.write("src/csv.ts", lines(21));
+    repo.commit("more");
+    publish(ownerRef(c), { message: "More." });
+    expect(summary(ownerRef(c))).toMatchObject({ readyForPr: false, approvedBy: [] });
+    const ctx = buildContext(reviews, fresh(a));
+    expect(ctx.data.next.text).toMatch(/^You approved publication 2; publication 3 changed the code: check it again/);
+    expect(ctx.data.summary).not.toHaveProperty("maxRounds");
+    expect(ctx.data.reviewers.every((x) => !("rounds" in x))).toBe(true);
+    expect(ctx.data.summary.reviewers.every((x) => !("rounds" in x))).toBe(true);
+    expect(buildContext(reviews, ownerRef(c)).data.summary.maxRounds).toBe(2);
+  }, 30_000);
 
   it("replies to threads: fixed with the commit, dispute with the reason, plain reply", () => {
     const c = create();
@@ -966,6 +1034,9 @@ describe("reviewer missions (--mission)", () => {
     expect(ctx.markdown).toContain(
       "- Reviewers: ui (active, no verdict on the latest publication; mission: Test the whole UI.); reviewer 2 (active, no verdict on the latest publication)",
     );
+    expect(ctx.markdown).toMatch(/\n- Publications: 1 · latest: publication 1 /);
+    expect(ctx.markdown).not.toContain("round limit");
+    expect(buildContext(reviews, ownerRef(c)).markdown).toMatch(/\n- Publications: 1 · round limit: 3 per reviewer · latest: publication 1 /);
     ctx = buildContext(reviews, plain);
     expect(ctx.data.you.mission).toBeNull();
     expect(ctx.markdown).toContain("## Your mission\n\nNo mission given: review the whole branch (correctness, tests, the manifest's claims).\n");
@@ -992,11 +1063,11 @@ describe("reviewer missions (--mission)", () => {
     ]);
     expect(ctx.markdown).toContain(
       "## Reviewers (4)\n\n" +
-        "- **regressions** · active · no verdict on the latest publication\n  Mission: Check for code regressions.\n" +
+        "- **regressions** · active · no verdict on the latest publication · 0/3 rounds\n  Mission: Check for code regressions.\n" +
         `  Relaunch: \`lr resume --key ${eph.key}\`\n` +
-        "- **perf** · active · no verdict on the latest publication\n  Mission: Measure performance.\n" +
-        "- **gone** · stop requested · no verdict on the latest publication\n  Mission: none (the whole branch)\n" +
-        "- **remote** · active · no verdict on the latest publication\n  Mission: Test the UI.\n\n" +
+        "- **perf** · active · no verdict on the latest publication · 0/3 rounds\n  Mission: Measure performance.\n" +
+        "- **gone** · stop requested · no verdict on the latest publication · 0/3 rounds\n  Mission: none (the whole branch)\n" +
+        "- **remote** · active · no verdict on the latest publication · 0/3 rounds\n  Mission: Test the UI.\n\n" +
         "Ephemeral reviewers (--notify owner): to relaunch one, start a new subagent with its relaunch command and give it its mission word for word.",
     );
     expect(ctx.markdown).not.toContain(direct.key);

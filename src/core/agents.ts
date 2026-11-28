@@ -1,5 +1,5 @@
 import {
-  humanVerdict, lastPublication, limitedPublications, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
+  atRoundLimit, humanVerdict, lastPublication, ownerOf, publicationScope, publications, publishedRevision, reviewerInfos, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
 import { parseChecks } from "./checks.ts";
@@ -255,10 +255,6 @@ export class Agents {
     if (!headSha) throw new ReviewError(`Branch not found: ${branch}`, 404);
 
     const pubs = publications(r);
-    const summary = this.reviews.summary(r);
-    if (limitedPublications(r) >= r.maxRounds && !summary.readyForPr) {
-      throw new ReviewError(`Limit of ${r.maxRounds} publication${r.maxRounds === 1 ? "" : "s"} reached: the human must decide in the web UI (lr serve).`, 409);
-    }
 
     const o = payloadObject(payload);
     const issues = new Issues();
@@ -367,6 +363,10 @@ export class Agents {
     if (p.stopped) throw new ReviewError(`You are no longer reviewing this review (${STOP_LABEL[p.stopped.reason]}): your key now only accepts lr resume.`, 409);
     if (r.state !== "open") throw new ReviewError(`Review #${r.id} is closed: nothing to send.`, 409);
     if (opts.branch !== undefined) throw new ReviewError("--branch is for the owner only.");
+    const mine = reviewerInfos(r).find((x) => x.pid === p.pid);
+    if (mine && atRoundLimit(mine, r.maxRounds)) {
+      throw new ReviewError("No review is asked of you for now: send nothing and end your turn. You will be notified if the human asks you to go on.", 409);
+    }
     const o = payloadObject(payload);
     const issues = new Issues();
     issues.fields(o, "reviewer");
@@ -637,4 +637,4 @@ export function prBody(r: Review, s: ReviewSummary): string {
   );
   return parts.join("\n\n");
 }
-export const STOP_LABEL = { stopped: "stop requested", unreachable: "unreachable", relaunched: "reviewers relaunched by the human" } as const;
+export const STOP_LABEL = { stopped: "stop requested", unreachable: "unreachable", relaunched: "reviewers relaunched by the human", removed: "removed by the human" } as const;

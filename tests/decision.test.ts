@@ -103,6 +103,46 @@ describe("participants panel", () => {
   });
 });
 
+describe("human decision: more rounds", () => {
+  it("raises the limit for the reviewers kept, removes the others, and asks the kept ones to review the latest publication", async () => {
+    const second = agents.startReviewing(owner.review.uid, { kind: "url", url: hook("/second") }, "second");
+    const ask = { publication: 1, verdict: "comment", body: "A question.", comments: [{ target: "@review", kind: "question", body: "Why?" }] };
+    agents.publish(agents.key(reviewerKey), ask, scratch);
+    agents.publish(second, ask, scratch);
+    reviews.store.update(owner.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    expect((await view()).summary.needsHuman).toBe("round limit reached: reviewer 1, second used their 1 round without approving");
+    repo.write("a.ts", lines(10).replace("line 4\n", "line 4!\n"));
+    repo.commit("more");
+    agents.publish(agents.key(owner.key), { message: "More.", replies: [{ thread: "T1", body: "Because." }, { thread: "T2", body: "Because." }] }, scratch);
+    await local.deliveries();
+    expect(got("/reviewer").filter((n) => n.event === "publication")).toEqual([]);
+    const before = got("/owner").length;
+    const r1 = (await view()).participants.find((p: { name: string }) => p.name === "reviewer 1").pid;
+    expect((await call("POST", `${R()}/rounds`, { maxRounds: 1, reviewers: [r1] })).status).toBe(400);
+    expect((await call("POST", `${R()}/rounds`, { maxRounds: 3, reviewers: "all" })).status).toBe(400);
+    expect(await ok("POST", `${R()}/rounds`, { maxRounds: 3, reviewers: [r1] })).toEqual({ maxRounds: 3 });
+    const v = await view();
+    expect(v.summary).toMatchObject({ needsHuman: null, maxRounds: 3 });
+    expect(v.participants.filter((p: { role: string }) => p.role === "reviewer").map((p: { name: string; state: string; rounds: number }) => [p.name, p.state, p.rounds])).toEqual([
+      ["reviewer 1", "active", 1],
+      ["second", "removed", 1],
+    ]);
+    await local.deliveries();
+    const raised = got("/owner").slice(before);
+    expect(raised.map((n) => n.event)).toEqual(["rounds"]);
+    expect(raised[0]!.message).toContain(`${humanName()} (human) raised the round limit to 3 rounds per reviewer and removed second from the review: the review goes on`);
+    const asked = got("/reviewer").filter((n) => n.event === "rounds");
+    expect(asked.map((n) => n.message)).toEqual([expect.stringContaining(`${humanName()} (human) asks you to review publication 2. Resume with: lr resume --key ${reviewerKey}`)]);
+    expect(got("/second").filter((n) => n.event === "rounds").map((n) => n.message)).toEqual([expect.stringContaining(`${humanName()} (human) removed you from the review: stop reviewing`)]);
+    await ok("PATCH", R(), { maxRounds: 4 });
+    await local.deliveries();
+    expect(got("/owner").slice(before).map((n) => n.event)).toEqual(["rounds", "rounds"]);
+    expect(got("/reviewer").filter((n) => n.event === "rounds")).toHaveLength(1);
+    const lower = await call("PATCH", R(), { maxRounds: 2 });
+    expect([lower.status, lower.json.error]).toEqual([400, "The round limit never goes down: it is 4, enter 4 or more."]);
+  });
+});
+
 describe("human decision: approve", () => {
   it("records a human approve round on the last publication, makes the review ready and notifies the owner", async () => {
     expect((await view()).summary).toMatchObject({ readyForPr: false, notReady: "waiting for approval from reviewer 1" });
@@ -269,18 +309,14 @@ describe("human decision: relaunch reviewers", () => {
     expect((await view()).summary).toMatchObject({ readyForPr: true, approvedBy: ["reviewer 2"] });
   });
 
-  it("at the round limit, relaunching gives the owner a new series of publications", async () => {
-    await ok("PATCH", R(), { maxRounds: 1 });
-    expect((await view()).summary.needsHuman).toBe("limit of 1 publication reached");
-    const more = () => {
-      repo.write("b.ts", `b ${Math.random()}\n`);
-      repo.commit("more");
-      return agents.publish(agents.key(owner.key), { message: "More." }, scratch);
-    };
-    expect(more).toThrow(/Limit of 1 publication reached/);
+  it("at the round limit, relaunching gives the owner new reviewers with their own rounds", async () => {
+    agents.publish(agents.key(reviewerKey), { publication: 1, verdict: "comment", body: "A question.", comments: [{ target: "@review", kind: "question", body: "Why?" }] }, scratch);
+    reviews.store.update(owner.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    expect((await view()).summary.needsHuman).toBe("round limit reached: reviewer 1 used its 1 round without approving");
     await ok("POST", `${R()}/relaunch`);
     expect((await view()).summary.needsHuman).toBeNull();
-    expect(more().round.role).toBe("author");
+    const next = agents.startReviewing(owner.review.uid, { kind: "owner" });
+    expect(agents.publish(next, { publication: 1, verdict: "approve" }, scratch).round.verdict).toBe("approve");
   });
 
   it("refuses a closed review or one without owner", async () => {

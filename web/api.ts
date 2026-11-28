@@ -122,6 +122,8 @@ export function projectApi(pid: string) {
     feedback: (id: number, roundId: number) => call<{ markdown: string }>("GET", `${P}/reviews/${id}/rounds/${roundId}/feedback`),
     approve: (id: number, publication: string, body = "") => call<Round>("POST", `${P}/reviews/${id}/approve`, { publication, body }),
     relaunch: (id: number) => call<{ relaunchedAt: string }>("POST", `${P}/reviews/${id}/relaunch`, {}),
+    raiseRounds: (id: number, maxRounds: number, reviewers: string[]) =>
+      call<{ maxRounds: number }>("POST", `${P}/reviews/${id}/rounds`, { maxRounds, reviewers }),
     prPreview: (id: number) => call<PrPreview>("POST", `${P}/reviews/${id}/pr/preview`, {}),
     createPr: (id: number) => call<PrCreated>("POST", `${P}/reviews/${id}/pr`, {}),
     linkCandidates: (id: number) => call<LinkCandidates>("GET", `${P}/reviews/${id}/branches`),

@@ -69,6 +69,7 @@ const participant = (o: Partial<ParticipantView>): ParticipantView => ({
   stoppedAt: null,
   counted: true,
   verdict: null,
+  rounds: 0,
   mission: null,
   here: true,
   relayed: false,
@@ -219,6 +220,61 @@ describe("UI: human decision", () => {
     expect(approveEffect(view({ summary: { humanApprover: me } }))).toEqual({ ok: false, text: "You have already approved publication 1." });
     expect(approveEffect(view({ summary: { humanApprover: "Alice" } })).text).toBe("Alice (human) has already approved publication 1.");
     expect(decisionHTML(view({ summary: { humanApprover: me, unpublishedCommits: 1 } }), false)).toMatch(/data-act="approve" disabled/);
+  });
+});
+
+describe("UI: more rounds", () => {
+  const limited = (rounds: number, verdict: "changes" | "approve" | null = "changes") =>
+    view({
+      summary: {
+        maxRounds: 3,
+        needsHuman: "round limit reached: reviewer 1 used its 3 rounds without approving",
+        reviewers: [{ pid: "rrrrrrrrrr", name: "reviewer 1", state: "active", counted: true, verdict, rounds, blocking: [], mission: null }],
+      },
+      participants: [participant({ role: "owner", name: "owner", pid: "pppppppppp" }), participant({ verdict, rounds })],
+    });
+
+  it("offers to raise the round limit when a reviewer still reviewing has used its rounds", () => {
+    const html = decisionHTML(limited(3), false);
+    expect(html).toContain('data-act="raise-rounds"');
+    expect(html).toMatch(/id="max-rounds" type="number" min="4" value="4"/);
+    expect(html).toContain("Each reviewer can send 3 rounds; reviewer 1 has used them.");
+    expect(decisionHTML(limited(3), true)).toMatch(/data-act="raise-rounds" disabled/);
+    expect(decisionHTML(limited(2), false)).not.toContain("raise-rounds");
+    expect(decisionHTML(limited(3, "approve"), false)).not.toContain("raise-rounds");
+  });
+
+  it("lists the reviewers that have not approved, checked, so the human picks who goes on", () => {
+    const v = limited(3);
+    v.summary.reviewers.push(
+      { pid: "ssssssssss", name: "reviewer 2", state: "active", counted: true, verdict: null, rounds: 1, blocking: [], mission: null },
+      { pid: "tttttttttt", name: "reviewer 3", state: "active", counted: true, verdict: "approve", rounds: 2, blocking: [], mission: null },
+      { pid: "uuuuuuuuuu", name: "gone", state: "removed", counted: false, verdict: null, rounds: 3, blocking: [], mission: null },
+    );
+    const html = decisionHTML(v, false);
+    expect([...html.matchAll(/data-rr="(\w+)" data-blocking="[^"]*" checked/g)].map((m) => m[1])).toEqual(["rrrrrrrrrr", "ssssssssss"]);
+    expect(html).toMatch(/<b>reviewer 1<\/b>\s*<span class="mut">3\/3 rounds · requests changes<\/span>/);
+    expect(html).toMatch(/<b>reviewer 2<\/b>\s*<span class="mut">1\/3 rounds · has not approved<\/span>/);
+    expect(html).toContain("The new limit applies to the reviewers that have not approved: keep those who go on, the others are removed from the review.");
+    expect(decisionHTML(v, true)).toMatch(/data-rr="rrrrrrrrrr" data-blocking="" checked disabled/);
+    v.summary.reviewers[0]!.blocking = [2, 5];
+    expect(decisionHTML(v, false)).toMatch(/data-rr="rrrrrrrrrr" data-blocking="T2, T5" checked/);
+    expect(decisionHTML(v, false)).toContain('<span class="dgone">if removed, T2, T5 no longer block</span>');
+  });
+
+  it("shows a removed reviewer as removed, not as joined before a relaunch", () => {
+    const v = limited(3);
+    v.participants[1] = participant({ state: "removed", counted: false, rounds: 3 });
+    const html = participantsHTML(v);
+    expect(html).toContain("removed by the human when the round limit was raised: no longer counts");
+    expect(html).not.toContain("joined before the relaunch");
+    expect(html).not.toContain("limit reached");
+  });
+
+  it("shows how many rounds each reviewer has used", () => {
+    expect(participantsHTML(limited(3))).toMatch(/<b>reviewer 1<\/b>.*?<span class="minus">3\/3 rounds · limit reached<\/span>/s);
+    expect(participantsHTML(limited(1))).toMatch(/<b>reviewer 1<\/b>.*?1\/3 rounds/s);
+    expect(participantsHTML(limited(1))).not.toContain("limit reached");
   });
 });
 

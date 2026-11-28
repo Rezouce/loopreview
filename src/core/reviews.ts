@@ -19,7 +19,7 @@ import type {
 } from "./model.ts";
 import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, alreadyApprovedText, approvalRefusal, decide, displayName, humanVerdict, ownerOf, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+  actorKey, alreadyApprovedText, approvalRefusal, byRemovedReviewer, DEFAULT_MAX_ROUNDS, decide, displayName, humanVerdict, ownerOf, pendingReviewers, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import {
@@ -286,7 +286,7 @@ export class Reviews {
     const mb = g.mergeBase(this.root, baseSha, headSha);
     const commits = g.commitsBetween(this.root, mb, headSha);
     const title = input.title?.trim() || commits[commits.length - 1]?.subject || head;
-    const maxRounds = input.maxRounds ?? 5;
+    const maxRounds = input.maxRounds ?? DEFAULT_MAX_ROUNDS;
     if (!Number.isInteger(maxRounds) || maxRounds < 1) throw new ReviewError("--max-rounds must be a positive integer.");
     const now = iso();
     const review = this.store.create((id) =>
@@ -327,7 +327,7 @@ export class Reviews {
         head: input.head,
         author: input.author,
         state: "open",
-        maxRounds: 5,
+        maxRounds: DEFAULT_MAX_ROUNDS,
         createdAt: now,
         updatedAt: now,
         metaAt: now,
@@ -414,11 +414,36 @@ export class Reviews {
       if (patch.description !== undefined) r.description = patch.description.trim();
       if (patch.maxRounds !== undefined) {
         if (!Number.isInteger(patch.maxRounds) || patch.maxRounds < 1) throw new ReviewError("maxRounds must be a positive integer.");
+        if (patch.maxRounds < r.maxRounds) throw new ReviewError(`The round limit never goes down: it is ${r.maxRounds}, enter ${r.maxRounds} or more.`);
         r.maxRounds = patch.maxRounds;
       }
       touchMeta(r, before);
       return r;
     });
+  }
+
+  /** Raises the round limit for the reviewers kept; the other reviewers still reviewing without approving leave the review. */
+  raiseRounds(id: number, maxRounds: number, keep: Uid[]): { review: Review; removed: Uid[] } {
+    const removed: Uid[] = [];
+    const review = this.store.update(id, (r) => {
+      assertOpen(r);
+      if (!Number.isInteger(maxRounds) || maxRounds <= r.maxRounds) throw new ReviewError(`The new round limit must be an integer above ${r.maxRounds}.`);
+      const pending = pendingReviewers(reviewerInfos(r));
+      const unknown = keep.filter((pid) => !pending.some((x) => x.pid === pid));
+      if (unknown.length) throw new ReviewError("Some of these reviewers no longer wait for a review (approved, stopped or relaunched): reload the page.", 409);
+      if (pending.length && !keep.length) throw new ReviewError("Keep at least one reviewer, or relaunch the reviewers instead.");
+      const before = metaOf(r);
+      r.maxRounds = maxRounds;
+      const now = iso();
+      for (const p of reviewersOf(r)) {
+        if (!pending.some((x) => x.pid === p.pid) || keep.includes(p.pid)) continue;
+        p.stopped = { at: now, reason: "removed" };
+        removed.push(p.pid);
+      }
+      touchMeta(r, before);
+      return r;
+    });
+    return { review, removed };
   }
 
   setAutoApprove(id: number, on: boolean): Review {
@@ -519,6 +544,7 @@ export class Reviews {
           stoppedAt: p.stopped?.at ?? null,
           counted: info?.counted ?? true,
           verdict: info?.verdict ?? null,
+          rounds: info?.rounds ?? 0,
           mission: p.role === "reviewer" ? (p.mission ?? null) : null,
           here: !!k,
           relayed: k?.notify.kind === "owner",
@@ -872,6 +898,7 @@ export class Reviews {
         ...named(t),
         comments: t.comments.filter((c) => !c.draft || same(c.author, me)).map(named),
         pos: this.position(t, rev, files, cache, manifest),
+        ...(byRemovedReviewer(r, t) ? { authorRemoved: true as const } : {}),
       }));
 
     const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...rest } = r;

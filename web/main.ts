@@ -1,4 +1,5 @@
 import type { ReviewSummary } from "../src/core/model.ts";
+import { DEFAULT_MAX_ROUNDS, roundsUsed } from "../src/core/approval.ts";
 import { CLIENT_ID, projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
 import { mountReview } from "./review.ts";
 import { canonicalHash, parseReviewHash } from "./route.ts";
@@ -299,7 +300,7 @@ function itemHTML(pid: string, s: ReviewSummary) {
   return `<a class="ritem" href="#/p/${pid}/r/${s.id}">
     <div class="t"><span>${esc(s.title)}</span><span class="mut" style="font-weight:400">#${s.id}</span>${badges}</div>
     <div class="m"><span class="br">${esc(s.base)}</span>←<span class="br">${esc(s.head)}</span>${who(s.author, true)}
-      <span>round ${s.round}/${s.maxRounds}</span><span>${plural(todo, "thread to handle", "threads to handle")}</span>${s.blocking ? `<span class="minus">${s.blocking} blocking</span>` : ""}</div>
+      <span title="Rounds used by the reviewer closest to the limit">rounds ${roundsUsed(s.reviewers)}/${s.maxRounds}</span><span>${plural(todo, "thread to handle", "threads to handle")}</span>${s.blocking ? `<span class="minus">${s.blocking} blocking</span>` : ""}</div>
     <div class="r"><span>${ago(s.updatedAt)}</span>${s.lastActivity ? `<span>${esc(s.lastActivity)}</span>` : ""}</div></a>`;
 }
 
@@ -327,7 +328,7 @@ async function openNew(pid: string) {
       <p class="fnote" data-agent>The same name as its <code>--as</code>: the agent is the owner, you are the reviewer and can approve.</p>
       <label class="field">Title<input name="title" placeholder="Default: the first commit of the branch"></label>
       <label class="field">Description<textarea name="description" placeholder="Context, attention points…"></textarea></label>
-      <label class="field" style="max-width:220px">Maximum rounds between agents<input name="maxRounds" type="number" min="1" value="5"></label>
+      <label class="field" style="max-width:220px">Maximum rounds per reviewer<input name="maxRounds" type="number" min="1" value="${DEFAULT_MAX_ROUNDS}"></label>
       <div class="mf"><span class="sp"></span><button type="button" class="btn" data-x>Cancel</button><button class="btn pri" type="submit">Create review</button></div>
     </form></div></div>`;
   document.body.appendChild(layer);
@@ -357,7 +358,7 @@ async function openNew(pid: string) {
         base: String(fd.get("base")),
         title: String(fd.get("title") ?? ""),
         description: String(fd.get("description") ?? ""),
-        maxRounds: Number(fd.get("maxRounds")) || 5,
+        maxRounds: Number(fd.get("maxRounds")) || DEFAULT_MAX_ROUNDS,
         ...(fd.get("who") === "agent" ? { author: { name: agent, agent: true } } : {}),
       });
       close();

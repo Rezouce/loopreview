@@ -5,6 +5,7 @@ import { newUid, UID } from "../src/core/rounds.ts";
 import {
   contentKey, ensureShareFields, exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, stableJson, SyncError, type Snapshot,
 } from "../src/core/sync.ts";
+import { importEvents, marks } from "../src/core/writes.ts";
 
 const codex: Actor = { name: "codex", agent: true };
 const claude: Actor = { name: "claude", agent: true };
@@ -345,6 +346,20 @@ describe("participants and relaunch", () => {
   const owner: Participant = { pid: "pownerpown", role: "owner", name: "owner", agent: true, joinedAt: at(0) };
   const rev1: Participant = { pid: "prevaprevb", role: "reviewer", name: "reviewer 1", agent: true, joinedAt: at(1) };
   const rev2: Participant = { pid: "prevcprevd", role: "reviewer", name: "reviewer 2", agent: true, joinedAt: at(2) };
+
+  it("brings a raised round limit and a removed reviewer from another machine, as one rounds event", () => {
+    const a = review();
+    a.participants = [owner, rev1, rev2];
+    const before = marks([a]);
+    const b = structuredClone(a);
+    b.maxRounds = 6;
+    b.participants[2] = { ...rev2, stopped: { at: at(9), reason: "removed" } };
+    const s = parseSnapshot(snapshotFiles(snap(b)));
+    expect(s.review.participants[2]!.stopped).toEqual({ at: at(9), reason: "removed" });
+    expect(counted(b, b.participants[2]!)).toBe(false);
+    expect(importEvents(before, [b])[0]!.send).toEqual([{ event: "rounds", maxRounds: 6, reviewers: [], removed: [rev2.pid] }]);
+    expect(importEvents(marks([b]), [b])[0]!.send).toEqual([]);
+  });
 
   it("shares the auto-approval, and the latest change of it wins", () => {
     const a = review();

@@ -425,6 +425,13 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .dopts { display: flex; flex-direction: column; gap: 10px; }
 .dopt { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12px; }
 .dopt .btn { justify-self: start; }
+.draise { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.draise .lsel { width: 52px; flex: none; }
+.dpicks { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.dpick { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; min-width: 0; cursor: pointer; }
+.dpick input { align-self: center; margin: 0; }
+.dpick .dgone { display: none; color: var(--warning); }
+.dpick:has(input:not(:checked)) .dgone { display: inline; }
 .banner.wrap { flex-wrap: wrap; }
 .banner .lform { flex-basis: 100%; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
 .lsel { border: 1px solid var(--border); border-radius: 6px; background: var(--background); padding: 4px 6px; font-size: 12.5px; max-width: 100%; min-width: 0; }

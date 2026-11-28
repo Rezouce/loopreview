@@ -91,6 +91,13 @@ lr serve          # opens http://127.0.0.1:4747
 - Threads follow the code from one commit to the next. Those whose code changed are marked
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").
+- Each reviewer can send a limited number of rounds (3 by default); an approval does not count.
+  A publication asks for a review only from the reviewers that have rounds left. When the
+  reviewers still reviewing have used their rounds without approving, the review needs a human
+  decision: approve, relaunch the reviewers, or "More rounds". "More rounds" lists the reviewers
+  that have not approved: those you keep get the new rounds and are asked to review the latest
+  publication, the others are removed from the review and their threads no longer block. The
+  limit never goes down.
 - Each attention point leads with a short title, in bold (its first sentence); a click on it
   unfolds the rest of the text, the refs and every agent reviewer's answer (verified, not verified
   or out of scope, with their note). Its pills say only its threads and the reviewers' answer; one
@@ -146,7 +153,7 @@ lr sync --remote other         # another remote
 On a project page, "Sync" does the same thing.
 Two machines can comment at the same time: threads, replies and rounds add up, thread status
 is recomputed in date order, and for the title, the description, the state and the
-publication limit (5 by default), the most recent change wins.
+round limit per reviewer (3 by default), the most recent change wins.
 
 An imported review needs the commits of its branch (`git fetch origin <branch>`). If the
 reviewed branch is renamed, the review follows the only local branch that contains its last

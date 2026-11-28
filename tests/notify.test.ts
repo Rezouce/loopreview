@@ -308,6 +308,20 @@ describe("review events", () => {
   const plan = (r: Review, e: ReviewEvent, skip: Uid[] = []) => planDeliveries(r, e, recipients(r, e), keysOf(r, skip), (p) => `context of ${p.name}`);
   const shape = (d: PlannedDelivery) => [d.kind, d.to.name, ...(d.kind === "relay" ? [d.relayed.map((x) => x.participant.name)] : [])];
 
+  it("asks for a review only the reviewers with rounds left, and tells an approver its approval is voided", async () => {
+    const c = create("/p/owner");
+    const done = agents.startReviewing(c.review.uid, url("/p/done"), "done");
+    const busy = agents.startReviewing(c.review.uid, url("/p/busy"), "busy");
+    reviews.store.update(c.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    agents.publish(done, { publication: 1, verdict: "approve" }, scratch);
+    agents.publish(busy, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 1, kind: "fix", body: "Wrong." }] }, scratch);
+    const { res } = await republish(c);
+    const r = reviews.get(res.review.id);
+    const planned = plan(r, { event: "publication", round: res.round });
+    expect(planned.map(shape)).toEqual([["direct", "done"]]);
+    expect(planned[0]!.kind === "direct" && planned[0].notification.message).toContain("owner published publication 2 (code review): you approved publication 1, check it again");
+  });
+
   it("plans who gets what without delivering anything", () => {
     const c = create("/p/owner");
     const r1 = agents.startReviewing(c.review.uid, url("/p/r1"));
@@ -433,9 +447,35 @@ describe("review events", () => {
     );
     expect(markdown).toContain("  Its mission (give it to the subagent word for word): none, it reviews the whole branch");
     expect(n.context).toContain(
-      `- **reviewer 1** · active · no verdict on the latest publication\n  Mission: Test the whole UI.\n  Relaunch: \`lr resume --key ${r1.key}\``,
+      `- **reviewer 1** · active · no verdict on the latest publication · 0/3 rounds\n  Mission: Test the whole UI.\n  Relaunch: \`lr resume --key ${r1.key}\``,
     );
     expect(local(r1.key).notified).toEqual([reviews.get(c.review.id).rounds.at(-1)!.uid]);
+  });
+
+  it("relays a raised round limit to the owner for its subagents, and stops a reviewer the request cannot reach", async () => {
+    rec.reply.set("/e4/gone", 500);
+    const c = create("/e4/owner");
+    const eph = agents.startReviewing(c.review.uid, { kind: "owner" }, "eph");
+    const gone = agents.startReviewing(c.review.uid, url("/e4/gone"), "gone");
+    const r = reviews.get(c.review.id);
+    const e: ReviewEvent = { event: "rounds", by: "Human Test", maxRounds: 4, reviewers: [eph.participant.pid, gone.participant.pid], removed: [] };
+    const planned = plan(r, e);
+    expect(planned.map(shape)).toEqual([
+      ["direct", "gone"],
+      ["relay", "owner", ["eph"]],
+    ]);
+    const relay = planned[1]!;
+    expect(relay.kind === "relay" && relay.notification.message).toContain(`raised the round limit to 4 rounds per reviewer: the review goes on. For your reviewer on --notify owner, relaunch one subagent per reviewer with its key: "eph": lr resume --key ${eph.key}`);
+    expect(plan(r, { event: "closed", by: "Human Test" }).map(shape)).toEqual([
+      ["direct", "owner"],
+      ["direct", "gone"],
+    ]);
+    const reports = await send(c.review.id, e);
+    expect(reports.map((x) => [x.event, x.recipient.name, x.status, x.stopped ?? false])).toEqual([
+      ["rounds", "gone", "failed", true],
+      ["rounds", "eph", "sent", false],
+      ["unreachable", "owner", "sent", false],
+    ]);
   });
 
   it("stops an unreachable reviewer and notifies the owner", async () => {

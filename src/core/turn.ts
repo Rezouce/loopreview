@@ -30,8 +30,7 @@ export function waitingFor(r: Turn, me: Actor): Thread[] {
   return r.threads.filter((t) => waitsFor(r, t) === "reviewer" && sameActor(t.author, me));
 }
 
-export const isBlocking = (t: Thread) => !t.draft && t.kind === "fix" && (t.status === "open" || t.status === "fixed");
-export const blockingCount = (r: Pick<Review, "threads">) => r.threads.filter(isBlocking).length;
+export { blockingCount, isBlocking } from "./approval.ts";
 
 export interface RoundInput {
   verdict: Verdict;

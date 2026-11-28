@@ -32,6 +32,11 @@ export const TERMS = {
     glossary: true,
     text: "Everything one participant sends in one go (verdict, comments, replies, for a reviewer the answers to the attention points, and for the owner a publication).",
   },
+  roundLimit: {
+    label: "Round limit",
+    glossary: true,
+    text: "How many rounds each reviewer can send (3 by default), counted for each reviewer on its own. An approval does not count as a round. A reviewer is asked to review each publication while it has rounds left; the reviewers are not told the limit. The limit never goes down: the human can only raise it, choosing who goes on.",
+  },
   check: {
     label: "Check",
     glossary: true,

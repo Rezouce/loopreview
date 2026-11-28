@@ -4,7 +4,7 @@ import http from "node:http";
 import https from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { displayName, onLastPublication, ownerOf, publications, reviewersOf } from "./approval.ts";
+import { askedToReview, displayName, onLastPublication, ownerOf, publications, reviewerInfos, reviewersOf, voidedApproval } from "./approval.ts";
 import { VERDICT_LABEL } from "./feedback.ts";
 import { commandProblem, MARKER } from "./keys.ts";
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Round, Uid } from "./model.ts";
@@ -15,7 +15,7 @@ export interface DeliveryOptions {
   waitMs?: number;
 }
 
-export type NotifyEvent = "publication" | "review" | "stopped" | "unreachable" | "approved" | "relaunched" | "closed" | "reopened";
+export type NotifyEvent = "publication" | "review" | "stopped" | "unreachable" | "approved" | "relaunched" | "rounds" | "closed" | "reopened";
 
 export interface Notification {
   event: NotifyEvent;
@@ -185,6 +185,7 @@ export type ReviewEvent =
   | { event: "unreachable"; pid: Uid; error?: string }
   | { event: "approved"; round: Round }
   | { event: "relaunched"; by?: string; at: string }
+  | { event: "rounds"; by?: string; maxRounds: number; reviewers: Uid[]; removed: Uid[] }
   | { event: "closed" | "reopened"; by: string };
 
 export function roundEvent(r: Review, round: Round): ReviewEvent | null {
@@ -217,24 +218,30 @@ export function recipients(r: Review, e: ReviewEvent): Participant[] {
   const owner = ownerOf(r);
   const active = reviewersOf(r).filter((p) => !p.stopped);
   switch (e.event) {
-    case "publication":
-      return active;
+    case "publication": {
+      const asked = new Set(reviewerInfos(r).filter((x) => askedToReview(x, r.maxRounds)).map((x) => x.pid));
+      return active.filter((p) => asked.has(p.pid));
+    }
     case "closed":
       return [...(owner ? [owner] : []), ...active];
     case "review":
       return owner && e.round.author.pid !== owner.pid ? [owner] : [];
+    case "rounds":
+      return [...(owner ? [owner] : []), ...active.filter((p) => e.reviewers.includes(p.pid)), ...reviewersOf(r).filter((p) => e.removed.includes(p.pid))];
     default:
       return owner ? [owner] : [];
   }
 }
 
-function what(r: Review, e: ReviewEvent): string {
+function what(r: Review, e: ReviewEvent, to?: Participant): string {
   const pubs = publications(r);
   const nameOf = (pid: Uid) => r.participants.find((p) => p.pid === pid)?.name ?? pid;
   switch (e.event) {
     case "publication": {
       const n = pubs.findIndex((x) => x.uid === e.round.uid) + 1;
-      return `${displayName(r, e.round.author)} published publication ${n} (${e.round.scope === "architecture" ? "architecture" : "code"} review), to review`;
+      const approved = to?.role === "reviewer" ? voidedApproval(r, to.pid) : null;
+      const again = approved ? `: you approved publication ${approved}, check it again` : ", to review";
+      return `${displayName(r, e.round.author)} published publication ${n} (${e.round.scope === "architecture" ? "architecture" : "code"} review)${again}`;
     }
     case "review": {
       const who = e.round.author.pid ? displayName(r, e.round.author) : `${e.round.author.name} (human)`;
@@ -251,6 +258,13 @@ function what(r: Review, e: ReviewEvent): string {
       return `${e.round.author.name} (human) approved the review`;
     case "relaunched":
       return `${e.by ? `${e.by} (human)` : "The human (on another machine)"} relaunched the reviewers: the current reviewers no longer count, start new ones`;
+    case "rounds": {
+      const human = e.by ? `${e.by} (human)` : "The human (on another machine)";
+      if (to && e.removed.includes(to.pid)) return `${human} removed you from the review: stop reviewing`;
+      if (to?.role === "reviewer") return `${human} asks you to review publication ${pubs.length}`;
+      const gone = e.removed.map(nameOf);
+      return `${human} raised the round limit to ${e.maxRounds} rounds per reviewer${gone.length ? ` and removed ${gone.join(", ")} from the review` : ""}: the review goes on`;
+    }
     case "closed":
       return `${e.by} closed the review`;
     case "reopened":
@@ -279,12 +293,12 @@ export function planDeliveries(
 ): PlannedDelivery[] {
   const owner = ownerOf(r);
   const head = `LoopReview #${r.id} "${oneLine(r.title)}"`;
-  const text = what(r, e);
   const review = { id: r.id, uid: r.uid, title: r.title };
   const who = (p: Participant) => ({ pid: p.pid, role: p.role, name: p.name });
-  const relayed = targets.filter((p) => keys.get(p.pid)?.local.notify.kind === "owner");
+  const viaOwner = (p: Participant) => keys.get(p.pid)?.local.notify.kind === "owner";
+  const relayed = targets.filter((p) => viaOwner(p) && !p.stopped);
   const out: PlannedDelivery[] = targets
-    .filter((p) => !relayed.includes(p))
+    .filter((p) => !viaOwner(p))
     .map((p): PlannedDelivery => {
       const mine = keys.get(p.pid);
       if (!mine) return { kind: "remote", to: p, via: null };
@@ -297,12 +311,17 @@ export function planDeliveries(
           event: e.event,
           review,
           recipient: who(p),
-          message: oneLine(`${head}: ${text}. Resume with: lr resume --key ${mine.key}`),
+          message: oneLine(`${head}: ${what(r, e, p)}. Resume with: lr resume --key ${mine.key}`),
           context: context(p, mine.key, mine.local),
         },
       };
     });
-  if (opts.relay === false || !relayed.length || !owner || targets.some((p) => p.pid === owner.pid)) return out;
+  if (opts.relay === false || !relayed.length || !owner) return out;
+  // The owner relaunches its subagents only for events that ask them to review; otherwise its own notification is enough.
+  if (targets.some((p) => p.pid === owner.pid)) {
+    if (e.event !== "rounds" || !keys.get(owner.pid)) return out;
+    out.splice(out.findIndex((d) => d.to.pid === owner.pid), 1);
+  }
   const theirs = keys.get(owner.pid);
   if (!theirs) return [...out, ...relayed.map((p): PlannedDelivery => ({ kind: "remote", to: p, via: "owner" }))];
   const reviewers = relayed.map((p) => {
@@ -321,7 +340,7 @@ export function planDeliveries(
       review,
       recipient: who(owner),
       message: oneLine(
-        `${head}: ${text}. For ${reviewers.length > 1 ? "your reviewers" : "your reviewer"} on --notify owner, relaunch one subagent per reviewer with its key${reviewers.some((x) => x.mission) ? " and give it its mission" : ""}: ${list}`,
+        `${head}: ${what(r, e, owner)}. For ${reviewers.length > 1 ? "your reviewers" : "your reviewer"} on --notify owner, relaunch one subagent per reviewer with its key${reviewers.some((x) => x.mission) ? " and give it its mission" : ""}: ${list}`,
       ),
       context: context(owner, theirs.key, theirs.local),
       relay: { via: "owner", reviewers },
@@ -339,6 +358,7 @@ export function deliveryLines(reports: DeliveryReport[]): string {
     unreachable: "unreachable reviewer",
     approved: "approval",
     relaunched: "reviewers relaunched",
+    rounds: "round limit raised",
     closed: "closing",
     reopened: "reopening",
   };

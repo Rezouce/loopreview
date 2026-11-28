@@ -74,7 +74,7 @@ describe("CLI", () => {
   it("creates the review, prints the owner key and adds the repository to the projects", async () => {
     const res = await ok("publish", "--file", file({ title: "Export CSV", manifest }), "--notify", NOTIFY);
     expect(res.out).toContain("Review #1 created: feat/csv → main (base: the repository's default branch)");
-    expect(res.out).toContain("Publication 1/5: revision 1");
+    expect(res.out).toContain("Publication 1: revision 1");
     expect(res.out).toContain("manifest version 1 (code review)");
     expect(res.out).toMatch(/^Web UI: http:\/\/127\.0\.0\.1:4747\/#\/p\/[0-9a-f]{10}\/r\/1 \(needs lr serve running; use the port it prints\)$/m);
     const key = /^\s+([a-z2-7]{10}\.[a-z2-7]{10}\.[a-z2-7]{10})$/m.exec(res.out)?.[1];
@@ -173,7 +173,7 @@ describe("CLI", () => {
       replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Escaped." }, { thread: "T2", body: "It is the export module." }],
       message: "Fixes.",
     }));
-    expect(pub.out).toContain("Publication 2/5 saved: revision 2");
+    expect(pub.out).toContain("Publication 2 saved: revision 2");
     expect(pub.out).toContain("2 replies");
 
     const ctx = (await ok("resume", "--key", reviewer, "--json")).json();
@@ -284,7 +284,7 @@ describe("CLI", () => {
     expect((await ok("resume", "--key", plain.you.key)).out).toContain("## Your mission\n\nNo mission given: review the whole branch");
 
     const ctx = await ok("resume", "--key", owner.key);
-    expect(ctx.out).toContain(`- **ui** · active · no verdict on the latest publication\n  Mission: Test the whole UI.\n  Relaunch: \`lr resume --key ${key}\``);
+    expect(ctx.out).toContain(`- **ui** · active · no verdict on the latest publication · 0/3 rounds\n  Mission: Test the whole UI.\n  Relaunch: \`lr resume --key ${key}\``);
     expect((await ok("resume", "--key", owner.key, "--json")).json().reviewers.map((x: { relaunch: string }) => x.relaunch)).toEqual([
       `lr resume --key ${key}`,
       `lr resume --key ${plain.you.key}`,
@@ -356,7 +356,7 @@ describe("CLI", () => {
     expect(res.err).toMatch(/is not ready for PR: the branch no longer contains the published head \([0-9a-f]{8}, reset or rebase since the publication\): publish the current state/);
     const old = await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
     expect(old.err).toContain("revision: replaced by publication");
-    expect((await ok("publish", "--key", owner.key, "--file", file({ message: "Current state." }))).out).toContain("Publication 3/5 saved: revision 3");
+    expect((await ok("publish", "--key", owner.key, "--file", file({ message: "Current state." }))).out).toContain("Publication 3 saved: revision 3");
   });
 
   it("lr sync stays local without a remote", async () => {

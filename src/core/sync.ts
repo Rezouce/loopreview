@@ -290,7 +290,7 @@ class Reader {
     let stopped: Participant["stopped"];
     if (o.stopped !== undefined) {
       const s = this.obj(o.stopped, "stopped");
-      stopped = { at: this.str(s, "at"), reason: this.oneOf(s, "reason", ["stopped", "unreachable", "relaunched"] as const) };
+      stopped = { at: this.str(s, "at"), reason: this.oneOf(s, "reason", ["stopped", "unreachable", "relaunched", "removed"] as const) };
     }
     return {
       pid: this.uid(o.pid, "pid"),
