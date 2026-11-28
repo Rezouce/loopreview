@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { Agents, type CreateResult } from "../src/core/agents.ts";
 import type { Actor, Notify, Review, Uid } from "../src/core/model.ts";
 import { commandProblem, parseNotify } from "../src/core/keys.ts";
+import { buildContext } from "../src/core/context.ts";
 import { Dispatcher, type Produced } from "../src/core/dispatch.ts";
 import {
   deliver,
@@ -289,13 +290,13 @@ describe("review events", () => {
   afterEach(() => repo.cleanup());
 
   const url = (path: string): Notify => ({ kind: "url", url: rec.url(path) });
-  const send = (id: number, e: Produced) => dispatcher.dispatch({ review: id, send: [e] });
+  const send = (id: number, e: Produced, imported = false) => dispatcher.dispatch({ review: id, send: [e], ...(imported ? { imported: true as const } : {}) });
   const create = (path: string): CreateResult => agents.create({ payload: { title: "Export CSV", manifest }, baseDir: scratch, notify: url(path) });
-  const republish = async (c: CreateResult) => {
+  const republish = async (c: CreateResult, imported = false) => {
     repo.write("src/more.ts", `x ${Date.now()}\n`);
     repo.commit("more");
     const res = agents.publish(agents.key(c.key), { message: "Second pass." }, scratch);
-    return { res, reports: await send(res.review.id, { event: "publication", round: res.round }) };
+    return { res, reports: await send(res.review.id, { event: "publication", round: res.round }, imported) };
   };
   const local = (key: string) => reviews.store.readLocal().keys[key]!;
   const keysOf = (r: Review, skip: Uid[] = []): LocalKeys =>
@@ -385,11 +386,22 @@ describe("review events", () => {
     expect(await send(c.review.id, { event: "publication", round: reviews.get(c.review.id).rounds.at(-1)! })).toEqual([]);
   });
 
-  it("relays to the owner, in one notification, those of the reviewers on --notify owner, with their key and mission", async () => {
+  it("does not tell the owner about its own publication made here: its lr publish already lists the reviewers to relaunch", async () => {
+    const c = create("/e2b/owner");
+    const r1 = agents.startReviewing(c.review.uid, { kind: "owner" });
+    const direct = agents.startReviewing(c.review.uid, url("/e2b/reviewer"));
+    const { reports, res } = await republish(c);
+    expect(reports.map((x) => [x.recipient.name, x.status])).toEqual([[direct.participant.name, "sent"]]);
+    expect(rec.got("/e2b/owner")).toEqual([]);
+    expect(local(r1.key).notified).toEqual([res.round.uid]);
+    expect(buildContext(reviews, agents.key(c.key)).data.next.command).toBe(`lr resume --key ${r1.key}`);
+  });
+
+  it("relays to the owner, in one notification, those of the reviewers on --notify owner, with their key and mission, for a publication imported from another machine", async () => {
     const c = create("/e2/owner");
     const r1 = agents.startReviewing(c.review.uid, { kind: "owner" }, undefined, "Test the whole UI.");
     const r2 = agents.startReviewing(c.review.uid, { kind: "owner" });
-    const { reports } = await republish(c);
+    const { reports } = await republish(c, true);
     const via = `owner (url:${rec.url("/e2/owner")})`;
     expect(reports).toEqual([
       expect.objectContaining({ status: "sent", via, recipient: expect.objectContaining({ role: "reviewer", name: "reviewer 1" }) }),
@@ -471,7 +483,7 @@ describe("review events", () => {
     const c = create("/e5/owner");
     const r1 = agents.startReviewing(c.review.uid, { kind: "owner" });
     const r2 = agents.startReviewing(c.review.uid, { kind: "owner" });
-    const { reports, res } = await republish(c);
+    const { reports, res } = await republish(c, true);
     expect(reports.map((x) => [x.recipient.name, x.status, x.error, x.stopped ?? false])).toEqual([
       ["reviewer 1", "failed", "HTTP response 500", false],
       ["reviewer 2", "failed", "HTTP response 500", false],

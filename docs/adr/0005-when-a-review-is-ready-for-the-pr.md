@@ -2,7 +2,13 @@
 
 Readiness is decided on the owner's last publication only. The last human verdict wins (`approve`:
 ready, `changes`: not ready). Without one, the review needs at least one reviewer, every counted
-reviewer approving, and no blocking or disputed thread. In every case the last publication must be the
+reviewer approving, no blocking or disputed thread, and the user's approval. The agents being done is
+not the end: an owner that read "ready" stopped expecting anything, and paused the contact that would
+have brought the user's comments. When only the user's approval is missing (`awaitingUser`), the owner
+sends the user the link and waits. A review is `autoApprove` only when the user said they will not
+review: at creation (`"autoApprove": true`) or later (`lr auto-approve --key K`, `--undo` to revert).
+Then the agents' approval is enough, the UI shows it, and the PR body says the user did not review it.
+The user can still comment or request changes, and their verdict still wins. In every case the last publication must be the
 code one, with no unpublished commit, and the branch must still contain the published head.
 
 The human's "Approve" carries the uid of the publication on screen. If the owner published since (while

@@ -1,6 +1,6 @@
 import { displayName, humanVerdict, isHuman, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
-import { notifyLabel, type KeyRef } from "./keys.ts";
+import { notifyLabel, seenMark, type KeyRef } from "./keys.ts";
 import { reviewUrl } from "./projects.ts";
 import { formatTarget, pointLabel, targetExists, targetLabel } from "./manifest.ts";
 import { withImagePaths } from "./mediaref.ts";
@@ -44,11 +44,18 @@ export interface ContextReviewer {
   relaunch: string | null;
 }
 
+export const NOTHING_NEW =
+  "Nothing new since your last call with this key. If a notification woke you, it is about something you already handled " +
+  "(notifications sent while you were busy arrive late): if you already did what follows, end your turn with one short line, " +
+  "and keep your contact working: the human can still comment. Otherwise:";
+
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 
 export interface ContextData {
   review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string; url: string };
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
+  /** true: nothing happened since the last call with this key; null: no earlier command recorded. */
+  unchanged: boolean | null;
   reviewers: ContextReviewer[];
   summary: ReviewSummary;
   manifest: { version: number; revision: number; data: unknown } | null;
@@ -182,10 +189,12 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const running = waiting.filter((v) => ranForLatest(v.pid));
   const toHandle = new Set(waitingFor(r, p).map((t) => `T${t.id}`));
   const waits = threads.filter((t) => toHandle.has(t.id));
-  const next =
+  const unchanged = ref.local.seen === undefined ? null : ref.local.seen === seenMark(r);
+  const found =
     p.role === "owner"
       ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
       : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)), attention, toAnswer);
+  const next = unchanged ? { ...found, text: `${NOTHING_NEW} ${found.text}` } : found;
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state, url: reviewUrl(reviews, r.id) },
     you: {
@@ -197,6 +206,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       stopped: p.stopped ? STOP_LABEL[p.stopped.reason] : null,
       mission: p.role === "reviewer" ? (p.mission ?? null) : null,
     },
+    unchanged,
     reviewers,
     summary: s,
     manifest: manifest ? { version: manifest.n, revision: manifest.revision, data: manifest.data } : null,
@@ -285,11 +295,18 @@ function renderContext(d: ContextData): string {
   o.push(`- Web UI: ${d.review.url} (needs lr serve running; use the port it prints)`);
   o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
   o.push(`- Contact: ${d.you.notify}`);
+  if (d.unchanged !== null) o.push(`- Since your last call with this key: ${d.unchanged ? "nothing new" : "new activity"}`);
   o.push(
     `- Publications: ${s.round}/${s.maxRounds} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
       `revision ${d.published.revision} (${short(d.published.head)})`,
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
+  const userApproval = s.humanApprover
+    ? `given (${s.humanApprover})`
+    : s.autoApprove
+      ? "not needed (auto-approved: the user said they will not review)"
+      : "required";
+  o.push(`- User's approval: ${userApproval}`);
   o.push(`- Human decision: ${s.needsHuman ?? "none"}`);
   if (d.you.role === "reviewer") o.push(`- Reviewers: ${d.reviewers.length ? d.reviewers.map(verdictLabel).join("; ") : "none"}`);
   o.push(`- Unpublished commits: ${s.unpublishedCommits}`);
@@ -418,9 +435,26 @@ function ownerNext(
   if (s.readyForPr && (human || !userAsks)) {
     const text = human
       ? "The review is ready for the PR. Create it (the branch must be pushed):"
-      : "The agents approved. Send the user the Web UI link so they can review in turn. " +
-        "Once they approve or tell you to go on, create the PR (the branch must be pushed):";
+      : "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):";
     return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
+  }
+  if (s.awaitingUser && !userAsks) {
+    // A comment round with a body and no thread has nothing to reply to in lr: it is answered to the user directly.
+    const said = r.rounds.filter((x) => x.role === "reviewer" && isHuman(x.author) && onLastPublication(r, x)).at(-1);
+    const answer =
+      said?.verdict === "comment" && said.body.trim()
+        ? "The user commented in their last round (under Rounds received): answer them first, in your conversation with them, " +
+          "or fix, commit and publish if they ask for a change. "
+        : "";
+    return {
+      text:
+        answer +
+        "The agents approved: the PR now waits for the user's approval. Send the user the Web UI link so they can review in turn, " +
+        "then end your turn: their round notifies you. If they tell you instead that they will not review, run:",
+      command: `lr auto-approve --key ${k}`,
+      file: null,
+      example: null,
+    };
   }
   if (s.needsHuman) {
     return {

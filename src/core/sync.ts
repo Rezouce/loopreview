@@ -70,6 +70,7 @@ export interface SnapshotReview {
   revisions: SnapshotRevision[];
   participants: Participant[];
   relaunchedAt?: string;
+  autoApprove?: true;
 }
 
 export interface SnapshotComment {
@@ -221,6 +222,7 @@ export function exportReview(r: Review): Snapshot {
       revisions: [...r.revisions].sort((a, b) => cmp(a.at, b.at) || cmp(a.head, b.head)).map((v) => ({ head: v.head, base: v.base, at: v.at })),
       participants: (r.participants ?? []).map(participant).sort(byJoin),
       ...(r.relaunchedAt ? { relaunchedAt: r.relaunchedAt } : {}),
+      ...(r.autoApprove ? { autoApprove: true as const } : {}),
     },
     threads,
     rounds,
@@ -321,6 +323,7 @@ function readReview(raw: unknown): SnapshotReview {
   return {
     participants,
     ...opt("relaunchedAt", R.str(o, "relaunchedAt", true)),
+    ...(o.autoApprove === true ? { autoApprove: true as const } : {}),
     uid: R.uid(o.uid),
     title: R.str(o, "title"),
     description: R.str(o, "description"),
@@ -476,8 +479,8 @@ function resolveRevision(revs: Revision[], sha: string, at: string): number {
   return (same.filter((v) => v.at <= at).at(-1) ?? same[0]!).n;
 }
 
-const metaKey = (m: { title: string; description: string; state: string; maxRounds: number }) =>
-  stableJson([m.title, m.description, m.state, m.maxRounds]);
+const metaKey = (m: { title: string; description: string; state: string; maxRounds: number; autoApprove?: boolean }) =>
+  stableJson([m.title, m.description, m.state, m.maxRounds, ...(m.autoApprove ? [true] : [])]);
 
 export function mergeInto(r: Review, s: Snapshot): void {
   if (r.uid !== s.review.uid) throw new SyncError(`Snapshot of review ${s.review.uid}, not ${r.uid}.`);
@@ -485,6 +488,8 @@ export function mergeInto(r: Review, s: Snapshot): void {
   const theirs = s.review;
   if (theirs.metaAt > mine || (theirs.metaAt === mine && metaKey(theirs) > metaKey(r))) {
     Object.assign(r, { title: theirs.title, description: theirs.description, state: theirs.state, maxRounds: theirs.maxRounds, metaAt: theirs.metaAt });
+    if (theirs.autoApprove) r.autoApprove = true;
+    else delete r.autoApprove;
   } else r.metaAt = mine;
   r.shared ??= { head: theirs.head, base: theirs.base };
 

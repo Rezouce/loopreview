@@ -41,6 +41,8 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   humanApprover: null,
   needsHuman: null,
   readyForPr: false,
+  awaitingUser: false,
+  autoApprove: false,
   notReady: null,
   notReadyReasons: [],
   owner: { pid: "pppppppppp", name: "owner" },
@@ -123,6 +125,15 @@ describe("UI: review state banners", () => {
     expect(behind[0]).toContain("git merge --ff-only 11111111");
   });
 
+  it("tells the user it is their turn once the agents approved, and says when the PR did not need them", () => {
+    const user = [{ code: "user" as const, text: "no approval from the user yet" }];
+    const turn = bannersHTML(view({ summary: { approvedBy: ["reviewer 1"], awaitingUser: true, notReadyReasons: user } }), noLink);
+    expect(titles(turn)).toEqual(["Your turn"]);
+    expect(turn[0]).toContain("The agents approved (reviewer 1). The PR now waits for your approval");
+    const auto = bannersHTML(view({ summary: { readyForPr: true, notReady: null, approvedBy: ["reviewer 1"], autoApprove: true } }), noLink);
+    expect(auto[0]).toContain("Approved by reviewer 1 (auto-approved: the user's approval was not required).");
+  });
+
   it('offers "Create PR" when the review is ready', () => {
     const b = bannersHTML(view({ summary: { readyForPr: true, notReady: null, approvedBy: ["Human Test"] } }), noLink);
     expect(titles(b)).toEqual(["Ready for PR"]);
@@ -184,6 +195,10 @@ describe("UI: human decision", () => {
 
   it("also offers it with no decision needed, but not on a review that is ready, closed or without a publication", () => {
     expect(decisionHTML(view(), false)).toContain("Decide without waiting for the agents");
+    const turn = decisionHTML(view({ summary: { awaitingUser: true, approvedBy: ["reviewer 1"] } }), false);
+    expect(turn).toContain("<h2>Your decision</h2>");
+    expect(turn).toContain("The agents approved. Approve to make the review ready for the PR");
+    expect(turn).not.toContain("Not ready yet");
     expect(decisionHTML(view({ summary: { readyForPr: true, notReady: null } }), false)).toBe("");
     expect(decisionHTML(view({ state: "closed" }), false)).toBe("");
     expect(decisionHTML({ ...view(), publication: null }, false)).toBe("");

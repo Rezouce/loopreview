@@ -42,6 +42,7 @@ export interface LocalKey {
   delivery: { lastOk: string | null; lastError: string | null; lastErrorAt?: string | null };
   notified?: string[];
   ranFor?: Uid;
+  seen?: string;
 }
 
 export interface LocalData {
@@ -304,6 +305,8 @@ export interface Review {
   manifests: ManifestVersion[];
   participants: Participant[];
   relaunchedAt?: string;
+  /** The user chose not to review: the agents' approval is enough for the PR. */
+  autoApprove?: boolean;
   viewed: Record<string, Record<string, string>>;
   nextId: number;
 }
@@ -348,7 +351,8 @@ export type ReadinessCode =
   | "disputed"
   | "architecture"
   | "head-lost"
-  | "unpublished";
+  | "unpublished"
+  | "user";
 
 export interface ReadinessReason {
   code: ReadinessCode;
@@ -376,6 +380,9 @@ export interface ReviewSummary {
   humanApprover: string | null;
   needsHuman: string | null;
   readyForPr: boolean;
+  /** Only the user's approval is missing: the agents are done. */
+  awaitingUser: boolean;
+  autoApprove: boolean;
   notReady: string | null;
   notReadyReasons: ReadinessReason[];
   owner: { pid: Uid; name: string } | null;

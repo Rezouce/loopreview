@@ -107,6 +107,9 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
 
 Once your round is sent, stop.
 - **Ephemeral subagent:** end your turn. The owner starts a new one at its next publication.
-- **Agent with its own contact:** wait for the notification, then run `lr resume --key K`.
+- **Agent with its own contact:** wait for the notification, then run `lr resume --key K`. If it
+  says "Nothing new since your last call with this key", the notification arrived late: end your turn
+  with one short line, unless its next step is something you haven't done yet, and keep your
+  contact working.
 
 To stop reviewing, run `lr stop-reviewing --key K`. Stopping is not an approval.

@@ -50,7 +50,7 @@ const ok = async (...argv: string[]) => {
   return res;
 };
 
-async function create(payload: unknown = { title: "Export CSV", manifest }) {
+async function create(payload: unknown = { title: "Export CSV", autoApprove: true, manifest }) {
   return (await ok("publish", "--file", file(payload), "--notify", NOTIFY, "--json")).json() as { key: string; uid: string; id: number };
 }
 
@@ -64,7 +64,7 @@ describe("CLI", () => {
     for (const old of ["open", "list", "show", "describe", "diff", "comment", "reply", "resolve", "reopen", "submit", "threads", "feedback", "wait", "push", "pull", "link", "pr", "guide"]) {
       const res = await lr(repo.dir, old);
       expect(res.code, old).toBe(2);
-      expect(res.err).toContain(`Unknown command: ${old}. Commands: publish, start-reviewing, resume, stop-reviewing, close, create-pr, install-skills`);
+      expect(res.err).toContain(`Unknown command: ${old}. Commands: publish, start-reviewing, resume, stop-reviewing, close, auto-approve, create-pr, install-skills`);
     }
     expect((await lr(repo.dir, "publish", "--file", "x.json", "--as", "codex")).code).toBe(2);
     expect((await lr(repo.dir, "resume", "--human")).code).toBe(2);
@@ -195,6 +195,50 @@ describe("CLI", () => {
     expect((await lr(repo.dir, "resume", "--key", reviewer)).code).toBe(0);
   });
 
+  it("tells a late notification about what the key already read from new activity", async () => {
+    const owner = await create();
+    const reviewer = await join_(owner.uid);
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(false);
+    const fresh = (await ok("resume", "--key", owner.key, "--json")).json();
+    expect(fresh.unchanged).toBe(true);
+    expect(fresh.next.text).toMatch(/^Nothing new since your last call with this key/);
+
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }], attention: [{ point: 0, answer: "out-of-scope" }] }));
+    const round = await ok("resume", "--key", owner.key);
+    expect(round.out).toContain("- Since your last call with this key: new activity");
+    expect(round.out).not.toContain("Nothing new since");
+    expect(round.out).toContain(`lr publish --key ${owner.key} --file reply.json`);
+
+    const reviews0 = new Reviews(repo.dir);
+    reviews0.update(reviews0.store.list().find((x) => x.uid === owner.uid)!.id, { maxRounds: 7 });
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(false);
+    const late = await ok("resume", "--key", owner.key);
+    expect(late.out).toContain("- Since your last call with this key: nothing new");
+    expect(late.out).toContain("keep your contact working: the human can still comment. Otherwise: Handle each open thread");
+
+    const other = await join_(owner.uid);
+    await ok("resume", "--key", owner.key);
+    await ok("publish", "--key", other, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 8, kind: "fix", body: "Unseen by the owner." }], attention: [{ point: 0, answer: "out-of-scope" }] }));
+
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
+    const fix = repo.commit("fix: escape");
+    await ok("publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Escaped." }] }));
+    const unseen = (await ok("resume", "--key", owner.key, "--json")).json();
+    expect(unseen.unchanged).toBe(false);
+    expect(unseen.threads.map((t: { id: string }) => t.id)).toContain("T2");
+    await ok("publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T2", body: "Will do." }] }));
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(true);
+    const r = (await ok("resume", "--key", reviewer, "--json")).json();
+    expect(r.unchanged).toBe(false);
+
+    const reviews = new Reviews(repo.dir);
+    const review = reviews.store.list().find((x) => x.uid === owner.uid)!;
+    reviews.store.update(review.id, (x) => {
+      x.threads[0]!.comments.push({ id: 99, uid: "humancomment", author: { name: "Human", agent: false }, body: "One more thing.", at: new Date().toISOString(), draft: false });
+    });
+    expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(false);
+  });
+
   it("refuses unknown keys and options meant for another use", async () => {
     const owner = await create();
     const fake = `${owner.uid}.aaaaaaaaaa.bbbbbbbbbb`;
@@ -265,6 +309,18 @@ describe("CLI", () => {
     expect(notReady.err).toContain("is not ready for PR: no reviewer");
     const reviewer = await join_(owner.uid);
     await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "approve", attention: [{ point: 0, answer: "out-of-scope" }] }));
+    const waiting = await ok("resume", "--key", owner.key, "--json");
+    expect(waiting.json().summary).toMatchObject({ readyForPr: false, awaitingUser: true, autoApprove: false, notReady: "no approval from the user yet" });
+    expect(waiting.json().next).toMatchObject({ command: `lr auto-approve --key ${owner.key}` });
+    expect(waiting.json().next.text).toContain("Send the user the Web UI link");
+    expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err).toContain("is not ready for PR: no approval from the user yet");
+    expect((await lr(repo.dir, "auto-approve", "--key", reviewer)).err).toContain("for the owner only");
+    const switched = await ok("auto-approve", "--key", owner.key);
+    expect(switched.out).toContain("is auto-approved: the agents' approval is enough for the PR");
+    expect(switched.out).toContain(`Next step: The agents approved and the review is auto-approved (the user said they will not review). Create the PR`);
+    expect(switched.out).toContain(`lr create-pr --key ${owner.key}`);
+    expect((await lr(repo.dir, "auto-approve", "--key", owner.key)).err).toContain("already auto-approved");
+    expect((await ok("resume", "--key", owner.key)).out).toContain("- User's approval: not needed (auto-approved");
     repo.write("src/csv.ts", lines(21));
     repo.commit("not published");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err).toContain("1 commit not yet published by the owner");
@@ -273,7 +329,7 @@ describe("CLI", () => {
     expect(dry.out).toContain('gh pr create --base main --head feat/csv --title "Export CSV" --body-file <body>');
     expect(dry.out).toContain(
       "For the accountants.\n\nExports the list in CSV format.\n\n### Attention points\n\n- **Breaking**: The separator becomes a comma. (`csv`)\n\n" +
-        "---\nReviewed locally with LoopReview: 1 publication, 0 threads resolved, approved by reviewer 1.",
+        "---\nReviewed locally with LoopReview: 1 publication, 0 threads resolved, approved by reviewer 1. Auto-approved: the user did not review it.",
     );
     expect(dry.out).toContain("the branch feat/csv is not pushed");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key)).err).toContain("git push -u origin feat/csv");

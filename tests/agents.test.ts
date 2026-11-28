@@ -44,7 +44,7 @@ afterEach(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
 
-const create = (payload: unknown = { title: "Export CSV", manifest }): CreateResult => agents.create({ payload, baseDir: scratch, notify });
+const create = (payload: unknown = { title: "Export CSV", autoApprove: true, manifest }): CreateResult => agents.create({ payload, baseDir: scratch, notify });
 const ownerRef = (c: CreateResult) => agents.key(c.key);
 const join_ = (c: CreateResult, name?: string) => agents.startReviewing(c.review.uid, { kind: "owner" }, name);
 const fresh = (ref: KeyRef) => agents.key(ref.key);
@@ -156,6 +156,9 @@ describe("lr publish: creation", () => {
   it("lists every error without saving anything", () => {
     const errs = issues(() => create({ base: "nope", manifest: { version: 1, summary: 3 }, replies: [], verdict: "approve" }));
     expect(errs.map((e) => e.path)).toEqual(["replies", "verdict", "title", "base", "manifest.review", "manifest.summary"]);
+    expect(issues(() => create({ title: "x", autoApprove: "yes", manifest }))).toEqual([
+      { path: "autoApprove", message: 'expected true or false (got: "yes"): true only when the user said they will not review' },
+    ]);
     expect(reviews.list()).toEqual([]);
     expect(reviews.store.readLocal().keys).toEqual({});
   });
@@ -393,7 +396,7 @@ describe("approval", () => {
   });
 
   it("refuses an approval of a publication republished without a commit since the reviewer's context", () => {
-    const c = create({ title: "x", manifest: { ...manifest, review: "architecture" } });
+    const c = create({ title: "x", autoApprove: true, manifest: { ...manifest, review: "architecture" } });
     const r = join_(c);
     publish(ownerRef(c), { manifest });
     expect(reviews.get(c.review.id).rounds.filter((x) => x.role === "author").map((x) => [x.revision, x.scope ?? "code"])).toEqual([
@@ -417,24 +420,37 @@ describe("approval", () => {
   });
 
   it("asks the owner to hand the review to the user once the agents approve", () => {
-    const c = create();
+    const c = create({ title: "Export CSV", manifest });
     const r = join_(c);
+    expect(summary(r).notReady).toBe("waiting for approval from reviewer 1; no approval from the user yet");
     publish(r, { publication: 1, verdict: "approve", comments: [{ path: "src/csv.ts", line: 2, kind: "question", body: "Is this escaped?" }] });
+    expect(summary(r)).toMatchObject({ readyForPr: false, awaitingUser: true, autoApprove: false, needsHuman: null });
     const context = buildContext(reviews, ownerRef(c));
     expect(context.data.review.url).toMatch(new RegExp(`^http://127\.0\.0\.1:4747/#/p/[0-9a-f]{10}/r/${c.review.id}$`));
     expect(context.markdown).toContain(`- Web UI: ${context.data.review.url} (needs lr serve running; use the port it prints)`);
+    expect(context.markdown).toContain("- User's approval: required");
     expect(context.data.next.text).toContain("Send the user the Web UI link");
-    expect(context.data.next.command).toBe(`lr create-pr --key ${c.key}`);
+    expect(context.data.next.command).toBe(`lr auto-approve --key ${c.key}`);
     reviews.submit(c.review.id, human, { verdict: "comment", body: "Looks fine so far." });
-    expect(buildContext(reviews, ownerRef(c)).data.next.text).toContain("Send the user the Web UI link");
+    const commented = buildContext(reviews, ownerRef(c)).data.next.text;
+    expect(commented).toMatch(/^The user commented in their last round \(under Rounds received\): answer them first/);
+    expect(commented).toContain("Send the user the Web UI link");
     reviews.addThread(c.review.id, human, { path: "src/csv.ts", start: 1, kind: "question", body: "Why a new port constant?" });
     reviews.submit(c.review.id, human, { verdict: "comment" });
-    expect(summary(r).readyForPr).toBe(true);
+    expect(summary(r).awaitingUser).toBe(true);
     const asked = buildContext(reviews, ownerRef(c)).data.next;
     expect(asked.text).toContain("Handle each open thread");
     expect(asked.example).toMatchObject({ replies: [{ thread: "T1" }, { thread: "T2" }] });
     reviews.submit(c.review.id, human, { verdict: "approve" });
-    expect(buildContext(reviews, ownerRef(c)).data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
+    const approved = buildContext(reviews, ownerRef(c));
+    expect(approved.data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
+    expect(approved.markdown).toContain(`- User's approval: given (${human.name})`);
+    // The user's approval stays given when something else holds the PR back.
+    repo.write("src/csv.ts", lines(21));
+    repo.commit("not published");
+    const held = buildContext(reviews, ownerRef(c));
+    expect(held.data.summary.readyForPr).toBe(false);
+    expect(held.markdown).toContain(`- User's approval: given (${human.name})`);
   });
 
   it("tells a branch behind the published head from a lost published head", () => {

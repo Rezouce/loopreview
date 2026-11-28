@@ -53,7 +53,7 @@ function revisionOf(r: Review, n: number | undefined): Revision {
 const same = sameActor;
 const MAX_SNIPPET = 60;
 
-const metaOf = (r: Review) => JSON.stringify([r.title, r.description, r.state, r.maxRounds]);
+const metaOf = (r: Review) => JSON.stringify([r.title, r.description, r.state, r.maxRounds, !!r.autoApprove]);
 function touchMeta(r: Review, before: string) {
   if (metaOf(r) !== before) r.metaAt = iso();
 }
@@ -133,6 +133,8 @@ export function summarize(
     humanApprover: d.humanApprover,
     needsHuman: d.needsHuman,
     readyForPr: d.ready,
+    awaitingUser: d.reasons.length > 0 && d.reasons.every((x) => x.code === "user"),
+    autoApprove: !!r.autoApprove,
     notReady: d.notReady,
     notReadyReasons: d.reasons,
     owner: owner ? { pid: owner.pid, name: owner.name } : null,
@@ -414,6 +416,16 @@ export class Reviews {
         if (!Number.isInteger(patch.maxRounds) || patch.maxRounds < 1) throw new ReviewError("maxRounds must be a positive integer.");
         r.maxRounds = patch.maxRounds;
       }
+      touchMeta(r, before);
+      return r;
+    });
+  }
+
+  setAutoApprove(id: number, on: boolean): Review {
+    return this.store.update(id, (r) => {
+      const before = metaOf(r);
+      if (on) r.autoApprove = true;
+      else delete r.autoApprove;
       touchMeta(r, before);
       return r;
     });

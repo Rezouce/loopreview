@@ -142,6 +142,15 @@ One message in a thread, with a kind (fix, suggest or question) when it opens th
 **Verdict**:
 A reviewer's judgement on a publication: approve, changes or comment.
 
+**User's approval**:
+The human's approve verdict on the last publication. A review is ready for the PR only with it,
+unless the review is auto-approved.
+
+**Auto-approved**:
+A review whose user said they will not review it: the agents' approval is enough for the PR. The user
+can still comment or request changes.
+_Avoid_: self-approved (the owner does not approve its own code).
+
 ### Review types
 
 **Architecture review**:

@@ -377,11 +377,15 @@ export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPo
   // A human still to give their verdict on a review the reviewers made ready: the callout says that nothing blocks
   // the PR, so that what is left to them never reads as a reason it is not ready.
   const ready = s.readyForPr && viewerOf(v) === "human" && !humanVerdict(v);
-  const tone = closed ? "border" : s.needsHuman ? "warning" : items.length && !ready ? "info" : "success";
+  // The agents are done and only this human's approval is missing: say it is their turn, where the owner's link lands.
+  const turn = s.awaitingUser && viewerOf(v) === "human" && !humanVerdict(v);
+  const tone = closed ? "border" : s.needsHuman ? "warning" : items.length && !ready && !turn ? "info" : "success";
   const list = items.map(itemHTML).join(", ");
   const lead = closed
     ? "<b>The review is closed.</b>"
-    : ready
+    : turn
+      ? `<b>Your turn:</b> the agents approved, the <button class="lnk" data-act="tab" data-tab="history">PR</button> waits for you: ${!items.length ? "approve or request changes" : items.some((x) => x.final) ? list : `${list}, then approve or request changes`}.`
+      : ready
       ? `<b>Nothing blocks the <button class="lnk" data-act="tab" data-tab="history">PR</button>:</b> ${!items.length ? "approve or request changes" : items.some((x) => x.final) ? list : `${list}, then approve or request changes`}.`
       : items.length
       ? `<b>For you:</b> ${items.map(itemHTML).join(", ")}.`

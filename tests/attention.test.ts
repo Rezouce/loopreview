@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 const create = (attention?: ManifestAttention[]): CreateResult =>
-  agents.create({ payload: { title: "Export CSV", manifest: manifest(attention) }, baseDir: scratch, notify });
+  agents.create({ payload: { title: "Export CSV", autoApprove: true, manifest: manifest(attention) }, baseDir: scratch, notify });
 const join_ = (c: CreateResult, name?: string) => agents.startReviewing(c.review.uid, { kind: "owner" }, name);
 const fresh = (ref: KeyRef) => agents.key(ref.key);
 const publish = (ref: KeyRef, payload: unknown) => agents.publish(fresh(ref), payload, scratch);

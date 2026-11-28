@@ -161,10 +161,13 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       banner(
         "success",
         "Ready for PR",
-        `Approved by ${esc(s.approvedBy.join(", "))}. Create it from here, or let the owner do it with <code class="mono">lr create-pr --key &lt;key&gt;</code>.`,
+        `Approved by ${esc(s.approvedBy.join(", "))}${s.autoApprove ? " (auto-approved: the user's approval was not required)" : ""}. ` +
+          `Create it from here, or let the owner do it with <code class="mono">lr create-pr --key &lt;key&gt;</code>.`,
         `<span class="sp"></span><button class="btn sm pri" data-act="pr-open" ${o.busy ? "disabled" : ""}>Create PR…</button>`,
       ),
     );
+  } else if (s.awaitingUser) {
+    out.push(banner("info", "Your turn", `The agents approved (${esc(s.approvedBy.join(", "))}). The PR now waits for your approval: approve, or request changes.`));
   } else if (s.approvedBy.length) {
     const rest = otherReasons(v);
     out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but not ready yet${rest.length ? `: ${esc(rest.join("; "))}` : " (see above)"}.`));
@@ -218,10 +221,12 @@ export function decisionHTML(v: StatusView, busy: boolean): string {
   if (v.review.state !== "open" || !v.publication || s.readyForPr) return "";
   const urgent = !!s.needsHuman;
   const a = approveEffect(v);
-  const title = urgent ? "Human decision needed" : "Decide without waiting for the agents";
+  const title = urgent ? "Human decision needed" : s.awaitingUser ? "Your decision" : "Decide without waiting for the agents";
   const why = urgent
     ? `${esc(s.needsHuman!)}. The agents stop here: it is up to you to decide.`
-    : `Not ready yet: ${esc(s.notReady ?? "")}. You can decide now.`;
+    : s.awaitingUser
+      ? "The agents approved. Approve to make the review ready for the PR, or send a round that requests changes."
+      : `Not ready yet: ${esc(s.notReady ?? "")}. You can decide now.`;
   return `<div class="card decide${urgent ? " urgent" : ""}" style="--kc:var(--${urgent ? "warning" : "border"})"><h2>${title}</h2>
     <p class="dwhy">${why}</p>
     <div class="dopts">

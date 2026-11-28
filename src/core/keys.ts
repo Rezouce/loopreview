@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Uid } from "./model.ts";
 import { ReviewError } from "./reviews.ts";
 import type { Store } from "./store.ts";
@@ -105,6 +106,28 @@ export function markRun(store: Store, key: string, publication: Uid | undefined)
   store.updateLocal((d) => {
     const k = d.keys[key];
     if (k) k.ranFor = publication;
+  });
+}
+
+/** What this key's holder has already read: rounds, comments, thread statuses, stops, closing. */
+export function seenMark(r: Review): string {
+  const parts = [
+    r.state,
+    r.relaunchedAt ?? "",
+    r.autoApprove ? "auto-approved" : "",
+    `${r.maxRounds}`,
+    r.head,
+    ...r.rounds.map((x) => x.uid),
+    ...r.threads.filter((t) => !t.draft).flatMap((t) => [`${t.uid}:${t.status}`, ...t.comments.filter((c) => !c.draft).map((c) => c.uid)]),
+    ...r.participants.map((p) => `${p.pid}:${p.stopped?.reason ?? ""}`),
+  ];
+  return createHash("sha256").update(parts.join("\n")).digest("hex").slice(0, 16);
+}
+
+export function markSeen(store: Store, key: string, r: Review): void {
+  store.updateLocal((d) => {
+    const k = d.keys[key];
+    if (k) k.seen = seenMark(r);
   });
 }
 
