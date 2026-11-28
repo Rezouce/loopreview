@@ -1,6 +1,6 @@
 import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ManifestAttention, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
-import { sameActor } from "../src/core/approval.ts";
+import { orphanFixes, sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
 import { pointTitle, SUMMARY_MAX, summaryLead } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
@@ -259,6 +259,15 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
   if (waiting.length) {
     const ids = waiting.map((t) => `T${t.id}`).join(", ");
     out.push({ text: who === "owner" ? `${plural(waiting.length, "thread")} waiting for your answer (${ids})` : `${plural(waiting.length, "thread")} to verify (${ids})`, act: { jump: waiting[0]!.id } });
+  }
+  if (who === "human") {
+    // A fix no agent will verify (its author stopped or used its rounds): only the human can, and it blocks the PR
+    // (ADR 0005). The human's own fixed threads are already listed above, as threads to verify.
+    const orphans = orphanFixes({ ...v.review, threads: v.threads }).filter((x) => x.reason !== "human" && !waiting.includes(x.thread));
+    if (orphans.length) {
+      const ids = orphans.map((x) => `T${x.thread.id}`).join(", ");
+      out.push({ text: `${plural(orphans.length, "fix", "fixes")} to verify that no reviewer will check (${ids})`, act: { jump: orphans[0]!.thread.id } });
+    }
   }
   if (v.drafts) out.push({ text: `${plural(v.drafts, "draft")} not submitted yet` });
   // The human's verdict wins (ADR 0005): it is always theirs to give on the code on screen, even when the

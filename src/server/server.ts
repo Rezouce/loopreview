@@ -335,6 +335,7 @@ export function createServer(opts: ServerOptions): LocalServer {
           verdict: b.verdict as Verdict | undefined,
           body: str(b.body),
           scope: str(b.scope) as RoundScope | undefined,
+          createPrWhenReady: b.createPrWhenReady === true,
         });
         tell(e, events);
         return round;
@@ -344,7 +345,7 @@ export function createServer(opts: ServerOptions): LocalServer {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/approve$/,
       handle: (e, m, b) => {
-        const { round, events } = writes.approve(e.reviews, num(m[1]), e.me, req(b.publication, "publication"), str(b.body) ?? "");
+        const { round, events } = writes.approve(e.reviews, num(m[1]), e.me, req(b.publication, "publication"), str(b.body) ?? "", b.createPrWhenReady === true);
         tell(e, events);
         return round;
       },

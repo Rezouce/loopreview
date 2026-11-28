@@ -139,7 +139,8 @@ for the reviewer.
 
 **Fixed, to verify**:
 The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or
-reopens it.
+reopens it. Whatever its kind, a fixed thread blocks readiness until it is verified, even after the
+user's approval; when its author no longer reviews or used its rounds, the human verifies it.
 
 **Disputed**:
 The owner disagrees with the thread; a human decides who is right.
@@ -166,7 +167,8 @@ A reviewer's judgement on a publication: approve, changes or comment.
 
 **User's approval**:
 The human's approve verdict on the last publication. A review is ready for the PR only with it,
-unless the review is auto-approved.
+unless the review is auto-approved. It carries the "Create the PR once ready" choice (checked by
+default): the owner then creates the PR as soon as the review is ready.
 
 **Auto-approved**:
 A review whose user said they will not review it: the agents' approval is enough for the PR. The user
