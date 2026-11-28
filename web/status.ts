@@ -63,6 +63,18 @@ export function alertPillsHTML(v: StatusView): string {
   ].join("");
 }
 
+/**
+ * After the human approved: the fixes no reviewer will verify (ADR 0005), which keep the PR waiting on them. Each
+ * one links to its thread; "Resolve all" resolves them and sends the round with the approval again. Nothing when
+ * no such fix is left.
+ */
+export function verifyLeftHTML(fixes: number[], busy: boolean): string {
+  if (!fixes.length) return "";
+  const links = fixes.map((id) => `<button class="lnk" data-act="jump" data-tid="${id}">T${id}</button>`).join(", ");
+  const what = fixes.length === 1 ? "1 fix only you can verify" : `${fixes.length} fixes only you can verify`;
+  return `<div class="sincebar vleft" role="status" style="--kc:var(--warning)"><b>Approved, the PR waits for you</b><span>${what}: ${links}. Open them, or resolve them all if you already checked.</span><span class="sp"></span><button class="btn sm pri" data-act="resolve-all" ${busy ? "disabled" : ""}>Resolve all</button></div>`;
+}
+
 /** "PR #72 ↗": the link to the pull request created from the review. */
 export function prPillHTML(url: string): string {
   const n = /\/pull\/(\d+)/.exec(url)?.[1];

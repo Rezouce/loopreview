@@ -6,7 +6,7 @@ import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.
 import { decide, prBlocked, reasonsText, shownReady } from "../src/core/approval.ts";
 import type { Actor, ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, sendPlan,
+  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, sendPlan, verifyLeftHTML,
   type StatusView,
 } from "../web/status.ts";
 import { join as joinReview, publish, review, verdict } from "./review-fixture.ts";
@@ -246,6 +246,18 @@ describe("UI: human decision", () => {
     // No checkbox when the approval is refused.
     expect(decisionHTML(view({ drafts: 2 }), false)).not.toContain("data-cpr");
     expect(createPrBoxHTML(true, true)).toMatch(/^<label class="cprw".*data-cpr checked disabled>Create the PR once ready<\/label>$/);
+  });
+});
+
+describe("UI: fixes left to the human after their approval", () => {
+  it("lists them with a link each and offers to resolve them all, and says nothing once none is left", () => {
+    const html = verifyLeftHTML([7, 11], false);
+    expect(html).toContain("<b>Approved, the PR waits for you</b>");
+    expect(html).toContain('2 fixes only you can verify: <button class="lnk" data-act="jump" data-tid="7">T7</button>, <button class="lnk" data-act="jump" data-tid="11">T11</button>.');
+    expect(html).toContain('<button class="btn sm pri" data-act="resolve-all" >Resolve all</button>');
+    expect(verifyLeftHTML([7], true)).toContain("1 fix only you can verify");
+    expect(verifyLeftHTML([7], true)).toContain('data-act="resolve-all" disabled>');
+    expect(verifyLeftHTML([], false)).toBe("");
   });
 });
 

@@ -1,10 +1,10 @@
 import type { CommentAction, FileView, Kind, LinePosition, ProofReproduction, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { shortSha } from "../src/core/text.ts";
-import { sameActor, shownReady } from "../src/core/approval.ts";
+import { orphanFixes, sameActor, shownReady } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { componentSentence, targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
-import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan } from "./status.ts";
+import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan, verifyLeftHTML } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, placeOf, readCodeMode, saveCodeMode, testOfThread, testsLabel,
@@ -525,11 +525,19 @@ export function mountReview(
     return lines.length || box ? `<span class="sendw">${box}${btn}${decisionNoteHTML(lines)}</span>` : btn;
   }
 
+  /** The fixes only this human can verify, once they approved: the PR waits on them (ADR 0005). */
+  function fixesLeftToMe(): number[] {
+    const d = S.data;
+    if (!d || d.review.state !== "open" || d.me.agent || isAuthor() || !d.summary.humanApprover || d.summary.pr) return [];
+    return orphanFixes({ ...d.review, threads: d.threads }).map((x) => x.thread.id);
+  }
+
   function renderSinceNote() {
     const el = $("#notes");
     if (!el) return;
     const d = S.data;
-    const html = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
+    const since = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
+    const html = verifyLeftHTML(fixesLeftToMe(), S.busy) + since;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
 
@@ -1686,6 +1694,28 @@ export function mountReview(
     }
   }
 
+  /** Resolves every fix only this human can verify, then sends the round with their approval again. */
+  async function resolveAll() {
+    const ids = fixesLeftToMe();
+    if (!ids.length || S.busy) return;
+    S.busy = true;
+    renderSinceNote();
+    try {
+      for (const tid of ids) await api.reply(id, tid, { action: "resolve", body: "" });
+      await api.submit(id, "approve", "", undefined, S.data!.summary.createPrWhenReady);
+      S.busy = false;
+      await load();
+      const s = S.data!.summary;
+      toast(`${plural(ids.length, "fix", "fixes")} resolved${s.readyForPr ? ": the review is ready for the PR" : `. Not ready yet: ${s.notReady ?? ""}`}`);
+    } catch (e) {
+      toast((e as Error).message, true);
+      await load();
+    } finally {
+      S.busy = false;
+      renderSinceNote();
+    }
+  }
+
   async function toggleViewed(f: number | null) {
     if (f === null) return;
     const fs = S.files[f];
@@ -2323,6 +2353,9 @@ export function mountReview(
         break;
       case "action":
         await quickAction(tid!, a.dataset.action as CommentAction);
+        break;
+      case "resolve-all":
+        await resolveAll();
         break;
       case "arbitrate":
         if (a.dataset.side === "reviewer") await quickAction(tid!, "reopen", "Decision: this must be fixed.");

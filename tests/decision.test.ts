@@ -348,6 +348,23 @@ describe("human decision: relaunch reviewers", () => {
   });
 });
 
+describe("fixes left to the human after their approval", () => {
+  it("resolves them as drafts, then a second approve round sends them and makes the review ready", async () => {
+    reviews.store.update(owner.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    agents.publish(agents.key(reviewerKey), { publication: 1, verdict: "changes", comments: [{ target: "@review", kind: "fix", body: "Broken." }] }, scratch);
+    repo.write("a.ts", lines(10).replace("line 2\n", "line 2!\n"));
+    repo.commit("fix");
+    const fix = repo.git("rev-parse", "HEAD").trim();
+    agents.publish(agents.key(owner.key), { manifestUnchanged: true, replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Fixed." }] }, scratch);
+    await ok("POST", `${R()}/approve`, { ...(await seen()), createPrWhenReady: true });
+    // The reviewer used its round: nobody but the human verifies T1, and it keeps the review waiting.
+    expect((await view()).summary).toMatchObject({ readyForPr: false, toVerify: 1, humanApprover: humanName() });
+    await ok("POST", `${R()}/threads/1/comments`, { action: "resolve", body: "" });
+    await ok("POST", `${R()}/submit`, { verdict: "approve", body: "", createPrWhenReady: true });
+    expect((await view()).summary).toMatchObject({ readyForPr: true, toVerify: 0, createPrWhenReady: true });
+  });
+});
+
 describe("create the PR", () => {
   it("refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review", async () => {
     const early = await call("POST", `${R()}/pr/preview`);
