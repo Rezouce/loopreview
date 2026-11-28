@@ -89,5 +89,6 @@ export function importEvents(before: Marks, after: Review[]): Events[] {
 export function sync(reviews: Reviews, opts: { remote?: string } = {}): { report: SyncReport; events: Events[] } {
   const before = marks(reviews.store.list());
   const report = new Share(reviews).sync(opts);
+  reviews.pruneAllImages();
   return { report, events: importEvents(before, reviews.store.list()) };
 }

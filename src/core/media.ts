@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { inflateSync } from "node:zlib";
 import { isBlankImage } from "./blank.ts";
 import { extOf, MEDIA_ID } from "./manifest.ts";
-import type { Manifest } from "./model.ts";
+import { imageRefs } from "./mediaref.ts";
+import type { Manifest, Review } from "./model.ts";
 
 export const MEDIA_WARN_BYTES = 10 * 1024 * 1024;
 export const MEDIA_MAX_BYTES = 100 * 1024 * 1024;
@@ -159,13 +160,66 @@ export function inspectMedia(file: string): MediaCheck {
   return kind === "png" && isBlankPng(file) ? { warning: BLANK_WARNING } : {};
 }
 
+const mediaId = (content: Buffer, ext: string) => `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.${ext}`;
+
 export function storeMedia(file: string, mediaDir: string): string {
-  const hash = createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 12);
-  const id = `${hash}.${extOf(file)}`;
+  const id = mediaId(readFileSync(file), extOf(file));
   mkdirSync(mediaDir, { recursive: true });
   const dest = join(mediaDir, id);
   if (!existsSync(dest)) copyFileSync(file, dest);
   return id;
+}
+
+export const IMAGE_MAX_BYTES = MEDIA_WARN_BYTES;
+const IMAGE_EXT: Record<string, string> = { png: "png", jpeg: "jpg", gif: "gif", webp: "webp" };
+
+export function storeImage(content: Buffer, mediaDir: string): { id?: string; error?: string } {
+  if (!content.length) return { error: "The image is empty." };
+  if (content.length > IMAGE_MAX_BYTES) return { error: `${mb(content.length)}: images are limited to 10 MB.` };
+  const ext = IMAGE_EXT[sniff(content.subarray(0, 16)) ?? ""];
+  if (!ext) return { error: "Not a PNG, JPEG, GIF or WebP image." };
+  const id = mediaId(content, ext);
+  mkdirSync(mediaDir, { recursive: true });
+  const dest = join(mediaDir, id);
+  if (!existsSync(dest)) writeFileSync(dest, content);
+  else utimesSync(dest, new Date(), new Date());
+  return { id };
+}
+
+export const RECENT_MS = 10 * 60 * 1000;
+export const ABANDONED_MS = 24 * 60 * 60 * 1000;
+
+export function referencedMedia(r: Pick<Review, "threads" | "rounds" | "manifests">): Set<string> {
+  const ids = new Set<string>();
+  for (const m of r.manifests ?? []) for (const x of m.data.media ?? []) for (const ref of [x.before, x.after]) if (ref) ids.add(ref);
+  for (const t of r.threads) for (const c of t.comments) for (const id of imageRefs(c.body)) ids.add(id);
+  for (const x of r.rounds) for (const id of imageRefs(x.body)) ids.add(id);
+  return ids;
+}
+
+/** Deletes the review's media files nothing refers to any more: the given ones once they are 10 minutes old,
+ * any other after a day (an image pasted in a comment that was never saved). Recent files are kept because
+ * an unsaved comment may hold the same image. */
+export function pruneMedia(mediaDir: string, keep: Set<string>, removed: Iterable<string> = [], now = Date.now()): string[] {
+  let files: string[];
+  try {
+    files = readdirSync(mediaDir);
+  } catch {
+    return [];
+  }
+  const dropped = new Set(removed);
+  const out: string[] = [];
+  for (const id of files) {
+    if (!MEDIA_ID.test(id) || keep.has(id)) continue;
+    const file = join(mediaDir, id);
+    try {
+      const age = now - statSync(file).mtimeMs;
+      if (age < (dropped.has(id) ? RECENT_MS : ABANDONED_MS)) continue;
+      rmSync(file, { force: true });
+      out.push(id);
+    } catch {}
+  }
+  return out;
 }
 
 export const isStoredMedia = (ref: string, mediaDir: string) => MEDIA_ID.test(ref) && existsSync(join(mediaDir, ref));

@@ -27,6 +27,18 @@ describe("UI: utilities", () => {
     expect(html).not.toContain("<script>");
   });
 
+  it("shows pasted images, and a placeholder where no media URL is given", () => {
+    const src = "Look **here**:\n![a <b> shot](media:0123456789ab.png) and `x`";
+    const html = md(src, (id) => `/m/${id}`);
+    expect(html).toContain('<img src="/m/0123456789ab.png" alt="a &lt;b&gt; shot" loading="lazy">');
+    expect(html).toContain('data-act="cimg"');
+    expect(html).toContain("<b>here</b>");
+    expect(html).toContain("<code>x</code>");
+    expect(md(src)).toContain('<span class="cimg-ph">[a &lt;b&gt; shot]</span>');
+    expect(md(src)).not.toContain("<img");
+    expect(md("![x](media:../../a.png)", (id) => `/m/${id}`)).not.toContain("<img");
+  });
+
   it("renders lists, with continuation lines, and keeps line breaks elsewhere", () => {
     expect(md("On the page:\n\n- **Tooltips**: on words\n  and counters\n- `<x>` card\n\n1. first\n2. second\n\nEnd\nhere")).toBe(
       'On the page:<ul class="mdl"><li><b>Tooltips</b>: on words<br>and counters</li><li><code>&lt;x&gt;</code> card</li></ul>' +

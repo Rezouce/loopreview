@@ -3,6 +3,7 @@ import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./fe
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { reviewUrl } from "./projects.ts";
 import { formatTarget, pointLabel, targetExists, targetLabel } from "./manifest.ts";
+import { withImagePaths } from "./mediaref.ts";
 import type { AttentionPointView, ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 import { behindAdvice, manifestOfPublication, STOP_LABEL } from "./agents.ts";
@@ -91,6 +92,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
 
   const manifest = r.manifests.at(-1) ?? null;
   const place = reviews.placer(r, rev.n);
+  const media = reviews.mediaPath(r);
   const threads: ContextThread[] = r.threads
     .filter((t) => !t.draft && t.status !== "resolved")
     .map((t) => {
@@ -114,7 +116,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
           .filter((c) => !c.draft)
           .map((c) => ({
             author: displayName(r, c.author),
-            body: c.body,
+            body: withImagePaths(c.body, media),
             ...(c.action ? { action: c.action } : {}),
             ...(c.fixedIn ? { fixedIn: c.fixedIn } : {}),
             ...(c.suggestion !== undefined ? { suggestion: c.suggestion } : {}),

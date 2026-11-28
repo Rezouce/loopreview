@@ -828,3 +828,7 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .crl { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .crl p { display: inline; margin: 0; }
 .crv { flex: none; font-size: 10px; padding: 0 5px; }
+.cimg { display: block; margin: 6px 0; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--card); cursor: zoom-in; max-width: 100%; overflow: hidden; }
+.cimg img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
+.cimg-ph { color: var(--muted); font-style: italic; }
+.dropping .main-ta, .reply.dropping .ta { border-style: dashed; border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--background)); }

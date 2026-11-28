@@ -1,5 +1,6 @@
 import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
+import { imageRefs } from "./mediaref.ts";
 import type {
   Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundCheck, RoundScope, Side, SnippetLine, Thread,
   ThreadTarget, Uid, Verdict,
@@ -203,7 +204,8 @@ export function exportReview(r: Review): Snapshot {
   const manifests: SnapshotManifest[] = r.manifests
     .map((m) => ({ uid: m.uid, revision: revHead(r, m.revision), at: m.at, author: actor(m.author), data: m.data }))
     .sort(byAt);
-  const media = [...new Set(manifests.flatMap((m) => manifestMedia(m.data)))].sort(cmp);
+  const written = [...threads.flatMap((t) => t.comments.map((c) => c.body)), ...rounds.map((x) => x.body)];
+  const media = [...new Set([...manifests.flatMap((m) => manifestMedia(m.data)), ...written.flatMap(imageRefs)])].sort(cmp);
   return {
     review: {
       uid: r.uid,

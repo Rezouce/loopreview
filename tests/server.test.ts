@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -255,6 +255,34 @@ describe("manifest API", () => {
     expect(part.status).toBe(206);
     expect(part.headers.get("content-range")).toBe(`bytes 8-11/${PNG.length}`);
     expect(Buffer.from(await part.arrayBuffer())).toEqual(PNG.subarray(8, 12));
+  });
+
+  it("deletes the day-old media nothing refers to when it opens a project", async () => {
+    await local.close();
+    const dir = reviews.store.mediaDir(1);
+    const old = new Date(Date.now() - 2 * 24 * 3600_000);
+    writeFileSync(join(dir, "0123456789ab.png"), PNG);
+    utimesSync(join(dir, "0123456789ab.png"), old, old);
+    utimesSync(join(dir, mediaId), old, old);
+    local = createServer({ projects, webDir: null, pollMs: 0 });
+    base = `http://127.0.0.1:${await listen(local.server, 0)}`;
+    expect((await call("GET", `${P}/reviews/1`)).status).toBe(200);
+    expect(existsSync(join(dir, "0123456789ab.png"))).toBe(false);
+    expect(existsSync(join(dir, mediaId))).toBe(true);
+  });
+
+  it("uploads a pasted image and serves it back", async () => {
+    const up = (body: Buffer, headers: Record<string, string> = { "x-loopreview": "1" }) =>
+      fetch(`${base}${P}/reviews/1/images`, { method: "POST", headers: { "content-type": "application/octet-stream", ...headers }, body: new Uint8Array(body) });
+    const res = await up(PNG);
+    expect(res.status).toBe(200);
+    const { id } = await res.json();
+    expect(id).toMatch(/^[0-9a-f]{12}\.png$/);
+    const got = await call("GET", `${P}/reviews/1/media/${id}`);
+    expect(Buffer.from(await got.arrayBuffer())).toEqual(PNG);
+    expect((await up(Buffer.from("not an image"))).status).toBe(400);
+    expect((await up(PNG, {})).status).toBe(403);
+    expect((await up(Buffer.alloc(10 * 1024 * 1024 + 2))).status).toBe(413);
   });
 
   it("rejects malformed or unknown media ids", async () => {

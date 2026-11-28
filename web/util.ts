@@ -1,7 +1,11 @@
+import { IMAGE_REF } from "../src/core/mediaref.ts";
+
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
-export function md(src: string): string {
+type MediaUrl = (mediaId: string) => string;
+
+export function md(src: string, media?: MediaUrl): string {
   const parts = src.split(/(```[\s\S]*?```|~~~~[\s\S]*?~~~~)/g);
   return parts
     .map((p, i) => {
@@ -9,21 +13,37 @@ export function md(src: string): string {
         const body = p.replace(/^(```|~~~~)[^\n]*\n?/, "").replace(/\n?(```|~~~~)$/, "");
         return `<pre class="mdpre">${esc(body)}</pre>`;
       }
-      return textHTML(p);
+      return textHTML(p, media);
     })
     .join("");
 }
 
-const inline = (s: string) =>
+const format = (s: string) =>
   esc(s)
     .replace(/`([^`\n]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
     .replace(/\bhttps?:\/\/[^\s<)]+/g, (u) => `<a href="${u}" target="_blank" rel="noreferrer noopener">${u}</a>`);
 
+// Inline formatting, with ![alt](media:<id>) as an image (a placeholder where no media URL is given).
+function inline(s: string, media?: MediaUrl): string {
+  let out = "";
+  let last = 0;
+  for (const m of s.matchAll(IMAGE_REF)) {
+    out += format(s.slice(last, m.index));
+    const alt = esc(m[1] || "image");
+    const src = media ? esc(media(m[2]!)) : "";
+    out += media
+      ? `<button class="cimg" data-act="cimg" data-src="${src}" data-alt="${alt}" title="Enlarge" aria-label="Enlarge the image: ${alt}"><img src="${src}" alt="${alt}" loading="lazy"></button>`
+      : `<span class="cimg-ph">[${alt}]</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + format(s.slice(last));
+}
+
 const LIST_ITEM = /^\s{0,3}([-*+]|\d{1,3}[.)])\s+(.*)$/;
 
 // Lines with <br>, and runs of "- item" or "1. item" lines as lists (an indented line continues the item).
-function textHTML(p: string): string {
+function textHTML(p: string, media?: MediaUrl): string {
   type Seg = { lines: string[] } | { tag: "ul" | "ol"; start: number; items: string[] };
   const segs: Seg[] = [];
   for (const line of p.split("\n")) {
@@ -40,15 +60,16 @@ function textHTML(p: string): string {
   return segs
     .map((s, i) => {
       // An ordered list keeps the number it starts from ("3. Agreed" stays 3).
-      if ("tag" in s) return `<${s.tag} class="mdl"${s.start !== 1 ? ` start="${s.start}"` : ""}>${s.items.map((x) => `<li>${inline(x).replace(/\n/g, "<br>")}</li>`).join("")}</${s.tag}>`;
+      if ("tag" in s) return `<${s.tag} class="mdl"${s.start !== 1 ? ` start="${s.start}"` : ""}>${s.items.map((x) => `<li>${inline(x, media).replace(/\n/g, "<br>")}</li>`).join("")}</${s.tag}>`;
       // A list is a block: the blank lines around it add nothing.
       let lines = s.lines;
       if (i > 0) while (lines.length && !lines[0]!.trim()) lines = lines.slice(1);
       if (i < segs.length - 1) while (lines.length && !lines.at(-1)!.trim()) lines = lines.slice(0, -1);
-      return lines.map(inline).join("<br>");
+      return lines.map((l) => inline(l, media)).join("<br>");
     })
     .join("");
 }
+
 
 const KW = new Set(
   (
