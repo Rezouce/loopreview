@@ -564,6 +564,13 @@ export class Reviews {
     return pruneMedia(this.store.mediaDir(id), referencedMedia(this.store.require(id)), removed);
   }
 
+  /** Deletes, in every review, the media files nothing refers to and that are over a day old. */
+  pruneAllImages(): number {
+    let n = 0;
+    for (const r of this.store.list()) n += pruneMedia(this.store.mediaDir(r.id), referencedMedia(r)).length;
+    return n;
+  }
+
   mediaPath(r: Pick<Review, "id">) {
     return (mediaId: string) => join(this.store.mediaDir(r.id), mediaId);
   }

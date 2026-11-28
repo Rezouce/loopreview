@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -80,6 +80,20 @@ const only = (repo: Repo) => {
 const bareRef = (uid: string) => gitIn(bare, "rev-parse", "--verify", "--quiet", `refs/loopreview/${uid}`).trim();
 
 describe("sharing between two clones", () => {
+  it("lr sync deletes the media nothing refers to any more, after a day", async () => {
+    const { id } = await reviewOnA();
+    const dir = reviewsOf(a).store.mediaDir(id);
+    const [kept] = readdirSync(dir);
+    const old = new Date(Date.now() - 2 * 24 * 3600_000);
+    writeFileSync(join(dir, "0123456789ab.png"), PNG);
+    writeFileSync(join(dir, "ba9876543210.png"), PNG);
+    utimesSync(join(dir, "0123456789ab.png"), old, old);
+    utimesSync(join(dir, kept!), old, old);
+    await ok(a.dir, "sync");
+    expect(readdirSync(dir).sort()).toEqual([kept, "ba9876543210.png"].sort());
+  });
+
+
   it("shares threads, rounds, manifest, media and participants, never keys or contacts", async () => {
     const { id, key, reviewer } = await reviewOnA();
     reviewsOf(a).addThread(id, { name: "Human Test", agent: false }, { path: "src/csv.ts", start: 6, body: "Secret draft" });

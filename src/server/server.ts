@@ -23,6 +23,8 @@ export interface ServerOptions {
   gh?: GhRunner;
   updates?: { status(): UpdateStatus | null; subscribe(fn: () => void): () => void } | null;
   watch?: WatchDir;
+  /** How often the media nothing refers to are deleted in the opened projects (default 1 hour, 0 disables). */
+  pruneMs?: number;
 }
 
 export type WatchDir = (dir: string, onFile: (file: string) => void) => { close(): void };
@@ -133,8 +135,19 @@ export function createServer(opts: ServerOptions): LocalServer {
     } catch {}
     const e: Entry = { project, reviews, me, watcher, dispatcher: new Dispatcher(reviews, opts.delivery) };
     entries.set(pid, e);
+    prune(e);
     return e;
   }
+
+  const prune = (e: Entry) => {
+    try {
+      e.reviews.pruneAllImages();
+    } catch (err) {
+      console.error(`lr: media cleanup failed for ${e.project.path}: ${(err as Error).message}`);
+    }
+  };
+  const pruning = opts.pruneMs === 0 ? null : setInterval(() => entries.forEach(prune), opts.pruneMs ?? 60 * 60 * 1000);
+  pruning?.unref();
 
   function projectInfo(p: Project) {
     const empty = { ...p, missing: true, branch: null as string | null, open: 0, needsHuman: 0, ready: 0 };
@@ -489,6 +502,7 @@ export function createServer(opts: ServerOptions): LocalServer {
         for (const e of entries.values()) e.watcher?.close();
         if (poll) clearInterval(poll);
         clearInterval(beat);
+        if (pruning) clearInterval(pruning);
         unsubscribe?.();
         if (timer) clearTimeout(timer);
         for (const c of clients) c.end();
