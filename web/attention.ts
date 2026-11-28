@@ -102,6 +102,27 @@ export function attentionByFile(mv: ManifestView, view: Grouping, files: Pick<Fi
   return out;
 }
 
+/**
+ * The decisions and risks that cite one line of a file ("path:42", or "path#Symbol" at the symbol's first line), by
+ * path, then by line of the branch head: the Code tab shows them at that line, with their actions (ADR 0031).
+ */
+export function attentionAtLines(mv: ManifestView, files: Pick<FileView, "path">[]): Map<string, Map<number, number[]>> {
+  const out = new Map<string, Map<number, number[]>>();
+  (mv.current.data.attention ?? []).forEach((a, i) => {
+    if (!inCode(a)) return;
+    for (const ref of a.refs ?? []) {
+      const r = classifyRef(ref, mv, files);
+      if (r.kind !== "file" || !r.line) continue;
+      const byLine = out.get(r.path) ?? new Map<number, number[]>();
+      const list = byLine.get(r.line) ?? [];
+      if (!list.includes(i)) list.push(i);
+      byLine.set(r.line, list);
+      out.set(r.path, byLine);
+    }
+  });
+  return out;
+}
+
 export const attentionTarget = (index: number): ThreadTarget => ({ type: "attention", index });
 
 /** The threads on a point that still match its text (a moved or edited point leaves its threads "missing"). */
@@ -128,13 +149,6 @@ export function pointCommentBtn(index: number, at?: string): string {
   const target = esc(JSON.stringify(attentionTarget(index)));
   const place = at ? ` data-at="${esc(at)}"` : "";
   return `<button class="btn sm cbtn acbtn" data-act="t-comment" data-target="${target}"${place} aria-label="Comment on point ${index + 1}">${ICON_C}<span class="cbl">Comment</span></button>`;
-}
-
-/** "Step 2 of 5": where a component sits in the manifest's reading order. */
-export function stepLabel(mv: ManifestView, id: string): string | null {
-  const comps = mv.current.data.components ?? [];
-  const k = comps.findIndex((c) => c.id === id);
-  return k < 0 ? null : `Step ${k + 1} of ${comps.length}`;
 }
 
 /** Files that appeared in the diff since the manifest and that no component covers. */

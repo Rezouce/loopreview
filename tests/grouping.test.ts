@@ -47,6 +47,18 @@ describe("grouping code by component", () => {
     });
   });
 
+  it("lists the supporting components after the main ones, and reads a key file as a pattern", () => {
+    const comps: ManifestComponent[] = [
+      { id: "tests", name: "Tests", status: "modified", files: ["tests/**"], supporting: true },
+      { id: "core", name: "Core", status: "modified", files: [{ path: "src/a.ts", note: "The rule" }, "src/**"] },
+    ];
+    const files = [file("tests/a.test.ts", [add(1)]), file("src/a.ts", [add(1)]), file("src/b.ts", [add(1)])];
+    expect(groupFiles({ version: 1, components: comps }, [], files)!.groups).toEqual([
+      { id: "core", files: ["src/a.ts", "src/b.ts"] },
+      { id: "tests", files: ["tests/a.test.ts"] },
+    ]);
+  });
+
   it("puts a deleted file in its component if it matches a pattern, otherwise outside components; a rename by its old path", () => {
     const files = [
       file("src/models/old.ts", [del(1), del(2)], { status: "deleted" }),

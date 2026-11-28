@@ -177,6 +177,52 @@ describe("manifest validation", () => {
     ]);
   });
 
+  it("accepts a component's sentence, its changes, its key files and the supporting flag", () => {
+    const components = [
+      {
+        id: "ready", name: "Readiness", status: "modified", summary: "The PR waits for the user's approval.",
+        changes: ["A review is ready once the user approved."], files: [{ path: ".\\src\\core\\approval.ts", note: "New readiness rule" }, "src/core/**"],
+        supporting: false,
+      },
+      { id: "tests", name: "Tests", status: "modified", files: ["tests/**"], supporting: true },
+    ];
+    const res = validateManifest({ version: 1, components }, env);
+    expect(res.errors).toEqual([]);
+    expect(res.manifest!.components![0]!.files![0]).toEqual({ path: "src/core/approval.ts", note: "New readiness rule" });
+    // A manifest written before these fields stays valid (ADR 0011).
+    expect(errorsOf({ version: 1, components: [{ id: "a", name: "A", status: "added", description: "Old.", files: ["a/**"] }] })).toEqual([]);
+  });
+
+  it("checks a component's key files, sentence, changes and supporting flag", () => {
+    const components = [
+      {
+        id: "a", name: "A", status: "added", supporting: "yes", changes: ["ok", ""],
+        files: [{ path: "src/*.ts", note: "x" }, { path: "src/a.ts" }, { path: "src/b.ts", note: "x", extra: 1 }, 3],
+      },
+    ];
+    expect(paths({ version: 1, components })).toEqual([
+      "components[0].changes[1]",
+      "components[0].files[0].path",
+      "components[0].files[1].note",
+      "components[0].files[2].extra",
+      "components[0].files[3]",
+      "components[0].supporting",
+    ]);
+  });
+
+  it("keeps a component short enough to scan, for what is published only", () => {
+    const long = {
+      id: "a", name: "A", status: "added",
+      summary: "x".repeat(161),
+      changes: ["a", "b", "c", "d", "e", "f".repeat(201)],
+      files: [{ path: "src/a.ts", note: "n".repeat(101) }],
+    };
+    const e = errorsOf({ version: 1, components: [long] });
+    expect(e.map((x) => x.path)).toEqual(["components[0].summary", "components[0].changes", "components[0].changes[5]", "components[0].files[0].note"]);
+    expect(e[0]!.message).toContain("one sentence");
+    expect(errorsOf({ version: 1, components: [long] }, { ...env, summaryRules: false })).toEqual([]);
+  });
+
   it("checks the diagrams: nodes required, known component and endpoints", () => {
     const diagrams = [
       {
@@ -253,6 +299,7 @@ describe("glob patterns", () => {
     expect(componentOf(components, "src/models/a.ts")).toBe("model");
     expect(componentOf(components, "src/x.ts")).toBe("all");
     expect(componentOf(components, "README.md")).toBeNull();
+    expect(componentOf([{ id: "k", name: "K", status: "added", files: [{ path: "README.md", note: "x" }] }], "README.md")).toBe("k");
     expect(componentsTouched(components, ["README.md", "src/x.ts", "src/y.ts"])).toEqual(["all"]);
     expect(globToRegExp("src/**")).toBe(globToRegExp("src/**"));
   });
