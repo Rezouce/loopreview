@@ -1428,8 +1428,6 @@ export function mountReview(
     if (!el || !diffEl) return;
     const box = diffEl;
     stopSettling();
-    // A target inside a closed fold (the owner's notes) is out of sight: open the folds around it.
-    for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
     if (center) {
       stopSettling = settleScroll({
         offset: () => (el.isConnected ? el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.getBoundingClientRect().height / 3 : null),
@@ -1743,6 +1741,8 @@ export function mountReview(
 
   function reveal(el: HTMLElement | null) {
     if (!el) return;
+    // A target inside a closed fold (the owner's notes) is out of sight: open the folds around it.
+    for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
     if (S.tab === "code") scrollToEl(el, 0, true);
     else el.scrollIntoView({ block: "center" });
     el.classList.remove("flash");
