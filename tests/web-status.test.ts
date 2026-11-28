@@ -38,6 +38,7 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   counts: { open: 0, fixed: 0, disputed: 0, resolved: 0 },
   blocking: 0,
   approvedBy: [],
+  humanApprover: null,
   needsHuman: null,
   readyForPr: false,
   notReady: null,
@@ -199,6 +200,10 @@ describe("UI: human decision", () => {
     expect(approveEffect(view({ architecture: true }))).toMatchObject({ ok: false, text: expect.stringContaining("does not count for the code") });
     expect(approveEffect(view({ drafts: 2 }))).toMatchObject({ ok: false, text: expect.stringContaining("You have 2 drafts") });
     expect(decisionHTML(view({ drafts: 2 }), false)).toMatch(/data-act="approve" disabled/);
+    const me = view().me.name;
+    expect(approveEffect(view({ summary: { humanApprover: me } }))).toEqual({ ok: false, text: "You have already approved publication 1." });
+    expect(approveEffect(view({ summary: { humanApprover: "Alice" } })).text).toBe("Alice (human) has already approved publication 1.");
+    expect(decisionHTML(view({ summary: { humanApprover: me, unpublishedCommits: 1 } }), false)).toMatch(/data-act="approve" disabled/);
   });
 });
 
@@ -259,41 +264,56 @@ describe("UI: quoted commands", () => {
 describe("UI: submit button", () => {
   const me = { name: "alice", agent: false };
   const other = { name: "claude", agent: true };
+  const noApproval = { approver: null, publication: 1 };
   const thread = (o: { draft?: boolean; kind?: string; author?: Actor; comments?: { draft: boolean; author: Actor; action?: string }[] }) =>
     ({ draft: o.draft ?? false, kind: o.kind ?? "question", author: o.author ?? other, comments: o.comments ?? [] }) as unknown as ThreadView;
 
   it("approves when the reviewer has no comment", () => {
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({})], me })).toEqual({ label: "Approve review", verdict: "approve", scope: undefined });
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({})], me, ...noApproval })).toEqual({ label: "Approve review", verdict: "approve", scope: undefined });
   });
 
   it("requests changes when a draft asks for a fix, and only comments otherwise", () => {
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, kind: "fix", author: me })], me })).toMatchObject({ label: "Submit round", verdict: "changes" });
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, kind: "fix", author: me })], me, ...noApproval })).toMatchObject({ label: "Submit round", verdict: "changes" });
     const reopen = thread({ kind: "fix", author: me, comments: [{ draft: false, author: me }, { draft: true, author: me, action: "reopen" }] });
-    expect(sendPlan({ author: false, archRequested: false, threads: [reopen], me }).verdict).toBe("changes");
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me })).toMatchObject({ label: "Submit round", verdict: "comment" });
+    expect(sendPlan({ author: false, archRequested: false, threads: [reopen], me, ...noApproval }).verdict).toBe("changes");
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me, ...noApproval })).toMatchObject({ label: "Submit round", verdict: "comment" });
     const reply = thread({ kind: "fix", comments: [{ draft: true, author: me }] });
-    expect(sendPlan({ author: false, archRequested: false, threads: [reply], me }).verdict).toBe("comment");
+    expect(sendPlan({ author: false, archRequested: false, threads: [reply], me, ...noApproval }).verdict).toBe("comment");
   });
 
   it("tells actors apart by pid, not by name", () => {
     const agent = { name: "alice", agent: true, pid: "pppppppppp" };
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, kind: "fix", author: agent })], me }).verdict).toBe("approve");
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, kind: "fix", author: agent })], me, ...noApproval }).verdict).toBe("approve");
   });
 
   it('approves while sending the "resolved" replies, which are not comments', () => {
     const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
-    expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me }).verdict).toBe("approve");
+    expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me, ...noApproval }).verdict).toBe("approve");
   });
 
   it("ignores the drafts of others", () => {
-    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: other })], me }).verdict).toBe("approve");
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: other })], me, ...noApproval }).verdict).toBe("approve");
+  });
+
+  it("refuses to repeat an approval with nothing else to send, but still sends drafts and architecture approvals", () => {
+    const approved = { approver: "alice", publication: 2 };
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...approved })).toEqual({
+      label: "Approve review",
+      verdict: "approve",
+      refused: "You have already approved publication 2.",
+    });
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, approver: "bob", publication: 2 }).refused).toBe("bob (human) has already approved publication 2.");
+    const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
+    expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me, ...approved }).refused).toBeUndefined();
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me, ...approved }).refused).toBeUndefined();
+    expect(sendPlan({ author: false, archRequested: true, threads: [], me, ...approved }).refused).toBeUndefined();
   });
 
   it("applies to the architecture when the owner asked for it", () => {
-    expect(sendPlan({ author: false, archRequested: true, threads: [], me })).toEqual({ label: "Approve architecture", verdict: "approve", scope: "architecture" });
+    expect(sendPlan({ author: false, archRequested: true, threads: [], me, ...noApproval })).toEqual({ label: "Approve architecture", verdict: "approve", scope: "architecture" });
   });
 
   it("lets the owner submit its reply, without a verdict", () => {
-    expect(sendPlan({ author: true, archRequested: true, threads: [thread({ draft: true, author: me })], me })).toEqual({ label: "Submit reply" });
+    expect(sendPlan({ author: true, archRequested: true, threads: [thread({ draft: true, author: me })], me, ...noApproval })).toEqual({ label: "Submit reply" });
   });
 });

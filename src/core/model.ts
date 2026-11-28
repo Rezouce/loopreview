@@ -373,6 +373,7 @@ export interface ReviewSummary {
   counts: Record<ThreadStatus, number>;
   blocking: number;
   approvedBy: string[];
+  humanApprover: string | null;
   needsHuman: string | null;
   readyForPr: boolean;
   notReady: string | null;

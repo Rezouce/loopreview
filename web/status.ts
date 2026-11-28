@@ -1,4 +1,4 @@
-import { approvalRefusal, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
+import { alreadyApprovedText, approvalRefusal, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
 import { defaultVerdict, draftsOf, hasComments } from "../src/core/turn.ts";
 import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
@@ -199,6 +199,8 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
     publications: pub?.n ?? 0,
     seen: pub?.n ?? null,
     architecture: pub?.review === "architecture",
+    approver: s.humanApprover,
+    me: v.me.name,
     drafts: v.drafts,
   });
   if (refused || !pub) return { ok: false, text: refused?.text ?? "" };
@@ -232,12 +234,17 @@ export interface SendPlan {
   label: string;
   verdict?: Verdict;
   scope?: RoundScope;
+  /** Why the button is disabled: the round would only repeat an approval already given. */
+  refused?: string;
 }
 
-export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor }): SendPlan {
+export function sendPlan(o: { author: boolean; archRequested: boolean; threads: ThreadView[]; me: Actor; approver: string | null; publication: number }): SendPlan {
   if (o.author) return { label: "Submit reply" };
   const drafts = draftsOf(o.threads, o.me);
   const scope: RoundScope | undefined = o.archRequested ? "architecture" : undefined;
   if (hasComments(drafts)) return { label: scope ? "Submit architecture round" : "Submit round", verdict: defaultVerdict(drafts), scope };
+  if (!scope && o.approver !== null && !drafts.threads.length && !drafts.replies.length) {
+    return { label: "Approve review", verdict: "approve", refused: alreadyApprovedText(o.approver, o.me.name, o.publication) };
+  }
   return { label: scope ? "Approve architecture" : "Approve review", verdict: "approve", scope };
 }

@@ -484,9 +484,10 @@ export function mountReview(
 
   function sendHTML() {
     const d = S.data!;
-    const closed = d.review.state === "closed";
-    const lines = closed ? [] : note();
-    const btn = `<button class="btn pri" data-act="send" ${closed ? 'disabled title="The review is closed: reopen it to submit."' : lines.length ? 'aria-describedby="dnote"' : ""}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
+    // Closed review, or a send the plan refuses (a second approval): disabled, with the reason as its title.
+    const off = sendDisabled(d);
+    const lines = off ? [] : note();
+    const btn = `<button class="btn pri" data-act="send" ${off || (lines.length ? 'aria-describedby="dnote"' : "")}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
     return lines.length ? `<span class="sendw">${btn}${decisionNoteHTML(lines)}</span>` : btn;
   }
 
@@ -1853,7 +1854,20 @@ export function mountReview(
   }
 
   const plan = () =>
-    sendPlan({ author: isAuthor(), archRequested: S.data!.summary.architecture.state === "requested", threads: threads(), me: me() });
+    sendPlan({
+      author: isAuthor(),
+      archRequested: S.data!.summary.architecture.state === "requested",
+      threads: threads(),
+      me: me(),
+      approver: S.data!.summary.humanApprover,
+      publication: S.data!.publication?.n ?? 0,
+    });
+
+  function sendDisabled(d: ReviewView): string {
+    if (d.review.state === "closed") return 'disabled title="The review is closed: reopen it to submit."';
+    const refused = plan().refused;
+    return refused ? `disabled title="${esc(refused)}"` : "";
+  }
 
   function revealComposer(c: Composer): string {
     let where = "";
@@ -1893,9 +1907,10 @@ export function mountReview(
       $<HTMLTextAreaElement>(".reply .ta")?.focus({ preventScroll: true });
       return;
     }
+    const p = plan();
+    if (p.refused) return toast(p.refused, true);
     S.busy = true;
     hideFbar();
-    const p = plan();
     const buttons = app.querySelectorAll<HTMLButtonElement>('[data-act="send"]');
     buttons.forEach((b) => (b.disabled = true));
     try {
