@@ -18,6 +18,9 @@ context gives an example.
 The History shows a round's checks under it, one line each: how (RAN, BROWSER, READ, MEASURED), what, and the
 result.
 
+An earlier `lr` reads a snapshot round with `checks` and ignores the field, as it reads the rest of the round; a
+`checks` entry this machine cannot read (an unknown `how`) is dropped, never the round (ADR 0011).
+
 ## Amendment: the Summary card is gone
 
 The Summary used to show a "Checked by reviewers" card under the reading path: one row per reviewer other than the
@@ -26,6 +29,3 @@ rounds behind "more". A human found it hard to read, a list of RAN / BROWSER / R
 repeated the History, which shows the same lines in each round. It is removed, with the lead cut out of a round's
 body that only it used. The rounds keep recording `checks` and the History keeps showing them; the coming
 Verification block of the Summary will reuse them.
-
-An earlier `lr` reads a snapshot round with `checks` and ignores the field, as it reads the rest of the round; a
-`checks` entry this machine cannot read (an unknown `how`) is dropped, never the round (ADR 0011).
