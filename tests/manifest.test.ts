@@ -242,6 +242,103 @@ describe("manifest validation", () => {
     ]);
   });
 
+  it("accepts a flow and a states diagram with their node and edge types", () => {
+    const diagrams = [
+      {
+        id: "post", title: "Posting a comment", kind: "flow",
+        nodes: [
+          { id: "form", status: "unchanged", type: "human" },
+          { id: "check", status: "added", type: "decision" },
+          { id: "save", status: "added" },
+          { id: "db", status: "unchanged", type: "external" },
+        ],
+        edges: [
+          { from: "form", to: "check" },
+          { from: "check", to: "save", type: "branch", label: "if valid" },
+          { from: "check", to: "form", type: "back", label: "error shown" },
+          { from: "save", to: "db", type: "next" },
+        ],
+      },
+      {
+        id: "life", title: "Comment states", kind: "states",
+        nodes: [{ id: "draft", status: "added", initial: true }, { id: "posted", status: "added", final: true }],
+        edges: [{ from: "draft", to: "posted", label: "submitted" }],
+      },
+    ];
+    expect(errorsOf({ version: 1, diagrams })).toEqual([]);
+  });
+
+  it("refuses a kind's fields on another kind, and a branch or a transition without its label", () => {
+    const diagrams = [
+      {
+        id: "d", title: "D", kind: "graph",
+        nodes: [{ id: "A", status: "added", type: "step", initial: true }],
+      },
+      {
+        id: "f", title: "F", kind: "flow",
+        nodes: [{ id: "A", status: "added", type: "loop", final: true }, { id: "B", status: "added" }],
+        edges: [{ from: "A", to: "B", type: "branch" }, { from: "B", to: "A", type: "jump" }],
+      },
+      {
+        id: "s", title: "S", kind: "states",
+        nodes: [{ id: "A", status: "added", initial: "yes" }, { id: "B", status: "added", type: "step" }],
+        edges: [{ from: "A", to: "B", label: " ", type: "next" }],
+      },
+    ];
+    const e = errorsOf({ version: 1, diagrams });
+    expect(e.map((x) => x.path)).toEqual([
+      "diagrams[0].kind",
+      "diagrams[0].nodes[0].type",
+      "diagrams[0].nodes[0].initial",
+      "diagrams[1].nodes[0].type",
+      "diagrams[1].nodes[0].final",
+      "diagrams[1].edges[0].label",
+      "diagrams[1].edges[1].type",
+      "diagrams[2].nodes[0].initial",
+      "diagrams[2].nodes[1].type",
+      "diagrams[2].edges[0].type",
+      "diagrams[2].edges[0].label",
+    ]);
+    expect(e[1]!.message).toBe('only a flow diagram has type (add "kind": "flow")');
+    expect(e[5]!.message).toContain("its condition");
+    expect(e[10]!.message).toContain("the event");
+  });
+
+  it("checks the evidence of nodes and edges against the proofs and the declared tests", () => {
+    const proofs = [{ id: "red-green", kind: "test", title: "An empty comment is refused", test: { path: "tests/comments.test.ts", name: "rejects an empty comment" }, base: { result: "fail" }, head: { result: "pass" } }];
+    const diagram = (evidence: object) => ({
+      id: "domain", title: "Data model",
+      nodes: [{ id: "Comment", status: "added", ...evidence }, { id: "Article", status: "unchanged" }],
+      edges: [{ from: "Comment", to: "Article", label: "belongs to", ...evidence }],
+    });
+    const ok = { proofs: ["red-green"], tests: [{ path: "./tests\\comments.test.ts", name: "rejects an empty comment" }] };
+    const { manifest, errors } = validateManifest({ ...EXAMPLE, proofs, diagrams: [diagram(ok)] }, env);
+    expect(errors).toEqual([]);
+    expect(manifest!.diagrams![0]!.nodes[0]!.tests).toEqual([{ path: "tests/comments.test.ts", name: "rejects an empty comment" }]);
+
+    const bad = { proofs: ["nope", ""], tests: [{ path: "tests/comments.test.ts", name: "other" }, { path: "x", name: "y", line: 3 }] };
+    const e = errorsOf({ ...EXAMPLE, proofs, diagrams: [diagram(bad)] });
+    expect(e.map((x) => x.path).slice(0, 5)).toEqual([
+      "diagrams[0].nodes[0].proofs[1]",
+      "diagrams[0].nodes[0].proofs[0]",
+      "diagrams[0].nodes[0].tests[0]",
+      "diagrams[0].nodes[0].tests[1].line",
+      "diagrams[0].nodes[0].tests[1]",
+    ]);
+    expect(e[1]!.message).toBe('unknown proof: "nope"');
+    expect(e[2]!.message).toContain("no symbol declares this test");
+
+    const { symbols: _, ...noSymbols } = EXAMPLE;
+    const arch = errorsOf({ ...noSymbols, review: "architecture", proofs, diagrams: [diagram(ok)] });
+    expect(arch.map((x) => x.path)).toEqual([
+      "diagrams[0].nodes[0].proofs",
+      "diagrams[0].nodes[0].tests",
+      "diagrams[0].edges[0].proofs",
+      "diagrams[0].edges[0].tests",
+    ]);
+    expect(arch[0]!.message).toContain("not allowed in an architecture review");
+  });
+
   it("checks symbol and test lines at the branch head", () => {
     const symbols = [
       { path: "src/comments/service.ts", name: "A", line: 49, endLine: 51 },

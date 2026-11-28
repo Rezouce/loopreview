@@ -1,9 +1,11 @@
 import { splitSentences, SUMMARY_MAX, SUMMARY_SENTENCES } from "./lead.ts";
 import { mapRange } from "./linemap.ts";
 import type {
-  AttentionKind, AttentionLevel, ComponentFile, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
+  AttentionKind, AttentionLevel, ComponentFile, DiagramKind, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
 } from "./model.ts";
-import { ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, PROOF_KINDS, REVIEW_TYPES, RUN_RESULTS } from "./model.ts";
+import {
+  ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_KINDS, DIAGRAM_STATUSES, FLOW_EDGE_TYPES, FLOW_NODE_TYPES, PROOF_KINDS, REVIEW_TYPES, RUN_RESULTS,
+} from "./model.ts";
 import { PROJECT_CHECKS_MAX, PROOF_OUTPUT_MAX, PROOF_TITLE_MAX, PROOFS_MAX } from "./proofs.ts";
 import { isObj, type Obj, show } from "./json.ts";
 
@@ -438,35 +440,7 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
   }
   const componentIds = new Set(components.map(([o]) => o.id).filter((x): x is string => typeof x === "string"));
 
-  const diagrams = c.list(input, "diagrams", "");
-  c.unique(diagrams, "id", "id");
-  for (const [d, p] of diagrams) {
-    c.keys(d, p, ["id", "title", "description", "nodes", "edges"]);
-    c.id(d, "id", p);
-    c.text(d, "title", p, true);
-    c.text(d, "description", p, false);
-    const nodes = c.list(d, "nodes", p, true);
-    c.unique(nodes, "id", "node id");
-    for (const [n, np] of nodes) {
-      c.keys(n, np, ["id", "label", "status", "component", "note"]);
-      c.id(n, "id", np);
-      c.text(n, "label", np, false);
-      c.oneOf(n, "status", np, DIAGRAM_STATUSES, true);
-      c.text(n, "note", np, false);
-      if (n.component !== undefined && !componentIds.has(n.component as string)) {
-        c.add(at(np, "component"), `unknown component: ${show(n.component)}`);
-      }
-    }
-    const nodeIds = new Set(nodes.map(([n]) => n.id));
-    for (const [e, ep] of c.list(d, "edges", p)) {
-      c.keys(e, ep, ["from", "to", "label", "status"]);
-      for (const end of ["from", "to"] as const) {
-        if (!nodeIds.has(e[end])) c.add(at(ep, end), `unknown node in this diagram: ${show(e[end])}`);
-      }
-      c.text(e, "label", ep, false);
-      c.oneOf(e, "status", ep, DIAGRAM_STATUSES, false);
-    }
-  }
+  validateDiagrams(c, input, componentIds);
 
   const symbols = c.list(input, "symbols", "");
   const seen = new Set<string>();
@@ -491,6 +465,90 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
   if (c.errors.length) return { manifest: null, errors: c.errors };
   return { manifest: normalize(input as unknown as Manifest), errors: [] };
 }
+
+/** The diagrams, their kinds and their evidence (ADR 0033). */
+function validateDiagrams(c: Check, input: Obj, componentIds: Set<string>) {
+  const proofIds = new Set(listOf(input.proofs).map((x) => x.id).filter((x): x is string => typeof x === "string"));
+  const testKey = (t: Obj) => `${t.path}\u0000${t.name}`;
+  const tests = new Set(listOf(input.symbols).flatMap((s) => listOf(s.tests)).map(testKey));
+  const architecture = input.review === "architecture";
+
+  const evidence = (o: Obj, p: string) => {
+    if (architecture) {
+      for (const k of ["proofs", "tests"]) {
+        if (o[k] !== undefined) c.add(at(p, k), "not allowed in an architecture review: the evidence comes with the code review (review: \"code\")");
+      }
+      return;
+    }
+    c.strings(o, "proofs", p);
+    if (Array.isArray(o.proofs)) {
+      o.proofs.forEach((id, i) => {
+        if (typeof id === "string" && id.trim() && !proofIds.has(id)) c.add(`${at(p, "proofs")}[${i}]`, `unknown proof: ${show(id)}`);
+      });
+    }
+    for (const [t, tp] of c.list(o, "tests", p)) {
+      c.keys(t, tp, ["path", "name"]);
+      c.text(t, "path", tp, true);
+      c.text(t, "name", tp, true);
+      if (typeof t.path === "string" && typeof t.name === "string" && !tests.has(testKey(t))) {
+        c.add(tp, `no symbol declares this test: ${t.path} "${t.name}" (declare it under the symbol it tests)`);
+      }
+    }
+  };
+  /** A field of one kind, refused on a diagram of another kind. */
+  const only = (o: Obj, keys: string[], p: string, kind: DiagramKind, own: DiagramKind) => {
+    if (kind === own) return false;
+    for (const k of keys) if (o[k] !== undefined) c.add(at(p, k), `only a ${own} diagram has ${k} (add "kind": "${own}")`);
+    return true;
+  };
+  const flag = (o: Obj, key: string, p: string) => {
+    if (o[key] !== undefined && typeof o[key] !== "boolean") c.add(at(p, key), `expected true or false (got: ${show(o[key])})`);
+  };
+
+  const diagrams = c.list(input, "diagrams", "");
+  c.unique(diagrams, "id", "id");
+  for (const [d, p] of diagrams) {
+    c.keys(d, p, ["id", "title", "description", "kind", "nodes", "edges"]);
+    c.id(d, "id", p);
+    c.text(d, "title", p, true);
+    c.text(d, "description", p, false);
+    c.oneOf(d, "kind", p, DIAGRAM_KINDS, false);
+    // An unknown kind is already refused: its parts are checked as a data diagram, which takes none of the kind fields.
+    const kind: DiagramKind = (DIAGRAM_KINDS as unknown[]).includes(d.kind) ? (d.kind as DiagramKind) : "data";
+    const nodes = c.list(d, "nodes", p, true);
+    c.unique(nodes, "id", "node id");
+    for (const [n, np] of nodes) {
+      c.keys(n, np, ["id", "label", "status", "component", "note", "type", "initial", "final", "proofs", "tests"]);
+      c.id(n, "id", np);
+      c.text(n, "label", np, false);
+      c.oneOf(n, "status", np, DIAGRAM_STATUSES, true);
+      c.text(n, "note", np, false);
+      if (n.component !== undefined && !componentIds.has(n.component as string)) {
+        c.add(at(np, "component"), `unknown component: ${show(n.component)}`);
+      }
+      if (!only(n, ["type"], np, kind, "flow")) c.oneOf(n, "type", np, FLOW_NODE_TYPES, false);
+      if (!only(n, ["initial", "final"], np, kind, "states")) for (const k of ["initial", "final"]) flag(n, k, np);
+      evidence(n, np);
+    }
+    const nodeIds = new Set(nodes.map(([n]) => n.id));
+    for (const [e, ep] of c.list(d, "edges", p)) {
+      c.keys(e, ep, ["from", "to", "label", "status", "type", "proofs", "tests"]);
+      for (const end of ["from", "to"] as const) {
+        if (!nodeIds.has(e[end])) c.add(at(ep, end), `unknown node in this diagram: ${show(e[end])}`);
+      }
+      if (!only(e, ["type"], ep, kind, "flow")) c.oneOf(e, "type", ep, FLOW_EDGE_TYPES, false);
+      // A branch says its condition and a transition its event: without the label the arrow says nothing.
+      const labelRequired = (kind === "flow" && e.type === "branch") || kind === "states";
+      if (labelRequired && (typeof e.label !== "string" || !e.label.trim())) {
+        c.add(at(ep, "label"), kind === "states" ? "a transition needs a label: the event that moves to the next state" : 'a branch needs a label: its condition ("if invalid")');
+      } else c.text(e, "label", ep, false);
+      c.oneOf(e, "status", ep, DIAGRAM_STATUSES, false);
+      evidence(e, ep);
+    }
+  }
+}
+
+const listOf = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : []);
 
 function normalize(input: Manifest): Manifest {
   const m = structuredClone(input);
@@ -519,6 +577,9 @@ function cleanInputPaths(input: Record<string, unknown>): Record<string, unknown
     }
   }
   if (Array.isArray(out.proofs)) for (const p of out.proofs) if (isObj(p)) fix(p.test);
+  for (const d of listOf(out.diagrams)) {
+    for (const part of [...listOf(d.nodes), ...listOf(d.edges)]) if (Array.isArray(part.tests)) part.tests.forEach(fix);
+  }
   if (Array.isArray(out.components)) {
     for (const c of out.components) if (isObj(c) && Array.isArray(c.files)) c.files.forEach(fix);
   }

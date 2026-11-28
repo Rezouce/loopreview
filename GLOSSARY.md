@@ -156,6 +156,16 @@ A component of tests, docs or skills, listed after the main ones, under "Support
 A function, method or class the branch adds or changes, declared in the manifest with a summary and
 its tests.
 
+**Diagram**:
+A picture in the manifest of how the branch works, of one kind: a data model (things and their
+relations), a flow (what happens, in what order) or states (what something goes through). Shown in the
+Architecture tab, with the diff status of each node and edge.
+_Avoid_: graph (in UI text)
+
+**Unproven**:
+A node or edge of a diagram that the branch adds or changes and that no proof or test covers.
+_Avoid_: untested (a proof may be a screenshot or a command, not only a test)
+
 **Thread**:
 A discussion anchored to code lines, to a manifest block or to the whole review, with a status
 (open, fixed, disputed, resolved).
