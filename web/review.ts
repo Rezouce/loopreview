@@ -2019,9 +2019,9 @@ export function mountReview(
     const d = S.data!;
     if (what === "approve") {
       const lines = decisionNote({ me: d.me, author: false, verdict: "approve", architecture: false, files: d.files, threads: d.threads, participants: d.review.participants });
-      if (!confirm(`Approve the latest version?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
+      if (!confirm(`Approve version ${d.publication!.revision}, the one the owner published?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
       const uid = d.publication!.uid;
-      await act(() => api.approve(id, uid), () => "Latest version approved · owner notified");
+      await act(() => api.approve(id, uid), () => `Version ${d.publication!.revision} approved · owner notified`);
     } else {
       const active = d.participants.filter((p) => p.role === "reviewer" && p.state === "active").length;
       const msg =

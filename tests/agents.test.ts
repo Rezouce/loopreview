@@ -484,7 +484,7 @@ describe("approval", () => {
     reviews.submit(c.review.id, human, { verdict: "approve" });
     const s = summary(r);
     expect(s).toMatchObject({ readyForPr: false, approvedBy: ["reviewer 1"] });
-    expect(s.notReady).toContain("the latest version is up for an architecture review only");
+    expect(s.notReady).toContain("the published version is up for an architecture review only");
   });
 
   it("asks the owner to hand the review to the user once the agents approve", () => {

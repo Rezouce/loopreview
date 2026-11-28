@@ -24,8 +24,8 @@ describe("UI: attention point answers", () => {
   it("marks an answer given on an earlier revision than the published one", () => {
     const p = point({ answers: [{ pid: "a", name: "alice", answer: "verified", note: null, at: "", revision: 1 }] });
     expect(answersHTML(p, 3)).toContain('<b>alice</b><span class="mut" title="The code may have changed since this answer">on version 1</span>');
-    expect(answersHTML(p, 1)).not.toContain("on revision");
-    expect(answersHTML(p)).not.toContain("on revision");
+    expect(answersHTML(p, 1)).not.toContain("on version");
+    expect(answersHTML(p)).not.toContain("on version");
   });
 
   it("shows nothing without reviewers", () => {

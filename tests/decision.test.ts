@@ -177,10 +177,10 @@ describe("human decision: approve", () => {
     const once = readFileSync(file, "utf8");
     const again = await call("POST", `${R()}/approve`, shown);
     expect(again.status).toBe(409);
-    expect(again.json.error).toContain("You have already approved the latest version.");
+    expect(again.json.error).toContain("You have already approved the published version.");
     const submitted = await call("POST", `${R()}/submit`, { verdict: "approve" });
     expect(submitted.status).toBe(409);
-    expect(submitted.json.error).toContain("You have already approved the latest version.");
+    expect(submitted.json.error).toContain("You have already approved the published version.");
     expect(readFileSync(file, "utf8")).toBe(once);
     await local.deliveries();
     expect(got("/owner")).toHaveLength(notified);
@@ -274,7 +274,7 @@ describe("human decision: approve", () => {
     agents.publish(agents.key(owner.key), { manifest: { version: 1, review: "architecture", summary: "Outline." } }, scratch);
     const arch = await call("POST", `${R()}/approve`, await seen());
     expect(arch.status).toBe(409);
-    expect(arch.json.error).toContain("The latest version is up for an architecture review only");
+    expect(arch.json.error).toContain("The published version is up for an architecture review only");
 
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("c.ts", "c\n");

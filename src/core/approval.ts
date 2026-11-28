@@ -159,7 +159,7 @@ export function decide(
   const always: ReadinessReason[] = [];
   const last = lastPublication(r);
   if (last && last.scope === "architecture") {
-    always.push({ code: "architecture", text: "the latest version is up for an architecture review only: publish the code (review: \"code\")" });
+    always.push({ code: "architecture", text: "the published version is up for an architecture review only: publish the code (review: \"code\")" });
   }
   if (counts.headLost) {
     const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
@@ -223,7 +223,7 @@ export interface ApprovalRefusal {
 }
 
 export const alreadyApprovedText = (approver: string, me: string, n: number) =>
-  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? "the latest version" : "this review"}.`;
+  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? "the published version" : "this review"}.`;
 
 export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approver: string | null; me: string; drafts: number }): ApprovalRefusal | null {
   if (!o.publications) return { code: "no-publication", text: `The owner has not published anything to review in #${o.id} yet: submit your round with the Approve verdict.` };
@@ -238,7 +238,7 @@ export function approvalRefusal(o: { id: number; publications: number; seen: num
     return {
       code: "architecture",
       text:
-        "The latest version is up for an architecture review only: a human approval there does not count for the code. " +
+        "The published version is up for an architecture review only: a human approval there does not count for the code. " +
         "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
     };
   }

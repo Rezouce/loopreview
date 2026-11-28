@@ -206,7 +206,7 @@ describe("UI: human decision", () => {
   });
 
   it('says what "Approve" would do, or why it is not possible', () => {
-    expect(approveEffect(view())).toMatchObject({ ok: true, text: expect.stringContaining("the review becomes ready for PR") });
+    expect(approveEffect(view())).toMatchObject({ ok: true, text: expect.stringMatching(/^Version 1 is approved and the review becomes ready for PR/) });
     expect(approveEffect(view({ summary: { unpublishedCommits: 1 } }))).toMatchObject({ ok: true, text: expect.stringContaining("the review will not be ready: 1 commit not yet published by the owner.") });
     expect(approveEffect(view({ summary: { publishedHeadLost: true, unpublishedCommits: 2 } }))).toMatchObject({
       ok: true,
@@ -217,8 +217,8 @@ describe("UI: human decision", () => {
     expect(approveEffect(view({ drafts: 2 }))).toMatchObject({ ok: false, text: expect.stringContaining("You have 2 drafts") });
     expect(decisionHTML(view({ drafts: 2 }), false)).toMatch(/data-act="approve" disabled/);
     const me = view().me.name;
-    expect(approveEffect(view({ summary: { humanApprover: me } }))).toEqual({ ok: false, text: "You have already approved the latest version." });
-    expect(approveEffect(view({ summary: { humanApprover: "Alice" } })).text).toBe("Alice (human) has already approved the latest version.");
+    expect(approveEffect(view({ summary: { humanApprover: me } }))).toEqual({ ok: false, text: "You have already approved the published version." });
+    expect(approveEffect(view({ summary: { humanApprover: "Alice" } })).text).toBe("Alice (human) has already approved the published version.");
     expect(decisionHTML(view({ summary: { humanApprover: me, unpublishedCommits: 1 } }), false)).toMatch(/data-act="approve" disabled/);
   });
 });
@@ -294,8 +294,9 @@ describe("UI: participants", () => {
     expect(html).toMatch(/<b>reviewer 4<\/b>.*?>reviewer<\/span>.*?<div class="pl2 pmis"><span class="term" data-term="mission"[^>]*>Mission<\/span>: Test the &lt;b&gt;UI&lt;\/b&gt;\.<\/div>/s);
     const text = html.replace(/<[^>]+>/g, "");
     expect(text.match(/Mission:/g)).toHaveLength(1);
-    expect(participantLine(participant({ mission: "Check\n regressions." }))).toBe("reviewer 1: reviewer, active, has not reviewed the latest version, mission: Check regressions.");
-    expect(text).toContain("verdicts on the latest version");
+    expect(participantLine(participant({ mission: "Check\n regressions." }))).toBe("reviewer 1: reviewer, active, has not reviewed the published version, mission: Check regressions.");
+    expect(text).toContain("verdicts on version 1");
+    expect(text).toContain("has not reviewed version 1");
     expect(html).toMatch(/<b>owner<\/b>.*?unreachable.*?sent version 1 for a code review.*?contact unreachable: ECONNREFUSED/s);
     expect(html).toMatch(/<b>reviewer 1<\/b>.*?active.*?Approved/s);
     expect(html).toMatch(/<b>reviewer 2<\/b>.*?relaunched/s);
@@ -372,9 +373,9 @@ describe("UI: submit button", () => {
     expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...approved })).toEqual({
       label: "Approve review",
       verdict: "approve",
-      refused: "You have already approved the latest version.",
+      refused: "You have already approved the published version.",
     });
-    expect(sendPlan({ author: false, archRequested: false, threads: [], me, approver: "bob", publication: 2 }).refused).toBe("bob (human) has already approved the latest version.");
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, approver: "bob", publication: 2 }).refused).toBe("bob (human) has already approved the published version.");
     const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
     expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me, ...approved }).refused).toBeUndefined();
     expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me, ...approved }).refused).toBeUndefined();

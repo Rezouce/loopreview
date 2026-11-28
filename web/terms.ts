@@ -44,7 +44,7 @@ export const TERMS = {
   },
   publication: { label: "Publication", glossary: true, text: "The owner's round: it fixes a revision to review and, optionally, a new manifest." },
   revision: { label: "Revision", glossary: true, text: "The branch head (and its merge-base) frozen by a publication; it is what reviewers read." },
-  version: { label: "Version", text: "The branch as the owner published it for review. Each new version brings new commits; reviewers read the latest one." },
+  version: { label: "Version", text: "A state of the branch, numbered each time new commits arrive. Reviewers read the version the owner published last; later commits wait for the next publication." },
   manifest: {
     label: "Manifest",
     glossary: true,
@@ -99,7 +99,7 @@ export const TERMS = {
     glossary: true,
     text: "An early review of the manifest alone (components, diagrams), before the code is ready.",
   },
-  "v-approve": { label: "Approved", text: "This verdict approves the latest version: nothing is left to fix for this reviewer." },
+  "v-approve": { label: "Approved", text: "This verdict approves the published version: nothing is left to fix for this reviewer." },
   "v-changes": { label: "Changes requested", text: "This verdict asks the owner to fix at least one thread before approval." },
   "v-comment": { label: "Comments", text: "This verdict only comments: questions or suggestions, nothing that blocks." },
   "k-fix": { label: "To fix", text: "A blocking comment: the review is not ready while it is open or fixed but not verified." },
