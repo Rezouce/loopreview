@@ -59,7 +59,7 @@ _Avoid_: test (a check can be reading the code)
 
 **Publication**:
 The owner's round: it fixes a revision to review and, optionally, a new manifest.
-_Avoid_: "publication" in web UI labels, which a human reads: say "the latest version"
+_Avoid_: "publication" in web UI labels, which a human reads: say "version N" (its revision), or "the published version" when the number is not shown
 
 **Revision**:
 The branch head (and its merge-base) frozen by a publication; it is what reviewers read.
