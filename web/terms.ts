@@ -88,7 +88,7 @@ export const TERMS = {
   fixed: {
     label: "Fixed, to verify",
     glossary: true,
-    text: "The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or reopens it.",
+    text: "The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or reopens it. Whatever its kind, a fixed thread blocks readiness until it is verified, even after the user's approval; when its author no longer reviews, the human verifies it.",
   },
   disputed: { label: "Disputed", glossary: true, text: "The owner disagrees with the thread; a human decides who is right." },
   resolved: { label: "Resolved", glossary: true, text: "The reviewer who opened the thread is satisfied. It can still be reopened." },

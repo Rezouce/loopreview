@@ -19,7 +19,7 @@ import type {
 } from "./model.ts";
 import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, alreadyApprovedText, approvalRefusal, byRemovedReviewer, DEFAULT_MAX_ROUNDS, decide, displayName, humanVerdict, ownerOf, pendingReviewers, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor,
+  actorKey, alreadyApprovedText, approvalRefusal, byRemovedReviewer, DEFAULT_MAX_ROUNDS, decide, displayName, humanVerdict, ownerOf, pendingReviewers, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor, toVerifyThreads,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import {
@@ -107,9 +107,10 @@ export function summarize(
   const counts = Object.fromEntries(THREAD_STATUSES.map((s) => [s, 0])) as Record<ThreadStatus, number>;
   for (const t of pub) counts[t.status]++;
   const blocking = blockingCount(r);
+  const toVerify = toVerifyThreads(r).length;
   const unpublished = git.unpublishedCommits ?? unpublishedRevisions(r);
   const headLost = git.publishedHeadLost ?? false;
-  const d = decide(r, { blocking, disputed: counts.disputed, unpublished, headLost });
+  const d = decide(r, { blocking, disputed: counts.disputed, unpublished, headLost, toVerify });
   const owner = ownerOf(r);
   const last = r.rounds[r.rounds.length - 1];
   return {
@@ -129,8 +130,10 @@ export function summarize(
     maxRounds: r.maxRounds,
     counts,
     blocking,
+    toVerify,
     approvedBy: d.approvedBy,
     humanApprover: d.humanApprover,
+    createPrWhenReady: d.createPrWhenReady,
     needsHuman: d.needsHuman,
     readyForPr: d.ready,
     awaitingUser: d.reasons.length > 0 && d.reasons.every((x) => x.code === "user"),
@@ -173,6 +176,8 @@ export interface SubmitInput {
   verdict?: Verdict;
   body?: string;
   scope?: RoundScope;
+  /** The human's approve only: create the PR once the review is ready. */
+  createPrWhenReady?: boolean;
 }
 
 export interface DescribeResult {
@@ -489,10 +494,10 @@ export class Reviews {
       .sort((a, b) => Number(b.contains) - Number(a.contains));
   }
 
-  approve(id: number, actor: Actor, publication: Uid, body = ""): Round {
+  approve(id: number, actor: Actor, publication: Uid, body = "", createPrWhenReady = false): Round {
     if (actor.agent || actor.pid) throw new ReviewError("Approving is reserved for the human, from the UI.", 403);
     this.get(id);
-    return this.submit(id, actor, { verdict: "approve", body }, (r) => {
+    return this.submit(id, actor, { verdict: "approve", body, createPrWhenReady }, (r) => {
       const pubs = publications(r);
       const seen = pubs.findIndex((x) => x.uid === publication);
       const d = this.drafts(r, actor);
@@ -802,7 +807,8 @@ export class Reviews {
       if (!request && !d.threads.length && !d.replies.length && !body && verdict === "comment") {
         throw new ReviewError("Nothing to send: no draft and no message.", 409);
       }
-      return writeRound(r, { author: actor, role, verdict, body, revision: lastRev(r).n, scope, drafts: true }).round;
+      const createPr = human && verdict === "approve" && scope !== "architecture" && input.createPrWhenReady === true;
+      return writeRound(r, { author: actor, role, verdict, body, revision: lastRev(r).n, scope, drafts: true, createPrWhenReady: createPr }).round;
     });
   }
 

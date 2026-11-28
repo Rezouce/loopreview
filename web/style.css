@@ -425,6 +425,10 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .dopts { display: flex; flex-direction: column; gap: 10px; }
 .dopt { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 12px; }
 .dopt .btn { justify-self: start; }
+.dapp { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+.dchk, .cprw { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.dchk input, .cprw input { margin: 0; }
+.cprw { margin-right: 6px; }
 .draise { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .draise .lsel { width: 52px; flex: none; }
 .dpicks { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

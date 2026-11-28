@@ -81,6 +81,12 @@ lr serve          # opens http://127.0.0.1:4747
 - Comments stay drafts until you submit, in one click and with no dialog: with comments,
   "Submit round" requests changes; with no comment, the button becomes "Approve review". If
   the owner is waiting for feedback on the architecture, the verdict is about the architecture.
+  Once you approved the publication on screen, it reads "Approved ✓"; once the review is ready,
+  "Create PR…". Approving comes with "Create the PR once ready", checked by default: the owner
+  then creates the PR as soon as the review is ready. Uncheck it to create the PR yourself.
+- A thread the owner marked fixed blocks the PR until whoever opened it (or you) resolves or
+  reopens it, whatever its kind and even after your approval: the header then shows
+  "N fixes to verify" instead of "ready for PR".
 - "Since my last round" shows only what changed since your last round. When you come back to
   a review after your round and something changed, it is already on, and the Code tab says so.
 - The first visit shows a short welcome card (dismiss it; the help, `?`, brings it back). Words

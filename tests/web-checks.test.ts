@@ -68,12 +68,14 @@ describe("checkedRows", () => {
   });
 
   it("leaves out the viewer, the owner, and reviewers who stopped without sending a round", () => {
-    const parts = [participant(owner), participant(tester, { mission: "Test the UI.", stopped: { at: "x", reason: "stopped" } }), participant(reader, { stopped: { at: "x", reason: "stopped" } })];
+    const parts = [participant(owner), participant(tester, { mission: "Test the UI.", stopped: { at: "x", reason: "relaunched" } }), participant(reader, { stopped: { at: "x", reason: "stopped" } })];
     const rows = checkedRows(view([round(me, { body: "Mine." }), round(bob, { body: "Bob checked it." }), round(tester, { body: "Done." })], parts));
     expect(rows.map((r) => [r.name, r.stopped, r.mission])).toEqual([
-      ["bob", false, null],
-      ["tester", true, "Test the UI."],
+      ["bob", null, null],
+      ["tester", "relaunched", "Test the UI."],
     ]);
+    // The row names the state as the header and History do (STATE_LABEL), not a plain "stopped".
+    expect(checksCardHTML(checkedRows(view([round(tester, { body: "Done." })], parts)))).toContain('<span class="mut">relaunched</span>');
     // A reviewer agent viewing the page does not see their own row.
     expect(checkedRows(view([round(tester, { body: "x" })], [participant(tester)], 2, tester))).toEqual([]);
   });

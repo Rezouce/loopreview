@@ -1,4 +1,6 @@
-import { atRoundLimit, displayName, humanVerdict, isHuman, lastPublication, onLastPublication, publications, ROUND_LIMIT_REACHED, voidedApproval } from "./approval.ts";
+import {
+  atRoundLimit, displayName, humanVerdict, isHuman, lastPublication, onLastPublication, orphanFixes, publications, ROUND_LIMIT_REACHED, voidedApproval,
+} from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, seenMark, type KeyRef } from "./keys.ts";
 import { reviewUrl } from "./projects.ts";
@@ -317,7 +319,7 @@ function renderContext(d: ContextData): string {
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
   const userApproval = s.humanApprover
-    ? `given (${s.humanApprover})`
+    ? `given (${s.humanApprover})${s.createPrWhenReady ? " · create the PR once ready" : " · they create the PR themselves, or ask you"}`
     : s.autoApprove
       ? "not needed (auto-approved: the user said they will not review)"
       : "required";
@@ -352,7 +354,7 @@ function renderContext(d: ContextData): string {
   if (!d.threads.length) o.push("", "None.");
   for (const t of d.threads) {
     const where = t.label ?? `${t.path} ${lineLabel({ start: t.line, end: t.endLine, side: t.side })}`;
-    o.push("", `### ${t.id} · ${where} · ${KIND_LABEL[t.kind]}${t.kind === "fix" ? " (blocking)" : ""} · ${STATUS_LABEL[t.status]}`);
+    o.push("", `### ${t.id} · ${where} · ${KIND_LABEL[t.kind]}${t.kind === "fix" || t.status === "fixed" ? " (blocking)" : ""} · ${STATUS_LABEL[t.status]}`);
     if (t.target) o.push(`Target: \`${t.target}\``);
     if (t.outdated) o.push("_Code changed since: the snippet is the one from when the thread was anchored._");
     if (t.snippet.length) {
@@ -448,9 +450,13 @@ function ownerNext(
     return last !== undefined && isHuman(last.author);
   });
   if (s.readyForPr && (human || !userAsks)) {
-    const text = human
-      ? "The review is ready for the PR. Create it (the branch must be pushed):"
-      : "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):";
+    const text = !human
+      ? "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):"
+      : s.createPrWhenReady
+        ? "The review is ready for the PR, and the user asked you to create it once ready: push the branch, check the PR " +
+          "and its description with --dry-run, then create it:"
+        : "The review is ready for the PR. The user approved without asking you to create it: they create it from the web UI, or ask you to. " +
+          "Do not create it unless they ask, and end your turn. When they ask (the branch must be pushed):";
     return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
   }
   if (s.awaitingUser && !userAsks) {
@@ -467,6 +473,22 @@ function ownerNext(
         "The agents approved: the PR now waits for the user's approval. Send the user the Web UI link so they can review in turn, " +
         "then end your turn: their round notifies you. If they tell you instead that they will not review, run:",
       command: `lr auto-approve --key ${k}`,
+      file: null,
+      example: null,
+    };
+  }
+  const orphans = orphanFixes(r);
+  if (orphans.length) {
+    const ids = orphans.map((x) => `T${x.thread.id}`).join(", ");
+    const who = [...new Set(orphans.map((x) => `${x.author} ${x.state === "relaunched" ? "was relaunched" : `is ${x.state}`}`))].join(", ");
+    const one = orphans.length === 1;
+    return {
+      text:
+        (s.needsHuman ? `Human decision needed: ${s.needsHuman}. ` : "") +
+        `${ids} ${one ? "is" : "are"} fixed, but nobody can verify ${one ? "it" : "them"}: ${who}, and only whoever opened a thread resolves it. ` +
+        `The review is not ready while a fix is not verified. Ask the user to verify ${one ? "it" : "them"} in the web UI (lr serve): ` +
+        `resolve if the fix is right, reopen otherwise. Do not start anything else, and end your turn. To check the state afterwards:`,
+      command: `lr resume --key ${k}`,
       file: null,
       example: null,
     };

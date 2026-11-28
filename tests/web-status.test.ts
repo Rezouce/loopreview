@@ -37,8 +37,10 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   maxRounds: 5,
   counts: { open: 0, fixed: 0, disputed: 0, resolved: 0 },
   blocking: 0,
+  toVerify: 0,
   approvedBy: [],
   humanApprover: null,
+  createPrWhenReady: false,
   needsHuman: null,
   readyForPr: false,
   awaitingUser: false,
@@ -369,7 +371,7 @@ describe("UI: submit button", () => {
   it("refuses to repeat an approval with nothing else to send, but still sends drafts and architecture approvals", () => {
     const approved = { approver: "alice", publication: 2 };
     expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...approved })).toEqual({
-      label: "Approve review",
+      label: "Approved ✓",
       verdict: "approve",
       refused: "You have already approved publication 2.",
     });
@@ -382,6 +384,15 @@ describe("UI: submit button", () => {
 
   it("applies to the architecture when the owner asked for it", () => {
     expect(sendPlan({ author: false, archRequested: true, threads: [], me, ...noApproval })).toEqual({ label: "Approve architecture", verdict: "approve", scope: "architecture" });
+  });
+
+  it("becomes Create PR… once the review is ready, unless drafts are left to send", () => {
+    const approved = { approver: "alice", publication: 2 };
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...approved, ready: true })).toEqual({ label: "Create PR…", pr: true });
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...noApproval, ready: true })).toEqual({ label: "Create PR…", pr: true });
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me, ...approved, ready: true }).label).toBe("Submit round");
+    const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
+    expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me, ...approved, ready: true }).label).toBe("Approve review");
   });
 
   it("lets the owner submit its reply, without a verdict", () => {

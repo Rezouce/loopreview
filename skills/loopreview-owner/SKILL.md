@@ -60,8 +60,14 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    - They tell you instead that they will not review: run `lr auto-approve --key K`, then go to
      step 7.
    A review created with `"autoApprove": true` skips this step.
-7. **Create the PR** when the context says "Ready for PR: yes".
+7. **Create the PR** when the context says "Ready for PR: yes" and the Next step tells you to
+   (the user checked "Create the PR once ready", or the review is auto-approved).
    Push the branch, then run `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
+   When the user approved without asking for it, the Next step says so: leave the PR to them, or
+   create it when they ask.
+   - A thread marked fixed blocks the PR until it is verified, even after the user's approval.
+     When its author no longer reviews, the Next step names it: ask the user to verify it in the
+     web UI (resolve or reopen), then end your turn.
 
 ## Your contact
 

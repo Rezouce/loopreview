@@ -511,14 +511,41 @@ describe("approval", () => {
     expect(asked.example).toMatchObject({ replies: [{ thread: "T1" }, { thread: "T2" }] });
     reviews.submit(c.review.id, human, { verdict: "approve" });
     const approved = buildContext(reviews, ownerRef(c));
-    expect(approved.data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
-    expect(approved.markdown).toContain(`- User's approval: given (${human.name})`);
+    expect(approved.data.next.text).toMatch(/^The review is ready for the PR\. The user approved without asking you to create it: .*Do not create it unless they ask/);
+    expect(approved.data.next.command).toBe(`lr create-pr --key ${c.key}`);
+    expect(approved.markdown).toContain(`- User's approval: given (${human.name}) · they create the PR themselves, or ask you`);
+    reviews.submit(c.review.id, human, { verdict: "approve", body: "Go.", createPrWhenReady: true });
+    const asked2 = buildContext(reviews, ownerRef(c));
+    expect(asked2.data.next.text).toMatch(/^The review is ready for the PR, and the user asked you to create it once ready/);
+    expect(asked2.markdown).toContain(`- User's approval: given (${human.name}) · create the PR once ready`);
     // The user's approval stays given when something else holds the PR back.
     repo.write("src/csv.ts", lines(21));
     repo.commit("not published");
     const held = buildContext(reviews, ownerRef(c));
     expect(held.data.summary.readyForPr).toBe(false);
     expect(held.markdown).toContain(`- User's approval: given (${human.name})`);
+  });
+
+  it("keeps a fix nobody verified blocking after the human's approve, and asks for the human when its author stopped", () => {
+    const c = create({ title: "Export CSV", manifest });
+    const r = join_(c, "works");
+    publish(r, { publication: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "suggest", body: "Name it better." }] });
+    const t = reviews.get(c.review.id).threads.at(-1)!;
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = better\n"));
+    const fix = repo.commit("rename");
+    publish(ownerRef(c), { replies: [{ thread: `T${t.id}`, action: "fixed", commit: fix, body: "Renamed." }] });
+    agents.stopReviewing(fresh(r));
+    reviews.approve(c.review.id, human, reviews.get(c.review.id).rounds.filter((x) => x.role === "author").at(-1)!.uid, "", true);
+    const s = summary(ownerRef(c));
+    expect(s).toMatchObject({ readyForPr: false, toVerify: 1, notReady: "1 fix to verify", createPrWhenReady: true });
+    const next = buildContext(reviews, ownerRef(c)).data.next;
+    expect(next.text).toMatch(new RegExp(`^T${t.id} is fixed, but nobody can verify it: works is stopped`));
+    expect(next.text).toContain("Ask the user to verify it in the web UI");
+    // The human resolves it from the UI: the review becomes ready, and the owner creates the PR.
+    reviews.reply(c.review.id, t.id, human, { action: "resolve", body: "" });
+    reviews.submit(c.review.id, human, { verdict: "approve", createPrWhenReady: true });
+    expect(summary(ownerRef(c))).toMatchObject({ readyForPr: true, toVerify: 0, createPrWhenReady: true });
+    expect(buildContext(reviews, ownerRef(c)).data.next.text).toMatch(/^The review is ready for the PR, and the user asked you to create it once ready/);
   });
 
   it("tells a branch behind the published head from a lost published head", () => {

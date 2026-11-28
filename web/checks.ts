@@ -1,7 +1,8 @@
-import type { Actor, ReviewView, Round, RoundCheck, Verdict } from "../src/core/model.ts";
+import type { Actor, Participant, ReviewView, Round, RoundCheck, Verdict } from "../src/core/model.ts";
 import { actorKey, sameActor } from "../src/core/approval.ts";
 import { CHECK_HOW_HINT, CHECK_HOW_LABEL } from "../src/core/checks.ts";
 import { roundLead } from "../src/core/lead.ts";
+import { STATE_LABEL } from "./status.ts";
 import { termAttrs, VERDICT_TERM } from "./terms.ts";
 import { avatar, VERDICT_CLASS, VERDICT_LABEL } from "./ui.ts";
 import { ago, esc, md, plural } from "./util.ts";
@@ -37,7 +38,8 @@ export interface CheckedRow {
   actor: Actor;
   name: string;
   mission: string | null;
-  stopped: boolean;
+  /** Why the reviewer no longer reviews (stopped, unreachable, relaunched, removed), null while it reviews. */
+  stopped: NonNullable<Participant["stopped"]>["reason"] | null;
   /** Null for a reviewer who joined but has not sent a round yet. */
   latest: CheckedRound | null;
   /** Their earlier rounds, newest first. */
@@ -81,7 +83,7 @@ export function checkedRows(v: ChecksView): CheckedRow[] {
     let row = rows.get(key);
     if (!row) {
       const p = a.pid ? participants.find((x) => x.pid === a.pid) : undefined;
-      row = { key, actor: a, name: p?.name ?? a.name, mission: p?.mission ?? null, stopped: !!p?.stopped, latest: null, earlier: [], recent: [] };
+      row = { key, actor: a, name: p?.name ?? a.name, mission: p?.mission ?? null, stopped: p?.stopped?.reason ?? null, latest: null, earlier: [], recent: [] };
       rows.set(key, row);
     }
     return row;
@@ -147,7 +149,7 @@ function recentHTML(e: CheckedRound): string {
 }
 
 function rowHTML(row: CheckedRow, open: boolean): string {
-  const name = `${avatar(row.actor, true)}<b class="cname">${esc(row.name)}</b>${row.stopped ? '<span class="mut">stopped</span>' : ""}`;
+  const name = `${avatar(row.actor, true)}<b class="cname">${esc(row.name)}</b>${row.stopped ? `<span class="mut">${STATE_LABEL[row.stopped]}</span>` : ""}`;
   const x = row.latest;
   if (!x) return `<li class="crow"><div class="srh">${name}<span class="mut">no round yet</span></div></li>`;
   const hidden = row.earlier.length - row.recent.length;

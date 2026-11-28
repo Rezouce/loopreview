@@ -1,6 +1,6 @@
 import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
-import { sameActor } from "../src/core/approval.ts";
+import { orphanFixes, sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
 import { pointTitle, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
@@ -280,6 +280,14 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
   if (waiting.length) {
     const ids = waiting.map((t) => `T${t.id}`).join(", ");
     out.push({ text: who === "owner" ? `${plural(waiting.length, "thread")} waiting for your answer (${ids})` : `${plural(waiting.length, "thread")} to verify (${ids})`, act: { jump: waiting[0]!.id } });
+  }
+  if (who === "human") {
+    // A fix whose author no longer reviews: only the human can verify it now, and it blocks the PR (ADR 0005).
+    const orphans = orphanFixes({ participants: v.review.participants, relaunchedAt: v.review.relaunchedAt, threads: v.threads }).filter((x) => !waiting.includes(x.thread));
+    if (orphans.length) {
+      const ids = orphans.map((x) => `T${x.thread.id}`).join(", ");
+      out.push({ text: `${plural(orphans.length, "fix", "fixes")} to verify, whose author no longer reviews (${ids})`, act: { jump: orphans[0]!.thread.id } });
+    }
   }
   if (v.drafts) out.push({ text: `${plural(v.drafts, "draft")} not submitted yet` });
   // The human's verdict wins (ADR 0005): it is always theirs to give on the code on screen, even when the

@@ -1,7 +1,11 @@
 # When a review is ready for the PR
 
 Readiness is decided on the owner's last publication only. The last human verdict wins (`approve`:
-ready, `changes`: not ready). Without one, the review needs at least one reviewer, every counted
+ready, `changes`: not ready), with one exception: a thread the owner marked fixed blocks readiness
+until it is verified, whatever its kind and even after the human's approve. A fix nobody verified is
+not ready: the thread's author resolves or reopens it, or the human does from the UI. When that author
+can no longer do it (stopped, unreachable, relaunched), the owner's next step says so and asks the
+human to verify. A removed reviewer's threads never block. Without a human verdict, the review needs at least one reviewer, every counted
 reviewer approving, no blocking or disputed thread, and the user's approval. The agents being done is
 not the end: an owner that read "ready" stopped expecting anything, and paused the contact that would
 have brought the user's comments. When only the user's approval is missing (`awaitingUser`), the owner
@@ -16,6 +20,14 @@ the confirmation was open, or since the page loaded), it is refused, because it 
 nobody reviewed. It is also refused on an architecture publication (ADR 0006), and while the human has
 drafts, since they would go out with it. These checks run under the lock that records the round. The decision card is offered even when the review is
 not ready, so the human can approve right away or relaunch reviewers that go round in circles.
+
+Every human approve carries a "Create the PR once ready" choice, checked by default, stored on the
+approval round (`createPrWhenReady: true`; missing reads as false, ADR 0011). Checked, the owner's next
+step, once the review is ready (right away, or later when the last blockers are cleared), tells it to
+create the PR with `lr create-pr --key K`. Unchecked, the owner is told the review is ready but leaves
+the PR to the human, or creates it when asked. The web UI's main button follows the human's state:
+"Submit round" with drafts, "Approve review", "Approved ✓" once they approved this publication, and
+"Create PR…" once the review is ready.
 
 The review is shown as ready (web UI, project counter) only when a PR can also be created from here:
 the branch exists and is not behind the published head. `lr create-pr` and the UI button share one
