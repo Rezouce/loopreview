@@ -502,6 +502,23 @@ describe("UI: Summary screen", () => {
     );
   });
 
+  it("stacks Subject, For you, Verification and Components in one column, the stale banner under the Subject", () => {
+    const mv = { ...manifest({ summary: "Exports the list.", attention, components, media: [{ id: "shot", title: "Screen", after: "a.png" }] }), behind: 2 };
+    const html = summaryHTML(ctx(view({ manifest: mv, files: [file("composer.json")] }), { hasDiagrams: true }));
+    const at = (s: string) => html.indexOf(s);
+    const blocks = [...html.matchAll(/data-block="([a-z-]+)"/g)].map((x) => x[1]);
+    expect(blocks).toEqual(["subject", "for-you", "verification", "components"]);
+    expect(at("<h1>Export CSV</h1>")).toBeLessThan(at('id="b-summary"'));
+    expect(at('id="b-summary"')).toBeLessThan(at("Described at revision"));
+    expect(at("Described at revision")).toBeLessThan(at('data-block="for-you"'));
+    expect(at("<b>For you:</b>")).toBeGreaterThan(at('data-block="for-you"'));
+    expect(at('id="b-attention-0"')).toBeLessThan(at('data-block="verification"'));
+    expect(at("Screen")).toBeGreaterThan(at('data-block="verification"'));
+    expect(at('data-block="components"')).toBeGreaterThan(at("Screen"));
+    expect(at("Architecture</button> tab")).toBeGreaterThan(at('data-block="components"'));
+    expect(html).not.toContain("sgrid");
+  });
+
   it("stays useful without a manifest", () => {
     const v = view({ files: [file("a.ts"), file("b.ts", true)], threads: [thread({ target: { type: "review" } })] });
     const html = summaryHTML(ctx(v));

@@ -226,7 +226,7 @@ export interface ManifestMedia {
   after?: string;
 }
 
-// Evidence that the change works (ADR 0031): a before/after (a media item of the manifest), a test that fails on the
+// Evidence that the change works (ADR 0032): a before/after (a media item of the manifest), a test that fails on the
 // base and passes on the branch, or a command run end to end.
 export type ProofKind = "media" | "test" | "command";
 export const PROOF_KINDS: ProofKind[] = ["media", "test", "command"];
@@ -326,7 +326,7 @@ export interface Manifest {
   details?: string;
   attention?: ManifestAttention[];
   media?: ManifestMedia[];
-  /** Evidence that the change works, shown first in the Summary's Verification block (ADR 0031). */
+  /** Evidence that the change works, shown first in the Summary's Verification block (ADR 0032). */
   proofs?: ManifestProof[];
   /** The project checks the owner ran (typecheck, build, tests), on one line under the proofs. */
   checks?: ManifestCheck[];

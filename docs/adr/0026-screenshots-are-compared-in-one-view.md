@@ -67,7 +67,7 @@ an open comment and a playing video elsewhere are left alone. Side by side does 
 loading an image redraws nothing unless it is empty or the pair can now slide; next to a video, it
 redraws nothing unless the image is empty.
 
-## Amended by ADR 0031
+## Amended by ADR 0032
 
 The media items are shown in the Summary's Verification block, as media proofs, in place of their own card.
 Each proof uses the comparator described above.

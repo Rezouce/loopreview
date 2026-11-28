@@ -136,7 +136,7 @@ function run(c: Check, o: Obj, key: string, p: string) {
   c.max(v, "output", rp, PROOF_OUTPUT_MAX, EXCERPT);
 }
 
-// Proofs (ADR 0031): ids unique, a media proof refers to a media item of the manifest (one proof per item), a test
+// Proofs (ADR 0032): ids unique, a media proof refers to a media item of the manifest (one proof per item), a test
 // proof gives the test and how it ran on the base and on the branch, a command proof the command.
 function validateProofs(c: Check, input: Obj, mediaIds: string[]) {
   const proofs = c.list(input, "proofs", "");

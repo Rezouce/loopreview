@@ -5,7 +5,7 @@ import { type MediaState, mediaBodyBox, NO_MEDIA_STATE } from "./overview.ts";
 import { commentBtn } from "./targets.ts";
 import { esc, md, plural } from "./util.ts";
 
-// The Summary's Verification block (ADR 0031): the proofs that the change works first (before/after, a test red on the
+// The Summary's Verification block (ADR 0032): the proofs that the change works first (before/after, a test red on the
 // base and green on the branch, a command run end to end), each with who reproduced it and a Comment button; then the
 // project checks on one discreet line, their output folded. Pure: review.ts passes the view and the thread blocks.
 

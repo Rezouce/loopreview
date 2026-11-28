@@ -86,7 +86,7 @@ export interface ContextData {
   missingCommits: string | null;
   attention: AttentionPointView[];
   toAnswer: number[];
-  /** The owner's proofs on the latest publication (ADR 0031), with who reproduced each. */
+  /** The owner's proofs on the latest publication (ADR 0032), with who reproduced each. */
   proofs: ContextProof[];
   /** The project checks the owner reported, on one line ("✓ typecheck  ✓ build"), or null. */
   projectChecks: string | null;

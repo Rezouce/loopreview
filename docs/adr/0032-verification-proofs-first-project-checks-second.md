@@ -37,7 +37,7 @@ that has no proof.
 
 ## The block
 
-The Summary shows a Verification block in place of the media card. The proofs come first, each in
+The Summary's Verification block (third of its four blocks, ADR 0031) shows them, in place of the media card. The proofs come first, each in
 its own frame: its title, its badges, a Comment button, then its body (the media comparator of ADR
 0026, the two runs side by side labelled with the base branch and "this branch", or the command and
 its output) and its threads. The project checks follow on one discreet line, `✓ typecheck  ✓ build

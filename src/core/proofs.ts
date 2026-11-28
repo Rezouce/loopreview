@@ -4,7 +4,7 @@ import type {
 } from "./model.ts";
 import { REPRODUCTION_RESULTS } from "./model.ts";
 
-// The Summary's Verification block (ADR 0031): the owner's proofs that the change works, first, then the project
+// The Summary's Verification block (ADR 0032): the owner's proofs that the change works, first, then the project
 // checks on one line. The owner provides both in the manifest; reviewers reproduce the proofs and say so in their
 // round (`reproduced`). Pure: used by the CLI, the snapshots and the web UI (ADR 0013).
 
