@@ -215,6 +215,9 @@ describe("UI: a decision answered at its home", () => {
     const free = choicePickerHTML(r, 0, { draft: null, sent: "Nobody", agreed: [], editable: true });
     expect(free).toContain('<div class="dopt2 dother sel">');
     expect(free).toContain('value="Nobody"');
+    // What the viewer is typing wins over the pick in "Other…", and a cleared field stays cleared.
+    expect(choicePickerHTML(r, 0, { draft: "Nobody", sent: null, typed: "Nobody at all", agreed: [], editable: true })).toContain('value="Nobody at all"');
+    expect(choicePickerHTML(r, 0, { draft: "Nobody", sent: null, typed: "", agreed: [], editable: true })).toContain('value=""');
     const typing = choicePickerHTML(r, 0, { draft: null, sent: null, typed: "Half typed", agreed: [], editable: true });
     expect(typing).toContain('value="Half typed"');
     expect(typing).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="0">');

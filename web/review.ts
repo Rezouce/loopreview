@@ -141,8 +141,11 @@ export function mountReview(
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     attOpen: new Set<number>(),
-    /** What the viewer typed in a decision's "Other…", by the point's index, until they choose it. */
-    otherText: new Map<number, string>(),
+    /**
+     * What the viewer typed in a decision's "Other…", by the point's index, until they choose it. The point's text
+     * goes with it: a new manifest that puts another point at that index does not inherit it.
+     */
+    otherText: new Map<number, { point: string; value: string }>(),
     shown: new Set<number>(),
     folds: {} as Record<string, boolean>,
     showResolved: false,
@@ -1146,7 +1149,7 @@ export function mountReview(
         anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
-        typed: S.otherText,
+        typed: typedOther(),
         expanded: S.comp,
       });
     } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
@@ -1827,6 +1830,14 @@ export function mountReview(
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
   }
 
+  /** The text typed in each decision's "Other…", for the points still at the index it was typed for. */
+  function typedOther(): Map<number, string> {
+    const att = S.data?.manifest?.current.data.attention ?? [];
+    const out = new Map<number, string>();
+    for (const [i, x] of S.otherText) if (att[i]?.text === x.point) out.set(i, x.value);
+    return out;
+  }
+
   /** Picks `text` on decision `i`: writes, rewrites or removes the viewer's choice draft (src/core/choice.ts). */
   async function pickChoice(i: number, text: string) {
     const d = S.data!;
@@ -1843,7 +1854,7 @@ export function mountReview(
       else await api.deleteThread(id, plan.tid);
       S.busy = false;
       await load();
-      toast(plan.op === "delete" ? "Back to the owner's choice" : "Your choice is a draft, sent with your next round");
+      toast(plan.op !== "delete" ? "Your choice is a draft, sent with your next round" : viewerChoices(d.threads, i, d.me).sent ? "Back to the choice you sent" : "Back to the owner's choice");
     } catch (err) {
       toast((err as Error).message, true);
     } finally {
@@ -2775,7 +2786,11 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
-    else if (el.matches("input.dother-in")) S.otherText.set(Number(el.dataset.i), el.value);
+    else if (el.matches("input.dother-in")) {
+      const i = Number(el.dataset.i);
+      const point = S.data?.manifest?.current.data.attention?.[i]?.text;
+      if (point !== undefined) S.otherText.set(i, { point, value: el.value });
+    }
     else if (el.matches("input[data-cpr]")) {
       // The same choice in the top bar and in the decision card.
       S.createPr = (el as HTMLInputElement).checked;

@@ -227,7 +227,7 @@ export function pickState(v: PickView, index: number, typed?: string): PickState
   return {
     draft: c.draft?.text ?? null,
     sent: c.sent?.text ?? null,
-    ...(typed ? { typed } : {}),
+    ...(typed !== undefined ? { typed } : {}),
     agreed: (v.attention?.[index]?.answers ?? []).filter((a) => a.answer === "verified").map((a) => a.name),
     editable: human && v.review.state === "open",
   };
@@ -251,7 +251,7 @@ export function choicePickerHTML(r: { options: string[]; choice: string | null }
     return `<button class="dopt2${sel ? " sel" : ""}" role="radio" aria-checked="${sel}" data-act="att-pick" data-i="${index}" data-o="${k}"${dis}><span class="ddot" aria-hidden="true"></span><span class="dtext">${esc(o.text)}</span>${tag}</button>`;
   });
   const none = r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>';
-  const otherRow = `<div class="dopt2 dother${other ? " sel" : ""}"><span class="ddot" aria-hidden="true"></span><input class="ta dother-in" data-i="${index}" value="${esc(other ? picked : (s.typed ?? ""))}" placeholder="Other…  write your own answer" aria-label="Other answer"${dis}><button class="btn sm" data-act="att-other" data-i="${index}"${dis}>Choose</button></div>`;
+  const otherRow = `<div class="dopt2 dother${other ? " sel" : ""}"><span class="ddot" aria-hidden="true"></span><input class="ta dother-in" data-i="${index}" value="${esc(s.typed ?? (other ? picked : ""))}" placeholder="Other…  write your own answer" aria-label="Other answer"${dis}><button class="btn sm" data-act="att-other" data-i="${index}"${dis}>Choose</button></div>`;
   const hint =
     s.draft !== null
       ? '<div class="dnone mut">Your choice is a draft, sent with your next round.</div>'
