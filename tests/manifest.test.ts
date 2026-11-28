@@ -94,13 +94,12 @@ describe("manifest validation", () => {
     expect(paths({ version: 1, attention: {} })).toEqual(["attention"]);
   });
 
-  it("accepts the three kinds of attention point, a risk by default", () => {
+  it("accepts decisions and risks, a risk by default", () => {
     const attention = [
       { kind: "decision", text: "Two columns from 1000px?", options: [" 1000px ", "1200px"], choice: "1000px " },
       { kind: "decision", level: "breaking", text: "Label a 0.x minor bump as minor?" },
       { kind: "risk", level: "risk", text: "composer.lock updates 59 packages." },
       { level: "unsure", text: "Written before kinds existed." },
-      { kind: "note", text: "Commits 3f771a4 and 7465b5b are shared with a sibling branch." },
     ];
     const { manifest, errors } = validateManifest({ version: 1, attention }, { requireReview: false });
     expect(errors).toEqual([]);
@@ -122,8 +121,9 @@ describe("manifest validation", () => {
       ],
     });
     expect(e.map((x) => `${x.path}: ${x.message}`)).toEqual([
-      "attention[0].kind: expected one of: decision, risk, note (got: \"question\")",
-      "attention[1].level: a note has no level: it asks nothing of the reviewers (use \"kind\": \"risk\" for something to check)",
+      "attention[0].kind: expected one of: decision, risk (got: \"question\")",
+      "attention[1].kind: the \"note\" kind is retired: write facts about the review itself (other branches, inherited commits, machine load) " +
+        "in the \"message\" of your next publication (lr publish --key), or in the \"description\" when creating the review",
       "attention[2].level: expected one of: risk, unsure, breaking (got: missing)",
       "attention[3].options: only a decision has options (add \"kind\": \"decision\")",
       "attention[3].choice: only a decision has choice (add \"kind\": \"decision\")",
@@ -137,10 +137,17 @@ describe("manifest validation", () => {
     ]);
   });
 
-  it("labels a thread on a decision or a note by its kind", () => {
+  it("still reads the retired note kind from a stored manifest, with no level", () => {
+    const attention = [{ kind: "note", text: "Commits 3f771a4 and 7465b5b are shared with a sibling branch." }];
+    expect(validateManifest({ version: 1, attention }, { requireReview: false, retiredKinds: true })).toEqual({ manifest: { version: 1, attention }, errors: [] });
+    expect(paths({ version: 1, attention: [{ kind: "note", level: "risk", text: "x" }] }, { ...env, retiredKinds: true })).toEqual(["attention[0].level"]);
+  });
+
+  it("labels a thread on a decision by its kind, and one on an old note as missing", () => {
     const k: Manifest = { version: 1, review: "code", attention: [{ kind: "decision" as const, text: "Which threshold?" }, { kind: "note" as const, text: "Parallel branch." }] };
     expect(targetLabel({ type: "attention", index: 0 }, k)).toBe("Attention point 0 (decision): Which threshold?");
-    expect(targetLabel({ type: "attention", index: 1 }, k)).toBe("Attention point 1 (note): Parallel branch.");
+    expect(targetExists(k, { type: "attention", index: 1 })).toBe(false);
+    expect(targetLabel({ type: "attention", index: 1, text: "Parallel branch." }, k)).toBe("Attention point 1: Parallel branch. (missing from the current manifest)");
   });
 
   it("checks the media: before or after, type, readable file, unique ids", () => {
@@ -168,6 +175,52 @@ describe("manifest validation", () => {
       "components[1].status",
       "components[1].dependsOn",
     ]);
+  });
+
+  it("accepts a component's sentence, its changes, its key files and the supporting flag", () => {
+    const components = [
+      {
+        id: "ready", name: "Readiness", status: "modified", summary: "The PR waits for the user's approval.",
+        changes: ["A review is ready once the user approved."], files: [{ path: ".\\src\\core\\approval.ts", note: "New readiness rule" }, "src/core/**"],
+        supporting: false,
+      },
+      { id: "tests", name: "Tests", status: "modified", files: ["tests/**"], supporting: true },
+    ];
+    const res = validateManifest({ version: 1, components }, env);
+    expect(res.errors).toEqual([]);
+    expect(res.manifest!.components![0]!.files![0]).toEqual({ path: "src/core/approval.ts", note: "New readiness rule" });
+    // A manifest written before these fields stays valid (ADR 0011).
+    expect(errorsOf({ version: 1, components: [{ id: "a", name: "A", status: "added", description: "Old.", files: ["a/**"] }] })).toEqual([]);
+  });
+
+  it("checks a component's key files, sentence, changes and supporting flag", () => {
+    const components = [
+      {
+        id: "a", name: "A", status: "added", supporting: "yes", changes: ["ok", ""],
+        files: [{ path: "src/*.ts", note: "x" }, { path: "src/a.ts" }, { path: "src/b.ts", note: "x", extra: 1 }, 3],
+      },
+    ];
+    expect(paths({ version: 1, components })).toEqual([
+      "components[0].changes[1]",
+      "components[0].files[0].path",
+      "components[0].files[1].note",
+      "components[0].files[2].extra",
+      "components[0].files[3]",
+      "components[0].supporting",
+    ]);
+  });
+
+  it("keeps a component short enough to scan, for what is published only", () => {
+    const long = {
+      id: "a", name: "A", status: "added",
+      summary: "x".repeat(161),
+      changes: ["a", "b", "c", "d", "e", "f".repeat(201)],
+      files: [{ path: "src/a.ts", note: "n".repeat(101) }],
+    };
+    const e = errorsOf({ version: 1, components: [long] });
+    expect(e.map((x) => x.path)).toEqual(["components[0].summary", "components[0].changes", "components[0].changes[5]", "components[0].files[0].note"]);
+    expect(e[0]!.message).toContain("one sentence");
+    expect(errorsOf({ version: 1, components: [long] }, { ...env, summaryRules: false })).toEqual([]);
   });
 
   it("checks the diagrams: nodes required, known component and endpoints", () => {
@@ -246,6 +299,7 @@ describe("glob patterns", () => {
     expect(componentOf(components, "src/models/a.ts")).toBe("model");
     expect(componentOf(components, "src/x.ts")).toBe("all");
     expect(componentOf(components, "README.md")).toBeNull();
+    expect(componentOf([{ id: "k", name: "K", status: "added", files: [{ path: "README.md", note: "x" }] }], "README.md")).toBe("k");
     expect(componentsTouched(components, ["README.md", "src/x.ts", "src/y.ts"])).toEqual(["all"]);
     expect(globToRegExp("src/**")).toBe(globToRegExp("src/**"));
   });

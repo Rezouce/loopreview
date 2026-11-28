@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, Manifest, ManifestView, ThreadView } from "../src/core/model.ts";
 import {
-  attentionByFile, attentionByGroup, attentionHTML, attentionThreads, pointCommentBtn, pointRefs, pointTitleHTML, stepLabel, threadState, undescribedFiles,
+  attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, attentionThreads, pointCommentBtn, pointRefs, pointTitleHTML, threadState, undescribedFiles,
 } from "../web/attention.ts";
 
 const data: Manifest = {
@@ -120,9 +120,29 @@ describe("UI: attention points in the code", () => {
     expect(pointCommentBtn(0)).not.toContain("data-at");
   });
 
-  it("gives the step of a component in the reading order", () => {
-    expect(stepLabel(mv(), "domain")).toBe("Step 2 of 3");
-    expect(stepLabel(mv(), "nope")).toBeNull();
+  it("places the points that cite a line or a symbol at that line", () => {
+    const m = mv({
+      current: {
+        ...mv().current,
+        data: {
+          ...data,
+          symbols: [{ path: "src/a.php", name: "A.run", line: 4, endLine: 9, tests: [] }],
+          attention: [
+            { level: "risk", text: "At a line.", refs: ["src/a.php:12", "deps"] },
+            { kind: "decision", text: "At a symbol.", refs: ["src/a.php#A.run"] },
+            { kind: "note", text: "A note stays out.", refs: ["src/a.php:12"] },
+            { level: "risk", text: "A whole file.", refs: ["src/a.php"] },
+          ],
+        },
+      },
+      symbols: [{ path: "src/a.php", start: 5, end: 10, outdated: false, tests: [] }],
+    });
+    const lines = attentionAtLines(m, files);
+    expect([...lines.get("src/a.php")!]).toEqual([
+      [12, [0]],
+      [5, [1]],
+    ]);
+    expect(lines.size).toBe(1);
   });
 
   it("marks the files that appeared since the manifest and that no component covers", () => {
@@ -164,7 +184,7 @@ describe("UI: kinds of attention point in the code", () => {
   };
   const m = mv({ current: { ...mv().current, data: kinds } });
 
-  it("recalls decisions next to the code they cite, never the owner's notes", () => {
+  it("recalls decisions next to the code they cite, never an old owner's note", () => {
     expect(attentionByGroup(m, view, files).get("deps")).toEqual([1, 2]);
     expect(attentionByFile(m, view, files, paths).get("composer.json")).toEqual([1, 2]);
   });

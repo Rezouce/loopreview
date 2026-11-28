@@ -39,7 +39,7 @@ export function pointKey(a: PointId): string {
   return [kind, a.level ?? "", flat(a.text), kind === "decision" ? flat(a.choice ?? "") : ""].join("\n");
 }
 
-// A note tells the reviewers something and asks nothing: it takes no answer. Decisions and risks do.
+// A note (a retired kind, still read from old manifests: ADR 0023) asks nothing: it takes no answer. Decisions and risks do.
 export const takesAnswer = (a: { kind?: AttentionKind }) => kindOf(a) !== "note";
 
 // What a round stores of the point it answers, so that the answer is found again in later manifests.

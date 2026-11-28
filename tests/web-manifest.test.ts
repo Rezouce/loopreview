@@ -65,6 +65,21 @@ describe("UI: review URLs", () => {
     expect(parseReviewHash("#/p/ab12")).toBeNull();
   });
 
+  it("keeps the zoomed component and the file opened from it, both ways", () => {
+    const comp = reviewHash("ab12", 3, "summary", { component: "ready" });
+    expect(comp).toBe("#/p/ab12/r/3/summary/c/ready");
+    expect(parseReviewHash(comp)).toEqual({ pid: "ab12", id: 3, tab: "summary", component: "ready" });
+    const code = reviewHash("ab12", 3, "code", { component: "ready", file: "src/core/approval.ts" });
+    expect(code).toBe("#/p/ab12/r/3/code/c/ready/f/src%2Fcore%2Fapproval.ts");
+    expect(parseReviewHash(code)).toEqual({ pid: "ab12", id: 3, tab: "code", component: "ready", file: "src/core/approval.ts" });
+    expect(canonicalHash(code)).toBeNull();
+    // A zoom belongs to its tab: elsewhere it is dropped.
+    expect(reviewHash("ab12", 3, "history", { component: "ready" })).toBe("#/p/ab12/r/3/history");
+    expect(parseReviewHash("#/p/ab12/r/3/history/c/ready")).toEqual({ pid: "ab12", id: 3, tab: "history" });
+    expect(canonicalHash("#/p/ab12/r/3/history/c/ready")).toBe("#/p/ab12/r/3/history");
+    expect(parseReviewHash("#/p/ab12/r/3/summary/c/%E0")).toEqual({ pid: "ab12", id: 3, tab: "summary" });
+  });
+
   it("writes the URL and picks the default tab", () => {
     expect(reviewHash("ab12", 3, "architecture")).toBe("#/p/ab12/r/3/architecture");
     expect(reviewHash("ab12", 3, null)).toBe("#/p/ab12/r/3");
@@ -174,6 +189,15 @@ describe("UI: references and targets", () => {
     });
     expect(classifyRef("src/comments/service.ts#Other", manifest, files)).toEqual({ kind: "file", path: "src/comments/service.ts", symbol: "Other" });
     expect(classifyRef("db/absent.sql", manifest, files)).toEqual({ kind: "text" });
+  });
+
+  it("links a line reference to its line, moved with the code when the server says so", () => {
+    expect(classifyRef("README.md:3", manifest, files)).toEqual({ kind: "file", path: "README.md", line: 3 });
+    const moved = { ...manifest, lines: { "src/old.ts:3": { path: "README.md", start: 7, end: 7, outdated: false }, "README.md:9": { path: "README.md", start: 9, end: 9, outdated: true } } };
+    expect(classifyRef("src/old.ts:3", moved, files)).toEqual({ kind: "file", path: "README.md", line: 7 });
+    // A line the commits since removed: the file is still cited, without a line.
+    expect(classifyRef("README.md:9", moved, files)).toEqual({ kind: "file", path: "README.md" });
+    expect(classifyRef("db/absent.sql:3", manifest, files)).toEqual({ kind: "text" });
   });
 
   it("identifies targets and their tab", () => {

@@ -9,12 +9,14 @@ format, not its content: reviewers judge whether it is true.
   it is built in `details`. See "Writing for a human" below.
 - When there is UI: a before and after screenshot of each screen touched, and a video for a
   transition or a flow.
-- When the branch touches more than a few files: the components and at least one diagram.
+- When the branch touches more than a few files: the components (see "Cutting components" below)
+  and at least one diagram.
 - In a `code` review: one symbol per function, method or class added or changed, with its tests
   and one explanation per test. Top-level code (a script) is a symbol too: name it after the
   file (`cli.js`).
 - Honest attention points, each of the right kind (see below): the decisions a human should
-  make, what is risky or breaks, and, apart, the notes about the review itself.
+  make, and what is risky or breaks. Facts about the review itself go in the publication
+  message, not in an attention point (see below).
 
 An `architecture` review has everything except `symbols`, and the branch may have no commit yet.
 A `code` review needs at least one commit.
@@ -31,8 +33,7 @@ A `code` review needs at least one commit.
     { "kind": "decision", "text": "Comments are shown oldest first. Newest first suits long threads better, but breaks the reading order of a discussion.",
       "options": ["Oldest first", "Newest first"], "choice": "Oldest first", "refs": ["comments"] },
     { "kind": "risk", "level": "risk", "text": "The migration drops the legacy_id column.", "refs": ["comments", "db/migrations/0042.sql"] },
-    { "kind": "risk", "level": "unsure", "text": "No pagination beyond 500 comments.", "refs": ["src/comments/service.ts#CommentService.list"] },
-    { "kind": "note", "text": "Another branch (feat/moderation) edits src/comments/service.ts at the same time: expect a merge." }
+    { "kind": "risk", "level": "unsure", "text": "No pagination beyond 500 comments.", "refs": ["src/comments/service.ts#CommentService.list"] }
   ],
   "media": [
     { "id": "article-page", "title": "Article page", "caption": "The list under the article.",
@@ -40,9 +41,15 @@ A `code` review needs at least one commit.
     { "id": "post-comment", "title": "Post a comment", "after": "shots/post-comment.webm" }
   ],
   "components": [
-    { "id": "comments", "name": "Comments", "status": "added", "description": "Model, service and routes.",
-      "files": ["src/comments/**", "src/models/comment.ts"], "dependsOn": ["articles", "users"] },
-    { "id": "articles", "name": "Article page", "status": "modified", "files": ["src/articles/*.tsx"] }
+    { "id": "comments", "name": "Comments", "status": "added",
+      "summary": "Readers post comments, checked before they are saved.",
+      "changes": ["A comment is refused when empty or longer than 2000 characters.", "The article page loads its comments with the article, in one query."],
+      "files": [{ "path": "src/comments/service.ts", "note": "Validates, then inserts the comment" }, "src/comments/**", "src/models/comment.ts"],
+      "dependsOn": ["articles", "users"] },
+    { "id": "articles", "name": "Article page", "status": "modified", "summary": "Shows the comments under the article.",
+      "files": ["src/articles/*.tsx"] },
+    { "id": "tests", "name": "Tests", "status": "added", "summary": "Covers validation and the comment list.",
+      "files": ["tests/**"], "supporting": true }
   ],
   "diagrams": [
     { "id": "domain", "title": "Data model",
@@ -65,7 +72,7 @@ A `code` review needs at least one commit.
 
 ## Writing for a human
 
-The Summary tab opens on "What changes": your `summary` first, then the review `description`
+The Summary tab opens on its Subject block, "What changes": your `summary` first, then the review `description`
 under "Context", then `details` folded under "How it's built". A human reads it in a few
 seconds, before any code. Each field has one job:
 
@@ -102,8 +109,9 @@ first sentences, become the lead and the rest is folded.
 - `version` (1) and `review` (`architecture` or `code`) are required. Everything else is optional.
 - `summary`: 300 characters at most, no code (`` `x` `` or a code block), file path or commit
   hash. `details`: markdown, not empty; a manifest with `details` needs a `summary`.
-- `attention[]`: `text` is required, and `kind` is `decision`, `risk` (the default) or `note`.
-  `refs` cites components, files or `path#Symbol`. Start `text` with one short sentence (120
+- `attention[]`: `text` is required, and `kind` is `decision` or `risk` (the default).
+  `refs` cites components, files, `path:line` or `path#Symbol`; a decision or a risk is shown in
+  the first component its refs cite. Start `text` with one short sentence (120
   characters at most) that says what the point is about: the UI shows it as the point's title and
   folds the rest, so a human scans the titles. Put the reasons, numbers and paths after it.
   - `risk`: something to check. `level` is required: `risk`, `unsure` or `breaking`.
@@ -113,11 +121,12 @@ first sentences, become the lead and the rest is folded.
     is the one you picked, which must be one of the options; leave `choice` out when you have no
     preference. `level` is optional (`breaking` for a choice that breaks something on purpose).
     The UI shows decisions first, under "To decide".
-  - `note`: a fact about the review itself, not about the code: other branches or agents
-    editing the same files, commits inherited from a base or a sibling branch, tests slowed down
-    by the machine load, a step you could not run here. A note has no `level`, takes no answer,
-    and the UI folds it under "Owner's notes". Process facts are always notes, never risks: a
-    risk that is not about the code wastes every reviewer's time.
+  - A fact about the review itself, not about the code (other branches or agents editing the
+    same files, commits inherited from a base or a sibling branch, tests slowed down by the
+    machine load, a step you could not run here) is not an attention point: write it in the
+    `description` when you create the review, or in the `message` of a later publication, which
+    the History tab shows. `lr` refuses the retired `note` kind. Never write a process fact as a
+    risk: a risk that is not about the code wastes every reviewer's time.
 
   Every reviewer must answer every decision and risk (verified, not verified, out of scope)
   before approving or requesting changes. An answer holds as long as the point's kind, level and
@@ -130,10 +139,13 @@ first sentences, become the lead and the rest is folded.
   10 MB and refuses above 100 MB, and warns about an empty PNG (one uniform color). Once published,
   paths become media ids in the manifest of your context: send them back unchanged to keep the media.
   See "Useful screenshots" below.
-- `components[]`: `id`, `name` and `status` (`added`, `modified`, `removed`) are required. The
-  order is the reading order, dependencies first. `files` holds glob patterns relative to the
-  repository root (`*` and `?` within a folder, `**` across folders). A file goes in the first
-  component that covers it.
+- `components[]`: `id`, `name` and `status` (`added`, `modified`, `removed`) are required. List
+  the main components first, dependencies first. `files` holds glob patterns relative to the
+  repository root (`*` and `?` within a folder, `**` across folders), and key files as
+  `{ "path": "…", "note": "…" }` (one path, no pattern; the note is 100 characters at most). A file
+  goes in the first component that covers it. `summary` is one sentence (160 characters at most),
+  `changes` 5 bullets at most (200 characters each), `supporting` is `true` or `false`. An old
+  `description` is still accepted: it is shown when `summary` is missing.
 - `diagrams[]`: `id`, `title` and `nodes` are required. `nodes[].status` is `added`, `modified`,
   `removed` or `unchanged`. `nodes[].component` must exist. `edges[]` link two nodes of the same
   diagram.
@@ -142,6 +154,26 @@ first sentences, become the lead and the rest is folded.
   the branch touches or breaks, with a range covering all its code: an undeclared test sends its file to "Outside
   components".
 - Ids are unique within each list, with no space or "/".
+
+## Cutting components
+
+A human reads a large branch through its components, at three zoom levels: the Summary shows one
+card per component (its name, file count, `summary` and the titles of its decisions and risks); a
+click expands it in place with its `changes`, its points with their actions and its files; "diff →"
+opens a file in the Code tab. Write each level for that reader:
+
+- A few main components (3 to 6), each a part a human can name: a feature, a screen, a CLI command,
+  a storage change. Not one per folder, and not one per file.
+- Mark tests, docs, skills and fixtures `"supporting": true`: they come after the main components,
+  under "Supporting".
+- `summary`: one sentence on what the component does for the user or the system, in words.
+- `changes`: the main changes, one per bullet, 2 to 5 of them. Not the list of files.
+- Key files: give a `note` only to the files a reviewer should open first, the ones where the change
+  happens (a few per component). Every other file stays a plain pattern: it is folded under
+  "follow-on edits" (imports, renames, small call-site changes).
+- Cite the component in an attention point's `refs` (its id, or one of its files, or `path:line`
+  for one line): the point is then shown in that component, with its actions, and at that line of
+  the diff. A point that cites no component stays in the Summary's own cards.
 
 ## Useful screenshots
 

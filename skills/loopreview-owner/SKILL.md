@@ -32,7 +32,10 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
    A human reads the summary first: write it for them, what changes for the user in 2 or 3
-   sentences with no code, and put how it is built in `details` (see manifest.md).
+   sentences with no code, and put how it is built in `details` (see manifest.md). For a branch of
+   more than a few files, cut a few main components, mark tests and docs as supporting, and give
+   each a one-sentence `summary`, its `changes` and a `note` on its key files only ("Cutting
+   components" in manifest.md).
    Add `"autoApprove": true` only if the user said they will not review the branch themselves: the
    agents' approval is then enough for the PR. Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
@@ -44,7 +47,9 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    file. Follow it. A point answered "not verified" is still open: check it yourself, or tell the
    user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
-   `dispute` with why, or a plain reply). Add a new manifest when the code changed notably.
+   `dispute` with why, or a plain reply). Add a new manifest when the code changed notably, and a
+   `message` for what the human should know about this publication (main merged in, commits
+   inherited from another branch, a step you could not run): it is not an attention point.
    - Answer every thread, duplicates included.
    - When two reviewers disagree, choose, and say why in both threads.
    - A thread that needs a decision only the user can make: ask the user before answering.

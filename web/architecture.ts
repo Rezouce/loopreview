@@ -1,5 +1,5 @@
 import type { DiagramNode, FileView, Manifest, ManifestComponent, ReviewView, ThreadView } from "../src/core/model.ts";
-import { componentOf } from "../src/core/manifest.ts";
+import { componentOf, componentSentence, filePattern } from "../src/core/manifest.ts";
 import { groupPaths } from "./code.ts";
 import { diagramSVG, DIAGRAM_MODES, layoutDiagram, layoutInput, STATUS_TEXT, type DiagramLayout, type DiagramMode } from "./diagram.ts";
 import { staleBanner } from "./overview.ts";
@@ -84,7 +84,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
       <span class="mut">· click a node for details and comments</span></div>`);
   }
   if (components.length) {
-    parts.push(`<section class="card"><h2>Components <span class="c">${components.length}</span> <span class="mut" style="text-transform:none;letter-spacing:0;font-weight:400">· in reading order</span></h2><div class="comps">${components
+    parts.push(`<section class="card"><h2>Components <span class="c">${components.length}</span></h2><div class="comps">${components
       .map((c, i) => {
         const n = componentPaths(ctx.view, c.id).length;
         const open = unresolvedOn(threads, { type: "component", id: c.id });
@@ -92,7 +92,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
         return `<div class="comp${on ? " on" : ""}" id="comp-${esc(c.id)}" data-act="comp" data-id="${esc(c.id)}" role="button" tabindex="0" aria-pressed="${on}"><div class="ch"><span class="mut">${i + 1}</span><span class="cname">${esc(c.name)}</span>
           ${statusPill(c.status)}${mv.changedComponents.includes(c.id) ? '<span class="pill k-warn" title="One of its files changed since the owner described it">changed since the description</span>' : ""}
           <span class="sp"></span><span class="mut">${plural(n, "file")}${open ? ` · ${plural(open, "thread")}` : ""}</span></div>
-          ${c.description ? `<div class="desc">${md(c.description)}</div>` : ""}</div>`;
+          ${componentSentence(c) ? `<div class="desc">${md(componentSentence(c))}</div>` : ""}</div>`;
       })
       .join("")}</div></section>`);
   }
@@ -110,8 +110,9 @@ function componentHTML(ctx: BlockCtx, c: ManifestComponent) {
   });
   const nodes = (m.diagrams ?? []).flatMap((d) => d.nodes.filter((n) => n.component === c.id).map((n) => ({ d, n })));
   return `<div class="pcomp"><div class="ch"><b>${esc(c.name)}</b>${statusPill(c.status)}${mv.changedComponents.includes(c.id) ? '<span class="pill k-warn">changed since the description</span>' : ""}</div>
-    ${c.description ? `<div class="desc">${md(c.description)}</div>` : ""}
-    ${c.files?.length ? `<div class="kv"><span class="k">Patterns</span><span>${c.files.map((f) => `<code class="ref">${esc(f)}</code>`).join("")}</span></div>` : ""}
+    ${componentSentence(c) ? `<div class="desc">${md(componentSentence(c))}</div>` : ""}
+    ${c.changes?.length ? `<ul class="cchg">${c.changes.map((x) => `<li>${md(x)}</li>`).join("")}</ul>` : ""}
+    ${c.files?.length ? `<div class="kv"><span class="k">Patterns</span><span>${c.files.map((f) => `<code class="ref">${esc(filePattern(f))}</code>`).join("")}</span></div>` : ""}
     ${deps.length ? `<div class="kv"><span class="k">Depends on</span><span>${deps.join("")}</span></div>` : ""}
     ${nodes.length ? `<div class="kv"><span class="k">Nodes</span><span>${nodes.map(({ d, n }) => `<button class="ref" data-act="node" data-dg="${esc(d.id)}" data-node="${esc(n.id)}" title="${esc(d.title)}">${esc(n.label ?? n.id)}</button>`).join("")}</span></div>` : ""}
     <div class="kv"><span class="k">Diff files</span><span>${files.length ? files.map((f) => `<button class="ref rf" data-act="ref-file" data-path="${esc(f)}">${esc(f)}</button>`).join("") : '<span class="mut">none</span>'}</span></div></div>`;

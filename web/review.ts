@@ -1,7 +1,7 @@
 import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
-import { targetExists, toTarget } from "../src/core/manifest.ts";
+import { componentSentence, targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
@@ -12,12 +12,13 @@ import {
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
-import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
+import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, undescribedFiles } from "./attention.ts";
+import { componentFileLines, pointHome } from "./components.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
 import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
-import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
+import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
 import { generalCardHTML, noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
@@ -78,11 +79,19 @@ export function mountReview(
   id: number,
   initialTab: Tab | null,
   navigate: (hash: string) => void,
+  initialZoom: RouteZoom = {},
 ) {
   const api = ctx.api;
   const base = `#/p/${ctx.pid}`;
   const S = {
     tab: initialTab as Tab | null,
+    /** The component expanded in place in the Summary (ADR 0031). */
+    comp: (initialTab === "summary" ? (initialZoom.component ?? null) : null) as string | null,
+    /** The file the Code tab was opened on from a component's "diff →": the breadcrumb leads back to the component. */
+    crumb: (initialTab === "code" && initialZoom.component && initialZoom.file ? { component: initialZoom.component, file: initialZoom.file } : null) as {
+      component: string;
+      file: string;
+    } | null,
     data: null as ReviewView | null,
     files: [] as FileState[],
     layout: readLayout(),
@@ -164,7 +173,13 @@ export function mountReview(
   /** Shows the asked tab, or the one that replaces it (Architecture without diagrams), and keeps the address in step. */
   function showTab(asked: Tab) {
     S.tab = tabShown(asked, hasDiagrams());
-    if (S.tab !== asked) history.replaceState(history.state, "", reviewHash(ctx.pid, id, S.tab));
+    if (S.tab !== asked) history.replaceState(history.state, "", reviewHash(ctx.pid, id, S.tab, zoomOf(S.tab)));
+  }
+  /** What the address says past the tab: the expanded component in the Summary, the breadcrumb's in the Code tab. */
+  function zoomOf(tab: Tab | null): RouteZoom {
+    if (tab === "summary" && S.comp) return { component: S.comp };
+    if (tab === "code" && S.crumb) return { ...S.crumb };
+    return {};
   }
   const visitNow = (): VisitPoint => ({ at: new Date().toISOString(), revision: S.data!.summary.revision });
   const openCount = () => threads().filter((t) => !t.draft && t.status !== "resolved").length;
@@ -238,6 +253,7 @@ export function mountReview(
     }
     render();
     if (diffEl) diffEl.scrollTop = keepScroll;
+    if (first && S.tab === "code" && S.crumb) void gotoCode(S.crumb.file);
     autoExpand();
     loadLocks();
   }
@@ -426,7 +442,6 @@ export function mountReview(
   function renderTop() {
     const d = S.data!;
     const s = d.summary;
-    const nv = d.files.filter((f) => f.viewed).length;
     const tot = d.files.length;
     const arch = ARCH_PILL[s.architecture.state];
     const pills = [
@@ -458,7 +473,7 @@ export function mountReview(
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
-      <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
+      ${crumbHTML()}
       <span class="sp"></span>
       ${viewMenuHTML({ open: S.menu, mode: d.codeGroups ? mode() : null, layout: S.layout, shown: layoutNow(), wrap: S.wrap, panel: S.panel, comments: openCount() })}`
           : `<span class="sp"></span>${
@@ -467,6 +482,14 @@ export function mountReview(
       }
     </div>`;
     if (refocus) app.querySelector<HTMLElement>(`#top ${refocus}`)?.focus();
+  }
+
+  /** "← Component › file": back to the component's card in the Summary, where the file was opened from (ADR 0031). */
+  function crumbHTML() {
+    const c = S.crumb;
+    const comp = c && S.data?.manifest?.current.data.components?.find((x) => x.id === c.component);
+    if (!c || !comp) return "";
+    return `<span class="ccrumb"><button class="lnk" data-act="crumb-back" title="Back to the component in the Summary">← ${esc(comp.name)}</button><span class="mut"> › </span><span class="mono" title="${esc(c.file)}">${esc(c.file.split("/").pop()!)}</span></span>`;
   }
 
   const note = () => {
@@ -508,7 +531,10 @@ export function mountReview(
     for (const sec of sections()) {
       let last: string | null = null;
       if (sec.id !== undefined) {
-        h += `<button class="tgrp" data-act="goto-grp" data-id="${esc(sec.id ?? "")}" title="Go to group"><span class="tgn">${esc(groupName(sec.id))}</span><span class="mut">${sec.files.length}</span></button>`;
+        const sentence = sec.id === null ? "" : componentSentence(S.data?.manifest?.current.data.components?.find((c) => c.id === sec.id) ?? {});
+        h += `<button class="tgrp" data-act="goto-grp" data-id="${esc(sec.id ?? "")}" title="Go to group"><span class="tgt"><span class="tgn">${esc(groupName(sec.id))}</span><span class="mut">${sec.files.length}</span></span>${
+          sentence ? `<span class="tgs">${esc(sentence)}</span>` : ""
+        }</button>`;
       }
       for (const fs of sec.files) {
         const f = fs.f;
@@ -553,16 +579,23 @@ export function mountReview(
         }</div></div>`;
     }
     const comps = d.manifest?.current.data.components ?? [];
-    const k = comps.findIndex((c) => c.id === id);
-    const c = comps[k];
+    const c = comps.find((x) => x.id === id);
     if (!c) return "";
     const changed = d.manifest!.changedComponents.includes(id)
       ? '<span class="pill k-warn" title="One of its files changed since the owner described it">changed since the description</span>'
       : "";
-    return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
-      <span class="sp"></span><span class="mut cstep">${esc(stepLabel(d.manifest!, id) ?? "")}</span>${
-        hasDiagrams() ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>` : ""
-      }</div></div>`;
+    // The component's banner: its level-2 content in compact form (ADR 0031); its points follow it.
+    const sentence = componentSentence(c);
+    const { key } = componentFileLines(d, id);
+    const keys = key.length
+      ? `<div class="cgk">${key.map((f) => `<button class="lnk" data-act="ref-file" data-path="${esc(f.path)}" title="${esc(f.path)}">${esc(f.path.split("/").pop()!)}</button><span class="mut">${esc(f.note ?? "")}</span>`).join("")}</div>`
+      : "";
+    return `<div class="cgroup${c.supporting ? " sup" : ""}" data-grp="${esc(id)}"><div class="cgh"><b>${esc(c.name)}</b>${statusPill(c.status)}${c.supporting ? '<span class="pill">supporting</span>' : ""}${changed}${count}
+      <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="Open the component in the Summary">Summary ↗</button>${
+        hasDiagrams() ? `<button class="lk" data-act="comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>` : ""
+      }</div>${sentence ? `<div class="cgd">${md(sentence)}</div>` : ""}${
+        c.changes?.length ? `<ul class="cchg">${c.changes.map((x) => `<li>${md(x)}</li>`).join("")}</ul>` : ""
+      }${keys}</div>`;
   }
 
   const layoutNow = () => shownLayout(S.layout, diffEl?.clientWidth ?? app.clientWidth);
@@ -574,6 +607,7 @@ export function mountReview(
     const blocks: [string, string][] = [];
     const secs = sections();
     const points = attentionPlaces(secs);
+    linePoints = points;
     const mv = S.data?.manifest;
     if (mv && mv.behind > 0 && S.files.length) blocks.push(["stale", `<div class="dstale">${staleBanner(mv)}</div>`]);
     for (const sec of secs) {
@@ -612,17 +646,34 @@ export function mountReview(
   }
 
   const undescribed = () => undescribedFiles(S.data?.manifest ?? null, grouping());
+  /** The points of the diff being drawn, so that each row can show the ones that cite its line. */
+  let linePoints: { html(key: string): string } | null = null;
 
   function attentionPlaces(secs: { id: string | null | undefined; files: FileState[] }[]) {
     const mv = S.data?.manifest;
     const at = new Map<string, number[]>();
     if (mv?.current.data.attention?.length) {
       const g = grouping();
+      // A point that cites a line is shown at that line, with its actions, when the line is in sight (ADR 0031).
+      const atLine = new Map<string, number[]>();
+      for (const [path, byLine] of attentionAtLines(mv, S.data!.files)) {
+        const fs = S.files.find((x) => x.f.path === path);
+        if (!fs || !rowsShown(fs) || !secs.some((sec) => sec.files.includes(fs))) continue;
+        for (const [line, list] of byLine) {
+          if (!fs.rows.some((r) => r.n === line && r.t !== "-")) continue;
+          at.set(`l:${fs.idx}:${line}`, list);
+          atLine.set(path, [...(atLine.get(path) ?? []), ...list]);
+        }
+      }
       if (secs.some((sec) => sec.id !== undefined)) {
         for (const [gid, list] of attentionByGroup(mv, g, S.data!.files)) at.set(`g:${gid ?? ""}`, list);
       } else {
         const order = secs.flatMap((sec) => sec.files.map((fs) => fs.f.path));
-        for (const [path, list] of attentionByFile(mv, g, S.data!.files, order)) at.set(`f:${path}`, list);
+        for (const [path, list] of attentionByFile(mv, g, S.data!.files, order)) {
+          // Shown at its line: not above the file too.
+          const rest = list.filter((i) => !atLine.get(path)?.includes(i));
+          if (rest.length) at.set(`f:${path}`, rest);
+        }
       }
     }
     const c = S.composer;
@@ -995,6 +1046,8 @@ export function mountReview(
         const at = S.symAt.get(k);
         if (at ? at.f === fs.idx && at.i === i : !!fs.syms.get(i)?.includes(k)) h += symPanelHTML(k);
       }
+      const row = fs.rows[i];
+      if (row && row.t !== "-" && row.n && linePoints) h += linePoints.html(`l:${fs.idx}:${row.n}`);
       for (const t of fs.anchors.get(i) ?? []) h += threadHTML(t);
       if (c && c.editId === undefined && c.f === fs.idx && c.b === i) h += composerHTML();
       const p = S.sending;
@@ -1084,6 +1137,7 @@ export function mountReview(
         anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
+        expanded: S.comp,
       });
     } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
     else doc.innerHTML = architectureHTML(bctx(), S.arch);
@@ -1647,8 +1701,7 @@ export function mountReview(
       const vis = visibleFiles();
       const k = vis.findIndex((x) => x.idx === f);
       const next = vis.slice(k + 1).find((x) => !x.f.viewed);
-      const n = S.data!.files.filter((x) => x.viewed).length;
-      toast(`${fs.f.path.split("/").pop()} viewed · ${n}/${S.files.length}`);
+      toast(`${fs.f.path.split("/").pop()} viewed`);
       gotoFile(next ? next.idx : f, !!next);
     }
   }
@@ -1744,14 +1797,32 @@ export function mountReview(
     openComposer({ ...s, kind, sugg });
   }
 
+  /** The component whose expanded card shows a target in the Summary: a component without diagrams, or a point that lives in one. */
+  function targetHome(t: ThreadTarget): string | null {
+    if (t.type === "component") return hasDiagrams() ? null : t.id;
+    if (t.type !== "attention" || !S.data) return null;
+    const a = S.data.manifest?.current.data.attention?.[t.index];
+    return a ? pointHome(a, S.data) : null;
+  }
+
   function go(tab: Tab) {
     S.tab = tab;
-    navigate(reviewHash(ctx.pid, id, tab));
+    navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
+  }
+
+  /** Expands a component in place in the Summary (level 2), or collapses it with null (ADR 0031). */
+  function openComponent(cid: string | null, focus?: string) {
+    S.comp = cid;
+    go("summary");
+    render();
+    const el = cid ? $(`#comp-${CSS.escape(cid)}`) : null;
+    if (focus) reveal($(focus));
+    else if (el) el.scrollIntoView({ block: "nearest" });
   }
 
   function reveal(el: HTMLElement | null) {
     if (!el) return;
-    // A target inside a closed fold (the owner's notes) is out of sight: open the folds around it.
+    // A target inside a closed fold is out of sight: open the folds around it.
     for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
     if (S.tab === "code") scrollToEl(el, 0, true);
     else el.scrollIntoView({ block: "center" });
@@ -1762,6 +1833,9 @@ export function mountReview(
 
   function jumpToTarget(t: ThreadView & { target: ThreadTarget }) {
     if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing && hasDiagrams()) S.arch.sel = t.target;
+    // A thread on a component, or on a point that lives in one, is read in that component's expanded card.
+    const home = targetHome(t.target);
+    if (home) S.comp = home;
     if (!S.wide) S.panel = false;
     // A thread on an attention point sits under its fold: open it, so the point is read with its thread.
     if (t.target.type === "attention") S.folds[pointFoldKey(t.target.index)] = true;
@@ -1774,6 +1848,8 @@ export function mountReview(
   async function gotoCode(path: string, line?: number) {
     const fs = S.files.find((x) => x.f.path === path);
     if (!fs) return toast(`${path} is not part of the diff.`, true);
+    // The breadcrumb names the file it was opened on: another file leaves it.
+    if (S.crumb && S.crumb.file !== path) S.crumb = null;
     if (!shownInDiff(path)) {
       S.mode = "files";
       toast("Test file read from its symbols: by-file view.");
@@ -1809,13 +1885,9 @@ export function mountReview(
     }
   }
 
-  /** A component link: the component in the architecture when the review has diagrams, its files in the Code tab otherwise. */
+  /** A "◇ Component" link opens the component's expanded card in the Summary (ADR 0031). */
   function showComponent(cid: string) {
-    if (!hasDiagrams()) return readComponent(cid);
-    S.arch.sel = { type: "component", id: cid };
-    go("architecture");
-    render();
-    [...app.querySelectorAll<HTMLElement>(".comp[id]")].find((x) => x.id === `comp-${cid}`)?.scrollIntoView({ block: "center" });
+    openComponent(cid, `#comp-${CSS.escape(cid)}`);
   }
 
   function threadStep(d: number) {
@@ -1885,7 +1957,10 @@ export function mountReview(
       const t = c.target;
       if ((t.type === "component" || t.type === "node") && hasDiagrams()) S.arch.sel = t;
       const tab = c.at ? "code" : targetTab(t, hasDiagrams());
-      if (S.tab !== tab) go(tab);
+      // A comment typed in a component's card stays out of sight while the card is collapsed: expand it again.
+      const home = tab === "summary" ? targetHome(t) : null;
+      if (home && S.comp !== home) S.comp = home;
+      if (S.tab !== tab || home) go(tab);
     } else {
       const mv = S.data!.manifest;
       const sym = c.test?.key ? Number(c.test.key.split(":")[0]) : null;
@@ -2374,6 +2449,30 @@ export function mountReview(
       case "ref-comp":
         showComponent(a.dataset.id!);
         break;
+      case "comp-open":
+        openComponent(a.dataset.id!);
+        $(`#comp-${CSS.escape(a.dataset.id!)} [data-act="comp-close"]`)?.focus();
+        break;
+      case "comp-close": {
+        const cid = a.dataset.id!;
+        openComponent(null);
+        $<HTMLElement>(`#comp-${CSS.escape(cid)}`)?.focus();
+        break;
+      }
+      case "comp-point":
+        openComponent(a.dataset.id!, `#b-attention-${Number(a.dataset.i)}`);
+        break;
+      case "comp-diff":
+        // Level 3: the file in the Code tab, with a breadcrumb back to the component.
+        S.crumb = { component: a.dataset.id!, file: a.dataset.path! };
+        await gotoCode(a.dataset.path!);
+        break;
+      case "crumb-back": {
+        const cid = S.crumb?.component ?? null;
+        S.crumb = null;
+        if (cid) openComponent(cid, `#comp-${CSS.escape(cid)}`);
+        break;
+      }
       case "ref-file":
         await gotoCode(a.dataset.path!, a.dataset.line ? Number(a.dataset.line) : undefined);
         break;
@@ -2778,7 +2877,7 @@ export function mountReview(
       renderStatus();
     };
     if (S.tab === "summary" || S.tab === "architecture") {
-      if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
+      if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act], .ccard[data-act]"))) {
         e.preventDefault();
         tg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
         return;
@@ -2860,14 +2959,22 @@ export function mountReview(
   void load(true);
 
   return {
-    setTab(tab: Tab | null) {
+    setRoute(tab: Tab | null, zoom: RouteZoom = {}) {
+      // The address leads: the back button collapses a component, or returns to the file a breadcrumb was on.
+      const comp = tab === "summary" ? (zoom.component ?? null) : S.comp;
+      const crumb = tab === "code" && zoom.component && zoom.file ? { component: zoom.component, file: zoom.file } : null;
+      const crumbMoved = (crumb?.file ?? null) !== (S.crumb?.file ?? null) || (crumb?.component ?? null) !== (S.crumb?.component ?? null);
+      const compMoved = comp !== S.comp;
+      S.comp = comp;
+      S.crumb = crumb;
       if (!S.data) {
         S.tab = tab;
         return;
       }
       const was = S.tab;
       showTab(tab ?? DEFAULT_TAB);
-      if (S.tab !== was) render();
+      if (S.tab === "code" && crumb && crumbMoved) void gotoCode(crumb.file);
+      else if (S.tab !== was || compMoved || crumbMoved) render();
     },
     onRemoteChange() {
       const typing = !!S.composer || !!S.reply || S.modal === "edit";
