@@ -67,8 +67,8 @@ lr serve          # opens http://127.0.0.1:4747
   - **For you**: what is left for you (decisions to make, threads to verify, files not viewed,
     drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers made the review
     ready) and what changed since your last visit, then the decisions the owner leaves to you
-    ("To decide", with the options and the owner's choice), the attention points with their
-    threads, and the owner's notes about the review itself (folded: they ask nothing of you).
+    ("To decide", with the options and the owner's choice), and the attention points with their
+    threads.
   - **Verification**: the screenshots and videos.
   - **Components**: when the manifest has diagrams, a link to them in the Architecture tab.
 
@@ -111,8 +111,9 @@ lr serve          # opens http://127.0.0.1:4747
   so no card repeats "no answer". A point judged by reviewers whose lr did not ask for answers yet
   says so in its fold ("not asked"). An agent reviewer
   cannot approve or request changes before answering every decision and risk; an answer holds
-  until the owner changes the point's kind, level, text or, for a decision, choice. Owner's notes
-  take no answer.
+  until the owner changes the point's kind, level, text or, for a decision, choice. Facts about the
+  review itself (other branches, inherited commits) go in the owner's publication message, not in
+  an attention point.
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
   the diff order), then "Outside components". Each component header gives its step in the
   reading order, and the decisions and risks that cite a component or a file are recalled at the top

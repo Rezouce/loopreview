@@ -30,8 +30,8 @@ rejecting the whole snapshot. An earlier lr reads the rounds without the field (
 it pushes again leaves out the answers it did not read; machines that already have those rounds keep
 theirs, since a merge never replaces a known round.
 
-Attention points later gained a kind (ADR 0023): owner's notes take no answer, and a decision is identified
-by its choice too.
+Attention points later gained a kind (ADR 0023): owner's notes (since retired) took no answer, and a decision
+is identified by its choice too.
 
 A human no longer finds the risks without an answer among the items of "For you": they read their state in
 one line at the top of the attention points, and a point judged with an lr from before this rule says so
