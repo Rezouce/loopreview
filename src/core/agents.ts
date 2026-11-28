@@ -15,6 +15,8 @@ import { markRun, markSeen, resolveKey, saveKey, updateNotify, type KeyRef } fro
 import { ReviewError, type Reviews } from "./reviews.ts";
 import { newUid, writeRound, type NewReply, type NewThread } from "./rounds.ts";
 import { roundIssues } from "./turn.ts";
+import { isObj, type Obj, show } from "./json.ts";
+import { shortSha } from "./text.ts";
 
 export class PublishError extends ReviewError {
   constructor(readonly errors: ManifestIssue[]) {
@@ -22,9 +24,6 @@ export class PublishError extends ReviewError {
   }
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
-const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
 const iso = () => new Date().toISOString();
 
 const CREATE_FIELDS = ["title", "base", "description", "autoApprove", "manifest"];
@@ -109,7 +108,7 @@ function checkName(name: string | undefined): string | undefined {
   return n;
 }
 
-export const MISSION_MAX = 2000;
+const MISSION_MAX = 2000;
 function checkMission(mission: string | undefined): string | undefined {
   if (mission === undefined) return undefined;
   const m = mission.trim();
@@ -277,7 +276,7 @@ export class Agents {
     const publishedHead = r.revisions.find((x) => x.n === publishedRevision(r))!.head;
     if (headSha !== publishedHead && g.hasCommit(this.root, publishedHead) && g.isAncestor(this.root, headSha, publishedHead)) {
       throw new ReviewError(
-        `The local branch ${branch} (${headSha.slice(0, 8)}) is behind the published head (${publishedHead.slice(0, 8)}): ` +
+        `The local branch ${branch} (${shortSha(headSha)}) is behind the published head (${shortSha(publishedHead)}): ` +
           `publishing now would move the review back. ${behindAdvice(publishedHead)}`,
         409,
       );
@@ -286,7 +285,7 @@ export class Agents {
       const last = lastPublication(r);
       throw new ReviewError(
         `Nothing to publish: no manifest, no reply and no commit since publication ${pubs.length}` +
-          `${last ? ` (revision ${last.revision}, ${publishedHead.slice(0, 8)})` : ""}.`,
+          `${last ? ` (revision ${last.revision}, ${shortSha(publishedHead)})` : ""}.`,
         409,
       );
     }
@@ -612,7 +611,6 @@ export function behindAdvice(publishedHead: string): string {
   );
 }
 
-export { manifestOfPublication };
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 

@@ -10,13 +10,12 @@ import { withImagePaths } from "./mediaref.ts";
 import { checksLine, proofsOf, proofState } from "./proofs.ts";
 import type { AttentionPointView, ProofKind, ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
-import { behindAdvice, manifestOfPublication, STOP_LABEL } from "./agents.ts";
-import { ANSWER_LABEL, attentionPoints } from "./attention.ts";
+import { behindAdvice, STOP_LABEL } from "./agents.ts";
+import { ANSWER_LABEL, attentionPoints, manifestOfPublication } from "./attention.ts";
 import { ownerAnswered, waitingFor } from "./turn.ts";
+import { fence, oneLine, plural, shortSha } from "./text.ts";
 
 const STATUS_LABEL: Record<ThreadStatus, string> = { open: "open", fixed: "fixed according to the owner", disputed: "disputed", resolved: "resolved" };
-const short = (sha: string) => sha.slice(0, 8);
-const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
 const demote = (md: string) => md.replace(/^(#{1,4}) /gm, "##$1 ");
 
 export interface ContextThread {
@@ -62,12 +61,12 @@ export function withoutRoundLimit(s: ReviewSummary): ContextSummary {
   return { ...rest, needsHuman, reviewers: reviewers.map(({ rounds: _r, ...x }) => x) };
 }
 
-export const NOTHING_NEW =
+const NOTHING_NEW =
   "Nothing new since your last call with this key. If a notification woke you, it is about something you already handled " +
   "(notifications sent while you were busy arrive late): if you already did what follows, end your turn with one short line, " +
   "and keep your contact working: the human can still comment. Otherwise:";
 
-export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
+const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 
 export interface ContextData {
   review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string; url: string };
@@ -274,7 +273,6 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   return { markdown: renderContext(data), data };
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const stateOf = (v: ContextReviewer) => `${v.state === "active" ? "active" : STOP_LABEL[v.state]}${v.counted ? "" : ", no longer counted"}`;
 const verdictOf = (v: ContextReviewer) => (v.verdict ? VERDICT_LABEL[v.verdict].toLowerCase() : "no verdict on the latest publication");
 const roundsOf = (v: ContextReviewer, max?: number) => `${v.rounds ?? 0}/${max} rounds`;
@@ -373,7 +371,7 @@ function renderContext(d: ContextData): string {
   if (d.unchanged !== null) o.push(`- Since your last call with this key: ${d.unchanged ? "nothing new" : "new activity"}`);
   o.push(
     `- Publications: ${s.round}${d.you.role === "owner" ? ` · round limit: ${s.maxRounds} per reviewer` : ""} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
-      `revision ${d.published.revision} (${short(d.published.head)})`,
+      `revision ${d.published.revision} (${shortSha(d.published.head)})`,
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
   const userApproval = s.humanApprover
@@ -421,7 +419,7 @@ function renderContext(d: ContextData): string {
       o.push(`${fence(code)}${langOf(t.path)}`, code, fence(code));
     }
     for (const c of t.comments) {
-      const action = c.action ? ` [${ACTION_LABEL[c.action as keyof typeof ACTION_LABEL]}${c.fixedIn ? ` in ${short(c.fixedIn)}` : ""}]` : "";
+      const action = c.action ? ` [${ACTION_LABEL[c.action as keyof typeof ACTION_LABEL]}${c.fixedIn ? ` in ${shortSha(c.fixedIn)}` : ""}]` : "";
       o.push(`- **${c.author}**${action}: ${c.body.replace(/\n/g, "\n  ")}`);
       if (c.suggestion !== undefined) o.push(`  Proposed change:`, `  ${fence(c.suggestion)}`, ...c.suggestion.split("\n").map((l) => `  ${l}`), `  ${fence(c.suggestion)}`);
     }
@@ -456,8 +454,6 @@ const manifestExample = (review: ReviewType) =>
         ],
       }
     : { version: 1, review: "architecture", summary: "The current manifest above, fixed.", components: ["… (fixed)"] };
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function stalledHint(publication: number, running: ContextReviewer[]): string {
   if (!running.length) return "";

@@ -5,7 +5,7 @@ import { avatar, KIND_LABEL, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
 import { esc, plural } from "./util.ts";
 
 /** Most urgent first: a disputed thread waits for a human, an open one for the owner. */
-export const STATUS_ORDER: ThreadStatus[] = ["disputed", "open", "fixed", "resolved"];
+const STATUS_ORDER: ThreadStatus[] = ["disputed", "open", "fixed", "resolved"];
 
 export type ThreadFilter = "all" | "waiting" | ThreadStatus;
 const FILTERS: ThreadFilter[] = ["all", "waiting", ...STATUS_ORDER];
@@ -15,7 +15,7 @@ const FILTERS: ThreadFilter[] = ["all", "waiting", ...STATUS_ORDER];
  * except those that still fit in the remaining rows. Their titles are the summary of the discussion, so a finished review
  * keeps them in sight.
  */
-export const ROWS_SHOWN = 8;
+const ROWS_SHOWN = 8;
 const TITLE_MAX = 90;
 /** A period after these does not end a sentence. */
 const ABBREVIATION = /(^|[\s(])(e\.g|i\.e|etc|vs|cf|approx)$/i;
@@ -75,7 +75,7 @@ export function waitsForViewer(review: { participants: Participant[]; threads: T
   return (t) => !t.draft && (mine.has(t.id) || (!me.agent && t.status === "disputed"));
 }
 
-export const filterKey = (me: Actor) => `loopreview.threadFilter.${me.pid ?? me.name}`;
+const filterKey = (me: Actor) => `loopreview.threadFilter.${me.pid ?? me.name}`;
 
 export function readThreadFilter(me: Actor, storage: () => Storage | undefined = () => globalThis.localStorage): ThreadFilter {
   try {
@@ -122,7 +122,7 @@ export interface ThreadListInput {
   showResolved: boolean;
 }
 
-export const threadPlace = (t: ThreadView, m: Manifest | null) => (t.target ? targetShort(t.target, m) : `${t.pos.path}:${t.pos.start}`);
+const threadPlace = (t: ThreadView, m: Manifest | null) => (t.target ? targetShort(t.target, m) : `${t.pos.path}:${t.pos.start}`);
 
 const FILTER_LABEL: Record<ThreadFilter, string> = { all: "All", waiting: "Waiting for me", ...STATUS_LABEL };
 

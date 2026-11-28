@@ -1,7 +1,6 @@
-import type { FileView, ManifestMedia, ManifestView, ThreadTarget } from "../src/core/model.ts";
+import type { FileView, ManifestMedia, ManifestView } from "../src/core/model.ts";
 import { extOf, LINE_REF } from "../src/core/manifest.ts";
-import { commentBtn } from "./targets.ts";
-import { esc, md, plural } from "./util.ts";
+import { esc, plural } from "./util.ts";
 
 export type RefTarget =
   | { kind: "component"; id: string; name: string }
@@ -52,6 +51,8 @@ const sideLabel = (side: MediaSide) => (side === "before" ? "Before" : "After");
 const sideAlt = (m: ManifestMedia, side: MediaSide) => `${m.title} (${sideLabel(side).toLowerCase()})`;
 
 export type MediaSide = "before" | "after";
+const SIDES = ["before", "after"] as const;
+
 export interface LightboxShot {
   side: MediaSide;
   label: string;
@@ -60,7 +61,7 @@ export interface LightboxShot {
 }
 
 export function lightboxShots(m: ManifestMedia, mediaUrl: (mediaId: string) => string): LightboxShot[] {
-  return (["before", "after"] as const).flatMap((side) => {
+  return SIDES.flatMap((side) => {
     const mid = m[side];
     return mid && !isVideo(mid) ? [{ side, label: sideLabel(side), src: mediaUrl(mid), alt: sideAlt(m, side) }] : [];
   });
@@ -111,8 +112,6 @@ export function frameWidth(infos: (MediaInfo | undefined)[]): number | null {
   const ws = infos.filter((i): i is MediaInfo => !!i && i.w > 0).map((i) => i.w);
   return ws.length ? Math.max(...ws) : null;
 }
-
-const SIDES = ["before", "after"] as const;
 
 function shotHTML(m: ManifestMedia, side: MediaSide, url: string, info: MediaInfo | undefined) {
   const alt = sideAlt(m, side);
@@ -199,20 +198,4 @@ export function mediaBodyHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => s
 export function mediaBodyBox(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState = NO_MEDIA_STATE): string {
   const body = mediaBodyHTML(m, mediaUrl, st);
   return `<div class="mbody" data-mbody="${esc(m.id)}" data-fp="${fingerprint(body)}">${body}</div>`;
-}
-
-export function mediaCardHTML(
-  media: ManifestMedia[],
-  block: (target: ThreadTarget) => string,
-  mediaUrl: (mediaId: string) => string,
-  st: MediaState = NO_MEDIA_STATE,
-): string {
-  return `<section class="card"><h2>Screenshots and videos <span class="c">${media.length}</span></h2>${media
-    .map((x) => {
-      const target = { type: "media" as const, id: x.id };
-      return `<figure class="media" id="b-media-${esc(x.id)}"><div class="bh"><h3>${esc(x.title)}</h3><span class="sp"></span>${commentBtn(target)}</div>
-        ${mediaBodyBox(x, mediaUrl, st)}
-        ${x.caption ? `<figcaption class="desc">${md(x.caption)}</figcaption>` : ""}${block(target)}</figure>`;
-    })
-    .join("")}</section>`;
 }

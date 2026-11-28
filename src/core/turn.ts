@@ -7,7 +7,7 @@ export type Party = "owner" | "reviewer";
 
 const ownerPid = (r: Pick<Review, "participants">) => r.participants?.find((p) => p.role === "owner")?.pid;
 
-export const lastWord = (t: Pick<Thread, "comments">): Actor | null => t.comments.filter((c) => !c.draft).at(-1)?.author ?? null;
+const lastWord = (t: Pick<Thread, "comments">): Actor | null => t.comments.filter((c) => !c.draft).at(-1)?.author ?? null;
 
 export function ownerAnswered(r: Pick<Review, "participants">, t: Pick<Thread, "comments">): boolean {
   const pid = ownerPid(r);
@@ -30,7 +30,6 @@ export function waitingFor(r: Turn, me: Actor): Thread[] {
   return r.threads.filter((t) => waitsFor(r, t) === "reviewer" && sameActor(t.author, me));
 }
 
-export { blockingCount, isBlocking } from "./approval.ts";
 
 export interface RoundInput {
   verdict: Verdict;
@@ -98,7 +97,7 @@ export function draftsOf<T extends Thread>(threads: T[], actor: Actor): Drafts<T
   return { threads: threads.filter((t) => t.draft && sameActor(t.author, actor)), replies };
 }
 
-export const asksForFix = (d: Drafts) =>
+const asksForFix = (d: Drafts) =>
   d.threads.some((t) => t.kind === "fix") || d.replies.some((x) => x.thread.kind === "fix" && x.comment.action === "reopen");
 
 export const hasComments = (d: Drafts) => d.threads.length > 0 || d.replies.some((x) => x.comment.action !== "resolve");

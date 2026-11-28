@@ -5,6 +5,7 @@ import { reproducedLine } from "./proofs.ts";
 import { pointLabel, TARGET_SECTIONS, targetLabel, targetSection } from "./manifest.ts";
 import { withImagePaths } from "./mediaref.ts";
 import type { Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, Participant, ProofReproduction, Review, Round, RoundCheck, RoundScope, Thread, ThreadPosition, ThreadTarget, Verdict } from "./model.ts";
+import { fence } from "./text.ts";
 
 export type Placer = (t: Thread) => Pick<ThreadPosition, "path" | "start" | "end" | "side" | "outdated">;
 const anchor: Placer = (t) => ({ path: t.path, start: t.start, end: t.end, side: t.side, outdated: false });
@@ -39,7 +40,6 @@ export const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase(
 export const lineLabel = (t: Pick<Thread, "start" | "end" | "side">) =>
   (t.start === t.end ? `L${t.start}` : `L${t.start}-${t.end}`) + (t.side === "old" ? " (old version)" : "");
 
-const fence = (s: string) => (s.includes("```") ? "~~~~" : "```");
 
 export interface FeedbackInput {
   review: Pick<Review, "id" | "title" | "base" | "head"> & { participants?: Participant[] };

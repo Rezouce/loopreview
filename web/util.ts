@@ -168,4 +168,4 @@ export function projectLabel(p: { id: string; name: string; path: string }, all:
   return folder ? `${p.name} (${folder})` : p.name;
 }
 
-export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+export { plural } from "../src/core/text.ts";

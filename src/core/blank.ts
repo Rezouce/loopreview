@@ -2,11 +2,11 @@
 // decode) and the web UI (any image, read back from a canvas). See ADR 0026.
 
 /** Two pixels whose channels all differ by at most this much look the same. */
-export const BLANK_TOLERANCE = 24;
+const BLANK_TOLERANCE = 24;
 /** An image is blank when at most this share of its pixels differs from its dominant color. */
 export const BLANK_MAX_SHARE = 0.005;
 /** Pixels looked at, at most: a grid sample keeps a 4K screenshot cheap. */
-export const BLANK_SAMPLES = 1 << 18;
+const BLANK_SAMPLES = 1 << 18;
 
 /**
  * The share of pixels (0 to 1) that differ from the image's dominant color by more than

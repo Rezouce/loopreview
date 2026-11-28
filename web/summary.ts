@@ -1,15 +1,14 @@
 import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ManifestAttention, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
-import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
+import { answerLabel } from "../src/core/attention.ts";
 import { orphanFixes, sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
 import { pointTitle, summaryLead } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
-import { classifyRef } from "./overview.ts";
 import { componentsHTML, pointHomes } from "./components.ts";
 import { answersHTML } from "./answers.ts";
-import { choicePickerHTML, decisionOptions, pickState, pointCommentBtn, pointTitleHTML } from "./attention.ts";
+import { choicePickerHTML, pickState, pointCommentBtn, pointTitleHTML } from "./attention.ts";
 import { choiceDraft } from "../src/core/choice.ts";
-import { type MediaState, refHTML, staleBanner } from "./overview.ts";
+import { classifyRef, type MediaState, refHTML, staleBanner } from "./overview.ts";
 import { verificationHTML } from "./verification.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
@@ -24,7 +23,6 @@ export type SummaryView = Pick<ReviewView, "me" | "review" | "summary" | "files"
 
 // ---- Attention points ----
 
-export { ANSWER_LABEL, type AttentionAnswer };
 const ANSWER_CLASS: Record<AttentionAnswer, string> = { verified: "k-ok", "not-verified": "k-warn", "out-of-scope": "k-none" };
 
 /**
@@ -32,7 +30,7 @@ const ANSWER_CLASS: Record<AttentionAnswer, string> = { verified: "k-ok", "not-v
  * human, the owner) sees the reviewers' answers summed up: not verified as soon as one reviewer says so, then
  * verified as soon as one verified it, then out of scope; null while nobody answered.
  */
-export function attentionAnswer(view: SummaryView, index: number): AttentionAnswer | null {
+function attentionAnswer(view: SummaryView, index: number): AttentionAnswer | null {
   const p = view.attention?.[index];
   if (!p?.answers.length) return null;
   const mine = view.me.pid ? p.answers.find((a) => a.pid === view.me.pid) : undefined;
@@ -42,7 +40,7 @@ export function attentionAnswer(view: SummaryView, index: number): AttentionAnsw
 }
 
 /** An attention point still asks something of the viewer until they answer it, unless they verified it or ruled it out. */
-export const attentionPending = (a: AttentionAnswer | null) => a === null || a === "not-verified";
+const attentionPending = (a: AttentionAnswer | null) => a === null || a === "not-verified";
 
 /** The kinds the Summary shows: an owner's note, a retired kind (ADR 0023), is not shown, even from an old manifest. */
 type ShownKind = Exclude<AttentionKind, "note">;
@@ -56,7 +54,6 @@ export interface AttentionRow {
   options: string[];
   choice: string | null;
   threads: { id: number; status: ThreadStatus }[];
-  /** Always null for a note: it takes no answer. */
   answer: AttentionAnswer | null;
   /** The reviewers who judged the point before answers were required (see attention.ts). */
   unasked: string[];
@@ -93,9 +90,7 @@ function row(v: SummaryView, a: ManifestAttention, index: number, kind: ShownKin
  * decision as it was does not ask again.
  */
 export function decisionPending(v: SummaryView, r: Pick<AttentionRow, "index">): boolean {
-  const mine = myAnswer(v, r.index);
-  if (mine) return false;
-  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && !t.pos.missing && sameActor(t.author, v.me))) return false;
+  if (myAnswer(v, r.index) || sentThreadOn(v, r.index)) return false;
   // A pick of theirs answers it, though still a draft: going back to the owner's choice is the way to undo it.
   if (choiceDraft(v.threads, r.index, v.me)) return false;
   const since = v.attention?.[r.index]?.since ?? v.manifest?.current.at;
@@ -104,26 +99,27 @@ export function decisionPending(v: SummaryView, r: Pick<AttentionRow, "index">):
 
 const myAnswer = (v: SummaryView, index: number) => (v.me.pid ? v.attention?.[index]?.answers.find((a) => a.pid === v.me.pid) : undefined);
 
+const sentThreadOn = (v: SummaryView, index: number) =>
+  threadsOn(v.threads, { type: "attention", index }).some((t) => !t.draft && !t.pos.missing && sameActor(t.author, v.me));
+
 /** The rows split as the Summary shows them: decisions first, then risks. */
-export function rowsByKind(rows: AttentionRow[]): Record<ShownKind, AttentionRow[]> {
+function rowsByKind(rows: AttentionRow[]): Record<ShownKind, AttentionRow[]> {
   return { decision: rows.filter((r) => r.kind === "decision"), risk: rows.filter((r) => r.kind === "risk") };
 }
 
-export { decisionOptions };
 
 /**
  * Whether the viewer answered a decision or a risk: a thread of theirs sent on its current form, their own answer as an
  * agent reviewer, or, on a decision, a pick or a round sent since it took its current form (decisionPending). A draft
  * comment is not an answer until it is sent. Not answering is not a task left: a human who does not act agrees.
  */
-export function pointAnswered(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): boolean {
+function pointAnswered(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): boolean {
   if (r.kind === "decision") return !decisionPending(v, r);
-  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && !t.pos.missing && sameActor(t.author, v.me))) return true;
-  return !!myAnswer(v, r.index);
+  return sentThreadOn(v, r.index) || !!myAnswer(v, r.index);
 }
 
 /** What an entry says of the viewer's answer: their choice still a draft, or that they answered. */
-export function answeredPill(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): string {
+function answeredPill(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): string {
   if (r.kind === "decision" && choiceDraft(v.threads, r.index, v.me)) return '<span class="pill k-warn" title="Sent with your next round">your choice, draft</span>';
   return pointAnswered(v, r) ? '<span class="pill k-ok">answered</span>' : "";
 }
@@ -152,7 +148,7 @@ export function startVisit(prev: VisitRecord | null, now: VisitPoint, gapMs = VI
   return { last: now, anchor: prev.anchor };
 }
 
-export const touchVisit = (r: VisitRecord, now: VisitPoint): VisitRecord => ({ ...r, last: now });
+const touchVisit = (r: VisitRecord, now: VisitPoint): VisitRecord => ({ ...r, last: now });
 
 export function parseVisit(raw: string | null): VisitRecord | null {
   if (!raw) return null;
@@ -321,7 +317,7 @@ export function riskState(v: SummaryView): RiskState | null {
   return s;
 }
 
-export const UNASKED_TEXT = "no answer (sent before answers were required)";
+const UNASKED_TEXT = "no answer (sent before answers were required)";
 
 export function riskStateText(s: RiskState): string {
   const bits: string[] = [];
@@ -504,7 +500,7 @@ function codeLinkHTML(ctx: SummaryCtx, r: AttentionRow): string {
 }
 
 /** A decision or a risk at its home, in its component's expanded card (ADR 0031). */
-export function homePointHTML(ctx: SummaryCtx, r: AttentionRow): string {
+function homePointHTML(ctx: SummaryCtx, r: AttentionRow): string {
   const body = r.kind === "decision" ? choicePickerHTML(r, r.index, pickState(ctx.view, r.index, ctx.typed?.get(r.index))) : "";
   return pointHTML(ctx, r, `${kindBadge(r)}${answeredPill(ctx.view, r)}`, body, codeLinkHTML(ctx, r));
 }
@@ -560,18 +556,10 @@ export function summaryHTML(ctx: SummaryCtx): string {
   const mv = v.manifest;
   const rows = attentionRows(v);
 
-  // Subject: what the branch does (ADR 0024).
   const subject = blockHTML("subject", [subjectHTML(ctx), mv ? staleBanner(mv) : ""]);
-
-  // For you: what waits for the human, then an index of every decision and risk. A point that cites a component is
-  // answered in that component's card (ADR 0031): its entry here leads there.
   const forYouBlock = blockHTML("for-you", [forYouHTML(v, rows, ctx.anchor, ctx)]);
-
-  // Verification: the proofs that the change works, then the project checks (ADR 0032); the media items are shown
-  // here, as proofs.
+  // The media items are shown here, as proofs (ADR 0032).
   const verification = blockHTML("verification", [verificationHTML({ view: v, block: ctx.block, mediaUrl: ctx.mediaUrl, media: ctx.media, folds: ctx.folds })]);
-
-  // Components: the map of the branch, zoomed in three levels (ADR 0031), with its diagrams in the Architecture tab.
   const byIndex = new Map(rows.map((x) => [x.index, x]));
   const comps = blockHTML("components", [
     componentsHTML({

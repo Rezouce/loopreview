@@ -19,13 +19,13 @@ import type {
 } from "./model.ts";
 import { INPUT_KINDS, ROUND_SCOPES, THREAD_STATUSES, VERDICTS } from "./model.ts";
 import {
-  actorKey, alreadyApprovedText, approvalRefusal, byRemovedReviewer, DEFAULT_MAX_ROUNDS, decide, displayName, humanVerdict, ownerOf, pendingReviewers, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor, toVerifyThreads,
+  actorKey, alreadyApprovedText, approvalRefusal, blockingCount, byRemovedReviewer, DEFAULT_MAX_ROUNDS, decide, displayName, humanVerdict, ownerOf, pendingReviewers, publications, publishedRevision, reviewerInfos, reviewersOf, sameActor, toVerifyThreads,
 } from "./approval.ts";
 import { Store, StoreError } from "./store.ts";
 import {
   addDraftReply, addDraftThread, blankReview, newUid, removeDraftComment, writeRound, type ThreadAnchor,
 } from "./rounds.ts";
-import { blockingCount, defaultVerdict, draftsOf } from "./turn.ts";
+import { defaultVerdict, draftsOf } from "./turn.ts";
 
 export class ReviewError extends Error {
   constructor(
@@ -70,7 +70,7 @@ function assertOpen(r: Review) {
 
 const currentManifest = (r: Review): ManifestVersion | null => r.manifests?.at(-1) ?? null;
 
-export function architectureState(r: Review): ArchitectureState {
+function architectureState(r: Review): ArchitectureState {
   const arch = r.rounds.filter((x) => x.scope === "architecture");
   const request = arch.findLastIndex((x) => x.role === "author");
   const latest = new Map<string, { verdict: Verdict; name: string }>();

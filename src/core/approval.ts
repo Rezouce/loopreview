@@ -1,5 +1,6 @@
 import { reviewTypeOf } from "./manifest.ts";
 import type { Actor, Participant, ReadinessReason, Review, ReviewerInfo, ReviewSummary, Round, Thread, Uid, Verdict } from "./model.ts";
+import { plural, shortSha } from "./text.ts";
 
 export function sameActor(a: Actor, b: Actor): boolean {
   if (a.pid || b.pid) return a.pid === b.pid;
@@ -28,11 +29,11 @@ export const lastPublication = (r: Review): Round | null => publications(r).at(-
 export const DEFAULT_MAX_ROUNDS = 3;
 
 /** The rounds that count toward the limit: an approval does not. */
-export const reviewerRounds = (r: Pick<Review, "rounds">, pid: Uid): number =>
+const reviewerRounds = (r: Pick<Review, "rounds">, pid: Uid): number =>
   r.rounds.filter((x) => x.role === "reviewer" && x.author.pid === pid && x.verdict !== "approve").length;
 
 /** A fix the owner says is done, of any kind: nobody verified it yet, so it blocks readiness (ADR 0005). */
-export const isToVerify = (t: Thread) => !t.draft && t.status === "fixed";
+const isToVerify = (t: Thread) => !t.draft && t.status === "fixed";
 
 /** What blocks readiness: an open `fix` thread, or a fixed thread of any kind still to verify. */
 export const isBlocking = (t: Thread) => isToVerify(t) || (!t.draft && t.kind === "fix" && t.status === "open");
@@ -86,7 +87,7 @@ export const askedToReview = (x: ReviewerInfo, maxRounds: number) => pendingRevi
 
 export const reviewedLatest = (r: Review, pid: Uid) => r.rounds.some((x) => x.role === "reviewer" && x.author.pid === pid && onLastPublication(r, x));
 
-export function roundLimitReached(maxRounds: number, reviewers: ReviewerInfo[]): ReviewerInfo[] | null {
+function roundLimitReached(maxRounds: number, reviewers: ReviewerInfo[]): ReviewerInfo[] | null {
   const pending = pendingReviewers(reviewers);
   return pending.length && pending.every((x) => atRoundLimit(x, maxRounds)) ? pending : null;
 }
@@ -95,7 +96,7 @@ export const roundsUsed = (l: ReviewerInfo[]) => Math.max(0, ...l.filter((x) => 
 
 export const ROUND_LIMIT_REACHED = "round limit reached";
 
-export const roundLimitText = (maxRounds: number, l: { name: string }[]) =>
+const roundLimitText = (maxRounds: number, l: { name: string }[]) =>
   `${names(l)} used ${l.length > 1 ? "their" : "its"} ${plural(maxRounds, "round")} without approving`;
 
 export function publishedRevision(r: Review): number {
@@ -162,7 +163,6 @@ export function humanVerdict(r: Review): { verdict: Verdict; name: string; creat
   return found;
 }
 
-const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const names = (l: { name: string }[]) => l.map((x) => x.name).join(", ");
 
 export const reasonsText = (l: ReadinessReason[]): string | null => (l.length ? l.map((x) => x.text).join("; ") : null);
@@ -199,7 +199,7 @@ export function decide(
     always.push({ code: "architecture", text: "the published version is up for an architecture review only: publish the code (review: \"code\")" });
   }
   if (counts.headLost) {
-    const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
+    const head = shortSha(r.revisions.find((x) => x.n === publishedRevision(r))?.head ?? "");
     always.push({
       code: "head-lost",
       text: `the branch no longer contains the reviewed commit (${head}, reset or rebase since it was published): publish the current state (lr publish)`,

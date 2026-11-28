@@ -32,13 +32,13 @@ type Grouping = { codeGroups: CodeGroup[] | null };
 export const inCode = (a: ManifestAttention) => kindOf(a) !== "note";
 
 /** The pills that open a point's block in the Code tab: "decision" (and its level), or the risk's level. */
-export function pointPills(a: ManifestAttention): string {
+function pointPills(a: ManifestAttention): string {
   const level = a.level ? `<span class="pill">${ATTENTION_LABEL[a.level]}</span>` : "";
   return kindOf(a) === "decision" ? `<span class="pill k-brand">decision</span>${level}` : level || `<span class="pill">${ATTENTION_LABEL.risk}</span>`;
 }
 
 /** A decision's line in the Code tab: the owner's choice, or that the human chooses. */
-export function choiceLine(a: ManifestAttention): string {
+function choiceLine(a: ManifestAttention): string {
   if (kindOf(a) !== "decision") return "";
   const opts = a.options?.length ? ` <span class="mut">(options: ${a.options.map(esc).join(" · ")})</span>` : "";
   return a.choice
@@ -126,7 +126,7 @@ export function attentionAtLines(mv: ManifestView, files: Pick<FileView, "path">
   return out;
 }
 
-export const attentionTarget = (index: number): ThreadTarget => ({ type: "attention", index });
+const attentionTarget = (index: number): ThreadTarget => ({ type: "attention", index });
 
 /** The threads on a point that still match its text (a moved or edited point leaves its threads "missing"). */
 export const attentionThreads = (threads: ThreadView[], index: number) => threadsOn(threads, attentionTarget(index)).filter((t) => !t.pos.missing);

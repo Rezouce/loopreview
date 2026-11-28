@@ -1,9 +1,10 @@
 import type { CommentAction, FileView, Kind, LinePosition, ProofReproduction, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { sameActor } from "../src/core/approval.ts";
+import { shortSha } from "../src/core/text.ts";
+import { sameActor, shownReady } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { componentSentence, targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
-import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan, shownReady } from "./status.ts";
+import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, placeOf, readCodeMode, saveCodeMode, testOfThread, testsLabel,
@@ -1354,7 +1355,7 @@ export function mountReview(
     for (const v of r.revisions.slice(1)) {
       events.push({
         at: v.at,
-        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b class="term"${termAttrs("version")}>Version ${v.n}</b><span class="mono mut">${esc(v.head.slice(0, 8))}</span><span class="mut">new commits · ${ago(v.at)}</span></div></div></div>`,
+        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b class="term"${termAttrs("version")}>Version ${v.n}</b><span class="mono mut">${esc(shortSha(v.head))}</span><span class="mut">new commits · ${ago(v.at)}</span></div></div></div>`,
       });
     }
     for (const x of r.rounds) events.push({ at: x.at, html: roundHTML(x) });
@@ -1372,7 +1373,7 @@ export function mountReview(
       ${generalCardHTML(blockHTML)}
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
       <div class="card"><h2>Commits</h2><div class="commits">${d.commits
-        .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
+        .map((c) => `<div><span class="mono mut">${esc(shortSha(c.sha))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
         .join("")}</div></div>
     </div>`;
   }

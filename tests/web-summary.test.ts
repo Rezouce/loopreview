@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import { decisionOptions } from "../web/attention.ts";
 import {
-  attentionRows, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, publishedAt, sinceAnchor, sinceChanges, sinceText, startVisit, summaryHTML,
+  attentionRows, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, publishedAt, sinceAnchor, sinceChanges, sinceText, startVisit, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 

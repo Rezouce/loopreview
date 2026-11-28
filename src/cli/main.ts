@@ -20,6 +20,7 @@ import { isNewer, PACKAGE, parseVersion, updateCheckDisabled, UpdateWatcher, wri
 import { packageRoot, VERSION } from "../core/version.ts";
 import * as writes from "../core/writes.ts";
 import { USAGE } from "./usage.ts";
+import { plural, shortSha } from "../core/text.ts";
 
 export interface Io {
   cwd: string;
@@ -71,8 +72,6 @@ function parse<O extends Opts>(args: string[], options: O) {
   }
 }
 
-const short = (sha: string) => sha.slice(0, 8);
-const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [cmd, ...rest] = argv;
@@ -252,7 +251,7 @@ const COMMANDS: Record<string, Handler> = {
       }
       ctx.io.out(
         `Review #${r.id} created: ${r.head} → ${r.base}${res.baseDefaulted ? " (base: the repository's default branch)" : ""} · "${r.title}" · uid ${r.uid}\n` +
-          `Publication 1: revision ${rev.n} (${short(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n` +
+          `Publication 1: revision ${rev.n} (${shortSha(rev.head)}), manifest version ${m.n} (${m.data.review} review).\n` +
           `Web UI: ${reviewUrl(ctx.reviews, r.id)} (needs lr serve running; use the port it prints)\n\n` +
           `Your owner key. Keep it: all your next commands take it (--key), and no one else may use it.\n` +
           `  ${res.key}\n\n` +
@@ -579,7 +578,7 @@ function ownerText(res: OwnerPublishResult, s: ContextSummary): string {
     res.replies ? plural(res.replies, "reply", "replies") : "",
     res.linked ? `review attached to ${res.linked}` : "",
   ].filter(Boolean);
-  return `Publication ${s.round} saved: revision ${rev.n} (${short(rev.head)})${parts.length ? ", " + parts.join(", ") : ""}.\n`;
+  return `Publication ${s.round} saved: revision ${rev.n} (${shortSha(rev.head)})${parts.length ? ", " + parts.join(", ") : ""}.\n`;
 }
 
 function reviewerJson(res: ReviewerPublishResult) {
@@ -610,7 +609,7 @@ function printSync(ctx: Ctx, report: SyncReport) {
       x.merged ? `merged with ${report.remote}` : "",
       x.pushed ? `pushed to ${report.remote}` : report.remote ? "already up to date on " + report.remote : x.written ? "snapshot saved" : "snapshot unchanged",
     ].filter(Boolean);
-    ctx.io.out(`#${x.id} (${x.uid}): ${what.join(", ")} · refs/loopreview/${x.uid} = ${short(x.commit)}\n`);
+    ctx.io.out(`#${x.id} (${x.uid}): ${what.join(", ")} · refs/loopreview/${x.uid} = ${shortSha(x.commit)}\n`);
   }
 }
 

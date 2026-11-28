@@ -8,8 +8,9 @@ import { askedToReview, displayName, onLastPublication, ownerOf, publications, r
 import { VERDICT_LABEL } from "./feedback.ts";
 import { commandProblem, MARKER } from "./keys.ts";
 import type { LocalKey, Notify, Participant, ParticipantRole, Review, Round, Uid } from "./model.ts";
+import { oneLine } from "./text.ts";
 
-export const DELIVERY_WAIT_MS = 10_000;
+const DELIVERY_WAIT_MS = 10_000;
 
 export interface DeliveryOptions {
   waitMs?: number;
@@ -30,7 +31,7 @@ export type DeliveryResult = { ok: true } | { ok: false; error: string };
 
 export type DirectNotify = Exclude<Notify, { kind: "owner" }>;
 
-export function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS): Promise<DeliveryResult> {
+function postJson(url: string, body: unknown, waitMs = DELIVERY_WAIT_MS): Promise<DeliveryResult> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (r: DeliveryResult) => {
@@ -210,7 +211,6 @@ export function eventId(e: ReviewEvent): string | null {
   return null;
 }
 
-const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export type LocalKeys = Map<Uid, { key: string; local: LocalKey }>;
 

@@ -128,7 +128,7 @@ export const BLANK_WARNING =
   "the image looks empty (one uniform color): it was probably captured before the page drew. Take it again, or drop it";
 
 /** True when `file` is a PNG this module can decode and its pixels are blank. Other formats are checked by the web UI. */
-export function isBlankPng(file: string): boolean {
+function isBlankPng(file: string): boolean {
   const px = decodePng(readFileSync(file));
   return !!px && isBlankImage(px.rgba, px.width, px.height);
 }
@@ -162,7 +162,7 @@ export function inspectMedia(file: string): MediaCheck {
 
 const mediaId = (content: Buffer, ext: string) => `${createHash("sha256").update(content).digest("hex").slice(0, 12)}.${ext}`;
 
-export function storeMedia(file: string, mediaDir: string): string {
+function storeMedia(file: string, mediaDir: string): string {
   const id = mediaId(readFileSync(file), extOf(file));
   mkdirSync(mediaDir, { recursive: true });
   const dest = join(mediaDir, id);
@@ -186,8 +186,8 @@ export function storeImage(content: Buffer, mediaDir: string): { id?: string; er
   return { id };
 }
 
-export const RECENT_MS = 10 * 60 * 1000;
-export const ABANDONED_MS = 24 * 60 * 60 * 1000;
+const RECENT_MS = 10 * 60 * 1000;
+const ABANDONED_MS = 24 * 60 * 60 * 1000;
 
 export function referencedMedia(r: Pick<Review, "threads" | "rounds" | "manifests">): Set<string> {
   const ids = new Set<string>();

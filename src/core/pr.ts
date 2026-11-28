@@ -19,7 +19,7 @@ export interface PrPlan {
 
 export type GhRunner = (args: string[], cwd: string) => { status: number | null; stdout: string; stderr: string; error?: NodeJS.ErrnoException };
 
-export const runGh: GhRunner = (args, cwd) => {
+const runGh: GhRunner = (args, cwd) => {
   const res = spawnSync("gh", args, { cwd, encoding: "utf8", windowsHide: true });
   return { status: res.status, stdout: res.stdout ?? "", stderr: res.stderr ?? "", error: res.error as NodeJS.ErrnoException | undefined };
 };

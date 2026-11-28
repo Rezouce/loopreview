@@ -1,9 +1,8 @@
 import type { ReviewSummary } from "../src/core/model.ts";
-import { DEFAULT_MAX_ROUNDS, roundsUsed, toVerifyText } from "../src/core/approval.ts";
 import { CLIENT_ID, projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
 import { mountReview } from "./review.ts";
 import { canonicalHash, parseReviewHash } from "./route.ts";
-import { shownReady } from "./status.ts";
+import { DEFAULT_MAX_ROUNDS, roundsUsed, shownReady, toVerifyText } from "../src/core/approval.ts";
 import { toast, who } from "./ui.ts";
 import { dismissedVersion, dismissVersion, updateBannerHTML } from "./update.ts";
 import { ago, esc, plural, projectLabel, worktreeTag } from "./util.ts";

@@ -1,4 +1,5 @@
 import type { Actor, CommentAction, Kind, Manifest, ThreadView } from "../src/core/model.ts";
+import { shortSha } from "../src/core/text.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { targetShort } from "./targets.ts";
 import { ACTION_TEXT, avatar, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, who } from "./ui.ts";
@@ -60,7 +61,7 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
       <div class="body">${md(first?.body ?? "", ui.mediaUrl)}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
   t.comments.slice(1).forEach((c) => {
     const mineC = c.draft && sameActor(c.author, me);
-    const act = c.action ? `<span class="act">${ACTION_TEXT[c.action]}${c.fixedIn ? ` in <span class="mono">${esc(c.fixedIn.slice(0, 8))}</span>` : ""}</span>` : "";
+    const act = c.action ? `<span class="act">${ACTION_TEXT[c.action]}${c.fixedIn ? ` in <span class="mono">${esc(shortSha(c.fixedIn))}</span>` : ""}</span>` : "";
     h += `<div class="msg${c.draft ? " rdraft" : ""}"><div class="who">${who(c.author)}${act}${c.draft ? '<span class="pill k-warn">draft</span>' : `<span class="when">${ago(c.at)}</span>`}
       ${mineC ? `<span class="tools"><button class="lk" data-act="del-comment" data-tid="${t.id}" data-cid="${c.id}">Delete</button></span>` : ""}</div>
       ${c.body ? `<div class="body">${md(c.body, ui.mediaUrl)}</div>` : ""}${c.suggestion !== undefined ? suggHTML(t, c.suggestion) : ""}</div>`;

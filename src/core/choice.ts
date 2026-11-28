@@ -5,7 +5,7 @@ import type { Actor, ThreadView } from "./model.ts";
 //
 // Picking an option other than the owner's writes a draft thread on the point, sent with the human's next round
 // like any draft. Its body names the pick, so the page finds the pick again from the thread alone.
-export const CHOICE_PREFIX = "I choose: ";
+const CHOICE_PREFIX = "I choose: ";
 
 export const choiceBody = (text: string) => `${CHOICE_PREFIX}${text.trim()}`;
 
