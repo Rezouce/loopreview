@@ -119,6 +119,63 @@ export interface Round {
   commentRefs: [number, number][];
   scope?: RoundScope;
   publication?: Uid;
+  attention?: AttentionReply[];
+  /** What a reviewer checked and how (see checks.ts); absent on rounds sent before checks existed. */
+  checks?: RoundCheck[];
+}
+
+// How a reviewer checked something: read the code, ran a command or the tests, drove the UI in a browser, or
+// measured (time, memory, size).
+export type CheckHow = "read" | "ran" | "browser" | "measured";
+export const CHECK_HOWS: CheckHow[] = ["read", "ran", "browser", "measured"];
+
+export interface RoundCheck {
+  how: CheckHow;
+  what: string;
+  result?: string;
+}
+
+export type AttentionAnswer = "verified" | "not-verified" | "out-of-scope";
+export const ATTENTION_ANSWERS: AttentionAnswer[] = ["verified", "not-verified", "out-of-scope"];
+
+// A reviewer's answer to one attention point, with what identified the point at the time of the answer
+// (its kind, level, text and, for a decision, the owner's choice): they identify the point across manifest
+// versions (see attention.ts). `kind` is absent for a risk, the kind of every point before kinds existed.
+export interface AttentionReply {
+  kind?: "decision";
+  level?: AttentionLevel;
+  text: string;
+  choice?: string;
+  answer: AttentionAnswer;
+  note?: string;
+}
+
+export interface AttentionAnswerView {
+  pid: Uid;
+  name: string;
+  answer: AttentionAnswer;
+  note: string | null;
+  at: string;
+  revision: number;
+}
+
+export interface AttentionPointView {
+  index: number;
+  kind: AttentionKind;
+  level: AttentionLevel | null;
+  text: string;
+  options: string[];
+  choice: string | null;
+  refs: string[];
+  /** When the point took its current form (see attention.ts), so a human's acceptance survives other changes. */
+  since: string | null;
+  answers: AttentionAnswerView[];
+  missing: { pid: Uid; name: string }[];
+  /**
+   * Reviewers who approved or requested changes on the last publication, holding the point, without answering it: their
+   * lr did not ask for answers yet (see attention.ts), so the missing answer is not a skipped check.
+   */
+  unasked: { pid: Uid; name: string }[];
 }
 
 export type AttentionLevel = "risk" | "unsure" | "breaking";
@@ -128,10 +185,21 @@ export const CHANGE_STATUSES: ChangeStatus[] = ["added", "modified", "removed"];
 export type DiagramStatus = ChangeStatus | "unchanged";
 export const DIAGRAM_STATUSES: DiagramStatus[] = ["added", "modified", "removed", "unchanged"];
 
+// What an attention point asks of a human: a decision to make, a risk to check (the default, and the
+// kind of every point written before kinds existed), or an owner's note that asks nothing (parallel
+// branches, inherited commits, machine load).
+export type AttentionKind = "decision" | "risk" | "note";
+export const ATTENTION_KINDS: AttentionKind[] = ["decision", "risk", "note"];
+
+// `level` is required for a risk, optional for a decision and absent from a note. `options` and `choice`
+// belong to a decision: the possible answers, and the one the owner picked.
 export interface ManifestAttention {
-  level: AttentionLevel;
+  kind?: AttentionKind;
+  level?: AttentionLevel;
   text: string;
   refs?: string[];
+  options?: string[];
+  choice?: string;
 }
 
 export interface ManifestMedia {
@@ -197,7 +265,10 @@ export const REVIEW_TYPES: ReviewType[] = ["architecture", "code"];
 export interface Manifest {
   version: 1;
   review?: ReviewType;
+  /** What changes for the user, short and without code (ADR 0024). */
   summary?: string;
+  /** How it is built: markdown the Summary folds under "How it's built". */
+  details?: string;
   attention?: ManifestAttention[];
   media?: ManifestMedia[];
   components?: ManifestComponent[];
@@ -306,6 +377,7 @@ export interface ReviewSummary {
   counts: Record<ThreadStatus, number>;
   blocking: number;
   approvedBy: string[];
+  humanApprover: string | null;
   needsHuman: string | null;
   readyForPr: boolean;
   /** Only the user's approval is missing: the agents are done. */
@@ -394,6 +466,8 @@ export interface ManifestView {
   current: ManifestVersion;
   versions: number;
   behind: number;
+  /** Paths of the current diff that were not in the diff at the manifest's revision. */
+  newFiles: string[];
   symbols: SymbolPosition[];
   changedComponents: string[];
 }
@@ -417,4 +491,5 @@ export interface ReviewView {
   hiddenTests: string[];
   participants: ParticipantView[];
   publication: { uid: Uid; n: number; revision: number; review: ReviewType; at: string } | null;
+  attention: AttentionPointView[];
 }

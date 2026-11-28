@@ -1,11 +1,11 @@
 import type { ReviewSummary } from "../src/core/model.ts";
 import { CLIENT_ID, projectApi, projectsApi, type BranchList, type DirListing, type ProjectInfo, type UpdateStatus } from "./api.ts";
 import { mountReview } from "./review.ts";
-import { parseReviewHash } from "./route.ts";
+import { canonicalHash, parseReviewHash } from "./route.ts";
 import { shownReady } from "./status.ts";
 import { toast, who } from "./ui.ts";
 import { dismissedVersion, dismissVersion, updateBannerHTML } from "./update.ts";
-import { ago, esc, plural } from "./util.ts";
+import { ago, esc, plural, projectLabel, worktreeTag } from "./util.ts";
 
 const root = document.getElementById("app")!;
 let current: { pid: string; id: number; view: ReturnType<typeof mountReview> } | null = null;
@@ -25,6 +25,8 @@ async function loadProjects() {
 
 async function route() {
   const h = location.hash || "#/";
+  const renamed = canonicalHash(h);
+  if (renamed) return location.replace(renamed);
   const r = parseReviewHash(h);
   if (r) {
     const { pid, id, tab } = r;
@@ -35,8 +37,8 @@ async function route() {
     teardown();
     if (!projects.some((p) => p.id === pid)) await loadProjects().catch(() => []);
     const project = projects.find((p) => p.id === pid);
-    current = { pid, id, view: mountReview(root, { pid, projectName: project?.name ?? "project", api: projectApi(pid) }, id, tab, navigate) };
-    document.title = `#${id} · ${project?.name ?? ""} · LoopReview`;
+    current = { pid, id, view: mountReview(root, { pid, projectName: project ? projectLabel(project, projects) : "project", worktree: project?.worktree ?? null, api: projectApi(pid) }, id, tab, navigate) };
+    document.title = `#${id} · ${project ? projectLabel(project, projects) : ""} · LoopReview`;
     return;
   }
   teardown();
@@ -99,10 +101,10 @@ async function renderHome() {
       e.preventDefault();
       e.stopPropagation();
       const p = projects.find((x) => x.id === b.dataset.pid);
-      if (!p || !confirm(`Remove "${p.name}" from the list?\nIts reviews stay in the repository.`)) return;
+      if (!p || !confirm(`Remove "${projectLabel(p, projects)}" from the list?\nIts reviews stay in the repository.`)) return;
       try {
         await projectsApi.remove(p.id);
-        toast(`${p.name} removed`);
+        toast(`${projectLabel(p, projects)} removed`);
         void renderHome();
       } catch (err) {
         toast((err as Error).message, true);
@@ -120,8 +122,8 @@ function projectCard(p: ProjectInfo) {
         p.ready ? `<span class="pill k-ok">${p.ready} ready for PR</span>` : "",
       ].join("");
   return `<a class="pcard${p.missing ? " missing" : ""}" href="${p.missing ? "#/" : `#/p/${p.id}`}">
-    <div class="pc1"><span class="pname">${esc(p.name)}</span>${p.branch ? `<span class="br">${esc(p.branch)}</span>` : ""}
-      <span class="sp"></span><button class="x" data-l="remove" data-pid="${p.id}" title="Remove from the list" aria-label="Remove ${esc(p.name)}">✕</button></div>
+    <div class="pc1"><span class="pname">${esc(p.name)}</span>${worktreeTag(p.worktree)}${p.branch ? `<span class="br">${esc(p.branch)}</span>` : ""}
+      <span class="sp"></span><button class="x" data-l="remove" data-pid="${p.id}" title="Remove from the list" aria-label="Remove ${esc(projectLabel(p, projects))}">✕</button></div>
     <div class="ppath mono" title="${esc(p.path)}">${esc(p.path)}</div>
     <div class="pstats">${stats}</div></a>`;
 }
@@ -235,12 +237,12 @@ async function renderProject(pid: string) {
   }
   if (page?.kind !== "project" || page.pid !== pid) return;
   const p = info.project;
-  document.title = `${p.name} · LoopReview`;
+  document.title = `${projectLabel(p, projects)} · LoopReview`;
   const shown = list.filter((s) => showClosed || s.state === "open");
   const closed = list.filter((s) => s.state !== "open").length;
   root.innerHTML = `<div class="page">
     <div class="phead"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="#/">Projects</a><span class="mut">/</span>
-      <select class="pswitch" id="pswitch" aria-label="Switch project">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      <select class="pswitch" id="pswitch" aria-label="Switch project">${projects.map((x) => `<option value="${x.id}"${x.id === pid ? " selected" : ""}>${esc(projectLabel(x, projects))}</option>`).join("")}</select>${worktreeTag(p.worktree)}
       <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Hide" : "Show"} closed (${closed})</button>` : ""}
       <button class="btn" data-l="sync" title="Fetches the reviews shared through git, then shares yours (lr sync)">Sync</button>
       <button class="btn pri" data-l="new">New review</button></div>
@@ -288,7 +290,7 @@ function itemHTML(pid: string, s: ReviewSummary) {
   const badges = [
     s.state === "closed" ? '<span class="pill">closed</span>' : "",
     s.branchMissing
-      ? `<span class="pill k-warn" title="${esc(`Branch ${s.head} no longer exists here: open the review (Activity tab) to attach it to a local branch.`)}">branch not found</span>`
+      ? `<span class="pill k-warn" title="${esc(`Branch ${s.head} no longer exists here: open the review (History tab) to attach it to a local branch.`)}">branch not found</span>`
       : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">human decision needed</span>` : "",
     shownReady(s) ? '<span class="pill k-ok">ready for PR</span>' : "",

@@ -8,7 +8,7 @@ import { KEY, parseNotify, type KeyRef } from "../src/core/keys.ts";
 import { formatTarget, parseTarget, targetExists, targetLabel, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { Actor, Notify } from "../src/core/model.ts";
 import { ReviewError, Reviews } from "../src/core/reviews.ts";
-import { exportReview, mergeInto, type Snapshot } from "../src/core/sync.ts";
+import { exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, type Snapshot } from "../src/core/sync.ts";
 import { lines, repoFixture, type Repo } from "./helpers.ts";
 
 const notify: Notify = { kind: "url", url: "http://127.0.0.1:9/hook" };
@@ -338,6 +338,39 @@ describe("lr publish: reviewer", () => {
     agents.close(ownerRef(c), true);
     expect(reviews.get(c.review.id).state).toBe("open");
   });
+
+  it("stores what the reviewer checked, refuses invalid checks with their paths, and shows them to the owner and in snapshots", () => {
+    const c = create();
+    const r = join_(c);
+    const errs = issues(() =>
+      publish(r, { publication: 1, verdict: "approve", checks: [{ how: "clicked", what: "" }, { how: "ran", what: "tests", why: "x" }] }),
+    );
+    expect(errs.map((e) => e.path)).toEqual(["checks[0].how", "checks[0].what", "checks[1].why"]);
+    expect(errs[0]!.message).toContain("expected one of: read (read the code or the docs), ran");
+    expect(issues(() => publish(ownerRef(c), { checks: [] }))).toEqual([{ path: "checks", message: "reviewers only; this key is the owner's" }]);
+    expect(reviews.get(c.review.id).rounds.filter((x) => x.role === "reviewer")).toEqual([]);
+
+    const checks = [
+      { how: "ran", what: "npm test", result: "12 pass" },
+      { how: "browser", what: "the export at 390px" },
+    ];
+    publish(r, { publication: 1, verdict: "approve", body: "Ran it.", checks });
+    const round = reviews.get(c.review.id).rounds.at(-1)!;
+    expect(round.checks).toEqual(checks);
+    const owner = buildContext(reviews, ownerRef(c)).markdown;
+    expect(owner).toContain("Checked:\n\n- **ran**: npm test → 12 pass\n- **browser**: the export at 390px\n\nRan it.");
+
+    const s = exportReview(reviews.get(c.review.id));
+    expect(s.rounds.at(-1)!.checks).toEqual(checks);
+    // Through the shared files, as another machine reads them; an entry it cannot read is dropped, not the round.
+    const files = snapshotFiles(s);
+    const path = [...files.keys()].find((p) => files.get(p)!.includes('"checks"'))!;
+    const raw = JSON.parse(files.get(path)!);
+    raw.checks.push({ how: "guessed", what: "x" });
+    files.set(path, JSON.stringify(raw));
+    const copy = reviewFromSnapshot(9, parseSnapshot(files, s.media));
+    expect(copy.rounds.find((x) => x.uid === round.uid)!.checks).toEqual(checks);
+  });
 });
 
 describe("approval", () => {
@@ -407,7 +440,9 @@ describe("approval", () => {
     expect(asked.text).toContain("Handle each open thread");
     expect(asked.example).toMatchObject({ replies: [{ thread: "T1" }, { thread: "T2" }] });
     reviews.submit(c.review.id, human, { verdict: "approve" });
-    expect(buildContext(reviews, ownerRef(c)).data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
+    const approved = buildContext(reviews, ownerRef(c));
+    expect(approved.data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
+    expect(approved.markdown).toContain("- User's approval: given");
   });
 
   it("tells a branch behind the published head from a lost published head", () => {
@@ -779,7 +814,7 @@ describe("round 2: reviewed publication, replies, changes, names", () => {
     const c = create();
     const r = join_(c);
     expect(issues(() => publish(r, { publication: 1, verdict: "comment", body: "Seen." }))).toEqual([
-      { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment" },
+      { path: "verdict", message: "empty round: approve, or changes with a fix comment, or comment with at least one comment or attention answer" },
     ]);
     publish(r, { publication: 1, verdict: "comment", comments: [{ target: "@summary", kind: "question", body: "Why?" }] });
     expect(reviews.get(c.review.id).rounds.at(-1)!.verdict).toBe("comment");

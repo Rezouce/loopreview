@@ -131,8 +131,11 @@ describe("CLI", () => {
     expect(start.out).toContain("## Code to review: publication 1, revision 1");
     expect(start.out).toMatch(/git diff [0-9a-f]{40}\.\.[0-9a-f]{40}/);
     const reviewer = /reviewer key[^\n]*\n\s+(\S+)/.exec(start.out)![1]!;
+    expect(start.out).toContain("## Attention points (1)");
+    expect(start.out).toContain("Still to answer: point 0.");
+    expect(start.out).toContain('"attention": [\n    {\n      "point": 0,\n      "answer": "verified"');
 
-    const sent = await ok("publish", "--key", reviewer, "--file", file({
+    const round = {
       publication: 1,
       verdict: "changes",
       body: "One blocking point.",
@@ -140,8 +143,17 @@ describe("CLI", () => {
         { path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." },
         { target: "@component:csv", kind: "question", body: "Why here?" },
       ],
+    };
+    const unanswered = await lr(repo.dir, "publish", "--key", reviewer, "--file", file(round));
+    expect(unanswered.err).toContain(
+      '  - attention: point 0 (breaking: "The separator becomes a comma.") has no answer from you: add {"point": 0, "answer": "verified", ' +
+        '"note": "what you checked"} (answer: verified, not-verified or out-of-scope)',
+    );
+    const sent = await ok("publish", "--key", reviewer, "--file", file({
+      ...round,
+      attention: [{ point: 0, answer: "verified", note: "Checked the callers: none parses the old separator." }],
     }));
-    expect(sent.out).toContain("Round sent: changes requested on revision 1, 2 threads (T1, T2), 0 replies.");
+    expect(sent.out).toContain("Round sent: changes requested on revision 1, 2 threads (T1, T2), 0 replies, 1 attention point answered.");
     expect(sent.out).toContain("Ready for PR: no");
     expect(sent.out).toContain(`lr resume --key ${reviewer}`);
 
@@ -150,6 +162,10 @@ describe("CLI", () => {
     expect(resumed.out).toContain("### T1 · src/csv.ts L5 · To fix (blocking) · open");
     expect(resumed.out).toContain('### T2 · Component "Export CSV" · Question · open');
     expect(resumed.out).toContain(`lr publish --key ${owner.key} --file reply.json`);
+    expect(resumed.out).toContain(
+      "- **Point 0** (breaking): The separator becomes a comma.\n  - reviewer 1: **verified**. Checked the callers: none parses the old separator.",
+    );
+    expect(resumed.out).toContain("- Point 0 (breaking: The separator becomes a comma.): **verified**. Checked the callers");
 
     repo.write("src/csv.ts", "// header\n" + lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fix = repo.commit("fix: escape");
@@ -165,6 +181,8 @@ describe("CLI", () => {
     expect(ctx.threads.find((t: { id: string }) => t.id === "T1")).toMatchObject({ status: "fixed", line: 6, outdated: true });
     expect(ctx.rounds).toHaveLength(1);
     expect(ctx.next.example.publication).toBe(2);
+    expect(ctx.toAnswer).toEqual([]);
+    expect(ctx.next.example.attention).toBeUndefined();
     await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve", replies: [{ thread: "T1", action: "resolve" }, { thread: "T2", action: "resolve" }] }));
 
     const done = (await ok("resume", "--key", owner.key, "--json")).json();
@@ -185,7 +203,7 @@ describe("CLI", () => {
     expect(fresh.unchanged).toBe(true);
     expect(fresh.next.text).toMatch(/^Nothing new since your last call with this key/);
 
-    await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] }));
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }], attention: [{ point: 0, answer: "out-of-scope" }] }));
     const round = await ok("resume", "--key", owner.key);
     expect(round.out).toContain("- Since your last call with this key: new activity");
     expect(round.out).not.toContain("Nothing new since");
@@ -197,7 +215,7 @@ describe("CLI", () => {
 
     const other = await join_(owner.uid);
     await ok("resume", "--key", owner.key);
-    await ok("publish", "--key", other, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 8, kind: "fix", body: "Unseen by the owner." }] }));
+    await ok("publish", "--key", other, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 8, kind: "fix", body: "Unseen by the owner." }], attention: [{ point: 0, answer: "out-of-scope" }] }));
 
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fix = repo.commit("fix: escape");
@@ -287,14 +305,17 @@ describe("CLI", () => {
     expect(notReady.code).toBe(1);
     expect(notReady.err).toContain("is not ready for PR: no reviewer");
     const reviewer = await join_(owner.uid);
-    await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "approve" }));
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "approve", attention: [{ point: 0, answer: "out-of-scope" }] }));
     const waiting = await ok("resume", "--key", owner.key, "--json");
     expect(waiting.json().summary).toMatchObject({ readyForPr: false, awaitingUser: true, autoApprove: false, notReady: "no approval from the user yet" });
     expect(waiting.json().next).toMatchObject({ command: `lr auto-approve --key ${owner.key}` });
     expect(waiting.json().next.text).toContain("Send the user the Web UI link");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err).toContain("is not ready for PR: no approval from the user yet");
     expect((await lr(repo.dir, "auto-approve", "--key", reviewer)).err).toContain("for the owner only");
-    expect((await ok("auto-approve", "--key", owner.key)).out).toContain("is auto-approved: the agents' approval is enough for the PR");
+    const switched = await ok("auto-approve", "--key", owner.key);
+    expect(switched.out).toContain("is auto-approved: the agents' approval is enough for the PR");
+    expect(switched.out).toContain(`Next step: The agents approved and the review is auto-approved (the user said they will not review). Create the PR`);
+    expect(switched.out).toContain(`lr create-pr --key ${owner.key}`);
     expect((await lr(repo.dir, "auto-approve", "--key", owner.key)).err).toContain("already auto-approved");
     expect((await ok("resume", "--key", owner.key)).out).toContain("- User's approval: not needed (auto-approved");
     repo.write("src/csv.ts", lines(21));
@@ -318,7 +339,7 @@ describe("CLI", () => {
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fixSha = repo.commit("fix");
     await ok("publish", "--key", owner.key, "--file", file({ message: "Fix." }));
-    await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve" }));
+    await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve", attention: [{ point: 0, answer: "verified" }] }));
     expect((await ok("create-pr", "--key", owner.key, "--dry-run")).code).toBe(0);
     repo.git("reset", "-q", "--hard", "HEAD~1");
     const behind = (await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err;

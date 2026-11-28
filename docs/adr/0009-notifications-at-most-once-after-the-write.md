@@ -16,7 +16,7 @@ Who gets what:
 - Reviewers on `--notify owner` get one relay notification to the owner, with every key, instead of
   waking the owner once per reviewer. The owner cannot use `owner` itself, or nobody would restart the
   loop. A publication made here sends no relay: only the owner publishes, and its `lr publish` already
-  lists the reviewers to relaunch, so the relay only woke the owner once more, late (ADR 0022). A
+  lists the reviewers to relaunch, so the relay only woke the owner once more, late (ADR 0030). A
   publication imported from another machine still sends it.
 - After an import, several publications give one notification, for the latest; the others are recorded
   as received. Events of one review go out one after the other so an agent is not woken twice at once.

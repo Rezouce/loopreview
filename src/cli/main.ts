@@ -332,15 +332,22 @@ const COMMANDS: Record<string, Handler> = {
   "auto-approve"(args, ctx) {
     const { values, positionals } = parse(args, COMMAND_OPTIONS["auto-approve"]);
     noPositionals(positionals, "lr auto-approve --key K [--undo]");
-    const r = ctx.agents.autoApprove(ctx.agents.key(values.key), !!values.undo);
-    const s = ctx.reviews.summary(r);
-    if (values.json) return json(ctx, { ...s, autoApprove: !!r.autoApprove });
+    const ref = ctx.agents.key(values.key);
+    const upToDate = ref.local.seen === seenMark(ref.review);
+    const r = ctx.agents.autoApprove(ref, !!values.undo);
+    const after = ctx.agents.key(ref.key);
+    const context = buildContext(ctx.reviews, after);
+    if (upToDate) ctx.agents.seen(after);
+    const s = context.data.summary;
+    if (values.json) return json(ctx, { ...s, autoApprove: !!r.autoApprove, next: context.data.next });
     ctx.io.out(
       (r.autoApprove
         ? `Review #${r.id} is auto-approved: the agents' approval is enough for the PR. The user can still comment or request changes.
 `
         : `Review #${r.id} waits for the user's approval again.
-`) + stateLines(s),
+`) +
+        stateLines(s) +
+        nextLines(context.data.next),
     );
   },
 
@@ -583,7 +590,8 @@ function reviewerText(res: ReviewerPublishResult): string {
   const t = res.threads;
   return (
     `Round sent: ${VERDICT_LABEL[res.round.verdict].toLowerCase()} on revision ${res.round.revision}, ` +
-    `${plural(t.length, "thread")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "reply", "replies")}.\n`
+    `${plural(t.length, "thread")}${t.length ? ` (${t.map((x) => `T${x.id}`).join(", ")})` : ""}, ${plural(res.replies, "reply", "replies")}` +
+    `${res.round.attention?.length ? `, ${plural(res.round.attention.length, "attention point answered", "attention points answered")}` : ""}.\n`
   );
 }
 

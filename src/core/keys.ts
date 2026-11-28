@@ -114,6 +114,7 @@ export function seenMark(r: Review): string {
   const parts = [
     r.state,
     r.relaunchedAt ?? "",
+    r.autoApprove ? "auto-approved" : "",
     ...r.rounds.map((x) => x.uid),
     ...r.threads.filter((t) => !t.draft).flatMap((t) => [`${t.uid}:${t.status}`, ...t.comments.filter((c) => !c.draft).map((c) => c.uid)]),
     ...r.participants.map((p) => `${p.pid}:${p.stopped?.reason ?? ""}`),

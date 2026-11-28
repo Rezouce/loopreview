@@ -91,6 +91,7 @@ export interface Decision {
   notReady: string | null;
   needsHuman: string | null;
   approvedBy: string[];
+  humanApprover: string | null;
   reviewers: ReviewerInfo[];
 }
 
@@ -125,6 +126,7 @@ export function decide(
     notReady: reasonsText(reasons),
     needsHuman,
     approvedBy,
+    humanApprover: human?.verdict === "approve" ? human.name : null,
     reviewers,
   });
   if (human?.verdict === "approve") return result([...(open ? [] : [closed]), ...always], null);
@@ -161,14 +163,17 @@ export function decide(
   return result(reasons, needsHuman);
 }
 
-export type ApprovalRefusalCode = "no-publication" | "unknown-publication" | "stale-publication" | "architecture" | "drafts";
+export type ApprovalRefusalCode = "no-publication" | "unknown-publication" | "stale-publication" | "architecture" | "already-approved" | "drafts";
 
 export interface ApprovalRefusal {
   code: ApprovalRefusalCode;
   text: string;
 }
 
-export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; drafts: number }): ApprovalRefusal | null {
+export const alreadyApprovedText = (approver: string, me: string, n: number) =>
+  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? `publication ${n}` : "this review"}.`;
+
+export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approver: string | null; me: string; drafts: number }): ApprovalRefusal | null {
   if (!o.publications) return { code: "no-publication", text: `Review #${o.id} has no owner publication: submit your round with the Approve verdict.` };
   if (o.seen === null) return { code: "unknown-publication", text: `Unknown publication in review #${o.id}: reload the page.` };
   if (o.seen !== o.publications) {
@@ -185,6 +190,7 @@ export function approvalRefusal(o: { id: number; publications: number; seen: num
         "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
     };
   }
+  if (o.approver !== null) return { code: "already-approved", text: alreadyApprovedText(o.approver, o.me, o.publications) };
   const n = o.drafts;
   if (n) {
     return {
