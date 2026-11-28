@@ -67,19 +67,20 @@ lr serve          # opens http://127.0.0.1:4747
   what changes for the user, with the description as context and how it is built folded, the decisions the owner leaves to you ("To decide", with the options and the
   owner's choice), the attention points with their threads, the owner's notes about the review
   itself (folded: they ask nothing of you), a reading path through the
-  manifest's components with the files you viewed, and what each reviewer checked in their
-  latest round (ran the tests, drove the UI in a browser, read the code…), marked "older code"
-  when the code changed since, then the Verification block: the owner's proofs that the change
-  works (before/after screenshots, a test red on the base and green on the branch, a command run
-  end to end), each with the reviewers who reproduced it and a Comment button, and the project
-  checks on one line (`✓ typecheck  ✓ build  ✓ 604 tests`) with their output folded. It warns
-  when the branch changes UI files without any screenshot. A step opens that component in the Code
-  tab. The History tab has the participants, the threads, the timeline and the commits, and
-  creates the PR. The Architecture tab appears when the manifest has diagrams.
+  manifest's components with the files you viewed, then the Verification block: the owner's
+  proofs that the change works (before/after screenshots, a test red on the base and green on the
+  branch, a command run end to end), each with the reviewers who reproduced it and a Comment button,
+  and the project checks on one line (`✓ typecheck  ✓ build  ✓ 604 tests`) with their output
+  folded. It warns when the branch changes UI files without any screenshot. A step opens that
+  component in the Code tab. The History tab has the participants, the threads, the timeline with
+  what each reviewer checked in their rounds (ran the tests, drove the UI in a browser, read the
+  code…) and the commits, and creates the PR. The Architecture tab appears when the manifest has
+  diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
 - In the Summary tab, "Comment on the whole review" opens a general thread, for a finding
-  with no code line (a bug seen while testing the UI, a performance measure).
+  with no code line (a bug seen while testing the UI, a performance measure). These threads
+  live in the History tab, under the thread list: the Summary does not show them.
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches
   a change.
 - Comments stay drafts until you submit, in one click and with no dialog: with comments,

@@ -54,7 +54,7 @@ to the attention points, and for the owner a publication).
 
 **Check**:
 One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI
-in a browser, or measured; with the result. The Summary shows each reviewer's checks.
+in a browser, or measured; with the result. The History shows them under the reviewer's round.
 _Avoid_: test (a check can be reading the code)
 
 **Publication**:

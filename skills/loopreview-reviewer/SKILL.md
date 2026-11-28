@@ -84,7 +84,7 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
   - `changes` needs at least one blocking (`fix`) thread;
   - `comment` otherwise.
 - `checks`: what you checked, one entry per thing, so a human sees at a glance what was verified
-  and how. It is the first thing they see of your round, on the review's Summary. `how` is `read`
+  and how. It is the first thing they see of your round, in the review's History. `how` is `read`
   (the code or the docs), `ran` (a command, a script, the tests), `browser` (you drove the UI) or
   `measured` (time, memory, size); `what` and `result` are one line each (`result` is optional).
   List what you actually did in this round, including what passed: "ran the suite, all pass" is
