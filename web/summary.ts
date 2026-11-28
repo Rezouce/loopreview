@@ -344,7 +344,7 @@ function itemHTML(x: ForYouItem) {
 
 export function sinceText(c: SinceChanges): string {
   const bits: string[] = [];
-  if (c.revision) bits.push(`revision ${c.revision}`);
+  if (c.revision) bits.push(`version ${c.revision}`);
   if (c.commits) bits.push(plural(c.commits, "commit"));
   // A new thread still open is news; one that changed state since is told by its state, new or not.
   const fresh = c.threads.filter((t) => t.isNew && t.status === "open");
@@ -437,7 +437,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string,
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
   const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
   return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
-        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
+        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the owner's description">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
         ${body}${acts}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
@@ -531,7 +531,7 @@ function subjectHTML(ctx: SummaryCtx): string {
   // With no summary to comment on, the one button comments on the whole review.
   return `<section class="card blk" id="b-summary"><div class="stop"><h1>${esc(r.title)}</h1>${commentBtn(summary ? { type: "summary" } : REVIEW_TARGET)}</div>
     ${meta}${body}${built}
-    ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
+    ${mv ? "" : '<div class="desc mut sline">The owner has not described this branch yet.</div>'}
     ${ctx.block({ type: "summary" })}</section>`;
 }
 
@@ -545,7 +545,6 @@ const blockHTML = (name: string, parts: string[]) => {
 export function summaryHTML(ctx: SummaryCtx): string {
   const v = ctx.view;
   const mv = v.manifest;
-  const m = mv?.current.data;
   const rows = attentionRows(v);
 
   // Subject: what the branch does (ADR 0024).

@@ -101,6 +101,10 @@ human reads it in a few seconds, before any code. Each field has one job:
   fixes. One or two sentences. The human opens it when they want to know why.
 - `details` (markdown, optional): how it is built: modules, functions, data, storage, ADRs,
   commits inherited from a base branch. Write it for the reviewers who will read the code.
+- Component `name`s, attention point titles, media and diagram titles: plain words a human
+  understands without the code ("Duplicate notifications", not "seen fingerprint"). Keep
+  identifiers (function, field, flag names) for `details`, `symbols` and the text after a
+  point's first sentence.
 
 Bad (one paragraph for an agent, the user's change lost in the implementation):
 

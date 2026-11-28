@@ -353,7 +353,7 @@ describe("CLI", () => {
     repo.commit("something else");
     const res = await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run");
     expect(res.code).toBe(1);
-    expect(res.err).toMatch(/is not ready for PR: the branch no longer contains the published head \([0-9a-f]{8}, reset or rebase since the publication\): publish the current state/);
+    expect(res.err).toMatch(/is not ready for PR: the branch no longer contains the reviewed commit \([0-9a-f]{8}, reset or rebase since it was published\): publish the current state/);
     const old = await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
     expect(old.err).toContain("revision: replaced by publication");
     expect((await ok("publish", "--key", owner.key, "--file", file({ message: "Current state." }))).out).toContain("Publication 3 saved: revision 3");

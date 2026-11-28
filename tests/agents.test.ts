@@ -524,7 +524,7 @@ describe("approval", () => {
     reviews.submit(c.review.id, human, { verdict: "approve" });
     const s = summary(r);
     expect(s).toMatchObject({ readyForPr: false, approvedBy: ["reviewer 1"] });
-    expect(s.notReady).toContain("the last publication is an architecture review");
+    expect(s.notReady).toContain("the published version is up for an architecture review only");
   });
 
   it("asks the owner to hand the review to the user once the agents approve", () => {
@@ -659,7 +659,7 @@ describe("approval", () => {
     repo.commit("something else");
     s = summary(r);
     expect(s).toMatchObject({ readyForPr: false, unpublishedCommits: 1, publishedHeadLost: true, branchBehind: false });
-    expect(s.notReady).toContain("the branch no longer contains the published head");
+    expect(s.notReady).toContain("the branch no longer contains the reviewed commit");
     expect(s.notReady).toContain("publish the current state");
     expect(buildContext(reviews, ownerRef(c)).data.next.command).toBe(`lr publish --key ${c.key} --file publication.json`);
     const res = publish(ownerRef(c), { message: "New version." });

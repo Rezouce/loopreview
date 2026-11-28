@@ -187,7 +187,7 @@ export function attentionHTML(indexes: number[], ui: AttentionUi): string {
       .join("");
     return [
       `<div class="att acode ${cls}" data-att="${i}"><div class="ahead">${head}${pointCommentBtn(i, ui.at)}</div>
-        <div class="ameta">${pointPills(a)}<span class="mut" title="Attention point ${i + 1} of the manifest">${i + 1}</span>${states}</div>
+        <div class="ameta">${pointPills(a)}<span class="mut" title="Attention point ${i + 1} of the owner's description">${i + 1}</span>${states}</div>
         ${choiceLine(a)}${rest && open ? `<div class="afold" id="${id}"><div class="desc">${md(rest)}</div></div>` : ""}${ui.composer(i)}</div>`,
     ];
   });

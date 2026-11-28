@@ -177,7 +177,7 @@ export interface ComponentsCtx {
 
 function cardHTML(ctx: ComponentsCtx, c: ComponentCard): string {
   const files = c.paths.length ? plural(c.paths.length, "file") : "no diff file";
-  const changed = c.changed ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since</span>' : "";
+  const changed = c.changed ? '<span class="pill k-warn" title="One of its files changed since the owner described it">changed since</span>' : "";
   if (ctx.expanded !== c.id) {
     const pts = c.points.length
       ? `<ul class="cpts">${c.points

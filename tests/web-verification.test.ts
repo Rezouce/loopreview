@@ -88,7 +88,7 @@ describe("UI: Verification block", () => {
     expect(html.match(/not reproduced/g)).toHaveLength(2);
     expect(html).toContain("✓</i> typecheck");
     expect(html).toContain("✓</i> 604 tests");
-    expect(html).toContain("project checks on revision 6");
+    expect(html).toContain("project checks on version 6");
     // A media proof shows the UI: no alert.
     expect(html).not.toContain("vwarn");
   });
