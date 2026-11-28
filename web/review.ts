@@ -480,7 +480,7 @@ export function mountReview(
     <div class="t2">
       <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${
         hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
-      }${tabBtn("code", "Code", cnt(openCount()))}${tabBtn("history", "History", "")}</div>
+      }${tabBtn("code", "Code", "")}${tabBtn("history", "History", "")}</div>
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
@@ -1501,8 +1501,14 @@ export function mountReview(
     if (!el || !diffEl) return;
     const box = diffEl;
     // A file off screen is not laid out (content-visibility: auto) and keeps an estimated height: near the end of
-    // the diff, the scroll stops at that estimate, short of the target. Lay out the target's file first.
-    el.closest<HTMLElement>(".file")?.style.setProperty("content-visibility", "visible");
+    // the diff, the scroll stops at that estimate, short of the target. Lay out the target's file for the jump; once
+    // it has been drawn, the browser remembers its real height (contain-intrinsic-size: auto), so it can go back to
+    // being skipped when off screen.
+    const file = el.closest<HTMLElement>(".file");
+    if (file) {
+      file.style.setProperty("content-visibility", "visible");
+      setTimeout(() => file.style.removeProperty("content-visibility"), 1000);
+    }
     stopSettling();
     if (center) {
       stopSettling = settleScroll({
