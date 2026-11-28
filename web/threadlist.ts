@@ -1,7 +1,7 @@
 import type { Actor, Manifest, Participant, ThreadStatus, ThreadView } from "../src/core/model.ts";
 import { waitingFor } from "../src/core/turn.ts";
 import { targetShort } from "./targets.ts";
-import { avatar, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
+import { avatar, KIND_LABEL, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
 import { esc, plural } from "./util.ts";
 
 /** Most urgent first: a disputed thread waits for a human, an open one for the owner. */
@@ -10,8 +10,12 @@ export const STATUS_ORDER: ThreadStatus[] = ["disputed", "open", "fixed", "resol
 export type ThreadFilter = "all" | "waiting" | ThreadStatus;
 const FILTERS: ThreadFilter[] = ["all", "waiting", ...STATUS_ORDER];
 
-/** Resolved threads past this count fold under one "N resolved" line. */
-export const RESOLVED_SHOWN = 3;
+/**
+ * The list shows every thread up to this many rows; past it, resolved threads fold under one line,
+ * except those that still fit in the remaining rows. Their titles are the summary of the discussion, so a finished review
+ * keeps them in sight.
+ */
+export const ROWS_SHOWN = 8;
 const TITLE_MAX = 90;
 /** A period after these does not end a sentence. */
 const ABBREVIATION = /(^|[\s(])(e\.g|i\.e|etc|vs|cf|approx)$/i;
@@ -88,6 +92,26 @@ export function saveThreadFilter(me: Actor, f: ThreadFilter, storage: () => Stor
   } catch {}
 }
 
+/**
+ * Which threads of a list show as rows and which fold, for the "All" filter (another filter shows its
+ * whole list). Up to `ROWS_SHOWN` threads everything shows. Past it, every unresolved thread shows, and
+ * the rows left, less one for the fold line, go to resolved threads, blocking ones (`fix`) first, then
+ * the most recent (highest id). A single thread never folds alone. Both lists keep the order they had
+ * in `list`.
+ */
+export function visibleThreads<T extends Pick<ThreadView, "id" | "status" | "kind">>(list: T[], max = ROWS_SHOWN): { shown: T[]; folded: T[] } {
+  if (list.length <= max) return { shown: list, folded: [] };
+  const resolved = list.filter((t) => t.status === "resolved");
+  const room = Math.max(0, max - 1 - (list.length - resolved.length));
+  // Folding one thread saves no line: its fold line would take the row.
+  if (resolved.length - room < 2) return { shown: list, folded: [] };
+  const kept = new Set([...resolved].sort((a, b) => Number(b.kind === "fix") - Number(a.kind === "fix") || b.id - a.id).slice(0, room));
+  return { shown: list.filter((t) => t.status !== "resolved" || kept.has(t)), folded: resolved.filter((t) => !kept.has(t)) };
+}
+
+/** The fold line: "4 resolved threads", or "3 more resolved threads" when some resolved ones show. */
+export const foldLabel = (folded: number, shownResolved: number) => `${folded} ${shownResolved ? "more " : ""}resolved thread${folded === 1 ? "" : "s"}`;
+
 export interface ThreadListInput {
   threads: ThreadView[];
   participants: Participant[];
@@ -123,18 +147,18 @@ export function threadListHTML(x: ThreadListInput): string {
     const replies = t.comments.slice(1).filter((c) => !c.draft).length;
     const place = threadPlace(t, x.manifest);
     const title = threadTitle(first?.body ?? "") || "(no text)";
-    return `<button class="trow${t.status === "resolved" ? " isres" : ""}" data-act="jump" data-tid="${t.id}" title="${esc(title)}">
-      <span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span><b class="tid">T${t.id}</b><span class="tt">${esc(title)}</span>
-      <span class="tmeta">${waits(t) ? '<span class="pill k-warn tme">waiting for you</span>' : ""}<span class="tau">${avatar(t.author, true)}${esc(t.author.name)}</span>
+    return `<button class="trow${t.status === "resolved" ? " isres" : ""}${t.kind === "fix" ? " isfix" : ""}" data-act="jump" data-tid="${t.id}" title="${esc(title)}">
+      <span class="tpills"><span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span><span class="pill tk k-${t.kind}">${KIND_LABEL[t.kind]}</span></span><b class="tid">T${t.id}</b><span class="tt">${esc(title)}</span>
+      <span class="tmeta">${waits(t) ? '<span class="pill k-warn tme">waiting for you</span>' : ""}<span class="tau">${avatar(t.author, true)}<span class="tan">${esc(t.author.name)}</span></span>
       <span class="tpl${t.target ? "" : " mono"}">${esc(place)}</span><span class="trc" title="${plural(replies, "reply", "replies")}">${replies ? `↩ ${replies}` : ""}</span></span></button>`;
   };
-  const resolved = list.filter((t) => t.status === "resolved");
-  const fold = x.filter === "all" && resolved.length > RESOLVED_SHOWN;
-  let rows: string;
-  if (fold) {
-    const toggle = `<button class="tfold" data-act="tlist-resolved" aria-expanded="${x.showResolved}"><span class="pill k-ok">${plural(resolved.length, "resolved")}</span><span class="mut">${x.showResolved ? "Hide" : "Show"}</span></button>`;
-    rows = list.filter((t) => t.status !== "resolved").map(row).join("") + toggle + (x.showResolved ? resolved.map(row).join("") : "");
-  } else rows = list.map(row).join("");
+  const { shown, folded } = x.filter === "all" ? visibleThreads(list) : { shown: list, folded: [] };
+  let rows = shown.map(row).join("");
+  if (folded.length) {
+    const label = foldLabel(folded.length, shown.filter((t) => t.status === "resolved").length);
+    rows += `<button class="tfold" data-act="tlist-resolved" aria-expanded="${x.showResolved}"><span class="pill k-ok">${label}</span><span class="mut">${x.showResolved ? "Hide" : "Show"}</span></button>`;
+    if (x.showResolved) rows += folded.map(row).join("");
+  }
   const empty = x.filter === "waiting" ? "Nothing waits for you." : `No ${FILTER_LABEL[x.filter].toLowerCase()} thread.`;
   return `<div class="tfilters" role="group" aria-label="Filter threads">${chips}</div><div class="tlist">${rows || `<div class="tlist-empty mut">${empty}</div>`}</div>`;
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, Participant, ThreadView } from "../src/core/model.ts";
-import { orderThreads, readThreadFilter, saveThreadFilter, threadListHTML, threadTitle, waitsForViewer } from "../web/threadlist.ts";
+import { foldLabel, orderThreads, readThreadFilter, saveThreadFilter, threadListHTML, threadTitle, visibleThreads, waitsForViewer } from "../web/threadlist.ts";
 
 const owner: Actor = { name: "owner", agent: true, pid: "oooooooooo" };
 const reviewer: Actor = { name: "reviewer", agent: true, pid: "rrrrrrrrrr" };
@@ -133,13 +133,27 @@ describe("threadListHTML", () => {
     expect(html).not.toContain('class="tfold"');
   });
 
-  it("folds resolved threads past a few, and unfolds them", () => {
-    const threads = [1, 2, 3, 4].map((id) => thread(id, "resolved", reviewer)).concat(thread(9, "open", reviewer));
+  it("shows every thread of a small list, resolved ones included", () => {
+    const html = threadListHTML({ ...base, threads: [1, 2, 3, 4].map((id) => thread(id, "resolved", reviewer)) });
+    expect(rows(html)).toEqual([1, 2, 3, 4]);
+    expect(html).not.toContain('class="tfold"');
+  });
+
+  it("folds the resolved threads that do not fit, and unfolds them", () => {
+    const threads = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => thread(id, "resolved", reviewer)).concat([thread(9, "open", reviewer), thread(10, "open", reviewer)]);
     const folded = threadListHTML({ ...base, threads });
-    expect(rows(folded)).toEqual([9]);
-    expect(folded).toContain("4 resolved");
-    expect(rows(threadListHTML({ ...base, threads, showResolved: true }))).toEqual([9, 1, 2, 3, 4]);
-    expect(rows(threadListHTML({ ...base, threads, filter: "resolved" }))).toEqual([1, 2, 3, 4]);
+    expect(rows(folded)).toEqual([9, 10, 4, 5, 6, 7, 8]);
+    expect(folded).toContain("3 more resolved threads");
+    expect(folded).not.toContain("resolveds");
+    expect(rows(threadListHTML({ ...base, threads, showResolved: true }))).toEqual([9, 10, 4, 5, 6, 7, 8, 1, 2, 3]);
+    expect(rows(threadListHTML({ ...base, threads, filter: "resolved" }))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  it("shows each thread's kind, the blocking ones marked", () => {
+    const html = threadListHTML({ ...base, threads: [thread(1, "open", reviewer), thread(2, "open", reviewer, undefined, { kind: "question" })] });
+    expect(html).toContain('<span class="pill tk k-fix">To fix</span>');
+    expect(html).toContain('<span class="pill tk k-question">Question</span>');
+    expect(html.match(/ isfix"/g)).toHaveLength(1);
   });
 
   it("filters to what waits for the viewer, and marks those rows", () => {
@@ -152,5 +166,44 @@ describe("threadListHTML", () => {
 
   it("escapes the title", () => {
     expect(threadListHTML({ ...base, threads: [thread(1, "open", reviewer, [c(reviewer, "<img src=x>")])] })).not.toContain("<img");
+  });
+});
+
+describe("visibleThreads", () => {
+  type T = { id: number; status: ThreadView["status"]; kind: ThreadView["kind"] };
+  const t = (id: number, status: T["status"], kind: T["kind"] = "suggest"): T => ({ id, status, kind });
+  const ids = (x: { shown: T[]; folded: T[] }) => ({ shown: x.shown.map((v) => v.id), folded: x.folded.map((v) => v.id) });
+
+  it("shows everything up to the row budget", () => {
+    const list = [1, 2, 3].map((id) => t(id, "resolved"));
+    expect(ids(visibleThreads(list, 3))).toEqual({ shown: [1, 2, 3], folded: [] });
+  });
+
+  it("past it, keeps every unresolved thread and fills the rest, less the fold line, with resolved ones, blocking first, then the most recent", () => {
+    const list = [t(6, "open"), t(1, "resolved", "fix"), t(2, "resolved"), t(3, "resolved"), t(4, "resolved"), t(5, "resolved")];
+    expect(ids(visibleThreads(list, 4))).toEqual({ shown: [6, 1, 5], folded: [2, 3, 4] });
+  });
+
+  it("never folds a single thread: the fold line would take its row", () => {
+    const list = [t(1, "open"), t(2, "resolved"), t(3, "resolved"), t(4, "resolved")];
+    const { shown, folded } = visibleThreads(list, 3);
+    expect(folded.length).toBeGreaterThan(1);
+    expect(shown.length + 1).toBeLessThanOrEqual(3);
+    const full = [t(1, "open"), t(2, "open"), t(3, "open"), t(4, "resolved")];
+    expect(ids(visibleThreads(full, 3))).toEqual({ shown: [1, 2, 3, 4], folded: [] });
+  });
+
+  it("folds every resolved thread when the unresolved ones fill the budget", () => {
+    const list = [t(1, "open"), t(2, "disputed"), t(3, "fixed"), t(4, "resolved", "fix"), t(5, "resolved")];
+    expect(ids(visibleThreads(list, 3))).toEqual({ shown: [1, 2, 3], folded: [4, 5] });
+  });
+});
+
+describe("foldLabel", () => {
+  it("counts the folded threads, singular and plural, and says 'more' when some resolved ones show", () => {
+    expect(foldLabel(1, 0)).toBe("1 resolved thread");
+    expect(foldLabel(4, 0)).toBe("4 resolved threads");
+    expect(foldLabel(1, 2)).toBe("1 more resolved thread");
+    expect(foldLabel(3, 5)).toBe("3 more resolved threads");
   });
 });

@@ -104,8 +104,11 @@ lr serve          # opens http://127.0.0.1:4747
   patch updates folded under one line; "Show the diff" brings back the raw diff. A lockfile that
   cannot be read, or that has a thread on its lines, shows its diff.
 - The History tab shows the rounds, the commits and the threads, in one list sorted by urgency
-  (disputed, open, fixed to verify, resolved). Filter it to what waits for you or to one status;
-  the filter is remembered. Click a thread to jump to it.
+  (disputed, open, fixed to verify, resolved). Each row gives the thread's status, its kind ("To fix"
+  stands out: it blocks the review), a one-line title, the author, the place and the replies, so the
+  titles read as a summary of the discussion. Up to 8 threads all show; past that, resolved threads
+  fold under one line, except those that still fit, blocking ones first, then the most recent. Filter
+  the list to what waits for you or to one status; the filter is remembered. Click a thread to jump to it.
 - The page updates itself when an agent writes or a commit comes in.
 - In the Code tab, the "View" menu holds the file grouping, the diff layout, line wrap and the
   comments panel. The layout is "Auto" by default: side by side when the diff has room for two
