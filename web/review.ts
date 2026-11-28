@@ -1792,6 +1792,14 @@ export function mountReview(
     openComposer({ ...s, kind, sugg });
   }
 
+  /** The component whose expanded card shows a target in the Summary: a component without diagrams, or a point that lives in one. */
+  function targetHome(t: ThreadTarget): string | null {
+    if (t.type === "component") return hasDiagrams() ? null : t.id;
+    if (t.type !== "attention" || !S.data) return null;
+    const a = S.data.manifest?.current.data.attention?.[t.index];
+    return a ? pointHome(a, S.data) : null;
+  }
+
   function go(tab: Tab) {
     S.tab = tab;
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
@@ -1821,12 +1829,8 @@ export function mountReview(
   function jumpToTarget(t: ThreadView & { target: ThreadTarget }) {
     if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing && hasDiagrams()) S.arch.sel = t.target;
     // A thread on a component, or on a point that lives in one, is read in that component's expanded card.
-    if (t.target.type === "component" && !hasDiagrams()) S.comp = t.target.id;
-    if (t.target.type === "attention" && S.data) {
-      const a = S.data.manifest?.current.data.attention?.[t.target.index];
-      const home = a ? pointHome(a, S.data) : null;
-      if (home) S.comp = home;
-    }
+    const home = targetHome(t.target);
+    if (home) S.comp = home;
     if (!S.wide) S.panel = false;
     // A thread on an attention point sits under its fold: open it, so the point is read with its thread.
     if (t.target.type === "attention") S.folds[pointFoldKey(t.target.index)] = true;
@@ -1948,7 +1952,10 @@ export function mountReview(
       const t = c.target;
       if ((t.type === "component" || t.type === "node") && hasDiagrams()) S.arch.sel = t;
       const tab = c.at ? "code" : targetTab(t, hasDiagrams());
-      if (S.tab !== tab) go(tab);
+      // A comment typed in a component's card stays out of sight while the card is collapsed: expand it again.
+      const home = tab === "summary" ? targetHome(t) : null;
+      if (home && S.comp !== home) S.comp = home;
+      if (S.tab !== tab || home) go(tab);
     } else {
       const mv = S.data!.manifest;
       const sym = c.test?.key ? Number(c.test.key.split(":")[0]) : null;

@@ -567,13 +567,39 @@ export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): st
   }
 }
 
-export function mapSymbols(m: Manifest, changes: Map<string, FileDiff>): SymbolPosition[] {
-  const place = (path: string, line: number, endLine: number): LinePosition => {
+/** Where a line of the manifest's revision is at the current head, through the diff between them. */
+function placer(changes: Map<string, FileDiff>) {
+  return (path: string, line: number, endLine: number): LinePosition => {
     const change = changes.get(path);
     if (!change) return { path, start: line, end: endLine, outdated: false };
     const r = mapRange(change.hunks, line, endLine);
     return { path: change.status === "deleted" ? path : change.path, start: r.start, end: r.end, outdated: r.outdated };
   };
+}
+
+/** A ref that cites one line of a file: "path:42". */
+export const LINE_REF = /^(.+):(\d+)$/;
+
+/**
+ * The "path:42" refs of the attention points, by ref, at their place in the current head: like the symbols, they
+ * follow the code when commits came after the manifest (ADR 0031).
+ */
+export function mapLineRefs(m: Manifest, changes: Map<string, FileDiff>): Record<string, LinePosition> {
+  const place = placer(changes);
+  const out: Record<string, LinePosition> = {};
+  for (const a of m.attention ?? []) {
+    for (const ref of a.refs ?? []) {
+      const x = LINE_REF.exec(ref);
+      if (!x || out[ref]) continue;
+      const line = Number(x[2]);
+      if (line >= 1) out[ref] = place(x[1]!, line, line);
+    }
+  }
+  return out;
+}
+
+export function mapSymbols(m: Manifest, changes: Map<string, FileDiff>): SymbolPosition[] {
+  const place = placer(changes);
   return (m.symbols ?? []).map((s) => ({
     ...place(s.path, s.line, s.endLine),
     tests: s.tests.map((t) => place(t.path, t.line, t.endLine)),

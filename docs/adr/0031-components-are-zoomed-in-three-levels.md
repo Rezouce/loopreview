@@ -19,7 +19,9 @@ The owner now describes each component at three zoom levels, and the web UI show
    file, a small ✓ when viewed, and "diff →"), then the other files folded under "+ N follow-on edits".
 3. **A file**: "diff →" opens the Code tab on that file, with a breadcrumb (`← component › file`) that goes back
    to the Summary with the component expanded. A point that cites a line (`path:42`) or a symbol
-   (`path#Symbol`) is shown at that line of the diff, with its actions, when the line is in sight.
+   (`path#Symbol`) is shown at that line of the diff, with its actions, when the line is in sight. Like a
+   symbol, a `path:42` ref follows the code when commits came after the manifest: the server maps it to the current
+   head (`ManifestView.lines`), a renamed file included; a line the commits removed cites the file alone.
 
 The zoom is in the address: `…/summary/c/<component>` expands a component, `…/code/c/<component>/f/<path>`
 opens a file with its breadcrumb. The back button collapses a component, and a link to a component can be
@@ -31,7 +33,8 @@ A decision or a risk lives in the first component its `refs` cite, directly or t
 the order of the refs. It is rendered there, with its actions, and no longer in the Summary's "To decide" or
 "Attention points" cards, which keep the points that cite no component. An owner's note never lives in a
 component: it is about the review. `pointHome()` (`web/components.ts`) is the pure rule, shared by the
-Summary and the jumps to a thread: a jump to a thread on such a point expands its component first.
+Summary and the jumps to a thread: a jump to a thread on such a point expands its component first, and so does
+"Submit" when a comment is still being typed in a collapsed component.
 
 ## The manifest
 

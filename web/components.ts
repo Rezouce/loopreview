@@ -3,6 +3,7 @@ import { ATTENTION_LABEL, componentOf, componentSentence, keyFiles, kindOf } fro
 import { pointTitle } from "../src/core/lead.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { inCode, pointRefs } from "./attention.ts";
+import { classifyRef } from "./overview.ts";
 import { ICON_C } from "./ui.ts";
 import { esc, md, plural } from "./util.ts";
 
@@ -26,11 +27,10 @@ export function pointHome(point: ManifestAttention, view: Pick<ComponentsView, "
   const mv = view.manifest;
   if (!mv || !inCode(point)) return null;
   const known = new Set((mv.current.data.components ?? []).map((c) => c.id));
-  const refs = pointRefs(point, mv, view.files);
   for (const ref of point.refs ?? []) {
-    if (refs.components.includes(ref) && known.has(ref)) return ref;
-    const path = refs.paths.find((p) => ref === p || ref.startsWith(`${p}#`) || ref.startsWith(`${p}:`));
-    const gid = path ? groupOf(view, path) : null;
+    const r = classifyRef(ref, mv, view.files);
+    if (r.kind === "component" && known.has(r.id)) return r.id;
+    const gid = r.kind === "file" ? groupOf(view, r.path) : null;
     if (gid && known.has(gid)) return gid;
   }
   return null;

@@ -8,7 +8,7 @@ import { groupFiles } from "./grouping.ts";
 import * as g from "./git.ts";
 import { mapRange } from "./linemap.ts";
 import {
-  componentsTouched, formatIssues, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue, type ValidationResult,
+  componentsTouched, formatIssues, mapLineRefs, mapSymbols, MEDIA_ID, targetExists, toTarget, validateManifest, type ManifestIssue, type ValidationResult,
 } from "./manifest.ts";
 import { importMedia, inspectMedia, isStoredMedia, pruneMedia, referencedMedia, storeImage } from "./media.ts";
 import { imageRefs } from "./mediaref.ts";
@@ -956,6 +956,7 @@ export class Reviews {
       behind,
       newFiles,
       symbols: mapSymbols(current.data, changes),
+      lines: mapLineRefs(current.data, changes),
       changedComponents: componentsTouched(current.data.components, touched),
     };
   }

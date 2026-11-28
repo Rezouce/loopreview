@@ -64,6 +64,11 @@ describe("UI: components, where a point lives", () => {
     ]);
   });
 
+  it("reads a line ref where the code moved it, a renamed file included", () => {
+    const moved = { ...view, files: [...files, file("src/core/rules.ts")], manifest: mv({ lines: { "src/core/approval.ts:42": { path: "web/a.ts", start: 50, end: 50, outdated: false } } }) };
+    expect(pointHome(data.attention![1]!, moved)).toBe("web");
+  });
+
   it("follows the server's grouping when there is one", () => {
     const grouped = { ...view, codeGroups: [{ id: "web", files: ["src/core/approval.ts"] }] };
     expect(pointHome(data.attention![1]!, grouped)).toBe("web");

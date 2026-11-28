@@ -492,6 +492,8 @@ export interface ManifestView {
   /** Paths of the current diff that were not in the diff at the manifest's revision. */
   newFiles: string[];
   symbols: SymbolPosition[];
+  /** The "path:42" refs of the attention points at their place in the current head (absent from older servers). */
+  lines?: Record<string, LinePosition>;
   changedComponents: string[];
 }
 

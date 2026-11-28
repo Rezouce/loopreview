@@ -1,5 +1,5 @@
 import type { FileView, ManifestMedia, ManifestView, ThreadTarget } from "../src/core/model.ts";
-import { extOf } from "../src/core/manifest.ts";
+import { extOf, LINE_REF } from "../src/core/manifest.ts";
 import { commentBtn } from "./targets.ts";
 import { esc, md, plural } from "./util.ts";
 
@@ -11,9 +11,14 @@ export type RefTarget =
 export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView, "path">[]): RefTarget {
   const comp = mv.current.data.components?.find((c) => c.id === ref);
   if (comp) return { kind: "component", id: comp.id, name: comp.name };
-  // "path:42" cites one line of the branch head.
-  const lineRef = /^(.+):(\d+)$/.exec(ref);
-  if (lineRef && files.some((f) => f.path === lineRef[1])) return { kind: "file", path: lineRef[1]!, line: Number(lineRef[2]) };
+  // "path:42" cites one line, moved with the code when commits came after the manifest.
+  const lineRef = LINE_REF.exec(ref);
+  if (lineRef) {
+    const pos = mv.lines?.[ref];
+    const at = pos && !pos.outdated ? pos : null;
+    const path = pos?.path ?? lineRef[1]!;
+    if (files.some((f) => f.path === path)) return { kind: "file", path, ...(at ? { line: at.start } : pos ? {} : { line: Number(lineRef[2]) }) };
+  }
   const hash = ref.indexOf("#");
   const path = hash >= 0 ? ref.slice(0, hash) : ref;
   const symbol = hash >= 0 ? ref.slice(hash + 1) : undefined;

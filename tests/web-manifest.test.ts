@@ -191,6 +191,15 @@ describe("UI: references and targets", () => {
     expect(classifyRef("db/absent.sql", manifest, files)).toEqual({ kind: "text" });
   });
 
+  it("links a line reference to its line, moved with the code when the server says so", () => {
+    expect(classifyRef("README.md:3", manifest, files)).toEqual({ kind: "file", path: "README.md", line: 3 });
+    const moved = { ...manifest, lines: { "src/old.ts:3": { path: "README.md", start: 7, end: 7, outdated: false }, "README.md:9": { path: "README.md", start: 9, end: 9, outdated: true } } };
+    expect(classifyRef("src/old.ts:3", moved, files)).toEqual({ kind: "file", path: "README.md", line: 7 });
+    // A line the commits since removed: the file is still cited, without a line.
+    expect(classifyRef("README.md:9", moved, files)).toEqual({ kind: "file", path: "README.md" });
+    expect(classifyRef("db/absent.sql:3", manifest, files)).toEqual({ kind: "text" });
+  });
+
   it("identifies targets and their tab", () => {
     expect(targetKey({ type: "node", diagram: "d", id: "n" })).toBe("node:d/n");
     expect(sameTarget({ type: "attention", index: 1 }, { type: "attention", index: 1 })).toBe(true);
