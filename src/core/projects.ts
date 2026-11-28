@@ -24,6 +24,13 @@ export function projectId(gitCommonDir: string): string {
   return createHash("sha1").update(key).digest("hex").slice(0, 10);
 }
 
+export const DEFAULT_PORT = 4747;
+
+/** Link to a review in the web UI served by lr serve on its default port. */
+export function reviewUrl(reviews: { commonDir: string }, id: number, port = DEFAULT_PORT): string {
+  return `http://127.0.0.1:${port}/#/p/${projectId(reviews.commonDir)}/r/${id}`;
+}
+
 export class Projects {
   readonly file: string;
 

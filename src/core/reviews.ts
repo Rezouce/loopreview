@@ -186,11 +186,13 @@ export type { ThreadAnchor };
 
 export class Reviews {
   readonly root: string;
+  readonly commonDir: string;
   readonly store: Store;
 
   constructor(cwd: string, store?: Store) {
     const dirs = g.repoDirs(cwd);
     this.root = dirs.root;
+    this.commonDir = dirs.common;
     this.store = store ?? Store.inGitDir(dirs.common);
   }
 

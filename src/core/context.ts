@@ -1,6 +1,7 @@
-import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
+import { displayName, humanVerdict, isHuman, lastPublication, onLastPublication, publications } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, seenMark, type KeyRef } from "./keys.ts";
+import { reviewUrl } from "./projects.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
 import type { ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
@@ -49,7 +50,7 @@ export const NOTHING_NEW =
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
 
 export interface ContextData {
-  review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string };
+  review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string; url: string };
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
   /** true: nothing happened since the last call with this key; null: no earlier command recorded. */
   unchanged: boolean | null;
@@ -187,7 +188,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
   const next = unchanged ? { ...found, text: `${NOTHING_NEW} ${found.text}` } : found;
   const data: ContextData = {
-    review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
+    review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state, url: reviewUrl(reviews, r.id) },
     you: {
       role: p.role,
       name: p.name,
@@ -242,6 +243,7 @@ function renderContext(d: ContextData): string {
   const o: string[] = [];
   o.push(`# LoopReview · review #${d.review.id}: ${d.review.title}`, "");
   o.push(`- Review: #${d.review.id} · uid ${d.review.uid} · ${d.review.head} → ${d.review.base} · ${d.review.state === "open" ? "open" : "closed"}`);
+  o.push(`- Web UI: ${d.review.url} (needs lr serve running; use the port it prints)`);
   o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
   o.push(`- Contact: ${d.you.notify}`);
   if (d.unchanged !== null) o.push(`- Since your last call with this key: ${d.unchanged ? "nothing new" : "new activity"}`);
@@ -366,7 +368,20 @@ function ownerNext(
       example: null,
     };
   }
-  if (s.readyForPr) return { text: "The review is ready for the PR. Create it (the branch must be pushed):", command: `lr create-pr --key ${k}`, file: null, example: null };
+  const human = humanVerdict(r);
+  // Without the user's verdict, a thread where the user wrote last (a question from their round) comes before the handoff.
+  // Agents' questions don't: answering them takes a publication, which would undo the approvals.
+  const userAsks = toAnswer.some((t) => {
+    const last = r.threads.find((x) => `T${x.id}` === t.id)?.comments.filter((c) => !c.draft).at(-1);
+    return last !== undefined && isHuman(last.author);
+  });
+  if (s.readyForPr && (human || !userAsks)) {
+    const text = human
+      ? "The review is ready for the PR. Create it (the branch must be pushed):"
+      : "The agents approved. Send the user the Web UI link so they can review in turn. " +
+        "Once they approve or tell you to go on, create the PR (the branch must be pushed):";
+    return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
+  }
   if (s.needsHuman) {
     return {
       text: `Human decision needed: ${s.needsHuman}. Do not start anything: the human decides in the web UI (lr serve). To check the state afterwards:`,
