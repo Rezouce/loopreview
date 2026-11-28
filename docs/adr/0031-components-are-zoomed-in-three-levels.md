@@ -67,5 +67,5 @@ the Summary and of the Code toolbar are gone, and "N files not viewed" is no lon
 (ADR 0027): viewing files is not something a human owes the review. The note next to the send button still
 mentions the files not viewed (ADR 0018).
 
-This supersedes the reading path of ADRs 0018 and 0025 and the "files not viewed" item of ADR 0027. The
+This supersedes the reading path of ADR 0018 and the "files not viewed" item of ADR 0027. The
 Architecture tab (diagrams, ADR 0006) stays as it is; the Summary keeps the link line to it.

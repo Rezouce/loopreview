@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { CHECK_TEXT_MAX, CHECKS_MAX, checkLine, parseChecks, readChecks } from "../src/core/checks.ts";
-import { roundLead, ROUND_LEAD_MAX } from "../src/core/lead.ts";
 
 describe("parseChecks", () => {
   it("accepts no checks and a valid list, with whitespace collapsed", () => {
@@ -63,40 +62,5 @@ describe("checkLine", () => {
   it("writes one markdown line, with the result when there is one", () => {
     expect(checkLine({ how: "browser", what: "the export", result: "downloads" })).toBe("- **browser**: the export → downloads");
     expect(checkLine({ how: "read", what: "the diff" })).toBe("- **read**: the diff");
-  });
-});
-
-describe("roundLead", () => {
-  it("keeps a short body whole", () => {
-    expect(roundLead("  Ran the tests: all pass.  ")).toEqual({ lead: "Ran the tests: all pass.", more: false });
-    expect(roundLead("")).toEqual({ lead: "", more: false });
-  });
-
-  it("leads with the first paragraph when it fits, and says there is more", () => {
-    const body = "Read the whole diff and ran the suite (523 tests pass).\n\n" + "Details. ".repeat(40);
-    expect(roundLead(body)).toEqual({ lead: "Read the whole diff and ran the suite (523 tests pass).", more: true });
-  });
-
-  it("leads with the first sentences that fit, never cutting inside a code span or after an abbreviation", () => {
-    // From review #7 of this project: the lead says what was run.
-    const body =
-      "Reviewed the changes since revision 1 (49e6101, 74fbdab). Typecheck passes, the lockfile, versions and lockview tests pass (18), and the build succeeds. " +
-      "In the UI, the kanbai composer.lock shows its table ('59 packages · 14 minor updates'). When both sides are unreadable the diff shows.";
-    const r = roundLead(body);
-    expect(r).toEqual({
-      lead: "Reviewed the changes since revision 1 (49e6101, 74fbdab). Typecheck passes, the lockfile, versions and lockview tests pass (18), and the build succeeds.",
-      more: true,
-    });
-    expect(r.lead.length).toBeLessThanOrEqual(ROUND_LEAD_MAX);
-    const code = roundLead("Ran `npm test. --run` e.g. twice. " + "More words here. ".repeat(20)).lead;
-    expect(code).toMatch(/^Ran `npm test. --run` e.g. twice. More words here. (More words here. )*More words here.$/);
-    expect(code.length).toBeLessThanOrEqual(ROUND_LEAD_MAX);
-  });
-
-  it("drops the asides of a first sentence too long on its own, and still says there is more", () => {
-    const long = `Checked the change (${"a".repeat(150)}) and ran the tests, which pass.`;
-    expect(roundLead(long)).toEqual({ lead: "Checked the change and ran the tests, which pass.", more: true });
-    const noAside = `Checked ${"word ".repeat(60)}end.`;
-    expect(roundLead(noAside).more).toBe(true);
   });
 });

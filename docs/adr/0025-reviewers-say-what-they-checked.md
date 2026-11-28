@@ -15,26 +15,17 @@ details stay in `body`. `checks` alone does not make a `comment` round non-empty
 move the loop. The owner reads the checks at the top of each round in their context ("Checked:"), and the reviewer's
 context gives an example.
 
-The Summary shows a "Checked by reviewers" card next to the attention points on a wide screen, after them on a
-narrow one, so it pushes neither down (it sat under the reading path until ADR 0031 replaced it). One row per reviewer other than the
-viewer, in the order they first sent a round, then those who joined and have sent nothing yet ("no round yet").
-A row gives the latest round's verdict and revision, marked "older code" when that revision is earlier than the one
-the Summary shows, then its checks. Its body, the reviewer's mission and their earlier rounds are folded behind
-"more", which stays open while the page lives, like the other folds of the Summary (ADR 0024). Earlier rounds matter:
-a reviewer's latest round often checks only the delta of the last publication, while the first one ran everything.
-With no reviewer at all the card says so in one line.
-
-When the latest round has no checks, the row also gives the earlier rounds on the current manifest, newest first, one
-line each labelled with its revision and marked "changes" when it requested them (their checks with their results,
-so that a failure never reads like a pass, or the lead of their body, clamped to two lines), at most three;
-the rest stays under "more". A prose-only reviewer's follow-up ("the two fixes answer the threads") says nothing of
-the verification its first round did, and the card would otherwise hide it. Rounds before the current manifest
-reviewed a branch the owner has since described differently, so they stay folded.
-
-Rounds sent before `checks` existed, and rounds that leave it out, show the lead of their body instead: its first
-paragraph when it fits in 200 characters, or else its first sentences, cut by the same pure function as an older
-summary (`cutSummary`, ADR 0024), clamped to three lines. On the 27 reviewer rounds of reviews #1 to #11, the lead
-names what was read, run or opened in each.
+The History shows a round's checks under it, one line each: how (RAN, BROWSER, READ, MEASURED), what, and the
+result.
 
 An earlier `lr` reads a snapshot round with `checks` and ignores the field, as it reads the rest of the round; a
 `checks` entry this machine cannot read (an unknown `how`) is dropped, never the round (ADR 0011).
+
+## Amendment: the Summary card is gone
+
+The Summary used to show a "Checked by reviewers" card under the reading path: one row per reviewer other than the
+viewer with their latest round, its checks (or the lead of its body for a round without them), and their earlier
+rounds behind "more". A human found it hard to read, a list of RAN / BROWSER / READ lines per reviewer, and it
+repeated the History, which shows the same lines in each round. It is removed, with the lead cut out of a round's
+body that only it used. The rounds keep recording `checks` and the History keeps showing them; the coming
+Verification block of the Summary will reuse them.
