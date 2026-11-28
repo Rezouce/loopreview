@@ -189,11 +189,13 @@ describe("visibleThreads", () => {
     const { shown, folded } = visibleThreads(list, 3);
     expect(folded.length).toBeGreaterThan(1);
     expect(shown.length + 1).toBeLessThanOrEqual(3);
+    const full = [t(1, "open"), t(2, "open"), t(3, "open"), t(4, "resolved")];
+    expect(ids(visibleThreads(full, 3))).toEqual({ shown: [1, 2, 3, 4], folded: [] });
   });
 
   it("folds every resolved thread when the unresolved ones fill the budget", () => {
-    const list = [t(1, "open"), t(2, "disputed"), t(3, "fixed"), t(4, "resolved", "fix")];
-    expect(ids(visibleThreads(list, 3))).toEqual({ shown: [1, 2, 3], folded: [4] });
+    const list = [t(1, "open"), t(2, "disputed"), t(3, "fixed"), t(4, "resolved", "fix"), t(5, "resolved")];
+    expect(ids(visibleThreads(list, 3))).toEqual({ shown: [1, 2, 3], folded: [4, 5] });
   });
 });
 
