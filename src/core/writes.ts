@@ -1,5 +1,5 @@
 import type { Agents, OwnerPublishResult, ReviewerPublishResult } from "./agents.ts";
-import { lastPublication, ownerOf } from "./approval.ts";
+import { atRoundLimit, lastPublication, ownerOf, pendingReviewers, reviewedLatest, reviewerInfos } from "./approval.ts";
 import type { Events, Produced } from "./dispatch.ts";
 import type { KeyRef } from "./keys.ts";
 import type { Actor, Review, Round, Uid } from "./model.ts";
@@ -36,6 +36,30 @@ export function setState(reviews: Reviews, id: number, state: Review["state"], b
   return { review, events: events(id, { event: state === "closed" ? "closed" : "reopened", by }) };
 }
 
+export function update(
+  reviews: Reviews,
+  id: number,
+  patch: { title?: string; description?: string; maxRounds?: number },
+  by: string,
+): { review: Review; events: Events } {
+  const before = reviews.get(id);
+  const review = reviews.update(id, patch);
+  if (review.state !== "open" || review.maxRounds <= before.maxRounds) return { review, events: events(id) };
+  return { review, events: events(id, roundsEvent(before.maxRounds, review, [], by)) };
+}
+
+/** The reviewers to ask again: kept, at the old limit, and without a round on the latest publication. */
+function roundsEvent(oldMax: number, after: Review, removed: Uid[], by?: string): Produced {
+  const waiting = pendingReviewers(reviewerInfos(after)).filter((x) => atRoundLimit(x, oldMax) && !reviewedLatest(after, x.pid));
+  return { event: "rounds", ...(by ? { by } : {}), maxRounds: after.maxRounds, reviewers: waiting.map((x) => x.pid), removed };
+}
+
+export function raiseRounds(reviews: Reviews, id: number, maxRounds: number, keep: Uid[], by: string): { review: Review; events: Events } {
+  const oldMax = reviews.get(id).maxRounds;
+  const { review, removed } = reviews.raiseRounds(id, maxRounds, keep);
+  return { review, events: events(id, roundsEvent(oldMax, review, removed, by)) };
+}
+
 export function submit(reviews: Reviews, id: number, actor: Actor, input: SubmitInput): { round: Round; events: Events } {
   const round = reviews.submit(id, actor, input);
   return { round, events: events(id, { event: "round", round }) };
@@ -51,7 +75,7 @@ export function relaunch(reviews: Reviews, id: number, by: string): { review: Re
   return { review, events: events(id, { event: "relaunched", by, at: review.relaunchedAt! }) };
 }
 
-export type Marks = Map<Uid, { rounds: Set<Uid>; stopped: Set<Uid>; relaunchedAt: string | null }>;
+export type Marks = Map<Uid, { rounds: Set<Uid>; stopped: Set<Uid>; relaunchedAt: string | null; maxRounds: number }>;
 
 export function marks(list: Review[]): Marks {
   return new Map(
@@ -61,6 +85,7 @@ export function marks(list: Review[]): Marks {
         rounds: new Set(r.rounds.map((x) => x.uid)),
         stopped: new Set(r.participants.filter((p) => p.stopped).map((p) => p.pid)),
         relaunchedAt: r.relaunchedAt ?? null,
+        maxRounds: r.maxRounds,
       },
     ]),
   );
@@ -75,10 +100,14 @@ export function importEvents(before: Marks, after: Review[]): Events[] {
     const send: Produced[] = [
       ...fresh.filter((x) => x.role === "reviewer").map((round): Produced => ({ event: "round", round })),
       ...r.participants
-        .filter((p) => p.stopped && p.stopped.reason !== "relaunched" && !known?.stopped.has(p.pid))
+        .filter((p) => p.stopped && p.stopped.reason !== "relaunched" && p.stopped.reason !== "removed" && !known?.stopped.has(p.pid))
         .map((p): Produced => (p.stopped!.reason === "unreachable" ? { event: "unreachable", pid: p.pid } : { event: "stopped", pid: p.pid })),
     ];
     if (r.state === "open" && r.relaunchedAt && r.relaunchedAt !== known?.relaunchedAt) send.push({ event: "relaunched", at: r.relaunchedAt });
+    if (known && r.state === "open" && r.maxRounds > known.maxRounds) {
+      const removed = r.participants.filter((p) => p.stopped?.reason === "removed" && !known.stopped.has(p.pid)).map((p) => p.pid);
+      send.push(roundsEvent(known.maxRounds, r, removed));
+    }
     const last = pubs.at(-1);
     const sent = last && r.state === "open" && last.uid === lastPublication(r)?.uid ? last : null;
     if (sent) send.unshift({ event: "publication", round: sent });

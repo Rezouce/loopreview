@@ -93,8 +93,33 @@ describe("approval rule (decide)", () => {
     expect(decide(r, none).needsHuman).toBeNull();
     publish(r);
     verdict(r, a, "changes");
-    expect(decide(r, none).needsHuman).toBe("limit of 2 publications reached");
+    expect(decide(r, none).reviewers.map((x) => x.rounds)).toEqual([2, 0]);
+    expect(decide(r, none).needsHuman).toBeNull();
+    verdict(r, b, "changes");
+    verdict(r, b, "changes");
+    expect(decide(r, none).needsHuman).toBe("round limit reached: reviewer 1, reviewer 2 used their 2 rounds without approving");
+    verdict(r, b, "approve");
+    expect(decide(r, none).needsHuman).toBe("round limit reached: reviewer 1 used its 2 rounds without approving");
+    r.maxRounds = 3;
+    expect(decide(r, none).needsHuman).toBeNull();
+    r.maxRounds = 2;
     r.relaunchedAt = tick();
+    expect(decide(r, none).needsHuman).toBeNull();
+  });
+
+  it("counts the rounds of each reviewer on their own, whatever the number of publications", () => {
+    const r = review();
+    r.maxRounds = 2;
+    for (let i = 0; i < 4; i++) publish(r);
+    const a = join(r, "reviewer 1");
+    verdict(r, a, "changes");
+    expect(decide(r, none)).toMatchObject({ needsHuman: null });
+    expect(decide(r, none).reviewers[0]!.rounds).toBe(1);
+    publish(r);
+    const b = join(r, "reviewer 2");
+    verdict(r, a, "changes");
+    verdict(r, b, "changes");
+    expect(decide(r, none).reviewers.map((x) => x.rounds)).toEqual([2, 1]);
     expect(decide(r, none).needsHuman).toBeNull();
   });
 });

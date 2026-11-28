@@ -1,4 +1,4 @@
-import { approvalRefusal, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
+import { approvalRefusal, atRoundLimit, pendingReviewers, prBlocked, shownReady, unpublishedText } from "../src/core/approval.ts";
 import { defaultVerdict, draftsOf, hasComments } from "../src/core/turn.ts";
 import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
@@ -16,8 +16,9 @@ const STATE_LABEL: Record<ParticipantView["state"], string> = {
   stopped: "stopped",
   unreachable: "unreachable",
   relaunched: "relaunched",
+  removed: "removed",
 };
-const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn" };
+const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn", removed: "" };
 
 export const shownState = (p: ParticipantView): ParticipantView["state"] => (p.role === "owner" && p.lastError ? "unreachable" : p.state);
 
@@ -33,7 +34,7 @@ export function participantTone(p: ParticipantView): "ok" | "fix" | "info" | "of
 export function participantLine(p: ParticipantView): string {
   const bits = [p.role === "owner" ? "owner" : "reviewer", STATE_LABEL[shownState(p)]];
   if (p.role === "reviewer") bits.push(p.verdict ? VERDICT_LABEL[p.verdict].toLowerCase() : "no verdict on the last publication");
-  if (p.role === "reviewer" && !p.counted && p.state !== "relaunched") bits.push("no longer counts");
+  if (p.role === "reviewer" && !p.counted && p.state !== "relaunched" && p.state !== "removed") bits.push("no longer counts");
   if (!p.here) bits.push("its key is on another machine");
   if (p.mission) bits.push(`mission: ${p.mission.replace(/\s+/g, " ").trim()}`);
   return `${p.name}: ${bits.join(", ")}`;
@@ -68,7 +69,13 @@ export function participantsHTML(v: StatusView): string {
     if (p.role === "owner" && v.publication) {
       notes.push(esc(`publication ${v.publication.n} (${v.publication.review} review) · revision ${v.publication.revision} · ${ago(v.publication.at)}`));
     }
-    if (p.role === "reviewer" && !p.counted && p.state !== "relaunched") notes.push("joined before the relaunch: no longer counts");
+    if (p.role === "reviewer" && !p.counted && p.state !== "relaunched" && p.state !== "removed") notes.push("joined before the relaunch: no longer counts");
+    if (p.state === "removed") notes.push("removed by the human when the round limit was raised: no longer counts");
+    if (p.role === "reviewer" && p.counted) {
+      const max = v.summary.maxRounds;
+      const text = esc(`${p.rounds}/${max} rounds`);
+      notes.push(p.state === "active" && p.verdict !== "approve" && p.rounds >= max ? `<span class="minus">${text} · limit reached</span>` : text);
+    }
     if (p.state !== "active" && p.stoppedAt) notes.push(esc(`${STATE_LABEL[p.state]} ${ago(p.stoppedAt)}`));
     if (p.relayed) notes.push("subagent: its notifications go through the owner");
     if (!p.here) notes.push("its key is on another machine: it is notified there by lr sync");
@@ -210,6 +217,33 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) is approved and the review becomes ready for PR, whatever threads are open. The owner is notified.` };
 }
 
+export function raiseRoundsHTML(v: StatusView, busy: boolean): string {
+  const s = v.summary;
+  const pending = pendingReviewers(s.reviewers);
+  const limited = pending.filter((x) => atRoundLimit(x, s.maxRounds));
+  if (!limited.length) return "";
+  const who = limited.map((x) => x.name).join(", ");
+  const next = s.maxRounds + 1;
+  const threads = (l: number[]) => l.map((n) => `T${n}`).join(", ");
+  const picks = pending
+    .map(
+      (x) => `<label class="dpick"><input type="checkbox" data-rr="${esc(x.pid)}" data-blocking="${esc(threads(x.blocking))}" checked ${busy ? "disabled" : ""}><b>${esc(x.name)}</b>
+        <span class="mut">${esc(`${x.rounds}/${s.maxRounds} rounds · ${x.verdict === "changes" ? "requests changes" : "has not approved"}`)}</span>${
+          x.blocking.length
+            ? `<span class="dgone">${esc(`if removed, ${threads(x.blocking)} no longer ${x.blocking.length > 1 ? "block" : "blocks"}`)}</span>`
+            : ""
+        }</label>`,
+    )
+    .join("");
+  return `<div class="dopt"><span class="draise"><input class="lsel" id="max-rounds" type="number" min="${next}" value="${next}" aria-label="New round limit per reviewer">
+    <button class="btn" data-act="raise-rounds" ${busy ? "disabled" : ""}>More rounds</button></span>
+    <div class="dpicks"><span class="mut">${esc(
+      `Each reviewer can send ${s.maxRounds} round${s.maxRounds === 1 ? "" : "s"}; ${who} ${limited.length > 1 ? "have" : "has"} used them. ` +
+        `The new limit applies to the ${pending.length > 1 ? "reviewers" : "reviewer"} that ${pending.length > 1 ? "have" : "has"} not approved: ` +
+        "keep those who go on, the others are removed from the review. The owner is notified.",
+    )}</span>${picks}</div></div>`;
+}
+
 export function decisionHTML(v: StatusView, busy: boolean): string {
   const s = v.summary;
   if (v.review.state !== "open" || !v.publication || s.readyForPr) return "";
@@ -223,7 +257,8 @@ export function decisionHTML(v: StatusView, busy: boolean): string {
     <p class="dwhy">${why}</p>
     <div class="dopts">
       <div class="dopt"><button class="btn${urgent ? " pri" : ""}" data-act="approve" ${a.ok && !busy ? "" : "disabled"}>Approve</button><span class="mut">${esc(a.text)}</span></div>
-      <div class="dopt"><button class="btn" data-act="relaunch" ${busy ? "disabled" : ""}>Relaunch reviewers…</button><span class="mut">The current verdicts no longer count, the reviewers still reviewing stop, and the round limit starts again from zero. The owner is notified to launch new reviewers.</span></div>
+      ${raiseRoundsHTML(v, busy)}
+      <div class="dopt"><button class="btn" data-act="relaunch" ${busy ? "disabled" : ""}>Relaunch reviewers…</button><span class="mut">The current verdicts no longer count, the reviewers still reviewing stop, and the new reviewers start with no round used. The owner is notified to launch new reviewers.</span></div>
     </div></div>`;
 }
 

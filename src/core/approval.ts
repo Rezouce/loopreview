@@ -1,5 +1,5 @@
 import { reviewTypeOf } from "./manifest.ts";
-import type { Actor, Participant, ReadinessReason, Review, ReviewerInfo, ReviewSummary, Round, Verdict } from "./model.ts";
+import type { Actor, Participant, ReadinessReason, Review, ReviewerInfo, ReviewSummary, Round, Thread, Uid, Verdict } from "./model.ts";
 
 export function sameActor(a: Actor, b: Actor): boolean {
   if (a.pid || b.pid) return a.pid === b.pid;
@@ -22,10 +22,42 @@ export function publications(r: Review): Round[] {
 
 export const lastPublication = (r: Review): Round | null => publications(r).at(-1) ?? null;
 
-export function limitedPublications(r: Review): number {
-  const pubs = publications(r);
-  return r.relaunchedAt ? pubs.filter((x) => x.at >= r.relaunchedAt!).length : pubs.length;
+export const DEFAULT_MAX_ROUNDS = 3;
+
+/** The rounds that count toward the limit: an approval does not. */
+export const reviewerRounds = (r: Review, pid: Uid): number =>
+  r.rounds.filter((x) => x.role === "reviewer" && x.author.pid === pid && x.verdict !== "approve").length;
+
+export const isBlocking = (t: Thread) => !t.draft && t.kind === "fix" && (t.status === "open" || t.status === "fixed");
+
+const removedPids = (r: Pick<Review, "participants">) => new Set((r.participants ?? []).filter((p) => p.stopped?.reason === "removed").map((p) => p.pid));
+
+/** A removed reviewer's threads stay visible but no longer block. */
+export const byRemovedReviewer = (r: Pick<Review, "participants">, t: Pick<Thread, "author">) => !!t.author.pid && removedPids(r).has(t.author.pid);
+
+export function blockingCount(r: Pick<Review, "threads" | "participants">): number {
+  const gone = removedPids(r);
+  return r.threads.filter((t) => isBlocking(t) && !(t.author.pid && gone.has(t.author.pid))).length;
 }
+
+export const pendingReviewers = (l: ReviewerInfo[]) => l.filter((x) => x.counted && x.state === "active" && x.verdict !== "approve");
+
+export const atRoundLimit = (x: Pick<ReviewerInfo, "rounds">, maxRounds: number) => x.rounds >= maxRounds;
+
+/** A reviewer is asked to review each new publication while it still reviews, has not approved and has rounds left. */
+export const askedToReview = (x: ReviewerInfo, maxRounds: number) => pendingReviewers([x]).length > 0 && !atRoundLimit(x, maxRounds);
+
+export const reviewedLatest = (r: Review, pid: Uid) => r.rounds.some((x) => x.role === "reviewer" && x.author.pid === pid && onLastPublication(r, x));
+
+export function roundLimitReached(maxRounds: number, reviewers: ReviewerInfo[]): ReviewerInfo[] | null {
+  const pending = pendingReviewers(reviewers);
+  return pending.length && pending.every((x) => atRoundLimit(x, maxRounds)) ? pending : null;
+}
+
+export const roundsUsed = (l: ReviewerInfo[]) => Math.max(0, ...l.filter((x) => x.counted).map((x) => x.rounds));
+
+export const roundLimitText = (maxRounds: number, l: { name: string }[]) =>
+  `${names(l)} used ${l.length > 1 ? "their" : "its"} ${plural(maxRounds, "round")} without approving`;
 
 export function publishedRevision(r: Review): number {
   return lastPublication(r)?.revision ?? r.revisions[r.revisions.length - 1]!.n;
@@ -43,7 +75,7 @@ export function onLastPublication(r: Review, x: Round): boolean {
 export const beforeRelaunch = (r: Pick<Review, "relaunchedAt">, p: Participant) =>
   p.role === "reviewer" && !!r.relaunchedAt && (p.knownRelaunch ?? "") < r.relaunchedAt;
 
-export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && !beforeRelaunch(r, p);
+export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && p.stopped?.reason !== "removed" && !beforeRelaunch(r, p);
 
 function lastVerdict(r: Review, match: (x: Round) => boolean): Verdict | null {
   let v: Verdict | null = null;
@@ -54,6 +86,19 @@ function lastVerdict(r: Review, match: (x: Round) => boolean): Verdict | null {
   return v;
 }
 
+/** The publication a reviewer approved, when that approval was its last verdict and a newer publication voided it. */
+export function voidedApproval(r: Review, pid: Uid): number | null {
+  let last: Round | null = null;
+  for (const x of r.rounds) {
+    if (x.role !== "reviewer" || x.author.pid !== pid || x.verdict === "comment") continue;
+    if (r.relaunchedAt && x.at < r.relaunchedAt) continue;
+    last = x;
+  }
+  if (!last || last.verdict !== "approve" || !last.publication || onLastPublication(r, last)) return null;
+  const n = publications(r).findIndex((x) => x.uid === last.publication) + 1;
+  return n > 0 ? n : null;
+}
+
 export function reviewerInfos(r: Review): ReviewerInfo[] {
   return reviewersOf(r).map((p) => ({
     pid: p.pid,
@@ -61,6 +106,8 @@ export function reviewerInfos(r: Review): ReviewerInfo[] {
     state: p.stopped?.reason ?? "active",
     counted: counted(r, p),
     verdict: lastVerdict(r, (x) => x.author.pid === p.pid),
+    rounds: reviewerRounds(r, p.pid),
+    blocking: r.threads.filter((t) => t.author.pid === p.pid && isBlocking(t)).map((t) => t.id),
     mission: p.mission ?? null,
   }));
 }
@@ -152,7 +199,10 @@ export function decide(
     else if (gaveUp.length && human?.verdict !== "changes") {
       const why = (x: ReviewerInfo) => (x.state === "unreachable" ? `${x.name} is unreachable` : `${x.name} stopped`);
       needsHuman = `no consensus: ${gaveUp.map(why).join(", ")} without approving`;
-    } else if (limitedPublications(r) >= r.maxRounds && reasons.length) needsHuman = `limit of ${r.maxRounds} publication${r.maxRounds === 1 ? "" : "s"} reached`;
+    } else if (reasons.length) {
+      const limited = roundLimitReached(r.maxRounds, reviewers);
+      if (limited) needsHuman = `round limit reached: ${roundLimitText(r.maxRounds, limited)}`;
+    }
   }
   return result(reasons, needsHuman);
 }

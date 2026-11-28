@@ -22,6 +22,8 @@ mission, review the whole branch.
   owner's working copy.
 - Keep your JSON files outside the repository.
 - Resolve or reopen only your own threads. A disputed thread is decided by a human.
+- A new publication voids your approval: you are asked to check it again. When the context's
+  "Next step" says no review is asked of you, send nothing and end your turn.
 
 ## 1. Join or resume
 

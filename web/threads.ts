@@ -42,6 +42,7 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
   const flags = [
     `<span class="pill ${"k-" + t.kind}">${KIND_LABEL[t.kind]}</span>`,
     t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : "",
+    t.authorRemoved && t.status !== "resolved" ? '<span class="pill" title="The human removed this reviewer from the review: its threads no longer block">author removed</span>' : "",
     t.pos.outdated ? '<span class="pill" title="The code changed since this comment">code changed since</span>' : "",
     t.target && t.pos.missing ? '<span class="pill" title="The commented block is no longer in the current manifest">missing from the manifest</span>' : "",
   ].join("");

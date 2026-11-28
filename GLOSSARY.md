@@ -19,6 +19,11 @@ _Avoid_: author
 **Reviewer**:
 An agent or a human who reviews the owner's branch.
 
+**Removed reviewer**:
+A reviewer the human took out of the review when raising the round limit. It no longer counts
+for the approval and is no longer asked to review.
+_Avoid_: dismissed, dropped
+
 **Mission**:
 What a reviewer is asked to check (read the diff, test the UI, measure performance…), set by the
 user through the owner and kept with the reviewer across publications.
@@ -58,6 +63,13 @@ known location (a UI bug, a performance problem).
 
 **Comment**:
 One message in a thread, with a kind (fix, suggest or question) when it opens the thread.
+
+**Round limit**:
+How many rounds each reviewer can send (3 by default), counted for each reviewer on its own. An
+approval does not count as a round. A reviewer is asked to review each publication while it has
+rounds left; the reviewers are not told the limit. The limit never goes down: the human can only
+raise it, choosing who goes on.
+_Avoid_: publication limit
 
 **Verdict**:
 A reviewer's judgement on a publication: approve, changes or comment.

@@ -226,11 +226,8 @@ export function createServer(opts: ServerOptions): LocalServer {
       handle: (e, m, b) => {
         const id = num(m[1]);
         if (b.state === "open" || b.state === "closed") tell(e, writes.setState(e.reviews, id, b.state, e.me.name).events);
-        e.reviews.update(id, {
-          title: str(b.title),
-          description: str(b.description),
-          maxRounds: b.maxRounds === undefined ? undefined : Number(b.maxRounds),
-        });
+        const patch = { title: str(b.title), description: str(b.description), maxRounds: b.maxRounds === undefined ? undefined : Number(b.maxRounds) };
+        tell(e, writes.update(e.reviews, id, patch, e.me.name).events);
         return { ok: true };
       },
     },
@@ -334,6 +331,16 @@ export function createServer(opts: ServerOptions): LocalServer {
         const { round, events } = writes.approve(e.reviews, num(m[1]), e.me, req(b.publication, "publication"), str(b.body) ?? "");
         tell(e, events);
         return round;
+      },
+    },
+    {
+      method: "POST",
+      pattern: /^\/reviews\/(\d+)\/rounds$/,
+      handle: (e, m, b) => {
+        if (!Array.isArray(b.reviewers) || !b.reviewers.every((x: unknown) => typeof x === "string")) throw new HttpError(400, "reviewers must be a list of participant ids.");
+        const { review, events } = writes.raiseRounds(e.reviews, num(m[1]), Number(b.maxRounds), b.reviewers as string[], e.me.name);
+        tell(e, events);
+        return { maxRounds: review.maxRounds };
       },
     },
     {

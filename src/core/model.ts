@@ -20,7 +20,7 @@ export interface Actor {
 
 export type ParticipantRole = "owner" | "reviewer";
 
-export type StopReason = "stopped" | "unreachable" | "relaunched";
+export type StopReason = "stopped" | "unreachable" | "relaunched" | "removed";
 
 export interface Participant {
   pid: Uid;
@@ -248,6 +248,9 @@ export interface ReviewerInfo {
   state: "active" | StopReason;
   counted: boolean;
   verdict: Verdict | null;
+  rounds: number;
+  /** Ids of the reviewer's own threads that still block. */
+  blocking: number[];
   mission: string | null;
 }
 
@@ -260,6 +263,7 @@ export interface ParticipantView {
   stoppedAt: string | null;
   counted: boolean;
   verdict: Verdict | null;
+  rounds: number;
   mission: string | null;
   here: boolean;
   relayed: boolean;
@@ -363,6 +367,8 @@ export interface ThreadPosition {
 
 export interface ThreadView extends Thread {
   pos: ThreadPosition;
+  /** Opened by a reviewer the human removed: it no longer blocks. */
+  authorRemoved?: true;
 }
 
 export interface CommitInfo {

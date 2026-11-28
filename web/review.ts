@@ -1,5 +1,5 @@
 import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { sameActor } from "../src/core/approval.ts";
+import { roundsUsed, sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
@@ -359,7 +359,7 @@ export function mountReview(
       <div class="tabs">${tabBtn("overview", "Overview", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
         "activity",
         "Activity",
-        `<span class="tx">round </span>${s.round}/${s.maxRounds}`,
+        `<span class="tx">rounds </span>${roundsUsed(s.reviewers)}/${s.maxRounds}`,
       )}</div>
       ${
         S.tab === "code"
@@ -992,7 +992,7 @@ export function mountReview(
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
         <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">No description.</span>'}</div>
         <div class="facts"><span>Owner: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
-          <span>Revision ${s.revision}</span><span>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
+          <span>Revision ${s.revision}</span><span>Publication ${s.round}</span><span>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2><div class="board">${cols
         .map(
           ([label, color, list]) => `<div class="col" style="--kc:${color}"><h3><span class="dot"></span>${label}<span class="c">${list.length}</span></h3>
@@ -1092,7 +1092,7 @@ export function mountReview(
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal"><div class="mh"><h3>Edit the review</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
         <form id="editf"><label class="field">Title<input name="title" required value="${esc(r.title)}"></label>
         <label class="field">Description<textarea name="description">${esc(r.description)}</textarea></label>
-        <label class="field" style="max-width:200px">Maximum rounds<input name="maxRounds" type="number" min="1" value="${r.maxRounds}"></label>
+        <label class="field" style="max-width:220px">Maximum rounds per reviewer<input name="maxRounds" type="number" min="${r.maxRounds}" value="${r.maxRounds}" title="The round limit never goes down"></label>
         <div class="mf"><span class="sp"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri" type="submit">Save</button></div></form></div></div>`;
       $<HTMLFormElement>("#editf")!.addEventListener("submit", async (e) => {
         e.preventDefault();
@@ -1675,10 +1675,31 @@ export function mountReview(
         "Relaunch reviewers?\n\n" +
         "The current verdicts (reviewers and human) no longer count" +
         (active ? `, ${active === 1 ? "1 active reviewer stops" : `${active} active reviewers stop`}` : "") +
-        ", and the round limit starts again from zero.\nThe owner is notified to launch new reviewers.";
+        ", and the new reviewers start with no round used.\nThe owner is notified to launch new reviewers.";
       if (!confirm(msg)) return;
       await act(() => api.relaunch(id), () => "Reviewers relaunched · owner notified");
     }
+  }
+
+  async function raiseRounds() {
+    const now = S.data!.summary.maxRounds;
+    const max = Number($<HTMLInputElement>("#max-rounds")?.value);
+    if (!Number.isInteger(max) || max <= now) return toast(`Enter a limit above ${now} rounds.`, true);
+    const boxes = [...document.querySelectorAll<HTMLInputElement>("input[data-rr]")];
+    const keep = boxes.filter((x) => x.checked).map((x) => x.dataset.rr!);
+    if (!keep.length) return toast("Keep at least one reviewer, or relaunch the reviewers instead.", true);
+    const gone = boxes.filter((x) => !x.checked);
+    const removed = gone.length;
+    const threads = gone.map((x) => x.dataset.blocking).filter(Boolean).join(", ");
+    const msg =
+      (removed === 1 ? "1 reviewer is removed from the review and no longer counts." : `${removed} reviewers are removed from the review and no longer count.`) +
+      (threads ? `\nTheir blocking threads (${threads}) will no longer block the review.` : "") +
+      "\nGo on?";
+    if (removed && !confirm(msg)) return;
+    await act(
+      () => api.raiseRounds(id, max, keep),
+      () => `Up to ${max} rounds per reviewer${removed ? ` · ${removed} removed` : ""} · owner notified`,
+    );
   }
 
   async function openPr() {
@@ -2040,6 +2061,9 @@ export function mountReview(
         break;
       case "relaunch":
         await decide("relaunch");
+        break;
+      case "raise-rounds":
+        await raiseRounds();
         break;
       case "pr-open":
         await openPr();

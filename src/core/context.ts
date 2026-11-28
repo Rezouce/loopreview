@@ -1,4 +1,4 @@
-import { displayName, lastPublication, onLastPublication, publications } from "./approval.ts";
+import { atRoundLimit, displayName, lastPublication, onLastPublication, publications, voidedApproval } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
@@ -37,8 +37,21 @@ export interface ContextReviewer {
   state: ReviewerInfo["state"];
   counted: boolean;
   verdict: ReviewerInfo["verdict"];
+  /** Only in the owner's context: the reviewers are not told the round limit. */
+  rounds?: number;
   mission: string | null;
   relaunch: string | null;
+}
+
+/** The summary as the reviewers see it: without the round limit. */
+export type ContextSummary = Omit<ReviewSummary, "maxRounds" | "reviewers"> & {
+  maxRounds?: number;
+  reviewers: (Omit<ReviewerInfo, "rounds"> & { rounds?: number })[];
+};
+
+export function withoutRoundLimit(s: ReviewSummary): ContextSummary {
+  const { maxRounds: _m, reviewers, ...rest } = s;
+  return { ...rest, reviewers: reviewers.map(({ rounds: _r, ...x }) => x) };
 }
 
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";
@@ -47,7 +60,7 @@ export interface ContextData {
   review: { id: number; uid: string; title: string; description: string; head: string; base: string; state: string };
   you: { role: "owner" | "reviewer"; name: string; pid: string; key: string; notify: string; stopped: string | null; mission: string | null };
   reviewers: ContextReviewer[];
-  summary: ReviewSummary;
+  summary: ContextSummary;
   manifest: { version: number; revision: number; data: unknown } | null;
   published: {
     publication: number;
@@ -160,7 +173,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   }
   const reviewers: ContextReviewer[] = s.reviewers.map((x) => {
     const key = x.state === "active" ? relayed.get(x.pid) : undefined;
-    return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
+    return { pid: x.pid, name: x.name, state: x.state, counted: x.counted, verdict: x.verdict, rounds: x.rounds, mission: x.mission, relaunch: key ? `lr resume --key ${key}` : null };
   });
   const latest = lastPublication(r);
   const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
@@ -168,7 +181,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     const mark = ranFor.get(pid);
     return mark !== undefined ? mark === latest?.uid : (joinedAt.get(pid) ?? "") >= (latest?.at ?? "");
   };
-  const waiting = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null);
+  const waiting = reviewers.filter((v) => v.relaunch && v.counted && v.verdict === null && !atRoundLimit({ rounds: v.rounds ?? 0 }, r.maxRounds));
   const toRelaunch = waiting.filter((v) => !ranForLatest(v.pid));
   const running = waiting.filter((v) => ranForLatest(v.pid));
   const toHandle = new Set(waitingFor(r, p).map((t) => `T${t.id}`));
@@ -176,7 +189,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const next =
     p.role === "owner"
       ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
-      : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)));
+      : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)), reviewers.find((x) => x.pid === p.pid), voidedApproval(r, p.pid));
   const data: ContextData = {
     review: { id: r.id, uid: r.uid, title: r.title, description: r.description, head: r.head, base: r.base, state: r.state },
     you: {
@@ -188,8 +201,8 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
       stopped: p.stopped ? STOP_LABEL[p.stopped.reason] : null,
       mission: p.role === "reviewer" ? (p.mission ?? null) : null,
     },
-    reviewers,
-    summary: s,
+    reviewers: p.role === "owner" ? reviewers : reviewers.map(({ rounds: _r, ...x }) => x),
+    summary: p.role === "owner" ? s : withoutRoundLimit(s),
     manifest: manifest ? { version: manifest.n, revision: manifest.revision, data: manifest.data } : null,
     published,
     missingCommits: reviews.missingCommits(r),
@@ -203,6 +216,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const stateOf = (v: ContextReviewer) => `${v.state === "active" ? "active" : STOP_LABEL[v.state]}${v.counted ? "" : ", no longer counted"}`;
 const verdictOf = (v: ContextReviewer) => (v.verdict ? VERDICT_LABEL[v.verdict].toLowerCase() : "no verdict on the latest publication");
+const roundsOf = (v: ContextReviewer, max?: number) => `${v.rounds ?? 0}/${max} rounds`;
 
 function verdictLabel(v: ContextReviewer) {
   return `${v.name} (${stateOf(v)}, ${verdictOf(v)}${v.mission ? `; mission: ${oneLine(v.mission)}` : ""})`;
@@ -215,7 +229,7 @@ function reviewersSection(d: ContextData, o: string[]) {
     return;
   }
   for (const v of d.reviewers) {
-    o.push(`- **${v.name}** · ${stateOf(v)} · ${verdictOf(v)}`);
+    o.push(`- **${v.name}** · ${stateOf(v)} · ${verdictOf(v)} · ${roundsOf(v, d.summary.maxRounds)}`);
     o.push(`  Mission: ${v.mission ? oneLine(v.mission) : "none (the whole branch)"}`);
     if (v.relaunch) o.push(`  Relaunch: \`${v.relaunch}\``);
   }
@@ -235,7 +249,7 @@ function renderContext(d: ContextData): string {
   o.push(`- You: ${d.you.role} "${d.you.name}"${d.you.stopped ? ` (no longer reviewing: ${d.you.stopped})` : ""} · key \`${d.you.key}\``);
   o.push(`- Contact: ${d.you.notify}`);
   o.push(
-    `- Publications: ${s.round}/${s.maxRounds} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
+    `- Publications: ${s.round}${d.you.role === "owner" ? ` · round limit: ${s.maxRounds} per reviewer` : ""} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
       `revision ${d.published.revision} (${short(d.published.head)})`,
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
@@ -453,10 +467,20 @@ function ownerNext(
   };
 }
 
-function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: number, reviewed: boolean): ContextData["next"] {
+function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: number, reviewed: boolean, me?: ContextReviewer, approved?: number | null): ContextData["next"] {
   const k = ref.key;
   if (ref.participant.stopped) return { text: "You are no longer reviewing this review: your key now only accepts lr resume.", command: null, file: null, example: null };
   if (ref.review.state !== "open") return { text: "The review is closed: nothing to review.", command: null, file: null, example: null };
+  if (!reviewed && me && atRoundLimit({ rounds: me.rounds ?? 0 }, ref.review.maxRounds)) {
+    return {
+      text:
+        `No review is asked of you on publication ${publication} for now: send nothing and end your turn. ` +
+        (ref.local.notify.kind === "owner" ? "The owner relaunches you if the human asks you to go on." : "You will be notified if the human asks you to go on."),
+      command: null,
+      file: null,
+      example: null,
+    };
+  }
   if (reviewed) {
     return {
       text:
@@ -480,6 +504,7 @@ function reviewerNext(ref: KeyRef, toHandle: ContextThread[], publication: numbe
   );
   return {
     text:
+      (approved ? `You approved publication ${approved}; publication ${publication} changed the code: check it again (what changed since your last round is above). ` : "") +
       `Review publication ${publication} (git commands above), then send your whole round in a single call. ` +
       "`publication` is the one in this context: your lines and targets refer to it. `verdict`: approve, changes or comment " +
       "(approve only on the latest publication). `kind`: fix (blocking), suggest, question. " +
