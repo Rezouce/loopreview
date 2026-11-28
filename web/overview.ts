@@ -66,7 +66,7 @@ export function lightboxShots(m: ManifestMedia, mediaUrl: (mediaId: string) => s
   });
 }
 
-// ---- Media: one large view per item (ADR 0026) ----
+// ---- Media: side by side, or one slider when the images line up (ADR 0026) ----
 
 /** What the page learnt from a loaded image: its natural size, and whether it is one uniform color. */
 export interface MediaInfo {
@@ -75,23 +75,18 @@ export interface MediaInfo {
   blank: boolean;
 }
 
-/** How an item with an image on both sides is shown: one side at a time, or both split by a slider. */
-export type CompareMode = "before" | "after" | "slide";
-
 export interface MediaState {
   /** What a loaded image told the page, by its URL; undefined until it loads. */
   info(url: string): MediaInfo | undefined;
-  /** The mode the viewer picked for this media item. */
-  mode(mediaId: string): CompareMode | undefined;
   /** Where the slider splits before (left) and after (right), in percent. */
   split(mediaId: string): number;
 }
 
-export const NO_MEDIA_STATE: MediaState = { info: () => undefined, mode: () => undefined, split: () => 50 };
+export const NO_MEDIA_STATE: MediaState = { info: () => undefined, split: () => 50 };
 
 /**
- * "compare": two images, shown in one large view. "sides": a pair with a video, side by side as
- * before. "single": one side only.
+ * "compare": two images, side by side or overlaid by a slider. "sides": a pair with a video, side by
+ * side. "single": one side only.
  */
 export function mediaLayout(m: ManifestMedia): "compare" | "sides" | "single" {
   if (!m.before || !m.after) return "single";
@@ -100,20 +95,12 @@ export function mediaLayout(m: ManifestMedia): "compare" | "sides" | "single" {
 
 /**
  * The slider only makes sense when the two images line up pixel for pixel: same natural size (one
- * pixel of rounding allowed), and neither is empty. A different viewport or crop gets the toggle only.
+ * pixel of rounding allowed), and neither is empty. Any other pair stays side by side.
  */
 export function canSlide(before: MediaInfo | undefined, after: MediaInfo | undefined): boolean {
   if (!before || !after || before.blank || after.blank) return false;
   return Math.abs(before.w - after.w) <= 1 && Math.abs(before.h - after.h) <= 1;
 }
-
-export function compareModes(before: MediaInfo | undefined, after: MediaInfo | undefined): CompareMode[] {
-  return canSlide(before, after) ? ["before", "after", "slide"] : ["before", "after"];
-}
-
-/** The viewer's pick while it is still offered, else "after": the change is what they came to see. */
-export const shownMode = (wanted: CompareMode | undefined, modes: CompareMode[]): CompareMode =>
-  wanted && modes.includes(wanted) ? wanted : "after";
 
 /**
  * The widest the view may grow, in CSS pixels: the larger natural width of its images, so that a
@@ -126,20 +113,20 @@ export function frameWidth(infos: (MediaInfo | undefined)[]): number | null {
 }
 
 const SIDES = ["before", "after"] as const;
-const ZOOM = "⤢";
 
-function shotHTML(m: ManifestMedia, side: MediaSide, url: string, info: MediaInfo | undefined, shown = true) {
+function shotHTML(m: ManifestMedia, side: MediaSide, url: string, info: MediaInfo | undefined) {
   const alt = sideAlt(m, side);
-  const hide = shown ? "" : ` aria-hidden="true"`;
   if (info?.blank) {
-    return `<div class="mshot mblank" data-side="${side}"${hide} role="img" aria-label="${esc(alt)}: empty screenshot"><b>Empty screenshot</b><span>The image is one uniform color, probably captured before the page drew.</span>
-      <button class="lnk" data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}"${shown ? "" : ' tabindex="-1"'}>Show it anyway</button></div>`;
+    return `<div class="mshot mblank" data-side="${side}" role="img" aria-label="${esc(alt)}: empty screenshot"><b>Empty screenshot</b><span>The image is one uniform color, probably captured before the page drew.</span>
+      <button class="lnk" data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}">Show it anyway</button></div>`;
   }
-  return `<img class="mshot" data-side="${side}"${hide} src="${esc(url)}" alt="${esc(alt)}" data-probe="${esc(url)}" loading="lazy">`;
+  return `<img class="mshot" data-side="${side}" src="${esc(url)}" alt="${esc(alt)}" data-probe="${esc(url)}" loading="lazy">`;
 }
 
+// A click anywhere on a frame enlarges it. This button is the keyboard's way in, and the only one on the
+// slider, where a click moves the split.
 const zoomBtn = (m: ManifestMedia, side: MediaSide) =>
-  `<button class="btn sm mzoom" data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}" title="Open at full size">${ZOOM} Full size</button>`;
+  `<button class="mzbadge" data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}" title="Open at full size" aria-label="Open ${esc(sideAlt(m, side))} at full size">⤢</button>`;
 
 // The frame's 1px border is inside its width (border-box): the cap adds it, so the image keeps its natural width.
 const frameStyle = (w: number | null, extra = "") => {
@@ -147,26 +134,26 @@ const frameStyle = (w: number | null, extra = "") => {
   return s ? ` style="${s}"` : "";
 };
 
-function compareHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState) {
+/**
+ * One image in its frame: a click enlarges it, unless it is empty (its "Show it anyway" link does).
+ * Side by side, the frame fits its image in CSS and does not depend on its size, so an image loading
+ * next to a video redraws nothing and the video keeps playing.
+ */
+function frameHTML(m: ManifestMedia, side: MediaSide, url: string, info: MediaInfo | undefined, cap = false) {
+  if (info?.blank) return `<div class="mframe">${shotHTML(m, side, url, info)}</div>`;
+  const act = ` data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}" title="Open at full size"`;
+  return `<div class="mframe"${act}${cap ? frameStyle(frameWidth([info])) : ""}>${shotHTML(m, side, url, info)}${zoomBtn(m, side)}</div>`;
+}
+
+/** Two images of the same size, overlaid: before on the left of the split, after on the right. */
+function sliderHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState) {
   const urls = { before: mediaUrl(m.before!), after: mediaUrl(m.after!) };
   const infos = { before: st.info(urls.before), after: st.info(urls.after) };
-  const modes = compareModes(infos.before, infos.after);
-  const mode = shownMode(st.mode(m.id), modes);
   const split = Math.max(0, Math.min(100, st.split(m.id)));
-  const zoomSide: MediaSide = mode === "before" ? "before" : "after";
-  const label = (k: CompareMode) => (k === "slide" ? "Slide" : `${sideLabel(k)}${infos[k]?.blank ? " (empty)" : ""}`);
-  const seg = `<div class="seg" role="group" aria-label="Show before or after">${modes
-    .map((k) => `<button data-act="media-mode" data-media="${esc(m.id)}" data-mode="${k}" class="${k === mode ? "on" : ""}" aria-pressed="${k === mode}">${label(k)}</button>`)
-    .join("")}</div>`;
-  // Both images share one grid cell, so switching sides never moves the page: the hidden one keeps its room.
-  const shots = SIDES.map((side) => shotHTML(m, side, urls[side], infos[side], mode === "slide" || mode === side)).join("");
-  const overlay = mode === "slide"
-    ? `<span class="mtag">Before</span><span class="mtag r">After</span><span class="msplit" aria-hidden="true"></span>
-      <input class="mslide" type="range" min="0" max="100" step="1" value="${split}" data-media="${esc(m.id)}" aria-label="Split: before on the left, after on the right" aria-valuetext="${split}% before">`
-    : `<span class="mzbadge" aria-hidden="true">${ZOOM}</span>`;
-  const act = mode === "slide" ? "" : ` data-act="lightbox" data-media="${esc(m.id)}" data-side="${zoomSide}" title="Open at full size"`;
-  return `<div class="mbar">${seg}<span class="sp"></span>${zoomBtn(m, zoomSide)}</div>
-    <div class="mframe mode-${mode}"${act}${frameStyle(frameWidth([infos.before, infos.after]), `--split:${split}%`)}>${shots}${overlay}</div>`;
+  const shots = SIDES.map((side) => shotHTML(m, side, urls[side], infos[side])).join("");
+  return `<div class="mframe mode-slide"${frameStyle(frameWidth([infos.before, infos.after]), `--split:${split}%`)}>${shots}
+    <span class="mtag">Before</span><span class="mtag r">After</span><span class="msplit" aria-hidden="true"></span>
+    <input class="mslide" type="range" min="0" max="100" step="1" value="${split}" data-media="${esc(m.id)}" aria-label="Split: before on the left, after on the right" aria-valuetext="${split}% before">${zoomBtn(m, "after")}</div>`;
 }
 
 const videoHTML = (m: ManifestMedia, side: MediaSide, url: string) =>
@@ -176,21 +163,16 @@ function singleHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st:
   const side: MediaSide = m.after ? "after" : "before";
   const mid = m[side]!;
   const url = mediaUrl(mid);
-  if (isVideo(mid)) return `<div class="mbar"><span class="mlab">${sideLabel(side)} only</span></div><div class="mvid">${videoHTML(m, side, url)}</div>`;
-  const info = st.info(url);
-  const act = info?.blank ? "" : ` data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}" title="Open at full size"`;
-  return `<div class="mbar"><span class="mlab">${sideLabel(side)} only</span><span class="sp"></span>${info?.blank ? "" : zoomBtn(m, side)}</div>
-    <div class="mframe mode-${side}"${act}${frameStyle(frameWidth([info]))}>${shotHTML(m, side, url, info)}${info?.blank ? "" : `<span class="mzbadge" aria-hidden="true">${ZOOM}</span>`}</div>`;
+  const el = isVideo(mid) ? `<div class="mvid">${videoHTML(m, side, url)}</div>` : frameHTML(m, side, url, st.info(url), true);
+  return `<div class="mbar"><span class="mlab">${sideLabel(side)} only</span></div>${el}`;
 }
 
-/** A pair with a video stays side by side, each side at most its natural width. */
+/** Before and after side by side, each at most its natural width; a click on an image enlarges it. */
 function sidesHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState) {
   return `<div class="mpair two">${SIDES.map((side) => {
     const mid = m[side]!;
     const url = mediaUrl(mid);
-    const info = st.info(url);
-    const act = info?.blank ? "" : ` data-act="lightbox" data-media="${esc(m.id)}" data-side="${side}" title="Open at full size"`;
-    const el = isVideo(mid) ? videoHTML(m, side, url) : `<div class="mframe mode-${side}"${act}>${shotHTML(m, side, url, info)}</div>`;
+    const el = isVideo(mid) ? videoHTML(m, side, url) : frameHTML(m, side, url, st.info(url));
     return `<div class="mside"><div class="mlab">${sideLabel(side)}</div>${el}</div>`;
   }).join("")}</div>`;
 }
@@ -202,16 +184,17 @@ export function fingerprint(s: string): string {
   return (h >>> 0).toString(36);
 }
 
-/** What a media item shows (toggle, view, slider), without its title, caption and threads. */
+/** What a media item shows (side by side or slider), without its title, caption and threads. */
 export function mediaBodyHTML(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState = NO_MEDIA_STATE): string {
   const layout = mediaLayout(m);
-  return layout === "compare" ? compareHTML(m, mediaUrl, st) : layout === "sides" ? sidesHTML(m, mediaUrl, st) : singleHTML(m, mediaUrl, st);
+  if (layout === "single") return singleHTML(m, mediaUrl, st);
+  if (layout === "compare" && canSlide(st.info(mediaUrl(m.before!)), st.info(mediaUrl(m.after!)))) return sliderHTML(m, mediaUrl, st);
+  return sidesHTML(m, mediaUrl, st);
 }
 
 /**
- * The body in its wrapper. The page redraws only this wrapper when an image loads or the viewer
- * switches sides, and only when the fingerprint changes: an open comment, a playing video or the
- * rest of the Summary are left alone.
+ * The body in its wrapper. The page redraws only this wrapper when an image loads, and only when the
+ * fingerprint changes: an open comment, a playing video or the rest of the Summary are left alone.
  */
 export function mediaBodyBox(m: ManifestMedia, mediaUrl: (mediaId: string) => string, st: MediaState = NO_MEDIA_STATE): string {
   const body = mediaBodyHTML(m, mediaUrl, st);
