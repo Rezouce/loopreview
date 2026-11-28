@@ -26,7 +26,9 @@ describe("the summary of a manifest", () => {
     expect(summaryIssues("The list is rendered by `threadListHTML`.")).toEqual([expect.stringMatching(/^no code in the summary \(found `threadListHTML`\)/)]);
     expect(summaryIssues("Before:\n```\nx\n```")).toEqual([expect.stringContaining("found a code block")]);
     expect(summaryIssues("The scroll fix lives in web/scroll.ts.")).toEqual([expect.stringContaining("no file path in the summary (found web/scroll.ts)")]);
-    expect(summaryIssues("It also carries 3f771a4 from the base.")).toEqual([expect.stringContaining("no commit in the summary (found 3f771a4)")]);
+    expect(summaryIssues("It also carries 3f771a4 from the base.")).toEqual([
+      "no commit in the summary (found 3f771a4): say what it changes for the user, and name a commit inherited from a base branch in an owner's note",
+    ]);
   });
 
   it("lets plain words through: slashes without an extension, file names alone, numbers and hex-looking words", () => {

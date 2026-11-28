@@ -1,4 +1,4 @@
-# The summary leads, details are folded
+# The summary leads, the components say how it is built
 
 The "What changes" card of the Summary tab is the first thing a human reads in a review. Owners are agents,
 and in 7 real reviews they wrote the summary for agents: one paragraph of 800 to 1700 characters, with
@@ -9,7 +9,8 @@ does.
 The manifest separates the two. `summary` says what changes for the user, and the components say how it is
 built. `lr publish` refuses a summary longer than 300 characters (2 or 3 sentences) or one holding a code
 span, a code block, a file path or a commit hash, with one error per reason at the path `summary`, each saying
-to put how it is built in the components' descriptions. The rules check the form, not the meaning, like the
+to put how it is built in the components' descriptions (a commit inherited from a base branch goes in an owner's
+note). The rules check the form, not the meaning, like the
 rest of the manifest: they catch the habits seen in real reviews and leave the rest to reviewers. A path needs
 a slash and an extension and a hash needs a digit and a letter, so that words like "Auto/Unified",
 "package-lock.json" or "1000px" pass.

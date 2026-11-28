@@ -157,7 +157,7 @@ export function summaryIssues(summary: string): string[] {
   const path = PATH.exec(s)?.[1];
   if (path) out.push(`no file path in the summary (found ${path}): say which screen or behaviour changes, and ${MOVE}`);
   const sha = SHA.exec(s)?.[0];
-  if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and ${MOVE}`);
+  if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and name a commit inherited from a base branch in an owner's note`);
   return out;
 }
 

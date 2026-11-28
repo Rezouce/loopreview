@@ -189,6 +189,13 @@ describe("export", () => {
     expect(() => parseSnapshot(moved)).toThrow(/contains uid tttttttttt/);
     expect(() => parseSnapshot(new Map())).toThrow(/review.json/);
   });
+
+  it("reads a stored manifest that still has the retired details, and a long summary", () => {
+    const r = review();
+    const data = { version: 1 as const, summary: `Exports the list. ${"Streams rows to the file. ".repeat(20)}`, details: "Built with a `stream`." };
+    r.manifests.push({ n: 1, uid: "mamamamama", revision: 1, at: at(1), author: claude, data });
+    expect(parseSnapshot(snapshotFiles(snap(r))).manifests[0]!.data).toEqual(data);
+  });
 });
 
 describe("merge", () => {
