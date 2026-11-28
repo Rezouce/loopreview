@@ -156,7 +156,7 @@ export function mountReview(
 
   root.innerHTML = `<div class="app" id="rv">
     <div class="top" id="top"></div>
-    <div id="welcome"></div>
+    <div id="notes"></div>
     <div id="body" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
     <div class="status" id="status"></div>
     <div id="layer"></div>
@@ -400,7 +400,7 @@ export function mountReview(
     if (!S.data || !S.tab) return;
     if (S.tab !== "code") S.menu = false;
     renderTop();
-    renderWelcome();
+    renderSinceNote();
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "summary" || S.tab === "architecture") ? docScroll() : null;
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
@@ -530,12 +530,11 @@ export function mountReview(
     return lines.length || box ? `<span class="sendw">${box}${btn}${decisionNoteHTML(lines)}</span>` : btn;
   }
 
-  function renderWelcome() {
-    const el = $("#welcome");
+  function renderSinceNote() {
+    const el = $("#notes");
     if (!el) return;
     const d = S.data;
-    const since = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
-    const html = since;
+    const html = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
     if (el.innerHTML !== html) el.innerHTML = html;
   }
 
@@ -2383,7 +2382,7 @@ export function mountReview(
         break;
       case "since-hide":
         S.sinceNote = false;
-        renderWelcome();
+        renderSinceNote();
         break;
       case "since":
         S.since = !S.since;
