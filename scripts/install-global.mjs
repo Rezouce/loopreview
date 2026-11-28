@@ -87,8 +87,9 @@ function main() {
   if (!force && installedFrom(pkg) === sha) return;
   if (!takeLock()) return;
 
-  const tmp = mkdtempSync(join(tmpdir(), "lr-install-"));
+  let tmp = null;
   try {
+    tmp = mkdtempSync(join(tmpdir(), "lr-install-"));
     const src = join(tmp, "src");
     // Export origin/main through a throwaway index, so the repository's own index is untouched.
     const env = { ...process.env, GIT_INDEX_FILE: join(tmp, "index") };
@@ -111,7 +112,7 @@ function main() {
     // The lock first: a temporary folder Windows keeps busy must not hold back the next sessions.
     rmSync(lockDir, { recursive: true, force: true });
     try {
-      rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
+      if (tmp) rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
     } catch (e) {
       log(`could not remove ${tmp}: ${e.message}`);
     }
