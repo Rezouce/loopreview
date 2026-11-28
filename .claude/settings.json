@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/install-global.mjs\"",
+            "async": true,
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  }
+}

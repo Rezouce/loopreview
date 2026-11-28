@@ -40,6 +40,13 @@ lr install-skills
 An install of this kind is updated with `git pull`, `npm install` and `npm run build`;
 `lr self-update` refuses it.
 
+`npm link` ties `lr` to that folder: delete it, or check out another branch there, and `lr`
+breaks or changes. `node scripts/install-global.mjs` installs a copy of `origin/main` instead,
+with its skills, and does nothing when the global `lr` is already that commit (`--force` installs anyway): it
+writes the commit to `.installed-from` in the installed package. Claude Code sessions in this repository run it when they start (the `SessionStart` hook
+in `.claude/settings.json`), so agents always use the latest main. It keeps its lock and log in
+`~/.loopreview/global-install.*`.
+
 ## For humans
 
 ```sh
