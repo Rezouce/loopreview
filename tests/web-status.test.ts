@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.ts";
-import { decide, reasonsText } from "../src/core/approval.ts";
+import { decide, prBlocked, reasonsText, shownReady } from "../src/core/approval.ts";
 import type { Actor, ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
+  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, sendPlan,
   type StatusView,
 } from "../web/status.ts";
 import { join as joinReview, publish, review, verdict } from "./review-fixture.ts";

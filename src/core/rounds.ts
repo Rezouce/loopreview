@@ -4,6 +4,7 @@ import { draftsOf as threadDrafts } from "./turn.ts";
 import type {
   Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, ManifestVersion, ProofReproduction, Review, Round, RoundCheck, RoundScope, Thread, ThreadStatus, Uid, Verdict,
 } from "./model.ts";
+import { cmp } from "./text.ts";
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
 export const UID = /^[a-z2-7]{10}$/;
@@ -18,10 +19,9 @@ export const newUid = (): Uid => encodeUid(randomBytes(10));
 
 export const derivedUid = (...seed: unknown[]): Uid => encodeUid(createHash("sha256").update(JSON.stringify(seed)).digest());
 
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 export const byAt = (a: { at: string; uid: string }, b: { at: string; uid: string }) => cmp(a.at, b.at) || cmp(a.uid, b.uid);
 
-export const STATUS_AFTER: Record<CommentAction, ThreadStatus> = { fixed: "fixed", dispute: "disputed", resolve: "resolved", reopen: "open" };
+const STATUS_AFTER: Record<CommentAction, ThreadStatus> = { fixed: "fixed", dispute: "disputed", resolve: "resolved", reopen: "open" };
 
 export type ThreadAnchor = Pick<Thread, "path" | "side" | "start" | "end" | "revision" | "sha" | "snippet" | "target">;
 

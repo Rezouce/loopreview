@@ -6,7 +6,7 @@ import { newUid } from "./rounds.ts";
 
 export const KEY = /^([a-z2-7]{10})\.([a-z2-7]{10})\.([a-z2-7]{10})$/;
 
-export const newKey = (review: Uid, pid: Uid) => `${review}.${pid}.${newUid()}`;
+const newKey = (review: Uid, pid: Uid) => `${review}.${pid}.${newUid()}`;
 
 const NOTIFY_FORMS = "url:<https://…>, cmd:<command>";
 

@@ -3,9 +3,9 @@ import { join } from "node:path";
 import { configDir } from "./projects.ts";
 
 export const PACKAGE = "loopreview";
-export const DEFAULT_REGISTRY = "https://registry.npmjs.org";
-export const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
-export const FETCH_TIMEOUT_MS = 5000;
+const DEFAULT_REGISTRY = "https://registry.npmjs.org";
+const CHECK_EVERY_MS = 24 * 60 * 60 * 1000;
+const FETCH_TIMEOUT_MS = 5000;
 
 type Env = Record<string, string | undefined>;
 
@@ -52,7 +52,7 @@ export function updateCheckDisabled(env: Env): boolean {
   return !!v && v !== "0";
 }
 
-export function registryUrl(env: Env): string {
+function registryUrl(env: Env): string {
   return (env.LR_REGISTRY_URL?.trim() || DEFAULT_REGISTRY).replace(/\/+$/, "");
 }
 
@@ -87,7 +87,7 @@ export interface UpdateCache {
   error?: string;
 }
 
-export function cacheFile(env: Env): string {
+function cacheFile(env: Env): string {
   return join(configDir(env), "update.json");
 }
 

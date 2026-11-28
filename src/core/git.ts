@@ -46,12 +46,6 @@ function tryGit(cwd: string, args: string[]): string | null {
   }
 }
 
-export function repoRoot(cwd: string): string {
-  const out = tryGit(cwd, ["rev-parse", "--show-toplevel"]);
-  if (out === null) throw new GitError("This folder is not in a git repository.", 128, "");
-  return out.trim();
-}
-
 export function repoDirs(cwd: string): { root: string; common: string } {
   const out = tryGit(cwd, ["rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"]);
   if (out === null) throw new GitError("This folder is not in a git repository.", 128, "");

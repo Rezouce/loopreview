@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, Comment, CommentAction, Kind, Participant, Review, Thread, ThreadStatus } from "../src/core/model.ts";
-import { blockingCount, defaultVerdict, draftsOf, roundIssues, waitingFor, waitsFor, type RoundInput } from "../src/core/turn.ts";
+import { blockingCount } from "../src/core/approval.ts";
+import { defaultVerdict, draftsOf, roundIssues, waitingFor, waitsFor, type RoundInput } from "../src/core/turn.ts";
 
 const at = "2026-11-22T10:00:00.000Z";
 const owner: Participant = { pid: "oooooooooo", role: "owner", name: "owner", agent: true, joinedAt: at };

@@ -1,4 +1,5 @@
 import { alreadyApprovedText, approvalRefusal, atRoundLimit, pendingReviewers, prBlocked, shownReady, toVerifyText, unpublishedText } from "../src/core/approval.ts";
+import { shortSha } from "../src/core/text.ts";
 import { defaultVerdict, draftsOf, hasComments } from "../src/core/turn.ts";
 import type { Actor, ParticipantView, ReadinessCode, ReviewView, RoundScope, ThreadView, Verdict } from "../src/core/model.ts";
 import type { LinkCandidates } from "./api.ts";
@@ -10,19 +11,17 @@ export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "p
   review: Pick<ReviewView["review"], "id" | "state" | "head" | "base" | "revisions">;
 };
 
-const short = (sha: string) => sha.slice(0, 8);
-
 /** A participant's state, worded the same wherever it appears: header, Summary, History. */
-export const STATE_LABEL: Record<ParticipantView["state"], string> = {
+const STATE_LABEL: Record<ParticipantView["state"], string> = {
   active: "active",
   stopped: "stopped",
   unreachable: "unreachable",
   relaunched: "relaunched",
   removed: "removed",
 };
-export const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn", removed: "" };
+const STATE_CLASS: Record<ParticipantView["state"], string> = { active: "k-ok", stopped: "", unreachable: "k-fix", relaunched: "k-warn", removed: "" };
 
-export const shownState = (p: ParticipantView): ParticipantView["state"] => (p.role === "owner" && p.lastError ? "unreachable" : p.state);
+const shownState = (p: ParticipantView): ParticipantView["state"] => (p.role === "owner" && p.lastError ? "unreachable" : p.state);
 
 export function participantTone(p: ParticipantView): "ok" | "fix" | "info" | "off" {
   if (shownState(p) === "unreachable") return "fix";
@@ -113,8 +112,6 @@ export function otherReasons(v: StatusView): string[] {
   return v.summary.notReadyReasons.filter((x) => !SHOWN_APART.includes(x.code)).map((x) => x.text);
 }
 
-export { prBlocked, shownReady };
-
 const publishedHead = (v: StatusView) => v.review.revisions.find((x) => x.n === v.summary.published)?.head ?? "";
 
 export interface BannerOptions {
@@ -136,7 +133,7 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       banner(
         "destructive",
         "The branch no longer contains what was reviewed",
-        `${esc(v.review.head)} was rewritten (reset or rebase) since it was reviewed: its commit <code class="mono">${esc(short(head))}</code> is no longer there. ` +
+        `${esc(v.review.head)} was rewritten (reset or rebase) since it was reviewed: its commit <code class="mono">${esc(shortSha(head))}</code> is no longer there. ` +
           `The verdicts apply to code the PR would not contain: the owner must publish the current state (<code class="mono">lr publish</code>).`,
       ),
     );
@@ -146,8 +143,8 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       banner(
         "warning",
         "Local branch behind",
-        `${esc(v.review.head)} does not have the published commit <code class="mono">${esc(short(head))}</code> yet: nothing is lost, but the PR cannot be created from here. ` +
-          `Update the branch: <code class="mono">git merge --ff-only ${esc(short(head))}</code> (or <code class="mono">git pull</code>).`,
+        `${esc(v.review.head)} does not have the published commit <code class="mono">${esc(shortSha(head))}</code> yet: nothing is lost, but the PR cannot be created from here. ` +
+          `Update the branch: <code class="mono">git merge --ff-only ${esc(shortSha(head))}</code> (or <code class="mono">git pull</code>).`,
       ),
     );
   }
@@ -244,7 +241,7 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   };
 }
 
-export function raiseRoundsHTML(v: StatusView, busy: boolean): string {
+function raiseRoundsHTML(v: StatusView, busy: boolean): string {
   const s = v.summary;
   const pending = pendingReviewers(s.reviewers);
   const limited = pending.filter((x) => atRoundLimit(x, s.maxRounds));

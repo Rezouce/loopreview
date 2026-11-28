@@ -3,6 +3,8 @@ import type {
   Actor, Manifest, ManifestCheck, ManifestMedia, ManifestProof, Participant, ProofKind, ProofReproduction, ProofRun, ReproductionResult, Round, Thread, ThreadTarget,
 } from "./model.ts";
 import { REPRODUCTION_RESULTS } from "./model.ts";
+import { isObj, show } from "./json.ts";
+import { oneLine } from "./text.ts";
 
 // The Summary's Verification block (ADR 0032): the owner's proofs that the change works, first, then the project
 // checks on one line. The owner provides both in the manifest; reviewers reproduce the proofs and say so in their
@@ -14,7 +16,7 @@ export const PROJECT_CHECKS_MAX = 12;
 export const PROOF_TITLE_MAX = 200;
 /** An output excerpt: the relevant lines, not the whole log. */
 export const PROOF_OUTPUT_MAX = 2000;
-export const REPRODUCTION_NOTE_MAX = 200;
+const REPRODUCTION_NOTE_MAX = 200;
 
 /** One proof as the Summary shows it, media items of older manifests included. */
 export interface ProofItem {
@@ -103,10 +105,7 @@ export interface ProofIssue {
   message: string;
 }
 
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
-export const REPRODUCED_SYNTAX = '"<proof id>" or {"proof": "<proof id>", "result": "reproduced" or "failed", "note": "…"}';
+const REPRODUCED_SYNTAX = '"<proof id>" or {"proof": "<proof id>", "result": "reproduced" or "failed", "note": "…"}';
 
 /**
  * Validates a round's `reproduced` against the proofs of the publication it reviews: each entry is a proof id
@@ -141,7 +140,7 @@ export function parseReproduced(
       if (x.note !== undefined) {
         if (typeof x.note !== "string") issues.push({ path: `${p}.note`, message: `expected a string (got: ${show(x.note)})` });
         else {
-          note = flat(x.note) || undefined;
+          note = oneLine(x.note) || undefined;
           if (note && note.length > REPRODUCTION_NOTE_MAX) issues.push({ path: `${p}.note`, message: `expected at most ${REPRODUCTION_NOTE_MAX} characters (got ${note.length}): the details go in body` });
         }
       }

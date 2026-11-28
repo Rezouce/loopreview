@@ -1,4 +1,6 @@
 import { CHECK_HOWS, type CheckHow, type RoundCheck } from "./model.ts";
+import { isObj, show } from "./json.ts";
+import { oneLine } from "./text.ts";
 
 // What a reviewer checked and how, as a short list in their round (ADR 0025). The round's body says it in prose;
 // the list lets a human see at a glance whether anyone ran the tests or opened the UI. Pure: used by the CLI,
@@ -22,9 +24,6 @@ export interface CheckIssue {
   message: string;
 }
 
-const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const HOW_SYNTAX = CHECK_HOWS.join(", ");
 
 /** Validates a round's `checks`: every error with its JSON path, and the checks when there is none. */
@@ -56,7 +55,7 @@ function text(v: unknown, path: string, required: boolean, issues: CheckIssue[])
     issues.push({ path, message: `expected ${required ? "a non-empty" : "a"} string (got: ${show(v)})` });
     return undefined;
   }
-  const t = flat(v);
+  const t = oneLine(v);
   if (t.length > CHECK_TEXT_MAX) issues.push({ path, message: `expected at most ${CHECK_TEXT_MAX} characters (got ${t.length}): one line, the details go in body` });
   return t || undefined;
 }

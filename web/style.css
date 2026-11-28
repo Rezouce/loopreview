@@ -521,8 +521,6 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; col
 button.ref:hover { border-color: currentColor; }
 .ref.rc { color: var(--brand-fg); border-color: color-mix(in srgb, var(--brand) 40%, transparent); background: color-mix(in srgb, var(--brand) 10%, transparent); }
 .ref.rf { color: var(--info); border-color: color-mix(in srgb, var(--info) 35%, transparent); background: color-mix(in srgb, var(--info) 8%, transparent); }
-.media { margin: 0; padding: 12px 0 4px; border-top: 1px solid var(--border); min-width: 0; }
-.card h2 + .media { border-top: 0; padding-top: 0; }
 .mpair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 8px; }
 .mpair.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .mside { min-width: 0; }
@@ -553,7 +551,6 @@ button.ref:hover { border-color: currentColor; }
 .mvid { display: flex; justify-content: center; }
 .mvid video, .mside video { display: block; max-width: 100%; height: auto; margin: 0 auto; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); }
 .mside .mframe { width: fit-content; }
-.media figcaption { margin-top: 8px; color: var(--muted); }
 .overlay.lb { cursor: zoom-out; }
 .lb img { max-width: 96vw; max-height: 88vh; object-fit: contain; border-radius: 8px; box-shadow: var(--shadow); background: var(--card); }
 .lb .x { position: fixed; top: 12px; right: 12px; background: var(--popover); border: 1px solid var(--border); }

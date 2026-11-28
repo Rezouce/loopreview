@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
 import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
-import { canSlide, classifyRef, fingerprint, frameWidth, lightboxShots, mediaBodyBox, mediaBodyHTML, type MediaInfo, mediaCardHTML, mediaLayout, NO_MEDIA_STATE } from "../web/overview.ts";
+import { canSlide, classifyRef, fingerprint, frameWidth, lightboxShots, mediaBodyBox, mediaBodyHTML, type MediaInfo, mediaLayout, NO_MEDIA_STATE } from "../web/overview.ts";
 import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
 import { panelSection, REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
@@ -299,7 +299,7 @@ describe("UI: before and after side by side, or one slider", () => {
   });
 
   it("shows images of different sizes side by side, labelled, with no buttons but the zoom, and a click enlarges each", () => {
-    const html = mediaCardHTML([pair], () => "", url, state({ "/media/a1.png": desktop, "/media/b2.png": phone }));
+    const html = mediaBodyHTML(pair, url, state({ "/media/a1.png": desktop, "/media/b2.png": phone }));
     expect(html).toContain("mpair two");
     expect(html).toContain('<div class="mlab">Before</div>');
     expect(html).toContain('<div class="mlab">After</div>');
@@ -317,7 +317,7 @@ describe("UI: before and after side by side, or one slider", () => {
   });
 
   it("shows the slider directly for two images of the same size, the zoom button above it", () => {
-    const html = mediaCardHTML([pair], () => "", url, { ...state({ "/media/a1.png": desktop, "/media/b2.png": desktop }), split: () => 30 });
+    const html = mediaBodyHTML(pair, url, { ...state({ "/media/a1.png": desktop, "/media/b2.png": desktop }), split: () => 30 });
     expect(html).not.toContain("mpair");
     expect(html.match(/class="mframe/g)).toHaveLength(1);
     expect(html).toContain('<div class="mframe mode-slide"');
@@ -332,7 +332,7 @@ describe("UI: before and after side by side, or one slider", () => {
   });
 
   it("says a screenshot is empty instead of showing it, and offers to show it anyway", () => {
-    const html = mediaCardHTML([pair], () => "", url, state({ "/media/a1.png": empty, "/media/b2.png": desktop }));
+    const html = mediaBodyHTML(pair, url, state({ "/media/a1.png": empty, "/media/b2.png": desktop }));
     expect(html).toContain("mpair two");
     expect(html).toContain("Empty screenshot");
     expect(html).toContain("Show it anyway");
@@ -359,6 +359,5 @@ describe("UI: before and after side by side, or one slider", () => {
     // A pair with a video does not either, so the video keeps playing.
     const withVideo = { ...pair, after: "b2.webm" };
     expect(mediaBodyHTML(withVideo, url, state({ "/media/a1.png": phone }))).toBe(mediaBodyHTML(withVideo, url, NO_MEDIA_STATE));
-    expect(mediaCardHTML([pair], () => "<i>threads</i>", url, loaded)).toContain(`${box}`);
   });
 });

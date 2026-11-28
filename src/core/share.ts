@@ -8,8 +8,8 @@ import { ReviewError, type Reviews } from "./reviews.ts";
 import { UID } from "./rounds.ts";
 import { contentKey, exportReview, mergeInto, parseSnapshot, reviewFromSnapshot, snapshotFiles, SyncError, type Snapshot } from "./sync.ts";
 
-export const localRef = (uid: string) => `refs/loopreview/${uid}`;
-export const remoteRef = (remote: string, uid: string) => `refs/loopreview-remotes/${remote}/${uid}`;
+const localRef = (uid: string) => `refs/loopreview/${uid}`;
+const remoteRef = (remote: string, uid: string) => `refs/loopreview-remotes/${remote}/${uid}`;
 
 export interface PushResult {
   id: number;

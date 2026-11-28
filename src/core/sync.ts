@@ -9,6 +9,8 @@ import { ATTENTION_ANSWERS, ATTENTION_LEVELS, KINDS, ROUND_SCOPES, VERDICTS, typ
 import { readChecks } from "./checks.ts";
 import { readReproduced } from "./proofs.ts";
 import { blankReview, byAt, derivedUid, insertComment, insertRound, insertThread, publishedOrder, settle, UID } from "./rounds.ts";
+import { isObj, type Obj } from "./json.ts";
+import { cmp } from "./text.ts";
 
 export class SyncError extends Error {}
 
@@ -48,8 +50,6 @@ function sortKeys(v: unknown): unknown {
 }
 
 export const stableJson = (v: unknown) => JSON.stringify(sortKeys(v), null, 1) + "\n";
-
-const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export interface SnapshotRevision {
   head: string;
@@ -148,7 +148,7 @@ const participant = (p: Participant): Participant => ({
 });
 const byJoin = (a: Participant, b: Participant) => cmp(a.joinedAt, b.joinedAt) || cmp(a.pid, b.pid);
 
-export function manifestMedia(m: Manifest): string[] {
+function manifestMedia(m: Manifest): string[] {
   const ids = new Set<string>();
   for (const x of m.media ?? []) for (const ref of [x.before, x.after]) if (ref && MEDIA_ID.test(ref)) ids.add(ref);
   return [...ids];
@@ -245,8 +245,6 @@ export function snapshotFiles(s: Snapshot): Map<string, string> {
 
 export const contentKey = (r: Review) => [...snapshotFiles(exportReview(r))].map(([p, c]) => `${p}\n${c}`).join("\n");
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const SHA = /^[0-9a-f]{40}([0-9a-f]{24})?$/;
 const ACTIONS: CommentAction[] = ["fixed", "dispute", "resolve", "reopen"];
 
@@ -619,7 +617,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
   r.manifests.forEach((m, i) => (m.n = i + 1));
 }
 
-export function dedupeNames(participants: Participant[]): void {
+function dedupeNames(participants: Participant[]): void {
   const taken = new Set<string>();
   for (const p of participants) {
     if (taken.has(p.name.toLowerCase())) p.name = `${p.name} (${p.pid.slice(0, 4)})`;

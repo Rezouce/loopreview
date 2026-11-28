@@ -5,8 +5,9 @@ import type {
 } from "./model.ts";
 import { ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, PROOF_KINDS, REVIEW_TYPES, RUN_RESULTS } from "./model.ts";
 import { PROJECT_CHECKS_MAX, PROOF_OUTPUT_MAX, PROOF_TITLE_MAX, PROOFS_MAX } from "./proofs.ts";
+import { isObj, type Obj, show } from "./json.ts";
 
-export const MEDIA_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"] as const;
+const MEDIA_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"] as const;
 export const MEDIA_ID = /^[0-9a-f]{12}\.(png|jpe?g|gif|webp|mp4|webm)$/;
 const ID = /^[^\s/]+$/;
 
@@ -30,10 +31,7 @@ export interface ValidateEnv {
   retiredKinds?: boolean;
 }
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 const at = (p: string, key: string) => (p ? `${p}.${key}` : key);
-const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
 
 class Check {
   readonly errors: ManifestIssue[] = [];
@@ -235,13 +233,13 @@ function decisionChoices(c: Check, a: Obj, p: string) {
   if (typeof a.choice === "string" && !a.choice.trim()) c.add(at(p, "choice"), "expected a non-empty string: leave choice out when you have no preference");
 }
 
-export const OPTION_MAX = 120;
+const OPTION_MAX = 120;
 
 /** The one sentence of a component's overview card, the bullets of its expanded card, and a key file's note (ADR 0031). */
-export const COMPONENT_SUMMARY_MAX = 160;
-export const COMPONENT_CHANGES_MAX = 5;
-export const COMPONENT_CHANGE_MAX = 200;
-export const FILE_NOTE_MAX = 100;
+const COMPONENT_SUMMARY_MAX = 160;
+const COMPONENT_CHANGES_MAX = 5;
+const COMPONENT_CHANGE_MAX = 200;
+const FILE_NOTE_MAX = 100;
 
 // A component's files: glob patterns (follow-on edits), or key files, one path each with a note.
 function componentFiles(c: Check, o: Obj, p: string) {
@@ -268,7 +266,7 @@ function componentFiles(c: Check, o: Obj, p: string) {
  * Why a component is not short enough to scan (ADR 0031), if it is not: like the summary's rules, they hold for what
  * is published, not for stored data.
  */
-export function componentIssues(o: Record<string, unknown>, p: string): ManifestIssue[] {
+function componentIssues(o: Record<string, unknown>, p: string): ManifestIssue[] {
   const out: ManifestIssue[] = [];
   const len = (v: unknown) => (typeof v === "string" ? v.trim().length : 0);
   if (len(o.summary) > COMPONENT_SUMMARY_MAX) {
@@ -291,8 +289,6 @@ export function componentIssues(o: Record<string, unknown>, p: string): Manifest
   }
   return out;
 }
-
-export { SUMMARY_MAX, SUMMARY_SENTENCES };
 
 const MOVE = "put how it is built in the components' changes";
 const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;

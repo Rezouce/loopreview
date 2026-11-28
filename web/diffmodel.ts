@@ -84,7 +84,7 @@ export function pairRows(rows: readonly Row[]): Map<number, number> {
 
 export const sameRows = (a: readonly Row[], b: readonly Row[]) => a.length === b.length && a.every((r, k) => r.t === b[k]!.t && r.text === b[k]!.text);
 
-export function placeSymbols(f: Pick<FileView, "path" | "status">, rows: readonly Row[], mv: ManifestView | null): Pick<FileDiffModel, "syms" | "cover"> {
+function placeSymbols(f: Pick<FileView, "path" | "status">, rows: readonly Row[], mv: ManifestView | null): Pick<FileDiffModel, "syms" | "cover"> {
   const syms = new Map<number, number[]>();
   const cover = new Map<number, number[]>();
   if (!mv || f.status === "deleted") return { syms, cover };
@@ -127,7 +127,7 @@ export function rowOf(m: WithRows, t: Placed): number {
   return t.pos.side === "new" ? m.rows.findIndex((r) => r.n === line && r.t !== "-") : m.rows.findIndex((r) => r.o === line && r.t !== "+");
 }
 
-export function placeThreads(f: Pick<FileView, "path" | "oldPath">, rows: readonly Row[], threads: readonly ThreadView[]): Pick<FileDiffModel, "anchors" | "outside"> {
+function placeThreads(f: Pick<FileView, "path" | "oldPath">, rows: readonly Row[], threads: readonly ThreadView[]): Pick<FileDiffModel, "anchors" | "outside"> {
   const anchors = new Map<number, ThreadView[]>();
   const outside: ThreadView[] = [];
   for (const t of threadsOf(f, threads)) {

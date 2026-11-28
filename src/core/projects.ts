@@ -18,7 +18,7 @@ export function configDir(env: Record<string, string | undefined> = process.env)
 
 const expand = (p: string) => resolve(p.trim().replace(/^~(?=$|[\\/])/, homedir()));
 
-export function projectId(gitCommonDir: string): string {
+function projectId(gitCommonDir: string): string {
   let key = resolve(gitCommonDir);
   if (process.platform === "win32") key = key.toLowerCase();
   return createHash("sha1").update(key).digest("hex").slice(0, 10);
@@ -140,7 +140,7 @@ export interface DirListing {
   roots: string[];
 }
 
-export const BROWSE_LIMIT = 1000;
+const BROWSE_LIMIT = 1000;
 
 export function browse(path?: string, limit = BROWSE_LIMIT): DirListing {
   const dir = path?.trim() ? expand(path) : homedir();

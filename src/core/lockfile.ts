@@ -4,6 +4,7 @@
 // shows the raw diff as for any generated file.
 
 import { type Bump, bumpOf, compareVersions } from "./versions.ts";
+import { isObj } from "./json.ts";
 
 export type LockFormat = "composer" | "npm" | "yarn" | "pnpm" | "cargo" | "poetry" | "uv";
 
@@ -47,12 +48,10 @@ function add(pkgs: Packages, name: string, version: string) {
   else if (!list.includes(version)) list.push(version);
 }
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-
 function json(text: string): Record<string, unknown> | null {
   try {
     const v: unknown = JSON.parse(text);
-    return isObject(v) ? v : null;
+    return isObj(v) ? v : null;
   } catch {
     return null;
   }
@@ -68,8 +67,8 @@ function parseComposer(text: string): Packages | null {
   for (const list of [doc.packages, doc["packages-dev"] ?? []]) {
     if (!Array.isArray(list)) return null;
     for (const p of list) {
-      if (!isObject(p) || typeof p.name !== "string" || typeof p.version !== "string") return null;
-      const ref = isObject(p.source) && typeof p.source.reference === "string" ? p.source.reference : null;
+      if (!isObj(p) || typeof p.name !== "string" || typeof p.version !== "string") return null;
+      const ref = isObj(p.source) && typeof p.source.reference === "string" ? p.source.reference : null;
       add(pkgs, p.name, isDevVersion(p.version) && ref ? `${p.version} (${ref.slice(0, 7)})` : p.version);
     }
   }
@@ -79,10 +78,10 @@ function parseComposer(text: string): Packages | null {
 // package-lock.json v2 and v3 list every installed copy under "packages", keyed by its path.
 function parseNpm(text: string): Packages | null {
   const doc = json(text);
-  if (!doc || typeof doc.lockfileVersion !== "number" || doc.lockfileVersion < 2 || !isObject(doc.packages)) return null;
+  if (!doc || typeof doc.lockfileVersion !== "number" || doc.lockfileVersion < 2 || !isObj(doc.packages)) return null;
   const pkgs: Packages = new Map();
   for (const [path, p] of Object.entries(doc.packages)) {
-    if (!path || !isObject(p) || p.link === true) continue;
+    if (!path || !isObj(p) || p.link === true) continue;
     if (typeof p.version !== "string") continue;
     const at = path.lastIndexOf("node_modules/");
     const name = typeof p.name === "string" ? p.name : at >= 0 ? path.slice(at + "node_modules/".length) : path;

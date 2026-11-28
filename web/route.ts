@@ -1,8 +1,8 @@
 export type Tab = "summary" | "architecture" | "code" | "history";
-export const TABS: Tab[] = ["summary", "architecture", "code", "history"];
+const TABS: Tab[] = ["summary", "architecture", "code", "history"];
 
 /** Tab names of earlier versions, still accepted in links and redirected to the tab that replaced them. */
-export const LEGACY_TABS: Record<string, Tab> = { overview: "summary", activity: "history", files: "code" };
+const LEGACY_TABS: Record<string, Tab> = { overview: "summary", activity: "history", files: "code" };
 
 export interface ReviewRoute {
   pid: string;

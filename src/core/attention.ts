@@ -4,6 +4,7 @@ import type {
   AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, AttentionReply, Manifest, ManifestAttention, ManifestVersion, Participant, Review, Round, Uid, Verdict,
 } from "./model.ts";
 import { ATTENTION_ANSWERS } from "./model.ts";
+import { oneLine } from "./text.ts";
 
 export const ANSWER_LABEL: Record<AttentionAnswer, string> = {
   verified: "verified",
@@ -27,7 +28,6 @@ export const ANSWER_SYNTAX = ATTENTION_ANSWERS.join(", ");
 
 // `options` and `refs` may come along (a manifest point) but never count.
 type PointId = { kind?: AttentionKind; level?: AttentionLevel | null; text: string; choice?: string | null; options?: string[]; refs?: string[] };
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 
 // A point is identified by its kind, its level, its text (whitespace collapsed) and, for a decision, the
 // owner's choice; never by its index, its refs or a decision's options. Rewording, re-levelling or re-kinding
@@ -35,8 +35,8 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 // does not. A risk keeps the key it had before kinds existed, so its answers carry over.
 export function pointKey(a: PointId): string {
   const kind = kindOf(a);
-  if (kind === "risk") return `${a.level ?? "risk"}\n${flat(a.text)}`;
-  return [kind, a.level ?? "", flat(a.text), kind === "decision" ? flat(a.choice ?? "") : ""].join("\n");
+  if (kind === "risk") return `${a.level ?? "risk"}\n${oneLine(a.text)}`;
+  return [kind, a.level ?? "", oneLine(a.text), kind === "decision" ? oneLine(a.choice ?? "") : ""].join("\n");
 }
 
 // A note (a retired kind, still read from old manifests: ADR 0023) asks nothing: it takes no answer. Decisions and risks do.
