@@ -211,13 +211,30 @@ export interface ManifestMedia {
   after?: string;
 }
 
+/** A key file of a component: one path, with what changed in it in one line. */
+export interface ComponentKeyFile {
+  path: string;
+  note: string;
+}
+
+/** A glob pattern (a plain path is a follow-on edit), or a key file with its note. */
+export type ComponentFile = string | ComponentKeyFile;
+
+// Components are zoomed in three levels (ADR 0031): `summary` is the one sentence of the overview card,
+// `changes` the bullets of the expanded card, and the files with a `note` its key files. A manifest written
+// before these fields has none of them: its `description` stands in for `summary`, and every file is a
+// follow-on edit (ADR 0011).
 export interface ManifestComponent {
   id: string;
   name: string;
   status: ChangeStatus;
   description?: string;
-  files?: string[];
+  summary?: string;
+  changes?: string[];
+  files?: ComponentFile[];
   dependsOn?: string[];
+  /** Tests, docs, skills…: listed after the main components, under "Supporting". */
+  supporting?: boolean;
 }
 
 export interface DiagramNode {
@@ -479,6 +496,8 @@ export interface ManifestView {
   /** Paths of the current diff that were not in the diff at the manifest's revision. */
   newFiles: string[];
   symbols: SymbolPosition[];
+  /** The "path:42" refs of the attention points at their place in the current head (absent from older servers). */
+  lines?: Record<string, LinePosition>;
   changedComponents: string[];
 }
 

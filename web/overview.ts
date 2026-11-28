@@ -1,5 +1,5 @@
 import type { FileView, ManifestMedia, ManifestView, ThreadTarget } from "../src/core/model.ts";
-import { extOf } from "../src/core/manifest.ts";
+import { extOf, LINE_REF } from "../src/core/manifest.ts";
 import { commentBtn } from "./targets.ts";
 import { esc, md, plural } from "./util.ts";
 
@@ -11,6 +11,14 @@ export type RefTarget =
 export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView, "path">[]): RefTarget {
   const comp = mv.current.data.components?.find((c) => c.id === ref);
   if (comp) return { kind: "component", id: comp.id, name: comp.name };
+  // "path:42" cites one line, moved with the code when commits came after the manifest.
+  const lineRef = LINE_REF.exec(ref);
+  if (lineRef) {
+    const pos = mv.lines?.[ref];
+    const at = pos && !pos.outdated ? pos : null;
+    const path = pos?.path ?? lineRef[1]!;
+    if (files.some((f) => f.path === path)) return { kind: "file", path, ...(at ? { line: at.start } : pos ? {} : { line: Number(lineRef[2]) }) };
+  }
   const hash = ref.indexOf("#");
   const path = hash >= 0 ? ref.slice(0, hash) : ref;
   const symbol = hash >= 0 ? ref.slice(hash + 1) : undefined;
@@ -22,11 +30,10 @@ export function classifyRef(ref: string, mv: ManifestView, files: Pick<FileView,
   return { kind: "file", path: current, ...(pos ? { line: pos.start } : {}), ...(symbol ? { symbol } : {}) };
 }
 
-export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "path">[], hasDiagrams: boolean) {
+export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "path">[]) {
   const r = classifyRef(ref, mv, files);
   if (r.kind === "component") {
-    const where = hasDiagrams ? "See the component in the architecture" : "Read the component in the code";
-    return `<button class="ref rc" data-act="ref-comp" data-id="${esc(r.id)}" title="${where}">◇ ${esc(r.name)}</button>`;
+    return `<button class="ref rc" data-act="ref-comp" data-id="${esc(r.id)}" title="Open the component">◇ ${esc(r.name)}</button>`;
   }
   if (r.kind === "file") {
     return `<button class="ref rf" data-act="ref-file" data-path="${esc(r.path)}"${r.line ? ` data-line="${r.line}"` : ""} title="Open in the code">${esc(ref)}</button>`;

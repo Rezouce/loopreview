@@ -64,16 +64,21 @@ lr serve          # opens http://127.0.0.1:4747
 - A review opens on the Summary tab, four blocks in one column, most important first:
   - **Subject**: what changes for the user, with the description as context and how it is built
     folded.
-  - **For you**: what is left for you (decisions to make, threads to verify, files not viewed,
-    drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers made the review
+  - **For you**: what is left for you (decisions to make, threads to verify, drafts
+    not sent, then your verdict; "Nothing blocks the PR" when the reviewers made the review
     ready) and what changed since your last visit, then the decisions the owner leaves to you
     ("To decide", with the options and the owner's choice), and the attention points with their
     threads.
   - **Verification**: the screenshots and videos.
-  - **Components**: when the manifest has diagrams, a link to them in the Architecture tab.
+  - **Components**: one card per component, with one sentence and the titles of the decisions and
+    risks that live in it; supporting components (tests, docs) come after, under "Supporting". A
+    click expands the card in place: its changes, its decisions and risks with their actions, its
+    key files with what changed in each and a "diff →" link, and the other files folded as
+    follow-on edits. "diff →" opens the Code tab on the file, with a breadcrumb back to the
+    component. A viewed file has a small ✓. When the manifest has diagrams, a link to them in the
+    Architecture tab.
 
-  A component link opens that component in the Code tab, or in the Architecture tab when the
-  manifest has diagrams.
+  A component link opens that component's card.
 - The History tab has the participants, the threads, the timeline with what each reviewer checked
   in their rounds (ran the tests, drove the UI in a browser, read the code…) and the commits, and
   creates the PR. The Architecture tab appears when the manifest has diagrams.
@@ -115,9 +120,9 @@ lr serve          # opens http://127.0.0.1:4747
   review itself (other branches, inherited commits) go in the owner's publication message, not in
   an attention point.
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
-  the diff order), then "Outside components". Each component header gives its step in the
-  reading order, and the decisions and risks that cite a component or a file are recalled at the top
-  of that component (or above the file, by file), with the same title and fold, the state of
+  the diff order), then "Outside components". Each component header gives its sentence, its
+  changes and its key files, and the decisions and risks that cite a component or a file are recalled at the top
+  of that component (or above the file, by file, or at the line they cite), with the same title and fold, the state of
   their threads and a "Comment" button. When commits came after the manifest, the Code tab says so once, and the
   files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and

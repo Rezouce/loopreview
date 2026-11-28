@@ -10,7 +10,7 @@ does.
 The manifest separates the two. `summary` says what changes for the user, and the components say how it is
 built. `lr publish` refuses a summary longer than 300 characters (2 or 3 sentences) or one holding a code
 span, a code block, a file path or a commit hash, with one error per reason at the path `summary`, each saying
-to put how it is built in the components' descriptions (a commit inherited from another branch goes in the
+to put how it is built in the components' changes (a commit inherited from another branch goes in the
 review's description or the publication's message). The rules check the form, not the meaning, like the rest
 of the manifest: they catch the habits seen in real reviews and leave the rest to reviewers. A path needs
 a slash and an extension and a hash needs a digit and a letter, so that words like "Auto/Unified",
@@ -29,7 +29,7 @@ built" below the context and put under the same heading in the PR body. Nobody o
 tell a human what it was for, and it was folded. How the pieces fit together now belongs to the components,
 each saying what it does and what changed in it.
 
-`lr publish` refuses a manifest with `details`, and says to put that content in the components' descriptions
+`lr publish` refuses a manifest with `details`, and says to put that content in the components' changes
 instead. A stored manifest that has it still loads (ADR 0011), but its `details` is shown nowhere: not on the
 Summary, not in the PR body.
 

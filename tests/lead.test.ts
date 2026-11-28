@@ -17,7 +17,7 @@ describe("the summary of a manifest", () => {
   it("refuses a summary longer than the limit, and says to put how it is built in the components", () => {
     const e = errors({ summary: "x".repeat(SUMMARY_MAX + 1) });
     expect(e).toEqual([{ path: "summary", message: expect.stringContaining(`expected at most ${SUMMARY_MAX} characters (got ${SUMMARY_MAX + 1})`) }]);
-    expect(e[0]!.message).toContain("put how it is built in the components' descriptions");
+    expect(e[0]!.message).toContain("put how it is built in the components' changes");
     expect(e[0]!.message).not.toContain("details");
     expect(errors({ summary: ` ${"x".repeat(SUMMARY_MAX)}\n` })).toEqual([]);
   });
@@ -48,7 +48,7 @@ describe("the summary of a manifest", () => {
   });
 
   it("refuses the retired details, and points at the components", () => {
-    const retired = [{ path: "details", message: "details is retired: put how it is built in the components' descriptions, and leave details out" }];
+    const retired = [{ path: "details", message: "details is retired: put how it is built in the components' changes, and leave details out" }];
     expect(errors({ summary: "Adds the export.", details: "Built with a stream." })).toEqual(retired);
     expect(errors({ details: "  " })).toEqual(retired);
   });

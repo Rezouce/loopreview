@@ -9,12 +9,12 @@ the human must do with the state of the agents' work.
 "For you" now depends on who reads it:
 
 - **A human** (a viewer who is neither the owner nor an agent) gets only what they can act on: a human
-  decision the agents stopped on, decisions to make (ADR 0023), threads waiting for them, files not viewed,
-  drafts not sent. When nothing else is left, their verdict: "approve or request changes", until they sent
+  decision the agents stopped on, decisions to make (ADR 0023), threads waiting for them, drafts not sent
+  (files not viewed were an item too, until ADR 0031 made "viewed" a discreet mark). When nothing else is left, their verdict: "approve or request changes", until they sent
   an approve or changes round since the publication on screen (none on an architecture publication). The
   human's verdict wins (ADR 0005), so it is theirs to give even on a review the reviewers made ready. On
-  such a review the callout leads with "Nothing blocks the PR:", followed by what is left ("8 files not
-  viewed, then approve or request changes"), so that nothing it lists reads as a reason the review is not
+  such a review the callout leads with "Nothing blocks the PR:", followed by what is left ("1 decision to
+  make, then approve or request changes"), so that nothing it lists reads as a reason the review is not
   ready. Once they approved, "Nothing left for you: the review is ready for PR".
 - **An agent reviewer** keeps the risks it has not verified among its items, with decisions, files and
   threads, since answering them is its job.
