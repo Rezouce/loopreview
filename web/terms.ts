@@ -57,7 +57,7 @@ export const TERMS = {
   "a-decision": {
     label: "Decision",
     glossary: true,
-    text: "An attention point that asks a human to choose: the question, its options and the owner's choice, if any. Reviewers give their view; the human decides.",
+    text: "An attention point that asks a human to choose: the question, its options and the owner's choice, if any. Reviewers give their view; the human decides, at the point's home, by picking an option or writing their own: a draft thread \"I choose: …\" for the owner. Not picking keeps the owner's choice.",
   },
   component: {
     label: "Component",

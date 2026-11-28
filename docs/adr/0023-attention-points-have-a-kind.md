@@ -19,7 +19,8 @@ What each kind asks:
 - **Risk**: as before (ADR 0022). Every agent reviewer answers it before approve or changes.
 - **Decision**: agent reviewers answer it too, with the same answers: `verified` says they checked that
   the owner's choice holds, and the note gives their view of the options. The decision itself stays the
-  human's: the Summary shows decisions first, under "To decide", with the options and the owner's choice
+  human's: the Summary shows decisions first, under "To decide" (since the amendment of ADR 0027, in the
+  For you block, answered at their home), with the options and the owner's choice
   marked, and the "For you" callout counts a decision until the viewer comments on it or sends a round
   since the decision took its current form: the first manifest version of the latest run of versions that
   all hold it unchanged (`since` in the view). A new manifest that only changes other points does not ask

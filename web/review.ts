@@ -12,7 +12,8 @@ import {
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
-import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, undescribedFiles } from "./attention.ts";
+import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, decisionOptions, undescribedFiles } from "./attention.ts";
+import { choiceDraft, choicePlan } from "../src/core/choice.ts";
 import { componentFileLines, pointHome } from "./components.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
@@ -1810,6 +1811,29 @@ export function mountReview(
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
   }
 
+  /** Picks `text` on decision `i`: writes, rewrites or removes the viewer's choice draft (src/core/choice.ts). */
+  async function pickChoice(i: number, text: string) {
+    const d = S.data!;
+    const a = d.manifest?.current.data.attention?.[i];
+    if (!a) return;
+    if (S.busy) return toast("A save is in progress: try again in a moment.");
+    const plan = choicePlan(choiceDraft(d.threads, i, d.me), text, a.choice ?? null);
+    if (plan.op === "none") return;
+    S.busy = true;
+    try {
+      if (plan.op === "create") await api.addThread(id, { target: { type: "attention", index: i }, kind: "suggest", body: plan.body });
+      else if (plan.op === "edit") await api.editThread(id, plan.tid, { body: plan.body });
+      else await api.deleteThread(id, plan.tid);
+      S.busy = false;
+      await load();
+      toast(plan.op === "delete" ? "Back to the owner's choice" : "Your choice is a draft, sent with your next round");
+    } catch (err) {
+      toast((err as Error).message, true);
+    } finally {
+      S.busy = false;
+    }
+  }
+
   /** Expands a component in place in the Summary (level 2), or collapses it with null (ADR 0031). */
   function openComponent(cid: string | null, focus?: string) {
     S.comp = cid;
@@ -2463,6 +2487,18 @@ export function mountReview(
       case "comp-point":
         openComponent(a.dataset.id!, `#b-attention-${Number(a.dataset.i)}`);
         break;
+      case "att-pick": {
+        const i = Number(a.dataset.i);
+        const p = S.data!.manifest?.current.data.attention?.[i];
+        const o = p && decisionOptions({ options: p.options ?? [], choice: p.choice ?? null })[Number(a.dataset.o)];
+        if (o) await pickChoice(i, o.text);
+        break;
+      }
+      case "att-other": {
+        const input = a.closest(".dother")?.querySelector<HTMLInputElement>(".dother-in");
+        if (input) await pickChoice(Number(a.dataset.i), input.value);
+        break;
+      }
       case "comp-diff":
         // Level 3: the file in the Code tab, with a breadcrumb back to the component.
         S.crumb = { component: a.dataset.id!, file: a.dataset.path! };
@@ -2862,6 +2898,9 @@ export function mountReview(
         e.preventDefault();
         if (tg.closest("[data-composer]")) void saveComposer();
         else if (tg.closest(".reply")) void saveReply();
+      } else if (e.key === "Enter" && tg instanceof HTMLInputElement && tg.classList.contains("dother-in")) {
+        e.preventDefault();
+        void pickChoice(Number(tg.dataset.i), tg.value);
       } else if (e.altKey && /^[1-3]$/.test(e.key) && tg.closest("[data-composer]") && S.composer) {
         e.preventDefault();
         S.composer.kind = KIND_ORDER[Number(e.key) - 1]!;

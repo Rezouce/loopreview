@@ -7,7 +7,8 @@ import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { classifyRef } from "./overview.ts";
 import { componentsHTML, pointHomes } from "./components.ts";
 import { answersHTML } from "./answers.ts";
-import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
+import { choicePickerHTML, decisionOptions, pickState, pointCommentBtn, pointTitleHTML } from "./attention.ts";
+import { choiceDraft } from "../src/core/choice.ts";
 import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
@@ -86,7 +87,7 @@ function row(v: SummaryView, a: ManifestAttention, index: number, kind: ShownKin
 
 /**
  * A decision is the human's to make: the agents' answers do not make it for them. It waits for the viewer
- * until they answered it themselves (an agent reviewer), opened a thread on it, or sent a round since the
+ * until they answered it themselves (an agent reviewer), picked an option, opened a thread on it, or sent a round since the
  * decision took its current form (approving goes with the owner's choices). A new manifest that leaves the
  * decision as it was does not ask again.
  */
@@ -94,6 +95,8 @@ export function decisionPending(v: SummaryView, r: Pick<AttentionRow, "index">):
   const mine = myAnswer(v, r.index);
   if (mine) return false;
   if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => !t.draft && sameActor(t.author, v.me))) return false;
+  // A pick of theirs answers it, though still a draft: going back to the owner's choice is the way to undo it.
+  if (choiceDraft(v.threads, r.index, v.me)) return false;
   const since = v.attention?.[r.index]?.since ?? v.manifest?.current.at;
   return !(since && v.review.rounds.some((x) => sameActor(x.author, v.me) && Date.parse(x.at) >= Date.parse(since)));
 }
@@ -105,11 +108,22 @@ export function rowsByKind(rows: AttentionRow[]): Record<ShownKind, AttentionRow
   return { decision: rows.filter((r) => r.kind === "decision"), risk: rows.filter((r) => r.kind === "risk") };
 }
 
-/** A decision's options as shown, the owner's choice marked; a choice outside the options (or with none) comes last. */
-export function decisionOptions(r: Pick<AttentionRow, "options" | "choice">): { text: string; chosen: boolean }[] {
-  const out = r.options.map((o) => ({ text: o, chosen: o === r.choice }));
-  if (r.choice && !r.options.includes(r.choice)) out.push({ text: r.choice, chosen: true });
-  return out;
+export { decisionOptions };
+
+/**
+ * Whether the viewer answered a decision or a risk: a thread of theirs on it (a choice draft included), their own
+ * answer as an agent reviewer, or, on a decision, a round sent since it took its current form (decisionPending). Not
+ * answering is not a task left: a human who does not act agrees.
+ */
+export function pointAnswered(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): boolean {
+  if (threadsOn(v.threads, { type: "attention", index: r.index }).some((t) => sameActor(t.author, v.me))) return true;
+  return r.kind === "decision" ? !decisionPending(v, r) : !!myAnswer(v, r.index);
+}
+
+/** What an entry says of the viewer's answer: their choice still a draft, or that they answered. */
+export function answeredPill(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): string {
+  if (r.kind === "decision" && choiceDraft(v.threads, r.index, v.me)) return '<span class="pill k-warn" title="Sent with your next round">your choice, draft</span>';
+  return pointAnswered(v, r) ? '<span class="pill k-ok">answered</span>' : "";
 }
 
 // ---- Since the last visit ----
@@ -350,7 +364,12 @@ export function sinceText(c: SinceChanges): string {
   return bits.join(", ");
 }
 
-export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null): string {
+/**
+ * The For you block (ADR 0027): the lead sentence, then an index of every decision and risk. Each point is answered
+ * at its home: here when it cites no component, else in its component's expanded card (ADR 0031), where its entry
+ * leads. Without a SummaryCtx, only the lead sentence.
+ */
+export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null, ctx?: SummaryCtx): string {
   const items = forYou(v, rows);
   const s = v.summary;
   const since = sinceChanges(v, anchor);
@@ -374,7 +393,35 @@ export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPo
         ? `<b>Nothing left for you:</b> the review is <button class="lnk" data-act="tab" data-tab="history">ready for PR</button>.`
         : "<b>Nothing left for you</b> for now.";
   const sinceLine = since ? `<div class="mut fysince">Since your last visit (${ago(anchor!.at)}): ${esc(sinceText(since))}.</div>` : "";
-  return `<div class="foryou" style="--kc:var(--${tone})"><div>${lead}</div>${sinceLine}</div>`;
+  const callout = `<div class="foryou" style="--kc:var(--${tone})"><div>${lead}</div>${sinceLine}</div>`;
+  const kinds = rowsByKind(rows);
+  const points = [...kinds.decision, ...kinds.risk];
+  if (!ctx || !v.manifest || !points.length) return callout;
+  const homes = pointHomes(v);
+  const counts = [kinds.decision.length ? plural(kinds.decision.length, "decision") : "", kinds.risk.length ? plural(kinds.risk.length, "risk") : ""].filter(Boolean).join(" · ");
+  // The reviewers' work on the risks, in one line: it is information for the human, not something they must do.
+  const state = riskState(v);
+  const line = state ? `<p class="mut sline srisks">${esc(riskStateText(state))}</p>` : "";
+  const entries = points.map((r) => (homes.has(r.index) ? awayEntryHTML(ctx, r, homes.get(r.index)!) : hereEntryHTML(ctx, r)));
+  return `<section class="card sfy" id="b-foryou">${callout}<div class="bh fyh"><h2><span class="term"${termAttrs("attention")}>Decisions and risks</span></h2><span class="mut">${counts}</span></div>
+    <p class="mut sline">Answer each one here or in its component. Not acting on one means you agree with it.</p>${line}<div class="apts">${entries.join("")}</div></section>`;
+}
+
+/** The kind badge of a decision or a risk: "decision" (and its level), or the risk's level. */
+const kindBadge = (r: Pick<AttentionRow, "kind" | "level">) => (r.kind === "decision" ? `<span class="pill k-brand">decision</span>${levelPill(r.level)}` : levelPill(r.level ?? "risk"));
+
+/** A point that cites no component: answered here, with its choices or its Comment button. */
+function hereEntryHTML(ctx: SummaryCtx, r: AttentionRow): string {
+  const body = r.kind === "decision" ? choicePickerHTML(r, r.index, pickState(ctx.view, r.index)) : "";
+  return pointHTML(ctx, r, `${kindBadge(r)}${answeredPill(ctx.view, r)}`, body, codeLinkHTML(ctx, r));
+}
+
+/** A point at home in a component: a link that expands that component on the point, where the human answers it. */
+function awayEntryHTML(ctx: SummaryCtx, r: AttentionRow, home: string): string {
+  const name = ctx.view.manifest?.current.data.components?.find((c) => c.id === home)?.name ?? home;
+  const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
+  return `<div class="apt att fyaway ${cls}" id="fy-attention-${r.index}"><div class="ahead"><div class="atitle"><span class="attl">${md(pointTitle(r.text).title)}</span></div></div>
+    <div class="ameta">${kindBadge(r)}<button class="lnk fyhome" data-act="comp-point" data-id="${esc(home)}" data-i="${r.index}" title="Answer it in the component">in ${esc(name)} →</button>${answeredPill(ctx.view, r)}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span></div></div>`;
 }
 
 function levelPill(level: AttentionLevel | null) {
@@ -434,22 +481,6 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string,
         ${body}${acts}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
-/** A decision at its home in a component also offers "Other…": a comment on the point, to answer outside the options. */
-function choicesHTML(r: AttentionRow, other = false): string {
-  const opts = decisionOptions(r);
-  const otherBtn = other
-    ? `<li class="dother"><button class="lnk" data-act="t-comment" data-target="${esc(JSON.stringify({ type: "attention", index: r.index }))}" title="Answer with a comment">Other…</button></li>`
-    : "";
-  if (!opts.length) return `${otherBtn ? `<ul class="dopts" aria-label="Options">${otherBtn}</ul>` : ""}<div class="dnone mut">No choice from the owner: you decide.</div>`;
-  return `<ul class="dopts" aria-label="Options">${opts
-    .map((o) =>
-      o.chosen
-        ? `<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">${esc(o.text)}</span><span class="pill k-ok">owner's choice</span></li>`
-        : `<li><span class="dmark" aria-hidden="true"></span><span class="dtext">${esc(o.text)}</span></li>`,
-    )
-    .join("")}${otherBtn}</ul>${r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>'}`;
-}
-
 /** The code a point cites first, as a link: "See in src/a.ts:42 →". */
 function codeLinkHTML(ctx: SummaryCtx, r: AttentionRow): string {
   const mv = ctx.view.manifest!;
@@ -464,26 +495,8 @@ function codeLinkHTML(ctx: SummaryCtx, r: AttentionRow): string {
 
 /** A decision or a risk at its home, in its component's expanded card (ADR 0031). */
 export function homePointHTML(ctx: SummaryCtx, r: AttentionRow): string {
-  if (r.kind === "decision") return pointHTML(ctx, r, `<span class="pill k-brand">decision</span>${levelPill(r.level)}`, choicesHTML(r, true), codeLinkHTML(ctx, r));
-  return pointHTML(ctx, r, levelPill(r.level ?? "risk"), "", codeLinkHTML(ctx, r));
-}
-
-function decisionsHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
-  if (!rows.length) return "";
-  return `<section class="card sdecide"><h2><span class="term"${termAttrs("a-decision")}>To decide</span> <span class="c">${rows.length}</span></h2>
-    <p class="mut sline">Choices the owner made, or left open, that are yours to make. Comment on one to disagree or to choose.</p><div class="apts">${rows
-      .map((r) => pointHTML(ctx, r, `<span class="pill k-brand">decision</span>${levelPill(r.level)}`, choicesHTML(r)))
-      .join("")}</div></section>`;
-}
-
-function risksHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
-  if (!rows.length) return "";
-  // The reviewers' work on the risks, in one line: it is information for the human, not something they must do.
-  const state = riskState(ctx.view);
-  const line = state ? `<p class="mut sline srisks">${esc(riskStateText(state))}</p>` : "";
-  return `<section class="card"><h2><span class="term"${termAttrs("attention")}>Attention points</span> <span class="c">${rows.length}</span></h2>${line}<div class="apts">${rows
-    .map((r) => pointHTML(ctx, r, levelPill(r.level ?? "risk"), ""))
-    .join("")}</div></section>`;
+  const body = r.kind === "decision" ? choicePickerHTML(r, r.index, pickState(ctx.view, r.index)) : "";
+  return pointHTML(ctx, r, `${kindBadge(r)}${answeredPill(ctx.view, r)}`, body, codeLinkHTML(ctx, r));
 }
 
 // The risk line counts the points nobody answered: the list in the fold only shows the answers given.
@@ -535,15 +548,9 @@ export function summaryHTML(ctx: SummaryCtx): string {
     mv ? staleBanner(mv) : "",
   ]);
 
-  // For you: what waits for the human, then the decisions and risks themselves. A decision or a risk that cites a
-  // component lives in that component's card instead (ADR 0031).
-  const homes = pointHomes(v);
-  const kinds = rowsByKind(rows.filter((x) => !homes.has(x.index)));
-  const forYouBlock = blockHTML("for-you", [
-    forYouHTML(v, rows, ctx.anchor),
-    decisionsHTML(ctx, kinds.decision),
-    risksHTML(ctx, kinds.risk),
-  ]);
+  // For you: what waits for the human, then an index of every decision and risk. A point that cites a component is
+  // answered in that component's card (ADR 0031): its entry here leads there.
+  const forYouBlock = blockHTML("for-you", [forYouHTML(v, rows, ctx.anchor, ctx)]);
 
   // Verification: the proofs.
   const media = m?.media ?? [];

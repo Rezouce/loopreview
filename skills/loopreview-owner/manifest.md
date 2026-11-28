@@ -116,7 +116,10 @@ first sentences, become the lead and the rest is folded.
     `options` lists the answers (2 or more short strings, 120 characters at most), and `choice`
     is the one you picked, which must be one of the options; leave `choice` out when you have no
     preference. `level` is optional (`breaking` for a choice that breaks something on purpose).
-    The UI shows decisions first, under "To decide".
+    The UI lists decisions first, in the Summary's "For you" block, and the human answers each
+    one in the component it cites (or in that block). A human who picks another option, or
+    writes their own, sends you a thread on `@attention:<i>` that starts with "I choose:": treat
+    it as their decision.
   - A fact about the review itself, not about the code (other branches or agents editing the
     same files, commits inherited from a base or a sibling branch, tests slowed down by the
     machine load, a step you could not run here) is not an attention point: write it in the

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, Manifest, ManifestView, ThreadView } from "../src/core/model.ts";
 import {
-  attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, attentionThreads, pointCommentBtn, pointRefs, pointTitleHTML, threadState, undescribedFiles,
+  attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, attentionThreads, choicePickerHTML, pickState, pointCommentBtn, pointRefs, pointTitleHTML, threadState, undescribedFiles,
 } from "../web/attention.ts";
 
 const data: Manifest = {
@@ -195,5 +195,24 @@ describe("UI: kinds of attention point in the code", () => {
     expect(html).toContain('<span class="pill k-brand">decision</span><span class="pill">breaking</span>');
     expect(html).toContain('Owner\'s choice: <b>7.3</b> <span class="mut">(options: 7.3 · 7.4)</span>');
     expect(html).toContain("No choice from the owner: you decide.");
+  });
+});
+
+describe("UI: a decision answered at its home", () => {
+  it("marks the reviewers who agree with the owner's choice and keeps a free pick in Other", () => {
+    const html = choicePickerHTML({ options: ["Agent", "User"], choice: "Agent" }, 3, { draft: "Nobody", agreed: ["claude"], editable: false });
+    expect(html).toContain('<span class="dtag">owner\'s choice · <span class="av s dav" title="claude: agrees with the choice">c</span></span>');
+    expect(html).toContain('<div class="dopt2 dother sel">');
+    expect(html).toContain('value="Nobody"');
+    expect(html).not.toContain('class="dopt2 sel"');
+    expect(html.match(/ disabled/g)).toHaveLength(4);
+  });
+  it("lets only a human pick, on an open review", () => {
+    const me = { name: "alice", agent: false };
+    const review = { participants: [{ pid: "ownerpid00", name: "codex", role: "owner" as const }], state: "open" as const } as never;
+    expect(pickState({ me, threads: [], review }, 0).editable).toBe(true);
+    expect(pickState({ me: { name: "codex", agent: true, pid: "ownerpid00" }, threads: [], review }, 0).editable).toBe(false);
+    expect(pickState({ me: { name: "claude", agent: true }, threads: [], review }, 0).editable).toBe(false);
+    expect(pickState({ me, threads: [], review: { ...(review as object), state: "closed" } as never }, 0).editable).toBe(false);
   });
 });

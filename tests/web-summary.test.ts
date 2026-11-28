@@ -420,7 +420,7 @@ describe("UI: Summary screen", () => {
     expect(html).toContain(`title="Open the component">◇ Dependencies`);
   });
 
-  it("puts the decisions first, under To decide, and shows an old owner's note nowhere", () => {
+  it("lists the decisions then the risks in the For you block, and shows an old owner's note nowhere", () => {
     const kinds = [
       { level: "risk" as const, text: "composer.lock updates 59 packages." },
       { kind: "note" as const, text: "Other agents edit web/review.ts at the same time." },
@@ -429,14 +429,19 @@ describe("UI: Summary screen", () => {
     ];
     const html = summaryHTML(ctx(view({ manifest: manifest({ attention: kinds, components }), files: [file("composer.json")] })));
     const at = (s: string) => html.indexOf(s);
-    expect(at("To decide")).toBeGreaterThan(-1);
-    expect(at("To decide")).toBeLessThan(at("Attention points"));
+    expect(html).not.toContain("To decide");
+    expect(at('id="b-foryou"')).toBeGreaterThan(-1);
+    expect(html).toContain('<span class="mut">2 decisions · 1 risk</span>');
+    expect(at('id="b-foryou"')).toBeLessThan(at('id="b-attention-2"'));
+    expect(at('id="b-attention-2"')).toBeLessThan(at('id="b-attention-3"'));
     expect(html).not.toContain("Owner's notes");
     expect(html).not.toContain("Other agents");
     expect(html).not.toContain('id="b-attention-1"');
     expect(at('id="b-attention-2"')).toBeLessThan(at('id="b-attention-0"'));
-    expect(html).toContain('<li class="chosen"><span class="dmark" aria-hidden="true">✓</span><span class="dtext">1000px</span><span class="pill k-ok">owner\'s choice</span></li>');
-    expect(html).toContain('<li><span class="dmark" aria-hidden="true"></span><span class="dtext">1200px</span></li>');
+    // Anchored to no component: the options are choices here, the owner's selected, then "Other…".
+    expect(html).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="2" data-o="0"><span class="ddot" aria-hidden="true"></span><span class="dtext">1000px</span><span class="dtag">owner\'s choice</span></button>');
+    expect(html).toContain('data-act="att-pick" data-i="2" data-o="1"><span class="ddot" aria-hidden="true"></span><span class="dtext">1200px</span></button>');
+    expect(html).toContain('data-act="att-other" data-i="2"');
     expect(html).toContain("No choice from the owner: you decide.");
     expect(html).not.toContain("no answer");
     expect(html).toContain(`data-target="${JSON.stringify({ type: "attention", index: 2 }).replace(/"/g, "&quot;")}"`);
@@ -454,13 +459,36 @@ describe("UI: Summary screen", () => {
     expect(shut).not.toContain("To decide");
     expect(shut).toContain('id="b-attention-2"');
     expect(shut).toContain('data-act="comp-point" data-id="deps" data-i="0"');
+    // The For you block lists it too, as a link to its component, with no actions.
+    const away = shut.slice(shut.indexOf('id="fy-attention-0"'));
+    expect(away).toContain('<button class="lnk fyhome" data-act="comp-point" data-id="deps" data-i="0" title="Answer it in the component">in Dependencies →</button>');
+    expect(away.slice(0, away.indexOf("</div></div>"))).not.toContain("att-pick");
     const html = summaryHTML(ctx(v, { expanded: "deps" }));
     const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
-    expect(decision).toContain('<li class="dother"><button class="lnk" data-act="t-comment"');
-    expect(decision).toContain(">Other…</button>");
+    expect(decision).toContain('data-act="att-pick" data-i="0" data-o="1"');
+    expect(decision).toContain('data-act="att-other" data-i="0"');
     expect(decision).toContain('aria-label="Comment on point 1"');
     const risk = html.slice(html.indexOf('id="b-attention-1"'));
     expect(risk).toContain('data-act="ref-file" data-path="composer.json" data-line="42">See in composer.json:42 →</button>');
+  });
+
+  it("selects the viewer's pick from their choice draft, and says they answered", () => {
+    const att = [{ kind: "decision" as const, text: "Who may switch it?", options: ["Agent", "User"], choice: "Agent" }, { level: "risk" as const, text: "Lockfile." }];
+    const pick = thread({ target: { type: "attention", index: 0 }, draft: true, comments: [{ body: "I choose: User", draft: true }] });
+    const html = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [pick] })));
+    expect(html).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="1">');
+    expect(html).toContain('<span class="pill k-warn" title="Sent with your next round">your choice, draft</span>');
+    expect(html).toContain("Your choice is a draft, sent with your next round.");
+    // A pick answers the decision: it is no longer one to make.
+    expect(forYou(view({ manifest: manifest({ attention: att }), threads: [pick] })).map((x) => x.text)).not.toContain("1 decision to make");
+    const free = thread({ target: { type: "attention", index: 0 }, draft: true, comments: [{ body: "I choose: Nobody", draft: true }] });
+    const other = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [free] })));
+    expect(other).toContain('<div class="dopt2 dother sel">');
+    expect(other).toContain('value="Nobody"');
+    const said = thread({ target: { type: "attention", index: 1 } });
+    expect(summaryHTML(ctx(view({ manifest: manifest({ attention: att }), threads: [said] })))).toContain('<span class="pill k-ok">answered</span>');
+    // The owner sees the choices, but does not pick against its own choice.
+    expect(summaryHTML(ctx({ ...view({ manifest: manifest({ attention: att }) }), me: owner }))).toContain('data-o="1" disabled>');
   });
 
   it("shows an old owner's note nowhere among the points, even with a thread on it", () => {
@@ -477,10 +505,11 @@ describe("UI: Summary screen", () => {
     const point = (index: number, kind: AttentionKind) => ({ index, kind, level: null, text: "", options: [], choice: null, refs: [], since: null, answers: [answer], missing: [], unasked: [] });
     const html = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), attention: [point(0, "decision"), point(1, "risk")] })));
     const decision = html.slice(html.indexOf('id="b-attention-0"'), html.indexOf('id="b-attention-1"'));
-    // The card says it once; the reviewers' answers, one by one, are in the fold.
-    expect(decision.match(/agrees with the choice/g)).toHaveLength(1);
+    // The card says it once, and next to the owner's choice for each reviewer who agrees; the answers, one by one, are in the fold.
+    expect(decision.match(/agrees with the choice/g)).toHaveLength(2);
+    expect(decision).toContain('<span class="av s dav" title="claude: agrees with the choice">c</span>');
     const opened = summaryHTML(ctx(view({ manifest: manifest({ attention: att }), attention: [point(0, "decision"), point(1, "risk")] }), { folds: { [pointFoldKey(0)]: true } }));
-    expect(opened.slice(opened.indexOf('id="b-attention-0"'), opened.indexOf('id="b-attention-1"')).match(/agrees with the choice/g)).toHaveLength(2);
+    expect(opened.slice(opened.indexOf('id="b-attention-0"'), opened.indexOf('id="b-attention-1"')).match(/agrees with the choice/g)).toHaveLength(3);
     expect(decision).not.toContain(">verified<");
     expect(html.slice(html.indexOf('id="b-attention-1"'))).toContain('<span class="pill k-ok">verified</span>');
   });

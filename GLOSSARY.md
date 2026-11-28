@@ -82,7 +82,13 @@ verified, not verified or out of scope.
 
 **Decision**:
 An attention point that asks a human to choose: the question, its options and the owner's choice, if
-any. Reviewers give their view; the human decides.
+any. Reviewers give their view; the human decides, at the point's home, by picking an option or writing
+their own: a draft thread "I choose: …" for the owner. Not picking keeps the owner's choice.
+
+**Home (of an attention point)**:
+The one place where a human answers a decision or a risk: the component it lives in (the first its refs
+cite), or the Summary's For you block when it cites none. The For you block lists every point and leads
+to its home.
 
 **Owner's note**:
 A retired kind of attention point that only informed: a fact about the review itself (parallel
