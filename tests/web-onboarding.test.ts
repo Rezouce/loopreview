@@ -70,7 +70,7 @@ describe("Since my last round on arrival", () => {
   });
 
   it("says so, with a way back to the whole diff", () => {
-    expect(sinceText(since)).toBe("Showing only what changed since your round on revision 2 (3 commits).");
+    expect(sinceText(since)).toBe("Showing only what changed since your round on version 2 (3 commits).");
     const html = sinceBannerHTML(since);
     expect(html).toContain('data-act="since"');
     expect(html).toContain("Show the whole diff");

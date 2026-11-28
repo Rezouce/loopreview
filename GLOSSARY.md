@@ -59,21 +59,25 @@ _Avoid_: test (a check can be reading the code)
 
 **Publication**:
 The owner's round: it fixes a revision to review and, optionally, a new manifest.
+_Avoid_: "publication" in web UI labels, which a human reads: say "version N" (its revision), or "the published version" when the number is not shown
 
 **Revision**:
 The branch head (and its merge-base) frozen by a publication; it is what reviewers read.
+_Avoid_: "revision" in web UI labels: say "version" ("version 3")
 
 **Manifest**:
-The owner's description of the branch: summary, details, attention points, media, components,
-diagrams, symbols and their tests.
+The owner's description of the branch: summary, attention points, media, proofs, project
+checks, components, diagrams, symbols and their tests.
+_Avoid_: "manifest" in web UI labels: say "the owner's description"
 
 **Summary**:
-What the branch changes for the user, in 2 or 3 sentences without code: the lead of the review.
-_Avoid_: describing the implementation in it (that is the details)
+What the branch changes for the user, in at most 2 sentences without code: the lead of the review,
+shown in the Subject card under its title.
+_Avoid_: describing the implementation in it (that is the components)
 
 **Details**:
-How the branch is built (modules, data, storage, inherited commits), folded under "How it's built"
-below the summary.
+Retired: a manifest field that said how the branch is built, folded under "How it's built" below the
+summary. `lr publish` refuses it; the components say how it is built.
 
 **Attention point**:
 A point of the manifest the owner raises for the reviewers, of one kind: a decision or a risk (the
@@ -113,6 +117,23 @@ required)" in the risk line, and "Not asked" in the point's fold.
 A screenshot or video in the manifest, with a before side, an after side or both. Two images are
 shown side by side, or overlaid with a slider when they have the same size; a click enlarges them.
 
+**Proof**:
+Evidence in the manifest that the change works, with a title that says what it proves: a media item
+(before/after), a test that fails on the base and passes on the branch, or a command run end to end.
+A media item no proof refers to is shown as a media proof. Shown first in the Summary's Verification
+block.
+_Avoid_: calling a reviewer's check a proof (the owner provides proofs, reviewers reproduce them)
+
+**Reproduced**:
+A reviewer ran or looked at a proof and it held; they list it in their round's `reproduced`, or say it
+failed with a note. A proof nobody reproduced reads "not reproduced"; one with a thread not resolved
+yet reads "challenged".
+
+**Project checks**:
+The checks the owner ran on the published commit (typecheck, build, tests), listed in the manifest's
+`checks` with their result and shown on one line under the proofs.
+_Avoid_: confusing them with a reviewer's checks (what a reviewer checked in their round)
+
 **Empty screenshot**:
 An image of one uniform or nearly uniform color, usually captured before the page drew. `lr publish`
 warns about it, the page says so instead of showing a blank box.
@@ -145,7 +166,8 @@ for the reviewer.
 
 **Fixed, to verify**:
 The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or
-reopens it.
+reopens it. Whatever its kind, a fixed thread blocks readiness until it is verified, even after the
+user's approval; when its author no longer reviews or used its rounds, the human verifies it.
 
 **Disputed**:
 The owner disagrees with the thread; a human decides who is right.
@@ -172,7 +194,8 @@ A reviewer's judgement on a publication: approve, changes or comment.
 
 **User's approval**:
 The human's approve verdict on the last publication. A review is ready for the PR only with it,
-unless the review is auto-approved.
+unless the review is auto-approved. It carries the "Create the PR once ready" choice (checked by
+default): the owner then creates the PR as soon as the review is ready.
 
 **Auto-approved**:
 A review whose user said they will not review it: the agents' approval is enough for the PR. The user

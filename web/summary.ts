@@ -1,15 +1,16 @@
 import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ManifestAttention, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
-import { sameActor } from "../src/core/approval.ts";
+import { orphanFixes, sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
-import { pointTitle, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
+import { pointTitle, summaryLead } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { classifyRef } from "./overview.ts";
 import { componentsHTML, pointHomes } from "./components.ts";
 import { answersHTML } from "./answers.ts";
 import { choicePickerHTML, decisionOptions, pickState, pointCommentBtn, pointTitleHTML } from "./attention.ts";
 import { choiceDraft } from "../src/core/choice.ts";
-import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
+import { type MediaState, refHTML, staleBanner } from "./overview.ts";
+import { verificationHTML } from "./verification.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
 import { STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
@@ -274,6 +275,15 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
     const ids = waiting.map((t) => `T${t.id}`).join(", ");
     out.push({ text: who === "owner" ? `${plural(waiting.length, "thread")} waiting for your answer (${ids})` : `${plural(waiting.length, "thread")} to verify (${ids})`, act: { jump: waiting[0]!.id } });
   }
+  if (who === "human") {
+    // A fix no agent will verify (its author stopped or used its rounds): only the human can, and it blocks the PR
+    // (ADR 0005). The human's own fixed threads are already listed above, as threads to verify.
+    const orphans = orphanFixes({ ...v.review, threads: v.threads }).filter((x) => x.reason !== "human" && !waiting.includes(x.thread));
+    if (orphans.length) {
+      const ids = orphans.map((x) => `T${x.thread.id}`).join(", ");
+      out.push({ text: `${plural(orphans.length, "fix", "fixes")} to verify that no reviewer will check (${ids})`, act: { jump: orphans[0]!.thread.id } });
+    }
+  }
   if (v.drafts) out.push({ text: `${plural(v.drafts, "draft")} not submitted yet` });
   // The human's verdict wins (ADR 0005): it is always theirs to give on the code on screen, even when the
   // reviewers already made the review ready, until they gave it.
@@ -334,14 +344,11 @@ export interface SummaryCtx {
   anchor: VisitPoint | null;
   /** With diagrams the components have their own tab, and their threads live there. */
   hasDiagrams: boolean;
-  /** The folds the viewer opened on this page ("context": the whole description). */
+  /** The folds the viewer opened on this page, by key (a point, a reviewer's round). */
   folds?: Record<string, boolean>;
   /** The component expanded in place in the Components block (ADR 0031). */
   expanded?: string | null;
 }
-
-/** A description longer than a summary may be is clamped to two lines under the lead, the rest one click away. */
-export const contextClamped = (description: string, hasLead: boolean) => hasLead && description.trim().length > SUMMARY_MAX;
 
 function itemHTML(x: ForYouItem) {
   if (!x.act) return `<span>${esc(x.text)}</span>`;
@@ -351,7 +358,7 @@ function itemHTML(x: ForYouItem) {
 
 export function sinceText(c: SinceChanges): string {
   const bits: string[] = [];
-  if (c.revision) bits.push(`revision ${c.revision}`);
+  if (c.revision) bits.push(`version ${c.revision}`);
   if (c.commits) bits.push(plural(c.commits, "commit"));
   // A new thread still open is news; one that changed state since is told by its state, new or not.
   const fresh = c.threads.filter((t) => t.isNew && t.status === "open");
@@ -477,7 +484,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string,
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
   const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
   return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
-        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
+        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the owner's description">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
         ${body}${acts}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
@@ -502,15 +509,44 @@ export function homePointHTML(ctx: SummaryCtx, r: AttentionRow): string {
 // The risk line counts the points nobody answered: the list in the fold only shows the answers given.
 const givenOnly = (p: AttentionPointView | undefined) => (p ? { ...p, missing: [] } : p);
 
-function contextHTML(desc: string, labelled: boolean, clamped: boolean, open: boolean): string {
-  const body = `${labelled ? '<span class="slab">Context</span>' : ""}${desc}`;
-  if (!clamped) return `<div class="desc sdesc">${body}</div>`;
-  return `<div class="desc sdesc"><div class="sctx${open ? "" : " clamp"}">${body}</div><button class="lnk smore" data-act="fold" data-key="context" aria-expanded="${open}">${open ? "less" : "more"}</button></div>`;
+/**
+ * When the owner last published: the latest revision or manifest. Not the review's updatedAt, which moves with every
+ * write, the viewer's own (a file marked viewed, a draft).
+ */
+export function publishedAt(v: Pick<SummaryView, "review" | "manifest">): string {
+  const times = [v.review.revisions.at(-1)?.at, v.manifest?.current.at].filter((t): t is string => !!t);
+  if (!times.length) return v.review.createdAt;
+  return times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+}
+
+/**
+ * The Subject card: what the branch is about, first on the page. The title, where the branch goes and who owns it,
+ * the owner's summary (what changes for the user, ADR 0024; how it is built is left to the components), and the
+ * description folded under "Why?". Edits go through a comment to the owner; the History tab keeps the Edit button.
+ */
+function subjectHTML(ctx: SummaryCtx): string {
+  const v = ctx.view;
+  const r = v.review;
+  const mv = v.manifest;
+  const lead = summaryLead(mv?.current.data);
+  const summary = lead ? md(lead) : "";
+  const desc = r.description?.trim() ? md(r.description) : "";
+  const meta = `<div class="smeta"><code class="mono">${esc(r.head)} → ${esc(r.base)}</code> · by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""} · updated ${ago(publishedAt(v))}</div>`;
+  // Without a summary the description is all there is to read: it is shown, not folded.
+  const body = summary
+    ? `<div class="desc slead">${summary}</div>${desc ? `<details class="swhy" data-keep="why"><summary>Why?</summary><div class="desc">${desc}</div></details>` : ""}`
+    : desc
+      ? `<div class="desc slead">${desc}</div>`
+      : '<div class="desc mut">No description.</div>';
+  // With no summary to comment on, the one button comments on the whole review.
+  return `<section class="card blk" id="b-summary"><div class="stop"><h1>${esc(r.title)}</h1>${commentBtn(summary ? { type: "summary" } : REVIEW_TARGET)}</div>
+    ${meta}${body}
+    ${mv ? "" : '<div class="desc mut sline">The owner has not described this branch yet.</div>'}
+    ${ctx.block({ type: "summary" })}</section>`;
 }
 
 // The Summary stacks four blocks in one column, most important first (ADR 0031). A block that is not built yet
-// holds its current equivalent: the attention points in For you, the media in Verification, the link to the
-// diagrams in Components.
+// holds its current equivalent: the attention points in For you, the link to the diagrams in Components.
 const blockHTML = (name: string, parts: string[]) => {
   const body = parts.filter(Boolean).join("");
   return body ? `<div class="scol sblk" data-block="${name}">${body}</div>` : "";
@@ -518,43 +554,19 @@ const blockHTML = (name: string, parts: string[]) => {
 
 export function summaryHTML(ctx: SummaryCtx): string {
   const v = ctx.view;
-  const r = v.review;
   const mv = v.manifest;
-  const m = mv?.current.data;
   const rows = attentionRows(v);
 
-  // Subject: what the branch does. The lead says what changes for the user; how it is built is folded (ADR 0024).
-  const { lead, details } = summaryParts(m);
-  const summary = lead ? md(lead) : "";
-  const desc = r.description?.trim() ? md(r.description) : "";
-  const built = details
-    ? `<details class="sbuilt" data-keep="built"><summary>How it's built</summary><div class="desc">${md(details)}</div></details>`
-    : "";
-  const subject = blockHTML("subject", [
-    `<div class="ovh"><h1>${esc(r.title)}</h1>
-    <div class="facts"><span>by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span><span>revision ${v.summary.revision}</span>${
-      mv ? `<span>manifest ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}, ${ago(mv.current.at)}</span>` : ""
-    }</div></div>`,
-    `<section class="card blk" id="b-summary"><div class="bh"><h2>What changes</h2><span class="sp"></span>${summary ? commentBtn({ type: "summary" }) : ""}${commentBtn(
-      REVIEW_TARGET,
-      "Comment on the whole review",
-    )}<button class="btn sm" data-act="edit-review" title="Edit the title and description">Edit</button></div>
-    ${summary ? `<div class="desc slead">${summary}</div>` : ""}
-    ${desc ? contextHTML(desc, !!summary, contextClamped(r.description ?? "", !!summary), !!ctx.folds?.context) : ""}
-    ${built}
-    ${!summary && !desc ? '<div class="desc mut">No description.</div>' : ""}
-    ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
-    ${ctx.block({ type: "summary" })}</section>`,
-    mv ? staleBanner(mv) : "",
-  ]);
+  // Subject: what the branch does (ADR 0024).
+  const subject = blockHTML("subject", [subjectHTML(ctx), mv ? staleBanner(mv) : ""]);
 
   // For you: what waits for the human, then an index of every decision and risk. A point that cites a component is
   // answered in that component's card (ADR 0031): its entry here leads there.
   const forYouBlock = blockHTML("for-you", [forYouHTML(v, rows, ctx.anchor, ctx)]);
 
-  // Verification: the proofs.
-  const media = m?.media ?? [];
-  const verification = blockHTML("verification", [media.length ? mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media) : ""]);
+  // Verification: the proofs that the change works, then the project checks (ADR 0032); the media items are shown
+  // here, as proofs.
+  const verification = blockHTML("verification", [verificationHTML({ view: v, block: ctx.block, mediaUrl: ctx.mediaUrl, media: ctx.media, folds: ctx.folds })]);
 
   // Components: the map of the branch, zoomed in three levels (ADR 0031), with its diagrams in the Architecture tab.
   const byIndex = new Map(rows.map((x) => [x.index, x]));

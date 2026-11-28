@@ -156,6 +156,18 @@ describe("human decision: approve", () => {
     expect(got("/reviewer")).toEqual([]);
   });
 
+  it("stores the human's 'Create the PR once ready' choice on the approval, false when not sent", async () => {
+    const plain = await ok("POST", `${R()}/approve`, await seen());
+    expect(plain.createPrWhenReady).toBeUndefined();
+    expect((await view()).summary.createPrWhenReady).toBe(false);
+    const round = await ok("POST", `${R()}/submit`, { verdict: "approve", body: "Go.", createPrWhenReady: true });
+    expect(round.createPrWhenReady).toBe(true);
+    expect((await view()).summary.createPrWhenReady).toBe(true);
+    // A comment never carries it.
+    const comment = await ok("POST", `${R()}/submit`, { verdict: "comment", body: "Note.", createPrWhenReady: true });
+    expect(comment.createPrWhenReady).toBeUndefined();
+  });
+
   it("after an approval, still sends an approve round that carries a message or a draft", async () => {
     await ok("POST", `${R()}/approve`, await seen());
     expect((await call("POST", `${R()}/submit`, { verdict: "approve" })).status).toBe(409);
@@ -177,10 +189,10 @@ describe("human decision: approve", () => {
     const once = readFileSync(file, "utf8");
     const again = await call("POST", `${R()}/approve`, shown);
     expect(again.status).toBe(409);
-    expect(again.json.error).toContain("You have already approved publication 1.");
+    expect(again.json.error).toContain("You have already approved the published version.");
     const submitted = await call("POST", `${R()}/submit`, { verdict: "approve" });
     expect(submitted.status).toBe(409);
-    expect(submitted.json.error).toContain("You have already approved publication 1.");
+    expect(submitted.json.error).toContain("You have already approved the published version.");
     expect(readFileSync(file, "utf8")).toBe(once);
     await local.deliveries();
     expect(got("/owner")).toHaveLength(notified);
@@ -188,7 +200,7 @@ describe("human decision: approve", () => {
     const before = readFileSync(file, "utf8");
     const stale = await call("POST", `${R()}/approve`, shown);
     expect(stale.status).toBe(409);
-    expect(stale.json.error).toContain("The owner has published since: review publication 2 before approving (you saw publication 1).");
+    expect(stale.json.error).toContain("The owner has published a new version since you loaded the page");
     expect(readFileSync(file, "utf8")).toBe(before);
     expect((await call("POST", `${R()}/approve`, { publication: "zzzzzzzzzz" })).status).toBe(409);
     expect((await call("POST", `${R()}/approve`, {})).status).toBe(400);
@@ -274,7 +286,7 @@ describe("human decision: approve", () => {
     agents.publish(agents.key(owner.key), { manifest: { version: 1, review: "architecture", summary: "Outline." } }, scratch);
     const arch = await call("POST", `${R()}/approve`, await seen());
     expect(arch.status).toBe(409);
-    expect(arch.json.error).toContain("The last publication is an architecture review");
+    expect(arch.json.error).toContain("The published version is up for an architecture review only");
 
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("c.ts", "c\n");
@@ -282,7 +294,7 @@ describe("human decision: approve", () => {
     const ui = await ok("POST", "/reviews", { base: "main", head: "other" });
     const none = await call("POST", `/reviews/${ui.id}/approve`, { publication: "aaaaaaaaaa" });
     expect(none.status).toBe(409);
-    expect(none.json.error).toContain(`Review #${ui.id} has no owner publication`);
+    expect(none.json.error).toContain(`The owner has not published anything to review in #${ui.id} yet`);
   });
 });
 

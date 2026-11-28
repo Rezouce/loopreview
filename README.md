@@ -71,7 +71,11 @@ lr serve          # opens http://127.0.0.1:4747
     others are answered here. A decision's options are choices, the owner's selected: picking
     another, or writing your own under "Other…", adds a draft thread "I choose: …" for the owner,
     sent with your next round.
-  - **Verification**: the screenshots and videos.
+  - **Verification**: the owner's proofs that the change works (before/after screenshots, a test
+    red on the base and green on the branch, a command run end to end), each with the reviewers who
+    reproduced it and a Comment button, then the project checks on one line (`✓ typecheck  ✓ build
+    ✓ 604 tests`) with their output folded. It warns when the branch changes UI files without any
+    screenshot.
   - **Components**: one card per component, with one sentence and the titles of the decisions and
     risks that live in it; supporting components (tests, docs) come after, under "Supporting". A
     click expands the card in place: its changes, its decisions and risks with their actions, its
@@ -86,7 +90,7 @@ lr serve          # opens http://127.0.0.1:4747
   creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
-- In the Summary tab, "Comment on the whole review" opens a general thread, for a finding
+- In the History tab, "Comment on the whole review" (on the Review card) opens a general thread, for a finding
   with no code line (a bug seen while testing the UI, a performance measure). These threads
   live in the History tab, under the thread list: the Summary does not show them.
 - Each comment has a kind: to fix (blocking), suggestion or question. "Suggest code" attaches
@@ -94,6 +98,12 @@ lr serve          # opens http://127.0.0.1:4747
 - Comments stay drafts until you submit, in one click and with no dialog: with comments,
   "Submit round" requests changes; with no comment, the button becomes "Approve review". If
   the owner is waiting for feedback on the architecture, the verdict is about the architecture.
+  Once you approved the publication on screen, it reads "Approved ✓"; once the review is ready,
+  "Create PR…". Approving comes with "Create the PR once ready", checked by default: the owner
+  then creates the PR as soon as the review is ready. Uncheck it to create the PR yourself.
+- A thread the owner marked fixed blocks the PR until whoever opened it (or you) resolves or
+  reopens it, whatever its kind and even after your approval: the header then shows
+  "N fixes to verify" instead of "ready for PR".
 - "Since my last round" shows only what changed since your last round. When you come back to
   a review after your round and something changed, it is already on, and the Code tab says so.
 - The first visit shows a short welcome card (dismiss it; the help, `?`, brings it back). Words

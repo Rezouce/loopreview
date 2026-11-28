@@ -44,10 +44,11 @@ export const TERMS = {
   },
   publication: { label: "Publication", glossary: true, text: "The owner's round: it fixes a revision to review and, optionally, a new manifest." },
   revision: { label: "Revision", glossary: true, text: "The branch head (and its merge-base) frozen by a publication; it is what reviewers read." },
+  version: { label: "Version", text: "A state of the branch, numbered each time new commits arrive. Reviewers read the version the owner published last; later commits wait for the next publication." },
   manifest: {
     label: "Manifest",
     glossary: true,
-    text: "The owner's description of the branch: summary, details, attention points, media, components, diagrams, symbols and their tests.",
+    text: "The owner's description of the branch: summary, attention points, media, proofs, project checks, components, diagrams, symbols and their tests.",
   },
   attention: {
     label: "Attention point",
@@ -83,7 +84,7 @@ export const TERMS = {
   fixed: {
     label: "Fixed, to verify",
     glossary: true,
-    text: "The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or reopens it.",
+    text: "The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or reopens it. Whatever its kind, a fixed thread blocks readiness until it is verified, even after the user's approval; when its author no longer reviews or used its rounds, the human verifies it.",
   },
   disputed: { label: "Disputed", glossary: true, text: "The owner disagrees with the thread; a human decides who is right." },
   resolved: { label: "Resolved", glossary: true, text: "The reviewer who opened the thread is satisfied. It can still be reopened." },
@@ -93,7 +94,7 @@ export const TERMS = {
     glossary: true,
     text: "An early review of the manifest alone (components, diagrams), before the code is ready.",
   },
-  "v-approve": { label: "Approved", text: "This verdict approves the publication: nothing is left to fix for this reviewer." },
+  "v-approve": { label: "Approved", text: "This verdict approves the published version: nothing is left to fix for this reviewer." },
   "v-changes": { label: "Changes requested", text: "This verdict asks the owner to fix at least one thread before approval." },
   "v-comment": { label: "Comments", text: "This verdict only comments: questions or suggestions, nothing that blocks." },
   "k-fix": { label: "To fix", text: "A blocking comment: the review is not ready while it is open or fixed but not verified." },

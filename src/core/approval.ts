@@ -28,10 +28,14 @@ export const lastPublication = (r: Review): Round | null => publications(r).at(-
 export const DEFAULT_MAX_ROUNDS = 3;
 
 /** The rounds that count toward the limit: an approval does not. */
-export const reviewerRounds = (r: Review, pid: Uid): number =>
+export const reviewerRounds = (r: Pick<Review, "rounds">, pid: Uid): number =>
   r.rounds.filter((x) => x.role === "reviewer" && x.author.pid === pid && x.verdict !== "approve").length;
 
-export const isBlocking = (t: Thread) => !t.draft && t.kind === "fix" && (t.status === "open" || t.status === "fixed");
+/** A fix the owner says is done, of any kind: nobody verified it yet, so it blocks readiness (ADR 0005). */
+export const isToVerify = (t: Thread) => !t.draft && t.status === "fixed";
+
+/** What blocks readiness: an open `fix` thread, or a fixed thread of any kind still to verify. */
+export const isBlocking = (t: Thread) => isToVerify(t) || (!t.draft && t.kind === "fix" && t.status === "open");
 
 const removedPids = (r: Pick<Review, "participants">) => new Set((r.participants ?? []).filter((p) => p.stopped?.reason === "removed").map((p) => p.pid));
 
@@ -41,6 +45,36 @@ export const byRemovedReviewer = (r: Pick<Review, "participants">, t: Pick<Threa
 export function blockingCount(r: Pick<Review, "threads" | "participants">): number {
   const gone = removedPids(r);
   return r.threads.filter((t) => isBlocking(t) && !(t.author.pid && gone.has(t.author.pid))).length;
+}
+
+/** The fixed threads still to verify, except those of a removed reviewer. */
+export function toVerifyThreads<T extends Thread>(r: Pick<Review, "participants"> & { threads: T[] }): T[] {
+  const gone = removedPids(r);
+  return r.threads.filter((t) => isToVerify(t) && !(t.author.pid && gone.has(t.author.pid)));
+}
+
+export const toVerifyText = (n: number) => plural(n, "fix to verify", "fixes to verify");
+
+/** Why a fixed thread waits for the human: its author no longer reviews, used its rounds, or is the human. */
+export type OrphanReason = "stopped" | "unreachable" | "relaunched" | "round-limit" | "human";
+
+/**
+ * Fixed threads no agent will verify: their author stopped, is unreachable, was relaunched (or joined before the
+ * relaunch), used its rounds (it is asked nothing more), or is the human. Only the human can resolve (or reopen)
+ * them now.
+ */
+export function orphanFixes<T extends Thread>(
+  r: Pick<Review, "participants" | "relaunchedAt" | "rounds" | "maxRounds"> & { threads: T[] },
+): { thread: T; author: string; reason: OrphanReason }[] {
+  return toVerifyThreads(r).flatMap((t): { thread: T; author: string; reason: OrphanReason }[] => {
+    if (isHuman(t.author)) return [{ thread: t, author: t.author.name, reason: "human" }];
+    const p = t.author.pid ? r.participants?.find((x) => x.pid === t.author.pid) : undefined;
+    if (!p || p.role !== "reviewer") return [];
+    if (p.stopped) return p.stopped.reason === "removed" ? [] : [{ thread: t, author: p.name, reason: p.stopped.reason }];
+    if (!counted(r, p)) return [{ thread: t, author: p.name, reason: "relaunched" }];
+    if (atRoundLimit({ rounds: reviewerRounds(r, p.pid) }, r.maxRounds)) return [{ thread: t, author: p.name, reason: "round-limit" }];
+    return [];
+  });
 }
 
 export const pendingReviewers = (l: ReviewerInfo[]) => l.filter((x) => x.counted && x.state === "active" && x.verdict !== "approve");
@@ -80,7 +114,7 @@ export function onLastPublication(r: Review, x: Round): boolean {
 export const beforeRelaunch = (r: Pick<Review, "relaunchedAt">, p: Participant) =>
   p.role === "reviewer" && !!r.relaunchedAt && (p.knownRelaunch ?? "") < r.relaunchedAt;
 
-export const counted = (r: Review, p: Participant) => p.stopped?.reason !== "relaunched" && p.stopped?.reason !== "removed" && !beforeRelaunch(r, p);
+export const counted = (r: Pick<Review, "relaunchedAt">, p: Participant) => p.stopped?.reason !== "relaunched" && p.stopped?.reason !== "removed" && !beforeRelaunch(r, p);
 
 function lastVerdict(r: Review, match: (x: Round) => boolean): Verdict | null {
   let v: Verdict | null = null;
@@ -117,11 +151,12 @@ export function reviewerInfos(r: Review): ReviewerInfo[] {
   }));
 }
 
-export function humanVerdict(r: Review): { verdict: Verdict; name: string } | null {
-  let found: { verdict: Verdict; name: string } | null = null;
+export function humanVerdict(r: Review): { verdict: Verdict; name: string; createPrWhenReady: boolean } | null {
+  let found: { verdict: Verdict; name: string; createPrWhenReady: boolean } | null = null;
   for (const x of r.rounds) {
     if (x.role === "reviewer" && isHuman(x.author) && x.verdict !== "comment" && x.scope !== "architecture" && onLastPublication(r, x)) {
-      found = { verdict: x.verdict, name: x.author.name };
+      // Missing on approvals written before the checkbox existed: read as false (ADR 0011).
+      found = { verdict: x.verdict, name: x.author.name, createPrWhenReady: x.verdict === "approve" && x.createPrWhenReady === true };
     }
   }
   return found;
@@ -141,12 +176,14 @@ export interface Decision {
   needsHuman: string | null;
   approvedBy: string[];
   humanApprover: string | null;
+  /** The human approved and asked the owner to create the PR once the review is ready. */
+  createPrWhenReady: boolean;
   reviewers: ReviewerInfo[];
 }
 
 export function decide(
   r: Review,
-  counts: { blocking: number; disputed: number; unpublished: number; headLost?: boolean },
+  counts: { blocking: number; disputed: number; unpublished: number; headLost?: boolean; toVerify?: number },
 ): Decision {
   const reviewers = reviewerInfos(r);
   const human = humanVerdict(r);
@@ -159,16 +196,19 @@ export function decide(
   const always: ReadinessReason[] = [];
   const last = lastPublication(r);
   if (last && last.scope === "architecture") {
-    always.push({ code: "architecture", text: "the last publication is an architecture review: publish the code (review: \"code\")" });
+    always.push({ code: "architecture", text: "the published version is up for an architecture review only: publish the code (review: \"code\")" });
   }
   if (counts.headLost) {
     const head = r.revisions.find((x) => x.n === publishedRevision(r))?.head.slice(0, 8) ?? "";
     always.push({
       code: "head-lost",
-      text: `the branch no longer contains the published head (${head}, reset or rebase since the publication): publish the current state (lr publish)`,
+      text: `the branch no longer contains the reviewed commit (${head}, reset or rebase since it was published): publish the current state (lr publish)`,
     });
   }
   if (counts.unpublished) always.push({ code: "unpublished", text: unpublishedText(counts.unpublished) });
+  const toVerify = counts.toVerify ?? 0;
+  // A fix nobody verified is not ready, even after the human's approve.
+  const verify: ReadinessReason[] = toVerify ? [{ code: "to-verify", text: toVerifyText(toVerify) }] : [];
   const result = (reasons: ReadinessReason[], needsHuman: string | null): Decision => ({
     ready: !reasons.length,
     reasons,
@@ -176,9 +216,10 @@ export function decide(
     needsHuman,
     approvedBy,
     humanApprover: human?.verdict === "approve" ? human.name : null,
+    createPrWhenReady: human?.createPrWhenReady ?? false,
     reviewers,
   });
-  if (human?.verdict === "approve") return result([...(open ? [] : [closed]), ...always], null);
+  if (human?.verdict === "approve") return result([...(open ? [] : [closed]), ...verify, ...always], null);
 
   const reasons: ReadinessReason[] = [];
   if (!open) reasons.push(closed);
@@ -194,7 +235,9 @@ export function decide(
     const waitingFor = pending.filter((x) => x.verdict !== "changes");
     if (changes.length) reasons.push({ code: "changes", text: `${names(changes)} ${changes.length > 1 ? "request" : "requests"} changes` });
     if (waitingFor.length) reasons.push({ code: "waiting", text: `waiting for approval from ${names(waitingFor)}` });
-    if (counts.blocking) reasons.push({ code: "blocking", text: plural(counts.blocking, "blocking thread") });
+    const fixes = counts.blocking - toVerify;
+    if (fixes > 0) reasons.push({ code: "blocking", text: plural(fixes, "blocking thread") });
+    reasons.push(...verify);
     if (counts.disputed) reasons.push({ code: "disputed", text: plural(counts.disputed, "disputed thread") });
     if (!r.autoApprove) reasons.push({ code: "user", text: "no approval from the user yet" });
   }
@@ -223,22 +266,22 @@ export interface ApprovalRefusal {
 }
 
 export const alreadyApprovedText = (approver: string, me: string, n: number) =>
-  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? `publication ${n}` : "this review"}.`;
+  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? "the published version" : "this review"}.`;
 
 export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approver: string | null; me: string; drafts: number }): ApprovalRefusal | null {
-  if (!o.publications) return { code: "no-publication", text: `Review #${o.id} has no owner publication: submit your round with the Approve verdict.` };
-  if (o.seen === null) return { code: "unknown-publication", text: `Unknown publication in review #${o.id}: reload the page.` };
+  if (!o.publications) return { code: "no-publication", text: `The owner has not published anything to review in #${o.id} yet: submit your round with the Approve verdict.` };
+  if (o.seen === null) return { code: "unknown-publication", text: `Unknown version of review #${o.id}: reload the page.` };
   if (o.seen !== o.publications) {
     return {
       code: "stale-publication",
-      text: `The owner has published since: review publication ${o.publications} before approving (you saw publication ${o.seen}).`,
+      text: `The owner has published a new version since you loaded the page: reload it and review the new version before approving.`,
     };
   }
   if (o.architecture) {
     return {
       code: "architecture",
       text:
-        "The last publication is an architecture review: a human approval there does not count for the code. " +
+        "The published version is up for an architecture review only: a human approval there does not count for the code. " +
         "Approve the architecture from \"Submit round\" (Architecture review checkbox), or use \"Relaunch reviewers\".",
     };
   }

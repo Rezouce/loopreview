@@ -87,7 +87,7 @@ export function viewMenuHTML(s: ViewMenuState): string {
   const rows: string[] = [];
   if (s.mode) {
     rows.push(
-      `<div class="vm-row" role="group" aria-label="Group files"><span class="vm-l">Group files</span><span class="vm-seg">${radio("code-mode", "mode", "components", "By component", s.mode === "components", "In the order of the manifest's components")}${radio("code-mode", "mode", "files", "By file", s.mode === "files", "All files, in diff order")}</span></div>`,
+      `<div class="vm-row" role="group" aria-label="Group files"><span class="vm-l">Group files</span><span class="vm-seg">${radio("code-mode", "mode", "components", "By component", s.mode === "components", "In the order the owner gave the components")}${radio("code-mode", "mode", "files", "By file", s.mode === "files", "All files, in diff order")}</span></div>`,
     );
   }
   rows.push(

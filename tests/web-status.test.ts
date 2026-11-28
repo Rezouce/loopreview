@@ -6,7 +6,7 @@ import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.
 import { decide, reasonsText } from "../src/core/approval.ts";
 import type { Actor, ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
+  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
   type StatusView,
 } from "../web/status.ts";
 import { join as joinReview, publish, review, verdict } from "./review-fixture.ts";
@@ -37,8 +37,10 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   maxRounds: 5,
   counts: { open: 0, fixed: 0, disputed: 0, resolved: 0 },
   blocking: 0,
+  toVerify: 0,
   approvedBy: [],
   humanApprover: null,
+  createPrWhenReady: false,
   needsHuman: null,
   readyForPr: false,
   awaitingUser: false,
@@ -170,7 +172,7 @@ describe("UI: review state banners", () => {
       linkError: null,
       busy: false,
     })[0]!;
-    expect(html).toContain('<option value="feat/csv-v2">feat/csv-v2 · contains the published head</option>');
+    expect(html).toContain('<option value="feat/csv-v2">feat/csv-v2 · contains the reviewed commit</option>');
     expect(html).toContain('<option value="other" disabled>other · followed by #4</option>');
     expect(html).toContain('data-act="link"');
     const none = bannersHTML(v, { link: { branches: [], current: null }, linkError: null, busy: false })[0]!;
@@ -206,20 +208,48 @@ describe("UI: human decision", () => {
   });
 
   it('says what "Approve" would do, or why it is not possible', () => {
-    expect(approveEffect(view())).toMatchObject({ ok: true, text: expect.stringContaining("the review becomes ready for PR") });
+    expect(approveEffect(view())).toMatchObject({ ok: true, text: expect.stringMatching(/^Version 1 is approved and the review becomes ready for PR/) });
     expect(approveEffect(view({ summary: { unpublishedCommits: 1 } }))).toMatchObject({ ok: true, text: expect.stringContaining("the review will not be ready: 1 commit not yet published by the owner.") });
     expect(approveEffect(view({ summary: { publishedHeadLost: true, unpublishedCommits: 2 } }))).toMatchObject({
       ok: true,
-      text: expect.stringMatching(/the review will not be ready: the branch no longer contains the published head \(aaaaaaaa[^;]*\.$/),
+      text: expect.stringMatching(/the review will not be ready: the branch no longer contains the reviewed commit \(aaaaaaaa[^;]*\.$/),
     });
     expect(otherReasons(view({ summary: { publishedHeadLost: true, unpublishedCommits: 2 } }))).toEqual(["waiting for approval from reviewer 1"]);
     expect(approveEffect(view({ architecture: true }))).toMatchObject({ ok: false, text: expect.stringContaining("does not count for the code") });
     expect(approveEffect(view({ drafts: 2 }))).toMatchObject({ ok: false, text: expect.stringContaining("You have 2 drafts") });
     expect(decisionHTML(view({ drafts: 2 }), false)).toMatch(/data-act="approve" disabled/);
     const me = view().me.name;
-    expect(approveEffect(view({ summary: { humanApprover: me } }))).toEqual({ ok: false, text: "You have already approved publication 1." });
-    expect(approveEffect(view({ summary: { humanApprover: "Alice" } })).text).toBe("Alice (human) has already approved publication 1.");
+    expect(approveEffect(view({ summary: { humanApprover: me } }))).toEqual({ ok: false, text: "You have already approved the published version." });
+    expect(approveEffect(view({ summary: { humanApprover: "Alice" } })).text).toBe("Alice (human) has already approved the published version.");
     expect(decisionHTML(view({ summary: { humanApprover: me, unpublishedCommits: 1 } }), false)).toMatch(/data-act="approve" disabled/);
+  });
+
+  it("says that fixes nobody verified keep the review from being ready, even approved", () => {
+    expect(approveEffect(view({ summary: { toVerify: 1 } })).text).toBe(
+      "Version 1 will be approved, but the review is not ready while 1 fix to verify is left: whoever opened it, or you, resolves or reopens it. The owner is notified.",
+    );
+    expect(approveEffect(view({ summary: { toVerify: 2 } })).text).toContain("while 2 fixes to verify are left: whoever opened them, or you, resolves or reopens them.");
+    expect(approveEffect(view()).text).toContain("open threads no longer block it, only a fix nobody verified would");
+  });
+
+  it('offers "Create the PR once ready" with Approve, checked as the viewer left it', () => {
+    expect(decisionHTML(view(), false)).toMatch(/data-act="approve" >Approve<\/button><label class="dchk"[^>]*><input type="checkbox" data-cpr checked/);
+    expect(decisionHTML(view(), false, false)).toMatch(/<input type="checkbox" data-cpr  >Create the PR once ready/);
+    // No checkbox when the approval is refused.
+    expect(decisionHTML(view({ drafts: 2 }), false)).not.toContain("data-cpr");
+    expect(createPrBoxHTML(true, true)).toMatch(/^<label class="cprw".*data-cpr checked disabled>Create the PR once ready<\/label>$/);
+  });
+});
+
+describe("UI: readiness pill", () => {
+  it('reads "ready for PR", or the fixes to verify that keep the review from it', () => {
+    expect(readinessPillHTML(summary({ readyForPr: true, notReady: null, notReadyReasons: [] }), true)).toContain(">ready for PR</button>");
+    expect(readinessPillHTML(summary({ toVerify: 2 }), true)).toMatch(/class="pill k-warn"[^>]*>2 fixes to verify<\/button>$/);
+    expect(readinessPillHTML(summary({ toVerify: 1 }), true)).toContain(">1 fix to verify</button>");
+    expect(readinessPillHTML(summary(), true)).toBe("");
+    expect(readinessPillHTML(summary({ toVerify: 1 }), false)).toBe("");
+    // Ready, but the PR cannot be created from here: neither pill.
+    expect(readinessPillHTML(summary({ readyForPr: true, notReady: null, notReadyReasons: [], branchBehind: true }), true)).toBe("");
   });
 });
 
@@ -291,16 +321,18 @@ describe("UI: participants", () => {
         ],
       }),
     );
-    expect(html).toMatch(/<b>reviewer 4<\/b>.*?ephemeral reviewer<\/span>.*?<div class="pl2 pmis"><span class="term" data-term="mission"[^>]*>Mission<\/span>: Test the &lt;b&gt;UI&lt;\/b&gt;\.<\/div>/s);
+    expect(html).toMatch(/<b>reviewer 4<\/b>.*?>reviewer<\/span>.*?<div class="pl2 pmis"><span class="term" data-term="mission"[^>]*>Mission<\/span>: Test the &lt;b&gt;UI&lt;\/b&gt;\.<\/div>/s);
     const text = html.replace(/<[^>]+>/g, "");
     expect(text.match(/Mission:/g)).toHaveLength(1);
-    expect(participantLine(participant({ mission: "Check\n regressions." }))).toBe("reviewer 1: reviewer, active, no verdict on the last publication, mission: Check regressions.");
-    expect(text).toContain("verdicts on publication 1");
-    expect(html).toMatch(/<b>owner<\/b>.*?unreachable.*?publication 1 \(code review\).*?contact unreachable: ECONNREFUSED/s);
+    expect(participantLine(participant({ mission: "Check\n regressions." }))).toBe("reviewer 1: reviewer, active, has not reviewed the published version, mission: Check regressions.");
+    expect(text).toContain("verdicts on version 1");
+    expect(text).toContain("has not reviewed version 1");
+    expect(html).toMatch(/<b>owner<\/b>.*?unreachable.*?sent version 1 for a code review.*?contact unreachable: ECONNREFUSED/s);
     expect(html).toMatch(/<b>reviewer 1<\/b>.*?active.*?Approved/s);
     expect(html).toMatch(/<b>reviewer 2<\/b>.*?relaunched/s);
-    expect(html).toMatch(/<b>reviewer 3<\/b>.*?its key is on another machine/s);
-    expect(html).toMatch(/<b>reviewer 4<\/b>.*?Changes requested.*?go through the owner/s);
+    expect(html).toMatch(/<b>reviewer 3<\/b>.*?runs on another machine/s);
+    expect(html).toMatch(/<b>reviewer 4<\/b>.*?Changes requested/s);
+    expect(html).not.toContain("subagent");
     expect(participantsHTML(view({ participants: [] }))).toBe("");
   });
 
@@ -369,11 +401,11 @@ describe("UI: submit button", () => {
   it("refuses to repeat an approval with nothing else to send, but still sends drafts and architecture approvals", () => {
     const approved = { approver: "alice", publication: 2 };
     expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...approved })).toEqual({
-      label: "Approve review",
+      label: "Approved ✓",
       verdict: "approve",
-      refused: "You have already approved publication 2.",
+      refused: "You have already approved the published version.",
     });
-    expect(sendPlan({ author: false, archRequested: false, threads: [], me, approver: "bob", publication: 2 }).refused).toBe("bob (human) has already approved publication 2.");
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, approver: "bob", publication: 2 }).refused).toBe("bob (human) has already approved the published version.");
     const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
     expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me, ...approved }).refused).toBeUndefined();
     expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me, ...approved }).refused).toBeUndefined();
@@ -382,6 +414,15 @@ describe("UI: submit button", () => {
 
   it("applies to the architecture when the owner asked for it", () => {
     expect(sendPlan({ author: false, archRequested: true, threads: [], me, ...noApproval })).toEqual({ label: "Approve architecture", verdict: "approve", scope: "architecture" });
+  });
+
+  it("becomes Create PR… once the review is ready, unless drafts are left to send", () => {
+    const approved = { approver: "alice", publication: 2 };
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...approved, ready: true })).toEqual({ label: "Create PR…", pr: true });
+    expect(sendPlan({ author: false, archRequested: false, threads: [], me, ...noApproval, ready: true })).toEqual({ label: "Create PR…", pr: true });
+    expect(sendPlan({ author: false, archRequested: false, threads: [thread({ draft: true, author: me })], me, ...approved, ready: true }).label).toBe("Submit round");
+    const resolved = thread({ comments: [{ draft: true, author: me, action: "resolve" }] });
+    expect(sendPlan({ author: false, archRequested: false, threads: [resolved], me, ...approved, ready: true }).label).toBe("Approve review");
   });
 
   it("lets the owner submit its reply, without a verdict", () => {

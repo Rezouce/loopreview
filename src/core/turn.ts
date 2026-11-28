@@ -65,7 +65,8 @@ export function roundIssues(r: Turn, me: Participant, input: RoundInput): RoundI
   };
   const fixes = mine.filter((t) => t.kind === "fix");
   if (input.verdict === "approve" && last) {
-    const left = fixes.filter((t) => after(t) === "open" || after(t) === "fixed");
+    // A fixed thread of any kind blocks until it is verified (ADR 0005).
+    const left = mine.filter((t) => (t.kind === "fix" && after(t) === "open") || after(t) === "fixed");
     if (left.length) {
       out.push({
         path: "verdict",

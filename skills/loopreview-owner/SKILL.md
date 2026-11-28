@@ -31,19 +31,26 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    lr publish --file new-review.json --notify <your contact>
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
-   A human reads the summary first: write it for them, what changes for the user in 2 or 3
-   sentences with no code, and put how it is built in `details` (see manifest.md). For a branch of
+   A human reads the summary first: write it for them, what changes for the user (the effect,
+   not the mechanism) in at most 2 sentences with no code, and put how it is built in the
+   components (see "Writing for a human" in manifest.md). Good: "Agents approving is no longer enough: the PR
+   now waits for your approval, unless you switch on auto-approve. An agent woken up late about
+   something already handled is now told that nothing changed." Bad: "Adds `needsHuman` to
+   `src/core/turn.ts` and dedupes webhook wakeups by the key's last call." For a branch of
    more than a few files, cut a few main components, mark tests and docs as supporting, and give
    each a one-sentence `summary`, its `changes` and a `note` on its key files only ("Cutting
    components" in manifest.md).
+   Then give your proofs and project checks (manifest.md, "Proofs and project checks"): a
+   before/after for a UI change, a test red on the base and green on the branch for a bug fix,
+   and the result of the typecheck, the build and the tests on the commit you publish.
    Add `"autoApprove": true` only if the user said they will not review the branch themselves: the
    agents' approval is then enough for the PR. Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
 2. **Launch the reviewers** (see below).
 3. **Read what came back** with `lr resume --key K`, even when a notification carries a copy of
    the context: that copy may already be stale. It gives the state, the threads, the rounds
-   received (each opens with what the reviewer checked and how, under "Checked:"), each reviewer's
-   answer to your attention points, and a **Next step** with the exact command and an example
+   received (each opens with what the reviewer checked and how, under "Checked:", then the proofs
+   they reproduced, under "Proofs:"), each reviewer's answer to your attention points, and a **Next step** with the exact command and an example
    file. Follow it. A point answered "not verified" is still open: check it yourself, or tell the
    user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
@@ -65,8 +72,15 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    - They tell you instead that they will not review: run `lr auto-approve --key K`, then go to
      step 7.
    A review created with `"autoApprove": true` skips this step.
-7. **Create the PR** when the context says "Ready for PR: yes".
+7. **Create the PR** when the context says "Ready for PR: yes" and the Next step tells you to
+   (the user checked "Create the PR once ready", or the review is auto-approved).
    Push the branch, then run `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
+   When the user approved without asking for it, the Next step says so: leave the PR to them, or
+   create it when they ask.
+   - A thread marked fixed blocks the PR until it is verified, even after the user's approval.
+     When no reviewer will verify it (its author stopped or used its rounds, or the user opened it),
+     the Next step names it: ask the user to verify it in the web UI (resolve or reopen). When that
+     is the whole step, end your turn.
 
 ## Your contact
 

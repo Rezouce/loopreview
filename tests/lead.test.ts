@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prBody } from "../src/core/agents.ts";
-import { codeSpans, cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryParts, TITLE_MAX, unlink } from "../src/core/lead.ts";
+import { codeSpans, cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryLead, TITLE_MAX, unlink } from "../src/core/lead.ts";
 import { summaryIssues, validateManifest } from "../src/core/manifest.ts";
 import type { Review, ReviewSummary } from "../src/core/model.ts";
 
@@ -9,15 +9,16 @@ const words = (n: number) => Array.from({ length: n }, (_, i) => `word${i % 10}`
 describe("the summary of a manifest", () => {
   const errors = (m: object, env = {}) => validateManifest({ version: 1, review: "code", ...m }, env).errors;
 
-  it("accepts a short summary in words, with details for how it is built", () => {
-    const m = { summary: "Threads now show as one list, most urgent first.", details: "`threadListHTML` renders it, in `web/threadlist.ts`." };
+  it("accepts a short summary in words", () => {
+    const m = { summary: "Threads now show as one list, most urgent first." };
     expect(validateManifest({ version: 1, review: "code", ...m })).toEqual({ manifest: { version: 1, review: "code", ...m }, errors: [] });
   });
 
-  it("refuses a summary longer than the limit, and says to move the rest into details", () => {
+  it("refuses a summary longer than the limit, and says to put how it is built in the components", () => {
     const e = errors({ summary: "x".repeat(SUMMARY_MAX + 1) });
     expect(e).toEqual([{ path: "summary", message: expect.stringContaining(`expected at most ${SUMMARY_MAX} characters (got ${SUMMARY_MAX + 1})`) }]);
-    expect(e[0]!.message).toContain("move how it is built into details");
+    expect(e[0]!.message).toContain("put how it is built in the components' changes");
+    expect(e[0]!.message).not.toContain("details");
     expect(errors({ summary: ` ${"x".repeat(SUMMARY_MAX)}\n` })).toEqual([]);
   });
 
@@ -25,7 +26,44 @@ describe("the summary of a manifest", () => {
     expect(summaryIssues("The list is rendered by `threadListHTML`.")).toEqual([expect.stringMatching(/^no code in the summary \(found `threadListHTML`\)/)]);
     expect(summaryIssues("Before:\n```\nx\n```")).toEqual([expect.stringContaining("found a code block")]);
     expect(summaryIssues("The scroll fix lives in web/scroll.ts.")).toEqual([expect.stringContaining("no file path in the summary (found web/scroll.ts)")]);
-    expect(summaryIssues("It also carries 3f771a4 from the base.")).toEqual([expect.stringContaining("no commit in the summary (found 3f771a4)")]);
+    expect(summaryIssues("It also carries 3f771a4 from the base.")).toEqual([
+      "no commit in the summary (found 3f771a4): say what it changes for the user, and mention a commit inherited from another branch in the review's description or the publication's message",
+    ]);
+  });
+
+  it("refuses a summary of more than 2 sentences, without counting dots in numbers, file names or abbreviations", () => {
+    expect(summaryIssues("Exports the list. Opens it in a new tab! Is it fast? Yes.")).toEqual([
+      expect.stringMatching(/^expected at most 2 sentences \(got 4\): say what changes for the user, and put how it is built in the components' changes$/),
+    ]);
+    expect(summaryIssues("Exports the list.\n\nOpens it.\n\nCloses it.")).toEqual([expect.stringContaining("got 3")]);
+    // A list item or a line with no full stop is one sentence too.
+    expect(summaryIssues("The export:\n- adds CSV\n- adds JSON\n- opens a tab")).toEqual([expect.stringContaining("got 4")]);
+    expect(summaryIssues("Exports the list\nOpens it\nCloses it")).toEqual([expect.stringContaining("got 3")]);
+    expect(summaryIssues("The export:\n- adds CSV")).toEqual([]);
+    // A sentence wrapped by hand is still one: the next line is indented or starts in lowercase.
+    expect(
+      summaryIssues(
+        "Agents approving is no longer enough: the PR now waits for your\napproval, unless you switch on auto-approve. An agent woken up late\nabout something already handled is now told that nothing changed.",
+      ),
+    ).toEqual([]);
+    expect(summaryIssues("The export:\n- adds CSV and\n  JSON")).toEqual([]);
+    expect(summaryIssues("The export:\n- adds CSV and\n  JSON\n- opens a tab")).toEqual([expect.stringContaining("got 3")]);
+    expect(summaryIssues("Exports the list as CSV in about\n2 seconds instead of 10. It opens in a\n(new) tab.")).toEqual([]);
+    // A nested item counts, at any depth.
+    expect(summaryIssues("The export:\n- formats:\n    - CSV\n    - JSON\n\t- XML")).toEqual([expect.stringContaining("got 5")]);
+    for (const s of [
+      "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed.",
+      "Version 2.5 reads the package-lock.json of a branch, e.g. a lockfile bump. It shows 1.5 times more rows, i.e. every change.",
+      "Exports the list",
+    ]) {
+      expect(summaryIssues(s), s).toEqual([]);
+    }
+  });
+
+  it("refuses an lr command in the summary, naming it", () => {
+    expect(summaryIssues("Run lr publish twice and the page updates.")).toEqual([expect.stringMatching(/^no lr command in the summary \(found lr publish\): describe the effect for the user/)]);
+    expect(summaryIssues("The page updates (lr start-reviewing).")).toEqual([expect.stringContaining("found lr start-reviewing")]);
+    expect(summaryIssues("The page updates as the URL changes.")).toEqual([]);
   });
 
   it("lets plain words through: slashes without an extension, file names alone, numbers and hex-looking words", () => {
@@ -44,14 +82,16 @@ describe("the summary of a manifest", () => {
     expect(e.map((x) => x.path)).toEqual(["summary", "summary", "summary", "summary"]);
   });
 
-  it("checks details, and asks for a summary with it", () => {
-    expect(errors({ details: 3 })).toEqual([{ path: "details", message: "expected a string (got: 3)" }]);
-    expect(errors({ summary: "Adds the export.", details: "  " })).toEqual([{ path: "details", message: expect.stringContaining("leave details out") }]);
-    expect(errors({ details: "Built with a stream." })).toEqual([{ path: "summary", message: expect.stringContaining("required with details") }]);
+  it("refuses the retired details, and points at the components", () => {
+    const retired = [{ path: "details", message: "details is retired: put how it is built in the components' changes, and leave details out" }];
+    expect(errors({ summary: "Adds the export.", details: "Built with a stream." })).toEqual(retired);
+    expect(errors({ details: "  " })).toEqual(retired);
   });
 
-  it("reads a stored summary of any length: the rules are for what is published", () => {
+  it("reads a stored summary of any length, and stored details: the rules are for what is published", () => {
     expect(errors({ summary: `${"x".repeat(2000)} \`code\`` }, { summaryRules: false })).toEqual([]);
+    expect(errors({ summary: "Adds the export.", details: "Built with a stream." }, { summaryRules: false })).toEqual([]);
+    expect(errors({ details: 3 }, { summaryRules: false })).toEqual([{ path: "details", message: "expected a string (got: 3)" }]);
   });
 });
 
@@ -73,55 +113,55 @@ describe("splitting sentences", () => {
   });
 });
 
-describe("cutting an older summary into a lead and details", () => {
+describe("cutting an older summary into a lead and the rest", () => {
   it("keeps a short summary whole, with nothing to fold", () => {
-    expect(cutSummary("Adds the CSV export.\n\nIt has a header row.")).toEqual({ lead: "Adds the CSV export.\n\nIt has a header row.", details: "" });
-    expect(cutSummary("  \r\n")).toEqual({ lead: "", details: "" });
+    expect(cutSummary("Adds the CSV export.\n\nIt has a header row.")).toEqual({ lead: "Adds the CSV export.\n\nIt has a header row.", rest: "" });
+    expect(cutSummary("  \r\n")).toEqual({ lead: "", rest: "" });
   });
 
   it("leads with the first paragraph when it fits", () => {
     const first = "In the Code tab, the attention points of the manifest now show where their code is.";
     const rest = `- **By component**: ${words(30)}\n- **By file**: ${words(20)}\n\nThe lookup is a pure module.`;
-    expect(cutSummary(`${first}\n\n${rest}`)).toEqual({ lead: first, details: rest });
+    expect(cutSummary(`${first}\n\n${rest}`)).toEqual({ lead: first, rest: rest });
   });
 
   it("leads with the first sentences of a long paragraph, as many as fit", () => {
     const s1 = "In the Activity tab, threads are now one compact list sorted by urgency.";
     const s2 = "Resolved threads fold.";
     const s3 = `Each row shows ${words(50)}.`;
-    expect(cutSummary(`${s1} ${s2} ${s3}\n\nThe branch also carries two commits.`)).toEqual({ lead: `${s1} ${s2}`, details: `${s3}\n\nThe branch also carries two commits.` });
+    expect(cutSummary(`${s1} ${s2} ${s3}\n\nThe branch also carries two commits.`)).toEqual({ lead: `${s1} ${s2}`, rest: `${s3}\n\nThe branch also carries two commits.` });
   });
 
   it("keeps the first sentence when it alone is too long, without its asides, and folds it whole", () => {
     const s1 = `In the Code tab, a known lockfile (${words(50)}) shows a table of the version changes.`;
     const text = `${s1} Patch updates fold.`;
-    expect(cutSummary(text)).toEqual({ lead: "In the Code tab, a known lockfile shows a table of the version changes.", details: text });
+    expect(cutSummary(text)).toEqual({ lead: "In the Code tab, a known lockfile shows a table of the version changes.", rest: text });
   });
 
   it("leads a list with its intro and the labels of its items, and folds the list", () => {
     const list = `- **Tooltips on domain words**: ${words(30)}\n- **Welcome card**: ${words(30)}`;
     expect(cutSummary(`On the review page:\n\n${list}\n\nThat is all.`)).toEqual({
       lead: "On the review page:\n\n- Tooltips on domain words\n- Welcome card",
-      details: `${list}\n\nThat is all.`,
+      rest: `${list}\n\nThat is all.`,
     });
     // The same with the list right under its intro, and items without a label.
     expect(cutSummary(`Changes:\n- First change. ${words(40)}\n- Second change. ${words(40)}`)).toEqual({
       lead: "Changes:\n\n- First change\n- Second change",
-      details: `- First change. ${words(40)}\n- Second change. ${words(40)}`,
+      rest: `- First change. ${words(40)}\n- Second change. ${words(40)}`,
     });
   });
 
   it("cuts a long intro right above its list like a paragraph, and folds the rest of it with the list", () => {
     const s1 = "In the Code tab, attention points now show where their code is.";
     const s2 = `They show ${words(60)}.`;
-    expect(cutSummary(`${s1} ${s2}\n- one\n- two\n\nEnd.`)).toEqual({ lead: s1, details: `${s2}\n\n- one\n- two\n\nEnd.` });
-    expect(cutSummary(`${s1} ${s2} These are:\n\n- one\n- two`)).toEqual({ lead: s1, details: `${s2} These are:\n\n- one\n- two` });
+    expect(cutSummary(`${s1} ${s2}\n- one\n- two\n\nEnd.`)).toEqual({ lead: s1, rest: `${s2}\n\n- one\n- two\n\nEnd.` });
+    expect(cutSummary(`${s1} ${s2} These are:\n\n- one\n- two`)).toEqual({ lead: s1, rest: `${s2} These are:\n\n- one\n- two` });
   });
 
   it("leads with the intro alone when no item fits after it, and keeps the lead within the limit", () => {
     const intro = `${"x".repeat(280)}:`;
     const list = `- **${"Long label ".repeat(5).trim()}**: ${words(20)}\n- **Two**: ${words(20)}`;
-    expect(cutSummary(`${intro}\n\n${list}`)).toEqual({ lead: intro, details: list });
+    expect(cutSummary(`${intro}\n\n${list}`)).toEqual({ lead: intro, rest: list });
     const near = `${"x".repeat(250)}:`;
     const { lead } = cutSummary(`${near}\n\n- **Short**: ${words(20)}\n- **${"Long label ".repeat(5).trim()}**: ${words(20)}`);
     expect(lead).toBe(`${near}\n\n- Short\n- …`);
@@ -130,22 +170,23 @@ describe("cutting an older summary into a lead and details", () => {
 
   it("names only the items that fit, and says some were left out", () => {
     const items = Array.from({ length: 30 }, (_, i) => `- **Item number ${i}**: ${words(5)}`).join("\n");
-    const { lead, details } = cutSummary(items);
+    const { lead, rest } = cutSummary(items);
     expect(lead.startsWith("- Item number 0\n- Item number 1\n")).toBe(true);
     expect(lead.endsWith("\n- …")).toBe(true);
     expect(lead.length).toBeLessThanOrEqual(SUMMARY_MAX + 4);
-    expect(details).toBe(items);
+    expect(rest).toBe(items);
   });
 });
 
-describe("the parts of the What changes card", () => {
-  it("takes the summary and details of a manifest as written", () => {
-    expect(summaryParts({ summary: " Adds the export. ", details: "\nBuilt with a stream.\n" })).toEqual({ lead: "Adds the export.", details: "Built with a stream." });
+describe("the lead of the Subject card", () => {
+  it("takes a short summary as written, and ignores the retired details", () => {
+    const older = { summary: " Adds the export. ", details: "\nBuilt with a stream.\n" };
+    expect(summaryLead(older)).toBe("Adds the export.");
   });
 
-  it("cuts a summary written before details existed, and has nothing without a manifest", () => {
-    expect(summaryParts({ summary: `Adds the export. ${words(60)}.` }).lead).toBe("Adds the export.");
-    expect(summaryParts(null)).toEqual({ lead: "", details: "" });
+  it("cuts an older long summary to its lead, and has nothing without a manifest", () => {
+    expect(summaryLead({ summary: `Adds the export. ${words(60)}.` })).toBe("Adds the export.");
+    expect(summaryLead(null)).toBe("");
   });
 });
 
@@ -237,10 +278,10 @@ describe("the PR body", () => {
   const summary = { round: 1, counts: { resolved: 0 }, approvedBy: [] } as unknown as ReviewSummary;
   const review = (data: object) => ({ description: "Why.", manifests: [{ data: { version: 1, ...data } }] }) as unknown as Review;
 
-  it("puts details under How it's built, after the summary", () => {
-    expect(prBody(review({ summary: "Adds the export.", details: "Built with a stream." }), summary)).toMatch(
-      /^Why\.\n\nAdds the export\.\n\n### How it's built\n\nBuilt with a stream\.\n\n---/,
-    );
-    expect(prBody(review({ summary: "Adds the export." }), summary)).not.toContain("How it's built");
+  it("leaves the retired details of an older manifest out", () => {
+    const body = prBody(review({ summary: "Adds the export.", details: "Built with a stream." }), summary);
+    expect(body).toMatch(/^Why\.\n\nAdds the export\.\n\n---/);
+    expect(body).not.toContain("How it's built");
+    expect(body).not.toContain("Built with a stream");
   });
 });

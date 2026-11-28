@@ -43,7 +43,7 @@ export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "pa
 
 export function staleBanner(mv: ManifestView) {
   if (mv.behind <= 0) return "";
-  return `<div class="banner" style="--kc:var(--warning)"><b>Described at revision ${mv.current.revision}</b><span>${plural(mv.behind, "commit")} since. The content may no longer match the code.</span></div>`;
+  return `<div class="banner" style="--kc:var(--warning)"><b>Described at version ${mv.current.revision}</b><span>${plural(mv.behind, "commit")} since. The content may no longer match the code.</span></div>`;
 }
 
 const isVideo = (mediaId: string) => ["mp4", "webm"].includes(extOf(mediaId));

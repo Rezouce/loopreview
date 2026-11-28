@@ -439,6 +439,46 @@ describe("lr publish: reviewer", () => {
     const copy = reviewFromSnapshot(9, parseSnapshot(files, s.media));
     expect(copy.rounds.find((x) => x.uid === round.uid)!.checks).toEqual(checks);
   });
+
+  it("stores the proofs a reviewer reproduced, refuses unknown ones, and lists them in the contexts and snapshots", () => {
+    const proofs = [
+      { id: "red-green", kind: "test", title: "The export keeps the accents", test: { path: "tests/csv.test.ts", name: "keeps accents" }, base: { result: "fail", output: "Expected é" }, head: { result: "pass" } },
+      { id: "e2e", kind: "command", title: "lr export runs end to end", command: "lr export --csv", output: "12 rows" },
+    ];
+    const c = create({ title: "Export CSV", autoApprove: true, manifest: { ...manifest, proofs, checks: [{ name: "tests", result: "pass", summary: "12 tests" }] } });
+    const r = join_(c);
+    const before = buildContext(reviews, r);
+    expect(before.markdown).toContain("## Proofs (2)");
+    expect(before.markdown).toContain("- **red-green** (test, comment on `@proof:red-green`): The export keeps the accents · not reproduced · you: to reproduce");
+    expect(before.markdown).toContain("Project checks reported by the owner: ✓ 12 tests");
+    expect(before.data.next.example).toMatchObject({ reproduced: ["red-green", { proof: "e2e", result: "failed" }] });
+
+    const errs = issues(() => publish(r, { publication: 1, verdict: "approve", reproduced: ["nope", { proof: "e2e", result: "failed" }, "red-green", "red-green"] }));
+    expect(errs.map((e) => e.path)).toEqual(["reproduced[0]", "reproduced[1].note", "reproduced[3]"]);
+    expect(errs[0]!.message).toBe('unknown proof "nope" (proofs of this publication: red-green, e2e)');
+    expect(issues(() => publish(ownerRef(c), { reproduced: [] }))).toEqual([{ path: "reproduced", message: "reviewers only; this key is the owner's" }]);
+
+    publish(r, { publication: 1, verdict: "approve", reproduced: ["red-green", { proof: "e2e", result: "failed", note: "lr export is not a command" }] });
+    const round = reviews.get(c.review.id).rounds.at(-1)!;
+    expect(round.reproduced).toEqual([
+      { id: "red-green", title: "The export keeps the accents", result: "reproduced" },
+      { id: "e2e", title: "lr export runs end to end", result: "failed", note: "lr export is not a command" },
+    ]);
+    const owner = buildContext(reviews, ownerRef(c)).markdown;
+    expect(owner).toContain('Proofs:\n\n- **reproduced** proof red-green ("The export keeps the accents")\n- **failed to reproduce** proof e2e ("lr export runs end to end"): lr export is not a command');
+    expect(owner).toContain("- **red-green** (test, comment on `@proof:red-green`): The export keeps the accents · reproduced by reviewer 1");
+    expect(owner).toContain("- **e2e** (command, comment on `@proof:e2e`): lr export runs end to end · not reproduced · failed for reviewer 1");
+
+    const s = exportReview(reviews.get(c.review.id));
+    const files = snapshotFiles(s);
+    const path = [...files.keys()].find((p) => files.get(p)!.includes('"reproduced"'))!;
+    const raw = JSON.parse(files.get(path)!);
+    raw.reproduced.push({ id: "x", result: "guessed" });
+    files.set(path, JSON.stringify(raw));
+    const copy = reviewFromSnapshot(9, parseSnapshot(files, s.media));
+    expect(copy.rounds.find((x) => x.uid === round.uid)!.reproduced).toEqual(round.reproduced);
+    expect(copy.manifests.at(-1)!.data.proofs).toEqual(proofs);
+  });
 });
 
 describe("approval", () => {
@@ -484,7 +524,7 @@ describe("approval", () => {
     reviews.submit(c.review.id, human, { verdict: "approve" });
     const s = summary(r);
     expect(s).toMatchObject({ readyForPr: false, approvedBy: ["reviewer 1"] });
-    expect(s.notReady).toContain("the last publication is an architecture review");
+    expect(s.notReady).toContain("the published version is up for an architecture review only");
   });
 
   it("asks the owner to hand the review to the user once the agents approve", () => {
@@ -511,14 +551,92 @@ describe("approval", () => {
     expect(asked.example).toMatchObject({ replies: [{ thread: "T1" }, { thread: "T2" }] });
     reviews.submit(c.review.id, human, { verdict: "approve" });
     const approved = buildContext(reviews, ownerRef(c));
-    expect(approved.data.next.text).toBe("The review is ready for the PR. Create it (the branch must be pushed):");
-    expect(approved.markdown).toContain(`- User's approval: given (${human.name})`);
+    expect(approved.data.next.text).toMatch(/^The review is ready for the PR\. The user approved without asking you to create it: .*Do not create it unless they ask/);
+    expect(approved.data.next.command).toBe(`lr create-pr --key ${c.key}`);
+    expect(approved.markdown).toContain(`- User's approval: given (${human.name}) · they create the PR themselves, or ask you`);
+    reviews.submit(c.review.id, human, { verdict: "approve", body: "Go.", createPrWhenReady: true });
+    const asked2 = buildContext(reviews, ownerRef(c));
+    expect(asked2.data.next.text).toMatch(/^The review is ready for the PR, and the user asked you to create it once ready/);
+    expect(asked2.markdown).toContain(`- User's approval: given (${human.name}) · create the PR once ready`);
     // The user's approval stays given when something else holds the PR back.
     repo.write("src/csv.ts", lines(21));
     repo.commit("not published");
     const held = buildContext(reviews, ownerRef(c));
     expect(held.data.summary.readyForPr).toBe(false);
     expect(held.markdown).toContain(`- User's approval: given (${human.name})`);
+  });
+
+  it("keeps a fix nobody verified blocking after the human's approve, and asks for the human when its author stopped", () => {
+    const c = create({ title: "Export CSV", manifest });
+    const r = join_(c, "works");
+    publish(r, { publication: 1, verdict: "comment", comments: [{ path: "src/csv.ts", line: 5, kind: "suggest", body: "Name it better." }] });
+    const t = reviews.get(c.review.id).threads.at(-1)!;
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = better\n"));
+    const fix = repo.commit("rename");
+    publish(ownerRef(c), { replies: [{ thread: `T${t.id}`, action: "fixed", commit: fix, body: "Renamed." }] });
+    agents.stopReviewing(fresh(r));
+    reviews.approve(c.review.id, human, reviews.get(c.review.id).rounds.filter((x) => x.role === "author").at(-1)!.uid, "", true);
+    const s = summary(ownerRef(c));
+    expect(s).toMatchObject({ readyForPr: false, toVerify: 1, notReady: "1 fix to verify", createPrWhenReady: true });
+    const next = buildContext(reviews, ownerRef(c)).data.next;
+    expect(next.text).toMatch(new RegExp(`^T${t.id} \\(works stopped\\) is marked fixed, but no reviewer will verify it`));
+    expect(next.text).toContain("Ask the user to verify it in the web UI");
+    expect(next.command).toBe(`lr resume --key ${c.key}`);
+    // The human resolves it from the UI: the review becomes ready, and the owner creates the PR.
+    reviews.reply(c.review.id, t.id, human, { action: "resolve", body: "" });
+    reviews.submit(c.review.id, human, { verdict: "approve", createPrWhenReady: true });
+    expect(summary(ownerRef(c))).toMatchObject({ readyForPr: true, toVerify: 0, createPrWhenReady: true });
+    expect(buildContext(reviews, ownerRef(c)).data.next.text).toMatch(/^The review is ready for the PR, and the user asked you to create it once ready/);
+  });
+
+  it("asks the user to verify a fix whose author used its rounds, without hiding the owner's other steps", () => {
+    const c = create({ title: "Export CSV", manifest });
+    reviews.store.update(c.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    const r = join_(c, "works");
+    publish(r, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] });
+    const t = reviews.get(c.review.id).threads.at(-1)!;
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = escaped\n"));
+    const fix = repo.commit("fix");
+    publish(ownerRef(c), { replies: [{ thread: `T${t.id}`, action: "fixed", commit: fix, body: "Escaped." }] });
+    const pubs = reviews.get(c.review.id).rounds.filter((x) => x.role === "author");
+    reviews.approve(c.review.id, human, pubs.at(-1)!.uid, "", true);
+    expect(summary(ownerRef(c))).toMatchObject({ readyForPr: false, notReady: "1 fix to verify" });
+    const asked = buildContext(reviews, ownerRef(c)).data.next.text;
+    expect(asked).toMatch(new RegExp(`^T${t.id} \\(works used its rounds\\) is marked fixed`));
+    // After a relaunch, the owner still starts new reviewers: the request comes before that step.
+    reviews.relaunch(c.review.id);
+    const relaunched = buildContext(reviews, ownerRef(c)).data.next;
+    expect(relaunched.text).toMatch(new RegExp(`^T${t.id} \\(works was relaunched\\) is marked fixed`));
+    expect(relaunched.text).toContain("reopen otherwise. Meanwhile: No active reviewer: start one or more");
+    expect(relaunched.command).toBe(`lr start-reviewing ${c.review.uid} --notify owner`);
+  });
+
+  it("keeps relaunching the reviewers when another fix still waits for one, even approved", () => {
+    const c = create({ title: "Export CSV", manifest });
+    const a = join_(c, "active");
+    const w = join_(c, "works");
+    publish(a, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping." }] });
+    const t1 = reviews.get(c.review.id).threads.at(-1)!;
+    publish(w, { publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 6, kind: "fix", body: "Off by one." }] });
+    const t2 = reviews.get(c.review.id).threads.at(-1)!;
+    repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = escaped\n").replace("line 6\n", "line 6 = fixed\n"));
+    const fix = repo.commit("fix");
+    publish(ownerRef(c), { replies: [{ thread: `T${t1.id}`, action: "fixed", commit: fix }, { thread: `T${t2.id}`, action: "fixed", commit: fix }] });
+    const pubs = reviews.get(c.review.id).rounds.filter((x) => x.role === "author");
+    reviews.approve(c.review.id, human, pubs.at(-1)!.uid, "", true);
+    agents.stopReviewing(fresh(w));
+    expect(summary(ownerRef(c))).toMatchObject({ readyForPr: false, toVerify: 2 });
+    const next = buildContext(reviews, ownerRef(c)).data.next;
+    // T1 still waits for "active": the owner keeps its step, and the request about T2 comes first.
+    expect(next.text).toMatch(new RegExp(`^T${t2.id} \\(works stopped\\) is marked fixed`));
+    expect(next.text).toContain("Meanwhile: ");
+    expect(next.text).not.toContain("Do not start anything else");
+    // Once "active" is relaunched, the owner waits for it, and still learns how to relaunch it if it stalls.
+    agents.resume(a.key);
+    const waiting = buildContext(reviews, ownerRef(c)).data.next;
+    expect(waiting.text).toContain("Meanwhile: Wait for the reviewers' rounds");
+    expect(waiting.text).toContain("relaunch it once more");
+    expect(waiting.text).not.toContain("Do not start anything else");
   });
 
   it("tells a branch behind the published head from a lost published head", () => {
@@ -541,7 +659,7 @@ describe("approval", () => {
     repo.commit("something else");
     s = summary(r);
     expect(s).toMatchObject({ readyForPr: false, unpublishedCommits: 1, publishedHeadLost: true, branchBehind: false });
-    expect(s.notReady).toContain("the branch no longer contains the published head");
+    expect(s.notReady).toContain("the branch no longer contains the reviewed commit");
     expect(s.notReady).toContain("publish the current state");
     expect(buildContext(reviews, ownerRef(c)).data.next.command).toBe(`lr publish --key ${c.key} --file publication.json`);
     const res = publish(ownerRef(c), { message: "New version." });
@@ -969,7 +1087,7 @@ describe("general threads (@review)", () => {
     expect(errs).toEqual(expect.arrayContaining([
       {
         path: "comments[0].target",
-        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node> (got: "@reviews")',
+        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id> or @node:<diagram>/<node> (got: "@reviews")',
       },
       { path: "comments[1].path", message: "not applicable to a comment with a target (whole review or manifest)" },
       { path: "comments[2]", message: "path and line (code) or target (@review for the whole review, or a manifest block) required" },

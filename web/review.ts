@@ -1,9 +1,9 @@
-import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import type { CommentAction, FileView, Kind, LinePosition, ProofReproduction, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { componentSentence, targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
-import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
+import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, placeOf, readCodeMode, saveCodeMode, testOfThread, testsLabel,
@@ -22,7 +22,7 @@ import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { generalCardHTML, noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -136,6 +136,8 @@ export function mountReview(
     wide: false,
     stale: false,
     busy: false,
+    /** The "Create the PR once ready" checkbox of the human's approve: checked by default. */
+    createPr: true,
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
     attOpen: new Set<number>(),
@@ -448,7 +450,7 @@ export function mountReview(
     const pills = [
       d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
       s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="history" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
-      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="history" title="Create the PR from the History tab">ready for PR</button>' : "",
+      readinessPillHTML(s, d.review.state === "open"),
       s.autoApprove ? `<span class="pill" title="The user said they will not review: the agents' approval is enough for the PR">auto-approved</span>` : "",
       alertPillsHTML(d),
       arch
@@ -512,8 +514,12 @@ export function mountReview(
     // Closed review, or a send the plan refuses (a second approval): disabled, with the reason as its title.
     const off = sendDisabled(d);
     const lines = off ? [] : note();
-    const btn = `<button class="btn pri" data-act="send" ${off || (lines.length ? 'aria-describedby="dnote"' : "")}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
-    return lines.length ? `<span class="sendw">${btn}${decisionNoteHTML(lines)}</span>` : btn;
+    const p = plan();
+    if (p.pr) return `<button class="btn pri" data-act="pr-open" ${S.acting ? "disabled" : ""}>${esc(p.label)}</button>`;
+    const btn = `<button class="btn pri" data-act="send" ${off || (lines.length ? 'aria-describedby="dnote"' : "")}>${esc(p.label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
+    // An approval of the code (not a repeat of one): it carries the "Create the PR once ready" choice.
+    const box = !off && p.verdict === "approve" && !p.scope && !isAuthor() ? createPrBoxHTML(S.createPr, S.busy) : "";
+    return lines.length || box ? `<span class="sendw">${box}${btn}${decisionNoteHTML(lines)}</span>` : btn;
   }
 
   function renderWelcome() {
@@ -576,14 +582,14 @@ export function mountReview(
     if (id === null) {
       return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Outside components</b>${count}</div>
         <div class="cgd">Files that match no component (configuration, deletions…) and tests with changed lines outside any declared test.${
-          undescribed().size ? ` Files marked "not in the manifest yet" appeared since the manifest was written.` : ""
+          undescribed().size ? ` Files marked "not described yet" appeared after the owner described the branch.` : ""
         }</div></div>`;
     }
     const comps = d.manifest?.current.data.components ?? [];
     const c = comps.find((x) => x.id === id);
     if (!c) return "";
     const changed = d.manifest!.changedComponents.includes(id)
-      ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>'
+      ? '<span class="pill k-warn" title="One of its files changed since the owner described it">changed since the description</span>'
       : "";
     // The component's banner: its level-2 content in compact form (ADR 0031); its points follow it.
     const sentence = componentSentence(c);
@@ -780,17 +786,17 @@ export function mountReview(
         ${open ? testCodeHTML(tp) : ""}${list.map(threadHTML).join("")}${composing ? composerHTML() : ""}</div>`;
     });
     return `<div class="sympanel" data-sympanel="${k}"><div class="sph"><b class="mono">${esc(s.name)}</b><span class="mut mono">${esc(placeOf(p))}</span>
-        ${p.outdated ? '<span class="pill" title="The symbol\'s code changed since the manifest was sent">code changed since the description</span>' : ""}
+        ${p.outdated ? '<span class="pill" title="The symbol\'s code changed since the owner described it">code changed since the description</span>' : ""}
         <span class="sp"></span><button class="x" data-act="sym" data-sym="${k}" aria-label="Close">✕</button></div>
       ${s.summary ? `<div class="desc ssum">${md(s.summary)}</div>` : ""}
       <div class="stl">${testsLabel(s.tests.length)}</div>
-      ${tests.join("") || '<div class="stest mut">The manifest links no test to this symbol.</div>'}</div>`;
+      ${tests.join("") || '<div class="stest mut">The owner links no test to this symbol.</div>'}</div>`;
   }
 
   function testCodeHTML(p: LinePosition) {
     const lines = testCode.get(testKey(p.path));
     if (lines === undefined) return '<div class="tcode tmsg">Loading…</div>';
-    if (lines === null) return `<div class="tcode tmsg err">Cannot read ${esc(p.path)} in the shown revision.</div>`;
+    if (lines === null) return `<div class="tcode tmsg err">Cannot read ${esc(p.path)} in the shown version.</div>`;
     const fs = S.files.find((x) => x.f.path === p.path && x.f.status !== "deleted");
     const added = new Set(fs ? fs.f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "+").map((l) => l.n!)) : []);
     let h = "";
@@ -932,7 +938,7 @@ export function mountReview(
       f.status === "deleted" ? '<span class="tagx">deleted</span>' : "",
       f.status === "renamed" ? `<span class="tagx" title="${esc(f.oldPath)}">renamed</span>` : "",
       f.generated ? '<span class="tagx">generated</span>' : "",
-      undescribed().has(f.path) ? '<span class="tagx nd-m" title="This file appeared since the manifest was written: the manifest does not describe it yet">not in the manifest yet</span>' : "",
+      undescribed().has(f.path) ? '<span class="tagx nd-m" title="This file appeared after the owner described the branch: the description does not cover it yet">not described yet</span>' : "",
       lockOf(fs) ? `<span class="lkcount mut">${esc(lockCountLabel(lockOf(fs)!))}</span>` : "",
       f.hasFresh && f.status !== "added" ? '<span class="tagx fr" title="Changed since your last round">updated</span>' : "",
     ].join("");
@@ -1096,7 +1102,7 @@ export function mountReview(
   function missingHTML(tab: "summary" | "architecture") {
     const list = threads().filter((t) => t.target && t.pos.missing && targetTab(t.target, hasDiagrams()) === tab);
     if (!list.length) return "";
-    return `<section class="card"><h2>Threads on blocks missing from the current manifest</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
+    return `<section class="card"><h2>Threads on blocks the owner's description no longer has</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
   }
 
   const bctx = (): BlockCtx => ({
@@ -1342,7 +1348,7 @@ export function mountReview(
     for (const v of r.revisions.slice(1)) {
       events.push({
         at: v.at,
-        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b>Revision ${v.n}</b><span class="mono mut">${esc(v.head.slice(0, 8))}</span><span class="mut">new commits · ${ago(v.at)}</span></div></div></div>`,
+        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b class="term"${termAttrs("version")}>Version ${v.n}</b><span class="mono mut">${esc(v.head.slice(0, 8))}</span><span class="mut">new commits · ${ago(v.at)}</span></div></div></div>`,
       });
     }
     for (const x of r.rounds) events.push({ at: x.at, html: roundHTML(x) });
@@ -1350,16 +1356,16 @@ export function mountReview(
 
     el.innerHTML = `<div class="inner">
       ${banners.join("")}
-      ${decisionHTML(d, S.acting)}
+      ${decisionHTML(d, S.acting, S.createPr)}
       ${participantsHTML(d)}
-      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}<button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
-          <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span>Publication ${s.round}</span><span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
+          <span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2>${threadsCardHTML()}</div>
       ${generalCardHTML(blockHTML)}
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
-      <div class="card"><h2>Commits of revision ${s.revision}</h2><div class="commits">${d.commits
+      <div class="card"><h2>Commits</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
         .join("")}</div></div>
     </div>`;
@@ -1377,6 +1383,12 @@ export function mountReview(
     });
   }
 
+  function reproducedHTML(list: ProofReproduction[]) {
+    return `<ul class="chks">${list
+      .map((p) => `<li><span class="pill ${p.result === "reproduced" ? "k-ok" : "k-fix"}">${p.result === "reproduced" ? "reproduced" : "not reproduced"}</span><span class="cwhat">${esc(p.title)}${p.note ? `<span class="cres"> → ${esc(p.note)}</span>` : ""}</span></li>`)
+      .join("")}</ul>`;
+  }
+
   function roundHTML(x: Round) {
     const arch = x.scope === "architecture";
     const what =
@@ -1386,9 +1398,10 @@ export function mountReview(
     const open = S.openRounds.has(x.id);
     const fb = S.feedback.get(x.id);
     return `<div class="ev"><span class="dot">✉</span><div><div class="line1">${who(x.author, true)}${what}
-      <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
+      <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · version ${x.revision} · ${ago(x.at)}</span>
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
       ${x.checks?.length ? checksListHTML(x.checks) : ""}
+      ${x.reproduced?.length ? reproducedHTML(x.reproduced) : ""}
       ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body, mediaUrl)}</div>` : ""}
       ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }
@@ -1966,6 +1979,7 @@ export function mountReview(
       me: me(),
       approver: S.data!.summary.humanApprover,
       publication: S.data!.publication?.n ?? 0,
+      ready: S.data!.review.state === "open" && shownReady(S.data!.summary),
     });
 
   function sendDisabled(d: ReviewView): string {
@@ -2016,13 +2030,14 @@ export function mountReview(
       return;
     }
     const p = plan();
+    if (p.pr) return openPr();
     if (p.refused) return toast(p.refused, true);
     S.busy = true;
     hideFbar();
     const buttons = app.querySelectorAll<HTMLButtonElement>('[data-act="send"]');
     buttons.forEach((b) => (b.disabled = true));
     try {
-      const round = await api.submit(id, p.verdict, "", p.scope);
+      const round = await api.submit(id, p.verdict, "", p.scope, p.verdict === "approve" && !p.scope && S.createPr);
       await load();
       const what =
         round.scope === "architecture"
@@ -2119,12 +2134,13 @@ export function mountReview(
 
   async function decide(what: "approve" | "relaunch") {
     const d = S.data!;
-    const n = d.publication?.n;
     if (what === "approve") {
       const lines = decisionNote({ me: d.me, author: false, verdict: "approve", architecture: false, files: d.files, threads: d.threads, participants: d.review.participants });
-      if (!confirm(`Approve the owner's publication ${n}?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
+      const createPr = S.createPr;
+      const pr = createPr ? "\nThe owner creates the PR once the review is ready." : "\nNobody creates the PR until you or the owner decide to.";
+      if (!confirm(`Approve version ${d.publication!.revision}, the one the owner published?\nYour verdict overrides the reviewers'; the owner is notified.${pr}${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
       const uid = d.publication!.uid;
-      await act(() => api.approve(id, uid), () => `Publication ${n} approved · owner notified`);
+      await act(() => api.approve(id, uid, "", createPr), () => `Version ${d.publication!.revision} approved · owner notified`);
     } else {
       const active = d.participants.filter((p) => p.role === "reviewer" && p.state === "active").length;
       const msg =
@@ -2755,6 +2771,11 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
+    else if (el.matches("input[data-cpr]")) {
+      // The same choice in the top bar and in the decision card.
+      S.createPr = (el as HTMLInputElement).checked;
+      app.querySelectorAll<HTMLInputElement>("input[data-cpr]").forEach((x) => (x.checked = S.createPr));
+    }
     else if (el.matches("input.mslide")) {
       // Moving the slider repaints its frame only: nothing else on the page depends on it.
       const v = Number(el.value);
