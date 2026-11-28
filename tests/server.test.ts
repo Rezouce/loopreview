@@ -236,6 +236,7 @@ describe("manifest API", () => {
       current: { n: 1, revision: 1, author: { name: "codex" }, data: { summary: "Changes line 3." } },
       versions: 1,
       behind: 0,
+      newFiles: [],
       changedComponents: [],
       symbols: [{ path: "a.ts", start: 3, end: 3, outdated: false, tests: [] }],
     });
@@ -316,6 +317,21 @@ describe("projects API", () => {
     } finally {
       other.cleanup();
     }
+  });
+
+  it("names a project registered from a worktree after its repository, without rewriting the list", async () => {
+    repo.git("remote", "add", "origin", "https://github.com/someone/loopreview.git");
+    const wt = join(mkdtempSync(join(tmpdir(), "lr-wt-")), "t3-8ff4d699");
+    repo.git("worktree", "add", "-q", "-b", "wt-branch", wt);
+    const old = { id: "0123456789", name: "t3-8ff4d699", path: wt, addedAt: "2026-01-01T00:00:00.000Z" };
+    writeFileSync(projects.file, JSON.stringify({ projects: [old] }));
+    const list = await (await call("GET", "/api/projects")).json();
+    expect(list[0]).toMatchObject({ id: old.id, name: "loopreview", worktree: "t3-8ff4d699", path: wt, branch: "wt-branch" });
+    expect(projects.list()).toEqual([old]);
+    const me = await (await call("GET", `/api/p/${old.id}/me`)).json();
+    expect(me.project).toMatchObject({ name: "loopreview", worktree: "t3-8ff4d699" });
+    rmSync(wt, { recursive: true, force: true });
+    expect((await (await call("GET", "/api/projects")).json())[0]).toMatchObject({ name: "t3-8ff4d699", worktree: null, missing: true });
   });
 
   it("browses folders and spots repositories", async () => {

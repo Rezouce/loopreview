@@ -40,7 +40,7 @@ export function planPr(reviews: Reviews, r: Review): PrPlan {
   const s = reviews.summary(r);
   if (s.branchMissing) {
     throw new ReviewError(
-      `The branch ${r.head} no longer exists here: link the review to a local branch (Activity tab of lr serve, ` +
+      `The branch ${r.head} no longer exists here: link the review to a local branch (History tab of lr serve, ` +
         "or lr publish --key <key> --file p.json --branch <branch>), then create the PR.",
       409,
     );

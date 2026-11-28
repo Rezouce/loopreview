@@ -9,11 +9,43 @@ export function md(src: string): string {
         const body = p.replace(/^(```|~~~~)[^\n]*\n?/, "").replace(/\n?(```|~~~~)$/, "");
         return `<pre class="mdpre">${esc(body)}</pre>`;
       }
-      return esc(p)
-        .replace(/`([^`\n]+)`/g, "<code>$1</code>")
-        .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
-        .replace(/\bhttps?:\/\/[^\s<)]+/g, (u) => `<a href="${u}" target="_blank" rel="noreferrer noopener">${u}</a>`)
-        .replace(/\n/g, "<br>");
+      return textHTML(p);
+    })
+    .join("");
+}
+
+const inline = (s: string) =>
+  esc(s)
+    .replace(/`([^`\n]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/\bhttps?:\/\/[^\s<)]+/g, (u) => `<a href="${u}" target="_blank" rel="noreferrer noopener">${u}</a>`);
+
+const LIST_ITEM = /^\s{0,3}([-*+]|\d{1,3}[.)])\s+(.*)$/;
+
+// Lines with <br>, and runs of "- item" or "1. item" lines as lists (an indented line continues the item).
+function textHTML(p: string): string {
+  type Seg = { lines: string[] } | { tag: "ul" | "ol"; start: number; items: string[] };
+  const segs: Seg[] = [];
+  for (const line of p.split("\n")) {
+    const last = segs.at(-1);
+    const m = LIST_ITEM.exec(line);
+    if (m) {
+      const tag = /\d/.test(m[1]!) ? "ol" : "ul";
+      if (last && "tag" in last && last.tag === tag) last.items.push(m[2]!);
+      else segs.push({ tag, start: tag === "ol" ? parseInt(m[1]!, 10) : 1, items: [m[2]!] });
+    } else if (last && "tag" in last && /^\s+\S/.test(line)) last.items[last.items.length - 1] += "\n" + line.trim();
+    else if (last && "lines" in last) last.lines.push(line);
+    else segs.push({ lines: [line] });
+  }
+  return segs
+    .map((s, i) => {
+      // An ordered list keeps the number it starts from ("3. Agreed" stays 3).
+      if ("tag" in s) return `<${s.tag} class="mdl"${s.start !== 1 ? ` start="${s.start}"` : ""}>${s.items.map((x) => `<li>${inline(x).replace(/\n/g, "<br>")}</li>`).join("")}</${s.tag}>`;
+      // A list is a block: the blank lines around it add nothing.
+      let lines = s.lines;
+      if (i > 0) while (lines.length && !lines[0]!.trim()) lines = lines.slice(1);
+      if (i < segs.length - 1) while (lines.length && !lines.at(-1)!.trim()) lines = lines.slice(0, -1);
+      return lines.map(inline).join("<br>");
     })
     .join("");
 }
@@ -98,6 +130,21 @@ export function ago(isoDate: string): string {
   if (s < 86400) return `${Math.round(s / 3600)} h ago`;
   if (s < 86400 * 7) return `${Math.round(s / 86400)} d ago`;
   return new Date(isoDate).toLocaleDateString("en-US", { day: "numeric", month: "short" });
+}
+
+/** A muted "worktree" tag for a project checked out in a linked git worktree, its folder in the tooltip. */
+export const worktreeTag = (folder: string | null | undefined) =>
+  folder ? `<span class="tag wt" title="${esc(`Git worktree of this repository, in the folder ${folder}`)}">worktree</span>` : "";
+
+/**
+ * A project's name where only the name is shown (the switcher, the review header, the tab title):
+ * the name alone, or with its folder when another listed project has the same name (two clones of
+ * one repository both take the remote's name).
+ */
+export function projectLabel(p: { id: string; name: string; path: string }, all: { id: string; name: string }[]): string {
+  if (!all.some((x) => x.id !== p.id && x.name === p.name)) return p.name;
+  const folder = p.path.replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+  return folder ? `${p.name} (${folder})` : p.name;
 }
 
 export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;

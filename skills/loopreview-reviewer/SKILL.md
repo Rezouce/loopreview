@@ -53,12 +53,19 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
 
 ```json
 { "publication": 2, "verdict": "changes", "body": "What you checked and what you found.",
+  "checks": [
+    { "how": "ran", "what": "npm test (412 tests) and the typecheck", "result": "all pass" },
+    { "how": "browser", "what": "Exported 40 rows in headless Chrome at 390px", "result": "a cell starting with = runs as a formula" },
+    { "how": "read", "what": "The whole diff and the manifest's claims" } ],
   "comments": [
     { "path": "src/export.ts", "line": 12, "endLine": 14, "kind": "fix", "body": "Fields are not escaped.",
       "suggestion": "const cell = escape(value);" },
     { "target": "@review", "kind": "fix", "body": "Saving a 2 MB file freezes the page for 8 s. Steps: …" },
     { "target": "@component:export", "kind": "question", "body": "Why …?" } ],
-  "replies": [ { "thread": "T3", "action": "resolve", "body": "The fix works." } ] }
+  "replies": [ { "thread": "T3", "action": "resolve", "body": "The fix works." } ],
+  "attention": [
+    { "point": 0, "answer": "verified", "note": "Ran the suite under PHP 8.4 and 8.5." },
+    { "point": 1, "answer": "not-verified", "note": "No staging database to try the migration on." } ] }
 ```
 
 - `publication` is the number in your context ("latest: publication N").
@@ -67,17 +74,34 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
     reviewers handle theirs);
   - `changes` needs at least one blocking (`fix`) thread;
   - `comment` otherwise.
+- `checks`: what you checked, one entry per thing, so a human sees at a glance what was verified
+  and how. It is the first thing they see of your round, on the review's Summary. `how` is `read`
+  (the code or the docs), `ran` (a command, a script, the tests), `browser` (you drove the UI) or
+  `measured` (time, memory, size); `what` and `result` are one line each (`result` is optional).
+  List what you actually did in this round, including what passed: "ran the suite, all pass" is
+  what the human needs to know. A problem you found still gets its own thread; `body` keeps the
+  details.
 - `kind` is `fix` (blocking), `suggest` or `question`.
 - A comment goes on one of these:
   - code lines: `path`, `line` and `endLine` in the published revision, or `side: "old"` for
     removed lines. A `suggestion` is the code that replaces lines `line` to `endLine`;
-  - a manifest block: `@summary`, `@attention:<i>` (counted from 0), `@media:<id>`,
+  - a manifest block: `@summary` (the summary and its details), `@attention:<i>` (counted from 0), `@media:<id>`,
     `@component:<id>` or `@node:<diagram>/<node>`;
   - `@review`, for a finding with no known code line such as a UI bug or a performance problem.
     Put the steps to reproduce and the measurements in the body.
 - `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,
   `reopen` (with why) or a reply. `lr` refuses a round that leaves one unanswered. If the thread
   waits for a decision by the user, reply and leave it open.
+- `attention`: one answer per decision and risk of the manifest, by its index (`point`, counted
+  from 0). `answer` is `verified` (you checked it), `not-verified` (you could not) or
+  `out-of-scope` (not part of your mission), and `note` says briefly what you checked or why
+  not. For a decision, the human decides: `verified` means you checked that the owner's choice
+  holds, and your note gives your view of the options. The owner's notes (listed apart in the
+  context) take no answer, and `lr` refuses one. `lr` refuses `approve` and `changes` while a
+  decision or a risk has no answer from you. Your answers
+  carry over to your next rounds: answer again only the points that are new or that the owner
+  changed (the context lists them under "Attention points"), or to change an answer. An answer
+  is not a finding: a problem you found still gets its own thread.
 
 ## 4. Afterwards
 

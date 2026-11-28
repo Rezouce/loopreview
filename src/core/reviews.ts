@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { hunksByPath, parseDiff } from "./diff.ts";
+import { attentionPoints } from "./attention.ts";
 import { feedbackForRound, renderFeedback, VERDICT_LABEL, type Placer } from "./feedback.ts";
 import { isGenerated } from "./generated.ts";
 import { groupFiles } from "./grouping.ts";
@@ -831,7 +832,7 @@ export class Reviews {
     const { threads: _t, viewed: _v, nextId: _n, manifests: _m, ...rest } = r;
     const review = { ...rest, author: named(r).author, rounds: r.rounds.map(named) };
     const d = this.drafts(r, me);
-    const mv = this.manifestView(r, rev);
+    const mv = this.manifestView(r, rev, files);
     const grouping = mv ? groupFiles(mv.current.data, mv.symbols, files) : null;
     return {
       me,
@@ -851,26 +852,37 @@ export class Reviews {
         const pub = pubs.at(-1);
         return pub ? { uid: pub.uid, n: pubs.length, revision: pub.revision, review: pub.scope === "architecture" ? "architecture" : "code", at: pub.at } : null;
       })(),
+      attention: attentionPoints(r, mv?.current.data),
     };
   }
 
-  manifestView(r: Review, rev: Revision): ManifestView | null {
+  /** `files` is the base..head diff of `rev` when the caller has parsed it already. */
+  manifestView(r: Review, rev: Revision, files?: FileDiff[]): ManifestView | null {
     const current = currentManifest(r);
     if (!current) return null;
     const from = revisionOf(r, current.revision).head;
     let changes = new Map<string, FileDiff>();
     let touched: string[] = [];
     let behind = 0;
+    let newFiles: string[] = [];
     if (from !== rev.head && g.hasCommit(this.root, from) && g.hasCommit(this.root, rev.head)) {
       const diff = parseDiff(g.diff(this.root, from, rev.head, { context: 0 }));
       changes = new Map(diff.map((f) => [f.oldPath, f]));
       touched = [...new Set(diff.flatMap((f) => [f.path, f.oldPath]))];
       behind = g.countCommits(this.root, from, rev.head) ?? 0;
+      const described = revisionOf(r, current.revision);
+      if (g.hasCommit(this.root, described.base)) {
+        const before = new Set(parseDiff(g.diff(this.root, described.base, from, { context: 0 })).map((f) => f.path));
+        newFiles = (files ?? parseDiff(g.diff(this.root, rev.base, rev.head, { context: 0 })))
+          .map((f) => f.path)
+          .filter((p) => !before.has(p));
+      }
     }
     return {
       current,
       versions: r.manifests.length,
       behind,
+      newFiles,
       symbols: mapSymbols(current.data, changes),
       changedComponents: componentsTouched(current.data.components, touched),
     };

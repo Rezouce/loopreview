@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { inflateSync } from "node:zlib";
+import { isBlankImage } from "./blank.ts";
 import { extOf, MEDIA_ID } from "./manifest.ts";
 import type { Manifest } from "./model.ts";
 
@@ -43,6 +45,93 @@ function readHead(file: string): Buffer {
   }
 }
 
+export interface Pixels {
+  width: number;
+  height: number;
+  rgba: Uint8Array;
+}
+
+/** PNG files above this many pixels are not decoded: the blank check is a courtesy, not a cost. */
+const PNG_MAX_PIXELS = 40_000_000;
+const PNG_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+
+/**
+ * Decodes a non-interlaced PNG of 8 or 16 bits per channel (any color type) to RGBA, which covers
+ * what browsers and screenshot tools write. Anything else (interlaced, 1 to 4 bits, damaged) gives null.
+ */
+export function decodePng(buf: Buffer): Pixels | null {
+  try {
+    if (sniff(buf.subarray(0, 8)) !== "png") return null;
+    let width = 0, height = 0, depth = 0, type = 0, palette: Buffer | null = null, alpha: Buffer | null = null;
+    const idat: Buffer[] = [];
+    for (let at = 8; at + 8 <= buf.length; ) {
+      const len = buf.readUInt32BE(at);
+      const name = buf.toString("latin1", at + 4, at + 8);
+      const data = buf.subarray(at + 8, at + 8 + len);
+      if (name === "IHDR") {
+        [width, height, depth, type] = [data.readUInt32BE(0), data.readUInt32BE(4), data[8]!, data[9]!];
+        if (data[12] !== 0 || (depth !== 8 && depth !== 16) || !PNG_CHANNELS[type] || (type === 3 && depth !== 8)) return null;
+        if (!width || !height || width * height > PNG_MAX_PIXELS) return null;
+      } else if (name === "PLTE") palette = data;
+      else if (name === "tRNS") alpha = data;
+      else if (name === "IDAT") idat.push(data);
+      else if (name === "IEND") break;
+      at += 12 + len;
+    }
+    if (!width) return null;
+    const ch = PNG_CHANNELS[type]!;
+    const bpp = (ch * depth) / 8;
+    const stride = width * bpp;
+    const raw = inflateSync(Buffer.concat(idat));
+    if (raw.length < (stride + 1) * height) return null;
+    const px = Buffer.alloc(stride * height);
+    for (let y = 0; y < height; y++) {
+      const filter = raw[y * (stride + 1)]!;
+      const src = y * (stride + 1) + 1;
+      const row = y * stride;
+      for (let i = 0; i < stride; i++) {
+        const a = i >= bpp ? px[row + i - bpp]! : 0;
+        const b = y > 0 ? px[row + i - stride]! : 0;
+        const c = i >= bpp && y > 0 ? px[row + i - stride - bpp]! : 0;
+        let pred = 0;
+        if (filter === 1) pred = a;
+        else if (filter === 2) pred = b;
+        else if (filter === 3) pred = (a + b) >> 1;
+        else if (filter === 4) {
+          const p = a + b - c;
+          const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+          pred = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+        } else if (filter !== 0) return null;
+        px[row + i] = (raw[src + i]! + pred) & 0xff;
+      }
+    }
+    const rgba = new Uint8Array(width * height * 4);
+    const step = depth / 8; // 16-bit samples keep their high byte
+    for (let p = 0; p < width * height; p++) {
+      const s = (k: number) => px[(p * ch + k) * step]!;
+      const o = p * 4;
+      if (type === 3) {
+        const i = px[p]!;
+        if (!palette || i * 3 + 2 >= palette.length) return null;
+        rgba.set([palette[i * 3]!, palette[i * 3 + 1]!, palette[i * 3 + 2]!, alpha && i < alpha.length ? alpha[i]! : 255], o);
+      } else if (type === 0 || type === 4) rgba.set([s(0), s(0), s(0), type === 4 ? s(1) : 255], o);
+      else rgba.set([s(0), s(1), s(2), type === 6 ? s(3) : 255], o);
+    }
+    return { width, height, rgba };
+  } catch {
+    return null;
+  }
+}
+
+export const BLANK_WARNING =
+  "the image looks empty (one uniform color): it was probably captured before the page drew. Take it again, or drop it";
+
+/** True when `file` is a PNG this module can decode and its pixels are blank. Other formats are checked by the web UI. */
+export function isBlankPng(file: string): boolean {
+  const px = decodePng(readFileSync(file));
+  return !!px && isBlankImage(px.rgba, px.width, px.height);
+}
+
 export interface MediaCheck {
   error?: string;
   warning?: string;
@@ -66,7 +155,8 @@ export function inspectMedia(file: string): MediaCheck {
     return { error: `unreadable: ${(e as Error).message}` };
   }
   if (kind !== family(ext)) return { error: `the content of ${file} is not a ${ext} file${kind ? ` (it is a ${kind})` : ""}` };
-  return size > MEDIA_WARN_BYTES ? { warning: `${mb(size)}: over 10 MB, consider making the file smaller` } : {};
+  if (size > MEDIA_WARN_BYTES) return { warning: `${mb(size)}: over 10 MB, consider making the file smaller` };
+  return kind === "png" && isBlankPng(file) ? { warning: BLANK_WARNING } : {};
 }
 
 export function storeMedia(file: string, mediaDir: string): string {

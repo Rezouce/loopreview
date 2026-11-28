@@ -29,12 +29,17 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    lr publish --file new-review.json --notify <your contact>
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
+   A human reads the summary first: write it for them, what changes for the user in 2 or 3
+   sentences with no code, and put how it is built in `details` (see manifest.md).
    Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
 2. **Launch the reviewers** (see below).
 3. **Read what came back** with `lr resume --key K`, even when a notification carries a copy of
    the context: that copy may already be stale. It gives the state, the threads, the rounds
-   received, and a **Next step** with the exact command and an example file. Follow it.
+   received (each opens with what the reviewer checked and how, under "Checked:"), each reviewer's
+   answer to your attention points, and a **Next step** with the exact command and an example
+   file. Follow it. A point answered "not verified" is still open: check it yourself, or tell the
+   user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
    `dispute` with why, or a plain reply). Add a new manifest when the code changed notably.
    - Answer every thread, duplicates included.

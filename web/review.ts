@@ -1,7 +1,7 @@
 import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
-import { TARGET_SECTIONS, targetExists, targetSection, toTarget } from "../src/core/manifest.ts";
+import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
 import { alertPillsHTML, bannersHTML, decisionHTML, participantChipsHTML, participantsHTML, sendPlan, shownReady } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
@@ -12,13 +12,24 @@ import {
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
-import { generalHTML, type LightboxShot, lightboxShots, overviewHTML } from "./overview.ts";
-import { defaultTab, reviewHash, type Tab } from "./route.ts";
+import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
+import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
+import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
+import { type CompareMode, fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
+import { isBlankImage } from "../src/core/blank.ts";
+import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
-import { noManifestHTML, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
+import { noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
-import { ago, esc, hl, md, plural, wdiff } from "./util.ts";
+import { ago, esc, hl, md, plural, wdiff, worktreeTag } from "./util.ts";
+import { type DiffLayout, hintPending, markHintSeen, readLayout, readWrap, saveLayout, saveWrap, shownLayout, toggledLayout, viewMenuHTML, type LayoutChoice } from "./viewmenu.ts";
+import { autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, welcomeHTML, welcomeSeen } from "./onboarding.ts";
+import { checksListHTML } from "./checks.ts";
+import { HELP_TERMS, TERMS, termAttrs, termText, VERDICT_TERM } from "./terms.ts";
+import { mountTips } from "./tooltip.ts";
 
 interface FileState extends FileDiffModel {
   idx: number;
@@ -40,6 +51,8 @@ interface Composer {
   editId?: number;
   pos?: { side: "new" | "old"; start: number; end: number };
   target?: ThreadTarget;
+  /** Where a comment on a block was opened in the Code tab (an attention point shown there). */
+  at?: string;
   test?: { key: string; path: string; start: number; end: number };
   error?: string;
 }
@@ -53,10 +66,14 @@ const ARCH_PILL: Record<ReviewView["summary"]["architecture"]["state"], [string,
   changes: ["k-fix", "architecture: changes requested"],
 };
 const fullCache = new Map<string, string[]>();
+// Lockfile summaries by both blobs; null when the lockfile could not be read.
+const lockCache = new Map<string, LockSummary | null>();
+const lockLoading = new Set<string>();
+const lockKey = (f: FileView) => `${f.oldPath}@${f.oldBlob}>${f.path}@${f.newBlob}`;
 
 export function mountReview(
   root: HTMLElement,
-  ctx: { pid: string; projectName: string; api: ProjectApi },
+  ctx: { pid: string; projectName: string; worktree: string | null; api: ProjectApi },
   id: number,
   initialTab: Tab | null,
   navigate: (hash: string) => void,
@@ -67,8 +84,11 @@ export function mountReview(
     tab: initialTab as Tab | null,
     data: null as ReviewView | null,
     files: [] as FileState[],
-    view: "unified" as "unified" | "split",
-    wrap: true,
+    layout: readLayout(),
+    drawn: "unified" as DiffLayout,
+    menu: false,
+    hint: hintPending(),
+    wrap: readWrap(),
     since: false,
     filter: "",
     mode: readCodeMode(),
@@ -78,6 +98,9 @@ export function mountReview(
     testOpen: new Set<string>(),
     manifestN: 0,
     collapsed: new Set<string>(),
+    lockAuto: new Set<string>(),
+    lockRaw: new Set<string>(),
+    lockPatches: new Set<string>(),
     known: new Set<string>(),
     sel: null as { f: number; a: number; b: number } | null,
     anchor: null as { f: number; i: number } | null,
@@ -95,6 +118,7 @@ export function mountReview(
     acting: false,
     prReturn: null as HTMLElement | null,
     lightbox: null as { shots: LightboxShot[]; i: number } | null,
+    media: { info: new Map<string, MediaInfo>(), mode: new Map<string, CompareMode>(), split: new Map<string, number>() },
     arch: { mode: "changes" as DiagramMode, zoom: new Map(), sel: null } as ArchState,
     tcur: null as number | null,
     curFile: 0,
@@ -103,11 +127,18 @@ export function mountReview(
     busy: false,
     feedback: new Map<number, string>(),
     openRounds: new Set<number>(),
+    attOpen: new Set<number>(),
     shown: new Set<number>(),
+    folds: {} as Record<string, boolean>,
+    showResolved: false,
+    welcome: false,
+    sinceNote: false,
+    visit: undefined as VisitPoint | null | undefined,
   };
 
   root.innerHTML = `<div class="app" id="rv">
     <div class="top" id="top"></div>
+    <div id="welcome"></div>
     <div id="body" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
     <div class="status" id="status"></div>
     <div id="layer"></div>
@@ -128,6 +159,13 @@ export function mountReview(
   const threads = () => S.data?.threads ?? [];
   const isMineDraft = (t: ThreadView) => t.draft && sameActor(t.author, me());
   const hasMyDraft = (t: ThreadView) => isMineDraft(t) || t.comments.some((c) => c.draft && sameActor(c.author, me()));
+  const hasDiagrams = () => !!S.data?.manifest?.current.data.diagrams?.length;
+  /** Shows the asked tab, or the one that replaces it (Architecture without diagrams), and keeps the address in step. */
+  function showTab(asked: Tab) {
+    S.tab = tabShown(asked, hasDiagrams());
+    if (S.tab !== asked) history.replaceState(history.state, "", reviewHash(ctx.pid, id, S.tab));
+  }
+  const visitNow = (): VisitPoint => ({ at: new Date().toISOString(), revision: S.data!.summary.revision });
   const openCount = () => threads().filter((t) => !t.draft && t.status !== "resolved").length;
 
   async function load(first = false) {
@@ -143,7 +181,10 @@ export function mountReview(
     }
     S.stale = false;
     S.sending = null;
-    if (S.tab === null) S.tab = defaultTab(!!S.data.manifest);
+    showTab(S.tab ?? DEFAULT_TAB);
+    const vkey = visitKey(ctx.pid, S.data.review.uid);
+    if (S.visit === undefined) S.visit = openVisit(vkey, visitNow());
+    else keepVisit(vkey, visitNow());
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
     const mn = S.data.manifest?.current.n ?? 0;
     if (mn !== S.manifestN) {
@@ -159,6 +200,7 @@ export function mountReview(
       if (!S.known.has(f.path)) {
         S.known.add(f.path);
         if (f.viewed || f.generated || f.additions + f.deletions > LARGE_DIFF_LINES) S.collapsed.add(f.path);
+        if (!f.viewed && lockFormat(f.path) && !f.binary) S.lockAuto.add(f.path);
       }
       const fs: FileState = {
         idx,
@@ -180,12 +222,13 @@ export function mountReview(
     });
     if (S.since && !S.data.since) S.since = false;
     if (first) {
+      S.welcome = !welcomeSeen(() => localStorage, S.data.me.name);
+      if (autoSince(S.data)) S.since = S.sinceNote = true;
       layout();
       S.panel = S.wide;
-      S.view = app.clientWidth >= 1300 ? "split" : "unified";
       const vis = visibleFiles();
       if (vis[0]) S.curFile = vis[0].idx;
-      const first = vis.find((fs) => !S.collapsed.has(fs.f.path));
+      const first = vis.find((fs) => rowsShown(fs));
       const i = first?.rows.findIndex((r) => r.t !== " ") ?? -1;
       if (first && i >= 0) S.cur = S.anchor = { f: first.idx, i };
     } else if (S.cur && !S.files[S.cur.f]?.rows[S.cur.i]) {
@@ -195,6 +238,47 @@ export function mountReview(
     render();
     if (diffEl) diffEl.scrollTop = keepScroll;
     autoExpand();
+    loadLocks();
+  }
+
+  // A lockfile shows the table of its version changes instead of its diff, unless the user asked
+  // for the diff or a thread sits on its lines. It opens once its summary is read, if it was only
+  // folded for being generated; when it cannot be read it stays a folded generated file.
+  const lockOf = (fs: FileState) => lockCache.get(lockKey(fs.f)) ?? null;
+  const lockShown = (fs: FileState) => !!lockOf(fs) && !S.lockRaw.has(fs.f.path) && !threadsOf(fs.f, threads()).length;
+  const rowsShown = (fs: FileState) => !S.collapsed.has(fs.f.path) && !lockShown(fs);
+
+  async function loadLocks() {
+    const todo = S.files.filter(
+      (fs) => lockFormat(fs.f.path) && !fs.f.binary && fs.f.hunks.length && !lockCache.has(lockKey(fs.f)) && !lockLoading.has(lockKey(fs.f)),
+    );
+    if (!todo.length) return;
+    const rev = shownRevision();
+    await Promise.all(
+      todo.map(async (fs) => {
+        const f = fs.f;
+        const key = lockKey(f);
+        const missing = (side: "old" | "new") => (side === "old" ? f.status === "added" : f.status === "deleted");
+        const text = async (side: "old" | "new") =>
+          missing(side) ? null : (await api.file(id, side === "old" ? f.oldPath : f.path, side, rev)).lines.join("\n");
+        lockLoading.add(key);
+        try {
+          const [before, after] = await Promise.all([text("old"), text("new")]);
+          lockCache.set(key, summarizeLock(f.path, before, after));
+        } catch {
+          // A failed request is not cached: the next reload of the review tries again.
+        } finally {
+          lockLoading.delete(key);
+        }
+      }),
+    );
+    for (const fs of todo) {
+      if (!lockCache.has(lockKey(fs.f))) continue;
+      // Unfolded only to show its summary: with a thread on it, the lockfile shows its raw diff and stays folded.
+      if (lockShown(fs) && S.lockAuto.has(fs.f.path) && !fs.f.viewed) S.collapsed.delete(fs.f.path);
+      S.lockAuto.delete(fs.f.path);
+    }
+    renderDiff();
   }
 
   function build(fs: FileState) {
@@ -288,17 +372,19 @@ export function mountReview(
 
   function render() {
     if (!S.data || !S.tab) return;
+    if (S.tab !== "code") S.menu = false;
     renderTop();
+    renderWelcome();
     const body = $("#body")!;
-    const restore = S.tab === shownTab && (S.tab === "overview" || S.tab === "architecture") ? docScroll() : null;
+    const restore = S.tab === shownTab && (S.tab === "summary" || S.tab === "architecture") ? docScroll() : null;
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
     shownTab = S.tab;
-    if (S.tab === "activity") {
+    if (S.tab === "history") {
       diffEl = null;
       body.innerHTML = `<div class="activity" id="activity"></div>`;
       renderActivity();
       $("#status")!.hidden = true;
-    } else if (S.tab === "overview" || S.tab === "architecture") {
+    } else if (S.tab === "summary" || S.tab === "architecture") {
       diffEl = null;
       body.innerHTML =
         S.tab === "architecture"
@@ -322,6 +408,7 @@ export function mountReview(
         <aside class="panel" id="panel" hidden></aside></div>`;
       diffEl = $("#diff")!;
       diffEl.addEventListener("scroll", onScroll, { passive: true });
+      watchRoom(diffEl);
       $("#status")!.hidden = false;
       renderTree();
       renderDiff();
@@ -340,47 +427,77 @@ export function mountReview(
     const arch = ARCH_PILL[s.architecture.state];
     const pills = [
       d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
-      s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="activity" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
-      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Create the PR from the Activity tab">ready for PR</button>' : "",
+      s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="history" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
+      shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="history" title="Create the PR from the History tab">ready for PR</button>' : "",
       alertPillsHTML(d),
       arch
-        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
+        ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="${hasDiagrams() ? "architecture" : "summary"}"${termAttrs("architecture-review", false)} title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`
         : "",
     ].join("");
-    const openOn = (tab: "overview" | "architecture") => threads().filter((t) => t.target && !t.draft && t.status !== "resolved" && targetTab(t.target) === tab).length;
+    const openOn = (tab: "summary" | "architecture") =>
+      threads().filter((t) => t.target && !t.draft && t.status !== "resolved" && targetTab(t.target, hasDiagrams()) === tab).length;
     const tabBtn = (k: Tab, label: string, extra: string) =>
       `<button class="tab${S.tab === k ? " on" : ""}" data-act="tab" data-tab="${k}">${label}${extra ? ` <span class="mut">${extra}</span>` : ""}</button>`;
     const cnt = (n: number) => (n ? `${ICON_C}${n}` : "");
-    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a><span class="mut crumb-sep">/</span>
+    const focused = document.activeElement instanceof HTMLElement && document.activeElement.closest("#top .vm") ? document.activeElement : null;
+    const refocus = focused && `[data-act="${focused.dataset.act}"]${focused.dataset.v ? `[data-v="${focused.dataset.v}"]` : ""}${focused.dataset.mode ? `[data-mode="${focused.dataset.mode}"]` : ""}`;
+    $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a>${worktreeTag(ctx.worktree)}<span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
       <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
       <span class="sp"></span>${participantChipsHTML(d)}
-      <button class="btn pri" data-act="send" ${sendDisabled(d)}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button></div>
+      ${sendHTML()}</div>
     <div class="t2">
-      <div class="tabs">${tabBtn("overview", "Overview", cnt(openOn("overview")))}${tabBtn("architecture", "Architecture", cnt(openOn("architecture")))}${tabBtn("code", "Code", String(tot))}${tabBtn(
-        "activity",
-        "Activity",
-        `<span class="tx">round </span>${s.round}/${s.maxRounds}`,
+      <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${tabBtn("code", "Code", String(tot))}${
+        hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
+      }${tabBtn(
+        "history",
+        "History",
+        `<span${termAttrs("round", false)}><span class="tx">round </span>${s.round}/${s.maxRounds}</span>`,
       )}</div>
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
-      ${
-        d.codeGroups
-          ? `<div class="seg" role="group" aria-label="File grouping"><button data-act="code-mode" data-mode="components" class="${mode() === "components" ? "on" : ""}" title="In the order of the manifest's components">By component</button><button data-act="code-mode" data-mode="files" class="${mode() === "files" ? "on" : ""}" title="All files, in diff order">By file</button></div>`
-          : ""
-      }
-      <span class="sp"></span>
-      <div class="seg"><button data-act="view" data-v="unified" class="${S.view === "unified" ? "on" : ""}">Unified</button><button data-act="view" data-v="split" class="${S.view === "split" ? "on" : ""}">Side by side</button></div>
-      <button class="ib${S.wrap ? " on" : ""}" data-act="wrap" title="Wrap lines (w)">↵</button>
       <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
-      <button class="ib${S.panel ? " on" : ""}" data-act="panel" title="Comment list">${ICON_C} ${openCount()}</button>
-      <button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>`
-          : `<span class="sp"></span><span class="mut" style="font-size:11.5px">revision ${s.revision} · ${plural(d.commits.length, "commit")}</span>${
-              S.tab === "activity" ? "" : '<button class="ib" data-act="help" title="Keyboard shortcuts (?)">?</button>'
+      <span class="sp"></span>
+      ${viewMenuHTML({ open: S.menu, mode: d.codeGroups ? mode() : null, layout: S.layout, shown: layoutNow(), wrap: S.wrap, panel: S.panel, comments: openCount() })}`
+          : `<span class="sp"></span><span class="mut" style="font-size:11.5px"><span class="term"${termAttrs("revision")}>revision ${s.revision}</span> · ${plural(d.commits.length, "commit")}</span>${
+              S.tab === "history" ? "" : '<button class="ib" data-act="help" title="Help and keyboard shortcuts (?)" aria-label="Help">?</button>'
             }`
       }
     </div>`;
+    if (refocus) app.querySelector<HTMLElement>(`#top ${refocus}`)?.focus();
+  }
+
+  const note = () => {
+    const d = S.data!;
+    const p = plan();
+    return decisionNote({
+      me: d.me,
+      author: isAuthor(),
+      verdict: p.verdict,
+      architecture: p.scope === "architecture",
+      files: d.files,
+      threads: d.threads,
+      participants: d.review.participants,
+    });
+  };
+
+  function sendHTML() {
+    const d = S.data!;
+    // Closed review, or a send the plan refuses (a second approval): disabled, with the reason as its title.
+    const off = sendDisabled(d);
+    const lines = off ? [] : note();
+    const btn = `<button class="btn pri" data-act="send" ${off || (lines.length ? 'aria-describedby="dnote"' : "")}>${esc(plan().label)}${d.drafts ? ` <span class="cnt">${d.drafts}</span>` : ""}</button>`;
+    return lines.length ? `<span class="sendw">${btn}${decisionNoteHTML(lines)}</span>` : btn;
+  }
+
+  function renderWelcome() {
+    const el = $("#welcome");
+    if (!el) return;
+    const d = S.data;
+    const since = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
+    const html = (S.welcome && d ? welcomeHTML() : "") + since;
+    if (el.innerHTML !== html) el.innerHTML = html;
   }
 
   function renderTree() {
@@ -430,7 +547,9 @@ export function mountReview(
     const count = `<span class="mut">${shown < total ? `${shown} / ${total} files` : plural(total, "file")}</span>`;
     if (id === null) {
       return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Outside components</b>${count}</div>
-        <div class="cgd">Files that match no component (configuration, deletions…) and tests with changed lines outside any declared test.</div></div>`;
+        <div class="cgd">Files that match no component (configuration, deletions…) and tests with changed lines outside any declared test.${
+          undescribed().size ? ` Files marked "not in the manifest yet" appeared since the manifest was written.` : ""
+        }</div></div>`;
     }
     const comps = d.manifest?.current.data.components ?? [];
     const k = comps.findIndex((c) => c.id === id);
@@ -440,20 +559,37 @@ export function mountReview(
       ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>'
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
-      <span class="sp"></span><button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button></div></div>`;
+      <span class="sp"></span><span class="mut cstep">${esc(stepLabel(d.manifest!, id) ?? "")}</span>${
+        hasDiagrams()
+          ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>`
+          : `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the summary's reading path">Summary ↗</button>`
+      }</div></div>`;
   }
+
+  const layoutNow = () => shownLayout(S.layout, diffEl?.clientWidth ?? app.clientWidth);
 
   function renderDiff() {
     if (!diffEl) return;
+    S.drawn = layoutNow();
     diffEl.classList.toggle("wrap", S.wrap);
     const blocks: [string, string][] = [];
-    for (const sec of sections()) {
+    const secs = sections();
+    const points = attentionPlaces(secs);
+    const mv = S.data?.manifest;
+    if (mv && mv.behind > 0 && S.files.length) blocks.push(["stale", `<div class="dstale">${staleBanner(mv)}</div>`]);
+    for (const sec of secs) {
       const head = sec.id !== undefined ? groupHeadHTML(sec.id, sec.files.length) : "";
       if (head) blocks.push([`g:${sec.id ?? ""}`, head]);
-      for (const fs of sec.files) blocks.push([`f:${fs.idx}`, fileHTML(fs)]);
+      const ga = sec.id !== undefined ? points.html(`g:${sec.id ?? ""}`) : "";
+      if (ga) blocks.push([`a:g:${sec.id ?? ""}`, ga]);
+      for (const fs of sec.files) {
+        const fa = sec.id === undefined ? points.html(`f:${fs.f.path}`) : "";
+        if (fa) blocks.push([`a:f:${fs.idx}`, fa]);
+        blocks.push([`f:${fs.idx}`, fileHTML(fs)]);
+      }
     }
     if (!S.files.length) blocks.push(["empty", '<div class="empty"><h3>No differences</h3>The reviewed branch changes no file compared to the base.</div>']);
-    else if (!blocks.length) blocks.push(["empty", '<div class="empty">No file matches.</div>']);
+    else if (!secs.some((sec) => sec.files.length)) blocks.push(["empty", '<div class="empty">No file matches.</div>']);
     let h = "";
     const placed = placedSymbols();
     const lined = threads().filter((t) => !t.target && !panelSpot(t, placed));
@@ -474,6 +610,41 @@ export function mountReview(
     if (h) blocks.push(["tail", `<div class="dtail">${h}</div>`]);
     patchDiff(diffEl, blocks);
     syncSel();
+  }
+
+  const undescribed = () => undescribedFiles(S.data?.manifest ?? null, grouping());
+
+  function attentionPlaces(secs: { id: string | null | undefined; files: FileState[] }[]) {
+    const mv = S.data?.manifest;
+    const at = new Map<string, number[]>();
+    if (mv?.current.data.attention?.length) {
+      const g = grouping();
+      if (secs.some((sec) => sec.id !== undefined)) {
+        for (const [gid, list] of attentionByGroup(mv, g, S.data!.files)) at.set(`g:${gid ?? ""}`, list);
+      } else {
+        const order = secs.flatMap((sec) => sec.files.map((fs) => fs.f.path));
+        for (const [path, list] of attentionByFile(mv, g, S.data!.files, order)) at.set(`f:${path}`, list);
+      }
+    }
+    const c = S.composer;
+    const composing = c?.target?.type === "attention" && c.editId === undefined ? c.target.index : null;
+    let composeAt: string | null = null;
+    if (composing !== null) {
+      const places = [...at].filter(([, list]) => list.includes(composing)).map(([key]) => key);
+      composeAt = c!.at && places.includes(c!.at) ? c!.at : (places[0] ?? null);
+    }
+    return {
+      html: (key: string) =>
+        mv && at.get(key)?.length
+          ? attentionHTML(at.get(key)!, {
+              manifest: mv,
+              threads: threads(),
+              open: S.attOpen,
+              at: key,
+              composer: (i) => (i === composing && key === composeAt ? `<div class="tblock">${composerHTML()}</div>` : ""),
+            })
+          : "",
+    };
   }
 
   let shownBlocks: { box: HTMLElement; list: { key: string; html: string; el: Element }[] } | null = null;
@@ -605,6 +776,69 @@ export function mountReview(
     focusComposer(false);
   }
 
+  function setMenu(open: boolean, focus = true) {
+    S.menu = open;
+    renderTop();
+    if (!focus) return;
+    const sel = open ? '#view-pop .vm-opt[aria-checked="true"], #view-pop .vm-opt' : "#top .vm-btn";
+    $<HTMLElement>(sel)?.focus();
+  }
+
+  function menuKey(e: KeyboardEvent): boolean {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      setMenu(false);
+      return true;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return false;
+    const opts = [...app.querySelectorAll<HTMLElement>("#view-pop .vm-opt")];
+    if (!opts.length) return false;
+    e.preventDefault();
+    const k = opts.indexOf(document.activeElement as HTMLElement);
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    opts[k < 0 ? 0 : (k + step + opts.length) % opts.length]!.focus();
+    return true;
+  }
+
+  /** Redraws the diff (for a new layout or line wrap) and puts the first visible row back where it was. */
+  function redrawKeepingTop() {
+    if (!diffEl) return;
+    const top = diffEl.getBoundingClientRect().top;
+    const row = [...diffEl.querySelectorAll<HTMLElement>("[data-f][data-i].row, [data-f][data-i].side")].find((x) => x.getBoundingClientRect().bottom > top);
+    const off = row ? row.getBoundingClientRect().top - top : 0;
+    renderDiff();
+    const again = row && diffEl.querySelector(`[data-f="${row.dataset.f}"][data-i="${row.dataset.i}"]`);
+    if (again) diffEl.scrollTop += again.getBoundingClientRect().top - top - off;
+  }
+
+  function setLayout(choice: LayoutChoice) {
+    S.layout = choice;
+    saveLayout(choice);
+    if (S.tab === "code") redrawKeepingTop();
+    renderTop();
+  }
+
+  function toggleWrap() {
+    S.wrap = !S.wrap;
+    saveWrap(S.wrap);
+    if (S.tab === "code") redrawKeepingTop();
+    renderTop();
+  }
+
+  let roomObserver: ResizeObserver | null = null;
+
+  /** In "auto", the diff switches layout whenever its own width crosses the threshold: window resize, tree or panel. */
+  function watchRoom(el: HTMLElement) {
+    roomObserver?.disconnect();
+    if (typeof ResizeObserver === "undefined") return;
+    roomObserver = new ResizeObserver(() => {
+      if (diffEl !== el || !el.isConnected || S.tab !== "code" || layoutNow() === S.drawn) return;
+      redrawKeepingTop();
+      renderTop();
+    });
+    roomObserver.observe(el);
+  }
+
   function setMode(m: CodeMode) {
     S.mode = m;
     saveCodeMode(m);
@@ -622,11 +856,11 @@ export function mountReview(
     if (head) diffEl.scrollTop = head.offsetTop;
   }
 
-  function readComponent(cid: string) {
+  function readComponent(cid: string | null) {
     const d = S.data!;
-    const paths = componentPaths(d, cid);
+    const paths = cid === null ? (d.codeGroups?.find((g) => g.id === null)?.files ?? []) : componentPaths(d, cid);
     if (!paths.length) return toast("No file of the diff matches this component.");
-    if (!d.codeGroups) return gotoCode(paths[0]!);
+    if (!d.codeGroups) return gotoCode(paths.find((p) => !d.files.find((f) => f.path === p)?.viewed) ?? paths[0]!);
     S.mode = "components";
     S.filter = "";
     if (S.since && !paths.some((p) => S.files.find((x) => x.f.path === p)?.f.hasFresh)) S.since = false;
@@ -647,10 +881,13 @@ export function mountReview(
       f.status === "deleted" ? '<span class="tagx">deleted</span>' : "",
       f.status === "renamed" ? `<span class="tagx" title="${esc(f.oldPath)}">renamed</span>` : "",
       f.generated ? '<span class="tagx">generated</span>' : "",
+      undescribed().has(f.path) ? '<span class="tagx nd-m" title="This file appeared since the manifest was written: the manifest does not describe it yet">not in the manifest yet</span>' : "",
+      lockOf(fs) ? `<span class="lkcount mut">${esc(lockCountLabel(lockOf(fs)!))}</span>` : "",
       f.hasFresh && f.status !== "added" ? '<span class="tagx fr" title="Changed since your last round">updated</span>' : "",
     ].join("");
     let body = "";
-    if (!col) {
+    if (!col && lockShown(fs)) body = lockTableHTML(lockOf(fs)!, fs.idx, S.lockPatches.has(f.path));
+    else if (!col) {
       if (f.binary) body = '<div class="fnote">Binary file.</div>';
       else if (!f.hunks.length) body = `<div class="fnote">${f.status === "renamed" ? `Renamed from ${esc(f.oldPath)}, unchanged.` : "No changed lines (mode change)."}</div>`;
       else {
@@ -658,7 +895,7 @@ export function mountReview(
           ? `<div class="outside"><div class="olabel">Threads outside the shown lines</div>${fs.outside.map((t) => threadHTML(t)).join("")}</div>`
           : "";
         const oneSide = f.status === "added" || f.status === "deleted";
-        body = outside + (S.view === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
+        body = (lockOf(fs) ? lockRawBarHTML(fs.idx, threadsOf(f, threads()).length > 0) : "") + outside + (S.drawn === "split" && !oneSide ? splitBody(fs) : unifiedBody(fs));
       }
     }
     return `<section class="file${col ? " collapsed" : ""}${f.viewed ? " viewed" : ""}" id="file-${fs.idx}" data-file="${fs.idx}">
@@ -801,8 +1038,8 @@ export function mountReview(
     return `<div class="tblock">${list.map(threadHTML).join("")}${composing ? composerHTML() : ""}</div>`;
   }
 
-  function missingHTML(tab: "overview" | "architecture") {
-    const list = threads().filter((t) => t.target && t.pos.missing && targetTab(t.target) === tab);
+  function missingHTML(tab: "summary" | "architecture") {
+    const list = threads().filter((t) => t.target && t.pos.missing && targetTab(t.target, hasDiagrams()) === tab);
     if (!list.length) return "";
     return `<section class="card"><h2>Threads on blocks missing from the current manifest</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
   }
@@ -836,12 +1073,87 @@ export function mountReview(
     const doc = $("#doc");
     if (!doc || !S.data) return;
     const restore = docScroll();
-    if (!S.data.manifest && S.tab === "overview") doc.innerHTML = `<div class="inner">${generalHTML(threads(), blockHTML)}${noManifestHTML(id, "The rest of the overview")}</div>`;
-    else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
-    else if (S.tab === "overview") doc.innerHTML = overviewHTML(bctx());
+    if (S.tab === "summary") {
+      doc.innerHTML = summaryHTML({
+        view: S.data,
+        block: blockHTML,
+        missing: () => missingHTML("summary"),
+        mediaUrl: (mid) => api.mediaUrl(id, mid),
+        media: mediaState,
+        anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
+        hasDiagrams: hasDiagrams(),
+        folds: S.folds,
+      });
+    } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
     else doc.innerHTML = architectureHTML(bctx(), S.arch);
+    for (const d of doc.querySelectorAll<HTMLDetailsElement>("details[data-keep]")) {
+      const open = S.folds[d.dataset.keep!];
+      if (open !== undefined) d.open = open;
+    }
     renderArchPanel();
     restore();
+    probeMedia(doc);
+  }
+
+  const mediaState: MediaState = {
+    info: (url) => S.media.info.get(url),
+    mode: (mid) => S.media.mode.get(mid),
+    split: (mid) => S.media.split.get(mid) ?? 50,
+  };
+
+  /**
+   * Redraws one media item's body (toggle, view, slider) when its HTML would change, and nothing else:
+   * a full render would take the focus from an open comment and restart a playing video.
+   */
+  function redrawMedia(mid: string, focus?: string) {
+    const box = [...app.querySelectorAll<HTMLElement>("[data-mbody]")].find((b) => b.dataset.mbody === mid);
+    const m = S.data?.manifest?.current.data.media?.find((x) => x.id === mid);
+    if (!box || !m) return;
+    const html = mediaBodyHTML(m, (x) => api.mediaUrl(id, x), mediaState);
+    const fp = fingerprint(html);
+    if (box.dataset.fp === fp) return;
+    // Keep the focus on the control the viewer was using when it is redrawn under them.
+    const had = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
+    const key = focus ?? (had?.dataset.mode ? `[data-mode="${had.dataset.mode}"]` : had?.classList.contains("mslide") ? ".mslide" : had?.classList.contains("mzoom") ? ".mzoom" : "");
+    box.dataset.fp = fp;
+    box.innerHTML = html;
+    if (key && (had || focus)) box.querySelector<HTMLElement>(key)?.focus();
+    probeMedia(box);
+  }
+
+  // An image tells its natural size and whether it is empty once it loads (ADR 0026). Each URL is read
+  // once; then only the media items showing it are redrawn, when what it told changes their view.
+  function probeMedia(scope: HTMLElement) {
+    for (const img of scope.querySelectorAll<HTMLImageElement>("img[data-probe]")) {
+      const url = img.dataset.probe!;
+      if (S.media.info.has(url)) continue;
+      const read = () => {
+        if (S.media.info.has(url) || !img.naturalWidth) return;
+        S.media.info.set(url, { w: img.naturalWidth, h: img.naturalHeight, blank: blankPixels(img) });
+        if (S.tab !== "summary") return;
+        const mids = new Set([...app.querySelectorAll<HTMLImageElement>("img[data-probe]")].filter((i) => i.dataset.probe === url).map((i) => i.closest<HTMLElement>("[data-mbody]")?.dataset.mbody));
+        for (const mid of mids) if (mid) redrawMedia(mid);
+      };
+      if (img.complete) read();
+      else img.addEventListener("load", read, { once: true });
+    }
+  }
+
+  function blankPixels(img: HTMLImageElement): boolean {
+    try {
+      // Read at most about 4 million pixels: a larger image is scaled down, which keeps any content visible.
+      const k = Math.min(1, Math.sqrt(4_000_000 / (img.naturalWidth * img.naturalHeight)));
+      const w = Math.max(1, Math.round(img.naturalWidth * k));
+      const h = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = document.createElement("canvas");
+      [c.width, c.height] = [w, h];
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (!g) return false;
+      g.drawImage(img, 0, 0, w, h);
+      return isBlankImage(g.getImageData(0, 0, w, h).data, w, h);
+    } catch {
+      return false;
+    }
   }
 
   function renderArchPanel() {
@@ -855,8 +1167,8 @@ export function mountReview(
 
   function renderMain() {
     if (S.tab === "code") renderDiff();
-    else if (S.tab === "overview" || S.tab === "architecture") renderDoc();
-    else if (S.tab === "activity") renderActivity();
+    else if (S.tab === "summary" || S.tab === "architecture") renderDoc();
+    else if (S.tab === "history") renderActivity();
   }
 
   function renderPanel() {
@@ -884,8 +1196,8 @@ export function mountReview(
         ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
         <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
-    for (const section of TARGET_SECTIONS) {
-      const group = list.filter((t) => t.target && targetSection(t.target) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
+    for (const section of PANEL_SECTIONS) {
+      const group = list.filter((t) => t.target && panelSection(t.target, hasDiagrams()) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
       if (group.length) h += `<div class="pgroup sans">${section}</div>${group.map(item).join("")}`;
     }
     const lined = list.filter((t) => !t.target);
@@ -894,32 +1206,33 @@ export function mountReview(
       h += `<div class="pgroup">${esc(path)}</div>`;
       h += lined.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start).map(item).join("");
     }
-    const d = S.data!;
-    p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span>${S.wide ? "" : '<button class="x" data-act="panel" aria-label="Close">✕</button>'}</div>
+    p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span><button class="x" data-act="panel" aria-label="Close the comments panel" title="Close (reopen it from the View menu)">✕</button></div>
       <div class="ptabs">${tabs.map(([k, l, a]) => `<button class="ptab${S.panelTab === k ? " on" : ""}" data-act="ptab" data-k="${k}">${l} ${a.length}</button>`).join("")}</div>
       <div class="plist">${h || '<div class="pempty">Nothing here.<br>Click a line number to comment.</div>'}</div>
-      <div class="pfoot"><button class="btn pri full" data-act="send" ${sendDisabled(d)}>${esc(plan().label)}${d.drafts ? ` · ${d.drafts}` : ""}</button></div>`;
+`;
   }
+
+  let hintMarked = false;
 
   function renderStatus() {
     const st = $("#status");
     if (!st) return;
-    if (S.tab === "overview" || S.tab === "architecture") {
-      const t = S.tcur !== null ? threads().find((x) => x.id === S.tcur) : undefined;
-      const tab = S.tab;
-      const n = threads().filter((x) => x.target && targetTab(x.target) === tab).length;
-      st.innerHTML = `<span><kbd>n</kbd><kbd>p</kbd> next / previous thread</span>${S.tab === "architecture" ? "<span><kbd>Esc</kbd> close the panel</span>" : ""}<span><kbd>?</kbd> help</span>
-        <span class="sp"></span><span>${t ? `T${t.id} · ${esc(placeLabel(t, manifestData()))}` : plural(n, "thread")}</span>`;
-      return;
+    const range = S.tab === "code" && S.sel && S.sel.a !== S.sel.b && S.files[S.sel.f]?.rows[S.sel.b] ? S.sel : null;
+    // The welcome card already points to the help: no second tip while it shows.
+    const hint = S.hint && !S.welcome;
+    st.hidden = !hint && !range;
+    if (st.hidden) return;
+    if (hint && !hintMarked && app.clientWidth >= 760) {
+      hintMarked = true;
+      markHintSeen();
     }
-    if (S.tab !== "code") return;
-    let pos = "";
-    const P = S.sel ?? (S.cur ? { f: S.cur.f, a: S.cur.i, b: S.cur.i } : null);
-    if (P && S.files[P.f]?.rows[P.a]) {
-      const fs = S.files[P.f]!;
-      pos = `${fs.f.path.split("/").pop()} · ${lineLabel(selToInput(fs, P.a, P.b))}`;
+    const tip = hint ? `<span>Tip: press <kbd>?</kbd> for the keyboard shortcuts.</span><button class="x" data-act="hint-off" aria-label="Dismiss the tip">✕</button>` : "";
+    let sel = "";
+    if (range) {
+      const fs = S.files[range.f]!;
+      sel = `<span class="mono">${esc(fs.f.path.split("/").pop()!)} · ${esc(lineLabel(selToInput(fs, range.a, range.b)))}</span><span><kbd>c</kbd> comment</span>`;
     }
-    st.innerHTML = `<span><kbd>j</kbd><kbd>k</kbd> line</span><span><kbd>⇧</kbd>+<kbd>j</kbd> range</span><span><kbd>n</kbd><kbd>p</kbd> hunk</span><span><kbd>]</kbd><kbd>[</kbd> file</span><span><kbd>c</kbd> comment</span><span><kbd>v</kbd> viewed</span><span><kbd>?</kbd> help</span><span class="sp"></span><span class="mono">${esc(pos)}</span>`;
+    st.innerHTML = `${tip}<span class="sp"></span>${sel}`;
   }
 
   function renderRefresh() {
@@ -979,32 +1292,15 @@ export function mountReview(
     for (const x of r.rounds) events.push({ at: x.at, html: roundHTML(x) });
     events.sort((a, b) => b.at.localeCompare(a.at));
 
-    const cols: [string, string, ThreadView[]][] = [
-      ["Disputed", "var(--warning)", threads().filter((t) => !t.draft && t.status === "disputed")],
-      ["Open", "var(--info)", threads().filter((t) => !t.draft && t.status === "open")],
-      ["Fixed, to verify", "var(--brand)", threads().filter((t) => !t.draft && t.status === "fixed")],
-      ["Resolved", "var(--success)", threads().filter((t) => !t.draft && t.status === "resolved")],
-    ];
     el.innerHTML = `<div class="inner">
       ${banners.join("")}
       ${decisionHTML(d, S.acting)}
       ${participantsHTML(d)}
-      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Description</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
+      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
-        <div class="desc" style="margin-top:10px">${r.description ? md(r.description) : '<span class="mut">No description.</span>'}</div>
-        <div class="facts"><span>Owner: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
-          <span>Revision ${s.revision}</span><span>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
-      <div class="card"><h2>Threads</h2><div class="board">${cols
-        .map(
-          ([label, color, list]) => `<div class="col" style="--kc:${color}"><h3><span class="dot"></span>${label}<span class="c">${list.length}</span></h3>
-        ${list
-          .map(
-            (t) => `<button class="bcard" data-act="jump" data-tid="${t.id}"><div class="r1">${avatar(t.author, true)}<span class="pill k-${t.kind}">${KIND_LABEL[t.kind]}</span><span class="mut">T${t.id}</span></div>
-          <div class="ex">${md(t.comments[0]?.body ?? "")}</div><div class="fl">${t.target ? esc(placeLabel(t, manifestData())) : `${esc(t.pos.path)}:${t.pos.start}`}</div></button>`,
-          )
-          .join("")}</div>`,
-        )
-        .join("")}</div></div>
+        <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
+          <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span class="term"${termAttrs("round")}>Round ${s.round}/${s.maxRounds}</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
+      <div class="card"><h2>Threads</h2>${threadsCardHTML()}</div>
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
       <div class="card"><h2>Commits of revision ${s.revision}</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
@@ -1012,17 +1308,30 @@ export function mountReview(
     </div>`;
   }
 
+  function threadsCardHTML() {
+    const d = S.data!;
+    return threadListHTML({
+      threads: d.threads,
+      participants: d.review.participants,
+      me: d.me,
+      manifest: manifestData(),
+      filter: readThreadFilter(d.me),
+      showResolved: S.showResolved,
+    });
+  }
+
   function roundHTML(x: Round) {
     const arch = x.scope === "architecture";
     const what =
       x.role === "author"
         ? `<span class="pill k-brand">${arch ? "architecture review request" : "owner's reply"}</span>`
-        : `${arch ? '<span class="pill k-brand">architecture</span>' : ""}<span class="pill ${VERDICT_CLASS[x.verdict]}">${VERDICT_LABEL[x.verdict]}</span>`;
+        : `${arch ? '<span class="pill k-brand">architecture</span>' : ""}<span class="pill ${VERDICT_CLASS[x.verdict]}"${termAttrs(VERDICT_TERM[x.verdict])}>${VERDICT_LABEL[x.verdict]}</span>`;
     const open = S.openRounds.has(x.id);
     const fb = S.feedback.get(x.id);
     return `<div class="ev"><span class="dot">✉</span><div><div class="line1">${who(x.author, true)}${what}
       <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
+      ${x.checks?.length ? checksListHTML(x.checks) : ""}
       ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body)}</div>` : ""}
       ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }
@@ -1041,11 +1350,15 @@ export function mountReview(
         ["s", "suggest code"], ["Alt + 1…3", "comment kind"], ["Ctrl + ↵", "add / send"],
         ["View"], ["v", "mark viewed (moves to the next)"], ["u", "unified / side by side"], ["w", "wrap lines"], ["Esc", "cancel / close"],
         ["click \"n tests\"", "symbol summary and its tests"],
-        ["Overview and architecture"], ["n / p", "next / previous thread"], ["← / →", "before / after in an enlarged screenshot"], ["Esc", "close the panel"],
+        ["Summary and architecture"], ["n / p", "next / previous thread"], ["← / →", "before / after in an enlarged screenshot"], ["Esc", "close the panel"],
       ];
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" style="width:min(540px,100%)"><div class="mh"><h3>Keyboard shortcuts</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      const words = HELP_TERMS.map((k) => `<dt>${esc(TERMS[k].label)}</dt><dd>${esc(termText(k) ?? "")}</dd>`).join("");
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Help" style="width:min(540px,100%)"><div class="mh"><h3>Help</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
+        <div class="hstart"><span>New here? Read the summary, read the code, then decide.</span><span class="sp"></span><button class="btn sm" data-act="welcome-show">Show the welcome card</button></div>
+        <h4 class="hsec">Keyboard shortcuts</h4>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
-        <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p></div></div>`;
+        <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p>
+        <details class="words"><summary>Words used in LoopReview</summary><dl>${words}</dl></details></div></div>`;
     } else if (S.modal === "pr" && S.pr) {
       const p = S.pr;
       let content: string;
@@ -1174,7 +1487,7 @@ export function mountReview(
     if (c?.target && c.editId === undefined && !c.text.trim()) S.composer = null;
   }
 
-  function openTargetComposer(target: ThreadTarget) {
+  function openTargetComposer(target: ThreadTarget, at?: string) {
     if (S.data?.review.state === "closed") return toast("The review is closed.", true);
     if (target.type === "node" || target.type === "component") {
       const sel = S.arch.sel;
@@ -1183,7 +1496,7 @@ export function mountReview(
         sel?.type === "node" ? m?.diagrams?.find((d) => d.id === sel.diagram)?.nodes.find((n) => n.id === sel.id)?.component : undefined;
       if (!sel || !(sameTarget(sel, target) || (target.type === "component" && nodeComp === target.id))) S.arch.sel = target;
     }
-    S.composer = { f: -1, a: -1, b: -1, target, kind: S.lastKind, text: "", sugg: null, quote: "" };
+    S.composer = { f: -1, a: -1, b: -1, target, ...(at && S.tab === "code" ? { at } : {}), kind: S.lastKind, text: "", sugg: null, quote: "" };
     S.reply = null;
     renderMain();
     focusComposer(false);
@@ -1298,6 +1611,7 @@ export function mountReview(
     const fs = S.files[f];
     if (!fs) return;
     const now = !fs.f.viewed;
+    S.lockAuto.delete(fs.f.path);
     api.viewed(id, fs.f.path, now ? (fs.f.newBlob ?? fs.f.oldBlob) : null).catch((e: Error) => {
       if (fs.f.viewed !== now) return;
       fs.f.viewed = !now;
@@ -1334,6 +1648,7 @@ export function mountReview(
     if (f === null) return;
     const p = S.files[f]?.f.path;
     if (!p) return;
+    S.lockAuto.delete(p);
     if (S.collapsed.has(p)) S.collapsed.delete(p);
     else S.collapsed.add(p);
     renderDiff();
@@ -1347,7 +1662,7 @@ export function mountReview(
     S.curFile = f;
     renderTree();
     const fs = S.files[f]!;
-    if (setCur && !S.collapsed.has(fs.f.path)) {
+    if (setCur && rowsShown(fs)) {
       const i = fs.rows.findIndex((r) => r.t !== " ");
       if (i >= 0) {
         S.cur = S.anchor = { f, i };
@@ -1360,7 +1675,7 @@ export function mountReview(
   function order() {
     const o: { f: number; i: number }[] = [];
     for (const fs of visibleFiles()) {
-      if (S.collapsed.has(fs.f.path)) continue;
+      if (!rowsShown(fs)) continue;
       for (const it of fs.items) if ("row" in it) o.push({ f: fs.idx, i: it.row });
     }
     return o;
@@ -1427,6 +1742,8 @@ export function mountReview(
 
   function reveal(el: HTMLElement | null) {
     if (!el) return;
+    // A target inside a closed fold (the owner's notes) is out of sight: open the folds around it.
+    for (let d = el.parentElement?.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
     if (S.tab === "code") scrollToEl(el, 0, true);
     else el.scrollIntoView({ block: "center" });
     el.classList.remove("flash");
@@ -1435,9 +1752,11 @@ export function mountReview(
   }
 
   function jumpToTarget(t: ThreadView & { target: ThreadTarget }) {
-    if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing) S.arch.sel = t.target;
+    if ((t.target.type === "node" || t.target.type === "component") && !t.pos.missing && hasDiagrams()) S.arch.sel = t.target;
     if (!S.wide) S.panel = false;
-    go(targetTab(t.target));
+    // A thread on an attention point sits under its fold: open it, so the point is read with its thread.
+    if (t.target.type === "attention") S.folds[pointFoldKey(t.target.index)] = true;
+    go(targetTab(t.target, hasDiagrams()));
     S.tcur = t.id;
     render();
     reveal($(`#t${t.id}`));
@@ -1453,6 +1772,7 @@ export function mountReview(
     S.filter = "";
     if (S.since && !fs.f.hasFresh) S.since = false;
     S.collapsed.delete(path);
+    if (line) S.lockRaw.add(path);
     let i = -1;
     if (line) {
       const rowAt = () => fs.rows.findIndex((r) => r.n === line && r.t !== "-");
@@ -1481,11 +1801,12 @@ export function mountReview(
   }
 
   function showComponent(cid: string) {
-    S.arch.sel = { type: "component", id: cid };
-    go("architecture");
+    if (hasDiagrams()) S.arch.sel = { type: "component", id: cid };
+    go(hasDiagrams() ? "architecture" : "summary");
     render();
-    const el = [...app.querySelectorAll<HTMLElement>(".comp[id]")].find((x) => x.id === `comp-${cid}`) ?? null;
-    el?.scrollIntoView({ block: "center" });
+    const el = [...app.querySelectorAll<HTMLElement>(".comp[id], .step[id]")].find((x) => x.id === `comp-${cid}`) ?? null;
+    if (hasDiagrams()) el?.scrollIntoView({ block: "center" });
+    else reveal(el);
   }
 
   function threadStep(d: number) {
@@ -1553,8 +1874,8 @@ export function mountReview(
     if (c.target) {
       where = targetShort(c.target, manifestData());
       const t = c.target;
-      if (t.type === "component" || t.type === "node") S.arch.sel = t;
-      const tab = targetTab(t);
+      if ((t.type === "component" || t.type === "node") && hasDiagrams()) S.arch.sel = t;
+      const tab = c.at ? "code" : targetTab(t, hasDiagrams());
       if (S.tab !== tab) go(tab);
     } else {
       const mv = S.data!.manifest;
@@ -1692,7 +2013,8 @@ export function mountReview(
     const d = S.data!;
     const n = d.publication?.n;
     if (what === "approve") {
-      if (!confirm(`Approve the owner's publication ${n}?\nYour verdict overrides the reviewers'; the owner is notified.`)) return;
+      const lines = decisionNote({ me: d.me, author: false, verdict: "approve", architecture: false, files: d.files, threads: d.threads, participants: d.review.participants });
+      if (!confirm(`Approve the owner's publication ${n}?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
       const uid = d.publication!.uid;
       await act(() => api.approve(id, uid), () => `Publication ${n} approved · owner notified`);
     } else {
@@ -1746,7 +2068,9 @@ export function mountReview(
   }
 
   const onClick = async (e: MouseEvent) => {
+    if (S.menu && !(e.target as HTMLElement).closest?.(".vm")) setMenu(false, false);
     const a = (e.target as HTMLElement).closest<HTMLElement>("[data-act]");
+    if (!(e.target as HTMLElement).closest(".sendw")) app.querySelector(".sendw.open")?.classList.remove("open");
     if (!a || !app.contains(a)) return;
     const act = a.dataset.act!;
     const tid = a.dataset.tid !== undefined ? Number(a.dataset.tid) : null;
@@ -1772,6 +2096,14 @@ export function mountReview(
       case "collapse":
         toggleCollapse(f);
         break;
+      case "lock-raw":
+      case "lock-patches": {
+        const p = S.files[f!]!.f.path;
+        const set = act === "lock-raw" ? S.lockRaw : S.lockPatches;
+        if (!set.delete(p)) set.add(p);
+        renderDiff();
+        break;
+      }
       case "viewed":
         await toggleViewed(f);
         break;
@@ -1878,18 +2210,26 @@ export function mountReview(
           toast((err as Error).message, true);
         }
         break;
+      case "hint-off":
+        S.hint = false;
+        renderStatus();
+        break;
+      case "view-menu":
+        setMenu(!S.menu);
+        break;
       case "view":
-        S.view = a.dataset.v as "unified" | "split";
-        renderTop();
-        renderDiff();
+        setLayout(a.dataset.v as LayoutChoice);
         break;
       case "wrap":
-        S.wrap = !S.wrap;
-        renderTop();
-        renderDiff();
+        toggleWrap();
+        break;
+      case "since-hide":
+        S.sinceNote = false;
+        renderWelcome();
         break;
       case "since":
         S.since = !S.since;
+        S.sinceNote = false;
         render();
         toast(S.since ? "Only what changed since your last round" : "The whole diff");
         break;
@@ -1905,13 +2245,42 @@ export function mountReview(
       case "jump":
         await jumpTo(tid!);
         break;
+      case "tlist-filter":
+        saveThreadFilter(me(), a.dataset.filter as ThreadFilter);
+        renderActivity();
+        break;
+      case "tlist-resolved":
+        S.showResolved = !S.showResolved;
+        renderActivity();
         break;
       case "help":
+        if (S.menu) setMenu(false, false);
         S.modal = "help";
+        S.hint = false;
         renderLayer();
+        renderStatus();
         break;
       case "close":
         closeLayer();
+        break;
+      case "welcome-close":
+        S.welcome = false;
+        setWelcomeSeen(() => localStorage, me().name, true);
+        // The card said where the help is: the one-line tip would repeat it.
+        S.hint = false;
+        markHintSeen();
+        renderWelcome();
+        renderStatus();
+        break;
+      case "welcome-show":
+        S.welcome = true;
+        setWelcomeSeen(() => localStorage, me().name, false);
+        closeLayer();
+        renderWelcome();
+        $<HTMLElement>("#welcome .welcome")?.scrollIntoView({ block: "nearest" });
+        break;
+      case "dnote":
+        a.closest(".sendw")?.classList.toggle("open");
         break;
       case "overlay":
         if (e.target === a) closeLayer();
@@ -1947,12 +2316,30 @@ export function mountReview(
         S.modal = "edit";
         renderLayer();
         break;
+      case "fold": {
+        const key = a.dataset.key!;
+        S.folds[key] = !S.folds[key];
+        renderDoc();
+        // The render replaced the toggle: keep the keyboard on it.
+        $(`#doc [data-act="fold"][data-key="${key}"]`)?.focus();
+        break;
+      }
       case "t-comment": {
         let target: ThreadTarget | null = null;
         try {
           target = toTarget(JSON.parse(a.dataset.target ?? "null"));
         } catch {}
-        if (target) openTargetComposer(target);
+        if (target) openTargetComposer(target, a.dataset.at);
+        break;
+      }
+      case "att-more": {
+        const i = Number(a.dataset.i);
+        if (S.attOpen.has(i)) S.attOpen.delete(i);
+        else S.attOpen.add(i);
+        const at = a.closest<HTMLElement>(".catt")?.dataset.at;
+        renderDiff();
+        const place = [...app.querySelectorAll<HTMLElement>(".catt")].find((x) => x.dataset.at === at);
+        place?.querySelector<HTMLElement>(`[data-act="att-more"][data-i="${i}"]`)?.focus();
         break;
       }
       case "ref-comp":
@@ -1962,7 +2349,7 @@ export function mountReview(
         await gotoCode(a.dataset.path!, a.dataset.line ? Number(a.dataset.line) : undefined);
         break;
       case "read-code":
-        await readComponent(a.dataset.id!);
+        await readComponent(a.dataset.id || null);
         break;
       case "goto-grp":
         gotoGroup(a.dataset.id || null);
@@ -2047,6 +2434,10 @@ export function mountReview(
       }
       case "lb-go":
         showShot(Number(a.dataset.i));
+        break;
+      case "media-mode":
+        S.media.mode.set(a.dataset.media!, a.dataset.mode as CompareMode);
+        redrawMedia(a.dataset.media!, `[data-act="media-mode"][data-mode="${a.dataset.mode}"]`);
         break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";
@@ -2192,7 +2583,13 @@ export function mountReview(
     if (el.matches("[data-composer] .main-ta") && S.composer) S.composer.text = el.value;
     else if (el.matches("[data-composer] .code-ta") && S.composer) S.composer.sugg = el.value;
     else if (el.matches(".reply .ta") && S.reply) S.reply.text = el.value;
-    else if (el.id === "tfil") {
+    else if (el.matches("input.mslide")) {
+      // Moving the slider repaints its frame only: nothing else on the page depends on it.
+      const v = Number(el.value);
+      S.media.split.set(el.dataset.media!, v);
+      el.closest<HTMLElement>(".mframe")?.style.setProperty("--split", `${v}%`);
+      el.setAttribute("aria-valuetext", `${v}% before`);
+    } else if (el.id === "tfil") {
       S.filter = el.value;
       renderTree();
       renderDiff();
@@ -2203,6 +2600,7 @@ export function mountReview(
     if (trapTab(e)) return;
     const tg = e.target as HTMLElement;
     const field = tg.matches?.("textarea, input, select");
+    if (S.menu && !S.modal && S.tab === "code" && tg.closest?.("#top .vm") && menuKey(e)) return;
     if (e.key === "Escape") {
       if (S.modal) closeLayer();
       else if (S.composer) cancelComposer();
@@ -2244,10 +2642,13 @@ export function mountReview(
     }
     if (S.modal || e.ctrlKey || e.metaKey || e.altKey) return;
     const help = () => {
+      if (S.menu) setMenu(false, false);
       S.modal = "help";
+      S.hint = false;
       renderLayer();
+      renderStatus();
     };
-    if (S.tab === "overview" || S.tab === "architecture") {
+    if (S.tab === "summary" || S.tab === "architecture") {
       if ((e.key === "Enter" || e.key === " ") && (tg.closest?.("svg [data-act]") || tg.matches?.(".comp[data-act]"))) {
         e.preventDefault();
         tg.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -2274,16 +2675,8 @@ export function mountReview(
       s: () => commentHere("suggest", true),
       v: () => void toggleViewed(curF()),
       x: () => toggleCollapse(curF()),
-      u: () => {
-        S.view = S.view === "split" ? "unified" : "split";
-        renderTop();
-        renderDiff();
-      },
-      w: () => {
-        S.wrap = !S.wrap;
-        renderTop();
-        renderDiff();
-      },
+      u: () => setLayout(toggledLayout(S.drawn)),
+      w: toggleWrap,
       "?": help,
     };
     const fn = map[e.key];
@@ -2291,6 +2684,10 @@ export function mountReview(
       e.preventDefault();
       fn();
     }
+  };
+
+  const onFocusIn = (e: FocusEvent) => {
+    if (S.menu && !(e.target as HTMLElement).closest?.("#top .vm")) setMenu(false, false);
   };
 
   const onResize = () => {
@@ -2309,16 +2706,35 @@ export function mountReview(
   document.addEventListener("mouseup", onMouseUp);
   document.addEventListener("input", onInput);
   document.addEventListener("keydown", onKey);
+  document.addEventListener("focusin", onFocusIn);
   window.addEventListener("resize", onResize);
+  // A fold the viewer opened (data-keep) stays open while the page lives: renders and tab switches rebuild it.
+  app.addEventListener(
+    "toggle",
+    (e) => {
+      const d = e.target;
+      if (d instanceof HTMLDetailsElement && d.dataset.keep) S.folds[d.dataset.keep] = d.open;
+    },
+    true,
+  );
+  const unmountTips = mountTips(app);
+  const onHide = () => {
+    if (document.visibilityState === "hidden" && S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
+  };
+  document.addEventListener("visibilitychange", onHide);
+  window.addEventListener("pagehide", onHide);
 
   void load(true);
 
   return {
     setTab(tab: Tab | null) {
-      const next = tab ?? (S.data ? defaultTab(!!S.data.manifest) : null);
-      if (S.tab === next) return;
-      S.tab = next;
-      render();
+      if (!S.data) {
+        S.tab = tab;
+        return;
+      }
+      const was = S.tab;
+      showTab(tab ?? DEFAULT_TAB);
+      if (S.tab !== was) render();
     },
     onRemoteChange() {
       const typing = !!S.composer || !!S.reply || S.modal === "edit";
@@ -2328,13 +2744,19 @@ export function mountReview(
       } else void load();
     },
     destroy() {
+      if (S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
       document.removeEventListener("click", onClick);
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("mouseover", onMouseOver);
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("input", onInput);
       document.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocusIn);
       window.removeEventListener("resize", onResize);
+      roomObserver?.disconnect();
+      unmountTips();
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onHide);
     },
   };
 }
