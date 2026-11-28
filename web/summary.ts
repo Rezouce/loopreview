@@ -356,7 +356,7 @@ function itemHTML(x: ForYouItem) {
 
 export function sinceText(c: SinceChanges): string {
   const bits: string[] = [];
-  if (c.revision) bits.push(`revision ${c.revision}`);
+  if (c.revision) bits.push(`version ${c.revision}`);
   if (c.commits) bits.push(plural(c.commits, "commit"));
   // A new thread still open is news; one that changed state since is told by its state, new or not.
   const fresh = c.threads.filter((t) => t.isNew && t.status === "open");
@@ -449,7 +449,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string)
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
   const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
   return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
-        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
+        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the owner's description">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
         ${body}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
@@ -522,7 +522,7 @@ function pathHTML(ctx: SummaryCtx, steps: ReadingStep[]): string {
       const threads = target && !ctx.hasDiagrams ? ctx.block(target) : "";
       return `<li class="step${done ? " done" : ""}" id="comp-${esc(s.id ?? "")}"><div class="srh"><span class="sdot" aria-label="${done ? "all viewed" : "not all viewed"}">${done ? "✓" : num}</span>
         <button class="sname" data-act="read-code" data-id="${esc(s.id ?? "")}" ${s.paths.length ? 'title="Read it in the Code tab"' : 'disabled title="No diff file matches its patterns"'}>${esc(s.name)}</button>
-        ${s.status ? statusPill(s.status) : ""}${s.changed ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since</span>' : ""}
+        ${s.status ? statusPill(s.status) : ""}${s.changed ? '<span class="pill k-warn" title="One of its files changed since the owner described it">changed since</span>' : ""}
         <span class="sp"></span><span class="mut">${files}</span>${comment}</div>${threads}</li>`;
     })
     .join("")}</ol></section>`;
@@ -548,9 +548,7 @@ export function summaryHTML(ctx: SummaryCtx): string {
   const rows = attentionRows(v);
   const parts: string[] = [];
   parts.push(`<div class="ovh"><h1>${esc(r.title)}</h1>
-    <div class="facts"><span>by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span><span>revision ${v.summary.revision}</span>${
-      mv ? `<span>manifest ${mv.versions > 1 ? `version ${mv.current.n} of ${mv.versions}` : "version 1"}, ${ago(mv.current.at)}</span>` : ""
-    }</div></div>`);
+    <div class="facts"><span>by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>${mv ? `<span>described ${ago(mv.current.at)}</span>` : ""}</div></div>`);
   parts.push(forYouHTML(v, rows, ctx.anchor));
   if (mv) parts.push(staleBanner(mv));
 
@@ -569,7 +567,7 @@ export function summaryHTML(ctx: SummaryCtx): string {
     ${desc ? contextHTML(desc, !!summary, contextClamped(r.description ?? "", !!summary), !!ctx.folds?.context) : ""}
     ${built}
     ${!summary && !desc ? '<div class="desc mut">No description.</div>' : ""}
-    ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
+    ${mv ? "" : '<div class="desc mut sline">The owner has not described this branch yet.</div>'}
     ${ctx.block({ type: "summary" })}</section>`);
   parts.push(generalHTML(ctx));
 

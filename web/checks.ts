@@ -123,8 +123,8 @@ export function checksListHTML(checks: RoundCheck[]): string {
 function roundHead(x: CheckedRound): string {
   return `${x.architecture ? '<span class="pill k-brand">architecture</span>' : ""}<span class="pill ${VERDICT_CLASS[x.verdict]}"${termAttrs(VERDICT_TERM[x.verdict])}>${
     VERDICT_LABEL[x.verdict]
-  }</span><span class="mut">revision ${x.revision} · ${ago(x.at)}</span>${
-    x.older ? '<span class="pill k-warn" title="This round is on an earlier revision than the one shown: the code changed since">older code</span>' : ""
+  }</span><span class="mut">version ${x.revision} · ${ago(x.at)}</span>${
+    x.older ? '<span class="pill k-warn" title="This round is on an earlier version than the one shown: the code changed since">older code</span>' : ""
   }`;
 }
 
@@ -143,7 +143,7 @@ function recentHTML(e: CheckedRound): string {
   const checks = e.checks.map((c) => `${esc(c.what)}${c.result ? ` → ${esc(c.result)}` : ""}`).join("; ");
   const text = checks || (e.lead ? md(e.lead) : '<span class="mut">No message.</span>');
   const mark = e.verdict === "changes" ? `<span class="pill k-fix crv"${termAttrs(VERDICT_TERM.changes)}>changes</span>` : "";
-  return `<div class="crec" title="${esc(VERDICT_LABEL[e.verdict])} on revision ${e.revision}, ${ago(e.at)}"><span class="crev">revision ${e.revision}</span>${mark}<div class="crl">${text}</div></div>`;
+  return `<div class="crec" title="${esc(VERDICT_LABEL[e.verdict])} on version ${e.revision}, ${ago(e.at)}"><span class="crev">version ${e.revision}</span>${mark}<div class="crl">${text}</div></div>`;
 }
 
 function rowHTML(row: CheckedRow, open: boolean): string {

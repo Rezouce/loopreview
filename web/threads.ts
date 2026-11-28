@@ -50,13 +50,13 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
         : "",
     t.authorRemoved && t.status !== "resolved" ? '<span class="pill" title="The human removed this reviewer from the review: its threads no longer block">author removed</span>' : "",
     t.pos.outdated ? '<span class="pill" title="The code changed since this comment">code changed since</span>' : "",
-    t.target && t.pos.missing ? '<span class="pill" title="The commented block is no longer in the current manifest">missing from the manifest</span>' : "",
+    t.target && t.pos.missing ? '<span class="pill" title="The owner removed the commented block from the description">no longer described</span>' : "",
   ].join("");
   let h = `<div class="thread${t.draft ? " draft" : ""}${t.status === "disputed" ? " disputed" : ""}" id="t${t.id}" data-tid="${t.id}">
     <div class="msg"><div class="who">${who(t.author)}${flags}<span class="when">T${t.id} · ${t.draft ? "" : ago(first?.at ?? t.createdAt) + " · "}${esc(placeLabel(t, ui.manifest))}</span>
       ${mine ? `<span class="tools"><button class="lk" data-act="edit" data-tid="${t.id}">Edit</button><button class="lk" data-act="del" data-tid="${t.id}">Delete</button></span>` : ""}</div>
       ${t.quote ? `<div class="quote" style="margin:4px 0 6px">"${esc(t.quote)}"</div>` : ""}
-      ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:4px 0 6px"><div class="sh">Commented code (revision ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
+      ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:4px 0 6px"><div class="sh">Commented code (version ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
       <div class="body">${md(first?.body ?? "", ui.mediaUrl)}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
   t.comments.slice(1).forEach((c) => {
     const mineC = c.draft && sameActor(c.author, me);

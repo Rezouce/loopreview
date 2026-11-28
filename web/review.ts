@@ -462,7 +462,7 @@ export function mountReview(
       <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
       <span class="sp"></span>
       ${viewMenuHTML({ open: S.menu, mode: d.codeGroups ? mode() : null, layout: S.layout, shown: layoutNow(), wrap: S.wrap, panel: S.panel, comments: openCount() })}`
-          : `<span class="sp"></span><span class="mut" style="font-size:11.5px"><span class="term"${termAttrs("revision")}>revision ${s.revision}</span> · ${plural(d.commits.length, "commit")}</span>${
+          : `<span class="sp"></span><span class="mut" style="font-size:11.5px">${plural(d.commits.length, "commit")}</span>${
               S.tab === "history" ? "" : '<button class="ib" data-act="help" title="Help and keyboard shortcuts (?)" aria-label="Help">?</button>'
             }`
       }
@@ -550,7 +550,7 @@ export function mountReview(
     if (id === null) {
       return `<div class="cgroup out" data-grp=""><div class="cgh"><b>Outside components</b>${count}</div>
         <div class="cgd">Files that match no component (configuration, deletions…) and tests with changed lines outside any declared test.${
-          undescribed().size ? ` Files marked "not in the manifest yet" appeared since the manifest was written.` : ""
+          undescribed().size ? ` Files marked "not described yet" appeared after the owner described the branch.` : ""
         }</div></div>`;
     }
     const comps = d.manifest?.current.data.components ?? [];
@@ -558,7 +558,7 @@ export function mountReview(
     const c = comps[k];
     if (!c) return "";
     const changed = d.manifest!.changedComponents.includes(id)
-      ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>'
+      ? '<span class="pill k-warn" title="One of its files changed since the owner described it">changed since the description</span>'
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
       <span class="sp"></span><span class="mut cstep">${esc(stepLabel(d.manifest!, id) ?? "")}</span>${
@@ -731,17 +731,17 @@ export function mountReview(
         ${open ? testCodeHTML(tp) : ""}${list.map(threadHTML).join("")}${composing ? composerHTML() : ""}</div>`;
     });
     return `<div class="sympanel" data-sympanel="${k}"><div class="sph"><b class="mono">${esc(s.name)}</b><span class="mut mono">${esc(placeOf(p))}</span>
-        ${p.outdated ? '<span class="pill" title="The symbol\'s code changed since the manifest was sent">code changed since the description</span>' : ""}
+        ${p.outdated ? '<span class="pill" title="The symbol\'s code changed since the owner described it">code changed since the description</span>' : ""}
         <span class="sp"></span><button class="x" data-act="sym" data-sym="${k}" aria-label="Close">✕</button></div>
       ${s.summary ? `<div class="desc ssum">${md(s.summary)}</div>` : ""}
       <div class="stl">${testsLabel(s.tests.length)}</div>
-      ${tests.join("") || '<div class="stest mut">The manifest links no test to this symbol.</div>'}</div>`;
+      ${tests.join("") || '<div class="stest mut">The owner links no test to this symbol.</div>'}</div>`;
   }
 
   function testCodeHTML(p: LinePosition) {
     const lines = testCode.get(testKey(p.path));
     if (lines === undefined) return '<div class="tcode tmsg">Loading…</div>';
-    if (lines === null) return `<div class="tcode tmsg err">Cannot read ${esc(p.path)} in the shown revision.</div>`;
+    if (lines === null) return `<div class="tcode tmsg err">Cannot read ${esc(p.path)} in the shown version.</div>`;
     const fs = S.files.find((x) => x.f.path === p.path && x.f.status !== "deleted");
     const added = new Set(fs ? fs.f.hunks.flatMap((h) => h.lines.filter((l) => l.t === "+").map((l) => l.n!)) : []);
     let h = "";
@@ -883,7 +883,7 @@ export function mountReview(
       f.status === "deleted" ? '<span class="tagx">deleted</span>' : "",
       f.status === "renamed" ? `<span class="tagx" title="${esc(f.oldPath)}">renamed</span>` : "",
       f.generated ? '<span class="tagx">generated</span>' : "",
-      undescribed().has(f.path) ? '<span class="tagx nd-m" title="This file appeared since the manifest was written: the manifest does not describe it yet">not in the manifest yet</span>' : "",
+      undescribed().has(f.path) ? '<span class="tagx nd-m" title="This file appeared after the owner described the branch: the description does not cover it yet">not described yet</span>' : "",
       lockOf(fs) ? `<span class="lkcount mut">${esc(lockCountLabel(lockOf(fs)!))}</span>` : "",
       f.hasFresh && f.status !== "added" ? '<span class="tagx fr" title="Changed since your last round">updated</span>' : "",
     ].join("");
@@ -1045,7 +1045,7 @@ export function mountReview(
   function missingHTML(tab: "summary" | "architecture") {
     const list = threads().filter((t) => t.target && t.pos.missing && targetTab(t.target, hasDiagrams()) === tab);
     if (!list.length) return "";
-    return `<section class="card"><h2>Threads on blocks missing from the current manifest</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
+    return `<section class="card"><h2>Threads on blocks the owner's description no longer has</h2><div class="tblock">${list.map(threadHTML).join("")}</div></section>`;
   }
 
   const bctx = (): BlockCtx => ({
@@ -1290,7 +1290,7 @@ export function mountReview(
     for (const v of r.revisions.slice(1)) {
       events.push({
         at: v.at,
-        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b>Revision ${v.n}</b><span class="mono mut">${esc(v.head.slice(0, 8))}</span><span class="mut">new commits · ${ago(v.at)}</span></div></div></div>`,
+        html: `<div class="ev"><span class="dot">⟳</span><div><div class="line1"><b class="term"${termAttrs("version")}>Version ${v.n}</b><span class="mono mut">${esc(v.head.slice(0, 8))}</span><span class="mut">new commits · ${ago(v.at)}</span></div></div></div>`,
       });
     }
     for (const x of r.rounds) events.push({ at: x.at, html: roundHTML(x) });
@@ -1303,10 +1303,10 @@ export function mountReview(
       <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span><button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
-          <span class="term"${termAttrs("revision")}>Revision ${s.revision}</span><span>Publication ${s.round}</span><span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
+          <span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2>${threadsCardHTML()}</div>
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
-      <div class="card"><h2>Commits of revision ${s.revision}</h2><div class="commits">${d.commits
+      <div class="card"><h2>Commits</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
         .join("")}</div></div>
     </div>`;
@@ -1333,7 +1333,7 @@ export function mountReview(
     const open = S.openRounds.has(x.id);
     const fb = S.feedback.get(x.id);
     return `<div class="ev"><span class="dot">✉</span><div><div class="line1">${who(x.author, true)}${what}
-      <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
+      <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · version ${x.revision} · ${ago(x.at)}</span>
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
       ${x.checks?.length ? checksListHTML(x.checks) : ""}
       ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body, mediaUrl)}</div>` : ""}
@@ -2017,12 +2017,11 @@ export function mountReview(
 
   async function decide(what: "approve" | "relaunch") {
     const d = S.data!;
-    const n = d.publication?.n;
     if (what === "approve") {
       const lines = decisionNote({ me: d.me, author: false, verdict: "approve", architecture: false, files: d.files, threads: d.threads, participants: d.review.participants });
-      if (!confirm(`Approve the owner's publication ${n}?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
+      if (!confirm(`Approve the latest version?\nYour verdict overrides the reviewers'; the owner is notified.${lines.length ? `\n\n${lines.join("\n")}` : ""}`)) return;
       const uid = d.publication!.uid;
-      await act(() => api.approve(id, uid), () => `Publication ${n} approved · owner notified`);
+      await act(() => api.approve(id, uid), () => "Latest version approved · owner notified");
     } else {
       const active = d.participants.filter((p) => p.role === "reviewer" && p.state === "active").length;
       const msg =

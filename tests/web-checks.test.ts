@@ -121,11 +121,11 @@ describe("earlier rounds shown inline", () => {
     const rows = checkedRows(withManifest(rounds(), at(2)));
     const html = checksCardHTML(rows);
     expect(html.match(/class="crec"/g)).toHaveLength(3);
-    expect(html).toContain('<span class="crev">revision 4</span><div class="crl">Read the diff since revision 3.</div>');
+    expect(html).toContain('<span class="crev">version 4</span><div class="crl">Read the diff since revision 3.</div>');
     // Each check keeps its result, so a failure does not read like a pass.
-    expect(html).toContain('<span class="crev">revision 3</span><div class="crl">npm test → 2 fail; the fix</div>');
+    expect(html).toContain('<span class="crev">version 3</span><div class="crl">npm test → 2 fail; the fix</div>');
     // A round that requested changes is marked on its line, and only that one.
-    expect(html).toMatch(/<span class="crev">revision 2<\/span><span class="pill k-fix crv"[^>]*>changes<\/span><div class="crl">Ran the tests again: 2 fail\.<\/div>/);
+    expect(html).toMatch(/<span class="crev">version 2<\/span><span class="pill k-fix crv"[^>]*>changes<\/span><div class="crl">Ran the tests again: 2 fail\.<\/div>/);
     expect(html.match(/class="pill k-fix crv"/g)).toHaveLength(1);
     expect(html).toContain(">more · 1 older round</button>");
     expect(html).not.toContain("Ran the suite and drove the UI");
@@ -155,7 +155,7 @@ describe("checksCardHTML", () => {
     const html = checksCardHTML(rows);
     expect(html).toContain('id="b-checks"');
     expect(html).toContain('<span class="chow h-ran" title="ran a command, a script or the tests">ran</span><span class="cwhat">npm test<span class="cres"> → 12 pass</span></span>');
-    expect(html).toContain("Approved</span><span class=\"mut\">revision 2");
+    expect(html).toContain("Approved</span><span class=\"mut\">version 2");
     expect(html.match(/older code/g)).toHaveLength(1);
     expect(html).toContain(`data-key="${checksFoldKey(rows[0]!)}" aria-expanded="false">more · 1 earlier round</button>`);
     expect(html).toContain('<div class="desc clead">');

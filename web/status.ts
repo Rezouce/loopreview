@@ -34,9 +34,9 @@ export function participantTone(p: ParticipantView): "ok" | "fix" | "info" | "of
 
 export function participantLine(p: ParticipantView): string {
   const bits = [p.role === "owner" ? "owner" : "reviewer", STATE_LABEL[shownState(p)]];
-  if (p.role === "reviewer") bits.push(p.verdict ? VERDICT_LABEL[p.verdict].toLowerCase() : "no verdict on the last publication");
+  if (p.role === "reviewer") bits.push(p.verdict ? VERDICT_LABEL[p.verdict].toLowerCase() : "has not reviewed the latest version");
   if (p.role === "reviewer" && !p.counted && p.state !== "relaunched" && p.state !== "removed") bits.push("no longer counts");
-  if (!p.here) bits.push("its key is on another machine");
+  if (!p.here) bits.push("runs on another machine");
   if (p.mission) bits.push(`mission: ${p.mission.replace(/\s+/g, " ").trim()}`);
   return `${p.name}: ${bits.join(", ")}`;
 }
@@ -56,7 +56,7 @@ export function alertPillsHTML(v: StatusView): string {
     `<button class="pill ${cls}" data-act="tab" data-tab="history" title="${esc(title)}">${esc(text)}</button>`;
   return [
     s.branchMissing ? pill("k-fix", "branch not found", `Branch ${v.review.head} no longer exists here: attach the review to a local branch.`) : "",
-    s.publishedHeadLost ? pill("k-fix", "published head lost", "The branch no longer contains what was reviewed.") : "",
+    s.publishedHeadLost ? pill("k-fix", "reviewed code lost", "The branch no longer contains what was reviewed.") : "",
     !s.branchMissing && !s.publishedHeadLost && s.unpublishedCommits > 0
       ? pill("k-info", `${s.unpublishedCommits} unpublished`, unpublishedText(s.unpublishedCommits))
       : "",
@@ -68,9 +68,9 @@ export function participantsHTML(v: StatusView): string {
   const rows = v.participants.map((p) => {
     const notes: string[] = [];
     if (p.role === "owner" && v.publication) {
-      notes.push(esc(`publication ${v.publication.n} (${v.publication.review} review) · revision ${v.publication.revision} · ${ago(v.publication.at)}`));
+      notes.push(esc(`sent version ${v.publication.revision} for ${v.publication.review === "architecture" ? "an architecture" : "a code"} review · ${ago(v.publication.at)}`));
     }
-    if (p.role === "reviewer" && !p.counted && p.state !== "relaunched" && p.state !== "removed") notes.push("joined before the relaunch: no longer counts");
+    if (p.role === "reviewer" && !p.counted && p.state !== "relaunched" && p.state !== "removed") notes.push("replaced: no longer counts");
     if (p.state === "removed") notes.push("removed by the human when the round limit was raised: no longer counts");
     if (p.role === "reviewer" && p.counted) {
       const max = v.summary.maxRounds;
@@ -78,22 +78,20 @@ export function participantsHTML(v: StatusView): string {
       notes.push(p.state === "active" && p.verdict !== "approve" && p.rounds >= max ? `<span class="minus">${text} · limit reached</span>` : text);
     }
     if (p.state !== "active" && p.stoppedAt) notes.push(esc(`${STATE_LABEL[p.state]} ${ago(p.stoppedAt)}`));
-    if (p.relayed) notes.push("subagent: its notifications go through the owner");
-    if (!p.here) notes.push("its key is on another machine: it is notified there by lr sync");
+    if (!p.here) notes.push("runs on another machine: it is notified there");
     if (p.lastError) notes.push(`<span class="minus">contact unreachable: ${esc(p.lastError.error)}${p.lastError.at ? ` · ${ago(p.lastError.at)}` : ""}</span>`);
     const verdict =
       p.role === "owner"
         ? ""
         : p.verdict
           ? `<span class="pill ${VERDICT_CLASS[p.verdict]}"${termAttrs(VERDICT_TERM[p.verdict])}>${VERDICT_LABEL[p.verdict]}</span>`
-          : '<span class="mut">no verdict on the last publication</span>';
-    return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag"${termAttrs(p.role === "owner" ? "owner" : p.relayed ? "ephemeral" : "reviewer")}>${p.relayed ? "ephemeral reviewer" : p.role}</span>
+          : '<span class="mut">has not reviewed the latest version</span>';
+    return `<div class="part"><div class="pl1">${avatar({ name: p.name, agent: true }, true)}<b>${esc(p.name)}</b><span class="tag"${termAttrs(p.role === "owner" ? "owner" : "reviewer")}>${p.role}</span>
       <span class="pill ${STATE_CLASS[shownState(p)]}">${STATE_LABEL[shownState(p)]}</span>${verdict}</div>
       ${p.mission ? `<div class="pl2 pmis"><span class="term"${termAttrs("mission")}>Mission</span>: ${esc(p.mission)}</div>` : ""}
       ${notes.length ? `<div class="pl2">${notes.join(" · ")}</div>` : ""}</div>`;
   });
-  const n = v.publication?.n;
-  return `<div class="card"><h2>Participants${n ? ` <span class="c"><span class="term"${termAttrs("verdict")}>verdicts</span> on <span class="term"${termAttrs("publication")}>publication ${n}</span></span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
+  return `<div class="card"><h2>Participants${v.publication ? ` <span class="c"><span class="term"${termAttrs("verdict")}>verdicts</span> on the latest version</span>` : ""}</h2><div class="parts">${rows.join("")}</div></div>`;
 }
 
 const SHOWN_APART: ReadinessCode[] = ["unpublished", "head-lost", "closed"];
@@ -120,13 +118,12 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
     `<div class="banner" style="--kc:var(--${color})"><b>${title}</b><span>${text}</span>${extra}</div>`;
   if (open && s.branchMissing) out.push(linkBannerHTML(v, o));
   const head = publishedHead(v);
-  const pub = v.publication ? `publication ${v.publication.n}` : "the last publication";
   if (open && s.publishedHeadLost) {
     out.push(
       banner(
         "destructive",
         "The branch no longer contains what was reviewed",
-        `${esc(v.review.head)} was rewritten (reset or rebase) since ${pub}: its commit <code class="mono">${esc(short(head))}</code> is no longer there. ` +
+        `${esc(v.review.head)} was rewritten (reset or rebase) since it was reviewed: its commit <code class="mono">${esc(short(head))}</code> is no longer there. ` +
           `The verdicts apply to code the PR would not contain: the owner must publish the current state (<code class="mono">lr publish</code>).`,
       ),
     );
@@ -193,7 +190,7 @@ function linkBannerHTML(v: StatusView, o: BannerOptions): string {
       ? `<select class="lsel" id="link-branch" aria-label="Local branch">${o.link.branches
           .map(
             (b) =>
-              `<option value="${esc(b.name)}"${b.takenBy !== null ? " disabled" : ""}>${esc(b.name)}${b.contains ? " · contains the published head" : ""}${b.takenBy !== null ? ` · followed by #${b.takenBy}` : ""}</option>`,
+              `<option value="${esc(b.name)}"${b.takenBy !== null ? " disabled" : ""}>${esc(b.name)}${b.contains ? " · contains the reviewed commit" : ""}${b.takenBy !== null ? ` · followed by #${b.takenBy}` : ""}</option>`,
           )
           .join("")}</select><button class="btn sm pri" data-act="link" ${o.busy ? "disabled" : ""}>Attach</button>`
       : '<span class="mut">No local branch available: fetch it (<code class="mono">git fetch</code>, then <code class="mono">git switch &lt;branch&gt;</code>) and reload.</span>';
@@ -217,10 +214,10 @@ export function approveEffect(v: StatusView): { ok: boolean; text: string } {
   const blockers = s.notReadyReasons
     .filter((x) => x.code === "head-lost" || (x.code === "unpublished" && !s.branchMissing && !s.publishedHeadLost))
     .map((x) => x.text);
-  if (blockers.length) return { ok: true, text: `Your approval will count for publication ${pub.n}, but the review will not be ready: ${blockers.join("; ")}.` };
+  if (blockers.length) return { ok: true, text: `Your approval will count for the latest version, but the review will not be ready: ${blockers.join("; ")}.` };
   const blocked = prBlocked(s);
-  if (blocked) return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) will be approved, but the PR cannot be created from here: ${blocked}. The owner is notified.` };
-  return { ok: true, text: `Publication ${pub.n} (revision ${pub.revision}) is approved and the review becomes ready for PR, whatever threads are open. The owner is notified.` };
+  if (blocked) return { ok: true, text: `The latest version will be approved, but the PR cannot be created from here: ${blocked}. The owner is notified.` };
+  return { ok: true, text: `The latest version is approved and the review becomes ready for PR, whatever threads are open. The owner is notified.` };
 }
 
 export function raiseRoundsHTML(v: StatusView, busy: boolean): string {

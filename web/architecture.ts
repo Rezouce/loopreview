@@ -54,8 +54,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
   const diagrams = m.diagrams ?? [];
   const components = m.components ?? [];
   if (!diagrams.length && !components.length) {
-    parts.push(`<div class="empty"><h3>No architecture described</h3>The current manifest describes no components or diagrams.
-      The owner can add them by publishing a manifest with <code class="mono">lr publish --key &lt;key&gt; --file p.json</code> (format in the <code class="mono">loopreview-owner</code> skill, installed by <code class="mono">lr install-skills</code>).</div>`);
+    parts.push(`<div class="empty"><h3>No architecture described</h3>The owner's description has no components or diagrams.</div>`);
   }
   if (diagrams.length) {
     parts.push(`<div class="bh"><h2 class="sec">Diagrams</h2><span class="sp"></span><div class="seg" role="group" aria-label="Display mode">${DIAGRAM_MODES.map(
@@ -91,7 +90,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
         const open = unresolvedOn(threads, { type: "component", id: c.id });
         const on = st.sel?.type === "component" && st.sel.id === c.id;
         return `<div class="comp${on ? " on" : ""}" id="comp-${esc(c.id)}" data-act="comp" data-id="${esc(c.id)}" role="button" tabindex="0" aria-pressed="${on}"><div class="ch"><span class="mut">${i + 1}</span><span class="cname">${esc(c.name)}</span>
-          ${statusPill(c.status)}${mv.changedComponents.includes(c.id) ? '<span class="pill k-warn" title="One of its files changed since the manifest was sent">changed since the description</span>' : ""}
+          ${statusPill(c.status)}${mv.changedComponents.includes(c.id) ? '<span class="pill k-warn" title="One of its files changed since the owner described it">changed since the description</span>' : ""}
           <span class="sp"></span><span class="mut">${plural(n, "file")}${open ? ` · ${plural(open, "thread")}` : ""}</span></div>
           ${c.description ? `<div class="desc">${md(c.description)}</div>` : ""}</div>`;
       })

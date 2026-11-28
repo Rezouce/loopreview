@@ -59,13 +59,16 @@ _Avoid_: test (a check can be reading the code)
 
 **Publication**:
 The owner's round: it fixes a revision to review and, optionally, a new manifest.
+_Avoid_: "publication" in web UI labels, which a human reads: say "the latest version"
 
 **Revision**:
 The branch head (and its merge-base) frozen by a publication; it is what reviewers read.
+_Avoid_: "revision" in web UI labels: say "version" ("version 3")
 
 **Manifest**:
 The owner's description of the branch: summary, details, attention points, media, components,
 diagrams, symbols and their tests.
+_Avoid_: "manifest" in web UI labels: say "the owner's description"
 
 **Summary**:
 What the branch changes for the user, in 2 or 3 sentences without code: the lead of the review.

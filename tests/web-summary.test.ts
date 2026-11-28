@@ -313,7 +313,7 @@ describe("UI: Summary visits", () => {
     });
     const c = sinceChanges(v, anchor)!;
     expect(c).toEqual({ revision: 2, commits: 1, threads: [{ id: fixed.id, status: "fixed", isNew: false }, { id: fresh.id, status: "open", isNew: true }] });
-    expect(sinceText(c)).toBe(`revision 2, 1 commit, 1 new thread (T${fresh.id}), T${fixed.id} fixed, to verify`);
+    expect(sinceText(c)).toBe(`version 2, 1 commit, 1 new thread (T${fresh.id}), T${fixed.id} fixed, to verify`);
     expect(sinceText({ revision: null, commits: 0, threads: [] })).toBe("nothing new");
     expect(sinceText({ revision: null, commits: 0, threads: [{ id: 1, status: "resolved", isNew: true }, { id: 2, status: "resolved", isNew: false }, { id: 3, status: "open", isNew: false }] })).toBe(
       "T1, T2 resolved, T3 reopened",
@@ -411,7 +411,7 @@ describe("UI: Summary for you", () => {
     expect(html).toContain("<b>For you:</b>");
     expect(html).toContain('data-act="tab" data-tab="code">1 file not viewed</button>');
     expect(html).toContain("Since your last visit");
-    expect(html).toContain("revision 2");
+    expect(html).toContain("version 2");
     const done = forYouHTML({ ...view({ summary: { readyForPr: true } }), me: owner }, [], null);
     expect(done).toContain("Nothing left for you");
     expect(done).toContain('data-tab="history">ready for PR');
@@ -541,7 +541,7 @@ describe("UI: Summary screen", () => {
     const html = summaryHTML(ctx(v, { block: (t) => (t.type === "review" ? '<div class="tblock">T1</div>' : "") }));
     expect(html).toContain("<b>For you:</b>");
     expect(html).toContain("Why: users asked.");
-    expect(html).toContain("No manifest");
+    expect(html).toContain("The owner has not described this branch yet.");
     expect(html).toContain("1/2 viewed");
     expect(html).toContain("No components described");
     expect(html).toContain('id="b-review"');

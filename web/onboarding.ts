@@ -46,7 +46,7 @@ export function decisionNoteHTML(lines: string[]): string {
 export const autoSince = (v: Pick<ReviewView, "since" | "files">): boolean => !!v.since && v.files.some((f) => f.hasFresh);
 
 export function sinceText(since: NonNullable<ReviewView["since"]>): string {
-  return `Showing only what changed since your round on revision ${since.revision} (${plural(since.commits, "commit")}).`;
+  return `Showing only what changed since your round on version ${since.revision} (${plural(since.commits, "commit")}).`;
 }
 
 export function sinceBannerHTML(since: NonNullable<ReviewView["since"]>): string {
