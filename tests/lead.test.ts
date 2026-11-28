@@ -33,6 +33,10 @@ describe("the summary of a manifest", () => {
       expect.stringMatching(/^expected at most 2 sentences \(got 4\): say what changes for the user, and move how it is built into details$/),
     ]);
     expect(summaryIssues("Exports the list.\n\nOpens it.\n\nCloses it.")).toEqual([expect.stringContaining("got 3")]);
+    // A list item or a line with no full stop is one sentence too.
+    expect(summaryIssues("The export:\n- adds CSV\n- adds JSON\n- opens a tab")).toEqual([expect.stringContaining("got 4")]);
+    expect(summaryIssues("Exports the list\nOpens it\nCloses it")).toEqual([expect.stringContaining("got 3")]);
+    expect(summaryIssues("The export:\n- adds CSV")).toEqual([]);
     for (const s of [
       "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed.",
       "Version 2.5 reads the package-lock.json of a branch, e.g. a lockfile bump. It shows 1.5 times more rows, i.e. every change.",
@@ -158,7 +162,7 @@ describe("cutting an older summary into a lead and details", () => {
   });
 });
 
-describe("the parts of the What changes card", () => {
+describe("the parts of the Subject card", () => {
   it("takes the summary and details of a manifest as written", () => {
     expect(summaryParts({ summary: " Adds the export. ", details: "\nBuilt with a stream.\n" })).toEqual({ lead: "Adds the export.", details: "Built with a stream." });
   });

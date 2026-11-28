@@ -1,6 +1,6 @@
 import type { Manifest } from "./model.ts";
 
-// The "What changes" card leads with what changes for the user, and folds how it is built (ADR 0024).
+// The Subject card of the Summary leads with what changes for the user, and folds how it is built (ADR 0024).
 // A manifest with `details` already says which is which. One written before `details` existed holds both in its
 // summary: its first paragraph, or its first sentences, become the lead and the rest is folded. Pure: shared by
 // the CLI and the web UI (ADR 0013).

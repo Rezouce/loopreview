@@ -532,6 +532,16 @@ function generalHTML(ctx: SummaryCtx) {
 }
 
 /**
+ * When the owner last published: the latest revision or manifest. Not the review's updatedAt, which moves with every
+ * write, the viewer's own (a file marked viewed, a draft).
+ */
+export function publishedAt(v: Pick<SummaryView, "review" | "manifest">): string {
+  const times = [v.review.revisions.at(-1)?.at, v.manifest?.current.at].filter((t): t is string => !!t);
+  if (!times.length) return v.review.createdAt;
+  return times.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a));
+}
+
+/**
  * The Subject card: what the branch is about, first on the page. The title, where the branch goes and who owns it,
  * the owner's summary (what changes for the user, ADR 0024), and the description folded under "Why?". Edits go
  * through a comment to the owner; the History tab keeps the Edit button.
@@ -543,7 +553,7 @@ function subjectHTML(ctx: SummaryCtx): string {
   const { lead, details } = summaryParts(mv?.current.data);
   const summary = lead ? md(lead) : "";
   const desc = r.description?.trim() ? md(r.description) : "";
-  const meta = `<div class="smeta"><code class="mono">${esc(r.head)} → ${esc(r.base)}</code> · by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""} · updated ${ago(r.updatedAt)}</div>`;
+  const meta = `<div class="smeta"><code class="mono">${esc(r.head)} → ${esc(r.base)}</code> · by ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""} · updated ${ago(publishedAt(v))}</div>`;
   // Without a summary the description is all there is to read: it is shown, not folded.
   const body = summary
     ? `<div class="desc slead">${summary}</div>${desc ? `<details class="swhy" data-keep="why"><summary>Why?</summary><div class="desc">${desc}</div></details>` : ""}`
@@ -553,7 +563,8 @@ function subjectHTML(ctx: SummaryCtx): string {
   const built = details
     ? `<details class="sbuilt" data-keep="built"><summary>How it's built</summary><div class="desc">${md(details)}</div></details>`
     : "";
-  return `<section class="card blk" id="b-summary"><div class="stop"><h1>${esc(r.title)}</h1>${summary ? commentBtn({ type: "summary" }) : ""}</div>
+  // With no summary to comment on, the one button comments on the whole review.
+  return `<section class="card blk" id="b-summary"><div class="stop"><h1>${esc(r.title)}</h1>${commentBtn(summary ? { type: "summary" } : REVIEW_TARGET)}</div>
     ${meta}${body}${built}
     ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
     ${ctx.block({ type: "summary" })}</section>`;

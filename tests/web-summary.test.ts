@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
+  attentionRows, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, publishedAt, readingPath, sinceAnchor, sinceChanges, sinceText, startVisit, stepDone, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -509,6 +509,15 @@ describe("UI: Summary screen", () => {
     expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("How it's built");
   });
 
+  it("dates the Subject card by the last publication, not by the viewer's own writes", () => {
+    const v = view({ manifest: manifest({ summary: "Exports the list." }) });
+    v.review = { ...v.review, createdAt: "2026-01-01T00:00:00Z", updatedAt: new Date().toISOString(), revisions: [{ n: 1, head: "h", base: "b", at: "2026-01-02T00:00:00Z" }] };
+    expect(publishedAt(v)).toBe("2026-11-20T10:00:00Z");
+    expect(publishedAt({ ...v, manifest: null })).toBe("2026-01-02T00:00:00Z");
+    expect(publishedAt({ manifest: null, review: { ...v.review, revisions: [] } })).toBe("2026-01-01T00:00:00Z");
+    expect(summaryHTML(ctx(v))).not.toContain("updated just now");
+  });
+
   it("folds the description under Why?, closed by default and kept by the page", () => {
     const v = view({ manifest: manifest({ summary: "Exports the list." }) });
     v.review = { ...v.review, description: "Support copies the table **by hand**." };
@@ -521,6 +530,7 @@ describe("UI: Summary screen", () => {
     const plain = summaryHTML(ctx(bare));
     expect(plain).not.toContain("swhy");
     expect(plain).toContain('<div class="desc slead">Support copies the table.</div>');
+    expect(plain).toContain(`data-target="${JSON.stringify({ type: "review" }).replace(/"/g, "&quot;")}"`);
     bare.review = { ...bare.review, description: "" };
     expect(summaryHTML(ctx(bare))).toContain("No description.");
   });

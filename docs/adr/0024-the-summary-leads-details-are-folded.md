@@ -44,13 +44,16 @@ long summary is refused, with the reasons, until the owner moves the rest into `
 
 The title line and the "What changes" card were one too many things to read at the top: the branch's topic
 did not stand out, and the card had three buttons. They are now one **Subject** card, first in the Summary:
-the review title, one muted line (`head → base`, the owner, when the review was last updated; no revision
-or manifest version), the summary, and the description folded under "Why?", closed by default and kept
-open while the page lives like the other folds. A review with no summary shows its description openly, as
-there is nothing else to read. The card has one Comment button, on the summary; a human asks the owner for
-edits in a comment, and the History tab keeps the Edit button.
+the review title, one muted line (`head → base`, the owner, when the owner last published a revision or a
+manifest; no revision or manifest version), the summary, and the description folded under "Why?", closed by
+default and kept open while the page lives like the other folds. The time is not the review's last write,
+which moves when the viewer marks a file viewed. A review with no summary shows its description openly, as
+there is nothing else to read. The card has one Comment button, on the summary, or on the whole review when
+there is no summary; a human asks the owner for edits in a comment, and the History tab keeps the Edit
+button.
 
 The summary is now at most 2 sentences. A sentence ends at ".", "!" or "?" followed by a space, counted as
-for the cut above, so dots in numbers, file names and common abbreviations ("e.g.") do not count. An `lr`
+for the cut above, so dots in numbers, file names and common abbreviations ("e.g.") do not count. Each list
+item and each line counts as at least one sentence, so that a list does not slip past the limit. An `lr`
 command ("lr publish") is refused like code: it is how the owner works, not what the user sees. As before,
 the rules hold for publishing only, and stored summaries of 3 sentences are read as they are (ADR 0011).

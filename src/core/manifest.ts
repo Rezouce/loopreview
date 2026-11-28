@@ -151,7 +151,7 @@ export function summaryIssues(summary: string): string[] {
   if (s.length > SUMMARY_MAX) {
     out.push(`expected at most ${SUMMARY_MAX} characters (got ${s.length}): say what changes for the user in ${SUMMARY_SENTENCES} sentences, and ${MOVE}`);
   }
-  const sentences = splitSentences(s).length;
+  const sentences = countSentences(s);
   if (sentences > SUMMARY_SENTENCES) {
     out.push(`expected at most ${SUMMARY_SENTENCES} sentences (got ${sentences}): say what changes for the user, and ${MOVE}`);
   }
@@ -165,6 +165,16 @@ export function summaryIssues(summary: string): string[] {
   if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and ${MOVE}`);
   return out;
 }
+
+// Each line counts as at least one sentence: a list item or a line with no full stop says one more thing. A code block
+// is left out: it has its own error.
+const countSentences = (s: string) =>
+  s
+    .replace(/```[\s\S]*?(?:```|$)/g, "")
+    .split("\n")
+    .map((l) => l.replace(/^\s*(?:[-*+]|\d{1,3}[.)])\s+/, "").trim())
+    .filter(Boolean)
+    .reduce((n, l) => n + Math.max(1, splitSentences(l).length), 0);
 
 export interface ValidationResult {
   manifest: Manifest | null;
