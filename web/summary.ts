@@ -501,25 +501,41 @@ function subjectHTML(ctx: SummaryCtx): string {
     ${ctx.block({ type: "summary" })}</section>`;
 }
 
+// The Summary stacks four blocks in one column, most important first (ADR 0031). A block that is not built yet
+// holds its current equivalent: the attention points in For you, the media in Verification, the link to the
+// diagrams in Components.
+const blockHTML = (name: string, parts: string[]) => {
+  const body = parts.filter(Boolean).join("");
+  return body ? `<div class="scol sblk" data-block="${name}">${body}</div>` : "";
+};
+
 export function summaryHTML(ctx: SummaryCtx): string {
   const v = ctx.view;
   const mv = v.manifest;
   const m = mv?.current.data;
   const rows = attentionRows(v);
-  const parts: string[] = [];
-  parts.push(subjectHTML(ctx));
-  parts.push(forYouHTML(v, rows, ctx.anchor));
-  if (mv) parts.push(staleBanner(mv));
 
+  // Subject: what the branch does (ADR 0024).
+  const subject = blockHTML("subject", [subjectHTML(ctx), mv ? staleBanner(mv) : ""]);
+
+  // For you: what waits for the human, then the decisions and risks themselves.
   const kinds = rowsByKind(rows);
-  const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk);
-  parts.push(att);
+  const forYouBlock = blockHTML("for-you", [
+    forYouHTML(v, rows, ctx.anchor),
+    decisionsHTML(ctx, kinds.decision),
+    risksHTML(ctx, kinds.risk),
+  ]);
 
+  // Verification: the proofs.
   const media = m?.media ?? [];
-  if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media));
-  if (ctx.hasDiagrams) {
-    parts.push(`<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`);
-  }
-  parts.push(ctx.missing());
-  return `<div class="inner">${parts.join("")}</div>`;
+  const verification = blockHTML("verification", [media.length ? mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media) : ""]);
+
+  // Components: the map of the branch, with its diagrams in the Architecture tab.
+  const comps = blockHTML("components", [
+    ctx.hasDiagrams
+      ? `<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`
+      : "",
+  ]);
+
+  return `<div class="inner">${subject}${forYouBlock}${verification}${comps}${ctx.missing()}</div>`;
 }
