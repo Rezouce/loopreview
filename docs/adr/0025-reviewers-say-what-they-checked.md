@@ -15,8 +15,8 @@ details stay in `body`. `checks` alone does not make a `comment` round non-empty
 move the loop. The owner reads the checks at the top of each round in their context ("Checked:"), and the reviewer's
 context gives an example.
 
-The Summary shows a "Checked by reviewers" card under the reading path: next to the attention points on a wide
-screen, after the reading path on a narrow one, so it pushes neither down. One row per reviewer other than the
+The Summary shows a "Checked by reviewers" card. It sat under the reading path, next to the attention points on a
+wide screen; since ADR 0031 it is in the Verification block, after the screenshots, in one column. One row per reviewer other than the
 viewer, in the order they first sent a round, then those who joined and have sent nothing yet ("no round yet").
 A row gives the latest round's verdict and revision, marked "older code" when that revision is earlier than the one
 the Summary shows, then its checks. Its body, the reviewer's mission and their earlier rounds are folded behind

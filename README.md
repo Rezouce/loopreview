@@ -61,16 +61,19 @@ lr serve          # opens http://127.0.0.1:4747
   repository (the `origin` remote, else the main checkout's folder), so one added from a git
   worktree does not show the worktree's folder name; a muted "worktree" tag marks it, with the
   folder in its tooltip.
-- A review opens on the Summary tab: what is left for you (decisions to make, threads to verify,
-  files not viewed, drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers
-  made the review ready) and what changed since your last visit, then
-  what changes for the user, with the description as context and how it is built folded, the decisions the owner leaves to you ("To decide", with the options and the
-  owner's choice), the attention points with their threads, the owner's notes about the review
-  itself (folded: they ask nothing of you), a reading path through the
-  manifest's components with the files you viewed, and what each reviewer checked in their
-  latest round (ran the tests, drove the UI in a browser, read the code…), marked "older code"
-  when the code changed since. A step opens that component in the Code
-  tab. The History tab has the participants, the threads, the timeline and the commits, and
+- A review opens on the Summary tab, four blocks in one column, most important first:
+  - **Subject**: what changes for the user, with the description as context and how it is built
+    folded.
+  - **For you**: what is left for you (decisions to make, threads to verify, files not viewed,
+    drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers made the review
+    ready) and what changed since your last visit, then the decisions the owner leaves to you
+    ("To decide", with the options and the owner's choice), the attention points with their
+    threads, and the owner's notes about the review itself (folded: they ask nothing of you).
+  - **Verification**: the screenshots and videos, then what each reviewer checked in their latest
+    round (ran the tests, drove the UI in a browser, read the code…), marked "older code" when the
+    code changed since.
+  - **Components**: a reading path through the manifest's components with the files you viewed.
+    A step opens that component in the Code tab. The History tab has the participants, the threads, the timeline and the commits, and
   creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
   to quote a passage.
