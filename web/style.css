@@ -633,7 +633,6 @@ button.ref:hover { border-color: currentColor; }
 @media (max-width: 640px) {
   .t1 { flex-wrap: wrap; row-gap: 6px; }
   .t1 .ttl { flex: 1 1 50%; }
-  .tab .tx { display: none; }
   .doc { padding: 12px; }
   .mpair.two { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr); gap: 2px; }
