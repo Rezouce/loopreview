@@ -535,13 +535,14 @@ button.ref:hover { border-color: currentColor; }
 .mframe { position: relative; display: grid; justify-items: center; align-items: start; max-width: 100%; margin: 0 auto; border: 1px solid var(--border); border-radius: 6px; background: var(--code-bg); overflow: hidden; }
 .mframe[data-act] { cursor: zoom-in; }
 .mframe > .mshot { grid-area: 1 / 1; display: block; max-width: 100%; height: auto; }
-.mframe > .mshot[aria-hidden="true"] { visibility: hidden; }
 .mframe.mode-slide > .mshot { width: 100%; }
 .mframe.mode-slide > .mshot[data-side="before"] { z-index: 1; clip-path: inset(0 calc(100% - var(--split, 50%)) 0 0); }
 .mtag { position: absolute; top: 6px; left: 6px; z-index: 2; padding: 1px 6px; border-radius: 4px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--foreground); background: color-mix(in srgb, var(--popover) 88%, transparent); border: 1px solid var(--border); pointer-events: none; }
 .mtag.r { left: auto; right: 6px; }
-.mzbadge { position: absolute; right: 6px; bottom: 6px; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; font-size: 15px; color: var(--foreground); background: color-mix(in srgb, var(--popover) 88%, transparent); border: 1px solid var(--border); pointer-events: none; opacity: 0.75; }
-.mframe[data-act]:hover .mzbadge { opacity: 1; }
+.mzbadge { position: absolute; right: 6px; bottom: 6px; z-index: 2; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 6px; font-size: 15px; color: var(--foreground); background: color-mix(in srgb, var(--popover) 88%, transparent); border: 1px solid var(--border); cursor: zoom-in; opacity: 0.75; }
+.mframe:hover .mzbadge, .mzbadge:focus-visible { opacity: 1; }
+/* Above the slider's range input, so a click on it enlarges instead of moving the split. */
+.mode-slide .mzbadge { z-index: 4; }
 .msplit { position: absolute; top: 0; bottom: 0; left: var(--split, 50%); z-index: 2; width: 2px; margin-left: -1px; background: var(--brand); pointer-events: none; }
 .msplit::after { content: "‹ ›"; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); padding: 2px 6px; border-radius: 10px; font-size: 12px; font-weight: 700; color: #fff; background: var(--brand); white-space: nowrap; }
 /* The slider covers the frame, invisible: drag anywhere on the image, or use the arrow keys once focused. */
@@ -746,7 +747,6 @@ button.tgrp:hover { background: var(--secondary); }
 .mdl { margin: 4px 0; padding-left: 20px; }
 .mdl li + li { margin-top: 2px; }
 .slead { font-size: 14px; line-height: 1.5; }
-.sgrid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .apts { display: flex; flex-direction: column; gap: 8px; }
 .apt.att { padding: 6px 10px 8px; }
 .srh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
@@ -768,17 +768,6 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .apt .dopts, .apt .dnone { margin-left: 16px; }
 .att.acode .atitle { font-size: 12.5px; padding: 1px 0; }
 @media (max-width: 640px) { .acbtn .cbl { display: none; } .acbtn { padding: 0 7px; } }
-.steps { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
-.step { padding: 6px 0; border-top: 1px solid var(--border); min-width: 0; }
-.step:first-child { border-top: 0; }
-.step .srh { font-size: 12.5px; }
-.sdot { width: 20px; height: 20px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 10.5px; font-weight: 600; border: 1px solid var(--border); color: var(--muted); }
-.step.done .sdot { background: var(--success); border-color: var(--success); color: #fff; }
-.sname { font-weight: 600; text-align: left; overflow-wrap: anywhere; min-width: 0; }
-.sname:not(:disabled):hover { color: var(--brand-fg); text-decoration: underline; }
-.step.done .sname { color: var(--muted); }
-@media (max-width: 900px) { .sgrid { grid-template-columns: minmax(0, 1fr); } }
-.scol { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .sdecide { border-color: color-mix(in srgb, var(--brand) 40%, var(--border)); }
 .sdecide h2 { color: var(--brand-fg); }
 .sdecide > .sline { margin: -4px 0 10px; }

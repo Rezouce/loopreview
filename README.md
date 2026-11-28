@@ -65,10 +65,9 @@ lr serve          # opens http://127.0.0.1:4747
   files not viewed, drafts not sent, then your verdict; "Nothing blocks the PR" when the reviewers
   made the review ready) and what changed since your last visit, then
   what changes for the user, with the description as context and how it is built folded, the decisions the owner leaves to you ("To decide", with the options and the
-  owner's choice), the attention points with their threads, the owner's notes about the review
-  itself (folded: they ask nothing of you), a reading path through the
-  manifest's components with the files you viewed. A step opens that component in the Code
-  tab. The History tab has the participants, the threads, the timeline with what each reviewer
+  owner's choice), the attention points with their threads, and the owner's notes about the review
+  itself (folded: they ask nothing of you). A component link opens that component in the Code
+  tab, or in the Architecture tab when the manifest has diagrams. The History tab has the participants, the threads, the timeline with what each reviewer
   checked in their rounds (ran the tests, drove the UI in a browser, read the code…) and the
   commits, and creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code
