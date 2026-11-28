@@ -11,9 +11,9 @@ looked like a bug of the page.
 
 An item with an image on both sides is shown side by side, labelled "Before" and "After", with no
 buttons above it. When the two images have the same natural size (one pixel of rounding allowed) and
-neither is empty, a slider replaces the two columns on its own: both images overlaid in one view as
-wide as the card, with a split the viewer drags, before on the left of the split and after on the
-right. The slider is a transparent range input over the image, so the arrow keys move it once focused.
+neither is empty, a slider replaces the two columns on its own: both images overlaid in one view
+(as wide as the card at most, never past the images' natural width), with a split the viewer drags,
+before on the left of the split and after on the right. The slider is a transparent range input over the image, so the arrow keys move it once focused.
 Images of different sizes stay side by side: a slider over two viewports would align nothing. Until
 both images have loaded, the page does not know their sizes and shows them side by side.
 
