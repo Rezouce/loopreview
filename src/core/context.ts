@@ -540,7 +540,9 @@ function ownerNext(
     const last = r.threads.find((x) => `T${x.id}` === t.id)?.comments.filter((c) => !c.draft).at(-1);
     return last !== undefined && isHuman(last.author);
   });
-  if (s.pr && !toAnswer.length) {
+  // The PR exists and the review is still ready: nothing is left. Commits made after it, or a new publication that
+  // asks the reviewers again, fall through to the usual steps below.
+  if (s.pr && s.readyForPr && !toAnswer.length && !s.unpublishedCommits && !s.publishedHeadLost && !toRelaunch.length) {
     return {
       text: `The pull request is created: ${s.pr.url}. Nothing is left to do in lr; keep your contact working, the user can still comment. End your turn.`,
       command: null,

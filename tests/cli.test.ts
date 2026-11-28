@@ -194,6 +194,13 @@ describe("CLI", () => {
     expect(created.out).toContain("- Ready for PR: yes · PR created: https://github.com/acme/app/pull/9");
     expect(created.out).toContain("The pull request is created: https://github.com/acme/app/pull/9. Nothing is left to do in lr");
     expect(created.out).not.toContain("lr create-pr");
+    // A commit made after the PR still has to be published: the PR step does not hide it.
+    repo.write("after-pr.txt", "x\n");
+    repo.commit("after the PR");
+    const after = await ok("resume", "--key", owner.key);
+    expect(after.out).toContain("1 unpublished commit(s): the reviewers do not see them");
+    expect(after.out).not.toContain("The pull request is created");
+    repo.git("reset", "-q", "--hard", "HEAD~1");
 
     const stop = await ok("stop-reviewing", "--key", reviewer);
     expect(stop.out).toContain("now only accepts lr resume");
