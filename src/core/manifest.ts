@@ -290,7 +290,6 @@ function componentIssues(o: Record<string, unknown>, p: string): ManifestIssue[]
   return out;
 }
 
-
 const MOVE = "put how it is built in the components' changes";
 const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;
 const LR_COMMAND = /(?:^|[\s("'])(lr\s+[a-z][\w-]*)/;

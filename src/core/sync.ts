@@ -51,7 +51,6 @@ function sortKeys(v: unknown): unknown {
 
 export const stableJson = (v: unknown) => JSON.stringify(sortKeys(v), null, 1) + "\n";
 
-
 export interface SnapshotRevision {
   head: string;
   base: string;

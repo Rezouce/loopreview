@@ -131,7 +131,6 @@ const attentionTarget = (index: number): ThreadTarget => ({ type: "attention", i
 /** The threads on a point that still match its text (a moved or edited point leaves its threads "missing"). */
 export const attentionThreads = (threads: ThreadView[], index: number) => threadsOn(threads, attentionTarget(index)).filter((t) => !t.pos.missing);
 
-
 /** The label of a thread on a point: "resolved, T1", or "draft, T4" before it is sent. */
 export function threadState(t: Pick<ThreadView, "id" | "status" | "draft">): { text: string; cls: string } {
   if (t.draft) return { text: `draft, T${t.id}`, cls: "k-warn" };

@@ -107,7 +107,6 @@ function rowsByKind(rows: AttentionRow[]): Record<ShownKind, AttentionRow[]> {
   return { decision: rows.filter((r) => r.kind === "decision"), risk: rows.filter((r) => r.kind === "risk") };
 }
 
-
 /**
  * Whether the viewer answered a decision or a risk: a thread of theirs sent on its current form, their own answer as an
  * agent reviewer, or, on a decision, a pick or a round sent since it took its current form (decisionPending). A draft
@@ -556,7 +555,8 @@ export function summaryHTML(ctx: SummaryCtx): string {
   const mv = v.manifest;
   const rows = attentionRows(v);
 
-  const subject = blockHTML("subject", [subjectHTML(ctx), mv ? staleBanner(mv) : ""]);
+  const subject = blockHTML("subject", [subjectHTML(ctx), mv ? staleBanner(mv) : ""]); // ADR 0024
+  // A point that cites a component is answered in that component's card (ADR 0031): its entry here leads there.
   const forYouBlock = blockHTML("for-you", [forYouHTML(v, rows, ctx.anchor, ctx)]);
   // The media items are shown here, as proofs (ADR 0032).
   const verification = blockHTML("verification", [verificationHTML({ view: v, block: ctx.block, mediaUrl: ctx.mediaUrl, media: ctx.media, folds: ctx.folds })]);

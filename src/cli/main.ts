@@ -72,7 +72,6 @@ function parse<O extends Opts>(args: string[], options: O) {
   }
 }
 
-
 export async function main(argv: string[], io: Io): Promise<number> {
   const [cmd, ...rest] = argv;
   try {

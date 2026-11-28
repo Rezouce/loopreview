@@ -4,6 +4,7 @@ import type {
 } from "./model.ts";
 import { REPRODUCTION_RESULTS } from "./model.ts";
 import { isObj, show } from "./json.ts";
+import { oneLine } from "./text.ts";
 
 // The Summary's Verification block (ADR 0032): the owner's proofs that the change works, first, then the project
 // checks on one line. The owner provides both in the manifest; reviewers reproduce the proofs and say so in their
@@ -104,7 +105,6 @@ export interface ProofIssue {
   message: string;
 }
 
-const flat = (s: string) => s.replace(/\s+/g, " ").trim();
 const REPRODUCED_SYNTAX = '"<proof id>" or {"proof": "<proof id>", "result": "reproduced" or "failed", "note": "…"}';
 
 /**
@@ -140,7 +140,7 @@ export function parseReproduced(
       if (x.note !== undefined) {
         if (typeof x.note !== "string") issues.push({ path: `${p}.note`, message: `expected a string (got: ${show(x.note)})` });
         else {
-          note = flat(x.note) || undefined;
+          note = oneLine(x.note) || undefined;
           if (note && note.length > REPRODUCTION_NOTE_MAX) issues.push({ path: `${p}.note`, message: `expected at most ${REPRODUCTION_NOTE_MAX} characters (got ${note.length}): the details go in body` });
         }
       }

@@ -40,7 +40,6 @@ export const langOf = (path: string) => LANG[path.split(".").pop()?.toLowerCase(
 export const lineLabel = (t: Pick<Thread, "start" | "end" | "side">) =>
   (t.start === t.end ? `L${t.start}` : `L${t.start}-${t.end}`) + (t.side === "old" ? " (old version)" : "");
 
-
 export interface FeedbackInput {
   review: Pick<Review, "id" | "title" | "base" | "head"> & { participants?: Participant[] };
   author: Actor;

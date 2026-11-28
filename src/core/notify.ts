@@ -211,7 +211,6 @@ export function eventId(e: ReviewEvent): string | null {
   return null;
 }
 
-
 export type LocalKeys = Map<Uid, { key: string; local: LocalKey }>;
 
 export function recipients(r: Review, e: ReviewEvent): Participant[] {

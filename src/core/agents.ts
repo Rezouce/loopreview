@@ -611,7 +611,6 @@ export function behindAdvice(publishedHead: string): string {
   );
 }
 
-
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 export function prBody(r: Review, s: ReviewSummary): string {

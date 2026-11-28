@@ -30,7 +30,6 @@ export function waitingFor(r: Turn, me: Actor): Thread[] {
   return r.threads.filter((t) => waitsFor(r, t) === "reviewer" && sameActor(t.author, me));
 }
 
-
 export interface RoundInput {
   verdict: Verdict;
   publication: number;

@@ -11,7 +11,6 @@ export type StatusView = Pick<ReviewView, "me" | "summary" | "participants" | "p
   review: Pick<ReviewView["review"], "id" | "state" | "head" | "base" | "revisions">;
 };
 
-
 /** A participant's state, worded the same wherever it appears: header, Summary, History. */
 const STATE_LABEL: Record<ParticipantView["state"], string> = {
   active: "active",
@@ -112,7 +111,6 @@ const SHOWN_APART: ReadinessCode[] = ["unpublished", "head-lost", "closed"];
 export function otherReasons(v: StatusView): string[] {
   return v.summary.notReadyReasons.filter((x) => !SHOWN_APART.includes(x.code)).map((x) => x.text);
 }
-
 
 const publishedHead = (v: StatusView) => v.review.revisions.find((x) => x.n === v.summary.published)?.head ?? "";
 
