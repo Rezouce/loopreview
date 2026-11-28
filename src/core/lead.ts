@@ -198,18 +198,21 @@ export interface PointTitle {
  * The title of an attention point (ADR 0028): its first sentence when it fits, or else that sentence without its
  * parenthesized asides, or else its first clause (cut at ":", ";", a dash or a comma), or else its first words, with
  * "…". A whole first sentence leaves the rest of the text to fold; any shorter title folds the whole text, so that
- * nothing is read out of its sentence. A list item or a heading mark at the start is not part of the title.
+ * nothing is read out of its sentence. A first paragraph on several lines (an intro and a list) gives its title from
+ * its first line, list or heading mark left out, and is folded whole so that it keeps its layout. A link shows its
+ * text in the title, and no cut falls inside a code span.
  */
 export function pointTitle(text: string, max = TITLE_MAX): PointTitle {
   const t = norm(text);
   if (!t) return { title: "", rest: "" };
   const blocks = t.split(/\n[ \t]*\n/).map((b) => b.trim()).filter(Boolean);
-  const first = blocks[0]!.split("\n").map((l) => l.replace(ITEM, "").replace(/^#{1,6}\s+/, "").trim()).join(" ");
+  const lines = blocks[0]!.split("\n");
+  const first = lines[0]!.replace(ITEM, "").replace(/^#{1,6}\s+/, "").trim();
+  const whole = lines.length === 1 && first === blocks[0];
   const sentences = splitSentences(first);
-  const s0 = sentences[0]!;
+  const s0 = unlink(sentences[0]!);
   if (s0.length <= max) {
-    // A first paragraph with a list or line breaks is folded whole, so that it keeps its layout.
-    if (first !== blocks[0]) return { title: endTitle(s0), rest: s0 === first && blocks.length === 1 ? "" : t };
+    if (!whole) return { title: endTitle(s0), rest: t };
     return { title: endTitle(s0), rest: [sentences.slice(1).join(" "), ...blocks.slice(1)].filter(Boolean).join("\n\n") };
   }
   const bare = dropAsides(s0);
@@ -217,19 +220,30 @@ export function pointTitle(text: string, max = TITLE_MAX): PointTitle {
   return { title: `${cutClause(bare, max)}…`, rest: t };
 }
 
+/** Markdown links as their text: "[the store](https://…)" reads "the store". */
+export const unlink = (s: string) => s.replace(/\[([^\]\n]+)\]\([^)\s]*\)/g, "$1");
+
 // A title is a heading, not a sentence: no final period.
 const endTitle = (s: string) => (/[^.]\.$/.test(s) ? s.slice(0, -1) : s);
 
 const CLAUSE = [/\s*[:;]\s/g, /\s+[—–]\s+/g, /,\s/g];
 
-/** The longest start of the sentence that ends at a clause mark and fits, or else at a word; never shorter than a third of max. */
+/** Whether position i of s is outside every code span. */
+const outsideCode = (s: string, i: number) => (s.slice(0, i).match(/`/g)?.length ?? 0) % 2 === 0;
+
+/**
+ * The longest start of the sentence that ends at a clause mark and fits, or else at a word; never shorter than a
+ * third of max, and never inside a code span (a span too long to keep loses its backticks rather than leave one open).
+ */
 function cutClause(s: string, max: number): string {
   const min = Math.floor(max / 3);
   for (const mark of CLAUSE) {
     let best = -1;
-    for (const m of s.matchAll(mark)) if (m.index! >= min && m.index! <= max - 1) best = m.index!;
+    for (const m of s.matchAll(mark)) if (m.index! >= min && m.index! <= max - 1 && outsideCode(s, m.index!)) best = m.index!;
     if (best >= 0) return s.slice(0, best).trim();
   }
-  const space = s.lastIndexOf(" ", max - 1);
-  return (space >= min ? s.slice(0, space) : s.slice(0, max - 1)).replace(/[\s,;:]+$/, "");
+  let space = s.lastIndexOf(" ", max - 1);
+  while (space >= min && !outsideCode(s, space)) space = s.lastIndexOf(" ", space - 1);
+  const cut = (space >= min ? s.slice(0, space) : s.slice(0, max - 1)).replace(/[\s,;:]+$/, "");
+  return outsideCode(cut, cut.length) ? cut : cut.replace(/`/g, "");
 }

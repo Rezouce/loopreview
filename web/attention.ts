@@ -118,7 +118,9 @@ export function threadState(t: Pick<ThreadView, "id" | "status" | "draft">): { t
 export function pointTitleHTML(title: string, fold: { act: string; data: string; open: boolean; controls: string } | null): string {
   if (!fold) return `<div class="atitle"><span class="attl">${md(title)}</span></div>`;
   const label = fold.open ? "Show less" : "Show more";
-  return `<button class="atitle" data-act="${fold.act}" ${fold.data} aria-expanded="${fold.open}" aria-controls="${fold.controls}" title="${label}"><span class="achev" aria-hidden="true"></span><span class="attl">${md(title)}</span></button>`;
+  // The fold is in the page only while open: name it only then, so the attribute never points to nothing.
+  const controls = fold.open ? ` aria-controls="${fold.controls}"` : "";
+  return `<button class="atitle" data-act="${fold.act}" ${fold.data} aria-expanded="${fold.open}"${controls} title="${label}"><span class="achev" aria-hidden="true"></span><span class="attl">${md(title)}</span></button>`;
 }
 
 /** A point's Comment button: on a phone its label gives way to the icon alone, so the title line never wraps for it. */

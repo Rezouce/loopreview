@@ -177,6 +177,27 @@ describe("the title of an attention point", () => {
     expect(flat.startsWith(t.slice(0, -1))).toBe(true);
   });
 
+  it("takes the title of an intro with a list from its first line, and folds the whole text", () => {
+    const traps = "Two traps:\n- the cache key\n- the session path";
+    expect(pointTitle(traps)).toEqual({ title: "Two traps:", rest: traps });
+    const dotted = "Two traps:\n- The cache key.\n- The session path.";
+    expect(pointTitle(dotted)).toEqual({ title: "Two traps:", rest: dotted });
+    const numbered = "Not covered by tests\n1. the export\n2. the import";
+    expect(pointTitle(numbered)).toEqual({ title: "Not covered by tests", rest: numbered });
+  });
+
+  it("shows a link by its text and never cuts inside a code span", () => {
+    expect(pointTitle("Calls go through [the adapter](https://example.com/a). More.")).toEqual({ title: "Calls go through the adapter", rest: "More." });
+    const long = `Calls to [the session store, the cache and the queue](https://example.com/very/long/path) now go through one adapter that ${"retries ".repeat(8)}on failure.`;
+    const t = pointTitle(long).title;
+    expect(t).not.toContain("[");
+    expect(t).not.toContain("](");
+    expect(t.startsWith("Calls to the session store, the cache and the queue now go through one adapter")).toBe(true);
+    const code = `The call \`${"a ".repeat(70)}\` replaces the old loop and the old cache of the previous version in every module.`;
+    const c = pointTitle(code).title;
+    expect((c.match(/\`/g) ?? []).length % 2).toBe(0);
+  });
+
   it("leaves a list mark out of the title, and folds a list whole", () => {
     expect(pointTitle("- Two traps found here.\n- The second one.")).toEqual({ title: "Two traps found here", rest: "- Two traps found here.\n- The second one." });
     expect(pointTitle("A sentence with e.g. an abbreviation stays whole. Then more.").title).toBe("A sentence with e.g. an abbreviation stays whole");

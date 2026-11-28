@@ -123,14 +123,14 @@ describe("UI: Summary attention points", () => {
     const att = [{ level: "risk" as const, text: "Sessions move to var/share. Users are logged out once.", refs: ["deps"] }, { level: "unsure" as const, text: "Not run on PHP 8.4." }];
     const v = view({ manifest: manifest({ attention: att, components }), threads: [thread({ target: { type: "attention", index: 0 } })] });
     const html = summaryHTML(ctx(v));
-    expect(html).toContain('<button class="atitle" data-act="fold" data-key="att-0" aria-expanded="false" aria-controls="af-0" title="Show more">');
+    expect(html).toContain('<button class="atitle" data-act="fold" data-key="att-0" aria-expanded="false" title="Show more">');
     expect(html).toContain('<span class="attl">Sessions move to var/share</span>');
     expect(html).not.toContain("Users are logged out once.");
     expect(html).not.toContain('class="afold"');
     // Nothing to fold: the title is plain text.
     expect(html).toContain('<div class="atitle"><span class="attl">Not run on PHP 8.4</span></div>');
     const open = summaryHTML(ctx(v, { folds: { "att-0": true } }));
-    expect(open).toContain('aria-expanded="true"');
+    expect(open).toContain('aria-expanded="true" aria-controls="af-0"');
     expect(open).toContain('<div class="afold" id="af-0"><div class="desc">Users are logged out once.</div><div class="refs">');
     expect(pointFoldKey(0)).toBe("att-0");
   });

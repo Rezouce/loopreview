@@ -105,9 +105,11 @@ describe("UI: attention points in the code", () => {
   it("makes a point's title the toggle of its fold only when there is a fold", () => {
     expect(pointTitleHTML("Sessions move", null)).toBe('<div class="atitle"><span class="attl">Sessions move</span></div>');
     const t = pointTitleHTML("Sessions `move`", { act: "att-more", data: 'data-i="2"', open: false, controls: "acf-x-2" });
-    expect(t).toContain('<button class="atitle" data-act="att-more" data-i="2" aria-expanded="false" aria-controls="acf-x-2" title="Show more">');
+    expect(t).toContain('<button class="atitle" data-act="att-more" data-i="2" aria-expanded="false" title="Show more">');
     expect(t).toContain("<code>move</code>");
-    expect(pointTitleHTML("x", { act: "fold", data: "", open: true, controls: "c" })).toContain('aria-expanded="true"');
+    // The fold exists only while open: aria-controls names it only then.
+    expect(t).not.toContain("aria-controls");
+    expect(pointTitleHTML("x", { act: "fold", data: "", open: true, controls: "c" })).toContain('aria-expanded="true" aria-controls="c"');
   });
 
   it("gives a point's comment button a label for screen readers that stays when the visible label is hidden", () => {
@@ -139,10 +141,11 @@ describe("UI: attention points in the code", () => {
     expect(html).toContain("resolved, T7");
     expect(html).toContain('data-at="g:deps"');
     expect(html).toContain('<span class="attl">&lt;b&gt;x&lt;/b&gt; sessions move</span>');
-    expect(html).toContain('aria-expanded="false" aria-controls="acf-g_deps-0" title="Show more"');
+    expect(html).toContain('aria-expanded="false" title="Show more"');
     expect(html).not.toContain("yyyy");
     expect(html).not.toContain("<b>x</b>");
     const open = attentionHTML([0], { manifest: long, threads: [], open: new Set([0]), at: "g:deps", composer: () => "<form>" });
+    expect(open).toContain('aria-expanded="true" aria-controls="acf-g_deps-0"');
     expect(open).toContain('<div class="afold" id="acf-g_deps-0"><div class="desc">yyyy');
     expect(open).toContain("Show less");
     expect(open).toContain("<form>");
