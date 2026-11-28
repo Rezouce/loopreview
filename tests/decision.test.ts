@@ -34,6 +34,7 @@ let P: string;
 let owner: CreateResult;
 let reviewerKey: string;
 let ghReply: ReturnType<GhRunner>;
+let ghView: ReturnType<GhRunner>;
 let ghCalls: { args: string[]; body: string | null }[];
 
 beforeEach(async () => {
@@ -49,10 +50,12 @@ beforeEach(async () => {
   P = `/api/p/${projects.add(repo.dir).project.id}`;
   ghCalls = [];
   ghReply = { status: 0, stdout: "https://github.com/acme/app/pull/7\n", stderr: "" };
+  ghView = { status: 1, stdout: "", stderr: "no pull requests found" };
   const gh: GhRunner = (args) => {
     const i = args.indexOf("--body-file");
     const file = i >= 0 ? args[i + 1]! : null;
     ghCalls.push({ args, body: file && existsSync(file) ? readFileSync(file, "utf8") : null });
+    if (args[1] === "view") return ghView;
     return ghReply;
   };
   local = createServer({ projects, webDir: null, pollMs: 0, delivery: hooks.delivery, gh });
@@ -409,6 +412,29 @@ describe("create the PR", () => {
       const found = await ok("POST", `${R()}/pr`);
       expect(found).toEqual({ url: "https://github.com/acme/app/pull/3", existing: true, share: { remote: "origin" } });
       expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/3" });
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("records the merged pull request of the branch, not a closed one", async () => {
+    await ok("POST", `${R()}/approve`, await seen());
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "-u", "origin", "main", "feat");
+      ghReply = { status: 1, stdout: "", stderr: "pull request create failed: GraphQL: No commits between main and feat (createPullRequest)" };
+      ghView = { status: 0, stdout: '{"state":"CLOSED","url":"https://github.com/acme/app/pull/4"}', stderr: "" };
+      const closed = await call("POST", `${R()}/pr`);
+      expect(closed.status).toBe(502);
+      expect(closed.json.error).toContain("No commits between main and feat");
+      expect(ghCalls.at(-1)!.args).toEqual(["pr", "view", "feat", "--json", "url,state"]);
+      expect((await view()).summary.pr).toBeNull();
+      ghView = { status: 0, stdout: '{"state":"MERGED","url":"https://github.com/acme/app/pull/5"}', stderr: "" };
+      const merged = await ok("POST", `${R()}/pr`);
+      expect(merged).toEqual({ url: "https://github.com/acme/app/pull/5", existing: true, share: { remote: "origin" } });
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/5" });
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }

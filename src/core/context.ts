@@ -373,7 +373,7 @@ function renderContext(d: ContextData): string {
     `- Publications: ${s.round}${d.you.role === "owner" ? ` · round limit: ${s.maxRounds} per reviewer` : ""} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
       `revision ${d.published.revision} (${shortSha(d.published.head)})`,
   );
-  o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
+  o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}${s.pr ? ` · PR created: ${s.pr.url}` : ""}`);
   const userApproval = s.humanApprover
     ? `given (${s.humanApprover})${s.createPrWhenReady ? " · create the PR once ready" : " · they create the PR themselves, or ask you"}`
     : s.autoApprove
@@ -540,7 +540,15 @@ function ownerNext(
     const last = r.threads.find((x) => `T${x.id}` === t.id)?.comments.filter((c) => !c.draft).at(-1);
     return last !== undefined && isHuman(last.author);
   });
-  if (s.readyForPr && (human || !userAsks)) {
+  if (s.pr && !toAnswer.length) {
+    return {
+      text: `The pull request is created: ${s.pr.url}. Nothing is left to do in lr; keep your contact working, the user can still comment. End your turn.`,
+      command: null,
+      file: null,
+      example: null,
+    };
+  }
+  if (s.readyForPr && !s.pr && (human || !userAsks)) {
     const text = !human
       ? "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):"
       : s.createPrWhenReady

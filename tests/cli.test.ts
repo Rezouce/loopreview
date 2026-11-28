@@ -188,6 +188,12 @@ describe("CLI", () => {
     const done = (await ok("resume", "--key", owner.key, "--json")).json();
     expect(done.summary).toMatchObject({ readyForPr: true, approvedBy: ["reviewer 1"] });
     expect(done.next.command).toBe(`lr create-pr --key ${owner.key}`);
+    // Once the PR is recorded, the owner is told it exists, with its URL and no command to run.
+    new Reviews(repo.dir).setPr(done.summary.id, "https://github.com/acme/app/pull/9");
+    const created = await ok("resume", "--key", owner.key);
+    expect(created.out).toContain("- Ready for PR: yes · PR created: https://github.com/acme/app/pull/9");
+    expect(created.out).toContain("The pull request is created: https://github.com/acme/app/pull/9. Nothing is left to do in lr");
+    expect(created.out).not.toContain("lr create-pr");
 
     const stop = await ok("stop-reviewing", "--key", reviewer);
     expect(stop.out).toContain("now only accepts lr resume");

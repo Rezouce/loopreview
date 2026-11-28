@@ -558,6 +558,12 @@ describe("approval", () => {
     const asked2 = buildContext(reviews, ownerRef(c));
     expect(asked2.data.next.text).toMatch(/^The review is ready for the PR, and the user asked you to create it once ready/);
     expect(asked2.markdown).toContain(`- User's approval: given (${human.name}) · create the PR once ready`);
+    // Once the PR is recorded, the user's open threads still come first, and nothing offers lr create-pr.
+    reviews.setPr(c.review.id, "https://github.com/acme/app/pull/9");
+    const created = buildContext(reviews, ownerRef(c));
+    expect(created.data.next.text).toContain("Handle each open thread");
+    expect(created.data.next.command).not.toContain("create-pr");
+    expect(created.markdown).toContain("- Ready for PR: yes · PR created: https://github.com/acme/app/pull/9");
     // The user's approval stays given when something else holds the PR back.
     repo.write("src/csv.ts", lines(21));
     repo.commit("not published");

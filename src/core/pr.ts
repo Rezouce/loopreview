@@ -83,7 +83,7 @@ export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrR
       throw new ReviewError("gh (GitHub CLI) not found: install it (https://cli.github.com), sign in with gh auth login, then try again.", 503);
     }
     if (res.error) throw new ReviewError(`Cannot run gh: ${res.error.message}`, 503);
-    const open = res.status !== 0 ? existingPrUrl(res.stderr) : null;
+    const open = res.status !== 0 ? (existingPrUrl(res.stderr) ?? branchPrUrl(gh, reviews.root, r.head)) : null;
     if (res.status !== 0 && !open) throw new ReviewError(res.stderr.trim() || "gh pr create failed.", 502);
     existing = open !== null;
     url = open ?? res.stdout.trim().split("\n").pop()?.trim() ?? "";
@@ -99,6 +99,21 @@ export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrR
     share = { error: (e as Error).message };
   }
   return { url, share, ...(existing ? { existing: true as const } : {}) };
+}
+
+/**
+ * The open or merged pull request of the branch, when gh pr create failed for a reason that names none: a merged PR
+ * makes it fail with "No commits between…". A closed, unmerged PR does not count: the branch may get a new one.
+ */
+export function branchPrUrl(gh: GhRunner, root: string, branch: string): string | null {
+  const res = gh(["pr", "view", branch, "--json", "url,state"], root);
+  if (res.error || res.status !== 0) return null;
+  try {
+    const pr = JSON.parse(res.stdout) as { url?: unknown; state?: unknown };
+    return typeof pr.url === "string" && /^https?:\/\//.test(pr.url) && (pr.state === "OPEN" || pr.state === "MERGED") ? pr.url : null;
+  } catch {
+    return null;
+  }
 }
 
 /** gh refuses a second pull request for the same branch and names the one already open: its URL. */

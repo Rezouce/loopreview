@@ -482,7 +482,7 @@ export function mountReview(
     <div class="t2">
       <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${
         hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
-      }${tabBtn("code", "Code", cnt(codeThreads().filter((t) => !t.draft && t.status !== "resolved").length))}${tabBtn("history", "History", "")}</div>
+      }${tabBtn("code", "Code", cnt(openCount()))}${tabBtn("history", "History", "")}</div>
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>

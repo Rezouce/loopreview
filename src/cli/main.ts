@@ -177,7 +177,7 @@ function warn(ctx: Ctx, warnings: { path: string; message: string }[]) {
 }
 
 function stateLines(s: ContextSummary): string {
-  return `Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}\n` + (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : "");
+  return `Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}${s.pr ? ` · PR created: ${s.pr.url}` : ""}\n` + (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : "");
 }
 
 function nextLines(next: { text: string; command: string | null }): string {
