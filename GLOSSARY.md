@@ -130,7 +130,7 @@ for the reviewer.
 **Fixed, to verify**:
 The owner says the thread is fixed; the reviewer who opened it checks the fix, then resolves or
 reopens it. Whatever its kind, a fixed thread blocks readiness until it is verified, even after the
-user's approval; when its author no longer reviews, the human verifies it.
+user's approval; when its author no longer reviews or used its rounds, the human verifies it.
 
 **Disputed**:
 The owner disagrees with the thread; a human decides who is right.

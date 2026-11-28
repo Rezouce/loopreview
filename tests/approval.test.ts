@@ -238,16 +238,32 @@ describe("fixes to verify", () => {
     expect(toVerifyThreads(r).map((t) => t.id)).toEqual([1, 2]);
   });
 
-  it("names the fixes whose author can no longer verify them", () => {
+  it("names the fixes no agent will verify: author stopped, relaunched, at its round limit, or the human", () => {
     const r = review();
+    r.maxRounds = 1;
+    publish(r);
     join(r, "active");
+    const limited = join(r, "limited");
+    verdict(r, limited, "changes");
     join(r, "works", { stopped: { at: at(1), reason: "stopped" } });
     join(r, "old", { stopped: { at: at(1), reason: "relaunched" } });
     join(r, "gone", { stopped: { at: at(1), reason: "removed" } });
-    r.threads = [thread(1, actor(r, "active")), thread(2, actor(r, "works")), thread(3, actor(r, "old")), thread(4, actor(r, "gone")), thread(5, human)];
-    expect(orphanFixes(r).map((x) => [x.thread.id, x.author, x.state])).toEqual([
+    r.threads = [
+      thread(1, actor(r, "active")),
+      thread(2, actor(r, "works")),
+      thread(3, actor(r, "old")),
+      thread(4, actor(r, "gone")),
+      thread(5, human),
+      thread(6, actor(r, "limited")),
+    ];
+    expect(orphanFixes(r).map((x) => [x.thread.id, x.author, x.reason])).toEqual([
       [2, "works", "stopped"],
       [3, "old", "relaunched"],
+      [5, "Human", "human"],
+      [6, "limited", "round-limit"],
     ]);
+    // Raising the limit gives the reviewer its rounds back: it verifies the fix itself.
+    r.maxRounds = 2;
+    expect(orphanFixes(r).map((x) => x.thread.id)).toEqual([2, 3, 5]);
   });
 });

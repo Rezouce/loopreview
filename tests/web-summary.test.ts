@@ -347,7 +347,7 @@ describe("UI: Summary for you", () => {
       { pid: owner.pid!, name: owner.name, role: "owner", agent: true, joinedAt: "2026-11-20T10:00:00Z" },
       { pid: bot.pid!, name: bot.name, role: "reviewer", agent: true, joinedAt: "2026-11-20T10:00:00Z", stopped: { at: "2026-11-20T11:00:00Z", reason: "stopped" } },
     ];
-    expect(forYou(v)).toEqual([{ text: `1 fix to verify, whose author no longer reviews (T${orphan.id})`, act: { jump: orphan.id } }]);
+    expect(forYou(v)).toEqual([{ text: `1 fix to verify that no reviewer will check (T${orphan.id})`, act: { jump: orphan.id } }]);
     v.review.participants[1]!.stopped = undefined;
     expect(forYou(v).map((x) => x.text)).toEqual(["approve or request changes"]);
   });

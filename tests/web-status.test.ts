@@ -6,7 +6,7 @@ import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.
 import { decide, reasonsText } from "../src/core/approval.ts";
 import type { Actor, ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, decisionHTML, otherReasons, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
+  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, prBlocked, sendPlan, shownReady,
   type StatusView,
 } from "../web/status.ts";
 import { join as joinReview, publish, review, verdict } from "./review-fixture.ts";
@@ -222,6 +222,34 @@ describe("UI: human decision", () => {
     expect(approveEffect(view({ summary: { humanApprover: me } }))).toEqual({ ok: false, text: "You have already approved publication 1." });
     expect(approveEffect(view({ summary: { humanApprover: "Alice" } })).text).toBe("Alice (human) has already approved publication 1.");
     expect(decisionHTML(view({ summary: { humanApprover: me, unpublishedCommits: 1 } }), false)).toMatch(/data-act="approve" disabled/);
+  });
+
+  it("says that fixes nobody verified keep the review from being ready, even approved", () => {
+    expect(approveEffect(view({ summary: { toVerify: 1 } })).text).toBe(
+      "Publication 1 (revision 1) will be approved, but the review is not ready while 1 fix to verify is left: whoever opened it, or you, resolves or reopens it. The owner is notified.",
+    );
+    expect(approveEffect(view({ summary: { toVerify: 2 } })).text).toContain("while 2 fixes to verify are left: whoever opened them, or you, resolves or reopens them.");
+    expect(approveEffect(view()).text).toContain("open threads no longer block it, only a fix nobody verified would");
+  });
+
+  it('offers "Create the PR once ready" with Approve, checked as the viewer left it', () => {
+    expect(decisionHTML(view(), false)).toMatch(/data-act="approve" >Approve<\/button><label class="dchk"[^>]*><input type="checkbox" data-cpr checked/);
+    expect(decisionHTML(view(), false, false)).toMatch(/<input type="checkbox" data-cpr  >Create the PR once ready/);
+    // No checkbox when the approval is refused.
+    expect(decisionHTML(view({ drafts: 2 }), false)).not.toContain("data-cpr");
+    expect(createPrBoxHTML(true, true)).toMatch(/^<label class="cprw".*data-cpr checked disabled>Create the PR once ready<\/label>$/);
+  });
+});
+
+describe("UI: readiness pill", () => {
+  it('reads "ready for PR", or the fixes to verify that keep the review from it', () => {
+    expect(readinessPillHTML(summary({ readyForPr: true, notReady: null, notReadyReasons: [] }), true)).toContain(">ready for PR</button>");
+    expect(readinessPillHTML(summary({ toVerify: 2 }), true)).toMatch(/class="pill k-warn"[^>]*>2 fixes to verify<\/button>$/);
+    expect(readinessPillHTML(summary({ toVerify: 1 }), true)).toContain(">1 fix to verify</button>");
+    expect(readinessPillHTML(summary(), true)).toBe("");
+    expect(readinessPillHTML(summary({ toVerify: 1 }), false)).toBe("");
+    // Ready, but the PR cannot be created from here: neither pill.
+    expect(readinessPillHTML(summary({ readyForPr: true, notReady: null, notReadyReasons: [], branchBehind: true }), true)).toBe("");
   });
 });
 

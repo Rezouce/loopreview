@@ -1,5 +1,6 @@
 import {
   atRoundLimit, displayName, humanVerdict, isHuman, lastPublication, onLastPublication, orphanFixes, publications, ROUND_LIMIT_REACHED, voidedApproval,
+  type OrphanReason,
 } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, seenMark, type KeyRef } from "./keys.ts";
@@ -208,7 +209,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
   const unchanged = ref.local.seen === undefined ? null : ref.local.seen === seenMark(r);
   const found =
     p.role === "owner"
-      ? ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running)
+      ? withOrphanFixes(ref, s, ownerNext(ref, s, waits, published.review, published.publication, toRelaunch, running))
       : reviewerNext(ref, waits, published.publication, mine.some((x) => x.role === "reviewer" && onLastPublication(r, x)), attention, toAnswer, reviewers.find((x) => x.pid === p.pid), voidedApproval(r, p.pid));
   const next = unchanged ? { ...found, text: `${NOTHING_NEW} ${found.text}` } : found;
   const data: ContextData = {
@@ -418,6 +419,39 @@ function relaunchNext(publication: number, toRelaunch: ContextReviewer[]): Conte
   };
 }
 
+const ORPHAN_WHY: Record<OrphanReason, (name: string) => string> = {
+  stopped: (n) => `${n} stopped`,
+  unreachable: (n) => `${n} is unreachable`,
+  relaunched: (n) => `${n} was relaunched`,
+  "round-limit": (n) => `${n} used its rounds`,
+  human: () => "the user opened it",
+};
+
+/**
+ * Fixed threads no agent will verify block the PR until the user resolves or reopens them. When the owner has
+ * nothing else to do, that request is its next step; otherwise it comes after what the step asks.
+ */
+function withOrphanFixes(ref: KeyRef, s: ReviewSummary, next: ContextData["next"]): ContextData["next"] {
+  const r = ref.review;
+  const orphans = r.state === "open" ? orphanFixes(r) : [];
+  if (!orphans.length) return next;
+  const one = orphans.length === 1;
+  const list = orphans.map((x) => `T${x.thread.id} (${ORPHAN_WHY[x.reason](x.author)})`).join(", ");
+  const ask =
+    `${list} ${one ? "is" : "are"} marked fixed, but no reviewer will verify ${one ? "it" : "them"}, and only whoever opened a thread resolves it: ` +
+    `the review is not ready until the user does. Ask the user to verify ${one ? "it" : "them"} in the web UI (lr serve): resolve if the fix is right, reopen otherwise.`;
+  // Once the user approved, these fixes are all that is left: new reviewers could not resolve them.
+  const onlyThese = !!s.humanApprover && s.notReadyReasons.every((x) => x.code === "to-verify");
+  const idle = onlyThese || next.text.startsWith("Wait for the reviewers' rounds") || next.text.startsWith("Human decision needed");
+  if (!idle) return { ...next, text: `${next.text} Also: ${ask}` };
+  return {
+    text: (s.needsHuman ? `Human decision needed: ${s.needsHuman}. ` : "") + `${ask} Do not start anything else, and end your turn. To check the state afterwards:`,
+    command: `lr resume --key ${ref.key}`,
+    file: null,
+    example: null,
+  };
+}
+
 function ownerNext(
   ref: KeyRef,
   s: ReviewSummary,
@@ -473,22 +507,6 @@ function ownerNext(
         "The agents approved: the PR now waits for the user's approval. Send the user the Web UI link so they can review in turn, " +
         "then end your turn: their round notifies you. If they tell you instead that they will not review, run:",
       command: `lr auto-approve --key ${k}`,
-      file: null,
-      example: null,
-    };
-  }
-  const orphans = orphanFixes(r);
-  if (orphans.length) {
-    const ids = orphans.map((x) => `T${x.thread.id}`).join(", ");
-    const who = [...new Set(orphans.map((x) => `${x.author} ${x.state === "relaunched" ? "was relaunched" : `is ${x.state}`}`))].join(", ");
-    const one = orphans.length === 1;
-    return {
-      text:
-        (s.needsHuman ? `Human decision needed: ${s.needsHuman}. ` : "") +
-        `${ids} ${one ? "is" : "are"} fixed, but nobody can verify ${one ? "it" : "them"}: ${who}, and only whoever opened a thread resolves it. ` +
-        `The review is not ready while a fix is not verified. Ask the user to verify ${one ? "it" : "them"} in the web UI (lr serve): ` +
-        `resolve if the fix is right, reopen otherwise. Do not start anything else, and end your turn. To check the state afterwards:`,
-      command: `lr resume --key ${k}`,
       file: null,
       example: null,
     };

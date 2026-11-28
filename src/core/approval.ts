@@ -28,7 +28,7 @@ export const lastPublication = (r: Review): Round | null => publications(r).at(-
 export const DEFAULT_MAX_ROUNDS = 3;
 
 /** The rounds that count toward the limit: an approval does not. */
-export const reviewerRounds = (r: Review, pid: Uid): number =>
+export const reviewerRounds = (r: Pick<Review, "rounds">, pid: Uid): number =>
   r.rounds.filter((x) => x.role === "reviewer" && x.author.pid === pid && x.verdict !== "approve").length;
 
 /** A fix the owner says is done, of any kind: nobody verified it yet, so it blocks readiness (ADR 0005). */
@@ -55,15 +55,25 @@ export function toVerifyThreads<T extends Thread>(r: Pick<Review, "participants"
 
 export const toVerifyText = (n: number) => plural(n, "fix to verify", "fixes to verify");
 
+/** Why a fixed thread waits for the human: its author no longer reviews, used its rounds, or is the human. */
+export type OrphanReason = "stopped" | "unreachable" | "relaunched" | "round-limit" | "human";
+
 /**
- * Fixed threads whose author can no longer verify them: it stopped, is unreachable, was relaunched or joined before
- * the relaunch. Only the human can resolve (or reopen) them now.
+ * Fixed threads no agent will verify: their author stopped, is unreachable, was relaunched (or joined before the
+ * relaunch), used its rounds (it is asked nothing more), or is the human. Only the human can resolve (or reopen)
+ * them now.
  */
-export function orphanFixes<T extends Thread>(r: Pick<Review, "participants" | "relaunchedAt"> & { threads: T[] }): { thread: T; author: string; state: string }[] {
-  return toVerifyThreads(r).flatMap((t) => {
+export function orphanFixes<T extends Thread>(
+  r: Pick<Review, "participants" | "relaunchedAt" | "rounds" | "maxRounds"> & { threads: T[] },
+): { thread: T; author: string; reason: OrphanReason }[] {
+  return toVerifyThreads(r).flatMap((t): { thread: T; author: string; reason: OrphanReason }[] => {
+    if (isHuman(t.author)) return [{ thread: t, author: t.author.name, reason: "human" }];
     const p = t.author.pid ? r.participants?.find((x) => x.pid === t.author.pid) : undefined;
-    if (!p || p.role !== "reviewer" || (counted(r, p) && !p.stopped)) return [];
-    return [{ thread: t, author: p.name, state: p.stopped?.reason ?? "relaunched" }];
+    if (!p || p.role !== "reviewer") return [];
+    if (p.stopped) return p.stopped.reason === "removed" ? [] : [{ thread: t, author: p.name, reason: p.stopped.reason }];
+    if (!counted(r, p)) return [{ thread: t, author: p.name, reason: "relaunched" }];
+    if (atRoundLimit({ rounds: reviewerRounds(r, p.pid) }, r.maxRounds)) return [{ thread: t, author: p.name, reason: "round-limit" }];
+    return [];
   });
 }
 

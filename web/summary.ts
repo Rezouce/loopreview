@@ -282,11 +282,12 @@ export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
     out.push({ text: who === "owner" ? `${plural(waiting.length, "thread")} waiting for your answer (${ids})` : `${plural(waiting.length, "thread")} to verify (${ids})`, act: { jump: waiting[0]!.id } });
   }
   if (who === "human") {
-    // A fix whose author no longer reviews: only the human can verify it now, and it blocks the PR (ADR 0005).
-    const orphans = orphanFixes({ participants: v.review.participants, relaunchedAt: v.review.relaunchedAt, threads: v.threads }).filter((x) => !waiting.includes(x.thread));
+    // A fix no agent will verify (its author stopped or used its rounds): only the human can, and it blocks the PR
+    // (ADR 0005). The human's own fixed threads are already listed above, as threads to verify.
+    const orphans = orphanFixes({ ...v.review, threads: v.threads }).filter((x) => x.reason !== "human" && !waiting.includes(x.thread));
     if (orphans.length) {
       const ids = orphans.map((x) => `T${x.thread.id}`).join(", ");
-      out.push({ text: `${plural(orphans.length, "fix", "fixes")} to verify, whose author no longer reviews (${ids})`, act: { jump: orphans[0]!.thread.id } });
+      out.push({ text: `${plural(orphans.length, "fix", "fixes")} to verify that no reviewer will check (${ids})`, act: { jump: orphans[0]!.thread.id } });
     }
   }
   if (v.drafts) out.push({ text: `${plural(v.drafts, "draft")} not submitted yet` });

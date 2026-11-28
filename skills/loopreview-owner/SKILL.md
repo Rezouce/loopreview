@@ -66,8 +66,9 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    When the user approved without asking for it, the Next step says so: leave the PR to them, or
    create it when they ask.
    - A thread marked fixed blocks the PR until it is verified, even after the user's approval.
-     When its author no longer reviews, the Next step names it: ask the user to verify it in the
-     web UI (resolve or reopen), then end your turn.
+     When no reviewer will verify it (its author stopped or used its rounds, or the user opened it),
+     the Next step names it: ask the user to verify it in the web UI (resolve or reopen). When that
+     is the whole step, end your turn.
 
 ## Your contact
 
