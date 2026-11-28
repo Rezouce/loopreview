@@ -172,26 +172,6 @@ export function dropAsides(sentence: string): string {
   return out.replace(/[ \t]+([,.;:!?])/g, "$1").replace(/[ \t]{2,}/g, " ").trim();
 }
 
-/** The longest lead cut out of a round's body for the Summary's "Checked by reviewers" (ADR 0025). */
-export const ROUND_LEAD_MAX = 200;
-
-export interface RoundLead {
-  /** The first sentences of the body, as many as fit; markdown. */
-  lead: string;
-  /** Whether the body says more than the lead, or the lead is still too long to show whole. */
-  more: boolean;
-}
-
-/**
- * What a reviewer's round says first: its first paragraph when it is short, or else its first sentences, cut like an
- * older summary (cutSummary). For rounds sent without checks, which tell what was checked in prose.
- */
-export function roundLead(body: string, max = ROUND_LEAD_MAX): RoundLead {
-  const text = norm(body);
-  const { lead, rest } = cutSummary(text, max);
-  return { lead, more: !!rest || lead !== text || lead.length > max };
-}
-
 /** The longest title cut out of an attention point's text. */
 export const TITLE_MAX = 120;
 

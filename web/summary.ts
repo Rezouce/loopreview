@@ -7,7 +7,6 @@ import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
 import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
-import { checkedRows, checksCardHTML } from "./checks.ts";
 import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
@@ -210,6 +209,7 @@ export interface SinceChanges {
   threads: { id: number; status: ThreadStatus; isNew: boolean }[];
 }
 
+/** What changed since the anchor, or null without an anchor or when nothing changed: "nothing new" is not news. */
 export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceChanges | null {
   if (!anchor) return null;
   const after = (at: string) => Date.parse(at) > Date.parse(anchor.at);
@@ -223,6 +223,7 @@ export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceCh
     const moved = t.comments.some((c) => !c.draft && !!c.action && after(c.at) && !mine(c.author));
     if (isNew || moved) threads.push({ id: t.id, status: t.status, isNew });
   }
+  if (!revision && !commits && !threads.length) return null;
   return { revision, commits, threads };
 }
 
@@ -366,7 +367,7 @@ export function sinceText(c: SinceChanges): string {
     const ids = moved.filter((t) => t.status === st).map((t) => `T${t.id}`);
     if (ids.length) bits.push(`${ids.join(", ")} ${st === "open" ? "reopened" : STATUS_LABEL[st].toLowerCase()}`);
   }
-  return bits.length ? bits.join(", ") : "nothing new";
+  return bits.join(", ");
 }
 
 export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null): string {
@@ -528,12 +529,6 @@ function pathHTML(ctx: SummaryCtx, steps: ReadingStep[]): string {
     .join("")}</ol></section>`;
 }
 
-function generalHTML(ctx: SummaryCtx) {
-  const list = ctx.block(REVIEW_TARGET);
-  if (!list) return "";
-  return `<section class="card blk" id="b-review"><div class="bh"><h2>Whole review</h2></div>${list}</section>`;
-}
-
 function contextHTML(desc: string, labelled: boolean, clamped: boolean, open: boolean): string {
   const body = `${labelled ? '<span class="slab">Context</span>' : ""}${desc}`;
   if (!clamped) return `<div class="desc sdesc">${body}</div>`;
@@ -567,13 +562,10 @@ export function summaryHTML(ctx: SummaryCtx): string {
     ${!summary && !desc ? '<div class="desc mut">No description.</div>' : ""}
     ${mv ? "" : '<div class="desc mut sline">No manifest: the owner described no attention points or components (<code class="mono">lr publish</code> with a manifest, see the <code class="mono">loopreview-owner</code> skill).</div>'}
     ${ctx.block({ type: "summary" })}</section>`);
-  parts.push(generalHTML(ctx));
 
   const kinds = rowsByKind(rows);
   const att = decisionsHTML(ctx, kinds.decision) + risksHTML(ctx, kinds.risk) + notesHTML(ctx, kinds.note);
-  // What the reviewers checked sits under the reading path: next to the attention points on a wide screen, after the
-  // path on a narrow one, so it never pushes either down (ADR 0025).
-  const side = `<div class="scol">${pathHTML(ctx, readingPath(v))}${checksCardHTML(checkedRows(v), ctx.folds)}</div>`;
+  const side = `<div class="scol">${pathHTML(ctx, readingPath(v))}</div>`;
   parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${side}</div>` : side);
 
   const media = m?.media ?? [];

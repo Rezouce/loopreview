@@ -33,7 +33,8 @@ confirmation: the round stays one click.
 The page opens on the Summary tab, which answers "what is expected of me and where should I look?" from
 data the view already has: attention points and their threads, files viewed per component, the threads
 waiting for the viewer (ADR 0004). "Since your last visit" compares with the later of the viewer's last
-round and the end of their previous visit. A visit is kept in the browser's storage, refreshed when the page
+round and the end of their previous visit, and is shown only when something changed: there is no "nothing
+new" line. A visit is kept in the browser's storage, refreshed when the page
 loads data or is hidden, and ends after 30 minutes with the page closed or hidden, so a reload does not
 reset it; without storage the last round alone is
 used. Components are read in the Summary unless the manifest has diagrams, which get the Architecture

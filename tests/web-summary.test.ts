@@ -314,11 +314,11 @@ describe("UI: Summary visits", () => {
     const c = sinceChanges(v, anchor)!;
     expect(c).toEqual({ revision: 2, commits: 1, threads: [{ id: fixed.id, status: "fixed", isNew: false }, { id: fresh.id, status: "open", isNew: true }] });
     expect(sinceText(c)).toBe(`revision 2, 1 commit, 1 new thread (T${fresh.id}), T${fixed.id} fixed, to verify`);
-    expect(sinceText({ revision: null, commits: 0, threads: [] })).toBe("nothing new");
     expect(sinceText({ revision: null, commits: 0, threads: [{ id: 1, status: "resolved", isNew: true }, { id: 2, status: "resolved", isNew: false }, { id: 3, status: "open", isNew: false }] })).toBe(
       "T1, T2 resolved, T3 reopened",
     );
     expect(sinceChanges(v, null)).toBeNull();
+    expect(sinceChanges(view({ threads: [old, mine], commits: [{ sha: "a", subject: "", author: "", at: at(-5) }] }), { at: at(0), revision: 2 })).toBeNull();
   });
 });
 
@@ -416,6 +416,9 @@ describe("UI: Summary for you", () => {
     expect(done).toContain("Nothing left for you");
     expect(done).toContain('data-tab="history">ready for PR');
     expect(done).not.toContain("Since your last visit");
+    const quiet = forYouHTML(view({ files: [file("a.ts")] }), [], { at: "2099-01-01T00:00:00Z", revision: 2 });
+    expect(quiet).toContain("<b>For you:</b>");
+    expect(quiet).not.toContain("Since your last visit");
     expect(forYouHTML({ ...view(), me: owner }, [], null)).toContain("<b>Nothing left for you</b> for now.");
     expect(forYouHTML(view({ state: "closed" }), [], null)).toContain("The review is closed.");
   });
@@ -539,13 +542,26 @@ describe("UI: Summary screen", () => {
 
   it("stays useful without a manifest", () => {
     const v = view({ files: [file("a.ts"), file("b.ts", true)], threads: [thread({ target: { type: "review" } })] });
-    const html = summaryHTML(ctx(v, { block: (t) => (t.type === "review" ? '<div class="tblock">T1</div>' : "") }));
+    const html = summaryHTML(ctx(v));
     expect(html).toContain("<b>For you:</b>");
     expect(html).toContain("Why: users asked.");
     expect(html).toContain("No manifest");
     expect(html).toContain("1/2 viewed");
     expect(html).toContain("No components described");
-    expect(html).toContain('id="b-review"');
-    expect(html).toContain('<div class="tblock">T1</div>');
+  });
+
+  it("shows no Whole review section, whatever the threads on the whole review", () => {
+    const block = (t: ThreadTarget) => (t.type === "review" ? '<div class="tblock">T1</div>' : "");
+    for (const status of ["open", "resolved"] as const) {
+      const v = view({ threads: [thread({ target: { type: "review" }, status })] });
+      for (const m of [undefined, manifest({ components, attention })]) {
+        const html = summaryHTML(ctx(m ? { ...v, manifest: m } : v, { block }));
+        expect(html).not.toContain('id="b-review"');
+        expect(html).not.toContain("<h2>Whole review</h2>");
+        expect(html).not.toContain('<div class="tblock">T1</div>');
+        // Writing a thread on the whole review stays possible.
+        expect(html).toContain("Comment on the whole review");
+      }
+    }
   });
 });
