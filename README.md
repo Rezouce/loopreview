@@ -69,7 +69,11 @@ lr serve          # opens http://127.0.0.1:4747
   itself (folded: they ask nothing of you), a reading path through the
   manifest's components with the files you viewed, and what each reviewer checked in their
   latest round (ran the tests, drove the UI in a browser, read the code…), marked "older code"
-  when the code changed since. A step opens that component in the Code
+  when the code changed since, then the Verification block: the owner's proofs that the change
+  works (before/after screenshots, a test red on the base and green on the branch, a command run
+  end to end), each with the reviewers who reproduced it and a Comment button, and the project
+  checks on one line (`✓ typecheck  ✓ build  ✓ 604 tests`) with their output folded. It warns
+  when the branch changes UI files without any screenshot. A step opens that component in the Code
   tab. The History tab has the participants, the threads, the timeline and the commits, and
   creates the PR. The Architecture tab appears when the manifest has diagrams.
 - Click a line number to comment, or drag for a range. You can also select text in the code

@@ -839,3 +839,29 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .cimg img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
 .cimg-ph { color: var(--muted); font-style: italic; }
 .dropping .main-ta, .reply.dropping .ta { border-style: dashed; border-color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, var(--background)); }
+
+/* Verification (ADR 0031): the proofs first, then the project checks on one discreet line. */
+.vproof { margin: 10px 0 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; min-width: 0; }
+.card h2 + .vproof { margin-top: 0; }
+.vph h3 { flex: 1 1 200px; }
+.vph h3 code { font-family: var(--font-mono); font-size: 12px; }
+.vbadges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.vtest { margin-top: 8px; font-size: 12px; overflow-wrap: anywhere; }
+.vruns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+@media (max-width: 560px) { .vruns { grid-template-columns: minmax(0, 1fr); } }
+.vrun { min-width: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--code-bg); }
+.vrh { font-size: 11.5px; font-weight: 700; overflow-wrap: anywhere; }
+.vrun.fail .vrh { color: var(--destructive); }
+.vrun.pass .vrh { color: var(--success); }
+.vrun .vout { margin: 4px 0 0; padding: 0; border: 0; background: none; }
+pre.vout, pre.vcmd { background: var(--code-bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; font: 11.5px/1.45 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0 0; max-height: 240px; overflow: auto; }
+.vcap { margin-top: 8px; color: var(--muted); }
+.vwarn { margin-top: 2px; font-size: 12.5px; color: var(--warning); border: 1px dashed color-mix(in srgb, var(--warning) 50%, transparent); border-radius: 7px; padding: 6px 10px; }
+.vchecks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); }
+.vchecks.first { border-top: 0; padding-top: 0; margin-top: 8px; }
+.vck i { font-style: normal; font-weight: 700; color: var(--success); }
+.vck.fail { color: var(--destructive); }
+.vck.fail i { color: var(--destructive); }
+.vwhere { margin-left: auto; }
+.vchout { margin-top: 8px; }
+.vchone { margin-top: 8px; font-size: 12.5px; overflow-wrap: anywhere; }

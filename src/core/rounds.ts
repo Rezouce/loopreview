@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { sameActor } from "./approval.ts";
 import { draftsOf as threadDrafts } from "./turn.ts";
 import type {
-  Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, ManifestVersion, Review, Round, RoundCheck, RoundScope, Thread, ThreadStatus, Uid, Verdict,
+  Actor, AttentionReply, Comment, CommentAction, Kind, Manifest, ManifestVersion, ProofReproduction, Review, Round, RoundCheck, RoundScope, Thread, ThreadStatus, Uid, Verdict,
 } from "./model.ts";
 
 const ALPHABET = "abcdefghijklmnopqrstuvwxyz234567";
@@ -168,6 +168,7 @@ export interface RoundInput {
   replies?: NewReply[];
   attention?: AttentionReply[];
   checks?: RoundCheck[];
+  reproduced?: ProofReproduction[];
 }
 
 export interface WrittenRound {
@@ -231,6 +232,7 @@ export function writeRound(r: Review, input: RoundInput, at = iso()): WrittenRou
       ...(scope ? { scope } : {}),
       ...(input.attention?.length ? { attention: input.attention } : {}),
       ...(input.checks?.length ? { checks: input.checks } : {}),
+      ...(input.reproduced?.length ? { reproduced: input.reproduced } : {}),
     }),
   );
 

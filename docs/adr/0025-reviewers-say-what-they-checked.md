@@ -38,3 +38,8 @@ names what was read, run or opened in each.
 
 An earlier `lr` reads a snapshot round with `checks` and ignores the field, as it reads the rest of the round; a
 `checks` entry this machine cannot read (an unknown `how`) is dropped, never the round (ADR 0011).
+
+## Amended by ADR 0031
+
+A reviewer's round also takes `reproduced`, the owner's proofs it reproduced (or failed to), validated
+like `checks`. The proofs and their reproductions are shown in the Summary's Verification block.

@@ -64,8 +64,8 @@ The owner's round: it fixes a revision to review and, optionally, a new manifest
 The branch head (and its merge-base) frozen by a publication; it is what reviewers read.
 
 **Manifest**:
-The owner's description of the branch: summary, details, attention points, media, components,
-diagrams, symbols and their tests.
+The owner's description of the branch: summary, details, attention points, media, proofs, project
+checks, components, diagrams, symbols and their tests.
 
 **Summary**:
 What the branch changes for the user, in 2 or 3 sentences without code: the lead of the review.
@@ -105,6 +105,23 @@ required)" in the risk line, and "Not asked" in the point's fold.
 **Media**:
 A screenshot or video in the manifest, with a before side, an after side or both. Two images are
 compared in one view (toggle, or a slider when they have the same size).
+
+**Proof**:
+Evidence in the manifest that the change works, with a title that says what it proves: a media item
+(before/after), a test that fails on the base and passes on the branch, or a command run end to end.
+A media item no proof refers to is shown as a media proof. Shown first in the Summary's Verification
+block.
+_Avoid_: calling a reviewer's check a proof (the owner provides proofs, reviewers reproduce them)
+
+**Reproduced**:
+A reviewer ran or looked at a proof and it held; they list it in their round's `reproduced`, or say it
+failed with a note. A proof nobody reproduced reads "not reproduced"; one with a thread not resolved
+yet reads "challenged".
+
+**Project checks**:
+The checks the owner ran on the published commit (typecheck, build, tests), listed in the manifest's
+`checks` with their result and shown on one line under the proofs.
+_Avoid_: confusing them with a reviewer's checks (what a reviewer checked in their round)
 
 **Empty screenshot**:
 An image of one uniform or nearly uniform color, usually captured before the page drew. `lr publish`

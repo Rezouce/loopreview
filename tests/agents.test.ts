@@ -439,6 +439,46 @@ describe("lr publish: reviewer", () => {
     const copy = reviewFromSnapshot(9, parseSnapshot(files, s.media));
     expect(copy.rounds.find((x) => x.uid === round.uid)!.checks).toEqual(checks);
   });
+
+  it("stores the proofs a reviewer reproduced, refuses unknown ones, and lists them in the contexts and snapshots", () => {
+    const proofs = [
+      { id: "red-green", kind: "test", title: "The export keeps the accents", test: { path: "tests/csv.test.ts", name: "keeps accents" }, base: { result: "fail", output: "Expected é" }, head: { result: "pass" } },
+      { id: "e2e", kind: "command", title: "lr export runs end to end", command: "lr export --csv", output: "12 rows" },
+    ];
+    const c = create({ title: "Export CSV", autoApprove: true, manifest: { ...manifest, proofs, checks: [{ name: "tests", result: "pass", summary: "12 tests" }] } });
+    const r = join_(c);
+    const before = buildContext(reviews, r);
+    expect(before.markdown).toContain("## Proofs (2)");
+    expect(before.markdown).toContain("- **red-green** (test): The export keeps the accents · not reproduced · you: to reproduce");
+    expect(before.markdown).toContain("Project checks reported by the owner: ✓ 12 tests");
+    expect(before.data.next.example).toMatchObject({ reproduced: ["red-green", { proof: "e2e", result: "failed" }] });
+
+    const errs = issues(() => publish(r, { publication: 1, verdict: "approve", reproduced: ["nope", { proof: "e2e", result: "failed" }, "red-green", "red-green"] }));
+    expect(errs.map((e) => e.path)).toEqual(["reproduced[0]", "reproduced[1].note", "reproduced[3]"]);
+    expect(errs[0]!.message).toBe('unknown proof "nope" (proofs of this publication: red-green, e2e)');
+    expect(issues(() => publish(ownerRef(c), { reproduced: [] }))).toEqual([{ path: "reproduced", message: "reviewers only; this key is the owner's" }]);
+
+    publish(r, { publication: 1, verdict: "approve", reproduced: ["red-green", { proof: "e2e", result: "failed", note: "lr export is not a command" }] });
+    const round = reviews.get(c.review.id).rounds.at(-1)!;
+    expect(round.reproduced).toEqual([
+      { id: "red-green", title: "The export keeps the accents", result: "reproduced" },
+      { id: "e2e", title: "lr export runs end to end", result: "failed", note: "lr export is not a command" },
+    ]);
+    const owner = buildContext(reviews, ownerRef(c)).markdown;
+    expect(owner).toContain('Proofs:\n\n- **reproduced** proof red-green ("The export keeps the accents")\n- **failed to reproduce** proof e2e ("lr export runs end to end"): lr export is not a command');
+    expect(owner).toContain("- **red-green** (test): The export keeps the accents · reproduced by reviewer 1");
+    expect(owner).toContain("- **e2e** (command): lr export runs end to end · not reproduced · failed for reviewer 1");
+
+    const s = exportReview(reviews.get(c.review.id));
+    const files = snapshotFiles(s);
+    const path = [...files.keys()].find((p) => files.get(p)!.includes('"reproduced"'))!;
+    const raw = JSON.parse(files.get(path)!);
+    raw.reproduced.push({ id: "x", result: "guessed" });
+    files.set(path, JSON.stringify(raw));
+    const copy = reviewFromSnapshot(9, parseSnapshot(files, s.media));
+    expect(copy.rounds.find((x) => x.uid === round.uid)!.reproduced).toEqual(round.reproduced);
+    expect(copy.manifests.at(-1)!.data.proofs).toEqual(proofs);
+  });
 });
 
 describe("approval", () => {
@@ -969,7 +1009,7 @@ describe("general threads (@review)", () => {
     expect(errs).toEqual(expect.arrayContaining([
       {
         path: "comments[0].target",
-        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node> (got: "@reviews")',
+        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id> or @node:<diagram>/<node> (got: "@reviews")',
       },
       { path: "comments[1].path", message: "not applicable to a comment with a target (whole review or manifest)" },
       { path: "comments[2]", message: "path and line (code) or target (@review for the whole review, or a manifest block) required" },

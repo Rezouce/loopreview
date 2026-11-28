@@ -8,7 +8,11 @@ format, not its content: reviewers judge whether it is true.
 - Always a `summary`: what changes for the user, in 2 or 3 sentences, with no code. Put how
   it is built in `details`. See "Writing for a human" below.
 - When there is UI: a before and after screenshot of each screen touched, and a video for a
-  transition or a flow.
+  transition or a flow. The Summary warns the human when the branch changes UI files and has no
+  screenshot.
+- Proofs that the change works (`proofs`): the before/after of a UI change, and for a bug fix a test
+  that fails on the base and passes on the branch. See "Proofs and project checks" below.
+- The project checks you ran before publishing (`checks`): typecheck, build, tests, with their result.
 - When the branch touches more than a few files: the components and at least one diagram.
 - In a `code` review: one symbol per function, method or class added or changed, with its tests
   and one explanation per test. Top-level code (a script) is a symbol too: name it after the
@@ -38,6 +42,22 @@ A `code` review needs at least one commit.
     { "id": "article-page", "title": "Article page", "caption": "The list under the article.",
       "before": "shots/article-before.png", "after": "shots/article-after.png" },
     { "id": "post-comment", "title": "Post a comment", "after": "shots/post-comment.webm" }
+  ],
+  "proofs": [
+    { "id": "comments-shown", "kind": "media", "title": "Comments are listed under the article", "media": "article-page" },
+    { "id": "empty-comment", "kind": "test", "title": "An empty comment is refused with 400",
+      "test": { "path": "tests/comments.test.ts", "name": "rejects an empty comment" },
+      "base": { "result": "fail", "output": "Expected 400
+Received 201" },
+      "head": { "result": "pass", "output": "1 passed (12 ms)" } },
+    { "id": "post-e2e", "kind": "command", "title": "Posting through the API stores the comment",
+      "command": "curl -s -X POST localhost:3000/articles/1/comments -d text=hi", "output": "{\"id\": 12, \"text\": \"hi\"}" }
+  ],
+  "checks": [
+    { "name": "typecheck", "command": "npm run typecheck", "result": "pass" },
+    { "name": "build", "command": "npm run build", "result": "pass" },
+    { "name": "tests", "command": "npx vitest run", "result": "pass", "summary": "604 tests", "output": "Test Files 40 passed (40)
+Tests 604 passed (604)" }
   ],
   "components": [
     { "id": "comments", "name": "Comments", "status": "added", "description": "Model, service and routes.",
@@ -126,6 +146,16 @@ first sentences, become the lead and the rest is folded.
   10 MB and refuses above 100 MB, and warns about an empty PNG (one uniform color). Once published,
   paths become media ids in the manifest of your context: send them back unchanged to keep the media.
   See "Useful screenshots" below.
+- `proofs[]`: `id`, `kind` and `title` are required; at most 12. `title` says in one line (200
+  characters at most) what the proof shows. By `kind`:
+  - `media`: `media` is the `id` of an item of `media[]`, and an item has at most one proof. A
+    media item no proof refers to is still shown in the block, as a proof titled like the item.
+  - `test`: `test` (`path` and `name`, as the runner prints it), then `base` and `head`, each with
+    `result` (`pass` or `fail`) and an optional `output` excerpt.
+  - `command`: `command`, and an optional `output` excerpt.
+  Outputs are excerpts of 2000 characters at most: the relevant lines, not the whole log.
+- `checks[]`: `name` (unique) and `result` (`pass` or `fail`) are required; `command`, `summary`
+  (what the line shows in place of the name, like "604 tests") and `output` are optional; at most 12.
 - `components[]`: `id`, `name` and `status` (`added`, `modified`, `removed`) are required. The
   order is the reading order, dependencies first. `files` holds glob patterns relative to the
   repository root (`*` and `?` within a folder, `**` across folders). A file goes in the first
@@ -156,3 +186,24 @@ change can be seen in it at a glance:
   warns about an empty PNG; take it again, do not publish a blank image.
 - One item per screen or state, with a caption that says what to look at. A flow or a transition is a
   video (webm or mp4), not a series of screenshots.
+
+## Proofs and project checks
+
+The Summary's Verification block shows your proofs first, then your project checks on one line
+(`✓ typecheck  ✓ build  ✓ 604 tests`), their output folded. Evidence convinces a human faster than
+prose:
+
+- A UI change: the before/after of each screen (`media`), each referred to by a `media` proof whose
+  title says what to see.
+- A bug fix: a test that fails on the base and passes on the branch. Run it on both (`git stash` is
+  not needed: check out the base in a worktree, copy the test in), and paste the relevant lines of
+  each output.
+- A behaviour hard to test: a command run end to end, with the lines of its output that show it works.
+
+Run the project checks (typecheck, build, the test suite) on the commit you publish, and report each
+one honestly: a failing check is `"result": "fail"` with its output, never left out.
+
+Reviewers reproduce each proof and say so in their round; the block shows "reproduced by <name>", or
+"not reproduced" when nobody did. A thread on a proof (`@proof:<id>`) marks it "challenged" until it
+is resolved: answer it like any other thread. Changing a proof's `title` asks the reviewers to
+reproduce it again.

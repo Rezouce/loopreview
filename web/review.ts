@@ -1,4 +1,4 @@
-import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
+import type { CommentAction, FileView, Kind, LinePosition, ProofReproduction, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { roundsUsed, sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { targetExists, toTarget } from "../src/core/manifest.ts";
@@ -1324,6 +1324,12 @@ export function mountReview(
     });
   }
 
+  function reproducedHTML(list: ProofReproduction[]) {
+    return `<ul class="chks">${list
+      .map((p) => `<li><span class="pill ${p.result === "reproduced" ? "k-ok" : "k-fix"}">${p.result === "reproduced" ? "reproduced" : "not reproduced"}</span><span class="cwhat">${esc(p.title)}${p.note ? `<span class="cres"> → ${esc(p.note)}</span>` : ""}</span></li>`)
+      .join("")}</ul>`;
+  }
+
   function roundHTML(x: Round) {
     const arch = x.scope === "architecture";
     const what =
@@ -1336,6 +1342,7 @@ export function mountReview(
       <span class="mut">${plural(x.threadIds.length, "comment")} · ${plural(x.commentRefs.length, "reply", "replies")} · revision ${x.revision} · ${ago(x.at)}</span>
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
       ${x.checks?.length ? checksListHTML(x.checks) : ""}
+      ${x.reproduced?.length ? reproducedHTML(x.reproduced) : ""}
       ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body, mediaUrl)}</div>` : ""}
       ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }

@@ -55,3 +55,8 @@ view, slider), and only when that body's HTML fingerprint changes. The item's ti
 an open comment and a playing video elsewhere are left alone. A pair with a video does not depend on the
 image's size, so loading its image redraws nothing unless the image is empty. Switching sides redraws the
 same body and keeps the focus on the button pressed.
+
+## Amended by ADR 0031
+
+The media items are shown in the Summary's Verification block, as media proofs, in place of their own card.
+The comparator itself is unchanged.

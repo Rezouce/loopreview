@@ -8,7 +8,8 @@ import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
 import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
 import { checkedRows, checksCardHTML } from "./checks.ts";
-import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
+import { type MediaState, refHTML, staleBanner } from "./overview.ts";
+import { verificationHTML } from "./verification.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
 import { ICON_C, STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
@@ -580,8 +581,8 @@ export function summaryHTML(ctx: SummaryCtx): string {
   const side = `<div class="scol">${pathHTML(ctx, readingPath(v))}${checksCardHTML(checkedRows(v), ctx.folds)}</div>`;
   parts.push(att ? `<div class="sgrid"><div class="scol">${att}</div>${side}</div>` : side);
 
-  const media = m?.media ?? [];
-  if (media.length) parts.push(mediaCardHTML(media, ctx.block, ctx.mediaUrl, ctx.media));
+  // The proofs that the change works, then the project checks (ADR 0031): the media items are shown here, as proofs.
+  parts.push(verificationHTML({ view: v, block: ctx.block, mediaUrl: ctx.mediaUrl, media: ctx.media, folds: ctx.folds }));
   if (ctx.hasDiagrams) {
     parts.push(`<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`);
   }
