@@ -252,6 +252,7 @@ function renderContext(d: ContextData): string {
       `revision ${d.published.revision} (${short(d.published.head)})`,
   );
   o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
+  o.push(`- User's approval: ${s.autoApprove ? "not needed (auto-approved: the user said they will not review)" : "required"}`);
   o.push(`- Human decision: ${s.needsHuman ?? "none"}`);
   if (d.you.role === "reviewer") o.push(`- Reviewers: ${d.reviewers.length ? d.reviewers.map(verdictLabel).join("; ") : "none"}`);
   o.push(`- Unpublished commits: ${s.unpublishedCommits}`);
@@ -378,9 +379,18 @@ function ownerNext(
   if (s.readyForPr && (human || !userAsks)) {
     const text = human
       ? "The review is ready for the PR. Create it (the branch must be pushed):"
-      : "The agents approved. Send the user the Web UI link so they can review in turn. " +
-        "Once they approve or tell you to go on, create the PR (the branch must be pushed):";
+      : "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):";
     return { text, command: `lr create-pr --key ${k}`, file: null, example: null };
+  }
+  if (s.awaitingUser && !userAsks) {
+    return {
+      text:
+        "The agents approved: the PR now waits for the user's approval. Send the user the Web UI link so they can review in turn, " +
+        "then end your turn: their round notifies you. If they tell you instead that they will not review, run:",
+      command: `lr auto-approve --key ${k}`,
+      file: null,
+      example: null,
+    };
   }
   if (s.needsHuman) {
     return {

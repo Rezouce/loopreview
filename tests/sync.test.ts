@@ -338,6 +338,20 @@ describe("participants and relaunch", () => {
   const rev1: Participant = { pid: "prevaprevb", role: "reviewer", name: "reviewer 1", agent: true, joinedAt: at(1) };
   const rev2: Participant = { pid: "prevcprevd", role: "reviewer", name: "reviewer 2", agent: true, joinedAt: at(2) };
 
+  it("shares the auto-approval, and the latest change of it wins", () => {
+    const a = review();
+    a.autoApprove = true;
+    a.metaAt = at(5);
+    const s = parseSnapshot(snapshotFiles(snap(a)));
+    expect(s.review.autoApprove).toBe(true);
+    expect(reviewFromSnapshot(3, s).autoApprove).toBe(true);
+    expect(parseSnapshot(snapshotFiles(snap(review()))).review).not.toHaveProperty("autoApprove");
+    const b = review();
+    b.metaAt = at(9);
+    mergeInto(a, parseSnapshot(snapshotFiles(snap(b))));
+    expect(a.autoApprove).toBeUndefined();
+  });
+
   it("exports participants and the relaunch, with the authors' pid", () => {
     const a = review();
     a.participants = [rev1, owner];

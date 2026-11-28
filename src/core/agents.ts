@@ -1,5 +1,5 @@
 import {
-  lastPublication, limitedPublications, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
+  humanVerdict, lastPublication, limitedPublications, ownerOf, publicationScope, publications, publishedRevision, reviewersOf,
 } from "./approval.ts";
 import * as g from "./git.ts";
 import { ATTENTION_LABEL, formatIssues, parseTarget, TARGET_SYNTAX, type ManifestIssue } from "./manifest.ts";
@@ -24,10 +24,10 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 const show = (v: unknown) => (v === undefined ? "missing" : JSON.stringify(v));
 const iso = () => new Date().toISOString();
 
-const CREATE_FIELDS = ["title", "base", "description", "manifest"];
+const CREATE_FIELDS = ["title", "base", "description", "autoApprove", "manifest"];
 const OWNER_FIELDS = ["manifest", "replies", "message"];
 const REVIEWER_FIELDS = ["publication", "verdict", "body", "comments", "replies"];
-const CREATE_ONLY = ["title", "base", "description"];
+const CREATE_ONLY = ["title", "base", "description", "autoApprove"];
 const REVIEWER_ONLY = ["publication", "verdict", "body", "comments"];
 const OWNER_ONLY = ["manifest", "message"];
 
@@ -167,6 +167,9 @@ export class Agents {
     const description = issues.text(o, "description", "description", false) ?? "";
     const baseGiven = issues.text(o, "base", "base", false)?.trim();
     if (o.manifest === undefined) issues.add("manifest", "required: the review's manifest (at least version and review)");
+    if (o.autoApprove !== undefined && typeof o.autoApprove !== "boolean") {
+      issues.add("autoApprove", `expected true or false (got: ${show(o.autoApprove)}): true only when the user said they will not review`);
+    }
 
     const head = g.currentBranch(this.root);
     if (!head) throw new ReviewError("HEAD is detached: switch to the branch to review (git switch <branch>), then run lr publish again.");
@@ -203,6 +206,7 @@ export class Agents {
     const actor = actorOf(participant);
     const review = this.reviews.create({ base: base!, head, title: title!.trim(), description: description.trim(), author: actor }, (r) => {
       r.participants.push(participant);
+      if (o.autoApprove === true) r.autoApprove = true;
       const data = importMedia(manifest!, input.baseDir, this.store.mediaDir(r.id));
       writeRound(r, { author: actor, role: "author", verdict: "comment", body: "", revision: 1, manifest: data, scope: publicationScope }, now);
     });
@@ -528,6 +532,14 @@ export class Agents {
     return this.key(ref.key);
   }
 
+  /** The user said they will not review (on), or changed their mind (off). */
+  autoApprove(ref: KeyRef, undo: boolean): Review {
+    if (ref.participant.role !== "owner") throw new ReviewError("auto-approve is for the owner only, when the user says they will not review.", 403);
+    if (ref.review.state !== "open") throw new ReviewError(`Review #${ref.review.id} is closed.`, 409);
+    if (!!ref.review.autoApprove === !undo) throw new ReviewError(`Review #${ref.review.id} is already ${undo ? "waiting for the user's approval" : "auto-approved"}.`, 409);
+    return this.reviews.setAutoApprove(ref.review.id, !undo);
+  }
+
   close(ref: KeyRef, undo: boolean): Review {
     if (ref.participant.role !== "owner") throw new ReviewError("close is for the owner only: a reviewer who stops reviewing uses lr stop-reviewing.", 403);
     const want = undo ? "open" : "closed";
@@ -565,7 +577,8 @@ export function prBody(r: Review, s: ReviewSummary): string {
   const resolved = s.counts.resolved;
   parts.push(
     `---\nReviewed locally with LoopReview: ${n} publication${n === 1 ? "" : "s"}, ${resolved} thread${resolved === 1 ? "" : "s"} resolved` +
-      (s.approvedBy.length ? `, approved by ${s.approvedBy.join(", ")}.` : "."),
+      (s.approvedBy.length ? `, approved by ${s.approvedBy.join(", ")}.` : ".") +
+      (r.autoApprove && humanVerdict(r)?.verdict !== "approve" ? " Auto-approved: the user did not review it." : ""),
   );
   return parts.join("\n\n");
 }

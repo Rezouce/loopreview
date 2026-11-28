@@ -50,6 +50,7 @@ export const COMMAND_OPTIONS = {
   resume: { key: { type: "string" }, notify: { type: "string" } },
   "stop-reviewing": { key: { type: "string" } },
   close: { key: { type: "string" }, undo: { type: "boolean" } },
+  "auto-approve": { key: { type: "string" }, undo: { type: "boolean" } },
   "create-pr": { key: { type: "string" }, "dry-run": { type: "boolean" } },
   "install-skills": { global: { type: "boolean" }, local: { type: "boolean" }, dir: { type: "string" }, for: { type: "string" } },
   "self-update": { force: { type: "boolean" } },
@@ -325,6 +326,21 @@ const COMMANDS: Record<string, Handler> = {
       `You are no longer reviewing review #${ref.review.id} ("${ref.participant.name}"). Your key now only accepts lr resume.\n` +
         deliveryLines(notifications) +
         (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : ""),
+    );
+  },
+
+  "auto-approve"(args, ctx) {
+    const { values, positionals } = parse(args, COMMAND_OPTIONS["auto-approve"]);
+    noPositionals(positionals, "lr auto-approve --key K [--undo]");
+    const r = ctx.agents.autoApprove(ctx.agents.key(values.key), !!values.undo);
+    const s = ctx.reviews.summary(r);
+    if (values.json) return json(ctx, { ...s, autoApprove: !!r.autoApprove });
+    ctx.io.out(
+      (r.autoApprove
+        ? `Review #${r.id} is auto-approved: the agents' approval is enough for the PR. The user can still comment or request changes.
+`
+        : `Review #${r.id} waits for the user's approval again.
+`) + stateLines(s),
     );
   },
 

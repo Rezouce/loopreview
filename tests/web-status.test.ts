@@ -40,6 +40,8 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   approvedBy: [],
   needsHuman: null,
   readyForPr: false,
+  awaitingUser: false,
+  autoApprove: false,
   notReady: null,
   notReadyReasons: [],
   owner: { pid: "pppppppppp", name: "owner" },
@@ -120,6 +122,15 @@ describe("UI: review state banners", () => {
     const behind = bannersHTML(view({ summary: { branchBehind: true } }), noLink);
     expect(titles(behind)).toEqual(["Local branch behind"]);
     expect(behind[0]).toContain("git merge --ff-only 11111111");
+  });
+
+  it("tells the user it is their turn once the agents approved, and says when the PR did not need them", () => {
+    const user = [{ code: "user" as const, text: "no approval from the user yet" }];
+    const turn = bannersHTML(view({ summary: { approvedBy: ["reviewer 1"], awaitingUser: true, notReadyReasons: user } }), noLink);
+    expect(titles(turn)).toEqual(["Your turn"]);
+    expect(turn[0]).toContain("The agents approved (reviewer 1). The PR now waits for your approval");
+    const auto = bannersHTML(view({ summary: { readyForPr: true, notReady: null, approvedBy: ["reviewer 1"], autoApprove: true } }), noLink);
+    expect(auto[0]).toContain("Approved by reviewer 1 (auto-approved: the user's approval was not required).");
   });
 
   it('offers "Create PR" when the review is ready', () => {

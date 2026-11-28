@@ -160,10 +160,13 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
       banner(
         "success",
         "Ready for PR",
-        `Approved by ${esc(s.approvedBy.join(", "))}. Create it from here, or let the owner do it with <code class="mono">lr create-pr --key &lt;key&gt;</code>.`,
+        `Approved by ${esc(s.approvedBy.join(", "))}${s.autoApprove ? " (auto-approved: the user's approval was not required)" : ""}. ` +
+          `Create it from here, or let the owner do it with <code class="mono">lr create-pr --key &lt;key&gt;</code>.`,
         `<span class="sp"></span><button class="btn sm pri" data-act="pr-open" ${o.busy ? "disabled" : ""}>Create PR…</button>`,
       ),
     );
+  } else if (s.awaitingUser) {
+    out.push(banner("info", "Your turn", `The agents approved (${esc(s.approvedBy.join(", "))}). The PR now waits for your approval: approve, or request changes.`));
   } else if (s.approvedBy.length) {
     const rest = otherReasons(v);
     out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but not ready yet${rest.length ? `: ${esc(rest.join("; "))}` : " (see above)"}.`));

@@ -9,6 +9,8 @@ Owner (the agent that writes the code)
                                    Publishes: new manifest and/or replies to threads, and the commits made
                                    since. --branch attaches the review to the current branch
   close --key K [--undo]           Abandons the review, or reopens it
+  auto-approve --key K [--undo]    The user said they will not review: the agents' approval is enough
+                                   for the PR (--undo: wait for the user's approval again)
   create-pr --key K [--dry-run]    Creates the GitHub pull request (gh) when the review is ready, then pushes the review
 
 Reviewer

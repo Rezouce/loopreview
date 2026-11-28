@@ -145,6 +145,7 @@ export function decide(
     if (waitingFor.length) reasons.push({ code: "waiting", text: `waiting for approval from ${names(waitingFor)}` });
     if (counts.blocking) reasons.push({ code: "blocking", text: plural(counts.blocking, "blocking thread") });
     if (counts.disputed) reasons.push({ code: "disputed", text: plural(counts.disputed, "disputed thread") });
+    if (!r.autoApprove) reasons.push({ code: "user", text: "no approval from the user yet" });
   }
   reasons.push(...always);
 
@@ -155,7 +156,7 @@ export function decide(
     else if (gaveUp.length && human?.verdict !== "changes") {
       const why = (x: ReviewerInfo) => (x.state === "unreachable" ? `${x.name} is unreachable` : `${x.name} stopped`);
       needsHuman = `no consensus: ${gaveUp.map(why).join(", ")} without approving`;
-    } else if (limitedPublications(r) >= r.maxRounds && reasons.length) needsHuman = `limit of ${r.maxRounds} publication${r.maxRounds === 1 ? "" : "s"} reached`;
+    } else if (limitedPublications(r) >= r.maxRounds && reasons.some((x) => x.code !== "user")) needsHuman = `limit of ${r.maxRounds} publication${r.maxRounds === 1 ? "" : "s"} reached`;
   }
   return result(reasons, needsHuman);
 }

@@ -50,7 +50,7 @@ const ok = async (...argv: string[]) => {
   return res;
 };
 
-async function create(payload: unknown = { title: "Export CSV", manifest }) {
+async function create(payload: unknown = { title: "Export CSV", autoApprove: true, manifest }) {
   return (await ok("publish", "--file", file(payload), "--notify", NOTIFY, "--json")).json() as { key: string; uid: string; id: number };
 }
 
@@ -64,7 +64,7 @@ describe("CLI", () => {
     for (const old of ["open", "list", "show", "describe", "diff", "comment", "reply", "resolve", "reopen", "submit", "threads", "feedback", "wait", "push", "pull", "link", "pr", "guide"]) {
       const res = await lr(repo.dir, old);
       expect(res.code, old).toBe(2);
-      expect(res.err).toContain(`Unknown command: ${old}. Commands: publish, start-reviewing, resume, stop-reviewing, close, create-pr, install-skills`);
+      expect(res.err).toContain(`Unknown command: ${old}. Commands: publish, start-reviewing, resume, stop-reviewing, close, auto-approve, create-pr, install-skills`);
     }
     expect((await lr(repo.dir, "publish", "--file", "x.json", "--as", "codex")).code).toBe(2);
     expect((await lr(repo.dir, "resume", "--human")).code).toBe(2);
@@ -288,6 +288,15 @@ describe("CLI", () => {
     expect(notReady.err).toContain("is not ready for PR: no reviewer");
     const reviewer = await join_(owner.uid);
     await ok("publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "approve" }));
+    const waiting = await ok("resume", "--key", owner.key, "--json");
+    expect(waiting.json().summary).toMatchObject({ readyForPr: false, awaitingUser: true, autoApprove: false, notReady: "no approval from the user yet" });
+    expect(waiting.json().next).toMatchObject({ command: `lr auto-approve --key ${owner.key}` });
+    expect(waiting.json().next.text).toContain("Send the user the Web UI link");
+    expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err).toContain("is not ready for PR: no approval from the user yet");
+    expect((await lr(repo.dir, "auto-approve", "--key", reviewer)).err).toContain("for the owner only");
+    expect((await ok("auto-approve", "--key", owner.key)).out).toContain("is auto-approved: the agents' approval is enough for the PR");
+    expect((await lr(repo.dir, "auto-approve", "--key", owner.key)).err).toContain("already auto-approved");
+    expect((await ok("resume", "--key", owner.key)).out).toContain("- User's approval: not needed (auto-approved");
     repo.write("src/csv.ts", lines(21));
     repo.commit("not published");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err).toContain("1 commit not yet published by the owner");
@@ -296,7 +305,7 @@ describe("CLI", () => {
     expect(dry.out).toContain('gh pr create --base main --head feat/csv --title "Export CSV" --body-file <body>');
     expect(dry.out).toContain(
       "For the accountants.\n\nExports the list in CSV format.\n\n### Attention points\n\n- **Breaking**: The separator becomes a comma. (`csv`)\n\n" +
-        "---\nReviewed locally with LoopReview: 1 publication, 0 threads resolved, approved by reviewer 1.",
+        "---\nReviewed locally with LoopReview: 1 publication, 0 threads resolved, approved by reviewer 1. Auto-approved: the user did not review it.",
     );
     expect(dry.out).toContain("the branch feat/csv is not pushed");
     expect((await lr(repo.dir, "create-pr", "--key", owner.key)).err).toContain("git push -u origin feat/csv");

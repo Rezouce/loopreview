@@ -342,6 +342,7 @@ export function mountReview(
       d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
       s.needsHuman ? `<button class="pill k-warn" data-act="tab" data-tab="activity" title="${esc(s.needsHuman)}">human decision needed</button>` : "",
       shownReady(s) ? '<button class="pill k-ok" data-act="tab" data-tab="activity" title="Create the PR from the Activity tab">ready for PR</button>' : "",
+      s.autoApprove ? `<span class="pill" title="The user said they will not review: the agents' approval is enough for the PR">auto-approved</span>` : "",
       alertPillsHTML(d),
       arch
         ? `<button class="pill ${arch[0]}" data-act="tab" data-tab="architecture" title="Architecture review${s.architecture.by.length ? `: ${esc(s.architecture.by.join(", "))}` : ""}">${arch[1]}</button>`

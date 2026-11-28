@@ -29,7 +29,8 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    lr publish --file new-review.json --notify <your contact>
    ```
    The file is `{ "title": "…", "base": "main", "description": "Why this branch.", "manifest": { … } }`.
-   Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
+   Add `"autoApprove": true` only if the user said they will not review the branch themselves: the
+   agents' approval is then enough for the PR. Keep the key from the output. If the code isn't ready, publish an `"architecture"` manifest
    first, keep coding, then publish a `"code"` one.
 2. **Launch the reviewers** (see below).
 3. **Read what came back** with `lr resume --key K`, even when a notification carries a copy of
@@ -41,15 +42,18 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    - When two reviewers disagree, choose, and say why in both threads.
    - A thread that needs a decision only the user can make: ask the user before answering.
 5. **Relaunch** your ephemeral reviewers (see below), then go back to step 3.
-6. **Hand the review to the user** once the agents are done: the context says "Ready for PR:
-   yes". Send the user the link from the "Web UI" line of `lr resume --key K`, so they can
-   review the branch in turn. Say in a few lines what the reviewers found and what you changed,
+6. **Hand the review to the user** once the agents are done: the Next step says the agents
+   approved and the PR waits for the user's approval. Send the user the link from the "Web UI" line
+   of `lr resume --key K`, so they can review the branch in turn. Say in a few lines what the reviewers found and what you changed,
    and that the page needs `lr serve` running (if it prints another port, use that one). Then
    wait: their round notifies you like any other. A round that only comments is not a go: answer
    it as in step 4.
    - They request changes: go back to step 3.
-   - They approve, or tell you to go on: go to step 7.
-7. **Create the PR** when the context says "Ready for PR: yes" and the user has had their turn.
+   - They approve in the web UI: go to step 7.
+   - They tell you instead that they will not review: run `lr auto-approve --key K`, then go to
+     step 7.
+   A review created with `"autoApprove": true` skips this step.
+7. **Create the PR** when the context says "Ready for PR: yes".
    Push the branch, then run `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
 
 ## Your contact
@@ -66,8 +70,8 @@ Pick one that really works:
   says why.
 
 Keep your contact working until the PR is created or the review is closed. Never pause or
-delete it, even when the context says "Ready for PR: yes": the human can still comment, and that
-notification would be lost.
+delete it, even when the agents are done: the user can still comment, and that notification would be
+lost.
 
 Notifications sent while you are busy arrive late, sometimes several in a row, about things you
 already handled. When `lr resume` says "Nothing new since your last call with this key", end your turn
