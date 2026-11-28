@@ -142,10 +142,10 @@ describe("threadListHTML", () => {
   it("folds the resolved threads that do not fit, and unfolds them", () => {
     const threads = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => thread(id, "resolved", reviewer)).concat([thread(9, "open", reviewer), thread(10, "open", reviewer)]);
     const folded = threadListHTML({ ...base, threads });
-    expect(rows(folded)).toEqual([9, 10, 3, 4, 5, 6, 7, 8]);
-    expect(folded).toContain("2 more resolved threads");
+    expect(rows(folded)).toEqual([9, 10, 4, 5, 6, 7, 8]);
+    expect(folded).toContain("3 more resolved threads");
     expect(folded).not.toContain("resolveds");
-    expect(rows(threadListHTML({ ...base, threads, showResolved: true }))).toEqual([9, 10, 3, 4, 5, 6, 7, 8, 1, 2]);
+    expect(rows(threadListHTML({ ...base, threads, showResolved: true }))).toEqual([9, 10, 4, 5, 6, 7, 8, 1, 2, 3]);
     expect(rows(threadListHTML({ ...base, threads, filter: "resolved" }))).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
   });
 
@@ -179,9 +179,16 @@ describe("visibleThreads", () => {
     expect(ids(visibleThreads(list, 3))).toEqual({ shown: [1, 2, 3], folded: [] });
   });
 
-  it("past it, keeps every unresolved thread and fills the rest with resolved ones, blocking first, then the most recent", () => {
-    const list = [t(5, "open"), t(1, "resolved", "fix"), t(2, "resolved"), t(3, "resolved"), t(4, "resolved")];
-    expect(ids(visibleThreads(list, 3))).toEqual({ shown: [5, 1, 4], folded: [2, 3] });
+  it("past it, keeps every unresolved thread and fills the rest, less the fold line, with resolved ones, blocking first, then the most recent", () => {
+    const list = [t(6, "open"), t(1, "resolved", "fix"), t(2, "resolved"), t(3, "resolved"), t(4, "resolved"), t(5, "resolved")];
+    expect(ids(visibleThreads(list, 4))).toEqual({ shown: [6, 1, 5], folded: [2, 3, 4] });
+  });
+
+  it("never folds a single thread: the fold line would take its row", () => {
+    const list = [t(1, "open"), t(2, "resolved"), t(3, "resolved"), t(4, "resolved")];
+    const { shown, folded } = visibleThreads(list, 3);
+    expect(folded.length).toBeGreaterThan(1);
+    expect(shown.length + 1).toBeLessThanOrEqual(3);
   });
 
   it("folds every resolved thread when the unresolved ones fill the budget", () => {

@@ -384,7 +384,8 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .trow.isres { opacity: 0.7; }
 .trow .tpills { flex: none; display: inline-flex; gap: 4px; }
 .trow .tk { height: 16px; padding: 0 5px; font-size: 10px; }
-.trow .tk.k-fix { background: var(--kc); border-color: var(--kc); color: #fff; }
+/* Solid only while it can still block; darkened so white 10px text keeps AA contrast in both themes. */
+.trow.isfix:not(.isres) .tk { --solid: color-mix(in srgb, var(--kc) 85%, #000); background: var(--solid); border-color: var(--solid); color: #fff; }
 .trow.isfix:not(.isres) { box-shadow: inset 2px 0 var(--destructive); }
 .trow .tid { flex: none; font-size: 12px; }
 .trow .tt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

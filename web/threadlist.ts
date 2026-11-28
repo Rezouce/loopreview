@@ -11,8 +11,8 @@ export type ThreadFilter = "all" | "waiting" | ThreadStatus;
 const FILTERS: ThreadFilter[] = ["all", "waiting", ...STATUS_ORDER];
 
 /**
- * The list shows every thread up to this many rows; past it, resolved threads fold, except those that
- * still fit in the remaining rows. Their titles are the summary of the discussion, so a finished review
+ * The list shows every thread up to this many rows; past it, resolved threads fold under one line,
+ * except those that still fit in the remaining rows. Their titles are the summary of the discussion, so a finished review
  * keeps them in sight.
  */
 export const ROWS_SHOWN = 8;
@@ -95,13 +95,13 @@ export function saveThreadFilter(me: Actor, f: ThreadFilter, storage: () => Stor
 /**
  * Which threads of a list show as rows and which fold, for the "All" filter (another filter shows its
  * whole list). Up to `ROWS_SHOWN` threads everything shows. Past it, every unresolved thread shows, and
- * the rows left go to resolved threads, blocking ones (`fix`) first, then the most recent (highest id).
- * Both lists keep the order they had in `list`.
+ * the rows left, less one for the fold line, go to resolved threads, blocking ones (`fix`) first, then
+ * the most recent (highest id). Both lists keep the order they had in `list`.
  */
 export function visibleThreads<T extends Pick<ThreadView, "id" | "status" | "kind">>(list: T[], max = ROWS_SHOWN): { shown: T[]; folded: T[] } {
   if (list.length <= max) return { shown: list, folded: [] };
   const resolved = list.filter((t) => t.status === "resolved");
-  const room = Math.max(0, max - (list.length - resolved.length));
+  const room = Math.max(0, max - 1 - (list.length - resolved.length));
   const kept = new Set([...resolved].sort((a, b) => Number(b.kind === "fix") - Number(a.kind === "fix") || b.id - a.id).slice(0, room));
   return { shown: list.filter((t) => t.status !== "resolved" || kept.has(t)), folded: resolved.filter((t) => !kept.has(t)) };
 }
