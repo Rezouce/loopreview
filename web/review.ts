@@ -1120,7 +1120,8 @@ export function mountReview(
     const key = had?.classList.contains("mslide") ? ".mslide" : had?.classList.contains("mzbadge") ? `.mzbadge[data-side="${had.dataset.side}"]` : "";
     box.dataset.fp = fp;
     box.innerHTML = html;
-    if (key) box.querySelector<HTMLElement>(key)?.focus();
+    // The control may be gone (the pair became a slider, or its image turned out empty): keep the focus in the item.
+    if (key) (box.querySelector<HTMLElement>(key) ?? box.querySelector<HTMLElement>(".mslide, button[data-act=\"lightbox\"]"))?.focus();
     probeMedia(box);
   }
 
