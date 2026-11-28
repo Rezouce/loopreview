@@ -83,8 +83,14 @@ _Avoid_: writing a process fact as a risk
 A reviewer's reply to one decision or risk in their round: verified, not verified or out of scope,
 with an optional note. Every decision and risk needs one before approve or changes; it carries over
 until the point changes. A point is identified by its kind, its level, its text and, for a decision,
-the owner's choice, so it changes when any of them changes.
+the owner's choice, so it changes when any of them changes. Answers are the agents' work: a human
+reads their state, never has to give one.
 _Avoid_: using "answer" for a reply in a thread
+
+**Not asked**:
+A point a reviewer approved or requested changes on with an lr from before answers were required:
+its missing answer is not a skipped check. The Summary says "no answer (sent before answers were
+required)".
 
 **Media**:
 A screenshot or video in the manifest, with a before side, an after side or both. Two images are
