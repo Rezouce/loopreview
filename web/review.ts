@@ -1,5 +1,5 @@
 import type { CommentAction, FileView, Kind, LinePosition, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
-import { roundsUsed, sameActor } from "../src/core/approval.ts";
+import { sameActor } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
@@ -15,12 +15,12 @@ import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gap
 import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
-import { type CompareMode, fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
+import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { generalCardHTML, noManifestHTML, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
@@ -119,7 +119,7 @@ export function mountReview(
     acting: false,
     prReturn: null as HTMLElement | null,
     lightbox: null as { shots: LightboxShot[]; i: number } | null,
-    media: { info: new Map<string, MediaInfo>(), mode: new Map<string, CompareMode>(), split: new Map<string, number>() },
+    media: { info: new Map<string, MediaInfo>(), split: new Map<string, number>() },
     arch: { mode: "changes" as DiagramMode, zoom: new Map(), sel: null } as ArchState,
     tcur: null as number | null,
     curFile: 0,
@@ -379,11 +379,14 @@ export function mountReview(
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "summary" || S.tab === "architecture") ? docScroll() : null;
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
+    // A reply or a resolve in the Whole review card re-renders the History tab: keep its scroll.
+    const historyTop = S.tab === "history" && shownTab === "history" ? ($("#activity")?.scrollTop ?? 0) : 0;
     shownTab = S.tab;
     if (S.tab === "history") {
       diffEl = null;
       body.innerHTML = `<div class="activity" id="activity"></div>`;
       renderActivity();
+      $("#activity")!.scrollTop = historyTop;
       $("#status")!.hidden = true;
     } else if (S.tab === "summary" || S.tab === "architecture") {
       diffEl = null;
@@ -451,18 +454,14 @@ export function mountReview(
     <div class="t2">
       <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${tabBtn("code", "Code", String(tot))}${
         hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
-      }${tabBtn(
-        "history",
-        "History",
-        `<span${termAttrs("round", false)}><span class="tx">rounds </span>${roundsUsed(s.reviewers)}/${s.maxRounds}</span>`,
-      )}</div>
+      }${tabBtn("history", "History", "")}</div>
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
       <span class="prog">${nv}/${tot} viewed<span class="bar"><i style="width:${tot ? (nv / tot) * 100 : 0}%"></i></span></span>
       <span class="sp"></span>
       ${viewMenuHTML({ open: S.menu, mode: d.codeGroups ? mode() : null, layout: S.layout, shown: layoutNow(), wrap: S.wrap, panel: S.panel, comments: openCount() })}`
-          : `<span class="sp"></span><span class="mut" style="font-size:11.5px">${plural(d.commits.length, "commit")}</span>${
+          : `<span class="sp"></span>${
               S.tab === "history" ? "" : '<button class="ib" data-act="help" title="Help and keyboard shortcuts (?)" aria-label="Help">?</button>'
             }`
       }
@@ -562,9 +561,7 @@ export function mountReview(
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
       <span class="sp"></span><span class="mut cstep">${esc(stepLabel(d.manifest!, id) ?? "")}</span>${
-        hasDiagrams()
-          ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>`
-          : `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the summary's reading path">Summary ↗</button>`
+        hasDiagrams() ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>` : ""
       }</div></div>`;
   }
 
@@ -1101,15 +1098,14 @@ export function mountReview(
 
   const mediaState: MediaState = {
     info: (url) => S.media.info.get(url),
-    mode: (mid) => S.media.mode.get(mid),
     split: (mid) => S.media.split.get(mid) ?? 50,
   };
 
   /**
-   * Redraws one media item's body (toggle, view, slider) when its HTML would change, and nothing else:
+   * Redraws one media item's body (side by side or slider) when its HTML would change, and nothing else:
    * a full render would take the focus from an open comment and restart a playing video.
    */
-  function redrawMedia(mid: string, focus?: string) {
+  function redrawMedia(mid: string) {
     const box = [...app.querySelectorAll<HTMLElement>("[data-mbody]")].find((b) => b.dataset.mbody === mid);
     const m = S.data?.manifest?.current.data.media?.find((x) => x.id === mid);
     if (!box || !m) return;
@@ -1118,10 +1114,11 @@ export function mountReview(
     if (box.dataset.fp === fp) return;
     // Keep the focus on the control the viewer was using when it is redrawn under them.
     const had = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
-    const key = focus ?? (had?.dataset.mode ? `[data-mode="${had.dataset.mode}"]` : had?.classList.contains("mslide") ? ".mslide" : had?.classList.contains("mzoom") ? ".mzoom" : "");
+    const key = had?.classList.contains("mslide") ? ".mslide" : had?.classList.contains("mzbadge") ? `.mzbadge[data-side="${had.dataset.side}"]` : "";
     box.dataset.fp = fp;
     box.innerHTML = html;
-    if (key && (had || focus)) box.querySelector<HTMLElement>(key)?.focus();
+    // The control may be gone (the pair became a slider, or its image turned out empty): keep the focus in the item.
+    if (key) (box.querySelector<HTMLElement>(key) ?? box.querySelector<HTMLElement>(".mslide, button[data-act=\"lightbox\"]"))?.focus();
     probeMedia(box);
   }
 
@@ -1305,6 +1302,7 @@ export function mountReview(
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
       <div class="card"><h2>Threads</h2>${threadsCardHTML()}</div>
+      ${generalCardHTML(blockHTML)}
       <div class="card"><h2>History</h2><div class="timeline">${events.map((e) => e.html).join("")}</div></div>
       <div class="card"><h2>Commits</h2><div class="commits">${d.commits
         .map((c) => `<div><span class="mono mut">${esc(c.sha.slice(0, 8))}</span><span>${esc(c.subject)}</span><span class="sp"></span><span class="mut">${esc(c.author)} · ${ago(c.at)}</span></div>`)
@@ -1502,7 +1500,12 @@ export function mountReview(
     }
     S.composer = { f: -1, a: -1, b: -1, target, ...(at && S.tab === "code" ? { at } : {}), kind: S.lastKind, text: "", sugg: null, quote: "" };
     S.reply = null;
-    renderMain();
+    // A thread on the whole review is written where it will be read: the History tab.
+    const tab = S.composer.at ? null : targetTab(target, hasDiagrams());
+    if (tab === "history" && S.tab !== tab) {
+      go(tab);
+      render();
+    } else renderMain();
     focusComposer(false);
   }
 
@@ -1806,13 +1809,13 @@ export function mountReview(
     }
   }
 
+  /** A component link: the component in the architecture when the review has diagrams, its files in the Code tab otherwise. */
   function showComponent(cid: string) {
-    if (hasDiagrams()) S.arch.sel = { type: "component", id: cid };
-    go(hasDiagrams() ? "architecture" : "summary");
+    if (!hasDiagrams()) return readComponent(cid);
+    S.arch.sel = { type: "component", id: cid };
+    go("architecture");
     render();
-    const el = [...app.querySelectorAll<HTMLElement>(".comp[id], .step[id]")].find((x) => x.id === `comp-${cid}`) ?? null;
-    if (hasDiagrams()) el?.scrollIntoView({ block: "center" });
-    else reveal(el);
+    [...app.querySelectorAll<HTMLElement>(".comp[id]")].find((x) => x.id === `comp-${cid}`)?.scrollIntoView({ block: "center" });
   }
 
   function threadStep(d: number) {
@@ -2468,10 +2471,6 @@ export function mountReview(
       }
       case "lb-go":
         showShot(Number(a.dataset.i));
-        break;
-      case "media-mode":
-        S.media.mode.set(a.dataset.media!, a.dataset.mode as CompareMode);
-        redrawMedia(a.dataset.media!, `[data-act="media-mode"][data-mode="${a.dataset.mode}"]`);
         break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";

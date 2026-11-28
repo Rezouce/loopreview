@@ -40,7 +40,7 @@ export const TERMS = {
   check: {
     label: "Check",
     glossary: true,
-    text: "One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI in a browser, or measured; with the result. The Summary shows each reviewer's checks.",
+    text: "One thing a reviewer checked in their round, and how: read the code, ran a command or the tests, drove the UI in a browser, or measured; with the result. The History shows them under the reviewer's round.",
   },
   publication: { label: "Publication", glossary: true, text: "The owner's round: it fixes a revision to review and, optionally, a new manifest." },
   revision: { label: "Revision", glossary: true, text: "The branch head (and its merge-base) frozen by a publication; it is what reviewers read." },
