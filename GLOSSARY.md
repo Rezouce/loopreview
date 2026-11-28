@@ -105,7 +105,7 @@ required)" in the risk line, and "Not asked" in the point's fold.
 
 **Media**:
 A screenshot or video in the manifest, with a before side, an after side or both. Two images are
-compared in one view (toggle, or a slider when they have the same size).
+shown side by side, or overlaid with a slider when they have the same size; a click enlarges them.
 
 **Empty screenshot**:
 An image of one uniform or nearly uniform color, usually captured before the page drew. `lr publish`
