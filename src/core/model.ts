@@ -200,11 +200,12 @@ export const CHANGE_STATUSES: ChangeStatus[] = ["added", "modified", "removed"];
 export type DiagramStatus = ChangeStatus | "unchanged";
 export const DIAGRAM_STATUSES: DiagramStatus[] = ["added", "modified", "removed", "unchanged"];
 
-// What an attention point asks of a human: a decision to make, a risk to check (the default, and the
-// kind of every point written before kinds existed), or an owner's note that asks nothing (parallel
-// branches, inherited commits, machine load).
+// What an attention point asks of a human: a decision to make, or a risk to check (the default, and the
+// kind of every point written before kinds existed). "note" is retired (ADR 0023): an owner's note asked
+// nothing, and what it said belongs in the publication message. Old manifests still hold notes, so the
+// kind stays readable (ADR 0011), but `lr publish` only accepts ATTENTION_KINDS.
 export type AttentionKind = "decision" | "risk" | "note";
-export const ATTENTION_KINDS: AttentionKind[] = ["decision", "risk", "note"];
+export const ATTENTION_KINDS: AttentionKind[] = ["decision", "risk"];
 
 // `level` is required for a risk, optional for a decision and absent from a note. `options` and `choice`
 // belong to a decision: the possible answers, and the one the owner picked.

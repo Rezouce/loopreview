@@ -300,23 +300,21 @@ function reviewersSection(d: ContextData, o: string[]) {
 }
 
 function attentionSection(d: ContextData, o: string[]) {
+  // An old manifest may hold owner's notes, a retired kind (ADR 0023): they ask nothing, so the context leaves them out.
   const points = d.attention.filter((a) => a.kind !== "note");
-  const notes = d.attention.filter((a) => a.kind === "note");
-  if (!d.attention.length) return;
+  if (!points.length) return;
   const reviewer = d.you.role === "reviewer";
-  if (points.length) {
-    o.push("", `## Attention points (${points.length})`, "");
-    o.push(
-      reviewer
-        ? `Answer each point in your round (\`attention\`): verified, not-verified or out-of-scope, with a short note. ` +
-            `A decision is the human's to make: \`verified\` means you checked that the owner's choice holds, and your note gives your view. ` +
-            `Your answers carry over to later rounds; a new or changed point needs a new answer. ` +
-            (d.toAnswer.length ? `Still to answer: ${d.toAnswer.map((i) => `point ${i}`).join(", ")}.` : "You answered every point.")
-        : "Each agent reviewer answers every decision and risk (verified, not verified or out of scope) before approving or requesting changes. " +
-            "Decisions are the human's to make.",
-      "",
-    );
-  }
+  o.push("", `## Attention points (${points.length})`, "");
+  o.push(
+    reviewer
+      ? `Answer each point in your round (\`attention\`): verified, not-verified or out-of-scope, with a short note. ` +
+          `A decision is the human's to make: \`verified\` means you checked that the owner's choice holds, and your note gives your view. ` +
+          `Your answers carry over to later rounds; a new or changed point needs a new answer. ` +
+          (d.toAnswer.length ? `Still to answer: ${d.toAnswer.map((i) => `point ${i}`).join(", ")}.` : "You answered every point.")
+      : "Each agent reviewer answers every decision and risk (verified, not verified or out of scope) before approving or requesting changes. " +
+          "Decisions are the human's to make.",
+    "",
+  );
   for (const a of points) {
     o.push(`- **Point ${a.index}** (${pointLabel(a)}): ${oneLine(a.text)}`);
     if (a.kind === "decision") {
@@ -331,10 +329,6 @@ function attentionSection(d: ContextData, o: string[]) {
     }
     if (reviewer && !shown.length) o.push("  - Your answer: **to give in your round**");
     if (!reviewer && a.missing.length) o.push(`  - No answer yet from: ${a.missing.map((x) => x.name).join(", ")}`);
-  }
-  if (notes.length) {
-    o.push("", `## Owner's notes (${notes.length})`, "", "Facts about the review itself, for information: they take no answer.", "");
-    for (const a of notes) o.push(`- **Point ${a.index}**: ${oneLine(a.text)}`);
   }
 }
 

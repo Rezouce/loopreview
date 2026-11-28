@@ -23,6 +23,8 @@ export interface ValidateEnv {
   requireReview?: boolean;
   /** The rules that keep a summary readable by a human (ADR 0024) hold for what is published, not for stored data. */
   summaryRules?: boolean;
+  /** Stored manifests may hold the retired "note" kind (ADR 0011, ADR 0023); a published one may not. */
+  retiredKinds?: boolean;
 }
 
 type Obj = Record<string, unknown>;
@@ -262,6 +264,10 @@ export interface ValidationResult {
   errors: ManifestIssue[];
 }
 
+const RETIRED_NOTE =
+  'the "note" kind is retired: write facts about the review itself (other branches, inherited commits, machine load) ' +
+  'in the "message" of your next publication (lr publish --key), or in the "description" when creating the review';
+
 export function validateManifest(raw: unknown, env: ValidateEnv = {}): ValidationResult {
   const c = new Check();
   if (!isObj(raw)) {
@@ -285,8 +291,11 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
   if (env.summaryRules !== false && typeof input.summary === "string") for (const message of summaryIssues(input.summary)) c.add("summary", message);
 
   for (const [a, p] of c.list(input, "attention", "")) {
-    c.oneOf(a, "kind", p, ATTENTION_KINDS, false);
-    const kind = (ATTENTION_KINDS as unknown[]).includes(a.kind) ? (a.kind as AttentionKind) : a.kind === undefined ? "risk" : null;
+    // An owner's note asked nothing of anyone: what it said goes in the publication message (ADR 0023).
+    if (a.kind === "note" && !env.retiredKinds) c.add(at(p, "kind"), RETIRED_NOTE);
+    else if (a.kind !== "note") c.oneOf(a, "kind", p, ATTENTION_KINDS, false);
+    const kind: AttentionKind | null =
+      a.kind === "note" ? (env.retiredKinds ? "note" : null) : (ATTENTION_KINDS as unknown[]).includes(a.kind) ? (a.kind as AttentionKind) : a.kind === undefined ? "risk" : null;
     c.keys(a, p, ["kind", "level", "text", "refs", "options", "choice"]);
     if (kind === "note" && a.level !== undefined) c.add(at(p, "level"), 'a note has no level: it asks nothing of the reviewers (use "kind": "risk" for something to check)');
     if (kind && kind !== "decision") {
@@ -530,7 +539,8 @@ function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
       return m.summary?.trim() ? { summary: m.summary } : null;
     case "attention": {
       const a = m.attention?.[t.index];
-      return a && (t.text === undefined || a.text === t.text) ? a : null;
+      // An old note is shown nowhere (ADR 0023): a thread on it lists with the threads on missing blocks, so it stays reachable.
+      return a && kindOf(a) !== "note" && (t.text === undefined || a.text === t.text) ? a : null;
     }
     case "media":
       return m.media?.find((x) => x.id === t.id) ?? null;

@@ -278,8 +278,22 @@ describe("kinds of attention point", () => {
   const kinds: ManifestAttention[] = [
     { kind: "decision", text: "Two readable columns from which width?", options: ["1000px", "1200px"], choice: "1000px", refs: ["src/csv.ts"] },
     { level: "risk", text: "The cache key changes.", refs: ["src/csv.ts"] },
-    { kind: "note", text: "Other agents edit src/csv.ts at the same time." },
   ];
+  // The note kind is retired (ADR 0023): only a manifest stored before holds one.
+  const note: ManifestAttention = { kind: "note", text: "Other agents edit src/csv.ts at the same time." };
+  const createOld = (): CreateResult => {
+    const c = create(kinds);
+    reviews.store.modify(c.review.id, (r) => (r.manifests.at(-1)!.data.attention!.push(note), true));
+    return c;
+  };
+
+  it("refuses a new note, and points the owner at the publication message", () => {
+    const errs = issues(() => create([...kinds, note]));
+    expect(errs).toHaveLength(1);
+    expect(errs[0]!.path).toBe("manifest.attention[2].kind");
+    expect(errs[0]!.message).toContain('the "note" kind is retired');
+    expect(errs[0]!.message).toContain('"message"');
+  });
 
   it("keeps the key of a risk, and tells a decision apart by its kind and the owner's choice, not its options", () => {
     expect(pointKey({ level: "risk", text: "The cache key changes." })).toBe("risk\nThe cache key changes.");
@@ -290,13 +304,16 @@ describe("kinds of attention point", () => {
     expect(pointKey({ ...d, kind: "risk", level: "unsure" })).not.toBe(pointKey({ ...d, level: "unsure" }));
   });
 
-  it("asks reviewers to answer decisions and risks, never notes, and refuses an answer to a note", () => {
-    const c = create(kinds);
+  it("asks reviewers to answer decisions and risks, never an old note, leaves it out of the context, and refuses an answer to it", () => {
+    const c = createOld();
     const r = join_(c);
     const ctx = buildContext(reviews, fresh(r));
     expect(ctx.data.toAnswer).toEqual([0, 1]);
     expect(ctx.markdown).toContain("- **Point 0** (decision): Two readable columns from which width?\n  - Options: **1000px** (the owner's choice) · 1200px");
-    expect(ctx.markdown).toContain("## Owner's notes (1)\n\nFacts about the review itself, for information: they take no answer.\n\n- **Point 2**: Other agents edit src/csv.ts at the same time.");
+    expect(ctx.markdown).toContain("## Attention points (2)");
+    // The manifest JSON keeps the note as stored, so the other points keep their indexes; no section lists it.
+    expect(ctx.markdown).not.toContain("**Point 2**");
+    expect(ctx.markdown).not.toContain("Owner's notes");
     expect((ctx.data.next.example as { attention: { point: number }[] }).attention.map((a) => a.point)).toEqual([0, 1]);
 
     const errs = issues(() => publish(r, { publication: 1, verdict: "comment", attention: [{ point: 2, answer: "verified" }] }));
@@ -314,19 +331,21 @@ describe("kinds of attention point", () => {
     const owner = agents.key(c.key);
     const r = join_(c);
     publish(r, { publication: 1, verdict: "approve", attention: [{ point: 0, answer: "verified" }, { point: 1, answer: "verified" }] });
-    publish(owner, { manifest: manifest([{ ...kinds[0]!, options: ["1000px", "1200px", "1400px"] }, kinds[1]!, kinds[2]!]) });
+    publish(owner, { manifest: manifest([{ ...kinds[0]!, options: ["1000px", "1200px", "1400px"] }, kinds[1]!]) });
     expect(buildContext(reviews, fresh(r)).data.toAnswer).toEqual([]);
-    publish(owner, { manifest: manifest([{ ...kinds[0]!, choice: "1200px" }, kinds[1]!, kinds[2]!]) });
+    publish(owner, { manifest: manifest([{ ...kinds[0]!, choice: "1200px" }, kinds[1]!]) });
     expect(buildContext(reviews, fresh(r)).data.toAnswer).toEqual([0]);
   });
 
-  it("keeps an answer to a decision when the review is shared with another machine", () => {
-    const c = create(kinds);
+  it("keeps an answer to a decision when the review is shared with another machine, an old note included", () => {
+    const c = createOld();
     const a = join_(c);
     publish(a, { publication: 1, verdict: "approve", attention: [{ point: 0, answer: "verified" }, { point: 1, answer: "verified" }] });
     const sent = review(c).rounds.at(-1)!;
     const files = snapshotFiles(exportReview(review(c)));
-    expect(parseSnapshot(files).rounds.find((x) => x.uid === sent.uid)!.attention).toEqual(sent.attention);
+    const parsed = parseSnapshot(files);
+    expect(parsed.rounds.find((x) => x.uid === sent.uid)!.attention).toEqual(sent.attention);
+    expect(parsed.manifests.at(-1)!.data.attention!.at(-1)).toEqual(note);
     const path = `rounds/${sent.uid}.json`;
     const raw = JSON.parse(files.get(path)!);
     raw.attention.push({ kind: "note", text: "x", answer: "verified" }, { text: "no level", answer: "verified" });
@@ -334,8 +353,16 @@ describe("kinds of attention point", () => {
     expect(parseSnapshot(files).rounds.find((x) => x.uid === sent.uid)!.attention).toEqual(sent.attention);
   });
 
-  it("puts decisions with their choice in the PR body, and leaves the notes out", () => {
-    const c = create(kinds);
+  it("lists a thread on an old note with the threads on missing blocks, and refuses a new one", () => {
+    const c = create([...kinds, { level: "risk", text: note.text }]);
+    reviews.addThread(c.review.id, human, { target: { type: "attention", index: 2 }, kind: "fix", body: "Rebase first." });
+    reviews.store.modify(c.review.id, (r) => ((r.manifests.at(-1)!.data.attention![2] = note), true));
+    expect(reviews.view(c.review.id, human).threads[0]!.pos).toMatchObject({ missing: true });
+    expect(() => reviews.addThread(c.review.id, human, { target: { type: "attention", index: 2 }, body: "x" })).toThrow(/Target missing in the current manifest/);
+  });
+
+  it("puts decisions with their choice in the PR body, and leaves an old note out", () => {
+    const c = createOld();
     const body = prBody(review(c), reviews.summary(review(c)));
     expect(body).toContain("### Decisions\n\n- Two readable columns from which width? **Chosen: 1000px.** (`src/csv.ts`)");
     expect(body).toContain("### Attention points\n\n- **Risky**: The cache key changes.");

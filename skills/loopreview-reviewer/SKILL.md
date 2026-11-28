@@ -109,8 +109,7 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
   from 0). `answer` is `verified` (you checked it), `not-verified` (you could not) or
   `out-of-scope` (not part of your mission), and `note` says briefly what you checked or why
   not. For a decision, the human decides: `verified` means you checked that the owner's choice
-  holds, and your note gives your view of the options. The owner's notes (listed apart in the
-  context) take no answer, and `lr` refuses one. `lr` refuses `approve` and `changes` while a
+  holds, and your note gives your view of the options. `lr` refuses `approve` and `changes` while a
   decision or a risk has no answer from you. Your answers
   carry over to your next rounds: answer again only the points that are new or that the owner
   changed (the context lists them under "Attention points"), or to change an answer. An answer

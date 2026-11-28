@@ -18,7 +18,8 @@ format, not its content: reviewers judge whether it is true.
   and one explanation per test. Top-level code (a script) is a symbol too: name it after the
   file (`cli.js`).
 - Honest attention points, each of the right kind (see below): the decisions a human should
-  make, what is risky or breaks, and, apart, the notes about the review itself.
+  make, and what is risky or breaks. Facts about the review itself go in the publication
+  message, not in an attention point (see below).
 
 An `architecture` review has everything except `symbols`, and the branch may have no commit yet.
 A `code` review needs at least one commit.
@@ -35,8 +36,7 @@ A `code` review needs at least one commit.
     { "kind": "decision", "text": "Comments are shown oldest first. Newest first suits long threads better, but breaks the reading order of a discussion.",
       "options": ["Oldest first", "Newest first"], "choice": "Oldest first", "refs": ["comments"] },
     { "kind": "risk", "level": "risk", "text": "The migration drops the legacy_id column.", "refs": ["comments", "db/migrations/0042.sql"] },
-    { "kind": "risk", "level": "unsure", "text": "No pagination beyond 500 comments.", "refs": ["src/comments/service.ts#CommentService.list"] },
-    { "kind": "note", "text": "Another branch (feat/moderation) edits src/comments/service.ts at the same time: expect a merge." }
+    { "kind": "risk", "level": "unsure", "text": "No pagination beyond 500 comments.", "refs": ["src/comments/service.ts#CommentService.list"] }
   ],
   "media": [
     { "id": "article-page", "title": "Article page", "caption": "The list under the article.",
@@ -118,7 +118,7 @@ first sentences, become the lead and the rest is folded.
 - `version` (1) and `review` (`architecture` or `code`) are required. Everything else is optional.
 - `summary`: 300 characters at most, no code (`` `x` `` or a code block), file path or commit
   hash. `details`: markdown, not empty; a manifest with `details` needs a `summary`.
-- `attention[]`: `text` is required, and `kind` is `decision`, `risk` (the default) or `note`.
+- `attention[]`: `text` is required, and `kind` is `decision` or `risk` (the default).
   `refs` cites components, files or `path#Symbol`. Start `text` with one short sentence (120
   characters at most) that says what the point is about: the UI shows it as the point's title and
   folds the rest, so a human scans the titles. Put the reasons, numbers and paths after it.
@@ -129,11 +129,12 @@ first sentences, become the lead and the rest is folded.
     is the one you picked, which must be one of the options; leave `choice` out when you have no
     preference. `level` is optional (`breaking` for a choice that breaks something on purpose).
     The UI shows decisions first, under "To decide".
-  - `note`: a fact about the review itself, not about the code: other branches or agents
-    editing the same files, commits inherited from a base or a sibling branch, tests slowed down
-    by the machine load, a step you could not run here. A note has no `level`, takes no answer,
-    and the UI folds it under "Owner's notes". Process facts are always notes, never risks: a
-    risk that is not about the code wastes every reviewer's time.
+  - A fact about the review itself, not about the code (other branches or agents editing the
+    same files, commits inherited from a base or a sibling branch, tests slowed down by the
+    machine load, a step you could not run here) is not an attention point: write it in the
+    `description` when you create the review, or in the `message` of a later publication, which
+    the History tab shows. `lr` refuses the retired `note` kind. Never write a process fact as a
+    risk: a risk that is not about the code wastes every reviewer's time.
 
   Every reviewer must answer every decision and risk (verified, not verified, out of scope)
   before approving or requesting changes. An answer holds as long as the point's kind, level and
