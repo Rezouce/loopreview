@@ -217,6 +217,10 @@ describe("lr publish: owner", () => {
     expect(buildContext(reviews, ownerRef(c)).data.next.text).toMatch(/^Human decision needed: round limit reached/);
     const next = buildContext(reviews, fresh(a)).data.next;
     expect(next.text).toBe("No review is asked of you on publication 2 for now: send nothing and end your turn. The owner relaunches you if the human asks you to go on.");
+    const seen = buildContext(reviews, fresh(a));
+    expect(seen.data.summary.needsHuman).toBe("the human decides how the review goes on");
+    expect(seen.markdown).toContain("- Human decision: the human decides how the review goes on");
+    expect(seen.markdown).not.toMatch(/round limit|1 round/);
     expect(refused(() => publish(a, { publication: 2, verdict: "approve", replies: [{ thread: `T${t.id}`, action: "resolve" }] }))).toBe(
       "No review is asked of you for now: send nothing and end your turn. You will be notified if the human asks you to go on.",
     );

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import { Agents, type OwnerPublishResult, type ReviewerPublishResult } from "../core/agents.ts";
-import { buildContext, type ContextSummary } from "../core/context.ts";
+import { buildContext, withoutRoundLimit, type ContextSummary } from "../core/context.ts";
 import { VERDICT_LABEL } from "../core/feedback.ts";
 import * as g from "../core/git.ts";
 import { parseNotify } from "../core/keys.ts";
@@ -311,7 +311,7 @@ const COMMANDS: Record<string, Handler> = {
     noPositionals(positionals, "lr stop-reviewing --key K");
     const { ref, events } = writes.stopReviewing(ctx.agents, ctx.agents.key(values.key));
     const notifications = await dispatch(ctx, events);
-    const s = ctx.reviews.summary(ref.review);
+    const s = withoutRoundLimit(ctx.reviews.summary(ref.review));
     if (values.json) return json(ctx, { review: ref.review.id, name: ref.participant.name, stopped: ref.participant.stopped, summary: s, notifications });
     ctx.io.out(
       `You are no longer reviewing review #${ref.review.id} ("${ref.participant.name}"). Your key now only accepts lr resume.\n` +

@@ -305,7 +305,12 @@ export function planDeliveries(r: Review, e: ReviewEvent, targets: Participant[]
         },
       };
     });
-  if (!relayed.length || !owner || targets.some((p) => p.pid === owner.pid)) return out;
+  if (!relayed.length || !owner) return out;
+  // The owner relaunches its subagents only for events that ask them to review; otherwise its own notification is enough.
+  if (targets.some((p) => p.pid === owner.pid)) {
+    if (e.event !== "rounds" || !keys.get(owner.pid)) return out;
+    out.splice(out.findIndex((d) => d.to.pid === owner.pid), 1);
+  }
   const theirs = keys.get(owner.pid);
   if (!theirs) return [...out, ...relayed.map((p): PlannedDelivery => ({ kind: "remote", to: p, via: "owner" }))];
   const reviewers = relayed.map((p) => {

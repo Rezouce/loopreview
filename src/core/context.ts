@@ -1,4 +1,4 @@
-import { atRoundLimit, displayName, lastPublication, onLastPublication, publications, voidedApproval } from "./approval.ts";
+import { atRoundLimit, displayName, lastPublication, onLastPublication, publications, ROUND_LIMIT_REACHED, voidedApproval } from "./approval.ts";
 import { ACTION_LABEL, KIND_LABEL, langOf, lineLabel, VERDICT_LABEL } from "./feedback.ts";
 import { notifyLabel, type KeyRef } from "./keys.ts";
 import { formatTarget, targetExists, targetLabel } from "./manifest.ts";
@@ -51,7 +51,8 @@ export type ContextSummary = Omit<ReviewSummary, "maxRounds" | "reviewers"> & {
 
 export function withoutRoundLimit(s: ReviewSummary): ContextSummary {
   const { maxRounds: _m, reviewers, ...rest } = s;
-  return { ...rest, reviewers: reviewers.map(({ rounds: _r, ...x }) => x) };
+  const needsHuman = s.needsHuman?.startsWith(ROUND_LIMIT_REACHED) ? "the human decides how the review goes on" : s.needsHuman;
+  return { ...rest, needsHuman, reviewers: reviewers.map(({ rounds: _r, ...x }) => x) };
 }
 
 export const NO_MISSION = "No mission given: review the whole branch (correctness, tests, the manifest's claims).";

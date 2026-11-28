@@ -56,6 +56,8 @@ export function roundLimitReached(maxRounds: number, reviewers: ReviewerInfo[]):
 
 export const roundsUsed = (l: ReviewerInfo[]) => Math.max(0, ...l.filter((x) => x.counted).map((x) => x.rounds));
 
+export const ROUND_LIMIT_REACHED = "round limit reached";
+
 export const roundLimitText = (maxRounds: number, l: { name: string }[]) =>
   `${names(l)} used ${l.length > 1 ? "their" : "its"} ${plural(maxRounds, "round")} without approving`;
 
@@ -201,7 +203,7 @@ export function decide(
       needsHuman = `no consensus: ${gaveUp.map(why).join(", ")} without approving`;
     } else if (reasons.length) {
       const limited = roundLimitReached(r.maxRounds, reviewers);
-      if (limited) needsHuman = `round limit reached: ${roundLimitText(r.maxRounds, limited)}`;
+      if (limited) needsHuman = `${ROUND_LIMIT_REACHED}: ${roundLimitText(r.maxRounds, limited)}`;
     }
   }
   return result(reasons, needsHuman);
