@@ -11,7 +11,7 @@ import { parseNotify, seenMark } from "../core/keys.ts";
 import type { Actor } from "../core/model.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import { deliveryLines, type Delivery, type DeliveryReport } from "../core/notify.ts";
-import { createPr, planPr } from "../core/pr.ts";
+import { createPr, planPr, runGh } from "../core/pr.ts";
 import { configDir, DEFAULT_PORT, Projects, reviewUrl } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { installedBin, installMode, npm, npmFailure, npmLatest, runCommand, type Exec } from "../core/selfupdate.ts";
@@ -100,7 +100,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return new Agents(this.reviews);
       },
       get dispatcher() {
-        return (dispatcher ??= new Dispatcher(this.reviews, io.delivery));
+        return (dispatcher ??= new Dispatcher(this.reviews, io.delivery, runGh));
       },
       projects: new Projects(configDir(io.env)),
     };

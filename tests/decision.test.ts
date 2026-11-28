@@ -365,6 +365,56 @@ describe("fixes left to the human after their approval", () => {
   });
 });
 
+describe("the PR created by lr", () => {
+  it("pushes the branch and creates the PR as soon as the human's approval makes the review ready, when they asked for it", async () => {
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "origin", "main");
+      // Not asked: the review is ready, nothing is created.
+      await ok("POST", `${R()}/approve`, await seen());
+      await local.deliveries();
+      expect((await view()).summary).toMatchObject({ readyForPr: true, pr: null });
+      expect(ghCalls).toEqual([]);
+      // Asked, on the next publication: lr pushes the branch, creates the PR and records it.
+      repo.write("b.ts", "b\n");
+      repo.commit("more");
+      agents.publish(agents.key(owner.key), { manifestUnchanged: true, message: "More." }, scratch);
+      await ok("POST", `${R()}/approve`, { ...(await seen()), createPrWhenReady: true });
+      await local.deliveries();
+      expect(ghCalls.map((c) => c.args.slice(0, 2))).toEqual([["pr", "create"]]);
+      expect(repo.git("ls-remote", bare, "refs/heads/feat")).toContain(repo.git("rev-parse", "feat").trim());
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/7" });
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the PR to the owner when it cannot push, and the page pushes then creates on request", async () => {
+    await ok("POST", `${R()}/approve`, { ...(await seen()), createPrWhenReady: true });
+    await local.deliveries();
+    // No origin remote: nothing pushed, nothing created, the review stays ready for the owner.
+    expect((await view()).summary).toMatchObject({ readyForPr: true, pr: null });
+    expect(ghCalls).toEqual([]);
+    const none = await call("POST", `${R()}/pr`, { push: true });
+    expect(none.status).toBe(409);
+    expect(none.json.error).toContain("No origin remote to push feat to");
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "origin", "main");
+      expect((await call("POST", `${R()}/pr`)).status).toBe(409);
+      const created = await ok("POST", `${R()}/pr`, { push: true });
+      expect(created).toMatchObject({ url: "https://github.com/acme/app/pull/7" });
+      expect(repo.git("ls-remote", bare, "refs/heads/feat")).toContain(repo.git("rev-parse", "feat").trim());
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("create the PR", () => {
   it("refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review", async () => {
     const early = await call("POST", `${R()}/pr/preview`);

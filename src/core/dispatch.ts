@@ -15,6 +15,8 @@ import {
   type PlannedDelivery,
   type ReviewEvent,
 } from "./notify.ts";
+import { prBlocked } from "./approval.ts";
+import { createPr, type GhRunner } from "./pr.ts";
 import type { Reviews } from "./reviews.ts";
 
 export type Produced = ReviewEvent | { event: "round"; round: Round };
@@ -29,9 +31,15 @@ export interface Events {
 export class Dispatcher {
   private tails = new Map<number, Promise<unknown>>();
 
+  /**
+   * `gh` lets the dispatcher create the PR itself when a write makes the review ready and the human asked for it
+   * ("Create the PR once ready"): it pushes the branch, runs gh, then shares the review. Without it (tests, imported
+   * events), the owner is left to create it, as its next step says.
+   */
   constructor(
     readonly reviews: Reviews,
     readonly delivery: Delivery = hooks(),
+    readonly gh: GhRunner | null = null,
   ) {}
 
   private get store() {
@@ -59,9 +67,25 @@ export class Dispatcher {
   private async run(x: Events): Promise<DeliveryReport[]> {
     if (x.imported && !this.localKeys(this.review(x.review)).size) return [];
     if (x.received?.length) this.receive(x.review, x.received);
+    // Before the notifications, so that the owner's context already says the PR exists.
+    if (!x.imported) this.createPrWhenReady(x.review);
     const reports: DeliveryReport[] = [];
     for (const e of x.send) reports.push(...(await this.send(x.review, e, !!x.imported)));
     return x.imported ? reports.filter((r) => r.status !== "remote") : reports;
+  }
+
+  /** The PR the human asked for once the review is ready. A failure leaves it to the owner, whose next step says so. */
+  private createPrWhenReady(reviewId: number): void {
+    if (!this.gh) return;
+    const r = this.review(reviewId);
+    if (r.state !== "open" || r.pr) return;
+    const s = this.reviews.summary(r);
+    if (!s.readyForPr || !s.createPrWhenReady || prBlocked(s)) return;
+    try {
+      createPr(this.reviews, r, this.gh, { push: true });
+    } catch {
+      // Nothing recorded: the review stays ready, and the owner is told to create the PR.
+    }
   }
 
   private receive(reviewId: number, rounds: Uid[]) {

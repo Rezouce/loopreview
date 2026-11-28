@@ -23,9 +23,13 @@ drafts, since they would go out with it. These checks run under the lock that re
 not ready, so the human can approve right away or relaunch reviewers that go round in circles.
 
 Every human approve carries a "Create the PR once ready" choice, checked by default, stored on the
-approval round (`createPrWhenReady: true`; missing reads as false, ADR 0011). Checked, the owner's next
-step, once the review is ready (right away, or later when the last blockers are cleared), tells it to
-create the PR with `lr create-pr --key K`. Unchecked, the owner is told the review is ready but leaves
+approval round (`createPrWhenReady: true`; missing reads as false, ADR 0011). Checked, lr creates the PR
+itself as soon as a write makes the review ready (right away, or later when the last blockers are
+cleared): it pushes the branch to origin, runs `gh pr create`, records the PR and shares the review, before
+it notifies anyone, so the owner's context already gives the PR's URL. Waiting on an agent to wake up only
+delayed it. When that fails (no origin, gh missing or refusing), the owner's next step tells it to create
+the PR with `lr create-pr --key K`. The page's "Create PR" pushes the branch first when needed ("Push and
+create PR"). Unchecked, the owner is told the review is ready but leaves
 the PR to the human, or creates it when asked. The web UI's main button follows the human's state:
 "Submit round" with drafts, "Approve review", "Approved ✓" once they approved this publication, and
 "Create PR…" once the review is ready.

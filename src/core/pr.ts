@@ -19,7 +19,7 @@ export interface PrPlan {
 
 export type GhRunner = (args: string[], cwd: string) => { status: number | null; stdout: string; stderr: string; error?: NodeJS.ErrnoException };
 
-const runGh: GhRunner = (args, cwd) => {
+export const runGh: GhRunner = (args, cwd) => {
   const res = spawnSync("gh", args, { cwd, encoding: "utf8", windowsHide: true });
   return { status: res.status, stdout: res.stdout ?? "", stderr: res.stderr ?? "", error: res.error as NodeJS.ErrnoException | undefined };
 };
@@ -69,8 +69,26 @@ export interface PrResult {
   share: { remote: string | null } | { error: string };
 }
 
-export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh): PrResult {
-  const plan = planPr(reviews, r);
+/**
+ * Pushes the review's branch to origin, setting its upstream: what the user asked for when they let lr create the PR
+ * (the page's "Push and create PR", or "Create the PR once ready").
+ */
+export function pushBranch(root: string, branch: string): void {
+  const remotes = g.git(root, ["remote"]).split(/\r?\n/).map((x) => x.trim());
+  if (!remotes.includes("origin")) throw new ReviewError(`No origin remote to push ${branch} to: add one (git remote add origin <url>), then try again.`, 409);
+  try {
+    g.git(root, ["push", "-u", "origin", branch]);
+  } catch (e) {
+    throw new ReviewError(`git push -u origin ${branch} failed: ${(e as Error).message}`, 502);
+  }
+}
+
+export function createPr(reviews: Reviews, r: Review, gh: GhRunner = runGh, opts: { push?: boolean } = {}): PrResult {
+  let plan = planPr(reviews, r);
+  if (plan.notPushed && opts.push) {
+    pushBranch(reviews.root, r.head);
+    plan = planPr(reviews, r);
+  }
   if (plan.notPushed) throw new ReviewError(plan.notPushed, 409);
   const dir = mkdtempSync(join(tmpdir(), "lr-pr-"));
   const file = join(dir, "body.md");

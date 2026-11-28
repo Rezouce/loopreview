@@ -1454,10 +1454,10 @@ export function mountReview(
         const pv = p.preview;
         content = `<div class="plabel">Command</div><pre class="prompt">${esc(pv.command)}</pre>
           <div class="plabel">PR body</div><pre class="prompt" style="max-height:min(320px,40vh)">${esc(pv.body)}</pre>
-          ${pv.notPushed ? `<div class="banner" style="--kc:var(--warning);margin-top:10px"><b>Before creating it</b><span>${esc(pv.notPushed)}</span></div>` : ""}
+          ${pv.notPushed ? `<p class="mut" style="font-size:12px;margin:10px 0 0">The branch is pushed to origin first (${esc(pv.notPushed.replace(/:.*$/, ""))}).</p>` : ""}
           ${p.error ? `<div class="banner" style="--kc:var(--destructive);margin-top:10px"><b>Failed</b><span>${esc(p.error)}</span></div>` : ""}
           <div class="mf"><span class="hint" style="margin:0">Created with gh (GitHub CLI), then the review is shared.</span><span class="sp"></span><button class="btn" data-act="close">Cancel</button>
-            <button class="btn pri" data-act="pr-create" ${pv.notPushed || S.acting ? "disabled" : ""}>${S.acting ? "Creating…" : "Create PR"}</button></div>`;
+            <button class="btn pri" data-act="pr-create" ${S.acting ? "disabled" : ""}>${S.acting ? "Creating…" : pv.notPushed ? "Push and create PR" : "Create PR"}</button></div>`;
       }
       const keep = focusKey(el);
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Create the pull request" tabindex="-1" style="width:min(680px,100%)">
@@ -2243,7 +2243,7 @@ export function mountReview(
     S.pr.error = null;
     renderLayer();
     try {
-      const created = await api.createPr(id);
+      const created = await api.createPr(id, !!S.pr.preview.notPushed);
       if (S.pr) S.pr.created = created;
       toast("Pull request created");
     } catch (err) {
