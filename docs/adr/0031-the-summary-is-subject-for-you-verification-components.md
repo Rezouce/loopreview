@@ -2,7 +2,7 @@
 
 In review #10 (97 files), a human opened the Summary and was flooded. The topic of the branch did not stand
 out under the "For you" callout, the decisions and risks sat in the left column of a two-column grid, where the
-eye does not land first, and the reading path took the right column, next to them. The
+eye does not land first, and the reading path took the right column, next to them (it is gone since). The
 screenshots came last, after both columns. A human is lazy: the page must show the essential first and let them
 unfold the details.
 
@@ -15,8 +15,8 @@ The Summary is now four blocks in one column, in this order, on every screen wid
    what waits for the human, and the points it leads to.
 3. **Verification**: the proofs (the screenshots and videos, ADR 0026). What the reviewers checked is in the
    History tab, under each round (ADR 0025).
-4. **Components**: the reading path through the manifest's components, followed by the line pointing to the
-   Architecture tab when the manifest has diagrams.
+4. **Components**: for now, the line pointing to the Architecture tab when the manifest has diagrams. The map of
+   the components comes with its own issue ("Components overview with zoom").
 
 The threads on blocks missing from the current manifest come after the four blocks. A block with nothing to
 show is left out. Each block is rendered as its current equivalent until its own redesign lands: the issues
