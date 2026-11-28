@@ -116,7 +116,7 @@ describe("human decision: more rounds", () => {
     expect((await view()).summary.needsHuman).toBe("round limit reached: reviewer 1, second used their 1 round without approving");
     repo.write("a.ts", lines(10).replace("line 4\n", "line 4!\n"));
     repo.commit("more");
-    agents.publish(agents.key(owner.key), { message: "More.", replies: [{ thread: "T1", body: "Because." }, { thread: "T2", body: "Because." }] }, scratch);
+    agents.publish(agents.key(owner.key), { manifestUnchanged: true, message: "More.", replies: [{ thread: "T1", body: "Because." }, { thread: "T2", body: "Because." }] }, scratch);
     await local.deliveries();
     expect(got("/reviewer").filter((n) => n.event === "publication")).toEqual([]);
     const before = got("/owner").length;
@@ -199,7 +199,7 @@ describe("human decision: approve", () => {
     expect(readFileSync(file, "utf8")).toBe(once);
     await local.deliveries();
     expect(got("/owner")).toHaveLength(notified);
-    agents.publish(agents.key(owner.key), { message: "Second pass." }, scratch);
+    agents.publish(agents.key(owner.key), { message: "Second pass.", manifestUnchanged: true }, scratch);
     const before = readFileSync(file, "utf8");
     const stale = await call("POST", `${R()}/approve`, shown);
     expect(stale.status).toBe(409);
@@ -444,7 +444,7 @@ describe("create the PR", () => {
     const first = repo.git("rev-parse", "HEAD").trim();
     repo.write("b.ts", "b\n");
     repo.commit("second");
-    agents.publish(agents.key(owner.key), { message: "Second pass." }, scratch);
+    agents.publish(agents.key(owner.key), { message: "Second pass.", manifestUnchanged: true }, scratch);
     await ok("POST", `${R()}/approve`, await seen());
     repo.git("reset", "-q", "--hard", first);
     const v = await view();

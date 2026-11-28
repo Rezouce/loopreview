@@ -18,11 +18,11 @@ import { choicePlan, viewerChoices } from "../src/core/choice.ts";
 import { componentFileLines, pointHome } from "./components.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
-import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
+import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
-import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
+import { pointFoldKey, summaryHTML } from "./summary.ts";
 import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
@@ -151,7 +151,6 @@ export function mountReview(
     folds: {} as Record<string, boolean>,
     showResolved: false,
     sinceNote: false,
-    visit: undefined as VisitPoint | null | undefined,
   };
 
   root.innerHTML = `<div class="app" id="rv">
@@ -189,7 +188,6 @@ export function mountReview(
     if (tab === "code" && S.crumb) return { ...S.crumb };
     return {};
   }
-  const visitNow = (): VisitPoint => ({ at: new Date().toISOString(), revision: S.data!.summary.revision });
   /** The threads on lines of code: the Code tab and its comments panel list only these. */
   const codeThreads = () => threads().filter((t) => !t.target);
   const openCount = () => codeThreads().filter((t) => !t.draft && t.status !== "resolved").length;
@@ -208,9 +206,6 @@ export function mountReview(
     S.stale = false;
     S.sending = null;
     showTab(S.tab ?? DEFAULT_TAB);
-    const vkey = visitKey(ctx.pid, S.data.review.uid);
-    if (S.visit === undefined) S.visit = openVisit(vkey, visitNow());
-    else keepVisit(vkey, visitNow());
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
     const mn = S.data.manifest?.current.n ?? 0;
     if (mn !== S.manifestN) {
@@ -622,8 +617,6 @@ export function mountReview(
     const secs = sections();
     const points = attentionPlaces(secs);
     linePoints = points;
-    const mv = S.data?.manifest;
-    if (mv && mv.behind > 0 && S.files.length) blocks.push(["stale", `<div class="dstale">${staleBanner(mv)}</div>`]);
     for (const sec of secs) {
       const head = sec.id !== undefined ? groupHeadHTML(sec.id, sec.files.length) : "";
       if (head) blocks.push([`g:${sec.id ?? ""}`, head]);
@@ -1148,7 +1141,6 @@ export function mountReview(
         missing: () => missingHTML("summary"),
         mediaUrl: (mid) => api.mediaUrl(id, mid),
         media: mediaState,
-        anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
         typed: typedOther(S.otherText, S.data.manifest?.current.data.attention ?? []),
@@ -3037,11 +3029,6 @@ export function mountReview(
     true,
   );
   const unmountTips = mountTips(app);
-  const onHide = () => {
-    if (document.visibilityState === "hidden" && S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
-  };
-  document.addEventListener("visibilitychange", onHide);
-  window.addEventListener("pagehide", onHide);
 
   void load(true);
 
@@ -3080,7 +3067,6 @@ export function mountReview(
       } else void load();
     },
     destroy() {
-      if (S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
       document.removeEventListener("click", onClick);
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("mouseover", onMouseOver);
@@ -3096,8 +3082,6 @@ export function mountReview(
       window.removeEventListener("resize", onResize);
       roomObserver?.disconnect();
       unmountTips();
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", onHide);
     },
   };
 }

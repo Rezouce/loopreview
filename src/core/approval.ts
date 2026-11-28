@@ -29,8 +29,14 @@ export const lastPublication = (r: Review): Round | null => publications(r).at(-
 export const DEFAULT_MAX_ROUNDS = 3;
 
 /** The rounds that count toward the limit: an approval does not. */
-const reviewerRounds = (r: Pick<Review, "rounds">, pid: Uid): number =>
-  r.rounds.filter((x) => x.role === "reviewer" && x.author.pid === pid && x.verdict !== "approve").length;
+/**
+ * The rounds a reviewer used (ADR 0022): its `changes` and `comment` rounds since the human last requested changes.
+ * A human who does not approve sends the branch back for more work, so every reviewer gets its rounds back.
+ */
+const reviewerRounds = (r: Pick<Review, "rounds">, pid: Uid): number => {
+  const reset = r.rounds.findLastIndex((x) => x.role === "reviewer" && isHuman(x.author) && x.verdict === "changes");
+  return r.rounds.slice(reset + 1).filter((x) => x.role === "reviewer" && x.author.pid === pid && x.verdict !== "approve").length;
+};
 
 /** A fix the owner says is done, of any kind: nobody verified it yet, so it blocks readiness (ADR 0005). */
 const isToVerify = (t: Thread) => !t.draft && t.status === "fixed";

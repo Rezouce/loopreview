@@ -603,7 +603,8 @@ function ownerNext(
         ? "Architecture review: handle each open thread (fix the manifest, dispute it and explain why, or reply), " +
           "then republish the fixed architecture in a single call, with the full manifest (review: \"architecture\"):"
         : "Handle each open thread: fix and commit, or dispute it and explain why, or answer a question. " +
-          "Then publish everything in a single call (your commits are published with it):",
+          "Then publish everything in a single call (your commits are published with it). With new commits, send an updated manifest, " +
+          'or "manifestUnchanged": true when the current one still describes the code:',
       command: `lr publish --key ${k} --file reply.json`,
       file: "reply.json",
       example: arch
@@ -663,7 +664,7 @@ function ownerNext(
         : `${s.unpublishedCommits} unpublished commit(s): the reviewers do not see them. Publish them when they are ready:`,
       command: `lr publish --key ${k} --file publication.json`,
       file: "publication.json",
-      example: { message: "What this publication contains." },
+      example: { message: "What this publication contains.", manifestUnchanged: true },
     };
   }
   if (toRelaunch.length) return relaunchNext(publication, toRelaunch);

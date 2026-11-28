@@ -54,8 +54,10 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    file. Follow it. A point answered "not verified" is still open: check it yourself, or tell the
    user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
-   `dispute` with why, or a plain reply). Add a new manifest when the code changed notably, and a
-   `message` for what the human should know about this publication (main merged in, commits
+   `dispute` with why, or a plain reply). When you publish new commits, send an updated manifest
+   (keep the attention points that still hold word for word), or `"manifestUnchanged": true` when
+   its summary, components and symbols still describe the code: `lr` refuses new commits with
+   neither, so the human never reads a stale description. Add a `message` for what the human should know about this publication (main merged in, commits
    inherited from another branch, a step you could not run): it is not an attention point.
    - Answer every thread, duplicates included.
    - When two reviewers disagree, choose, and say why in both threads.

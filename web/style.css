@@ -649,7 +649,6 @@ button.ref:hover { border-color: currentColor; }
 .att.acode .desc > :first-child { margin-top: 0; }
 .att.acode .desc > :last-child { margin-bottom: 0; }
 .att.acode .tblock { margin-top: 6px; }
-.dstale { padding: 8px 12px; border-bottom: 1px solid var(--border); font-family: var(--font-sans); }
 .tgrp { display: flex; flex-direction: column; align-items: stretch; gap: 1px; width: 100%; text-align: left; margin-top: 12px; padding: 6px 6px 5px; border-radius: 6px; border-top: 2px solid color-mix(in srgb, var(--brand) 35%, var(--border)); border-top-left-radius: 0; border-top-right-radius: 0; font-size: 11.5px; font-weight: 600; background: color-mix(in srgb, var(--brand) 5%, transparent); }
 .tgrp:first-child { margin-top: 0; }
 .tgrp .tgt { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -723,10 +722,6 @@ button.tgrp:hover { background: var(--secondary); }
 .narrow .sendw { position: static; }
 .narrow .dnote { left: 12px; right: 12px; width: auto; max-width: none; }
 /* Summary tab */
-.foryou { padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--kc) 40%, transparent); border-left: 3px solid var(--kc); background: color-mix(in srgb, var(--kc) 8%, transparent); font-size: 13px; overflow-wrap: anywhere; }
-.foryou b { color: var(--kc); }
-.foryou .lnk { color: inherit; text-align: left; }
-.fysince { font-size: 12px; margin-top: 4px; }
 .slab { display: inline-block; margin-right: 6px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
 .smore { font-size: 12px; color: var(--muted); }
 .sline { font-size: 12px; margin: 8px 0 0; }
@@ -866,7 +861,6 @@ pre.vout, pre.vcmd { background: var(--code-bg); border: 1px solid var(--border)
 .ccrumb .mono { overflow: hidden; text-overflow: ellipsis; }
 /* Summary: For you, an index of the decisions and risks, each answered at its home (ADR 0027) */
 .sfy { display: flex; flex-direction: column; }
-.sfy > .foryou { margin-bottom: 12px; }
 .fyh h2 { font-size: 14px; }
 .sfy > .sline { margin: 2px 0 10px; }
 .fyhome { font-size: 11.5px; color: var(--brand-fg); overflow-wrap: anywhere; text-align: left; }

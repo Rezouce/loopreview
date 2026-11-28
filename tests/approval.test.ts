@@ -137,6 +137,24 @@ describe("approval rule (decide)", () => {
     expect(decide(r, none).needsHuman).toBeNull();
   });
 
+  it("gives every reviewer its rounds back when the human requests changes, not when the human comments or approves", () => {
+    const r = review();
+    r.maxRounds = 2;
+    publish(r);
+    const a = join(r, "reviewer 1");
+    verdict(r, a, "changes");
+    verdict(r, a, "changes");
+    expect(decide(r, none).needsHuman).toBe("round limit reached: reviewer 1 used its 2 rounds without approving");
+    round(r, human, { verdict: "comment", revision: 1 });
+    expect(decide(r, none).reviewers.map((x) => x.rounds)).toEqual([2]);
+    round(r, human, { verdict: "changes", revision: 1 });
+    expect(decide(r, none).reviewers.map((x) => x.rounds)).toEqual([0]);
+    expect(decide(r, none).needsHuman).toBeNull();
+    publish(r);
+    verdict(r, a, "changes");
+    expect(decide(r, none).reviewers.map((x) => x.rounds)).toEqual([1]);
+  });
+
   it("counts the rounds of each reviewer on their own, whatever the number of publications", () => {
     const r = review();
     r.maxRounds = 2;

@@ -1,6 +1,6 @@
 import type { FileView, ManifestMedia, ManifestView } from "../src/core/model.ts";
 import { extOf, LINE_REF } from "../src/core/manifest.ts";
-import { esc, plural } from "./util.ts";
+import { esc } from "./util.ts";
 
 export type RefTarget =
   | { kind: "component"; id: string; name: string }
@@ -38,12 +38,6 @@ export function refHTML(ref: string, mv: ManifestView, files: Pick<FileView, "pa
     return `<button class="ref rf" data-act="ref-file" data-path="${esc(r.path)}"${r.line ? ` data-line="${r.line}"` : ""} title="Open in the code">${esc(ref)}</button>`;
   }
   return `<code class="ref" title="Missing from the current diff">${esc(ref)}</code>`;
-}
-
-export function staleBanner(mv: ManifestView) {
-  if (mv.behind <= 0) return "";
-  const came = `${plural(mv.behind, "commit")} came after it`;
-  return `<div class="banner" style="--kc:var(--warning)"><b>The description may be out of date</b><span>The owner wrote this summary for version ${mv.current.revision} of the branch, and ${came}: what it says may not match the code any more.</span></div>`;
 }
 
 const isVideo = (mediaId: string) => ["mp4", "webm"].includes(extOf(mediaId));

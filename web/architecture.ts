@@ -2,7 +2,6 @@ import type { DiagramNode, FileView, Manifest, ManifestComponent, ReviewView, Th
 import { componentOf, componentSentence, filePattern } from "../src/core/manifest.ts";
 import { groupPaths } from "./code.ts";
 import { diagramSVG, DIAGRAM_MODES, layoutDiagram, layoutInput, STATUS_TEXT, type DiagramLayout, type DiagramMode } from "./diagram.ts";
-import { staleBanner } from "./overview.ts";
 import { commentBtn, unresolvedOn, type BlockCtx } from "./targets.ts";
 import { esc, md, plural } from "./util.ts";
 
@@ -50,7 +49,7 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
   const mv = ctx.manifest;
   const m = mv.current.data;
   const threads = ctx.view.threads;
-  const parts: string[] = [staleBanner(mv)];
+  const parts: string[] = [];
   const diagrams = m.diagrams ?? [];
   const components = m.components ?? [];
   if (!diagrams.length && !components.length) {

@@ -145,7 +145,7 @@ describe("UI: Verification block", () => {
 
   it("takes the place of the media card in the Summary", () => {
     const v = view();
-    const html = summaryHTML({ view: v, block: () => "", missing: () => "", mediaUrl: (m) => `/m/${m}`, anchor: null, hasDiagrams: false });
+    const html = summaryHTML({ view: v, block: () => "", missing: () => "", mediaUrl: (m) => `/m/${m}`, hasDiagrams: false });
     expect(html).toContain('id="b-verification"');
     expect(html).not.toContain("Screenshots and videos");
   });

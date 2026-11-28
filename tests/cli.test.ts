@@ -169,7 +169,7 @@ describe("CLI", () => {
 
     repo.write("src/csv.ts", "// header\n" + lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fix = repo.commit("fix: escape");
-    const pub = await ok("publish", "--key", owner.key, "--file", file({
+    const pub = await ok("publish", "--key", owner.key, "--file", file({ manifestUnchanged: true, 
       replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Escaped." }, { thread: "T2", body: "It is the export module." }],
       message: "Fixes.",
     }));
@@ -235,11 +235,11 @@ describe("CLI", () => {
 
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fix = repo.commit("fix: escape");
-    await ok("publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Escaped." }] }));
+    await ok("publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Escaped." }] }));
     const unseen = (await ok("resume", "--key", owner.key, "--json")).json();
     expect(unseen.unchanged).toBe(false);
     expect(unseen.threads.map((t: { id: string }) => t.id)).toContain("T2");
-    await ok("publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T2", body: "Will do." }] }));
+    await ok("publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  replies: [{ thread: "T2", body: "Will do." }] }));
     expect((await ok("resume", "--key", owner.key, "--json")).json().unchanged).toBe(true);
     const r = (await ok("resume", "--key", reviewer, "--json")).json();
     expect(r.unchanged).toBe(false);
@@ -257,7 +257,7 @@ describe("CLI", () => {
     const fake = `${owner.uid}.aaaaaaaaaa.bbbbbbbbbb`;
     expect((await lr(repo.dir, "resume", "--key", fake)).err).toContain("Unknown key here");
     expect((await lr(repo.dir, "resume", "--key", "whatever")).err).toContain("Invalid key");
-    expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({}), "--notify", NOTIFY)).err).toContain("lr resume --key K --notify");
+    expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ manifestUnchanged: true, }), "--notify", NOTIFY)).err).toContain("lr resume --key K --notify");
     expect((await lr(repo.dir, "publish", "--file", file({}), "--branch", "x", "--notify", NOTIFY)).err).toContain("--branch goes with --key");
     const reviewer = await join_(owner.uid);
     expect((await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }), "--branch", "x")).err).toContain("for the owner only");
@@ -310,7 +310,7 @@ describe("CLI", () => {
     expect((await ok("close", "--key", owner.key)).out).toMatch(/^Review #1 closed\.\nNotifications:\n  closing → owner "owner": failed/);
     expect((await lr(repo.dir, "close", "--key", owner.key)).err).toContain("is already closed");
     expect((await lr(repo.dir, "start-reviewing", owner.uid, "--notify", "owner")).err).toContain("is closed");
-    expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ message: "x" }))).err).toContain("is closed");
+    expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  message: "x" }))).err).toContain("is closed");
     expect((await ok("resume", "--key", owner.key)).out).toContain("lr close --key");
     expect((await ok("close", "--key", owner.key, "--undo")).out).toMatch(/^Review #1 reopened\.\nNotifications:\n  reopening → owner "owner": /);
   });
@@ -354,14 +354,14 @@ describe("CLI", () => {
     const reviewer = await join_(owner.uid);
     repo.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     const fixSha = repo.commit("fix");
-    await ok("publish", "--key", owner.key, "--file", file({ message: "Fix." }));
+    await ok("publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  message: "Fix." }));
     await ok("publish", "--key", reviewer, "--file", file({ publication: 2, verdict: "approve", attention: [{ point: 0, answer: "verified" }] }));
     expect((await ok("create-pr", "--key", owner.key, "--dry-run")).code).toBe(0);
     repo.git("reset", "-q", "--hard", "HEAD~1");
     const behind = (await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run")).err;
     expect(behind).toContain(`The local branch feat/csv is behind the published head. To catch up with the published head: git merge --ff-only ${fixSha}.`);
     expect(behind).toContain("To undo a published commit: catch up first, then git revert <commit sha> and lr publish");
-    expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ message: "Going back." }))).err).toContain("would move the review back");
+    expect((await lr(repo.dir, "publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  message: "Going back." }))).err).toContain("would move the review back");
     repo.write("src/csv.ts", lines(22));
     repo.commit("something else");
     const res = await lr(repo.dir, "create-pr", "--key", owner.key, "--dry-run");
@@ -369,7 +369,7 @@ describe("CLI", () => {
     expect(res.err).toMatch(/is not ready for PR: the branch no longer contains the reviewed commit \([0-9a-f]{8}, reset or rebase since it was published\): publish the current state/);
     const old = await lr(repo.dir, "publish", "--key", reviewer, "--file", file({ revision: 1, verdict: "approve" }));
     expect(old.err).toContain("revision: replaced by publication");
-    expect((await ok("publish", "--key", owner.key, "--file", file({ message: "Current state." }))).out).toContain("Publication 3 saved: revision 3");
+    expect((await ok("publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  message: "Current state." }))).out).toContain("Publication 3 saved: revision 3");
   });
 
   it("lr sync stays local without a remote", async () => {
