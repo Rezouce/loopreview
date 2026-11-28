@@ -304,6 +304,18 @@ describe("UI: Summary for you", () => {
     ]);
   });
 
+  it("asks the human to verify a fix whose author no longer reviews", () => {
+    const orphan = thread({ author: bot, kind: "suggest", status: "fixed" });
+    const v = view({ threads: [orphan] });
+    v.review.participants = [
+      { pid: owner.pid!, name: owner.name, role: "owner", agent: true, joinedAt: "2026-11-20T10:00:00Z" },
+      { pid: bot.pid!, name: bot.name, role: "reviewer", agent: true, joinedAt: "2026-11-20T10:00:00Z", stopped: { at: "2026-11-20T11:00:00Z", reason: "stopped" } },
+    ];
+    expect(forYou(v)).toEqual([{ text: `1 fix to verify that no reviewer will check (T${orphan.id})`, act: { jump: orphan.id } }]);
+    v.review.participants[1]!.stopped = undefined;
+    expect(forYou(v).map((x) => x.text)).toEqual(["approve or request changes"]);
+  });
+
   it("keeps the risks not verified for an agent reviewer", () => {
     const v = view({ manifest: manifest({ attention }), files: [file("b.ts")] });
     v.me = bot;

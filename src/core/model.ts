@@ -122,6 +122,8 @@ export interface Round {
   attention?: AttentionReply[];
   /** What a reviewer checked and how (see checks.ts); absent on rounds sent before checks existed. */
   checks?: RoundCheck[];
+  /** On a human approval: create the PR once the review is ready. Absent reads as false (ADR 0011). */
+  createPrWhenReady?: boolean;
 }
 
 // How a reviewer checked something: read the code, ran a command or the tests, drove the UI in a browser, or
@@ -370,6 +372,7 @@ export type ReadinessCode =
   | "changes"
   | "waiting"
   | "blocking"
+  | "to-verify"
   | "disputed"
   | "architecture"
   | "head-lost"
@@ -398,8 +401,12 @@ export interface ReviewSummary {
   maxRounds: number;
   counts: Record<ThreadStatus, number>;
   blocking: number;
+  /** Fixed threads of any kind nobody verified yet: they block readiness. */
+  toVerify: number;
   approvedBy: string[];
   humanApprover: string | null;
+  /** The human approved and asked the owner to create the PR once the review is ready. */
+  createPrWhenReady: boolean;
   needsHuman: string | null;
   readyForPr: boolean;
   /** Only the user's approval is missing: the agents are done. */
