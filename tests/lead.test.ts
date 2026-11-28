@@ -37,6 +37,14 @@ describe("the summary of a manifest", () => {
     expect(summaryIssues("The export:\n- adds CSV\n- adds JSON\n- opens a tab")).toEqual([expect.stringContaining("got 4")]);
     expect(summaryIssues("Exports the list\nOpens it\nCloses it")).toEqual([expect.stringContaining("got 3")]);
     expect(summaryIssues("The export:\n- adds CSV")).toEqual([]);
+    // A sentence wrapped by hand is still one: the next line is indented or starts in lowercase.
+    expect(
+      summaryIssues(
+        "Agents approving is no longer enough: the PR now waits for your\napproval, unless you switch on auto-approve. An agent woken up late\nabout something already handled is now told that nothing changed.",
+      ),
+    ).toEqual([]);
+    expect(summaryIssues("The export:\n- adds CSV and\n  JSON")).toEqual([]);
+    expect(summaryIssues("The export:\n- adds CSV and\n  JSON\n- opens a tab")).toEqual([expect.stringContaining("got 3")]);
     for (const s of [
       "Agents approving is no longer enough: the PR now waits for your approval, unless you switch on auto-approve. An agent woken up late about something already handled is now told that nothing changed.",
       "Version 2.5 reads the package-lock.json of a branch, e.g. a lockfile bump. It shows 1.5 times more rows, i.e. every change.",

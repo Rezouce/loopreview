@@ -53,7 +53,8 @@ there is no summary; a human asks the owner for edits in a comment, and the Hist
 button.
 
 The summary is now at most 2 sentences. A sentence ends at ".", "!" or "?" followed by a space, counted as
-for the cut above, so dots in numbers, file names and common abbreviations ("e.g.") do not count. Each list
-item and each line counts as at least one sentence, so that a list does not slip past the limit. An `lr`
+for the cut above, so dots in numbers, file names and common abbreviations ("e.g.") do not count. Each
+paragraph, list item and line counts as at least one sentence, so that a list does not slip past the limit;
+a line that is indented or starts in lowercase continues the one before, as a sentence wrapped by hand. An `lr`
 command ("lr publish") is refused like code: it is how the owner works, not what the user sees. As before,
 the rules hold for publishing only, and stored summaries of 3 sentences are read as they are (ADR 0011).

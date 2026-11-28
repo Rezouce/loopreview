@@ -166,15 +166,29 @@ export function summaryIssues(summary: string): string[] {
   return out;
 }
 
-// Each line counts as at least one sentence: a list item or a line with no full stop says one more thing. A code block
-// is left out: it has its own error.
-const countSentences = (s: string) =>
-  s
-    .replace(/```[\s\S]*?(?:```|$)/g, "")
-    .split("\n")
-    .map((l) => l.replace(/^\s*(?:[-*+]|\d{1,3}[.)])\s+/, "").trim())
-    .filter(Boolean)
-    .reduce((n, l) => n + Math.max(1, splitSentences(l).length), 0);
+const LIST_ITEM = /^\s{0,3}(?:[-*+]|\d{1,3}[.)])\s+/;
+
+/**
+ * The sentences of a summary. Each paragraph, list item and line counts as at least one, so that a list or lines with
+ * no full stop do not slip past the limit. A line that is indented or starts in lowercase continues the line before
+ * (a sentence wrapped by hand). A code block is left out: it has its own error.
+ */
+function countSentences(s: string): number {
+  const units: string[] = [];
+  let joinable = false;
+  for (const raw of s.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n")) {
+    if (!raw.trim()) {
+      joinable = false;
+      continue;
+    }
+    const item = LIST_ITEM.test(raw);
+    const line = raw.replace(LIST_ITEM, "").trim();
+    if (joinable && !item && (/^\s/.test(raw) || /^\p{Ll}/u.test(line))) units[units.length - 1] += " " + line;
+    else units.push(line);
+    joinable = true;
+  }
+  return units.reduce((n, u) => n + Math.max(1, splitSentences(u).length), 0);
+}
 
 export interface ValidationResult {
   manifest: Manifest | null;
