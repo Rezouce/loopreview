@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Actor, AttentionKind, Comment, FileView, ManifestView, ReviewSummary, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import {
-  attentionRows, contextClamped, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, sinceAnchor, sinceChanges, sinceText, startVisit, summaryHTML,
+  attentionRows, decisionOptions, decisionPending, forYou, forYouHTML, humanVerdict, keepVisit, openVisit, pointFoldKey, statePills, unaskedText, riskState, riskStateText, viewerOf, parseVisit, publishedAt, sinceAnchor, sinceChanges, sinceText, startVisit, summaryHTML,
   type SummaryCtx, type SummaryView, VISIT_GAP_MS, type VisitRecord,
 } from "../web/summary.ts";
 
@@ -424,7 +424,6 @@ describe("UI: Summary screen", () => {
     // The point that cites a component lives there, not in the Summary's own cards.
     expect(html.indexOf('id="b-attention-0"')).toBeGreaterThan(html.indexOf('id="comp-deps"'));
     expect(html.indexOf('id="b-attention-1"')).toBeLessThan(html.indexOf('id="comp-deps"'));
-    expect(html).toContain("Comment on the whole review");
     expect(html).not.toContain('id="b-review"');
     expect(html).not.toContain("Architecture</button> tab");
     expect(c.seen).toContain(JSON.stringify({ type: "component", id: "deps" }));
@@ -497,31 +496,49 @@ describe("UI: Summary screen", () => {
     expect(html.slice(html.indexOf('id="b-attention-1"'))).toContain('<span class="pill k-ok">verified</span>');
   });
 
-  it("leads What changes with the summary, then the context, and folds how it is built", () => {
-    const html = summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list.", details: "Built on a **stream**." }) })));
-    const at = (s: string) => html.indexOf(s);
-    expect(html).toContain('<div class="desc slead">Exports the list.</div>');
-    expect(at("slead")).toBeLessThan(at('<span class="slab">Context</span>'));
-    expect(at('<span class="slab">Context</span>')).toBeLessThan(at("How it's built"));
-    expect(html).toContain('<details class="sbuilt" data-keep="built"><summary>How it\'s built</summary><div class="desc">Built on a <b>stream</b>.</div></details>');
+  it("opens on the Subject card: the title, where the branch goes, the summary and one Comment button", () => {
+    const v = view({ manifest: manifest({ summary: "Exports the list.", details: "Built on a **stream**." }) });
+    const html = summaryHTML(ctx(v));
+    const card = html.slice(html.indexOf('id="b-summary"'), html.indexOf("</section>"));
+    expect(html.indexOf('id="b-summary"')).toBeLessThan(html.indexOf("<b>For you:</b>"));
+    expect(card).toContain(`<h1>${v.review.title}</h1>`);
+    expect(card).toContain(`<code class="mono">${v.review.head} → ${v.review.base}</code> · by ${v.review.author.name}`);
+    expect(card).toContain(" · updated ");
+    expect(card).toContain('<div class="desc slead">Exports the list.</div>');
+    expect(card.match(/data-act="t-comment"/g)).toHaveLength(1);
+    expect(card).toContain(`data-target="${JSON.stringify({ type: "summary" }).replace(/"/g, "&quot;")}"`);
+    expect(card).not.toContain("edit-review");
+    expect(card).not.toContain("Comment on the whole review");
+    expect(html).not.toContain("What changes");
+    expect(html).not.toMatch(/revision \d|manifest version/);
+    expect(card).toContain(`<details class="sbuilt" data-keep="built"><summary>How it's built</summary><div class="desc">Built on a <b>stream</b>.</div></details>`);
     expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("How it's built");
   });
 
-  it("clamps a context longer than a summary may be under the lead, with a toggle to read it whole", () => {
-    const long = "Support copies the table by hand. ".repeat(10);
+  it("dates the Subject card by the last publication, not by the viewer's own writes", () => {
     const v = view({ manifest: manifest({ summary: "Exports the list." }) });
-    v.review = { ...v.review, description: long };
+    v.review = { ...v.review, createdAt: "2026-01-01T00:00:00Z", updatedAt: new Date().toISOString(), revisions: [{ n: 1, head: "h", base: "b", at: "2026-01-02T00:00:00Z" }] };
+    expect(publishedAt(v)).toBe("2026-11-20T10:00:00Z");
+    expect(publishedAt({ ...v, manifest: null })).toBe("2026-01-02T00:00:00Z");
+    expect(publishedAt({ manifest: null, review: { ...v.review, revisions: [] } })).toBe("2026-01-01T00:00:00Z");
+    expect(summaryHTML(ctx(v))).not.toContain("updated just now");
+  });
+
+  it("folds the description under Why?, closed by default and kept by the page", () => {
+    const v = view({ manifest: manifest({ summary: "Exports the list." }) });
+    v.review = { ...v.review, description: "Support copies the table **by hand**." };
     const html = summaryHTML(ctx(v));
-    expect(html).toContain('<div class="sctx clamp"><span class="slab">Context</span>');
-    expect(html).toContain('data-act="fold" data-key="context" aria-expanded="false">more</button>');
-    const open = summaryHTML(ctx(v, { folds: { context: true } }));
-    expect(open).toContain('<div class="sctx">');
-    expect(open).toContain('aria-expanded="true">less</button>');
-    // A short context, or one with no lead above it, stays whole.
-    expect(summaryHTML(ctx(view({ manifest: manifest({ summary: "Exports the list." }) })))).not.toContain("sctx");
-    expect(contextClamped(long, false)).toBe(false);
-    expect(contextClamped("x".repeat(301), true)).toBe(true);
-    expect(contextClamped("x".repeat(300), true)).toBe(false);
+    expect(html).toContain('<details class="swhy" data-keep="why"><summary>Why?</summary><div class="desc">Support copies the table <b>by hand</b>.</div></details>');
+    expect(html.indexOf("slead")).toBeLessThan(html.indexOf("swhy"));
+    // Without a summary the description is all there is: it is shown, not folded.
+    const bare = view();
+    bare.review = { ...bare.review, description: "Support copies the table." };
+    const plain = summaryHTML(ctx(bare));
+    expect(plain).not.toContain("swhy");
+    expect(plain).toContain('<div class="desc slead">Support copies the table.</div>');
+    expect(plain).toContain(`data-target="${JSON.stringify({ type: "review" }).replace(/"/g, "&quot;")}"`);
+    bare.review = { ...bare.review, description: "" };
+    expect(summaryHTML(ctx(bare))).toContain("No description.");
   });
 
   it("cuts a long summary written before details existed", () => {
@@ -548,7 +565,7 @@ describe("UI: Summary screen", () => {
     const at = (s: string) => html.indexOf(s);
     const blocks = [...html.matchAll(/data-block="([a-z-]+)"/g)].map((x) => x[1]);
     expect(blocks).toEqual(["subject", "for-you", "verification", "components"]);
-    expect(at("<h1>Export CSV</h1>")).toBeLessThan(at('id="b-summary"'));
+    expect(at('id="b-summary"')).toBeLessThan(at("<h1>Export CSV</h1>"));
     expect(at('id="b-summary"')).toBeLessThan(at("Described at version"));
     expect(at("Described at version")).toBeLessThan(at('data-block="for-you"'));
     expect(at("<b>For you:</b>")).toBeGreaterThan(at('data-block="for-you"'));
@@ -578,8 +595,9 @@ describe("UI: Summary screen", () => {
         expect(html).not.toContain('id="b-review"');
         expect(html).not.toContain("<h2>Whole review</h2>");
         expect(html).not.toContain('<div class="tblock">T1</div>');
-        // Writing a thread on the whole review stays possible.
-        expect(html).toContain("Comment on the whole review");
+        // A thread on the whole review is started from the History tab's Review card, or from the Subject card
+        // when there is no summary to comment on.
+        expect(html).not.toContain("Comment on the whole review");
       }
     }
   });

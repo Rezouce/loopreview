@@ -2,11 +2,12 @@ import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import { imageRefs } from "./mediaref.ts";
 import type {
-  Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, Review, Revision, Round, RoundCheck, RoundScope, Side, SnippetLine, Thread,
+  Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, ProofReproduction, Review, Revision, Round, RoundCheck, RoundScope, Side, SnippetLine, Thread,
   ThreadTarget, Uid, Verdict,
 } from "./model.ts";
 import { ATTENTION_ANSWERS, ATTENTION_LEVELS, KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
 import { readChecks } from "./checks.ts";
+import { readReproduced } from "./proofs.ts";
 import { blankReview, byAt, derivedUid, insertComment, insertRound, insertThread, publishedOrder, settle, UID } from "./rounds.ts";
 
 export class SyncError extends Error {}
@@ -114,6 +115,7 @@ export interface SnapshotRound {
   publication?: Uid;
   attention?: AttentionReply[];
   checks?: RoundCheck[];
+  reproduced?: ProofReproduction[];
 }
 
 export interface SnapshotManifest {
@@ -200,6 +202,7 @@ export function exportReview(r: Review): Snapshot {
       ...(x.publication ? { publication: x.publication } : {}),
       ...(x.attention?.length ? { attention: x.attention } : {}),
       ...(x.checks?.length ? { checks: x.checks } : {}),
+      ...(x.reproduced?.length ? { reproduced: x.reproduced } : {}),
     }))
     .sort(byAt);
   const manifests: SnapshotManifest[] = r.manifests
@@ -402,6 +405,7 @@ function readRound(file: string, raw: unknown): SnapshotRound {
     ...opt("publication", o.publication === undefined ? undefined : R.uid(o.publication, "publication uid")),
     ...opt("attention", Array.isArray(o.attention) ? readAnswers(o.attention) : undefined),
     ...opt("checks", Array.isArray(o.checks) ? readChecks(o.checks) : undefined),
+    ...opt("reproduced", Array.isArray(o.reproduced) ? readReproduced(o.reproduced) : undefined),
   };
 }
 
@@ -593,6 +597,7 @@ export function mergeInto(r: Review, s: Snapshot): void {
       ...(sr.publication ? { publication: sr.publication } : {}),
       ...(sr.attention?.length ? { attention: sr.attention } : {}),
       ...(sr.checks?.length ? { checks: sr.checks } : {}),
+      ...(sr.reproduced?.length ? { reproduced: sr.reproduced } : {}),
     });
   }
   r.rounds.sort(byAt);

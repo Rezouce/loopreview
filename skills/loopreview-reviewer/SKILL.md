@@ -46,6 +46,12 @@ round, and your mission. Check the manifest too: a wrong summary, a missing atte
 test that doesn't test what it claims are findings like any other. A bug the owner already lists
 in the manifest still gets its own thread if it must be fixed.
 
+Reproduce the owner's proofs (listed under "Proofs" in the context): run the test on the base and on
+the branch and check it goes from red to green, run the command and compare its output, open the UI
+and compare it with the screenshots. A proof that does not convince you (the test passes on the
+base too, the screenshot is of another screen) gets a comment on its target, given with each proof in
+the context: `@proof:<id>`, or `@media:<id>` for a screenshot no proof refers to.
+
 Other reviewers may be working at the same time. Just before sending, run `lr resume --key K`
 again: if a thread already covers your finding, reply to it instead of opening a duplicate.
 
@@ -59,6 +65,7 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
     { "how": "ran", "what": "npm test (412 tests) and the typecheck", "result": "all pass" },
     { "how": "browser", "what": "Exported 40 rows in headless Chrome at 390px", "result": "a cell starting with = runs as a formula" },
     { "how": "read", "what": "The whole diff and the manifest's claims" } ],
+  "reproduced": [ "late-wakeup", { "proof": "export-e2e", "result": "failed", "note": "exits 1 on an empty list" } ],
   "comments": [
     { "path": "src/export.ts", "line": 12, "endLine": 14, "kind": "fix", "body": "Fields are not escaped.",
       "suggestion": "const cell = escape(value);" },
@@ -83,12 +90,16 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
   List what you actually did in this round, including what passed: "ran the suite, all pass" is
   what the human needs to know. A problem you found still gets its own thread; `body` keeps the
   details.
+- `reproduced`: the owner's proofs you reproduced in this round, by id, or
+  `{"proof": "<id>", "result": "failed", "note": "what you ran and got"}` for one that did not hold.
+  The Summary shows "reproduced by <you>" on each. List only what you actually ran or looked at;
+  a proof that fails also deserves a thread when it shows a bug.
 - `kind` is `fix` (blocking), `suggest` or `question`.
 - A comment goes on one of these:
   - code lines: `path`, `line` and `endLine` in the published revision, or `side: "old"` for
     removed lines. A `suggestion` is the code that replaces lines `line` to `endLine`;
   - a manifest block: `@summary` (the summary and its details), `@attention:<i>` (counted from 0), `@media:<id>`,
-    `@component:<id>` or `@node:<diagram>/<node>`;
+    `@proof:<id>` (a proof that does not convince you), `@component:<id>` or `@node:<diagram>/<node>`;
   - `@review`, for a finding with no known code line such as a UI bug or a performance problem.
     Put the steps to reproduce and the measurements in the body.
 - `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,

@@ -1,9 +1,10 @@
-import { SUMMARY_MAX } from "./lead.ts";
+import { splitSentences, SUMMARY_MAX, SUMMARY_SENTENCES } from "./lead.ts";
 import { mapRange } from "./linemap.ts";
 import type {
   AttentionKind, AttentionLevel, ComponentFile, FileDiff, LinePosition, Manifest, ManifestAttention, ManifestComponent, ReviewType, SymbolPosition, ThreadTarget,
 } from "./model.ts";
-import { ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, REVIEW_TYPES } from "./model.ts";
+import { ATTENTION_KINDS, ATTENTION_LEVELS, CHANGE_STATUSES, DIAGRAM_STATUSES, PROOF_KINDS, REVIEW_TYPES, RUN_RESULTS } from "./model.ts";
+import { PROJECT_CHECKS_MAX, PROOF_OUTPUT_MAX, PROOF_TITLE_MAX, PROOFS_MAX } from "./proofs.ts";
 
 export const MEDIA_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"] as const;
 export const MEDIA_ID = /^[0-9a-f]{12}\.(png|jpe?g|gif|webp|mp4|webm)$/;
@@ -94,6 +95,18 @@ class Check {
     }
   }
 
+  /** A string of at most `max` characters, once trimmed. */
+  max(o: Obj, key: string, p: string, max: number, hint: string) {
+    const v = o[key];
+    if (typeof v === "string" && v.trim().length > max) this.add(at(p, key), `expected at most ${max} characters (got ${v.trim().length}): ${hint}`);
+  }
+
+  /** At most `max` entries in a list. */
+  count(o: Obj, key: string, max: number, hint: string) {
+    const v = o[key];
+    if (Array.isArray(v) && v.length > max) this.add(key, `expected at most ${max} entries (got ${v.length}): ${hint}`);
+  }
+
   lines(o: Obj, p: string, env: ValidateEnv) {
     const line = o.line;
     const end = o.endLine ?? line;
@@ -106,6 +119,92 @@ class Check {
     const count = env.lineCount(o.path);
     if (count === null) return this.add(at(p, "path"), `${o.path} does not exist at the branch head`);
     if ((end as number) > count) this.add(at(p, o.endLine === undefined ? "line" : "endLine"), `past the end of ${o.path} (${count} lines)`);
+  }
+}
+
+const PROOF_FIELDS: Record<string, string[]> = { media: ["media"], test: ["test", "base", "head"], command: ["command", "output"] };
+const ONE_LINE = "one line, the details go in the output";
+const EXCERPT = "keep the relevant lines";
+
+function run(c: Check, o: Obj, key: string, p: string) {
+  const v = o[key];
+  if (!isObj(v)) return c.add(at(p, key), `expected {"result": "pass" or "fail", "output": "…"} (got: ${show(v)})`);
+  const rp = at(p, key);
+  c.keys(v, rp, ["result", "output"]);
+  c.oneOf(v, "result", rp, RUN_RESULTS, true);
+  c.text(v, "output", rp, false);
+  c.max(v, "output", rp, PROOF_OUTPUT_MAX, EXCERPT);
+}
+
+// Proofs (ADR 0032): ids unique, a media proof refers to a media item of the manifest (one proof per item), a test
+// proof gives the test and how it ran on the base and on the branch, a command proof the command.
+function validateProofs(c: Check, input: Obj, mediaIds: string[]) {
+  const proofs = c.list(input, "proofs", "");
+  c.count(input, "proofs", PROOFS_MAX, "keep the proofs that convince, the rest goes in a comment");
+  c.unique(proofs, "id", "id");
+  const usedMedia = new Map<string, string>();
+  for (const [o, p] of proofs) {
+    c.oneOf(o, "kind", p, PROOF_KINDS, true);
+    const kind = typeof o.kind === "string" && o.kind in PROOF_FIELDS ? o.kind : null;
+    c.keys(o, p, ["id", "kind", "title", ...Object.values(PROOF_FIELDS).flat()]);
+    c.id(o, "id", p);
+    c.text(o, "title", p, true);
+    c.max(o, "title", p, PROOF_TITLE_MAX, "say in one line what it proves");
+    if (!kind) continue;
+    const own = PROOF_FIELDS[kind]!;
+    for (const [k, fields] of Object.entries(PROOF_FIELDS)) {
+      if (k === kind) continue;
+      for (const f of fields) if (o[f] !== undefined && !own.includes(f)) c.add(at(p, f), `only a ${k} proof has ${f}`);
+    }
+    // Comments on a media item the block shows on its own go to @media:<id>: a proof may share that id only by being its proof.
+    if (typeof o.id === "string" && mediaIds.includes(o.id) && !(kind === "media" && o.media === o.id)) {
+      c.add(at(p, "id"), `${o.id} is the id of a media item: give the proof another id`);
+    }
+    if (kind === "media") {
+      const ref = o.media;
+      if (typeof ref !== "string" || !mediaIds.includes(ref)) {
+        c.add(at(p, "media"), `expected the id of a media item of this manifest${mediaIds.length ? ` (${mediaIds.join(", ")})` : ": add the screenshots to media first"} (got: ${show(ref)})`);
+      } else if (usedMedia.has(ref)) c.add(at(p, "media"), `media ${ref} is already the proof ${usedMedia.get(ref)}`);
+      else usedMedia.set(ref, String(o.id));
+    }
+    if (kind === "test") {
+      const t = o.test;
+      if (!isObj(t)) c.add(at(p, "test"), `expected {"path": "tests/….test.ts", "name": "the test's name"} (got: ${show(t)})`);
+      else {
+        const tp = at(p, "test");
+        c.keys(t, tp, ["path", "name"]);
+        c.text(t, "path", tp, true);
+        c.text(t, "name", tp, true);
+        c.max(t, "name", tp, PROOF_TITLE_MAX, "the test's name as the runner prints it");
+      }
+      run(c, o, "base", p);
+      run(c, o, "head", p);
+    }
+    if (kind === "command") {
+      c.text(o, "command", p, true);
+      c.max(o, "command", p, PROOF_OUTPUT_MAX, "a script in the branch is easier to rerun");
+      c.text(o, "output", p, false);
+      c.max(o, "output", p, PROOF_OUTPUT_MAX, EXCERPT);
+    }
+  }
+}
+
+// The project checks the owner ran: a name, the result, and what the line shows ("604 tests").
+function validateChecks(c: Check, input: Obj) {
+  const checks = c.list(input, "checks", "");
+  c.count(input, "checks", PROJECT_CHECKS_MAX, "group the small ones");
+  c.unique(checks, "name", "check");
+  for (const [o, p] of checks) {
+    c.keys(o, p, ["name", "command", "result", "summary", "output"]);
+    c.text(o, "name", p, true);
+    c.max(o, "name", p, PROOF_TITLE_MAX, ONE_LINE);
+    c.text(o, "command", p, false);
+    c.max(o, "command", p, PROOF_TITLE_MAX, ONE_LINE);
+    c.oneOf(o, "result", p, RUN_RESULTS, true);
+    c.text(o, "summary", p, false);
+    c.max(o, "summary", p, PROOF_TITLE_MAX, ONE_LINE);
+    c.text(o, "output", p, false);
+    c.max(o, "output", p, PROOF_OUTPUT_MAX, EXCERPT);
   }
 }
 
@@ -190,29 +289,63 @@ export function componentIssues(o: Record<string, unknown>, p: string): Manifest
   return out;
 }
 
-export { SUMMARY_MAX };
+export { SUMMARY_MAX, SUMMARY_SENTENCES };
 
 const MOVE = "move how it is built into details";
 const PATH = /(?:^|[\s("'])((?:\.{1,2}\/)?[\w.-]+\/[\w./-]*\.[A-Za-z]\w{0,5})(?=$|[\s),.;:!?"'])/;
+const LR_COMMAND = /(?:^|[\s("'])(lr\s+[a-z][\w-]*)/;
 const SHA = /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/;
 
 /**
  * Why a summary is not for a human, if it is not (ADR 0024). The summary is the lead of the review, read before
- * the code: what changes for the user, in a few sentences. Code, file paths and commits belong in details.
+ * the code: what changes for the user, in at most 2 sentences. Code, lr commands, file paths and commits belong in
+ * details.
  */
 export function summaryIssues(summary: string): string[] {
   const s = summary.trim();
   const out: string[] = [];
   if (s.length > SUMMARY_MAX) {
-    out.push(`expected at most ${SUMMARY_MAX} characters (got ${s.length}): say what changes for the user in 2 or 3 sentences, and ${MOVE}`);
+    out.push(`expected at most ${SUMMARY_MAX} characters (got ${s.length}): say what changes for the user in ${SUMMARY_SENTENCES} sentences, and ${MOVE}`);
+  }
+  const sentences = countSentences(s);
+  if (sentences > SUMMARY_SENTENCES) {
+    out.push(`expected at most ${SUMMARY_SENTENCES} sentences (got ${sentences}): say what changes for the user, and ${MOVE}`);
   }
   const code = /```|`[^`\n]+`/.exec(s)?.[0];
   if (code) out.push(`no code in the summary (found ${code === "```" ? "a code block" : code}): say it in words, and ${MOVE}`);
+  const command = LR_COMMAND.exec(s)?.[1];
+  if (command) out.push(`no lr command in the summary (found ${command}): describe the effect for the user, and ${MOVE}`);
   const path = PATH.exec(s)?.[1];
   if (path) out.push(`no file path in the summary (found ${path}): say which screen or behaviour changes, and ${MOVE}`);
   const sha = SHA.exec(s)?.[0];
   if (sha) out.push(`no commit in the summary (found ${sha}): say what it changes for the user, and ${MOVE}`);
   return out;
+}
+
+// A list item at any depth: a nested item is one more thing said.
+const LIST_ITEM = /^\s*(?:[-*+]|\d{1,3}[.)])\s+/;
+
+/**
+ * The sentences of a summary. Each paragraph, list item and line counts as at least one, so that a list or lines with
+ * no full stop do not slip past the limit. A line that is indented, or whose first letter or digit is not a
+ * capital, continues the line before (a sentence wrapped by hand). A code block is left out: it has its own error.
+ */
+function countSentences(s: string): number {
+  const units: string[] = [];
+  let joinable = false;
+  for (const raw of s.replace(/```[\s\S]*?(?:```|$)/g, "").split("\n")) {
+    if (!raw.trim()) {
+      joinable = false;
+      continue;
+    }
+    const item = LIST_ITEM.test(raw);
+    const line = raw.replace(LIST_ITEM, "").trim();
+    const capital = /^\p{Lu}/u.test(/[\p{L}\p{N}]/u.exec(line)?.[0] ?? "");
+    if (joinable && !item && (/^\s/.test(raw) || !capital)) units[units.length - 1] += " " + line;
+    else units.push(line);
+    joinable = true;
+  }
+  return units.reduce((n, u) => n + Math.max(1, splitSentences(u).length), 0);
 }
 
 export interface ValidationResult {
@@ -231,7 +364,7 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
     return { manifest: null, errors: c.errors };
   }
   const input = cleanInputPaths(raw);
-  c.keys(input, "", ["version", "review", "summary", "details", "attention", "media", "components", "diagrams", "symbols"]);
+  c.keys(input, "", ["version", "review", "summary", "details", "attention", "media", "proofs", "checks", "components", "diagrams", "symbols"]);
   if (input.version !== 1) c.add("version", `expected version: 1 (got: ${show(input.version)})`);
   c.oneOf(input, "review", "", REVIEW_TYPES, env.requireReview !== false);
   if (input.review === "architecture" && input.symbols !== undefined) {
@@ -286,6 +419,9 @@ export function validateManifest(raw: unknown, env: ValidateEnv = {}): Validatio
       if (err) c.add(at(p, side), err);
     }
   }
+
+  validateProofs(c, input, media.map(([m]) => m.id).filter((x): x is string => typeof x === "string"));
+  validateChecks(c, input);
 
   const components = c.list(input, "components", "");
   c.unique(components, "id", "id");
@@ -384,6 +520,7 @@ function cleanInputPaths(input: Record<string, unknown>): Record<string, unknown
       if (isObj(s) && Array.isArray(s.tests)) s.tests.forEach(fix);
     }
   }
+  if (Array.isArray(out.proofs)) for (const p of out.proofs) if (isObj(p)) fix(p.test);
   if (Array.isArray(out.components)) {
     for (const c of out.components) if (isObj(c) && Array.isArray(c.files)) c.files.forEach(fix);
   }
@@ -462,6 +599,7 @@ export function toTarget(v: unknown): ThreadTarget | null {
     case "attention":
       return Number.isInteger(v.index) && (v.index as number) >= 0 ? { type: "attention", index: v.index as number } : null;
     case "media":
+    case "proof":
     case "component":
       return s(v.id) ? { type: v.type, id: s(v.id)! } : null;
     case "node":
@@ -471,10 +609,10 @@ export function toTarget(v: unknown): ThreadTarget | null {
   }
 }
 
-export const TARGET_SYNTAX = "@review (the whole review), @summary, @attention:<i>, @media:<id>, @component:<id> or @node:<diagram>/<node>";
+export const TARGET_SYNTAX = "@review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id> or @node:<diagram>/<node>";
 
 export function parseTarget(s: string): ThreadTarget | null {
-  const m = /^@(review|summary|attention|media|component|node)(?::(.+))?$/.exec(s.trim());
+  const m = /^@(review|summary|attention|media|proof|component|node)(?::(.+))?$/.exec(s.trim());
   if (!m) return null;
   const [, type, arg] = m;
   if (type === "review" || type === "summary") return arg === undefined ? { type } : null;
@@ -515,6 +653,8 @@ function resolveTarget(m: Manifest | null | undefined, t: ThreadTarget) {
     }
     case "media":
       return m.media?.find((x) => x.id === t.id) ?? null;
+    case "proof":
+      return m.proofs?.find((x) => x.id === t.id) ?? null;
     case "component":
       return m.components?.find((x) => x.id === t.id) ?? null;
     case "node": {
@@ -564,6 +704,10 @@ export function targetLabel(t: ThreadTarget, m: Manifest | null | undefined): st
     case "media": {
       const x = m?.media?.find((y) => y.id === t.id);
       return x ? `Media "${x.title}"` : `Media ${t.id}${absent}`;
+    }
+    case "proof": {
+      const x = m?.proofs?.find((y) => y.id === t.id);
+      return x ? `Proof "${x.title}"` : `Proof ${t.id}${absent}`;
     }
     case "component": {
       const x = m?.components?.find((y) => y.id === t.id);
