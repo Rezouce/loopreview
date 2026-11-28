@@ -27,11 +27,11 @@ export class PublishError extends ReviewError {
 const iso = () => new Date().toISOString();
 
 const CREATE_FIELDS = ["title", "base", "description", "autoApprove", "manifest"];
-const OWNER_FIELDS = ["manifest", "replies", "message"];
+const OWNER_FIELDS = ["manifest", "manifestUnchanged", "replies", "message"];
 const REVIEWER_FIELDS = ["publication", "verdict", "body", "checks", "reproduced", "comments", "replies", "attention"];
 const CREATE_ONLY = ["title", "base", "description", "autoApprove"];
 const REVIEWER_ONLY = ["publication", "verdict", "body", "checks", "reproduced", "comments", "attention"];
-const OWNER_ONLY = ["manifest", "message"];
+const OWNER_ONLY = ["manifest", "manifestUnchanged", "message"];
 
 type Form = "create" | "owner" | "reviewer";
 
@@ -271,6 +271,22 @@ export class Agents {
       if (manifest && baseSha) this.checkCodeHasCommits(manifest, baseSha, headSha, r.base, issues);
     }
     const replies = this.ownerReplies(r, o, headSha, issues);
+    const unchanged = o.manifestUnchanged;
+    if (unchanged !== undefined && unchanged !== true) issues.add("manifestUnchanged", `expected true (got: ${show(unchanged)}): leave it out otherwise`);
+    if (unchanged === true && manifest) issues.add("manifestUnchanged", "not with a manifest: the manifest you send replaces the current one");
+    // The Summary must describe the code it shows: new commits come with a manifest, or the owner says the current
+    // one still holds. Nobody reads a "may be out of date" banner; a decision at publish time keeps it true.
+    const described = r.manifests?.at(-1);
+    const describedHead = described ? r.revisions.find((x) => x.n === described.revision)?.head : undefined;
+    const newCommits = r.revisions.find((x) => x.n === publishedRevision(r))!.head !== headSha;
+    if (!manifest && unchanged !== true && newCommits && describedHead && describedHead !== headSha) {
+      issues.add(
+        "manifest",
+        `the code changed since your manifest (written for revision ${described!.revision}, ${shortSha(describedHead)}). Send an updated "manifest" ` +
+          `(start from the one lr resume prints; keep the attention points that still hold word for word, so their answers stay), ` +
+          `or "manifestUnchanged": true when its summary, components and symbols still describe the code you publish`,
+      );
+    }
     issues.throwIfAny();
 
     const publishedHead = r.revisions.find((x) => x.n === publishedRevision(r))!.head;

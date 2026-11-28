@@ -189,7 +189,7 @@ export function attentionHTML(indexes: number[], ui: AttentionUi): string {
       .join("");
     return [
       `<div class="att acode ${cls}" data-att="${i}"><div class="ahead">${head}${pointCommentBtn(i, ui.at)}</div>
-        <div class="ameta">${pointPills(a)}<span class="mut" title="Attention point ${i + 1} of the owner's description">${i + 1}</span>${states}</div>
+        <div class="ameta">${pointPills(a)}${states}</div>
         ${choiceLine(a)}${rest && open ? `<div class="afold" id="${id}"><div class="desc">${md(rest)}</div></div>` : ""}${ui.composer(i)}</div>`,
     ];
   });
@@ -250,10 +250,12 @@ export function choicePickerHTML(r: { options: string[]; choice: string | null }
     return `<button class="dopt2${sel ? " sel" : ""}" role="radio" aria-checked="${sel}" data-act="att-pick" data-i="${index}" data-o="${k}"${dis}><span class="ddot" aria-hidden="true"></span><span class="dtext">${esc(o.text)}</span>${tag}</button>`;
   });
   const none = r.choice ? "" : '<div class="dnone mut">No choice from the owner: you decide.</div>';
-  const otherRow = `<div class="dopt2 dother${other ? " sel" : ""}"><span class="ddot" aria-hidden="true"></span><input class="ta dother-in" data-i="${index}" value="${esc(s.typed ?? (other ? picked : ""))}" placeholder="Other…  write your own answer" aria-label="Other answer"${dis}><button class="btn sm" data-act="att-other" data-i="${index}"${dis}>Choose</button></div>`;
+  // Clicking the row (its radio included) picks what is typed, or puts the cursor in the field; Enter or leaving the
+  // field picks it too.
+  const otherRow = `<div class="dopt2 dother${other ? " sel" : ""}"${s.editable ? ` data-act="att-other" data-i="${index}"` : ""} role="radio" aria-checked="${other}"><span class="ddot" aria-hidden="true"></span><input class="ta dother-in" data-i="${index}" value="${esc(s.typed ?? (other ? picked : ""))}" placeholder="Other…  write your own answer" aria-label="Other answer"${dis}></div>`;
   const hint =
     s.draft !== null
-      ? '<div class="dnone mut">Your choice is a draft, sent with your next round.</div>'
+      ? '<div class="dnone mut">Your choice is saved: it goes to the owner with your next round.</div>'
       : s.sent !== null
         ? '<div class="dnone mut">You sent this choice to the owner.</div>'
         : "";
@@ -272,4 +274,4 @@ export function typedOther(typed: ReadonlyMap<number, { point: string; value: st
 
 /** What the page says once a pick is saved: a draft written, or back to the pick in force (sent, else the owner's). */
 export const pickToast = (op: "create" | "edit" | "delete", sent: boolean) =>
-  op !== "delete" ? "Your choice is a draft, sent with your next round" : sent ? "Back to the choice you sent" : "Back to the owner's choice";
+  op !== "delete" ? "Choice saved: it goes to the owner with your next round" : sent ? "Back to the choice you sent" : "Back to the owner's choice";

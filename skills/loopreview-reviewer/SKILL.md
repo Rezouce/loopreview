@@ -71,7 +71,7 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
       "suggestion": "const cell = escape(value);" },
     { "target": "@review", "kind": "fix", "body": "Saving a 2 MB file freezes the page for 8 s. Steps: …" },
     { "target": "@component:export", "kind": "question", "body": "Why …?" } ],
-  "replies": [ { "thread": "T3", "action": "resolve", "body": "The fix works." } ],
+  "replies": [ { "thread": "T3", "action": "resolve" } ],
   "attention": [
     { "point": 0, "answer": "verified", "note": "Ran the suite under PHP 8.4 and 8.5." },
     { "point": 1, "answer": "not-verified", "note": "No staging database to try the migration on." } ] }
@@ -103,7 +103,9 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
   - `@review`, for a finding with no known code line such as a UI bug or a performance problem.
     Put the steps to reproduce and the measurements in the body.
 - `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,
-  `reopen` (with why) or a reply. `lr` refuses a round that leaves one unanswered. If the thread
+  `reopen` (with why) or a reply. A `resolve` needs no `body`: the thread shows as resolved, which
+  says the fix works. Add a body only for something new (a caveat, what is left), never to repeat
+  the owner's reply. `lr` refuses a round that leaves one unanswered. If the thread
   waits for a decision by the user, reply and leave it open.
 - `attention`: one answer per decision and risk of the manifest, by its index (`point`, counted
   from 0). `answer` is `verified` (you checked it), `not-verified` (you could not) or

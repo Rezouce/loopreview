@@ -63,8 +63,30 @@ export function alertPillsHTML(v: StatusView): string {
   ].join("");
 }
 
-/** The readiness pill: "ready for PR", or the fixes nobody verified yet that keep it from being ready. */
+/**
+ * After the human approved: the fixes no reviewer will verify (ADR 0005), which keep the PR waiting on them. Each
+ * one links to its thread; "Resolve all" resolves them and sends the round with the approval again. Nothing when
+ * no such fix is left.
+ */
+export function verifyLeftHTML(fixes: number[], busy: boolean): string {
+  if (!fixes.length) return "";
+  const links = fixes.map((id) => `<button class="lnk" data-act="jump" data-tid="${id}">T${id}</button>`).join(", ");
+  const what = fixes.length === 1 ? "1 fix only you can verify" : `${fixes.length} fixes only you can verify`;
+  return `<div class="sincebar vleft" role="status" style="--kc:var(--warning)"><b>Approved, the PR waits for you</b><span>${what}: ${links}. Open them, or resolve them all if you already checked.</span><span class="sp"></span><button class="btn sm pri" data-act="resolve-all" ${busy ? "disabled" : ""}>Resolve all</button></div>`;
+}
+
+/** "PR #72 ↗": the link to the pull request created from the review. */
+export function prPillHTML(url: string): string {
+  const n = /\/pull\/(\d+)/.exec(url)?.[1];
+  const label = `PR${n ? ` #${n}` : ""} ↗`;
+  return /^https?:\/\//.test(url)
+    ? `<a class="pill k-ok" href="${esc(url)}" target="_blank" rel="noreferrer noopener" title="Open the pull request created from the review">${label}</a>`
+    : `<span class="pill k-ok" title="Pull request created from the review">${label}</span>`;
+}
+
+/** The readiness pill: the PR once created, "ready for PR", or the fixes nobody verified yet that keep it from being ready. */
 export function readinessPillHTML(s: StatusView["summary"], open: boolean): string {
+  if (s.pr) return prPillHTML(s.pr.url);
   if (!open) return "";
   if (shownReady(s)) return '<button class="pill k-ok" data-act="tab" data-tab="history" title="Create the PR from the History tab">ready for PR</button>';
   if (s.toVerify > 0) {
@@ -168,7 +190,9 @@ export function bannersHTML(v: StatusView, o: BannerOptions): string[] {
     );
   }
   const blocked = prBlocked(s);
-  if (s.readyForPr && blocked) {
+  if (s.pr) {
+    // The PR exists: its link is in the header, nothing is left to create.
+  } else if (s.readyForPr && blocked) {
     out.push(banner("info", "Approved", `by ${esc(s.approvedBy.join(", "))}, but the PR cannot be created from here: ${esc(blocked)} (see above).`));
   } else if (s.readyForPr) {
     out.push(

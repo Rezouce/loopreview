@@ -62,6 +62,7 @@ export interface PrPreview {
 
 export interface PrCreated {
   url: string;
+  existing?: true;
   share: { remote: string | null } | { error: string };
 }
 
@@ -126,7 +127,7 @@ export function projectApi(pid: string) {
     raiseRounds: (id: number, maxRounds: number, reviewers: string[]) =>
       call<{ maxRounds: number }>("POST", `${P}/reviews/${id}/rounds`, { maxRounds, reviewers }),
     prPreview: (id: number) => call<PrPreview>("POST", `${P}/reviews/${id}/pr/preview`, {}),
-    createPr: (id: number) => call<PrCreated>("POST", `${P}/reviews/${id}/pr`, {}),
+    createPr: (id: number, push = false) => call<PrCreated>("POST", `${P}/reviews/${id}/pr`, push ? { push: true } : {}),
     linkCandidates: (id: number) => call<LinkCandidates>("GET", `${P}/reviews/${id}/branches`),
     link: (id: number, branch: string) => call<{ head: string }>("POST", `${P}/reviews/${id}/link`, { branch }),
   };

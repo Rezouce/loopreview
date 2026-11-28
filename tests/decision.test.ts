@@ -34,6 +34,7 @@ let P: string;
 let owner: CreateResult;
 let reviewerKey: string;
 let ghReply: ReturnType<GhRunner>;
+let ghView: ReturnType<GhRunner>;
 let ghCalls: { args: string[]; body: string | null }[];
 
 beforeEach(async () => {
@@ -49,10 +50,12 @@ beforeEach(async () => {
   P = `/api/p/${projects.add(repo.dir).project.id}`;
   ghCalls = [];
   ghReply = { status: 0, stdout: "https://github.com/acme/app/pull/7\n", stderr: "" };
+  ghView = { status: 1, stdout: "", stderr: "no pull requests found" };
   const gh: GhRunner = (args) => {
     const i = args.indexOf("--body-file");
     const file = i >= 0 ? args[i + 1]! : null;
     ghCalls.push({ args, body: file && existsSync(file) ? readFileSync(file, "utf8") : null });
+    if (args[1] === "view") return ghView;
     return ghReply;
   };
   local = createServer({ projects, webDir: null, pollMs: 0, delivery: hooks.delivery, gh });
@@ -113,7 +116,7 @@ describe("human decision: more rounds", () => {
     expect((await view()).summary.needsHuman).toBe("round limit reached: reviewer 1, second used their 1 round without approving");
     repo.write("a.ts", lines(10).replace("line 4\n", "line 4!\n"));
     repo.commit("more");
-    agents.publish(agents.key(owner.key), { message: "More.", replies: [{ thread: "T1", body: "Because." }, { thread: "T2", body: "Because." }] }, scratch);
+    agents.publish(agents.key(owner.key), { manifestUnchanged: true, message: "More.", replies: [{ thread: "T1", body: "Because." }, { thread: "T2", body: "Because." }] }, scratch);
     await local.deliveries();
     expect(got("/reviewer").filter((n) => n.event === "publication")).toEqual([]);
     const before = got("/owner").length;
@@ -196,7 +199,7 @@ describe("human decision: approve", () => {
     expect(readFileSync(file, "utf8")).toBe(once);
     await local.deliveries();
     expect(got("/owner")).toHaveLength(notified);
-    agents.publish(agents.key(owner.key), { message: "Second pass." }, scratch);
+    agents.publish(agents.key(owner.key), { message: "Second pass.", manifestUnchanged: true }, scratch);
     const before = readFileSync(file, "utf8");
     const stale = await call("POST", `${R()}/approve`, shown);
     expect(stale.status).toBe(409);
@@ -345,6 +348,73 @@ describe("human decision: relaunch reviewers", () => {
   });
 });
 
+describe("fixes left to the human after their approval", () => {
+  it("resolves them as drafts, then a second approve round sends them and makes the review ready", async () => {
+    reviews.store.update(owner.review.id, (r) => Object.assign(r, { maxRounds: 1 }));
+    agents.publish(agents.key(reviewerKey), { publication: 1, verdict: "changes", comments: [{ target: "@review", kind: "fix", body: "Broken." }] }, scratch);
+    repo.write("a.ts", lines(10).replace("line 2\n", "line 2!\n"));
+    repo.commit("fix");
+    const fix = repo.git("rev-parse", "HEAD").trim();
+    agents.publish(agents.key(owner.key), { manifestUnchanged: true, replies: [{ thread: "T1", action: "fixed", commit: fix, body: "Fixed." }] }, scratch);
+    await ok("POST", `${R()}/approve`, { ...(await seen()), createPrWhenReady: true });
+    // The reviewer used its round: nobody but the human verifies T1, and it keeps the review waiting.
+    expect((await view()).summary).toMatchObject({ readyForPr: false, toVerify: 1, humanApprover: humanName() });
+    await ok("POST", `${R()}/threads/1/comments`, { action: "resolve", body: "" });
+    await ok("POST", `${R()}/submit`, { verdict: "approve", body: "", createPrWhenReady: true });
+    expect((await view()).summary).toMatchObject({ readyForPr: true, toVerify: 0, createPrWhenReady: true });
+  });
+});
+
+describe("the PR created by lr", () => {
+  it("pushes the branch and creates the PR as soon as the human's approval makes the review ready, when they asked for it", async () => {
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "origin", "main");
+      // Not asked: the review is ready, nothing is created.
+      await ok("POST", `${R()}/approve`, await seen());
+      await local.deliveries();
+      expect((await view()).summary).toMatchObject({ readyForPr: true, pr: null });
+      expect(ghCalls).toEqual([]);
+      // Asked, on the next publication: lr pushes the branch, creates the PR and records it.
+      repo.write("b.ts", "b\n");
+      repo.commit("more");
+      agents.publish(agents.key(owner.key), { manifestUnchanged: true, message: "More." }, scratch);
+      await ok("POST", `${R()}/approve`, { ...(await seen()), createPrWhenReady: true });
+      await local.deliveries();
+      expect(ghCalls.map((c) => c.args.slice(0, 2))).toEqual([["pr", "create"]]);
+      expect(repo.git("ls-remote", bare, "refs/heads/feat")).toContain(repo.git("rev-parse", "feat").trim());
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/7" });
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("leaves the PR to the owner when it cannot push, and the page pushes then creates on request", async () => {
+    await ok("POST", `${R()}/approve`, { ...(await seen()), createPrWhenReady: true });
+    await local.deliveries();
+    // No origin remote: nothing pushed, nothing created, the review stays ready for the owner.
+    expect((await view()).summary).toMatchObject({ readyForPr: true, pr: null });
+    expect(ghCalls).toEqual([]);
+    const none = await call("POST", `${R()}/pr`, { push: true });
+    expect(none.status).toBe(409);
+    expect(none.json.error).toContain("No origin remote to push feat to");
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "origin", "main");
+      expect((await call("POST", `${R()}/pr`)).status).toBe(409);
+      const created = await ok("POST", `${R()}/pr`, { push: true });
+      expect(created).toMatchObject({ url: "https://github.com/acme/app/pull/7" });
+      expect(repo.git("ls-remote", bare, "refs/heads/feat")).toContain(repo.git("rev-parse", "feat").trim());
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("create the PR", () => {
   it("refuses a review that is not ready, shows the preview, requires the pushed branch, then creates the PR and shares the review", async () => {
     const early = await call("POST", `${R()}/pr/preview`);
@@ -368,13 +438,8 @@ describe("create the PR", () => {
       repo.git("remote", "add", "origin", bare);
       repo.git("push", "-q", "-u", "origin", "main", "feat");
       expect((await ok("POST", `${R()}/pr/preview`)).notPushed).toBeNull();
-      const created = await ok("POST", `${R()}/pr`);
-      expect(created).toEqual({ url: "https://github.com/acme/app/pull/7", share: { remote: "origin" } });
-      expect(ghCalls).toHaveLength(1);
-      expect(ghCalls[0]!.args.slice(0, 8)).toEqual(["pr", "create", "--base", "main", "--head", "feat", "--title", "Export CSV"]);
-      expect(ghCalls[0]!.body).toBe(preview.body);
-      expect(repo.git("ls-remote", bare, `refs/loopreview/${owner.review.uid}`)).toContain(owner.review.uid);
 
+      const reply = ghReply;
       ghReply = { status: null, stdout: "", stderr: "", error: Object.assign(new Error("spawn gh ENOENT"), { code: "ENOENT" }) };
       const missing = await call("POST", `${R()}/pr`);
       expect(missing.status).toBe(503);
@@ -383,6 +448,60 @@ describe("create the PR", () => {
       const exists = await call("POST", `${R()}/pr`);
       expect(exists.status).toBe(502);
       expect(exists.json.error).toContain("already exists");
+      expect((await view()).summary.pr).toBeNull();
+      ghCalls = [];
+      ghReply = reply;
+
+      const created = await ok("POST", `${R()}/pr`);
+      expect(created).toEqual({ url: "https://github.com/acme/app/pull/7", share: { remote: "origin" } });
+      expect(ghCalls).toHaveLength(1);
+      expect(ghCalls[0]!.args.slice(0, 8)).toEqual(["pr", "create", "--base", "main", "--head", "feat", "--title", "Export CSV"]);
+      expect(ghCalls[0]!.body).toBe(preview.body);
+      expect(repo.git("ls-remote", bare, `refs/loopreview/${owner.review.uid}`)).toContain(owner.review.uid);
+      // The review keeps its PR: the page shows its link and offers no second one.
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/7" });
+      const again = await call("POST", `${R()}/pr/preview`);
+      expect(again.status).toBe(409);
+      expect(again.json.error).toContain("already has its pull request: https://github.com/acme/app/pull/7");
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("records the pull request gh says is already open for the branch", async () => {
+    await ok("POST", `${R()}/approve`, await seen());
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "-u", "origin", "main", "feat");
+      ghReply = { status: 1, stdout: "", stderr: 'a pull request for branch "feat" into branch "main" already exists:\nhttps://github.com/acme/app/pull/3\n' };
+      const found = await ok("POST", `${R()}/pr`);
+      expect(found).toEqual({ url: "https://github.com/acme/app/pull/3", existing: true, share: { remote: "origin" } });
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/3" });
+    } finally {
+      rmSync(bare, { recursive: true, force: true });
+    }
+  });
+
+  it("records the merged pull request of the branch, not a closed one", async () => {
+    await ok("POST", `${R()}/approve`, await seen());
+    const bare = mkdtempSync(join(tmpdir(), "lr-bare-"));
+    try {
+      repo.git("init", "-q", "--bare", bare);
+      repo.git("remote", "add", "origin", bare);
+      repo.git("push", "-q", "-u", "origin", "main", "feat");
+      ghReply = { status: 1, stdout: "", stderr: "pull request create failed: GraphQL: No commits between main and feat (createPullRequest)" };
+      ghView = { status: 0, stdout: '{"state":"CLOSED","url":"https://github.com/acme/app/pull/4"}', stderr: "" };
+      const closed = await call("POST", `${R()}/pr`);
+      expect(closed.status).toBe(502);
+      expect(closed.json.error).toContain("No commits between main and feat");
+      expect(ghCalls.at(-1)!.args).toEqual(["pr", "view", "feat", "--json", "url,state"]);
+      expect((await view()).summary.pr).toBeNull();
+      ghView = { status: 0, stdout: '{"state":"MERGED","url":"https://github.com/acme/app/pull/5"}', stderr: "" };
+      const merged = await ok("POST", `${R()}/pr`);
+      expect(merged).toEqual({ url: "https://github.com/acme/app/pull/5", existing: true, share: { remote: "origin" } });
+      expect((await view()).summary.pr).toMatchObject({ url: "https://github.com/acme/app/pull/5" });
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }
@@ -392,7 +511,7 @@ describe("create the PR", () => {
     const first = repo.git("rev-parse", "HEAD").trim();
     repo.write("b.ts", "b\n");
     repo.commit("second");
-    agents.publish(agents.key(owner.key), { message: "Second pass." }, scratch);
+    agents.publish(agents.key(owner.key), { message: "Second pass.", manifestUnchanged: true }, scratch);
     await ok("POST", `${R()}/approve`, await seen());
     repo.git("reset", "-q", "--hard", first);
     const v = await view();

@@ -294,7 +294,7 @@ function itemHTML(pid: string, s: ReviewSummary) {
       : "",
     s.needsHuman ? `<span class="pill k-warn" title="${esc(s.needsHuman)}">human decision needed</span>` : "",
     s.state === "open" && !shownReady(s) && s.toVerify > 0 ? `<span class="pill k-warn" title="Fixed threads nobody verified yet: the review is not ready">${toVerifyText(s.toVerify)}</span>` : "",
-    shownReady(s) ? '<span class="pill k-ok">ready for PR</span>' : "",
+    s.pr ? `<span class="pill k-ok" title="${esc(s.pr.url)}">PR created</span>` : shownReady(s) ? '<span class="pill k-ok">ready for PR</span>' : "",
     !shownReady(s) && s.approvedBy.length ? '<span class="pill k-info">approved</span>' : "",
   ].join("");
   return `<a class="ritem" href="#/p/${pid}/r/${s.id}">

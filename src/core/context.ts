@@ -373,7 +373,7 @@ function renderContext(d: ContextData): string {
     `- Publications: ${s.round}${d.you.role === "owner" ? ` · round limit: ${s.maxRounds} per reviewer` : ""} · latest: publication ${d.published.publication} (${d.published.review} review), ` +
       `revision ${d.published.revision} (${shortSha(d.published.head)})`,
   );
-  o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}`);
+  o.push(`- Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}${s.pr ? ` · PR created: ${s.pr.url}` : ""}`);
   const userApproval = s.humanApprover
     ? `given (${s.humanApprover})${s.createPrWhenReady ? " · create the PR once ready" : " · they create the PR themselves, or ask you"}`
     : s.autoApprove
@@ -540,7 +540,17 @@ function ownerNext(
     const last = r.threads.find((x) => `T${x.id}` === t.id)?.comments.filter((c) => !c.draft).at(-1);
     return last !== undefined && isHuman(last.author);
   });
-  if (s.readyForPr && (human || !userAsks)) {
+  // The PR exists and the review is still ready: nothing is left. Commits made after it, or a new publication that
+  // asks the reviewers again, fall through to the usual steps below.
+  if (s.pr && s.readyForPr && !toAnswer.length && !s.unpublishedCommits && !s.publishedHeadLost && !toRelaunch.length) {
+    return {
+      text: `The pull request is created: ${s.pr.url}. Nothing is left to do in lr; keep your contact working, the user can still comment. End your turn.`,
+      command: null,
+      file: null,
+      example: null,
+    };
+  }
+  if (s.readyForPr && !s.pr && (human || !userAsks)) {
     const text = !human
       ? "The agents approved and the review is auto-approved (the user said they will not review). Create the PR (the branch must be pushed):"
       : s.createPrWhenReady
@@ -593,7 +603,8 @@ function ownerNext(
         ? "Architecture review: handle each open thread (fix the manifest, dispute it and explain why, or reply), " +
           "then republish the fixed architecture in a single call, with the full manifest (review: \"architecture\"):"
         : "Handle each open thread: fix and commit, or dispute it and explain why, or answer a question. " +
-          "Then publish everything in a single call (your commits are published with it):",
+          "Then publish everything in a single call (your commits are published with it). With new commits, send an updated manifest, " +
+          'or "manifestUnchanged": true when the current one still describes the code:',
       command: `lr publish --key ${k} --file reply.json`,
       file: "reply.json",
       example: arch
@@ -650,7 +661,8 @@ function ownerNext(
     return {
       text: s.publishedHeadLost
         ? "The branch no longer contains the published head (reset or rebase): what the reviewers read is no longer what the PR would contain. Publish the current state:"
-        : `${s.unpublishedCommits} unpublished commit(s): the reviewers do not see them. Publish them when they are ready:`,
+        : `${s.unpublishedCommits} unpublished commit(s): the reviewers do not see them. Publish them when they are ready, with an updated manifest ` +
+          '(or "manifestUnchanged": true only after checking that the current one still describes the code):',
       command: `lr publish --key ${k} --file publication.json`,
       file: "publication.json",
       example: { message: "What this publication contains." },
@@ -705,7 +717,7 @@ function reviewerNext(
   const fixed = toHandle.filter((t) => t.status === "fixed");
   const replies = toHandle.map((t) =>
     t === fixed[0]
-      ? { thread: t.id, action: "resolve", body: "The fix is right." }
+      ? { thread: t.id, action: "resolve" }
       : t === fixed[1]
         ? { thread: t.id, action: "reopen", body: "Still there: …" }
         : { thread: t.id, body: "Your answer to the owner." },

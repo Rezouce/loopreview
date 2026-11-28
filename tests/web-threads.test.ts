@@ -26,6 +26,15 @@ const ui = (shown: number[]): ThreadUi => ({
 });
 
 describe("threadHTML of a resolved thread", () => {
+  it("shows a resolve that only repeats the owner's reply as its label alone", () => {
+    const owner = { name: "owner", agent: true, pid: "oooooooooo" };
+    const t = { ...resolved, comments: [...resolved.comments, { id: 2, author: owner, body: "Now uses PHP_INI_SCAN_DIR.", at: "2026-11-27T11:00:00.000Z", draft: false, action: "fixed" }, { id: 3, author, body: "Now uses PHP_INI_SCAN_DIR.", at: "2026-11-27T12:00:00.000Z", draft: false, action: "resolve" }, { id: 4, author, body: "Checked on PHP 8.5 too.", at: "2026-11-27T13:00:00.000Z", draft: false, action: "resolve" }] } as unknown as ThreadView;
+    const html = threadHTML(t, ui([2]));
+    expect(html.match(/Now uses PHP_INI_SCAN_DIR./g)).toHaveLength(1);
+    expect(html).toContain("Checked on PHP 8.5 too.");
+  });
+
+
   it("is folded to one line by default", () => {
     const html = threadHTML(resolved, ui([]));
     expect(html).toContain("T2 resolved");

@@ -59,12 +59,14 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
       ${t.quote ? `<div class="quote" style="margin:4px 0 6px">"${esc(t.quote)}"</div>` : ""}
       ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:4px 0 6px"><div class="sh">Commented code (version ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
       <div class="body">${md(first?.body ?? "", ui.mediaUrl)}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
-  t.comments.slice(1).forEach((c) => {
+  t.comments.slice(1).forEach((c, k) => {
+    // A resolve that only repeats the message before it says nothing more than its "resolved" label.
+    const echo = c.action === "resolve" && c.body.trim() === (t.comments[k]?.body ?? "").trim();
     const mineC = c.draft && sameActor(c.author, me);
     const act = c.action ? `<span class="act">${ACTION_TEXT[c.action]}${c.fixedIn ? ` in <span class="mono">${esc(shortSha(c.fixedIn))}</span>` : ""}</span>` : "";
     h += `<div class="msg${c.draft ? " rdraft" : ""}"><div class="who">${who(c.author)}${act}${c.draft ? '<span class="pill k-warn">draft</span>' : `<span class="when">${ago(c.at)}</span>`}
       ${mineC ? `<span class="tools"><button class="lk" data-act="del-comment" data-tid="${t.id}" data-cid="${c.id}">Delete</button></span>` : ""}</div>
-      ${c.body ? `<div class="body">${md(c.body, ui.mediaUrl)}</div>` : ""}${c.suggestion !== undefined ? suggHTML(t, c.suggestion) : ""}</div>`;
+      ${c.body && !echo ? `<div class="body">${md(c.body, ui.mediaUrl)}</div>` : ""}${c.suggestion !== undefined ? suggHTML(t, c.suggestion) : ""}</div>`;
   });
   if (ui.reply?.tid === t.id) {
     const a = ui.reply.action;

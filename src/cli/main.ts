@@ -11,7 +11,7 @@ import { parseNotify, seenMark } from "../core/keys.ts";
 import type { Actor } from "../core/model.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import { deliveryLines, type Delivery, type DeliveryReport } from "../core/notify.ts";
-import { createPr, planPr } from "../core/pr.ts";
+import { createPr, planPr, runGh } from "../core/pr.ts";
 import { configDir, DEFAULT_PORT, Projects, reviewUrl } from "../core/projects.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import { installedBin, installMode, npm, npmFailure, npmLatest, runCommand, type Exec } from "../core/selfupdate.ts";
@@ -100,7 +100,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return new Agents(this.reviews);
       },
       get dispatcher() {
-        return (dispatcher ??= new Dispatcher(this.reviews, io.delivery));
+        return (dispatcher ??= new Dispatcher(this.reviews, io.delivery, runGh));
       },
       projects: new Projects(configDir(io.env)),
     };
@@ -177,7 +177,7 @@ function warn(ctx: Ctx, warnings: { path: string; message: string }[]) {
 }
 
 function stateLines(s: ContextSummary): string {
-  return `Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}\n` + (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : "");
+  return `Ready for PR: ${s.readyForPr ? "yes" : `no (${s.notReady})`}${s.pr ? ` · PR created: ${s.pr.url}` : ""}\n` + (s.needsHuman ? `Human decision needed: ${s.needsHuman}\n` : "");
 }
 
 function nextLines(next: { text: string; command: string | null }): string {
@@ -370,10 +370,10 @@ const COMMANDS: Record<string, Handler> = {
       ctx.io.out(`${plan.command}\n\n${plan.body}\n` + (plan.notPushed ? `\nBefore creating it: ${plan.notPushed}\n` : ""));
       return;
     }
-    const { url, share } = createPr(ctx.reviews, r);
+    const { url, share, existing } = createPr(ctx.reviews, r);
     if ("error" in share) ctx.io.err(`lr: warning, PR created but review not pushed: ${share.error} (run lr sync again)\n`);
-    if (values.json) return json(ctx, { url, share });
-    ctx.io.out(`Pull request created: ${url}\n` + ("remote" in share ? (share.remote ? `Review pushed to ${share.remote}.\n` : "Review saved locally (no origin remote).\n") : ""));
+    if (values.json) return json(ctx, { url, share, ...(existing ? { existing } : {}) });
+    ctx.io.out(`${existing ? "Pull request already open, recorded on the review" : "Pull request created"}: ${url}\n` + ("remote" in share ? (share.remote ? `Review pushed to ${share.remote}.\n` : "Review saved locally (no origin remote).\n") : ""));
   },
 
   async sync(args, ctx) {

@@ -1,14 +1,13 @@
-import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ManifestAttention, ReviewView, Round, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
+import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView, ManifestAttention, ReviewView, ThreadStatus, ThreadTarget } from "../src/core/model.ts";
 import { answerLabel } from "../src/core/attention.ts";
-import { orphanFixes, sameActor } from "../src/core/approval.ts";
+import { sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, kindOf } from "../src/core/manifest.ts";
 import { pointTitle, summaryLead } from "../src/core/lead.ts";
-import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentsHTML, pointHomes } from "./components.ts";
 import { answersHTML } from "./answers.ts";
 import { choicePickerHTML, pickState, pointCommentBtn, pointTitleHTML } from "./attention.ts";
 import { choiceDraft } from "../src/core/choice.ts";
-import { classifyRef, type MediaState, refHTML, staleBanner } from "./overview.ts";
+import { classifyRef, type MediaState, refHTML } from "./overview.ts";
 import { verificationHTML } from "./verification.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
 import { commentBtn, REVIEW_TARGET, threadsOn } from "./targets.ts";
@@ -16,7 +15,7 @@ import { STATUS_CLASS, STATUS_LABEL } from "./ui.ts";
 import { ago, esc, md, plural } from "./util.ts";
 
 // The Summary tab: what is expected of the viewer and where to look. Everything here is pure; review.ts
-// only passes the view, the thread blocks and the visit anchor.
+// only passes the view and the thread blocks.
 
 export type SummaryView = Pick<ReviewView, "me" | "review" | "summary" | "files" | "threads" | "commits" | "drafts" | "manifest" | "codeGroups"> &
   Partial<Pick<ReviewView, "attention" | "publication">>;
@@ -38,9 +37,6 @@ function attentionAnswer(view: SummaryView, index: number): AttentionAnswer | nu
   const has = (x: AttentionAnswer) => p.answers.some((a) => a.answer === x);
   return has("not-verified") ? "not-verified" : has("verified") ? "verified" : "out-of-scope";
 }
-
-/** An attention point still asks something of the viewer until they answer it, unless they verified it or ruled it out. */
-const attentionPending = (a: AttentionAnswer | null) => a === null || a === "not-verified";
 
 /** The kinds the Summary shows: an owner's note, a retired kind (ADR 0023), is not shown, even from an old manifest. */
 type ShownKind = Exclude<AttentionKind, "note">;
@@ -119,173 +115,8 @@ function pointAnswered(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">):
 
 /** What an entry says of the viewer's answer: their choice still a draft, or that they answered. */
 function answeredPill(v: SummaryView, r: Pick<AttentionRow, "index" | "kind">): string {
-  if (r.kind === "decision" && choiceDraft(v.threads, r.index, v.me)) return '<span class="pill k-warn" title="Sent with your next round">your choice, draft</span>';
+  if (r.kind === "decision" && choiceDraft(v.threads, r.index, v.me)) return '<span class="pill k-warn" title="Your choice is saved and goes to the owner with your next round (the main button at the top)">picked, not sent yet</span>';
   return pointAnswered(v, r) ? '<span class="pill k-ok">answered</span>' : "";
-}
-
-// ---- Since the last visit ----
-
-export interface VisitPoint {
-  at: string;
-  revision: number;
-}
-
-export interface VisitRecord {
-  /** When the page was last open. */
-  last: VisitPoint;
-  /** The end of the visit before the current one: what "since your last visit" compares with. */
-  anchor: VisitPoint | null;
-}
-
-/** A page left alone longer than this starts a new visit when it opens again; a reload within it keeps the same one. */
-export const VISIT_GAP_MS = 30 * 60 * 1000;
-
-export function startVisit(prev: VisitRecord | null, now: VisitPoint, gapMs = VISIT_GAP_MS): VisitRecord {
-  if (!prev) return { last: now, anchor: null };
-  const away = Date.parse(now.at) - Date.parse(prev.last.at);
-  if (!(away <= gapMs)) return { last: now, anchor: prev.last };
-  return { last: now, anchor: prev.anchor };
-}
-
-const touchVisit = (r: VisitRecord, now: VisitPoint): VisitRecord => ({ ...r, last: now });
-
-export function parseVisit(raw: string | null): VisitRecord | null {
-  if (!raw) return null;
-  try {
-    const x = JSON.parse(raw) as VisitRecord;
-    const ok = (p: unknown): p is VisitPoint =>
-      !!p && typeof (p as VisitPoint).at === "string" && !Number.isNaN(Date.parse((p as VisitPoint).at)) && Number.isInteger((p as VisitPoint).revision);
-    if (!ok(x?.last) || (x.anchor !== null && !ok(x.anchor))) return null;
-    return { last: x.last, anchor: x.anchor };
-  } catch {
-    return null;
-  }
-}
-
-export const visitKey = (pid: string, uid: string) => `loopreview.visit.${pid}.${uid}`;
-
-type Store = () => Storage | undefined;
-const local: Store = () => globalThis.localStorage;
-
-/** Opens a visit of the review page and returns its anchor. Browser storage is only a convenience: without it, there is no anchor. */
-export function openVisit(key: string, now: VisitPoint, storage: Store = local): VisitPoint | null {
-  try {
-    const rec = startVisit(parseVisit(storage()?.getItem(key) ?? null), now);
-    storage()?.setItem(key, JSON.stringify(rec));
-    return rec.anchor;
-  } catch {
-    return null;
-  }
-}
-
-/** Records that the page is still open, so a reload soon after does not start a new visit. */
-export function keepVisit(key: string, now: VisitPoint, storage: Store = local) {
-  try {
-    const rec = parseVisit(storage()?.getItem(key) ?? null);
-    if (rec) storage()?.setItem(key, JSON.stringify(touchVisit(rec, now)));
-  } catch {}
-}
-
-/** What "since" compares with: the later of the last visit and the viewer's last round. */
-export function sinceAnchor(visit: VisitPoint | null, rounds: Pick<Round, "author" | "at" | "revision">[], me: SummaryView["me"]): VisitPoint | null {
-  const mine = rounds.filter((r) => sameActor(r.author, me)).at(-1);
-  const round = mine ? { at: mine.at, revision: mine.revision } : null;
-  if (!visit) return round;
-  if (!round) return visit;
-  return Date.parse(round.at) > Date.parse(visit.at) ? round : visit;
-}
-
-export interface SinceChanges {
-  revision: number | null;
-  commits: number;
-  threads: { id: number; status: ThreadStatus; isNew: boolean }[];
-}
-
-/** What changed since the anchor, or null without an anchor or when nothing changed: "nothing new" is not news. */
-export function sinceChanges(v: SummaryView, anchor: VisitPoint | null): SinceChanges | null {
-  if (!anchor) return null;
-  const after = (at: string) => Date.parse(at) > Date.parse(anchor.at);
-  const revision = v.summary.revision > anchor.revision ? v.summary.revision : null;
-  const commits = v.commits.filter((c) => after(c.at)).length;
-  const mine = (a: SummaryView["me"]) => sameActor(a, v.me);
-  const threads: SinceChanges["threads"] = [];
-  for (const t of v.threads) {
-    if (t.draft) continue;
-    const isNew = after(t.createdAt) && !mine(t.author);
-    const moved = t.comments.some((c) => !c.draft && !!c.action && after(c.at) && !mine(c.author));
-    if (isNew || moved) threads.push({ id: t.id, status: t.status, isNew });
-  }
-  if (!revision && !commits && !threads.length) return null;
-  return { revision, commits, threads };
-}
-
-// ---- For you ----
-
-export interface ForYouItem {
-  text: string;
-  /** A button: a thread to jump to, or a tab to open. */
-  act?: { jump: number } | { tab: "code" | "history" };
-  /** The human's own verdict, offered once nothing else is left to them. */
-  final?: true;
-}
-
-/** Who reads the Summary: the owner, an agent reviewer, or a human (any viewer who is neither). */
-export type Viewer = "owner" | "agent" | "human";
-
-export const viewerOf = (v: Pick<SummaryView, "review" | "me">): Viewer => (isOwner(v.review, v.me) ? "owner" : v.me.agent ? "agent" : "human");
-
-/**
- * The human's verdict on what is on screen: their latest approve or changes sent since the last publication, or
- * null. Without the publication in the view, a verdict on the current revision counts.
- */
-export function humanVerdict(v: SummaryView): "approve" | "changes" | null {
-  const mine = v.review.rounds.filter((x) => sameActor(x.author, v.me) && x.verdict !== "comment").at(-1);
-  if (!mine) return null;
-  const current = v.publication ? Date.parse(mine.at) >= Date.parse(v.publication.at) : mine.revision >= v.summary.revision;
-  return current ? (mine.verdict as "approve" | "changes") : null;
-}
-
-/**
- * What the viewer can act on. A human gets only what is theirs to do: a human decision the agents stopped on,
- * decisions to make, threads waiting for them, drafts not sent, and, once nothing else is left,
- * their verdict. The reviewers' answers to the risks are the agents' work, not the human's: they are told apart
- * (riskState), since a human cannot answer them (ADR 0022). An agent reviewer also gets the risks it has not
- * verified; the owner, the threads waiting for its answer.
- */
-export function forYou(v: SummaryView, rows = attentionRows(v)): ForYouItem[] {
-  const out: ForYouItem[] = [];
-  if (v.review.state !== "open") return out;
-  const s = v.summary;
-  if (s.needsHuman) out.push({ text: "a human decision is needed", act: { tab: "history" } });
-  const who = viewerOf(v);
-  const waiting = waitingFor({ participants: v.review.participants, threads: v.threads }, v.me).sort((a, b) => a.id - b.id);
-  if (who !== "owner") {
-    const decisions = rows.filter((r) => r.kind === "decision" && decisionPending(v, r)).length;
-    if (decisions) out.push({ text: `${plural(decisions, "decision")} to make` });
-    if (who === "agent") {
-      const att = rows.filter((r) => r.kind === "risk" && attentionPending(r.answer)).length;
-      if (att) out.push({ text: `${plural(att, "attention point")} not verified` });
-    }
-  }
-  if (waiting.length) {
-    const ids = waiting.map((t) => `T${t.id}`).join(", ");
-    out.push({ text: who === "owner" ? `${plural(waiting.length, "thread")} waiting for your answer (${ids})` : `${plural(waiting.length, "thread")} to verify (${ids})`, act: { jump: waiting[0]!.id } });
-  }
-  if (who === "human") {
-    // A fix no agent will verify (its author stopped or used its rounds): only the human can, and it blocks the PR
-    // (ADR 0005). The human's own fixed threads are already listed above, as threads to verify.
-    const orphans = orphanFixes({ ...v.review, threads: v.threads }).filter((x) => x.reason !== "human" && !waiting.includes(x.thread));
-    if (orphans.length) {
-      const ids = orphans.map((x) => `T${x.thread.id}`).join(", ");
-      out.push({ text: `${plural(orphans.length, "fix", "fixes")} to verify that no reviewer will check (${ids})`, act: { jump: orphans[0]!.thread.id } });
-    }
-  }
-  if (v.drafts) out.push({ text: `${plural(v.drafts, "draft")} not submitted yet` });
-  // The human's verdict wins (ADR 0005): it is always theirs to give on the code on screen, even when the
-  // reviewers already made the review ready, until they gave it.
-  const code = v.publication?.review !== "architecture";
-  if (who === "human" && !out.length && code && !humanVerdict(v)) out.push({ text: "approve or request changes", final: true });
-  return out;
 }
 
 // ---- State of the risks ----
@@ -337,7 +168,6 @@ export interface SummaryCtx {
   mediaUrl(mediaId: string): string;
   /** What the loaded images told the page, and the viewer's picks in the compare views. */
   media?: MediaState;
-  anchor: VisitPoint | null;
   /** With diagrams the components have their own tab, and their threads live there. */
   hasDiagrams: boolean;
   /** The folds the viewer opened on this page, by key (a point, a reviewer's round). */
@@ -348,67 +178,22 @@ export interface SummaryCtx {
   expanded?: string | null;
 }
 
-function itemHTML(x: ForYouItem) {
-  if (!x.act) return `<span>${esc(x.text)}</span>`;
-  if ("jump" in x.act) return `<button class="lnk" data-act="jump" data-tid="${x.act.jump}">${esc(x.text)}</button>`;
-  return `<button class="lnk" data-act="tab" data-tab="${x.act.tab}">${esc(x.text)}</button>`;
-}
-
-export function sinceText(c: SinceChanges): string {
-  const bits: string[] = [];
-  if (c.revision) bits.push(`version ${c.revision}`);
-  if (c.commits) bits.push(plural(c.commits, "commit"));
-  // A new thread still open is news; one that changed state since is told by its state, new or not.
-  const fresh = c.threads.filter((t) => t.isNew && t.status === "open");
-  const moved = c.threads.filter((t) => !fresh.includes(t));
-  if (fresh.length) bits.push(`${plural(fresh.length, "new thread")} (${fresh.map((t) => `T${t.id}`).join(", ")})`);
-  for (const st of ["resolved", "fixed", "disputed", "open"] as ThreadStatus[]) {
-    const ids = moved.filter((t) => t.status === st).map((t) => `T${t.id}`);
-    if (ids.length) bits.push(`${ids.join(", ")} ${st === "open" ? "reopened" : STATUS_LABEL[st].toLowerCase()}`);
-  }
-  return bits.join(", ");
-}
-
 /**
- * The For you block (ADR 0027): the lead sentence, then an index of every decision and risk. Each point is answered
+ * The For you block (ADR 0027): an index of every decision and risk, with no callout above it. Each point is answered
  * at its home: here when it cites no component, else in its component's expanded card (ADR 0031), where its entry
- * leads. Without a SummaryCtx, only the lead sentence.
+ * leads. Without a SummaryCtx or points, nothing.
  */
-export function forYouHTML(v: SummaryView, rows: AttentionRow[], anchor: VisitPoint | null, ctx?: SummaryCtx): string {
-  const items = forYou(v, rows);
-  const s = v.summary;
-  const since = sinceChanges(v, anchor);
-  const closed = v.review.state !== "open";
-  // A human still to give their verdict on a review the reviewers made ready: the callout says that nothing blocks
-  // the PR, so that what is left to them never reads as a reason it is not ready.
-  const ready = s.readyForPr && viewerOf(v) === "human" && !humanVerdict(v);
-  // The agents are done and only this human's approval is missing: say it is their turn, where the owner's link lands.
-  const turn = s.awaitingUser && viewerOf(v) === "human" && !humanVerdict(v);
-  const tone = closed ? "border" : s.needsHuman ? "warning" : items.length && !ready && !turn ? "info" : "success";
-  const list = items.map(itemHTML).join(", ");
-  const lead = closed
-    ? "<b>The review is closed.</b>"
-    : turn
-      ? `<b>Your turn:</b> the agents approved, the <button class="lnk" data-act="tab" data-tab="history">PR</button> waits for you: ${!items.length ? "approve or request changes" : items.some((x) => x.final) ? list : `${list}, then approve or request changes`}.`
-      : ready
-      ? `<b>Nothing blocks the <button class="lnk" data-act="tab" data-tab="history">PR</button>:</b> ${!items.length ? "approve or request changes" : items.some((x) => x.final) ? list : `${list}, then approve or request changes`}.`
-      : items.length
-      ? `<b>For you:</b> ${items.map(itemHTML).join(", ")}.`
-      : s.readyForPr
-        ? `<b>Nothing left for you:</b> the review is <button class="lnk" data-act="tab" data-tab="history">ready for PR</button>.`
-        : "<b>Nothing left for you</b> for now.";
-  const sinceLine = since ? `<div class="mut fysince">Since your last visit (${ago(anchor!.at)}): ${esc(sinceText(since))}.</div>` : "";
-  const callout = `<div class="foryou" style="--kc:var(--${tone})"><div>${lead}</div>${sinceLine}</div>`;
+export function forYouHTML(v: SummaryView, rows: AttentionRow[], ctx?: SummaryCtx): string {
   const kinds = rowsByKind(rows);
   const points = [...kinds.decision, ...kinds.risk];
-  if (!ctx || !v.manifest || !points.length) return callout;
+  if (!ctx || !v.manifest || !points.length) return "";
   const homes = pointHomes(v);
   const counts = [kinds.decision.length ? plural(kinds.decision.length, "decision") : "", kinds.risk.length ? plural(kinds.risk.length, "risk") : ""].filter(Boolean).join(" · ");
   // The reviewers' work on the risks, in one line: it is information for the human, not something they must do.
   const state = riskState(v);
   const line = state ? `<p class="mut sline srisks">${esc(riskStateText(state))}</p>` : "";
   const entries = points.map((r) => (homes.has(r.index) ? awayEntryHTML(ctx, r, homes.get(r.index)!) : hereEntryHTML(ctx, r)));
-  return `<section class="card sfy" id="b-foryou">${callout}<div class="bh fyh"><h2><span class="term"${termAttrs("attention")}>Decisions and risks</span></h2><span class="mut">${counts}</span></div>
+  return `<section class="card sfy" id="b-foryou"><div class="bh fyh"><h2><span class="term"${termAttrs("attention")}>Decisions and risks</span></h2><span class="mut">${counts}</span></div>
     <p class="mut sline">Answer each one here or in its component. Not acting on one means you agree with it.</p>${line}<div class="apts">${entries.join("")}</div></section>`;
 }
 
@@ -425,8 +210,9 @@ function hereEntryHTML(ctx: SummaryCtx, r: AttentionRow): string {
 function awayEntryHTML(ctx: SummaryCtx, r: AttentionRow, home: string): string {
   const name = ctx.view.manifest?.current.data.components?.find((c) => c.id === home)?.name ?? home;
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
-  return `<div class="apt att fyaway ${cls}" id="fy-attention-${r.index}"><div class="ahead"><div class="atitle"><span class="attl">${md(pointTitle(r.text).title)}</span></div></div>
-    <div class="ameta">${kindBadge(r)}<button class="lnk fyhome" data-act="comp-point" data-id="${esc(home)}" data-i="${r.index}" title="Answer it in the component">in ${esc(name)} →</button>${answeredPill(ctx.view, r)}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span></div></div>`;
+  // The whole card leads to the point; the "in Component →" button stays for the keyboard.
+  return `<div class="apt att fyaway ${cls}" id="fy-attention-${r.index}" data-act="comp-point" data-id="${esc(home)}" data-i="${r.index}" title="Answer it in ${esc(name)}"><div class="ahead"><div class="atitle"><span class="attl">${md(pointTitle(r.text).title)}</span></div></div>
+    <div class="ameta">${kindBadge(r)}<button class="lnk fyhome" data-act="comp-point" data-id="${esc(home)}" data-i="${r.index}" title="Answer it in the component">in ${esc(name)} →</button>${answeredPill(ctx.view, r)}${statePills(r).map(pillHTML).join("")}</div></div>`;
 }
 
 function levelPill(level: AttentionLevel | null) {
@@ -482,7 +268,7 @@ function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string,
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
   const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
   return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
-        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the owner's description">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
+        <div class="ameta">${head}${statePills(r).map(pillHTML).join("")}</div>
         ${body}${acts}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
@@ -552,12 +338,11 @@ const blockHTML = (name: string, parts: string[]) => {
 
 export function summaryHTML(ctx: SummaryCtx): string {
   const v = ctx.view;
-  const mv = v.manifest;
   const rows = attentionRows(v);
 
-  const subject = blockHTML("subject", [subjectHTML(ctx), mv ? staleBanner(mv) : ""]); // ADR 0024
+  const subject = blockHTML("subject", [subjectHTML(ctx)]); // ADR 0024
   // A point that cites a component is answered in that component's card (ADR 0031): its entry here leads there.
-  const forYouBlock = blockHTML("for-you", [forYouHTML(v, rows, ctx.anchor, ctx)]);
+  const forYouBlock = blockHTML("for-you", [forYouHTML(v, rows, ctx)]);
   // The media items are shown here, as proofs (ADR 0032).
   const verification = blockHTML("verification", [verificationHTML({ view: v, block: ctx.block, mediaUrl: ctx.mediaUrl, media: ctx.media, folds: ctx.folds })]);
   const byIndex = new Map(rows.map((x) => [x.index, x]));

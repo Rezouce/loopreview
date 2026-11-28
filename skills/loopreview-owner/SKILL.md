@@ -54,8 +54,10 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    file. Follow it. A point answered "not verified" is still open: check it yourself, or tell the
    user when you hand over the PR.
 4. **Answer** in one publish: fix and commit, then send `replies` (`fixed` with its `commit`,
-   `dispute` with why, or a plain reply). Add a new manifest when the code changed notably, and a
-   `message` for what the human should know about this publication (main merged in, commits
+   `dispute` with why, or a plain reply). When you publish new commits, send an updated manifest
+   (keep the attention points that still hold word for word), or `"manifestUnchanged": true` when
+   its summary, components and symbols still describe the code: `lr` refuses new commits with
+   neither, so the human never reads a stale description. Add a `message` for what the human should know about this publication (main merged in, commits
    inherited from another branch, a step you could not run): it is not an attention point.
    - Answer every thread, duplicates included.
    - When two reviewers disagree, choose, and say why in both threads.
@@ -72,8 +74,10 @@ tells you at every step what to do next. LoopReview launches no agent: you launc
    - They tell you instead that they will not review: run `lr auto-approve --key K`, then go to
      step 7.
    A review created with `"autoApprove": true` skips this step.
-7. **Create the PR** when the context says "Ready for PR: yes" and the Next step tells you to
-   (the user checked "Create the PR once ready", or the review is auto-approved).
+7. **Create the PR** when the context says "Ready for PR: yes" and the Next step tells you to.
+   When the user checked "Create the PR once ready", `lr` pushes the branch and creates the PR
+   itself as soon as the review is ready: the context then gives its URL, and there is nothing to
+   do. The Next step asks you only when that failed, or when the review is auto-approved.
    Push the branch, then run `lr create-pr --key K --dry-run` and `lr create-pr --key K`.
    When the user approved without asking for it, the Next step says so: leave the PR to them, or
    create it when they ask.

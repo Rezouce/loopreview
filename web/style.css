@@ -106,6 +106,7 @@ kbd { font-family: var(--font-mono); font-size: 10px; line-height: 14px; padding
 .av.agent.s { border-radius: 4px; }
 .tag { font-size: 9.5px; font-weight: 600; letter-spacing: 0.03em; text-transform: uppercase; padding: 0 4px; border-radius: 4px; background: var(--secondary); color: var(--muted); border: 1px solid var(--border); }
 .br { font-family: var(--font-mono); font-size: 11px; padding: 1px 6px; border-radius: 4px; background: color-mix(in srgb, var(--info) 13%, transparent); color: var(--info); white-space: nowrap; }
+.dstat { font-family: var(--font-mono); font-size: 11px; white-space: nowrap; }
 .logo { width: 22px; height: 22px; border-radius: 6px; background: url(icon.svg) center / cover no-repeat; display: block; flex: none; }
 .field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; }
 .field input, .field select, .field textarea, .ta { border: 1px solid var(--border); border-radius: 6px; background: var(--background); padding: 7px 8px; font-size: 13px; font-weight: 400; outline: none; }
@@ -648,7 +649,6 @@ button.ref:hover { border-color: currentColor; }
 .att.acode .desc > :first-child { margin-top: 0; }
 .att.acode .desc > :last-child { margin-bottom: 0; }
 .att.acode .tblock { margin-top: 6px; }
-.dstale { padding: 8px 12px; border-bottom: 1px solid var(--border); font-family: var(--font-sans); }
 .tgrp { display: flex; flex-direction: column; align-items: stretch; gap: 1px; width: 100%; text-align: left; margin-top: 12px; padding: 6px 6px 5px; border-radius: 6px; border-top: 2px solid color-mix(in srgb, var(--brand) 35%, var(--border)); border-top-left-radius: 0; border-top-right-radius: 0; font-size: 11.5px; font-weight: 600; background: color-mix(in srgb, var(--brand) 5%, transparent); }
 .tgrp:first-child { margin-top: 0; }
 .tgrp .tgt { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -695,20 +695,14 @@ button.tgrp:hover { background: var(--secondary); }
   .tl { grid-template-columns: 32px minmax(0, 1fr); }
 }
 
-/* First use: term tooltips, welcome card, decision note, "Since my last round" note. */
+/* First use: term tooltips, decision note, "Since my last round" note. */
 .term { text-decoration: underline dotted color-mix(in srgb, var(--muted) 70%, transparent); text-underline-offset: 3px; cursor: help; }
 [data-term]:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; border-radius: 4px; }
 .pill[data-term] { cursor: help; }
 .tip { position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 16px)); background: var(--foreground); color: var(--background); padding: 7px 10px; border-radius: 7px; font-size: 12px; line-height: 1.45; box-shadow: var(--shadow); pointer-events: none; text-transform: none; letter-spacing: normal; font-weight: 400; }
 .tip[hidden] { display: none; }
-#welcome:empty { display: none; }
-#welcome { flex: none; }
-.welcome { margin: 10px 12px 0; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border)); border-radius: var(--radius); background: color-mix(in srgb, var(--brand) 5%, var(--card)); font-size: 13px; }
-.welcome .wh { display: flex; align-items: center; gap: 8px; }
-.welcome h2 { font-size: 14px; margin: 0; }
-.welcome p { margin: 6px 0; }
-.welcome .wsteps { margin: 6px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
-.welcome .wf { display: flex; justify-content: flex-end; }
+#notes:empty { display: none; }
+#notes { flex: none; }
 .sincebar { margin: 8px 12px 0; padding: 7px 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--brand) 6%, var(--card)); font-size: 12.5px; }
 .sincebar .x { margin-left: 0; }
 .sendw { position: relative; display: inline-flex; align-items: center; gap: 4px; }
@@ -717,7 +711,6 @@ button.tgrp:hover { background: var(--secondary); }
 .dnote b { color: var(--warning); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
 .sendw:hover .dnote, .sendw:focus-within .dnote, .sendw.open .dnote { display: flex; }
 .gencta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
-.hstart { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--secondary); font-size: 12.5px; }
 .hsec { margin: 14px 0 0; font-size: 12px; }
 .words { margin-top: 14px; font-size: 12px; }
 .words summary { cursor: pointer; font-weight: 600; }
@@ -729,10 +722,6 @@ button.tgrp:hover { background: var(--secondary); }
 .narrow .sendw { position: static; }
 .narrow .dnote { left: 12px; right: 12px; width: auto; max-width: none; }
 /* Summary tab */
-.foryou { padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--kc) 40%, transparent); border-left: 3px solid var(--kc); background: color-mix(in srgb, var(--kc) 8%, transparent); font-size: 13px; overflow-wrap: anywhere; }
-.foryou b { color: var(--kc); }
-.foryou .lnk { color: inherit; text-align: left; }
-.fysince { font-size: 12px; margin-top: 4px; }
 .slab { display: inline-block; margin-right: 6px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
 .smore { font-size: 12px; color: var(--muted); }
 .sline { font-size: 12px; margin: 8px 0 0; }
@@ -872,7 +861,6 @@ pre.vout, pre.vcmd { background: var(--code-bg); border: 1px solid var(--border)
 .ccrumb .mono { overflow: hidden; text-overflow: ellipsis; }
 /* Summary: For you, an index of the decisions and risks, each answered at its home (ADR 0027) */
 .sfy { display: flex; flex-direction: column; }
-.sfy > .foryou { margin-bottom: 12px; }
 .fyh h2 { font-size: 14px; }
 .sfy > .sline { margin: 2px 0 10px; }
 .fyhome { font-size: 11.5px; color: var(--brand-fg); overflow-wrap: anywhere; text-align: left; }
@@ -889,4 +877,7 @@ button.dopt2:not(:disabled):hover { border-color: color-mix(in srgb, var(--brand
 .dtag { display: inline-flex; align-items: center; gap: 3px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
 .dav { width: 16px; height: 16px; font-size: 9.5px; background: var(--secondary); color: var(--muted); }
 .dother .dother-in { flex: 1; min-width: 0; padding: 3px 7px; font: inherit; min-height: 0; resize: none; }
+.dother[data-act] { cursor: pointer; }
 .fyaway .ameta { margin-left: 0; }
+.fyaway { cursor: pointer; }
+.fyaway:hover { border-color: color-mix(in srgb, var(--kc, var(--brand)) 55%, var(--border)); }

@@ -366,6 +366,11 @@ export interface ManifestVersion {
   data: Manifest;
 }
 
+export interface PullRequestRef {
+  url: string;
+  at: string;
+}
+
 export interface Review {
   id: number;
   uid: Uid;
@@ -388,6 +393,8 @@ export interface Review {
   relaunchedAt?: string;
   /** The user chose not to review: the agents' approval is enough for the PR. */
   autoApprove?: boolean;
+  /** The pull request created from the review (lr create-pr or the review page). */
+  pr?: PullRequestRef;
   viewed: Record<string, Record<string, string>>;
   nextId: number;
 }
@@ -473,6 +480,8 @@ export interface ReviewSummary {
   /** Only the user's approval is missing: the agents are done. */
   awaitingUser: boolean;
   autoApprove: boolean;
+  /** The pull request already created from the review: nothing is left to create. */
+  pr: PullRequestRef | null;
   notReady: string | null;
   notReadyReasons: ReadinessReason[];
   owner: { pid: Uid; name: string } | null;

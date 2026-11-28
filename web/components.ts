@@ -233,6 +233,5 @@ export function componentsHTML(ctx: ComponentsCtx): string {
   if (outside.length) {
     parts.push(`<p class="mut sline cout"><button class="lnk" data-act="read-code" data-id="">${plural(outside.length, "file")} outside components</button>: configuration, deletions, tests outside the declared ones.</p>`);
   }
-  if (ctx.hasDiagrams) parts.push(`<p class="mut sline">Diagrams of the components are in the <button class="lnk" data-act="tab" data-tab="architecture">Architecture</button> tab.</p>`);
   return `<section class="card scomps" id="b-components">${parts.join("")}</section>`;
 }

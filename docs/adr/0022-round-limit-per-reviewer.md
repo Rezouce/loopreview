@@ -28,6 +28,9 @@ about it (neither in their context nor in their JSON):
   notified, the reviewers kept that have not reviewed the latest publication are asked to review
   it, and the removed ones are told to stop.
 - Relaunching the reviewers still starts over: the new reviewers have used no round.
+- A human who requests changes gives every reviewer its rounds back: only the rounds sent after the
+  human's last `changes` round count. The human sent the branch back for more work, which the
+  reviewers must be able to check.
 - Reviews created before this change keep their stored `maxRounds`, now read as rounds per reviewer.
 
 A single limit for the review, rather than one per reviewer, keeps the synced data small; choosing

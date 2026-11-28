@@ -6,7 +6,7 @@ import { COMMAND_NAMES, COMMAND_OPTIONS, COMMON_OPTIONS } from "../src/cli/main.
 import { decide, prBlocked, reasonsText, shownReady } from "../src/core/approval.ts";
 import type { Actor, ParticipantView, ReadinessReason, ReviewSummary, ThreadView } from "../src/core/model.ts";
 import {
-  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, sendPlan,
+  alertPillsHTML, approveEffect, bannersHTML, createPrBoxHTML, decisionHTML, otherReasons, readinessPillHTML, participantChipsHTML, participantLine, participantsHTML, participantTone, sendPlan, verifyLeftHTML,
   type StatusView,
 } from "../web/status.ts";
 import { join as joinReview, publish, review, verdict } from "./review-fixture.ts";
@@ -45,6 +45,7 @@ function summary(o: Partial<ReviewSummary> = {}): ReviewSummary {
   readyForPr: false,
   awaitingUser: false,
   autoApprove: false,
+  pr: null,
   notReady: null,
   notReadyReasons: [],
   owner: { pid: "pppppppppp", name: "owner" },
@@ -144,6 +145,13 @@ describe("UI: review state banners", () => {
     expect(b[0]).toContain("lr create-pr --key &lt;key&gt;");
   });
 
+  it("offers nothing more once the PR exists", () => {
+    const pr = { url: "https://github.com/acme/app/pull/72", at: "2026-11-28T10:00:00Z" };
+    const b = bannersHTML(view({ summary: { readyForPr: true, notReady: null, approvedBy: ["Human Test"], pr } }), noLink);
+    expect(b.join("")).not.toContain('data-act="pr-open"');
+    expect(titles(b)).toEqual([]);
+  });
+
   it("does not show as ready a review whose branch is not found or behind", () => {
     const ready = { readyForPr: true, notReady: null, approvedBy: ["Human Test"] };
     for (const [extra, first, why] of [
@@ -241,6 +249,18 @@ describe("UI: human decision", () => {
   });
 });
 
+describe("UI: fixes left to the human after their approval", () => {
+  it("lists them with a link each and offers to resolve them all, and says nothing once none is left", () => {
+    const html = verifyLeftHTML([7, 11], false);
+    expect(html).toContain("<b>Approved, the PR waits for you</b>");
+    expect(html).toContain('2 fixes only you can verify: <button class="lnk" data-act="jump" data-tid="7">T7</button>, <button class="lnk" data-act="jump" data-tid="11">T11</button>.');
+    expect(html).toContain('<button class="btn sm pri" data-act="resolve-all" >Resolve all</button>');
+    expect(verifyLeftHTML([7], true)).toContain("1 fix only you can verify");
+    expect(verifyLeftHTML([7], true)).toContain('data-act="resolve-all" disabled>');
+    expect(verifyLeftHTML([], false)).toBe("");
+  });
+});
+
 describe("UI: readiness pill", () => {
   it('reads "ready for PR", or the fixes to verify that keep the review from it', () => {
     expect(readinessPillHTML(summary({ readyForPr: true, notReady: null, notReadyReasons: [] }), true)).toContain(">ready for PR</button>");
@@ -250,6 +270,16 @@ describe("UI: readiness pill", () => {
     expect(readinessPillHTML(summary({ toVerify: 1 }), false)).toBe("");
     // Ready, but the PR cannot be created from here: neither pill.
     expect(readinessPillHTML(summary({ readyForPr: true, notReady: null, notReadyReasons: [], branchBehind: true }), true)).toBe("");
+  });
+
+  it("links the PR once created, even on a closed review", () => {
+    const pr = { url: "https://github.com/acme/app/pull/72", at: "2026-11-28T10:00:00Z" };
+    const ready = { readyForPr: true, notReady: null, notReadyReasons: [], pr };
+    expect(readinessPillHTML(summary(ready), true)).toBe(
+      '<a class="pill k-ok" href="https://github.com/acme/app/pull/72" target="_blank" rel="noreferrer noopener" title="Open the pull request created from the review">PR #72 ↗</a>',
+    );
+    expect(readinessPillHTML(summary({ ...ready, state: "closed" }), false)).toContain("PR #72 ↗");
+    expect(readinessPillHTML(summary({ ...ready, pr: { ...pr, url: "" } }), true)).toBe('<span class="pill k-ok" title="Pull request created from the review">PR ↗</span>');
   });
 });
 
