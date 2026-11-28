@@ -27,7 +27,7 @@ export const sameTarget = (a: ThreadTarget, b: ThreadTarget) => targetKey(a) ===
  * included.
  */
 export const targetTab = (t: ThreadTarget, hasDiagrams: boolean): "summary" | "architecture" | "history" =>
-  t.type === "review" ? "history" : (t.type === "node" || t.type === "component") && hasDiagrams ? "architecture" : "summary";
+  t.type === "review" ? "history" : (t.type === "node" || t.type === "diagram" || t.type === "component") && hasDiagrams ? "architecture" : "summary";
 
 export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): string {
   switch (t.type) {
@@ -43,6 +43,8 @@ export function targetShort(t: ThreadTarget, m: Manifest | null | undefined): st
       return `Proof "${m?.proofs?.find((x) => x.id === t.id)?.title ?? t.id}"`;
     case "component":
       return `Component "${m?.components?.find((x) => x.id === t.id)?.name ?? t.id}"`;
+    case "diagram":
+      return `Diagram "${m?.diagrams?.find((x) => x.id === t.id)?.title ?? t.id}"`;
     case "node": {
       const n = m?.diagrams?.find((d) => d.id === t.diagram)?.nodes.find((x) => x.id === t.id);
       return `Node "${n?.label ?? t.id}"`;

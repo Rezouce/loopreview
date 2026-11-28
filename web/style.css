@@ -578,6 +578,7 @@ button.ref:hover { border-color: currentColor; }
 .dgc .desc { margin-top: 6px; }
 .zoom { display: inline-flex; gap: 4px; }
 .dgpair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 10px; }
+.dgpair.stack { grid-template-columns: minmax(0, 1fr); }
 .dgside { min-width: 0; }
 .dgside .dgbox { margin-top: 0; }
 @media (max-width: 900px) { .dgpair { grid-template-columns: minmax(0, 1fr); } }
@@ -588,12 +589,17 @@ button.ref:hover { border-color: currentColor; }
 .dg .s-removed { --kc: var(--destructive); }
 .dg .s-unchanged { --kc: color-mix(in srgb, var(--muted) 65%, var(--border)); }
 .dn { cursor: pointer; outline: none; }
-.dn rect { fill: color-mix(in srgb, var(--kc) 13%, var(--card)); stroke: var(--kc); stroke-width: 1.5; }
-.dn.s-unchanged rect { fill: var(--card); }
-.dn.dash rect { stroke-dasharray: 5 4; }
+.nshape { fill: color-mix(in srgb, var(--kc) 13%, var(--card)); stroke: var(--kc); stroke-width: 1.5; }
+.dn.s-unchanged .nshape { fill: var(--card); }
+.nside, .nfinal { fill: none; stroke: var(--kc); stroke-width: 1.2; }
+.ninit circle, .ninit path:last-child { fill: var(--kc); }
+.ninit path:first-of-type { stroke: var(--kc); stroke-width: 1.5; }
+.dn.dash .nshape, .dn.dash .nfinal { stroke-dasharray: 5 4; }
 .dn.dash .nl { text-decoration: line-through; }
-.dn:hover rect, .dn:focus-visible rect { stroke-width: 2.5; }
-.dn.on rect { stroke: var(--brand); stroke-width: 3; }
+.dn:hover .nshape, .dn:focus-visible .nshape { stroke-width: 2.5; }
+.dn.on .nshape { stroke: var(--brand); stroke-width: 3; }
+.unp circle { fill: var(--warning); stroke: var(--card); stroke-width: 2; }
+.unp text { fill: var(--card); font-family: var(--font-sans); font-size: 10px; font-weight: 800; text-anchor: middle; }
 .dn text { text-anchor: middle; font-family: var(--font-sans); }
 .dn .nl { fill: var(--foreground); font-size: 12.5px; font-weight: 600; }
 .dn .nn { fill: var(--muted); font-size: 11px; }
@@ -602,6 +608,8 @@ button.ref:hover { border-color: currentColor; }
 .de { fill: none; stroke: var(--kc); stroke-width: 1.5; }
 .de.s-unchanged { stroke: color-mix(in srgb, var(--muted) 70%, transparent); }
 .de.dash { stroke-dasharray: 5 4; }
+.de.back { stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.el.br text { font-style: italic; }
 .ah { fill: var(--kc); }
 .el rect { fill: var(--code-bg); stroke: color-mix(in srgb, var(--kc) 45%, transparent); }
 .el text { fill: var(--muted); font-family: var(--font-sans); font-size: 11px; text-anchor: middle; }
@@ -613,6 +621,12 @@ button.ref:hover { border-color: currentColor; }
 .lg.s-unchanged { --kc: var(--muted); }
 .lg i { width: 12px; height: 10px; border-radius: 3px; border: 1.5px solid var(--kc); background: color-mix(in srgb, var(--kc) 13%, transparent); }
 .lg.s-removed i { border-style: dashed; }
+.kleg { margin-top: 8px; }
+.lgs { display: inline-flex; align-items: center; gap: 6px; --kc: var(--muted); }
+.lgs svg { overflow: visible; }
+.lgs .nshape { fill: transparent; }
+.lgback { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 1.5 4; stroke-linecap: round; }
+.unpi { width: 14px; height: 14px; border-radius: 50%; background: var(--warning); color: var(--card); font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
 .pill.st-added { --kc: var(--success); }
 .pill.st-modified { --kc: var(--warning); }
 .pill.st-removed { --kc: var(--destructive); }

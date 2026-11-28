@@ -8,7 +8,8 @@ import { reviewUrl } from "./projects.ts";
 import { formatTarget, pointLabel, targetExists, targetLabel } from "./manifest.ts";
 import { withImagePaths } from "./mediaref.ts";
 import { checksLine, proofsOf, proofState } from "./proofs.ts";
-import type { AttentionPointView, ProofKind, ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
+import { evidenceCount, kindOf as diagramKind, owesEvidence, unprovenParts } from "./diagrams.ts";
+import type { AttentionPointView, DiagramKind, ProofKind, ReviewerInfo, ReviewSummary, ReviewType, Round, Thread, ThreadStatus } from "./model.ts";
 import type { Reviews } from "./reviews.ts";
 import { behindAdvice, STOP_LABEL } from "./agents.ts";
 import { ANSWER_LABEL, attentionPoints, manifestOfPublication } from "./attention.ts";
@@ -90,6 +91,8 @@ export interface ContextData {
   toAnswer: number[];
   /** The owner's proofs on the latest publication (ADR 0032), with who reproduced each. */
   proofs: ContextProof[];
+  /** The diagrams of the latest publication, to check against the code (ADR 0033). */
+  diagrams: ContextDiagram[];
   /** The project checks the owner reported, on one line ("✓ typecheck  ✓ build"), or null. */
   projectChecks: string | null;
   threads: ContextThread[];
@@ -109,6 +112,16 @@ export interface ContextProof {
   challenged: number[];
   /** The viewer (a reviewer) already said how it went, for this title. */
   yours: "reproduced" | "failed" | null;
+}
+
+export interface ContextDiagram {
+  id: string;
+  title: string;
+  kind: DiagramKind;
+  /** Where a comment on the whole diagram goes: `@diagram:<id>`. */
+  target: string;
+  /** Parts the branch adds or changes with no proof or test; null when the review owes no evidence or the diagram has no change. */
+  unproven: string[] | null;
 }
 
 export interface AgentContext {
@@ -227,6 +240,14 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
         yours: p.role === "reviewer" ? (mine?.result ?? null) : null,
       };
     });
+  const pm = publishedManifest?.data;
+  const diagrams: ContextDiagram[] = (pm?.diagrams ?? []).map((x) => ({
+    id: x.id,
+    title: x.title,
+    kind: diagramKind(x),
+    target: formatTarget({ type: "diagram", id: x.id }),
+    unproven: pm && owesEvidence(pm) && evidenceCount(pm, x).changed ? unprovenParts(pm, x) : null,
+  }));
   const projectChecks = publishedManifest?.data.checks?.length ? checksLine(publishedManifest.data.checks) : null;
   const toAnswer = p.role === "reviewer" ? attention.filter((a) => a.kind !== "note" && !a.answers.some((x) => x.pid === p.pid)).map((a) => a.index) : [];
   const joinedAt = new Map(r.participants.map((x) => [x.pid, x.joinedAt]));
@@ -265,6 +286,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
     attention,
     toAnswer,
     proofs,
+    diagrams,
     projectChecks,
     threads,
     rounds: roundItems,
@@ -360,6 +382,25 @@ function proofsSection(d: ContextData, o: string[]) {
   if (d.projectChecks) o.push("", `Project checks reported by the owner: ${d.projectChecks}`);
 }
 
+function diagramsSection(d: ContextData, o: string[]) {
+  if (!d.diagrams.length) return;
+  const reviewer = d.you.role === "reviewer";
+  o.push("", `## Diagrams (${d.diagrams.length})`, "");
+  o.push(
+    reviewer
+      ? "The owner drew these diagrams from what they believe the code does. Check each one against the code: a node that disagrees " +
+          "gets a comment on `@node:<diagram>/<node>`, a missing or wrong step, edge or relation a comment on the diagram's target. " +
+          "Unproven parts are changes no proof or test covers: say in a thread which of them need evidence, and test the ones you can."
+      : "Reviewers check your diagrams against the code. Give an unproven part its evidence (`proofs`, `tests` on the node or edge), " +
+          "or leave it unproven when nothing can show it.",
+    "",
+  );
+  for (const x of d.diagrams) {
+    const ev = x.unproven === null ? "" : x.unproven.length ? ` · unproven: ${x.unproven.map(oneLine).join("; ")}` : " · every change proven";
+    o.push(`- **${x.id}** (${x.kind}, comment on \`${x.target}\`): ${oneLine(x.title)}${ev}`);
+  }
+}
+
 function renderContext(d: ContextData): string {
   const s = d.summary;
   const o: string[] = [];
@@ -396,6 +437,7 @@ function renderContext(d: ContextData): string {
 
   attentionSection(d, o);
   proofsSection(d, o);
+  diagramsSection(d, o);
 
   o.push("", `## Code to review: publication ${d.published.publication}, revision ${d.published.revision}`, "");
   o.push("Read the code of the published revision with git, not in a working copy (it may be on another commit):", "");

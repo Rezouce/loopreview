@@ -83,6 +83,7 @@ export type ThreadTarget =
   | { type: "media"; id: string }
   | { type: "proof"; id: string }
   | { type: "component"; id: string }
+  | { type: "diagram"; id: string }
   | { type: "node"; diagram: string; id: string };
 export interface Thread {
   id: number;
@@ -293,25 +294,54 @@ export interface ManifestComponent {
   supporting?: boolean;
 }
 
-export interface DiagramNode {
+// What a diagram shows (ADR 0033): things and their relations (the default, and every diagram written before
+// kinds existed), what happens in what order, or the states something goes through.
+export type DiagramKind = "data" | "flow" | "states";
+export const DIAGRAM_KINDS: DiagramKind[] = ["data", "flow", "states"];
+export type FlowNodeType = "step" | "decision" | "external" | "human";
+export const FLOW_NODE_TYPES: FlowNodeType[] = ["step", "decision", "external", "human"];
+export type FlowEdgeType = "next" | "branch" | "back";
+export const FLOW_EDGE_TYPES: FlowEdgeType[] = ["next", "branch", "back"];
+
+/** A test a diagram part points to, declared under a symbol's `tests`. */
+export interface TestRef {
+  path: string;
+  name: string;
+}
+
+/** The proofs and tests that cover a node or an edge, in a code review (ADR 0033). */
+export interface DiagramEvidence {
+  proofs?: string[];
+  tests?: TestRef[];
+}
+
+export interface DiagramNode extends DiagramEvidence {
   id: string;
   label?: string;
   status: DiagramStatus;
   component?: string;
   note?: string;
+  /** `flow` only. */
+  type?: FlowNodeType;
+  /** `states` only. */
+  initial?: boolean;
+  final?: boolean;
 }
 
-export interface DiagramEdge {
+export interface DiagramEdge extends DiagramEvidence {
   from: string;
   to: string;
   label?: string;
   status: DiagramStatus;
+  /** `flow` only. */
+  type?: FlowEdgeType;
 }
 
 export interface ManifestDiagram {
   id: string;
   title: string;
   description?: string;
+  kind?: DiagramKind;
   nodes: DiagramNode[];
   edges?: DiagramEdge[];
 }

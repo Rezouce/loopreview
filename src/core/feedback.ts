@@ -58,7 +58,7 @@ export interface FeedbackInput {
   reproduced?: ProofReproduction[];
 }
 
-const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, proof: 3, component: 4, node: 5 };
+const TARGET_RANK: Record<ThreadTarget["type"], number> = { review: 0, summary: 1, attention: 2, media: 3, proof: 3, component: 4, diagram: 5, node: 5 };
 const targetOrder = (t: ThreadTarget) => TARGET_RANK[t.type] * 10_000 + (t.type === "attention" ? t.index : 0);
 
 export function renderFeedback(i: FeedbackInput): string {

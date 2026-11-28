@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, ManifestDiagram, ManifestView, ThreadView } from "../src/core/model.ts";
-import { componentFiles, diagramLayout, nodeBadge } from "../web/architecture.ts";
-import { diagramSVG, edgePath, filterDiagram, layoutDiagram, layoutInput, nodeBox } from "../web/diagram.ts";
+import { evidenceCount, isUnproven } from "../src/core/diagrams.ts";
+import { componentFiles, diagramLayout, evidenceChip, evidenceHTML, kindLegend, nodeBadge } from "../web/architecture.ts";
+import { diagramSVG, edgePath, evidenceText, filterDiagram, layoutDiagram, layoutInput, nodeBox, nodeTypeText } from "../web/diagram.ts";
 import { canSlide, classifyRef, fingerprint, frameWidth, lightboxShots, mediaBodyBox, mediaBodyHTML, type MediaInfo, mediaLayout, NO_MEDIA_STATE } from "../web/overview.ts";
 import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
 import { REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
@@ -152,7 +153,7 @@ describe("UI: diagrams", () => {
       }
     expect(L.edges.every((e) => e.points.length >= 2)).toBe(true);
     expect(L.edges[0]!.at).toBeDefined();
-    expect(layoutDiagram({ nodes: [], edges: [] })).toEqual({ width: 0, height: 0, nodes: [], edges: [] });
+    expect(layoutDiagram({ kind: "data", nodes: [], edges: [] })).toEqual({ kind: "data", width: 0, height: 0, nodes: [], edges: [] });
   });
 
   it("draws the SVG: statuses, dashes in Changes mode, badges, escaping", () => {
@@ -168,6 +169,98 @@ describe("UI: diagrams", () => {
     expect(before).not.toContain("dash");
     expect(before).not.toContain('data-node="Comment"');
     expect(before).toContain("width:500px");
+  });
+
+  const flow: ManifestDiagram = {
+    id: "post",
+    title: "Posting",
+    kind: "flow",
+    nodes: [
+      { id: "form", status: "unchanged", type: "human" },
+      { id: "check", status: "added", type: "decision", tests: [{ path: "tests/c.test.ts", name: "refuses empty" }] },
+      { id: "save", status: "added", proofs: ["red-green"] },
+      { id: "db", status: "modified", type: "external" },
+    ],
+    edges: [
+      { from: "form", to: "check", status: "unchanged" },
+      { from: "check", to: "save", type: "branch", label: "if valid", status: "added" },
+      { from: "check", to: "form", type: "back", label: "error", status: "added", proofs: ["red-green"] },
+      { from: "save", to: "db", status: "added" },
+    ],
+  };
+
+  it("counts the changed parts nothing proves, only in a code review", () => {
+    expect(evidenceCount({}, flow)).toEqual({ changed: 6, unproven: 3 });
+    expect(evidenceCount({ review: "architecture" }, flow)).toEqual({ changed: 6, unproven: 0 });
+    expect(isUnproven({ review: "code" }, flow.nodes[3]!)).toBe(true);
+    expect(isUnproven({ review: "code" }, flow.nodes[0]!)).toBe(false);
+    expect(evidenceText({ proofs: ["a"], tests: [{ path: "p", name: "n" }, { path: "p", name: "m" }] }, false)).toBe("Covered by 1 proof and 2 tests");
+    expect(evidenceText({}, true)).toBe("No proof or test");
+    expect(evidenceText({}, false)).toBe("");
+  });
+
+  it("lays a flow out left to right, with its shapes, dotted back edges and unproven marks", () => {
+    const L = layoutDiagram(layoutInput(flow, "after", {}));
+    const x = (id: string) => L.nodes.find((n) => n.id === id)!.x;
+    expect(x("form")).toBeLessThan(x("check"));
+    expect(x("check")).toBeLessThan(x("save"));
+    const ask = { id: "q", label: "Is the comment valid?", status: "added" as const, type: "decision" as const };
+    expect(nodeBox(ask, "flow").width).toBe(nodeBox(ask, "data").width + 24);
+    const svg = diagramSVG(L, { uid: "f", diagramId: "post", mode: "after", badge: () => 0, selected: {}, zoom: null });
+    expect(svg).toMatch(/data-node="check"[\s\S]*?<path class="nshape" d="M12 0H/);
+    expect(svg).toMatch(/data-node="form"[\s\S]*?<rect class="nshape" width="\d+" height="36" rx="18"/);
+    expect(svg).toMatch(/data-node="db"[\s\S]*?class="nside"/);
+    expect(svg).toContain('class="de s-added back"');
+    expect(svg).toContain('class="el s-added br"');
+    // db (modified, no evidence), the branch and the save → db edge carry a mark; nothing else does.
+    expect(svg.match(/class="unp"/g)).toHaveLength(3);
+    expect(svg).toContain("Covered by 1 proof");
+    const arch = diagramSVG(layoutDiagram(layoutInput(flow, "after", { review: "architecture" })), { uid: "f", diagramId: "post", mode: "after", badge: () => 0, selected: {}, zoom: null });
+    expect(arch).not.toContain('class="unp"');
+    // The Before drawing shows the old code: the modified, unproven db node carries no mark there.
+    const before = diagramSVG(layoutDiagram(layoutInput(flow, "before", {})), { uid: "f", diagramId: "post", mode: "before", badge: () => 0, selected: {}, zoom: null });
+    expect(before).toContain('data-node="db"');
+    expect(before).not.toContain('class="unp"');
+    // A data diagram still reads top to bottom.
+    const D = layoutDiagram(layoutInput(diagram, "after"));
+    expect(D.nodes.find((n) => n.id === "Comment")!.y).toBeLessThan(D.nodes.find((n) => n.id === "Article")!.y);
+  });
+
+  it("draws the initial and final marks of a states diagram", () => {
+    const states: ManifestDiagram = {
+      id: "life", title: "States", kind: "states",
+      nodes: [{ id: "draft", status: "added", initial: true }, { id: "posted", status: "added", final: true }],
+      edges: [{ from: "draft", to: "posted", label: "submitted", status: "added" }],
+    };
+    const svg = diagramSVG(layoutDiagram(layoutInput(states, "after", { review: "architecture" })), { uid: "s", diagramId: "life", mode: "after", badge: () => 0, selected: {}, zoom: null });
+    expect(svg).toContain('class="ninit"');
+    expect(svg).toContain('class="nfinal"');
+    expect(nodeTypeText("states", { initial: true })).toBe("initial state");
+    expect(nodeTypeText("flow", { type: "step" })).toBe("");
+    expect(nodeTypeText("data", { type: "decision" })).toBe("");
+  });
+
+  it("shows the evidence in the diagram header, the legend and the node panel", () => {
+    const m = {
+      version: 1 as const,
+      review: "code" as const,
+      proofs: [{ id: "red-green", kind: "command" as const, title: "Posting saves the comment", command: "npm test" }],
+      symbols: [{ path: "src/c.ts", name: "check", line: 1, endLine: 2, tests: [{ path: "tests/c.test.ts", name: "refuses empty", line: 12, endLine: 14 }] }],
+      diagrams: [flow],
+    };
+    expect(evidenceChip(m, flow)).toContain("3 of 6 changes unproven");
+    expect(evidenceChip({ ...m, review: "architecture" }, flow)).toBe("");
+    const proven = { ...flow, nodes: flow.nodes.map((n) => ({ ...n, proofs: ["red-green"] })), edges: flow.edges!.map((e) => ({ ...e, proofs: ["red-green"] })) };
+    expect(evidenceChip(m, proven)).toContain("all changes proven");
+    const legend = kindLegend(m, flow);
+    for (const s of ["decision", "external system", "a person acts", "goes back", "no proof or test"]) expect(legend).toContain(s);
+    expect(kindLegend(m, diagram)).toContain("no proof or test");
+    expect(kindLegend({ ...m, review: "architecture" }, diagram)).toBe("");
+    expect(evidenceHTML(m, flow.nodes[1]!)).toContain('data-act="ref-file" data-path="tests/c.test.ts" data-line="12"');
+    expect(evidenceHTML(m, flow.nodes[2]!)).toContain('data-act="goto-proof" data-id="red-green"');
+    expect(evidenceHTML(m, flow.nodes[2]!)).toContain("Posting saves the comment");
+    expect(evidenceHTML(m, flow.nodes[3]!)).toContain("No proof or test covers this change.");
+    expect(evidenceHTML(m, flow.nodes[0]!)).toBe("");
   });
 
   it("draws a curve through the dagre points", () => {
@@ -212,6 +305,8 @@ describe("UI: references and targets", () => {
     expect(targetTab({ type: "component", id: "x" }, false)).toBe("summary");
     expect(targetTab({ type: "node", diagram: "d", id: "n" }, true)).toBe("architecture");
     expect(targetTab({ type: "node", diagram: "d", id: "n" }, false)).toBe("summary");
+    expect(targetTab({ type: "diagram", id: "d" }, true)).toBe("architecture");
+    expect(targetKey({ type: "diagram", id: "d" })).toBe("diagram:d");
   });
 
   it("puts the whole review first in the summary", () => {

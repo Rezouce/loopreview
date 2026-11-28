@@ -467,6 +467,34 @@ describe("lr publish: reviewer", () => {
     expect(copy.rounds.find((x) => x.uid === round.uid)!.checks).toEqual(checks);
   });
 
+  it("lists the diagrams with their target and unproven parts, to check against the code", () => {
+    const diagrams = [
+      {
+        id: "export", title: "Exporting", kind: "flow",
+        nodes: [
+          { id: "click", label: "User clicks Export", status: "unchanged", type: "human" },
+          { id: "build", label: "Build rows", status: "added", proofs: ["e2e"] },
+          { id: "write", status: "added" },
+        ],
+        edges: [
+          { from: "click", to: "build", status: "unchanged" },
+          { from: "build", to: "write", label: "rows", status: "added" },
+        ],
+      },
+      { id: "model", title: "Rows", nodes: [{ id: "Row", status: "unchanged" }] },
+    ];
+    const proofs = [{ id: "e2e", kind: "command", title: "lr export runs end to end", command: "lr export --csv" }];
+    const c = create({ title: "Export CSV", manifest: { ...manifest, proofs, diagrams } });
+    const reviewer = buildContext(reviews, join_(c));
+    expect(reviewer.markdown).toContain("## Diagrams (2)");
+    expect(reviewer.markdown).toContain("Check each one against the code");
+    expect(reviewer.markdown).toContain("- **export** (flow, comment on `@diagram:export`): Exporting · unproven: write; Build rows → write (rows)");
+    expect(reviewer.markdown).toContain("- **model** (data, comment on `@diagram:model`): Rows\n");
+    expect(reviewer.data.diagrams[1]!.unproven).toBeNull();
+    expect(reviewer.data.diagrams[0]).toEqual({ id: "export", title: "Exporting", kind: "flow", target: "@diagram:export", unproven: ["write", "Build rows → write (rows)"] });
+    expect(buildContext(reviews, ownerRef(c)).markdown).toContain("Give an unproven part its evidence");
+  });
+
   it("stores the proofs a reviewer reproduced, refuses unknown ones, and lists them in the contexts and snapshots", () => {
     const proofs = [
       { id: "red-green", kind: "test", title: "The export keeps the accents", test: { path: "tests/csv.test.ts", name: "keeps accents" }, base: { result: "fail", output: "Expected é" }, head: { result: "pass" } },
@@ -1120,7 +1148,7 @@ describe("general threads (@review)", () => {
     expect(errs).toEqual(expect.arrayContaining([
       {
         path: "comments[0].target",
-        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id> or @node:<diagram>/<node> (got: "@reviews")',
+        message: 'expected a target: @review (the whole review), @summary, @attention:<i>, @media:<id>, @proof:<id>, @component:<id>, @diagram:<id> or @node:<diagram>/<node> (got: "@reviews")',
       },
       { path: "comments[1].path", message: "not applicable to a comment with a target (whole review or manifest)" },
       { path: "comments[2]", message: "path and line (code) or target (@review for the whole review, or a manifest block) required" },

@@ -52,6 +52,13 @@ and compare it with the screenshots. A proof that does not convince you (the tes
 base too, the screenshot is of another screen) gets a comment on its target, given with each proof in
 the context: `@proof:<id>`, or `@media:<id>` for a screenshot no proof refers to.
 
+Check the owner's diagrams (listed under "Diagrams" in the context) against the code. The owner
+drew them from what they believe the code does: a step, a branch or a relation the code does not
+have, or a path the code has and the diagram leaves out, is a finding. Comment on the node
+(`@node:<diagram>/<node>`), or on the diagram (`@diagram:<id>`) for a missing part. The context
+lists each diagram's unproven parts, the changes no proof or test covers: test the ones you can,
+and say in a thread which ones need evidence before the PR.
+
 Other reviewers may be working at the same time. Just before sending, run `lr resume --key K`
 again: if a thread already covers your finding, reply to it instead of opening a duplicate.
 
@@ -99,7 +106,8 @@ Run `lr publish --key K --file round.json`. The context's "Next step" gives an e
   - code lines: `path`, `line` and `endLine` in the published revision, or `side: "old"` for
     removed lines. A `suggestion` is the code that replaces lines `line` to `endLine`;
   - a manifest block: `@summary` (the summary), `@attention:<i>` (counted from 0), `@media:<id>`,
-    `@proof:<id>` (a proof that does not convince you), `@component:<id>` or `@node:<diagram>/<node>`;
+    `@proof:<id>` (a proof that does not convince you), `@component:<id>`, `@diagram:<id>` (a
+    diagram that misses a part of the code) or `@node:<diagram>/<node>`;
   - `@review`, for a finding with no known code line such as a UI bug or a performance problem.
     Put the steps to reproduce and the measurements in the body.
 - `replies`: each of your threads that the owner marked fixed or answered gets `resolve`,
