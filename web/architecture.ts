@@ -105,8 +105,9 @@ export function architectureHTML(ctx: BlockCtx, st: ArchState): string {
           : `<div class="pempty">${empty}</div>`;
         return `<div class="dgbox" data-dgbox="${esc(dgBoxKey(d.id, mode))}">${svg}</div>`;
       };
+      // A flow and states read left to right: side by side, each half would shrink them to illegible, so they stack.
       const body = st.mode === "changes"
-        ? `<div class="dgpair">${(["before", "after"] as const)
+        ? `<div class="dgpair${kindOf(d) === "data" ? "" : " stack"}">${(["before", "after"] as const)
             .map((mode) => `<div class="dgside"><div class="mlab">${mode === "before" ? "Before" : "After"}</div>${box(mode, mode === "before" ? "Nothing before this change." : "Nothing left after this change.")}</div>`)
             .join("")}</div>`
         : box(st.mode, "Nothing to show in this mode.");
