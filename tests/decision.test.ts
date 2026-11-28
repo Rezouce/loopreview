@@ -116,6 +116,15 @@ describe("human decision: approve", () => {
     expect(got("/reviewer")).toEqual([]);
   });
 
+  it("after an approval, still sends an approve round that carries a message or a draft", async () => {
+    await ok("POST", `${R()}/approve`, await seen());
+    expect((await call("POST", `${R()}/submit`, { verdict: "approve" })).status).toBe(409);
+    expect(await ok("POST", `${R()}/submit`, { verdict: "approve", body: "Still fine." })).toMatchObject({ verdict: "approve", body: "Still fine." });
+    await ok("POST", `${R()}/threads`, { path: "a.ts", start: 3, kind: "question", body: "Why?" });
+    const round = await ok("POST", `${R()}/submit`, { verdict: "approve" });
+    expect(round.threadIds).toHaveLength(1);
+  });
+
   it("approves with unpublished commits without making ready, then refuses an outdated publication, writing nothing", async () => {
     const shown = await seen();
     repo.write("b.ts", "b\n");
@@ -133,6 +142,8 @@ describe("human decision: approve", () => {
     expect(submitted.status).toBe(409);
     expect(submitted.json.error).toContain("You have already approved publication 1.");
     expect(readFileSync(file, "utf8")).toBe(once);
+    await local.deliveries();
+    expect(got("/owner")).toHaveLength(notified);
     agents.publish(agents.key(owner.key), { message: "Second pass." }, scratch);
     const before = readFileSync(file, "utf8");
     const stale = await call("POST", `${R()}/approve`, shown);

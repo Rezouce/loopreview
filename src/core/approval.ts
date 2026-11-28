@@ -167,7 +167,7 @@ export interface ApprovalRefusal {
 }
 
 export const alreadyApprovedText = (approver: string, me: string, n: number) =>
-  `${approver === me ? "You have" : `${approver} (human) has`} already approved publication ${n}.`;
+  `${approver === me ? "You have" : `${approver} (human) has`} already approved ${n ? `publication ${n}` : "this review"}.`;
 
 export function approvalRefusal(o: { id: number; publications: number; seen: number | null; architecture: boolean; approver: string | null; me: string; drafts: number }): ApprovalRefusal | null {
   if (!o.publications) return { code: "no-publication", text: `Review #${o.id} has no owner publication: submit your round with the Approve verdict.` };

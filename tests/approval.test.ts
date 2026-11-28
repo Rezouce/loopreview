@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalRefusal, decide } from "../src/core/approval.ts";
+import { alreadyApprovedText, approvalRefusal, decide } from "../src/core/approval.ts";
 import { at, human, join, publish, review, round, tick, verdict } from "./review-fixture.ts";
 
 const none = { blocking: 0, disputed: 0, unpublished: 0 };
@@ -140,6 +140,7 @@ describe("approval preconditions (approvalRefusal)", () => {
     expect(code({ architecture: true, drafts: 1 })).toBe("architecture");
     expect(approvalRefusal({ ...ok, approver: "Human Test", drafts: 1 })).toEqual({ code: "already-approved", text: "You have already approved publication 2." });
     expect(approvalRefusal({ ...ok, approver: "Alice" })?.text).toBe("Alice (human) has already approved publication 2.");
+    expect(alreadyApprovedText("Human Test", "Human Test", 0)).toBe("You have already approved this review.");
     expect(approvalRefusal({ ...ok, drafts: 1 })?.text).toContain("You have 1 draft: send it");
     expect(approvalRefusal({ ...ok, drafts: 2 })?.text).toContain("You have 2 drafts: send them");
   });
