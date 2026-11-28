@@ -99,7 +99,9 @@ first sentences, become the lead and the rest is folded.
 - `summary`: 300 characters at most, no code (`` `x` `` or a code block), file path or commit
   hash. `details`: markdown, not empty; a manifest with `details` needs a `summary`.
 - `attention[]`: `text` is required, and `kind` is `decision`, `risk` (the default) or `note`.
-  `refs` cites components, files or `path#Symbol`.
+  `refs` cites components, files or `path#Symbol`. Start `text` with one short sentence (120
+  characters at most) that says what the point is about: the UI shows it as the point's title and
+  folds the rest, so a human scans the titles. Put the reasons, numbers and paths after it.
   - `risk`: something to check. `level` is required: `risk`, `unsure` or `breaking`.
   - `decision`: a choice a human should make or confirm (a threshold, a default, a naming, a
     trade-off, how to label a version bump). Write the question and why it is open in `text`.

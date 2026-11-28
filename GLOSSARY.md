@@ -90,7 +90,7 @@ _Avoid_: using "answer" for a reply in a thread
 **Not asked**:
 A point a reviewer approved or requested changes on with an lr from before answers were required:
 its missing answer is not a skipped check. The Summary says "no answer (sent before answers were
-required)".
+required)" in the risk line, and "Not asked" in the point's fold.
 
 **Media**:
 A screenshot or video in the manifest, with a before side, an after side or both. Two images are

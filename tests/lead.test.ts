@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prBody } from "../src/core/agents.ts";
-import { cutSummary, dropAsides, splitSentences, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
+import { codeSpans, cutSummary, dropAsides, pointTitle, splitSentences, SUMMARY_MAX, summaryParts, TITLE_MAX, unlink } from "../src/core/lead.ts";
 import { summaryIssues, validateManifest } from "../src/core/manifest.ts";
 import type { Review, ReviewSummary } from "../src/core/model.ts";
 
@@ -146,6 +146,90 @@ describe("the parts of the What changes card", () => {
   it("cuts a summary written before details existed, and has nothing without a manifest", () => {
     expect(summaryParts({ summary: `Adds the export. ${words(60)}.` }).lead).toBe("Adds the export.");
     expect(summaryParts(null)).toEqual({ lead: "", details: "" });
+  });
+});
+
+describe("the title of an attention point", () => {
+  it("is the first sentence without its period, and folds the rest of the text", () => {
+    expect(pointTitle("Sessions move to var/share. Users are logged out once.\n\nSee the deploy notes.")).toEqual({
+      title: "Sessions move to var/share",
+      rest: "Users are logged out once.\n\nSee the deploy notes.",
+    });
+    expect(pointTitle("Not run on PHP 8.4.")).toEqual({ title: "Not run on PHP 8.4", rest: "" });
+    expect(pointTitle("Pin Symfony to 7.3?")).toEqual({ title: "Pin Symfony to 7.3?", rest: "" });
+    expect(pointTitle("  ")).toEqual({ title: "", rest: "" });
+  });
+
+  it("drops the asides of a first sentence too long, and folds the whole text so nothing is read out of its sentence", () => {
+    const text = "The 1000px threshold for two readable columns is a judgement call (about 60 characters of 12px monospace per side plus gutters). At 1440px it shows unified.";
+    expect(pointTitle(text)).toEqual({ title: "The 1000px threshold for two readable columns is a judgement call", rest: text });
+  });
+
+  it("cuts a sentence still too long at its last clause that fits, or else at a word, and says so with an ellipsis", () => {
+    const fr = "Symfony 8.1.12 range par défaut les sessions dans var/share/<env>/sessions au lieu de var/cache/<env>/sessions : au premier déploiement, tous les utilisateurs sont déconnectés une fois.";
+    expect(pointTitle(fr)).toEqual({ title: "Symfony 8.1.12 range par défaut les sessions dans var/share/<env>/sessions au lieu de var/cache/<env>/sessions…", rest: fr });
+    const commas = "The fingerprint covers rounds, non-draft comments, thread statuses, participants' stops, the review state and relaunchedAt as well as the stored drafts.";
+    expect(pointTitle(commas).title).toBe("The fingerprint covers rounds, non-draft comments, thread statuses, participants' stops…");
+    const flat = Array.from({ length: 40 }, (_, i) => `word${i}`).join(" ") + ".";
+    const t = pointTitle(flat).title;
+    expect(t.endsWith("…")).toBe(true);
+    expect(t.length).toBeLessThanOrEqual(TITLE_MAX + 1);
+    expect(flat.startsWith(t.slice(0, -1))).toBe(true);
+  });
+
+  it("takes the title of an intro with a list from its first line, and folds the whole text", () => {
+    const traps = "Two traps:\n- the cache key\n- the session path";
+    expect(pointTitle(traps)).toEqual({ title: "Two traps:", rest: traps });
+    const dotted = "Two traps:\n- The cache key.\n- The session path.";
+    expect(pointTitle(dotted)).toEqual({ title: "Two traps:", rest: dotted });
+    const numbered = "Not covered by tests\n1. the export\n2. the import";
+    expect(pointTitle(numbered)).toEqual({ title: "Not covered by tests", rest: numbered });
+  });
+
+  it("shows a link by its text and never cuts inside a code span", () => {
+    expect(pointTitle("Calls go through [the adapter](https://example.com/a). More.")).toEqual({ title: "Calls go through the adapter", rest: "More." });
+    const long = `Calls to [the session store, the cache and the queue](https://example.com/very/long/path) now go through one adapter that ${"retries ".repeat(8)}on failure.`;
+    const t = pointTitle(long).title;
+    expect(t).not.toContain("[");
+    expect(t).not.toContain("](");
+    expect(t.startsWith("Calls to the session store, the cache and the queue now go through one adapter")).toBe(true);
+    const code = `The call \`${"a ".repeat(70)}\` replaces the old loop and the old cache of the previous version in every module.`;
+    const c = pointTitle(code).title;
+    expect((c.match(/\`/g) ?? []).length % 2).toBe(0);
+  });
+
+  it("keeps code spans as written, and reads images and URLs with parentheses by their text", () => {
+    expect(unlink("Run `[a](b)` and [x](y).")).toBe("Run `[a](b)` and x.");
+    expect(unlink("Uses [x](https://e.com/a_(b)) here")).toBe("Uses x here");
+    expect(unlink("See ![img](a.png) now")).toBe("See img now");
+    expect(unlink("A ``code ` tick`` and [l](u)")).toBe("A ``code ` tick`` and l");
+    // A double-backtick span holding a backtick is one span: the cut after it keeps its backticks.
+    const dbl = "The call ``" + "a ".repeat(30) + "` b`` replaces " + "word ".repeat(20) + "end.";
+    expect(pointTitle(dbl).title).toBe("The call ``" + "a ".repeat(30) + "` b`` replaces word word word word word word…");
+  });
+
+  it("finds code spans in one pass, an unclosed run being plain text", () => {
+    expect(codeSpans("a `b` c ``d ` e`` f")).toEqual([[2, 5], [8, 17]]);
+    expect(codeSpans("an `unclosed run")).toEqual([]);
+    // A long run of unclosed openers stays fast: the title is cut in the browser on every render.
+    const evil = "`" + "``a".repeat(2000);
+    const t0 = Date.now();
+    pointTitle(evil);
+    expect(Date.now() - t0).toBeLessThan(500);
+  });
+
+  it("splits sentences and drops asides by the same code spans", () => {
+    expect(splitSentences("Uses ``a`b`` and [l](u). More.")).toEqual(["Uses ``a`b`` and [l](u).", "More."]);
+    expect(splitSentences("A lone ` tick. More.")).toEqual(["A lone ` tick.", "More."]);
+    expect(dropAsides("Keeps ``(a`b)`` here (not this).")).toBe("Keeps ``(a`b)`` here.");
+    // A cut inside a double-backtick span holding a backtick leaves no stray backtick.
+    const t = pointTitle("The call ``" + "a ".repeat(70) + "` b`` replaces it.").title;
+    expect(t).not.toContain("`");
+  });
+
+  it("leaves a list mark out of the title, and folds a list whole", () => {
+    expect(pointTitle("- Two traps found here.\n- The second one.")).toEqual({ title: "Two traps found here", rest: "- Two traps found here.\n- The second one." });
+    expect(pointTitle("A sentence with e.g. an abbreviation stays whole. Then more.").title).toBe("A sentence with e.g. an abbreviation stays whole");
   });
 });
 

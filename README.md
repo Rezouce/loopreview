@@ -81,18 +81,20 @@ lr serve          # opens http://127.0.0.1:4747
 - Threads follow the code from one commit to the next. Those whose code changed are marked
   "code changed since" and keep the original excerpt.
 - A thread disputed by the owner needs a human decision ("Side with …").
-- Each decision and risk of the manifest shows every agent reviewer's answer (verified, not
-  verified or out of scope, with their note) and who has not answered yet; one line sums up the
-  risks ("Risks: 2 verified by reviewers, 1 not verified, 1 with no answer yet"). A point judged by
-  reviewers whose lr did not ask for answers yet says so ("not asked"). An agent reviewer
+- Each attention point leads with a short title, in bold (its first sentence); a click on it
+  unfolds the rest of the text, the refs and every agent reviewer's answer (verified, not verified
+  or out of scope, with their note). Its pills say only its threads and the reviewers' answer; one
+  line sums up the risks ("Risks: 2 verified by reviewers, 1 not verified, 1 with no answer yet"),
+  so no card repeats "no answer". A point judged by reviewers whose lr did not ask for answers yet
+  says so in its fold ("not asked"). An agent reviewer
   cannot approve or request changes before answering every decision and risk; an answer holds
   until the owner changes the point's kind, level, text or, for a decision, choice. Owner's notes
   take no answer.
 - With a manifest, the Code tab groups files by component ("By component", or "By file" for
   the diff order), then "Outside components". Each component header gives its step in the
   reading order, and the decisions and risks that cite a component or a file are recalled at the top
-  of that component (or above the file, by file), with the state of their threads and a
-  "Comment" button. When commits came after the manifest, the Code tab says so once, and the
+  of that component (or above the file, by file), with the same title and fold, the state of
+  their threads and a "Comment" button. When commits came after the manifest, the Code tab says so once, and the
   files added since that no component covers are marked "not in the manifest yet". When you hover any line of a declared symbol,
   an "n tests" pill appears on the right: it opens, under the line, the symbol's summary and
   its tests, which you can expand and comment on.

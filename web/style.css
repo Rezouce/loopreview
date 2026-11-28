@@ -497,7 +497,6 @@ h2.sec { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; col
 .lv-breaking { --kc: var(--destructive); }
 .kd-decision { --kc: var(--brand); }
 .kd-note { --kc: var(--border); }
-.ahd { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .aans { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); }
 .aan { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12.5px; min-width: 0; }
 .aan .desc { flex-basis: 100%; margin: 0; padding-left: 2px; color: var(--muted); overflow-wrap: anywhere; }
@@ -633,12 +632,9 @@ button.ref:hover { border-color: currentColor; }
 .cstep { font-size: 11.5px; white-space: nowrap; }
 .catt { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--card); font-family: var(--font-sans); }
 .att.acode { padding: 6px 10px 7px; font-size: 12.5px; }
-.att.acode .ahd { flex-wrap: wrap; margin-bottom: 2px; row-gap: 4px; }
 .att.acode .desc { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
 .att.acode .desc > :first-child { margin-top: 0; }
 .att.acode .desc > :last-child { margin-bottom: 0; }
-.att.acode .desc.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-.att.acode .amore { font-size: 11.5px; margin-top: 2px; }
 .att.acode .tblock { margin-top: 6px; }
 .dstale { padding: 8px 12px; border-bottom: 1px solid var(--border); font-family: var(--font-sans); }
 .tgrp { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; margin-top: 10px; padding: 4px 6px; border-radius: 6px; font-size: 11.5px; font-weight: 600; }
@@ -744,8 +740,23 @@ button.tgrp:hover { background: var(--secondary); }
 .apt.att { padding: 6px 10px 8px; }
 .srh { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
 .sstate { display: inline-flex; gap: 4px; flex-wrap: wrap; align-items: center; font-size: 11.5px; }
-.apt .desc { font-size: 12.5px; margin-top: 4px; }
-.apt .refs { margin-top: 6px; }
+/* An attention point: its title, in bold, toggles the fold under it (ADR 0028). */
+.ahead { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.atitle { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 2px; text-align: left; font-size: 13px; font-weight: 600; line-height: 1.4; color: var(--foreground); overflow-wrap: anywhere; padding: 2px 0; }
+.atitle .attl code { font-weight: 500; }
+button.atitle:hover .attl { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--foreground) 35%, transparent); }
+.achev { flex: none; width: 14px; color: var(--muted); font-size: 12px; }
+.achev::before { content: "▸"; display: inline-block; transition: transform 0.15s; }
+.atitle[aria-expanded="true"] .achev::before { transform: rotate(90deg); }
+.acbtn { flex: none; }
+.ameta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 3px 0 0 16px; font-size: 11.5px; min-width: 0; }
+.afold { margin: 6px 0 0 16px; }
+.afold > .desc { font-size: 12.5px; margin: 0; overflow-wrap: anywhere; }
+.afold .refs { margin-top: 6px; }
+.aunask { font-size: 12px; margin-top: 6px; }
+.apt .dopts, .apt .dnone { margin-left: 16px; }
+.att.acode .atitle { font-size: 12.5px; padding: 1px 0; }
+@media (max-width: 640px) { .acbtn .cbl { display: none; } .acbtn { padding: 0 7px; } }
 .steps { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
 .step { padding: 6px 0; border-top: 1px solid var(--border); min-width: 0; }
 .step:first-child { border-top: 0; }
@@ -777,7 +788,7 @@ button.tgrp:hover { background: var(--secondary); }
 .snotes[open] > summary { margin-bottom: 10px; }
 .snotes .apt.att { border-left-width: 1px; }
 .k-none { --kc: var(--muted); }
-.att.acode .achoice { font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }
+.att.acode .achoice { font-size: 12px; margin: 3px 0 0 16px; overflow-wrap: anywhere; }
 /* Summary: checked by reviewers */
 .crows { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; }
 .crow { padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; font-size: 12.5px; }

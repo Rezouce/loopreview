@@ -2,10 +2,11 @@ import type { AttentionAnswer, AttentionKind, AttentionLevel, AttentionPointView
 import { ANSWER_LABEL, answerLabel } from "../src/core/attention.ts";
 import { sameActor } from "../src/core/approval.ts";
 import { ATTENTION_LABEL, componentOf, kindOf } from "../src/core/manifest.ts";
-import { SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
+import { pointTitle, SUMMARY_MAX, summaryParts } from "../src/core/lead.ts";
 import { isOwner, waitingFor } from "../src/core/turn.ts";
 import { componentPaths, statusPill } from "./architecture.ts";
 import { answersHTML } from "./answers.ts";
+import { pointCommentBtn, pointTitleHTML } from "./attention.ts";
 import { checkedRows, checksCardHTML } from "./checks.ts";
 import { type MediaState, mediaCardHTML, refHTML, staleBanner } from "./overview.ts";
 import { LEVEL_TERM, termAttrs } from "./terms.ts";
@@ -347,10 +348,6 @@ export interface SummaryCtx {
 /** A description longer than a summary may be is clamped to two lines under the lead, the rest one click away. */
 export const contextClamped = (description: string, hasLead: boolean) => hasLead && description.trim().length > SUMMARY_MAX;
 
-function threadPill(t: { id: number; status: ThreadStatus }) {
-  return `<button class="pill ${STATUS_CLASS[t.status]}" data-act="jump" data-tid="${t.id}" title="Go to T${t.id}">T${t.id} · ${STATUS_LABEL[t.status].toLowerCase()}</button>`;
-}
-
 function itemHTML(x: ForYouItem) {
   if (!x.act) return `<span>${esc(x.text)}</span>`;
   if ("jump" in x.act) return `<button class="lnk" data-act="jump" data-tid="${x.act.jump}">${esc(x.text)}</button>`;
@@ -399,30 +396,57 @@ function levelPill(level: AttentionLevel | null) {
   return level ? `<span class="pill"${termAttrs(LEVEL_TERM[level])}>${ATTENTION_LABEL[level]}</span>` : "";
 }
 
-/** "No answer", saying when it comes from rounds sent before answers were required rather than a skipped check. */
-export function noAnswerPill(r: Pick<AttentionRow, "unasked">): string {
-  if (!r.unasked.length) return '<span class="pill k-none" title="No reviewer answered this point yet">no answer</span>';
-  const who = r.unasked.join(", ");
-  const title = `${who} judged this point before reviewers had to answer attention points: not a skipped check.`;
-  return `<span class="pill k-none" title="${esc(title)}">not asked</span>`;
+export interface StatePill {
+  text: string;
+  cls: string;
+  /** A thread on the point: the pill jumps to it. */
+  tid?: number;
 }
 
+/**
+ * The pills on a point's card: only what the risk line above does not say (ADR 0028). Each thread on the point with
+ * its status, and the reviewers' answer summed up, worded for its kind. A point with no answer and no thread has no
+ * pill: the risk line counts the risks nobody answered, and the fold says who judged one before answers were asked.
+ */
+export function statePills(r: Pick<AttentionRow, "kind" | "threads" | "answer">): StatePill[] {
+  const out: StatePill[] = r.threads.map((t) => ({ text: `T${t.id} · ${STATUS_LABEL[t.status].toLowerCase()}`, cls: STATUS_CLASS[t.status], tid: t.id }));
+  if (r.kind !== "note" && r.answer) out.push({ text: answerLabel(r.kind, r.answer), cls: ANSWER_CLASS[r.answer] });
+  return out;
+}
+
+/** Why nobody answered a point whose reviewers judged it before answers were required (ADR 0027); empty otherwise. */
+export function unaskedText(r: Pick<AttentionRow, "kind" | "answer" | "unasked">): string {
+  if (r.kind === "note" || r.answer || !r.unasked.length) return "";
+  return `Not asked: ${r.unasked.join(", ")} judged this point before reviewers had to answer attention points.`;
+}
+
+/** The key of a point's fold on the Summary, in the page's folds: a jump to one of its threads opens it. */
+export const pointFoldKey = (index: number) => `att-${index}`;
+
+function pillHTML(p: StatePill) {
+  if (p.tid === undefined) return `<span class="pill ${p.cls}">${esc(p.text)}</span>`;
+  return `<button class="pill ${p.cls}" data-act="jump" data-tid="${p.tid}" title="Go to T${p.tid}">${esc(p.text)}</button>`;
+}
+
+/**
+ * A point leads with its title, in bold (ADR 0028). The rest of its text, its refs and the reviewers' answers fold
+ * under it, opened from the title; a decision's options stay in view, and so do the threads on the point.
+ */
 function pointHTML(ctx: SummaryCtx, r: AttentionRow, head: string, body: string): string {
   const mv = ctx.view.manifest!;
   const target = { type: "attention" as const, index: r.index };
+  const { title, rest } = pointTitle(r.text);
   const refs = r.refs.map((x) => refHTML(x, mv, ctx.view.files, ctx.hasDiagrams)).join("");
-  const answer =
-    r.kind === "note"
-      ? ""
-      : r.answer
-        ? `<span class="pill ${ANSWER_CLASS[r.answer]}">${answerLabel(r.kind, r.answer)}</span>`
-        : noAnswerPill(r);
-  const state = r.threads.length ? r.threads.map(threadPill).join("") : r.kind === "note" ? "" : '<span class="mut">no thread</span>';
   const answers = r.kind === "note" ? "" : answersHTML(givenOnly(ctx.view.attention?.[r.index]), ctx.view.publication?.revision);
+  const unasked = unaskedText(r);
+  const fold = `${rest ? `<div class="desc">${md(rest)}</div>` : ""}${refs ? `<div class="refs">${refs}</div>` : ""}${answers}${unasked ? `<div class="aunask mut">${esc(unasked)}</div>` : ""}`;
+  const key = pointFoldKey(r.index);
+  const open = !!ctx.folds?.[key];
   const cls = r.kind === "risk" ? `lv-${r.level ?? "risk"}` : `kd-${r.kind}`;
-  return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="srh">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>
-        <span class="sp"></span><span class="sstate">${state}${answer}</span>${commentBtn(target)}</div>
-        <div class="desc">${md(r.text)}</div>${body}${refs ? `<div class="refs">${refs}</div>` : ""}${answers}${ctx.block(target)}</div>`;
+  const titleHTML = pointTitleHTML(title, fold ? { act: "fold", data: `data-key="${key}"`, open, controls: `af-${r.index}` } : null);
+  return `<div class="apt att ${cls}" id="b-attention-${r.index}"><div class="ahead">${titleHTML}${pointCommentBtn(r.index)}</div>
+        <div class="ameta">${head}<span class="mut" title="Point ${r.index + 1} of the manifest">${r.index + 1}</span>${statePills(r).map(pillHTML).join("")}</div>
+        ${body}${fold && open ? `<div class="afold" id="af-${r.index}">${fold}</div>` : ""}${ctx.block(target)}</div>`;
 }
 
 function choicesHTML(r: AttentionRow): string {
@@ -463,7 +487,7 @@ function notesHTML(ctx: SummaryCtx, rows: AttentionRow[]): string {
     <span class="mut">about the review itself, nothing to check</span></summary><div class="apts">${rows.map((r) => pointHTML(ctx, r, "", "")).join("")}</div></details>`;
 }
 
-// The row's pill already says "no answer": the list under the point only shows the answers given.
+// The risk line counts the points nobody answered: the list in the fold only shows the answers given.
 const givenOnly = (p: AttentionPointView | undefined) => (p ? { ...p, missing: [] } : p);
 
 function progressHTML(viewed: number, total: number) {
