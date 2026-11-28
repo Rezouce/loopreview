@@ -15,7 +15,7 @@ import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gap
 import { attentionByFile, attentionByGroup, attentionHTML, stepLabel, undescribedFiles } from "./attention.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
-import { type CompareMode, fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
+import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
@@ -119,7 +119,7 @@ export function mountReview(
     acting: false,
     prReturn: null as HTMLElement | null,
     lightbox: null as { shots: LightboxShot[]; i: number } | null,
-    media: { info: new Map<string, MediaInfo>(), mode: new Map<string, CompareMode>(), split: new Map<string, number>() },
+    media: { info: new Map<string, MediaInfo>(), split: new Map<string, number>() },
     arch: { mode: "changes" as DiagramMode, zoom: new Map(), sel: null } as ArchState,
     tcur: null as number | null,
     curFile: 0,
@@ -565,9 +565,7 @@ export function mountReview(
       : "";
     return `<div class="cgroup" data-grp="${esc(id)}"><div class="cgh"><span class="mut">${k + 1}</span><b>${esc(c.name)}</b>${statusPill(c.status)}${changed}${count}
       <span class="sp"></span><span class="mut cstep">${esc(stepLabel(d.manifest!, id) ?? "")}</span>${
-        hasDiagrams()
-          ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>`
-          : `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the summary's reading path">Summary ↗</button>`
+        hasDiagrams() ? `<button class="lk" data-act="ref-comp" data-id="${esc(id)}" title="See the component in the architecture">Architecture ↗</button>` : ""
       }</div></div>`;
   }
 
@@ -1104,15 +1102,14 @@ export function mountReview(
 
   const mediaState: MediaState = {
     info: (url) => S.media.info.get(url),
-    mode: (mid) => S.media.mode.get(mid),
     split: (mid) => S.media.split.get(mid) ?? 50,
   };
 
   /**
-   * Redraws one media item's body (toggle, view, slider) when its HTML would change, and nothing else:
+   * Redraws one media item's body (side by side or slider) when its HTML would change, and nothing else:
    * a full render would take the focus from an open comment and restart a playing video.
    */
-  function redrawMedia(mid: string, focus?: string) {
+  function redrawMedia(mid: string) {
     const box = [...app.querySelectorAll<HTMLElement>("[data-mbody]")].find((b) => b.dataset.mbody === mid);
     const m = S.data?.manifest?.current.data.media?.find((x) => x.id === mid);
     if (!box || !m) return;
@@ -1121,10 +1118,11 @@ export function mountReview(
     if (box.dataset.fp === fp) return;
     // Keep the focus on the control the viewer was using when it is redrawn under them.
     const had = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
-    const key = focus ?? (had?.dataset.mode ? `[data-mode="${had.dataset.mode}"]` : had?.classList.contains("mslide") ? ".mslide" : had?.classList.contains("mzoom") ? ".mzoom" : "");
+    const key = had?.classList.contains("mslide") ? ".mslide" : had?.classList.contains("mzbadge") ? `.mzbadge[data-side="${had.dataset.side}"]` : "";
     box.dataset.fp = fp;
     box.innerHTML = html;
-    if (key && (had || focus)) box.querySelector<HTMLElement>(key)?.focus();
+    // The control may be gone (the pair became a slider, or its image turned out empty): keep the focus in the item.
+    if (key) (box.querySelector<HTMLElement>(key) ?? box.querySelector<HTMLElement>(".mslide, button[data-act=\"lightbox\"]"))?.focus();
     probeMedia(box);
   }
 
@@ -1822,13 +1820,13 @@ export function mountReview(
     }
   }
 
+  /** A component link: the component in the architecture when the review has diagrams, its files in the Code tab otherwise. */
   function showComponent(cid: string) {
-    if (hasDiagrams()) S.arch.sel = { type: "component", id: cid };
-    go(hasDiagrams() ? "architecture" : "summary");
+    if (!hasDiagrams()) return readComponent(cid);
+    S.arch.sel = { type: "component", id: cid };
+    go("architecture");
     render();
-    const el = [...app.querySelectorAll<HTMLElement>(".comp[id], .step[id]")].find((x) => x.id === `comp-${cid}`) ?? null;
-    if (hasDiagrams()) el?.scrollIntoView({ block: "center" });
-    else reveal(el);
+    [...app.querySelectorAll<HTMLElement>(".comp[id]")].find((x) => x.id === `comp-${cid}`)?.scrollIntoView({ block: "center" });
   }
 
   function threadStep(d: number) {
@@ -2485,10 +2483,6 @@ export function mountReview(
       }
       case "lb-go":
         showShot(Number(a.dataset.i));
-        break;
-      case "media-mode":
-        S.media.mode.set(a.dataset.media!, a.dataset.mode as CompareMode);
-        redrawMedia(a.dataset.media!, `[data-act="media-mode"][data-mode="${a.dataset.mode}"]`);
         break;
       case "toggle-state": {
         const closing = S.data!.review.state === "open";

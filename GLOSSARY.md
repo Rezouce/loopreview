@@ -104,7 +104,7 @@ required)" in the risk line, and "Not asked" in the point's fold.
 
 **Media**:
 A screenshot or video in the manifest, with a before side, an after side or both. Two images are
-compared in one view (toggle, or a slider when they have the same size).
+shown side by side, or overlaid with a slider when they have the same size; a click enlarges them.
 
 **Proof**:
 Evidence in the manifest that the change works, with a title that says what it proves: a media item
