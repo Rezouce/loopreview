@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, Manifest, ManifestView, ThreadView } from "../src/core/model.ts";
 import {
-  attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, attentionThreads, choicePickerHTML, pickState, pointCommentBtn, pointRefs, pointTitleHTML, threadState, undescribedFiles,
+  attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, attentionThreads, choicePickerHTML, pickState, pickToast, pointCommentBtn, typedOther, pointRefs, pointTitleHTML, threadState, undescribedFiles,
 } from "../web/attention.ts";
 
 const data: Manifest = {
@@ -221,6 +221,20 @@ describe("UI: a decision answered at its home", () => {
     const typing = choicePickerHTML(r, 0, { draft: null, sent: null, typed: "Half typed", agreed: [], editable: true });
     expect(typing).toContain('value="Half typed"');
     expect(typing).toContain('<button class="dopt2 sel" role="radio" aria-checked="true" data-act="att-pick" data-i="0" data-o="0">');
+  });
+
+  it("keeps the text typed in Other with its point, not with its index", () => {
+    const typed = new Map([[0, { point: "Who may switch it?", value: "Nobody" }], [1, { point: "Gone", value: "x" }]]);
+    // Same point at index 0; index 1 now holds another point; index 5 no longer exists.
+    expect(typedOther(typed, [{ text: "Who may switch it?" }, { text: "A new decision" }])).toEqual(new Map([[0, "Nobody"]]));
+    expect(typedOther(new Map([[5, { point: "Far", value: "y" }]]), [])).toEqual(new Map());
+  });
+
+  it("says where a pick leaves the viewer", () => {
+    expect(pickToast("create", false)).toBe("Your choice is a draft, sent with your next round");
+    expect(pickToast("edit", true)).toBe("Your choice is a draft, sent with your next round");
+    expect(pickToast("delete", false)).toBe("Back to the owner's choice");
+    expect(pickToast("delete", true)).toBe("Back to the choice you sent");
   });
 
   it("lets only a human pick, on an open review", () => {

@@ -260,3 +260,17 @@ export function choicePickerHTML(r: { options: string[]; choice: string | null }
         : "";
   return `${none}<div class="dpick" role="radiogroup" aria-label="Your choice">${items.join("")}${otherRow}</div>${hint}`;
 }
+
+/**
+ * The text typed in each decision's "Other…", for the points still at the index it was typed for: a new manifest
+ * that puts another point at that index does not inherit it.
+ */
+export function typedOther(typed: ReadonlyMap<number, { point: string; value: string }>, attention: Pick<ManifestAttention, "text">[]): Map<number, string> {
+  const out = new Map<number, string>();
+  for (const [i, x] of typed) if (attention[i]?.text === x.point) out.set(i, x.value);
+  return out;
+}
+
+/** What the page says once a pick is saved: a draft written, or back to the pick in force (sent, else the owner's). */
+export const pickToast = (op: "create" | "edit" | "delete", sent: boolean) =>
+  op !== "delete" ? "Your choice is a draft, sent with your next round" : sent ? "Back to the choice you sent" : "Back to the owner's choice";

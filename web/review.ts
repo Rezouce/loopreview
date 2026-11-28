@@ -12,7 +12,7 @@ import {
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
 import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
-import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, decisionOptions, undescribedFiles } from "./attention.ts";
+import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, decisionOptions, pickToast, typedOther, undescribedFiles } from "./attention.ts";
 import { choicePlan, viewerChoices } from "../src/core/choice.ts";
 import { componentFileLines, pointHome } from "./components.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
@@ -1149,7 +1149,7 @@ export function mountReview(
         anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
-        typed: typedOther(),
+        typed: typedOther(S.otherText, S.data.manifest?.current.data.attention ?? []),
         expanded: S.comp,
       });
     } else if (!S.data.manifest) doc.innerHTML = noManifestHTML(id, "The architecture (components and diagrams)");
@@ -1830,14 +1830,6 @@ export function mountReview(
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
   }
 
-  /** The text typed in each decision's "Other…", for the points still at the index it was typed for. */
-  function typedOther(): Map<number, string> {
-    const att = S.data?.manifest?.current.data.attention ?? [];
-    const out = new Map<number, string>();
-    for (const [i, x] of S.otherText) if (att[i]?.text === x.point) out.set(i, x.value);
-    return out;
-  }
-
   /** Picks `text` on decision `i`: writes, rewrites or removes the viewer's choice draft (src/core/choice.ts). */
   async function pickChoice(i: number, text: string) {
     const d = S.data!;
@@ -1846,15 +1838,16 @@ export function mountReview(
     if (S.busy) return toast("A save is in progress: try again in a moment.");
     const plan = choicePlan(viewerChoices(d.threads, i, d.me), text, a.choice ?? null);
     if (plan.op === "none") return;
-    S.otherText.delete(i);
     S.busy = true;
     try {
       if (plan.op === "create") await api.addThread(id, { target: { type: "attention", index: i }, kind: "suggest", body: plan.body });
       else if (plan.op === "edit") await api.editThread(id, plan.tid, { body: plan.body });
       else await api.deleteThread(id, plan.tid);
+      // Saved: the text typed in "Other…" is now the pick. A failed save keeps it in the field.
+      S.otherText.delete(i);
       S.busy = false;
       await load();
-      toast(plan.op !== "delete" ? "Your choice is a draft, sent with your next round" : viewerChoices(d.threads, i, d.me).sent ? "Back to the choice you sent" : "Back to the owner's choice");
+      toast(pickToast(plan.op, !!viewerChoices(d.threads, i, d.me).sent));
     } catch (err) {
       toast((err as Error).message, true);
     } finally {
