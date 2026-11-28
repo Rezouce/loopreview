@@ -449,7 +449,7 @@ describe("lr publish: reviewer", () => {
     const r = join_(c);
     const before = buildContext(reviews, r);
     expect(before.markdown).toContain("## Proofs (2)");
-    expect(before.markdown).toContain("- **red-green** (test): The export keeps the accents · not reproduced · you: to reproduce");
+    expect(before.markdown).toContain("- **red-green** (test, comment on `@proof:red-green`): The export keeps the accents · not reproduced · you: to reproduce");
     expect(before.markdown).toContain("Project checks reported by the owner: ✓ 12 tests");
     expect(before.data.next.example).toMatchObject({ reproduced: ["red-green", { proof: "e2e", result: "failed" }] });
 
@@ -466,8 +466,8 @@ describe("lr publish: reviewer", () => {
     ]);
     const owner = buildContext(reviews, ownerRef(c)).markdown;
     expect(owner).toContain('Proofs:\n\n- **reproduced** proof red-green ("The export keeps the accents")\n- **failed to reproduce** proof e2e ("lr export runs end to end"): lr export is not a command');
-    expect(owner).toContain("- **red-green** (test): The export keeps the accents · reproduced by reviewer 1");
-    expect(owner).toContain("- **e2e** (command): lr export runs end to end · not reproduced · failed for reviewer 1");
+    expect(owner).toContain("- **red-green** (test, comment on `@proof:red-green`): The export keeps the accents · reproduced by reviewer 1");
+    expect(owner).toContain("- **e2e** (command, comment on `@proof:e2e`): lr export runs end to end · not reproduced · failed for reviewer 1");
 
     const s = exportReview(reviews.get(c.review.id));
     const files = snapshotFiles(s);

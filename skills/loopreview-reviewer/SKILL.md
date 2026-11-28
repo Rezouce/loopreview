@@ -49,7 +49,8 @@ in the manifest still gets its own thread if it must be fixed.
 Reproduce the owner's proofs (listed under "Proofs" in the context): run the test on the base and on
 the branch and check it goes from red to green, run the command and compare its output, open the UI
 and compare it with the screenshots. A proof that does not convince you (the test passes on the
-base too, the screenshot is of another screen) gets a comment on `@proof:<id>`.
+base too, the screenshot is of another screen) gets a comment on its target, given with each proof in
+the context: `@proof:<id>`, or `@media:<id>` for a screenshot no proof refers to.
 
 Other reviewers may be working at the same time. Just before sending, run `lr resume --key K`
 again: if a thread already covers your finding, reply to it instead of opening a duplicate.

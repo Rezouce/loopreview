@@ -138,7 +138,7 @@ describe("proofs: reproductions", () => {
   });
 
   it("is reproduced by a reviewer's latest word, not reproduced while nobody said so, and challenged by an open thread", () => {
-    const p = { id: "late-wakeup", title: test.title, target: { type: "proof" as const, id: "late-wakeup" } };
+    const p = { id: "late-wakeup", title: test.title, targets: [{ type: "proof" as const, id: "late-wakeup" }] };
     expect(proofState(p, [], [])).toEqual({ reproducedBy: [], failedBy: [], challenged: [] });
     const ok = { id: "late-wakeup", title: test.title, result: "reproduced" as const };
     const failed = { ...ok, result: "failed" as const, note: "red on both" };
@@ -148,8 +148,12 @@ describe("proofs: reproductions", () => {
     expect(s.failedBy).toEqual([{ name: "checker", revision: 2, note: "red on both" }]);
     // A proof whose title changed is a different claim: earlier reproductions no longer count.
     expect(proofState({ ...p, title: "Changed" }, rounds, []).reproducedBy).toEqual([]);
-    const th = (id: number, status: Thread["status"], draft = false, target: Thread["target"] = p.target) => ({ id, status, draft, target });
+    const th = (id: number, status: Thread["status"], draft = false, target: Thread["target"] = p.targets[0]) => ({ id, status, draft, target });
     expect(proofState(p, [], [th(1, "open"), th(2, "resolved"), th(3, "fixed"), th(4, "open", true), th(5, "open", false, { type: "media", id: "late-wakeup" })]).challenged).toEqual([1, 3]);
+    // A media proof also gathers the threads opened on its screenshot before it became a proof.
+    const shot = proofsOf(valid({ proofs }).manifest!)[0]!;
+    expect(shot.targets).toEqual([{ type: "proof", id: "turn" }, { type: "media", id: "your-turn" }]);
+    expect(proofState(shot, [], [th(6, "open", false, { type: "media", id: "your-turn" }), th(7, "open", false, { type: "proof", id: "turn" })]).challenged).toEqual([6, 7]);
   });
 });
 

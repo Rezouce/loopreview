@@ -83,7 +83,8 @@ describe("UI: Verification block", () => {
     expect(html).toContain('<div class="vrun pass"><div class="vrh">✓ this branch · passes</div>');
     expect(html).toContain("<code>lr resume</code>");
     expect(html.match(/data-act="t-comment"/g)).toHaveLength(2);
-    expect(c.seen).toEqual([JSON.stringify({ type: "proof", id: "turn" }), JSON.stringify({ type: "proof", id: "late-wakeup" })]);
+    // The media proof also shows the threads opened on its screenshot before it became a proof.
+    expect(c.seen).toEqual([JSON.stringify({ type: "proof", id: "turn" }), JSON.stringify({ type: "media", id: "your-turn" }), JSON.stringify({ type: "proof", id: "late-wakeup" })]);
     expect(html.match(/not reproduced/g)).toHaveLength(2);
     expect(html).toContain("✓</i> typecheck");
     expect(html).toContain("✓</i> 604 tests");

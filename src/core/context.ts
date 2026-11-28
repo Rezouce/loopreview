@@ -99,6 +99,8 @@ export interface ContextProof {
   id: string;
   kind: ProofKind;
   title: string;
+  /** Where a comment on it goes: `@proof:<id>`, or `@media:<id>` for a media item no proof refers to. */
+  target: string;
   reproducedBy: string[];
   failedBy: string[];
   /** Threads on the proof not resolved yet. */
@@ -216,6 +218,7 @@ export function buildContext(reviews: Reviews, ref: KeyRef): AgentContext {
         id: x.id,
         kind: x.kind,
         title: x.title,
+        target: formatTarget(x.target),
         reproducedBy: st.reproducedBy.map((y) => y.name),
         failedBy: st.failedBy.map((y) => y.name),
         challenged: st.challenged,
@@ -345,7 +348,7 @@ function proofsSection(d: ContextData, o: string[]) {
         ? "The owner's evidence that the change works (in the manifest's `proofs`). Reproduce each one you can: run the test on the base and on " +
             "the branch, run the command, look at the screenshots against the UI. List them in your round's `reproduced`: the id when you " +
             'reproduced it, `{"proof": "<id>", "result": "failed", "note": "what you got"}` when you could not. A proof that does not convince ' +
-            "you gets a comment on `@proof:<id>`."
+            "you gets a comment on its target, given with each proof below (`@proof:<id>`, or `@media:<id>` for a screenshot no proof refers to)."
         : "Reviewers reproduce your proofs and say so in their round; a thread on a proof marks it challenged until it is resolved.",
       "",
     );
@@ -356,7 +359,7 @@ function proofsSection(d: ContextData, o: string[]) {
         ...(x.challenged.length ? [`challenged (${x.challenged.map((t) => `T${t}`).join(", ")})`] : []),
         ...(reviewer ? [x.yours ? `you: ${x.yours}` : "you: to reproduce"] : []),
       ];
-      o.push(`- **${x.id}** (${x.kind}): ${oneLine(x.title)} · ${bits.join(" · ")}`);
+      o.push(`- **${x.id}** (${x.kind}, comment on \`${x.target}\`): ${oneLine(x.title)} · ${bits.join(" · ")}`);
     }
   }
   if (d.projectChecks) o.push("", `Project checks reported by the owner: ${d.projectChecks}`);

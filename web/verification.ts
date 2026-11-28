@@ -99,7 +99,7 @@ function proofHTML(ctx: VerificationCtx, x: VerificationModel["proofs"][number])
   const anchor = p.target.type === "media" ? `b-media-${p.id}` : `b-proof-${p.id}`;
   return `<figure class="vproof" id="${esc(anchor)}"><div class="bh vph"><h3>${titleHTML(p.title)}</h3><span class="sp"></span>${commentBtn(p.target)}</div>
     <div class="vbadges">${proofBadges(state).map(badgeHTML).join("")}</div>
-    ${proofBodyHTML(ctx, p)}${ctx.block(p.target)}</figure>`;
+    ${proofBodyHTML(ctx, p)}${p.targets.map((t) => ctx.block(t)).join("")}</figure>`;
 }
 
 function checksHTML(m: VerificationModel, open: boolean, separate: boolean): string {

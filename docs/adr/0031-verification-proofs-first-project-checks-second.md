@@ -30,7 +30,10 @@ id it does not show are refused with their JSON path, like the rest of the manif
 
 A media item no proof refers to is shown as a media proof titled like the item, with its threads on
 `@media:<id>` as before (`proofsOf`): manifests written before proofs keep their screenshots in the
-block, and an owner who only adds screenshots gets them there too.
+block, and an owner who only adds screenshots gets them there too. A media proof also shows the threads
+opened on its item (`@media:<id>`) before it became a proof, and they challenge it like its own. The
+agent context gives each proof's target, so a reviewer never comments on `@proof:<id>` for an item
+that has no proof.
 
 ## The block
 

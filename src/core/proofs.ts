@@ -23,6 +23,11 @@ export interface ProofItem {
   title: string;
   /** Where its comments go: a proof, or the media item a manifest without proofs showed. */
   target: ThreadTarget;
+  /**
+   * Every target whose threads belong to the proof: its own, then, for a media proof, its media item's (threads opened
+   * on the screenshot before the owner made it a proof).
+   */
+  targets: ThreadTarget[];
   media?: ManifestMedia;
   test?: { path: string; name: string };
   base?: ProofRun;
@@ -45,6 +50,7 @@ export function proofsOf(m: Manifest | null | undefined): ProofItem[] {
     kind: p.kind,
     title: p.title,
     target: { type: "proof", id: p.id },
+    targets: [{ type: "proof", id: p.id }, ...(p.kind === "media" && p.media && media.some((x) => x.id === p.media) ? [{ type: "media" as const, id: p.media }] : [])],
     ...(p.kind === "media" ? { media: media.find((x) => x.id === p.media) } : {}),
     ...(p.test ? { test: p.test } : {}),
     ...(p.base ? { base: p.base } : {}),
@@ -56,7 +62,7 @@ export function proofsOf(m: Manifest | null | undefined): ProofItem[] {
   const used = new Set((m.proofs ?? []).map((p) => p.media).filter(Boolean));
   for (const x of media) {
     if (used.has(x.id)) continue;
-    out.push({ id: x.id, kind: "media", title: x.title, target: { type: "media", id: x.id }, media: x, fallback: true });
+    out.push({ id: x.id, kind: "media", title: x.title, target: { type: "media", id: x.id }, targets: [{ type: "media", id: x.id }], media: x, fallback: true });
   }
   return out;
 }
@@ -191,7 +197,7 @@ type ThreadLike = Pick<Thread, "id" | "target" | "status" | "draft">;
  * reviewer's latest round that mentions it decides.
  */
 export function proofState(
-  proof: Pick<ProofItem, "id" | "title" | "target">,
+  proof: Pick<ProofItem, "id" | "title" | "targets">,
   rounds: RoundLike[],
   threads: ThreadLike[],
   participants: Pick<Participant, "pid" | "name">[] = [],
@@ -205,7 +211,7 @@ export function proofState(
   const nameOf = (a: Actor) => (a.pid ? participants.find((p) => p.pid === a.pid)?.name : undefined) ?? a.name;
   const by = (res: ReproductionResult) =>
     [...latest.values()].filter((e) => e.x.result === res).map((e) => ({ name: nameOf(e.author), revision: e.revision, note: e.x.note ?? null }));
-  const challenged = threads.filter((t) => !t.draft && t.target && sameIdTarget(t.target, proof.target) && t.status !== "resolved").map((t) => t.id);
+  const challenged = threads.filter((t) => !t.draft && t.target && proof.targets.some((x) => sameIdTarget(t.target!, x)) && t.status !== "resolved").map((t) => t.id);
   return { reproducedBy: by("reproduced"), failedBy: by("failed"), challenged };
 }
 
