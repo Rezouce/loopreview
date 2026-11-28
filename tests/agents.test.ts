@@ -48,7 +48,10 @@ const create = (payload: unknown = { title: "Export CSV", autoApprove: true, man
 const ownerRef = (c: CreateResult) => agents.key(c.key);
 const join_ = (c: CreateResult, name?: string) => agents.startReviewing(c.review.uid, { kind: "owner" }, name);
 const fresh = (ref: KeyRef) => agents.key(ref.key);
-const publish = (ref: KeyRef, payload: unknown, opts: { branch?: string } = {}) => agents.publish(fresh(ref), payload, scratch, opts);
+/** The owner's publications here keep their manifest unless a test sends one (the rule has its own tests). */
+const unchanged = (ref: KeyRef, payload: unknown) =>
+  ref.participant.role === "owner" && payload && typeof payload === "object" && !("manifest" in payload) && !("manifestUnchanged" in payload) ? { ...payload, manifestUnchanged: true } : payload;
+const publish = (ref: KeyRef, payload: unknown, opts: { branch?: string } = {}) => agents.publish(fresh(ref), unchanged(ref, payload), scratch, opts);
 const summary = (ref: KeyRef) => reviews.summary(reviews.get(ref.review.id));
 
 function issues(fn: () => unknown): { path: string; message: string }[] {
@@ -188,6 +191,30 @@ describe("lr publish: owner", () => {
     expect(res.role).toBe("owner");
     expect(res.round).toMatchObject({ role: "author", revision: 2 });
     expect(summary(o)).toMatchObject({ round: 2, published: 2, unpublishedCommits: 0 });
+  });
+
+  it("asks for an updated manifest, or the owner's word that it still holds, once the code moved past it", () => {
+    const c = create();
+    const o = ownerRef(c);
+    repo.write("src/csv.ts", "// header\n" + lines(20));
+    repo.commit("header");
+    const direct = (payload: unknown) => agents.publish(fresh(o), payload, scratch);
+    const missing = issues(() => direct({ message: "Fix." }));
+    expect(missing).toHaveLength(1);
+    expect(missing[0]!.path).toBe("manifest");
+    expect(missing[0]!.message).toMatch(/^the code changed since your manifest \(written for revision 1, [0-9a-f]{8}\)\. Send an updated "manifest"/);
+    expect(missing[0]!.message).toContain('or "manifestUnchanged": true when its summary, components and symbols still describe the code you publish');
+    expect(issues(() => direct({ manifestUnchanged: false }))).toContainEqual({ path: "manifestUnchanged", message: "expected true (got: false): leave it out otherwise" });
+    expect(issues(() => direct({ manifest, manifestUnchanged: true })).map((x) => x.path)).toEqual(["manifestUnchanged"]);
+    expect(direct({ manifestUnchanged: true }).round).toMatchObject({ role: "author", revision: 2 });
+    // Replies alone, with no new commit, need neither.
+    expect(refused(() => direct({}))).toContain("Nothing to publish");
+    repo.write("src/csv.ts", "// header 2\n" + lines(20));
+    repo.commit("header 2");
+    expect(direct({ manifest }).round).toMatchObject({ role: "author", revision: 3 });
+    // A reviewer cannot send it.
+    const rev = join_(c);
+    expect(issues(() => agents.publish(agents.key(rev.key), { publication: 3, verdict: "approve", manifestUnchanged: true }, scratch)).map((x) => x.path)).toContain("manifestUnchanged");
   });
 
   it("refuses another branch without --branch and links it with it", () => {
@@ -586,6 +613,12 @@ describe("approval", () => {
     const asked2 = buildContext(reviews, ownerRef(c));
     expect(asked2.data.next.text).toMatch(/^The review is ready for the PR, and the user asked you to create it once ready/);
     expect(asked2.markdown).toContain(`- User's approval: given (${human.name}) · create the PR once ready`);
+    // Once the PR is recorded, the user's open threads still come first, and nothing offers lr create-pr.
+    reviews.setPr(c.review.id, "https://github.com/acme/app/pull/9");
+    const created = buildContext(reviews, ownerRef(c));
+    expect(created.data.next.text).toContain("Handle each open thread");
+    expect(created.data.next.command).not.toContain("create-pr");
+    expect(created.markdown).toContain("- Ready for PR: yes · PR created: https://github.com/acme/app/pull/9");
     // The user's approval stays given when something else holds the PR back.
     repo.write("src/csv.ts", lines(21));
     repo.commit("not published");

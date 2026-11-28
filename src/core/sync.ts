@@ -2,7 +2,7 @@ import { beforeRelaunch } from "./approval.ts";
 import { MEDIA_ID, toTarget, validateManifest } from "./manifest.ts";
 import { imageRefs } from "./mediaref.ts";
 import type {
-  Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, ProofReproduction, Review, Revision, Round, RoundCheck, RoundScope, Side, SnippetLine, Thread,
+  Actor, AttentionAnswer, AttentionLevel, AttentionReply, CommentAction, Manifest, ManifestVersion, Participant, ProofReproduction, PullRequestRef, Review, Revision, Round, RoundCheck, RoundScope, Side, SnippetLine, Thread,
   ThreadTarget, Uid, Verdict,
 } from "./model.ts";
 import { ATTENTION_ANSWERS, ATTENTION_LEVELS, KINDS, ROUND_SCOPES, VERDICTS, type Kind } from "./model.ts";
@@ -72,6 +72,7 @@ export interface SnapshotReview {
   participants: Participant[];
   relaunchedAt?: string;
   autoApprove?: true;
+  pr?: PullRequestRef;
 }
 
 export interface SnapshotComment {
@@ -226,6 +227,7 @@ export function exportReview(r: Review): Snapshot {
       participants: (r.participants ?? []).map(participant).sort(byJoin),
       ...(r.relaunchedAt ? { relaunchedAt: r.relaunchedAt } : {}),
       ...(r.autoApprove ? { autoApprove: true as const } : {}),
+      ...(r.pr ? { pr: { url: r.pr.url, at: r.pr.at } } : {}),
     },
     threads,
     rounds,
@@ -325,6 +327,7 @@ function readReview(raw: unknown): SnapshotReview {
     participants,
     ...opt("relaunchedAt", R.str(o, "relaunchedAt", true)),
     ...(o.autoApprove === true ? { autoApprove: true as const } : {}),
+    ...(o.pr === undefined ? {} : { pr: (() => { const p = R.obj(o.pr, "pr"); return { url: R.str(p, "url"), at: R.str(p, "at") }; })() }),
     uid: R.uid(o.uid),
     title: R.str(o, "title"),
     description: R.str(o, "description"),
@@ -513,6 +516,8 @@ export function mergeInto(r: Review, s: Snapshot): void {
   r.participants.sort(byJoin);
   dedupeNames(r.participants);
   if (theirs.relaunchedAt && (!r.relaunchedAt || theirs.relaunchedAt > r.relaunchedAt)) r.relaunchedAt = theirs.relaunchedAt;
+  // The first pull request recorded wins, on every side: a review has one.
+  if (theirs.pr && (!r.pr || theirs.pr.at < r.pr.at || (theirs.pr.at === r.pr.at && theirs.pr.url < r.pr.url))) r.pr = { url: theirs.pr.url, at: theirs.pr.at };
   if (r.relaunchedAt) {
     for (const p of r.participants) if (!p.stopped && beforeRelaunch(r, p)) p.stopped = { at: r.relaunchedAt, reason: "relaunched" };
   }

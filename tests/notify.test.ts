@@ -295,7 +295,7 @@ describe("review events", () => {
   const republish = async (c: CreateResult, imported = false) => {
     repo.write("src/more.ts", `x ${Date.now()}\n`);
     repo.commit("more");
-    const res = agents.publish(agents.key(c.key), { message: "Second pass." }, scratch);
+    const res = agents.publish(agents.key(c.key), { message: "Second pass.", manifestUnchanged: true }, scratch);
     return { res, reports: await send(res.review.id, { event: "publication", round: res.round }, imported) };
   };
   const local = (key: string) => reviews.store.readLocal().keys[key]!;
@@ -541,7 +541,7 @@ describe("review events", () => {
     agents.startReviewing(c.review.uid, url("/e6/reviewer"));
     repo.write("src/more.ts", "x\n");
     repo.commit("more");
-    const res = agents.publish(agents.key(c.key), {}, scratch);
+    const res = agents.publish(agents.key(c.key), { manifestUnchanged: true }, scratch);
     const both = await Promise.all([1, 2].map(() => new Dispatcher(reviews, rec.delivery).dispatch({ review: c.review.id, send: [{ event: "publication", round: res.round }] })));
     expect(rec.got("/e6/reviewer")).toHaveLength(1);
     expect(both.map((x) => x.filter((y) => y.event === "publication").length).sort()).toEqual([0, 1]);
@@ -651,7 +651,7 @@ describe("lr publish and lr sync", () => {
     await json(a.dir, "start-reviewing", owner.uid, "--notify", `url:${rec.url("/c1/reviewer")}`);
     a.write("src/more.ts", "x\n");
     a.commit("more");
-    const res = await lr(a.dir, "publish", "--key", owner.key, "--file", file({ message: "Second pass." }));
+    const res = await lr(a.dir, "publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  message: "Second pass." }));
     expect(res.code).toBe(0);
     expect(res.out).toContain(`Notifications:\n  publication → reviewer "reviewer 1": failed (url:${rec.url("/c1/reviewer")}): HTTP response 500; reviewer 1 is unreachable and no longer reviews\n`);
     expect(res.out).toContain(`  unreachable reviewer → owner "owner": notified (url:${rec.url("/c1/owner")})\n`);
@@ -678,7 +678,7 @@ describe("lr publish and lr sync", () => {
 
     a.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(',').escape()\n"));
     a.commit("fix");
-    const pub = await json(a.dir, "publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", body: "Escaped." }] }));
+    const pub = await json(a.dir, "publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  replies: [{ thread: "T1", action: "fixed", body: "Escaped." }] }));
     expect(pub.notifications).toEqual([expect.objectContaining({ event: "publication", status: "remote" })]);
     a.git("push", "-q", "origin", "feat");
     await json(a.dir, "sync");
@@ -700,7 +700,7 @@ describe("lr publish and lr sync", () => {
   const publishOnA = async (key: string, n: number) => {
     a.write("src/more.ts", `pass ${n}\n`);
     a.commit(`pass ${n}`);
-    return json(a.dir, "publish", "--key", key, "--file", file({ message: `Pass ${n}.` }));
+    return json(a.dir, "publish", "--key", key, "--file", file({ manifestUnchanged: true,  message: `Pass ${n}.` }));
   };
 
   it("lr sync: several imported publications give one notification, and imported stops notify the owner", async () => {

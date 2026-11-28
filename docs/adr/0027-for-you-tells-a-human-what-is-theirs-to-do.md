@@ -61,3 +61,7 @@ pick answers the decision, so it is no longer counted among the
 decisions to make. Only a human picks: the owner made the choice, and agent reviewers answer through `lr`. A
 risk has its Comment button and the link to the code it cites. Nothing has a "done" state or a counter: a
 human who does not act agrees.
+
+**Update:** the callout is gone, "Since your last visit" with it. Its items repeated what the header (human
+decision needed, fixes to verify, the PR link) and the Decisions and risks list below already show, and a
+human read it as noise. The block now opens directly on the decisions and risks; the risk-state line stays.

@@ -66,7 +66,7 @@ async function reviewOnA() {
   const owner = await create(a, { manifest });
   const reviewer = (await ok(a.dir, "start-reviewing", owner.uid, "--notify", "owner", "--json")).json().you.key as string;
   await ok(a.dir, "publish", "--key", reviewer, "--file", file({ publication: 1, verdict: "changes", comments: [{ path: "src/csv.ts", line: 5, kind: "fix", body: "No escaping" }] }));
-  await ok(a.dir, "publish", "--key", owner.key, "--file", file({ replies: [{ thread: "T1", action: "fixed", body: "Escaped" }] }));
+  await ok(a.dir, "publish", "--key", owner.key, "--file", file({ manifestUnchanged: true,  replies: [{ thread: "T1", action: "fixed", body: "Escaped" }] }));
   return { ...owner, reviewer };
 }
 
@@ -273,11 +273,11 @@ describe("review-branch link", () => {
     a.git("branch", "-m", "feat-csv", "feat-x");
     a.git("branch", "feat-y", "feat-x");
     expect(listed(a)[0]).toMatchObject({ head: "feat-csv", branchMissing: true });
-    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}))).err).toContain("The review tracks feat-csv, you are on main: run again with --branch main to link it.");
-    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "feat-y")).err).toContain("--branch feat-y: you are on main");
-    expect((await lr(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "main")).err).toContain("--branch main is the review's base");
+    expect((await lr(a.dir, "publish", "--key", key, "--file", file({ manifestUnchanged: true, }))).err).toContain("The review tracks feat-csv, you are on main: run again with --branch main to link it.");
+    expect((await lr(a.dir, "publish", "--key", key, "--file", file({ manifestUnchanged: true, }), "--branch", "feat-y")).err).toContain("--branch feat-y: you are on main");
+    expect((await lr(a.dir, "publish", "--key", key, "--file", file({ manifestUnchanged: true, }), "--branch", "main")).err).toContain("--branch main is the review's base");
     a.git("checkout", "-q", "feat-y");
-    const linked = await ok(a.dir, "publish", "--key", key, "--file", file({}), "--branch", "feat-y");
+    const linked = await ok(a.dir, "publish", "--key", key, "--file", file({ manifestUnchanged: true, }), "--branch", "feat-y");
     expect(linked.out).toContain("review attached to feat-y");
     expect(listed(a)[0]).toMatchObject({ head: "feat-y", branchMissing: false, revision: 1 });
     a.write("src/csv.ts", lines(21));
@@ -290,7 +290,7 @@ describe("review-branch link", () => {
     const { id, key } = await reviewOnA();
     a.write("src/csv.ts", lines(20).replace("line 5\n", "line 5 = join(escape(','))\n"));
     a.commit("fix");
-    await ok(a.dir, "publish", "--key", key, "--file", file({}));
+    await ok(a.dir, "publish", "--key", key, "--file", file({ manifestUnchanged: true, }));
     expect(reviewsOf(a).get(id).revisions).toHaveLength(2);
     share(a).push([id]);
     a.git("push", "-q", "origin", "feat");

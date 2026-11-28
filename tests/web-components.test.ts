@@ -171,7 +171,8 @@ describe("UI: components block", () => {
     expect(componentsHTML(ctx({ expanded: "web" }))).toContain('data-act="t-comment"');
     const arch = componentsHTML(ctx({ expanded: "web", hasDiagrams: true }));
     expect(arch).not.toContain('data-act="t-comment"');
-    expect(arch).toContain('data-tab="architecture"');
+    // No sentence pointing at the Architecture tab: the tab sits next to the Summary.
+    expect(arch).not.toContain('data-tab="architecture"');
   });
 
   it("tells there are no components, or no files", () => {

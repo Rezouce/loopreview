@@ -5,7 +5,7 @@ import { componentFiles, diagramLayout, evidenceChip, evidenceHTML, kindLegend, 
 import { diagramSVG, edgePath, evidenceText, filterDiagram, layoutDiagram, layoutInput, nodeBox, nodeTypeText } from "../web/diagram.ts";
 import { canSlide, classifyRef, fingerprint, frameWidth, lightboxShots, mediaBodyBox, mediaBodyHTML, type MediaInfo, mediaLayout, NO_MEDIA_STATE } from "../web/overview.ts";
 import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
-import { panelSection, REVIEW_TARGET, sameTarget, targetKey, targetOrder, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
+import { REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
 const diagram: ManifestDiagram = {
   id: "domain",
@@ -307,14 +307,6 @@ describe("UI: references and targets", () => {
     expect(targetTab({ type: "node", diagram: "d", id: "n" }, false)).toBe("summary");
     expect(targetTab({ type: "diagram", id: "d" }, true)).toBe("architecture");
     expect(targetKey({ type: "diagram", id: "d" })).toBe("diagram:d");
-    expect(panelSection(REVIEW_TARGET, true)).toBe("General");
-    expect(panelSection({ type: "attention", index: 0 }, true)).toBe("Summary");
-    expect(panelSection({ type: "component", id: "x" }, true)).toBe("Architecture");
-    expect(panelSection({ type: "component", id: "x" }, false)).toBe("Summary");
-    expect(panelSection({ type: "node", diagram: "d", id: "n" }, false)).toBe("Summary");
-    const m = manifest.current.data;
-    expect(targetOrder({ type: "summary" }, m)).toBeLessThan(targetOrder({ type: "attention", index: 0 }, m));
-    expect(targetOrder({ type: "component", id: "comments" }, m)).toBeLessThan(targetOrder({ type: "component", id: "articles" }, m));
   });
 
   it("puts the whole review first in the summary", () => {
@@ -322,7 +314,6 @@ describe("UI: references and targets", () => {
     expect(sameTarget(REVIEW_TARGET, { type: "review" })).toBe(true);
     expect(sameTarget(REVIEW_TARGET, { type: "summary" })).toBe(false);
     expect(targetShort(REVIEW_TARGET, null)).toBe("Whole review");
-    expect(targetOrder(REVIEW_TARGET, null)).toBeLessThan(targetOrder({ type: "summary" }, null));
     const threads = [thread({ type: "review" }), thread({ type: "review" }, "resolved"), thread({ type: "summary" }), thread(undefined)];
     expect(unresolvedOn(threads, REVIEW_TARGET)).toBe(1);
   });

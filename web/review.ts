@@ -1,10 +1,10 @@
 import type { CommentAction, FileView, Kind, LinePosition, ProofReproduction, ReviewView, Round, ThreadTarget, ThreadView } from "../src/core/model.ts";
 import { shortSha } from "../src/core/text.ts";
-import { sameActor, shownReady } from "../src/core/approval.ts";
+import { orphanFixes, sameActor, shownReady } from "../src/core/approval.ts";
 import { LARGE_DIFF_LINES } from "../src/core/generated.ts";
 import { componentSentence, targetExists, toTarget } from "../src/core/manifest.ts";
 import type { LinkCandidates, PrCreated, PrPreview, ProjectApi } from "./api.ts";
-import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan } from "./status.ts";
+import { alertPillsHTML, bannersHTML, createPrBoxHTML, decisionHTML, participantChipsHTML, participantsHTML, readinessPillHTML, sendPlan, verifyLeftHTML } from "./status.ts";
 import { architectureHTML, archPanelHTML, componentPaths, dgBoxKey, diagramLayout, statusPill, type ArchState } from "./architecture.ts";
 import {
   codeSections, effectiveMode, fileShownIn, groupPaths, loadOrTell, placeOf, readCodeMode, saveCodeMode, testOfThread, testsLabel,
@@ -18,18 +18,18 @@ import { choicePlan, viewerChoices } from "../src/core/choice.ts";
 import { componentFileLines, pointHome } from "./components.ts";
 import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfile.ts";
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
-import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState, staleBanner } from "./overview.ts";
+import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
 import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
-import { keepVisit, openVisit, pointFoldKey, sinceAnchor, summaryHTML, visitKey, type VisitPoint } from "./summary.ts";
-import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, PANEL_SECTIONS, panelSection, sameTarget, targetKey, targetOrder, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
+import { pointFoldKey, summaryHTML } from "./summary.ts";
+import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
 import { ago, esc, hl, md, plural, wdiff, worktreeTag } from "./util.ts";
 import { type DiffLayout, hintPending, markHintSeen, readLayout, readWrap, saveLayout, saveWrap, shownLayout, toggledLayout, viewMenuHTML, type LayoutChoice } from "./viewmenu.ts";
-import { autoSince, decisionNote, decisionNoteHTML, setWelcomeSeen, sinceBannerHTML, welcomeHTML, welcomeSeen } from "./onboarding.ts";
+import { autoSince, decisionNote, decisionNoteHTML, sinceBannerHTML } from "./onboarding.ts";
 import { checksListHTML } from "./checks.ts";
 import { HELP_TERMS, TERMS, termAttrs, termText, VERDICT_TERM } from "./terms.ts";
 import { mountTips } from "./tooltip.ts";
@@ -150,14 +150,12 @@ export function mountReview(
     shown: new Set<number>(),
     folds: {} as Record<string, boolean>,
     showResolved: false,
-    welcome: false,
     sinceNote: false,
-    visit: undefined as VisitPoint | null | undefined,
   };
 
   root.innerHTML = `<div class="app" id="rv">
     <div class="top" id="top"></div>
-    <div id="welcome"></div>
+    <div id="notes"></div>
     <div id="body" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
     <div class="status" id="status"></div>
     <div id="layer"></div>
@@ -190,8 +188,9 @@ export function mountReview(
     if (tab === "code" && S.crumb) return { ...S.crumb };
     return {};
   }
-  const visitNow = (): VisitPoint => ({ at: new Date().toISOString(), revision: S.data!.summary.revision });
-  const openCount = () => threads().filter((t) => !t.draft && t.status !== "resolved").length;
+  /** The threads on lines of code: the Code tab and its comments panel list only these. */
+  const codeThreads = () => threads().filter((t) => !t.target);
+  const openCount = () => codeThreads().filter((t) => !t.draft && t.status !== "resolved").length;
 
   async function load(first = false) {
     const keepScroll = diffEl?.scrollTop ?? 0;
@@ -207,9 +206,6 @@ export function mountReview(
     S.stale = false;
     S.sending = null;
     showTab(S.tab ?? DEFAULT_TAB);
-    const vkey = visitKey(ctx.pid, S.data.review.uid);
-    if (S.visit === undefined) S.visit = openVisit(vkey, visitNow());
-    else keepVisit(vkey, visitNow());
     if (S.arch.sel && !targetExists(S.data.manifest?.current.data, S.arch.sel)) S.arch.sel = null;
     const mn = S.data.manifest?.current.n ?? 0;
     if (mn !== S.manifestN) {
@@ -247,7 +243,6 @@ export function mountReview(
     });
     if (S.since && !S.data.since) S.since = false;
     if (first) {
-      S.welcome = !welcomeSeen(() => localStorage, S.data.me.name);
       if (autoSince(S.data)) S.since = S.sinceNote = true;
       layout();
       S.panel = S.wide;
@@ -400,7 +395,7 @@ export function mountReview(
     if (!S.data || !S.tab) return;
     if (S.tab !== "code") S.menu = false;
     renderTop();
-    renderWelcome();
+    renderSinceNote();
     const body = $("#body")!;
     const restore = S.tab === shownTab && (S.tab === "summary" || S.tab === "architecture") ? docScroll() : null;
     const reuse = S.tab === "code" && shownTab === "code" && !!diffEl?.isConnected;
@@ -451,7 +446,9 @@ export function mountReview(
   function renderTop() {
     const d = S.data!;
     const s = d.summary;
-    const tot = d.files.length;
+    const plus = d.files.reduce((n, f) => n + f.additions, 0);
+    const minus = d.files.reduce((n, f) => n + f.deletions, 0);
+    const stats = `<span class="dstat" title="${plural(d.files.length, "file")} changed"><span class="plus">+${plus}</span> <span class="minus">−${minus}</span></span>`;
     const arch = ARCH_PILL[s.architecture.state];
     const pills = [
       d.review.state === "closed" ? '<span class="pill">closed</span>' : "",
@@ -472,13 +469,13 @@ export function mountReview(
     const refocus = focused && `[data-act="${focused.dataset.act}"]${focused.dataset.v ? `[data-v="${focused.dataset.v}"]` : ""}${focused.dataset.mode ? `[data-mode="${focused.dataset.mode}"]` : ""}`;
     $("#top")!.innerHTML = `<div class="t1"><a class="logo" href="#/" title="Projects" aria-label="Projects"></a><a class="crumb" href="${base}" title="Project reviews">${esc(ctx.projectName)}</a>${worktreeTag(ctx.worktree)}<span class="mut crumb-sep">/</span>
       <span class="ttl" title="${esc(d.review.title)}">${esc(d.review.title)} <span class="mut">#${d.review.id}</span></span>
-      <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${pills}
+      <span class="br">${esc(d.review.base)}</span><span class="mut arrow">←</span><span class="br">${esc(d.review.head)}</span>${stats}${pills}
       <span class="sp"></span>${participantChipsHTML(d)}
       ${sendHTML()}</div>
     <div class="t2">
-      <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${tabBtn("code", "Code", String(tot))}${
+      <div class="tabs">${tabBtn("summary", "Summary", cnt(openOn("summary")))}${
         hasDiagrams() ? tabBtn("architecture", "Architecture", cnt(openOn("architecture"))) : ""
-      }${tabBtn("history", "History", "")}</div>
+      }${tabBtn("code", "Code", "")}${tabBtn("history", "History", "")}</div>
       ${
         S.tab === "code"
           ? `<button class="sw${S.since ? " on" : ""}" data-act="since" ${d.since ? "" : "disabled"} title="${d.since ? "Show only what changed since your last round" : "Available after your first round, when new commits arrive"}"><i></i>Since my last round${d.since ? ` <span class="mut">· ${plural(d.since.commits, "commit")}</span>` : ""}</button>
@@ -528,12 +525,19 @@ export function mountReview(
     return lines.length || box ? `<span class="sendw">${box}${btn}${decisionNoteHTML(lines)}</span>` : btn;
   }
 
-  function renderWelcome() {
-    const el = $("#welcome");
+  /** The fixes only this human can verify, once they approved: the PR waits on them (ADR 0005). */
+  function fixesLeftToMe(): number[] {
+    const d = S.data;
+    if (!d || d.review.state !== "open" || d.me.agent || isAuthor() || !d.summary.humanApprover || d.summary.pr) return [];
+    return orphanFixes({ ...d.review, threads: d.threads }).map((x) => x.thread.id);
+  }
+
+  function renderSinceNote() {
+    const el = $("#notes");
     if (!el) return;
     const d = S.data;
     const since = d?.since && S.since && S.sinceNote && S.tab === "code" ? sinceBannerHTML(d.since) : "";
-    const html = (S.welcome && d ? welcomeHTML() : "") + since;
+    const html = verifyLeftHTML(fixesLeftToMe(), S.busy) + since;
     if (el.innerHTML !== html) el.innerHTML = html;
   }
 
@@ -621,8 +625,6 @@ export function mountReview(
     const secs = sections();
     const points = attentionPlaces(secs);
     linePoints = points;
-    const mv = S.data?.manifest;
-    if (mv && mv.behind > 0 && S.files.length) blocks.push(["stale", `<div class="dstale">${staleBanner(mv)}</div>`]);
     for (const sec of secs) {
       const head = sec.id !== undefined ? groupHeadHTML(sec.id, sec.files.length) : "";
       if (head) blocks.push([`g:${sec.id ?? ""}`, head]);
@@ -1147,7 +1149,6 @@ export function mountReview(
         missing: () => missingHTML("summary"),
         mediaUrl: (mid) => api.mediaUrl(id, mid),
         media: mediaState,
-        anchor: sinceAnchor(S.visit ?? null, S.data.review.rounds, S.data.me),
         hasDiagrams: hasDiagrams(),
         folds: S.folds,
         typed: typedOther(S.otherText, S.data.manifest?.current.data.attention ?? []),
@@ -1249,7 +1250,8 @@ export function mountReview(
     }
     p.hidden = false;
     p.classList.toggle("float", !S.wide);
-    const all = threads();
+    // The Code tab's panel lists the threads on code; the others are read in the Summary, Architecture and History tabs.
+    const all = codeThreads();
     const tabs: [typeof S.panelTab, string, ThreadView[]][] = [
       ["all", "All", all],
       ["mine", "My round", all.filter(hasMyDraft)],
@@ -1265,15 +1267,10 @@ export function mountReview(
         ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
         <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
-    for (const section of PANEL_SECTIONS) {
-      const group = list.filter((t) => t.target && panelSection(t.target, hasDiagrams()) === section).sort((a, b) => targetOrder(a.target!, m) - targetOrder(b.target!, m) || a.id - b.id);
-      if (group.length) h += `<div class="pgroup sans">${section}</div>${group.map(item).join("")}`;
-    }
-    const lined = list.filter((t) => !t.target);
-    const paths = [...new Set(lined.map((t) => t.pos.path))].sort();
+    const paths = [...new Set(list.map((t) => t.pos.path))].sort();
     for (const path of paths) {
       h += `<div class="pgroup">${esc(path)}</div>`;
-      h += lined.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start).map(item).join("");
+      h += list.filter((x) => x.pos.path === path).sort((a, b) => a.pos.start - b.pos.start).map(item).join("");
     }
     p.innerHTML = `<div class="ph"><b>Comments</b><span class="sp"></span><button class="x" data-act="panel" aria-label="Close the comments panel" title="Close (reopen it from the View menu)">✕</button></div>
       <div class="ptabs">${tabs.map(([k, l, a]) => `<button class="ptab${S.panelTab === k ? " on" : ""}" data-act="ptab" data-k="${k}">${l} ${a.length}</button>`).join("")}</div>
@@ -1287,8 +1284,7 @@ export function mountReview(
     const st = $("#status");
     if (!st) return;
     const range = S.tab === "code" && S.sel && S.sel.a !== S.sel.b && S.files[S.sel.f]?.rows[S.sel.b] ? S.sel : null;
-    // The welcome card already points to the help: no second tip while it shows.
-    const hint = S.hint && !S.welcome;
+    const hint = S.hint;
     st.hidden = !hint && !range;
     if (st.hidden) return;
     if (hint && !hintMarked && app.clientWidth >= 760) {
@@ -1431,7 +1427,6 @@ export function mountReview(
       ];
       const words = HELP_TERMS.map((k) => `<dt>${esc(TERMS[k].label)}</dt><dd>${esc(termText(k) ?? "")}</dd>`).join("");
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Help" style="width:min(540px,100%)"><div class="mh"><h3>Help</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
-        <div class="hstart"><span>New here? Read the summary, read the code, then decide.</span><span class="sp"></span><button class="btn sm" data-act="welcome-show">Show the welcome card</button></div>
         <h4 class="hsec">Keyboard shortcuts</h4>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
         <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p>
@@ -1448,7 +1443,7 @@ export function mountReview(
         const link = /^https?:\/\//.test(p.created.url)
           ? `<a href="${esc(p.created.url)}" target="_blank" rel="noreferrer noopener">${esc(p.created.url)}</a>`
           : `<span class="mono">${esc(p.created.url || "(gh gave no URL)")}</span>`;
-        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>Pull request created</b><span>${link}</span></div>${shared}
+        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>${p.created.existing ? "Pull request already open" : "Pull request created"}</b><span>${link}</span></div>${shared}
           <div class="mf"><span class="sp"></span><button class="btn pri" data-act="close">Close</button></div>`;
       } else if (p.error && !p.preview) {
         content = `<div class="banner" style="--kc:var(--destructive);margin-top:12px"><b>Cannot create the PR</b><span>${esc(p.error)}</span></div>
@@ -1459,10 +1454,10 @@ export function mountReview(
         const pv = p.preview;
         content = `<div class="plabel">Command</div><pre class="prompt">${esc(pv.command)}</pre>
           <div class="plabel">PR body</div><pre class="prompt" style="max-height:min(320px,40vh)">${esc(pv.body)}</pre>
-          ${pv.notPushed ? `<div class="banner" style="--kc:var(--warning);margin-top:10px"><b>Before creating it</b><span>${esc(pv.notPushed)}</span></div>` : ""}
+          ${pv.notPushed ? `<p class="mut" style="font-size:12px;margin:10px 0 0">The branch is pushed to origin first (${esc(pv.notPushed.replace(/:.*$/, ""))}).</p>` : ""}
           ${p.error ? `<div class="banner" style="--kc:var(--destructive);margin-top:10px"><b>Failed</b><span>${esc(p.error)}</span></div>` : ""}
           <div class="mf"><span class="hint" style="margin:0">Created with gh (GitHub CLI), then the review is shared.</span><span class="sp"></span><button class="btn" data-act="close">Cancel</button>
-            <button class="btn pri" data-act="pr-create" ${pv.notPushed || S.acting ? "disabled" : ""}>${S.acting ? "Creating…" : "Create PR"}</button></div>`;
+            <button class="btn pri" data-act="pr-create" ${S.acting ? "disabled" : ""}>${S.acting ? "Creating…" : pv.notPushed ? "Push and create PR" : "Create PR"}</button></div>`;
       }
       const keep = focusKey(el);
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Create the pull request" tabindex="-1" style="width:min(680px,100%)">
@@ -1505,6 +1500,15 @@ export function mountReview(
   function scrollToEl(el: Element | null, pad = 70, center = false) {
     if (!el || !diffEl) return;
     const box = diffEl;
+    // A file off screen is not laid out (content-visibility: auto) and keeps an estimated height: near the end of
+    // the diff, the scroll stops at that estimate, short of the target. Lay out the target's file for the jump; once
+    // it has been drawn, the browser remembers its real height (contain-intrinsic-size: auto), so it can go back to
+    // being skipped when off screen.
+    const file = el.closest<HTMLElement>(".file");
+    if (file) {
+      file.style.setProperty("content-visibility", "visible");
+      setTimeout(() => file.style.removeProperty("content-visibility"), 1000);
+    }
     stopSettling();
     if (center) {
       stopSettling = settleScroll({
@@ -1690,6 +1694,28 @@ export function mountReview(
     }
   }
 
+  /** Resolves every fix only this human can verify, then sends the round with their approval again. */
+  async function resolveAll() {
+    const ids = fixesLeftToMe();
+    if (!ids.length || S.busy) return;
+    S.busy = true;
+    renderSinceNote();
+    try {
+      for (const tid of ids) await api.reply(id, tid, { action: "resolve", body: "" });
+      await api.submit(id, "approve", "", undefined, S.data!.summary.createPrWhenReady);
+      S.busy = false;
+      await load();
+      const s = S.data!.summary;
+      toast(`${plural(ids.length, "fix", "fixes")} resolved${s.readyForPr ? ": the review is ready for the PR" : `. Not ready yet: ${s.notReady ?? ""}`}`);
+    } catch (e) {
+      toast((e as Error).message, true);
+      await load();
+    } finally {
+      S.busy = false;
+      renderSinceNote();
+    }
+  }
+
   async function toggleViewed(f: number | null) {
     if (f === null) return;
     const fs = S.files[f];
@@ -1826,13 +1852,27 @@ export function mountReview(
     return a ? pointHome(a, S.data) : null;
   }
 
+  /** Where each address of the page was scrolled when the page left it: the back button returns there. */
+  const scrollMemo = new Map<string, number>();
+  const scroller = () => $<HTMLElement>("#doc") ?? diffEl;
   function go(tab: Tab) {
+    const el = scroller();
+    if (el) scrollMemo.set(location.hash, el.scrollTop);
     S.tab = tab;
     navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
   }
 
+  // Picks run one after the other: leaving "Other…" saves it, and the click that left it (another option, or the
+  // Other row) waits for that save instead of being refused.
+  let pickQueue: Promise<void> = Promise.resolve();
   /** Picks `text` on decision `i`: writes, rewrites or removes the viewer's choice draft (src/core/choice.ts). */
-  async function pickChoice(i: number, text: string) {
+  function pickChoice(i: number, text: string): Promise<void> {
+    const run = pickQueue.then(() => savePick(i, text));
+    pickQueue = run.catch(() => {});
+    return run;
+  }
+
+  async function savePick(i: number, text: string) {
     const d = S.data!;
     const a = d.manifest?.current.data.attention?.[i];
     if (!a) return;
@@ -1988,7 +2028,7 @@ export function mountReview(
       me: me(),
       approver: S.data!.summary.humanApprover,
       publication: S.data!.publication?.n ?? 0,
-      ready: S.data!.review.state === "open" && shownReady(S.data!.summary),
+      ready: S.data!.review.state === "open" && shownReady(S.data!.summary) && !S.data!.summary.pr,
     });
 
   function sendDisabled(d: ReviewView): string {
@@ -2203,7 +2243,7 @@ export function mountReview(
     S.pr.error = null;
     renderLayer();
     try {
-      const created = await api.createPr(id);
+      const created = await api.createPr(id, !!S.pr.preview.notPushed);
       if (S.pr) S.pr.created = created;
       toast("Pull request created");
     } catch (err) {
@@ -2314,6 +2354,9 @@ export function mountReview(
       case "action":
         await quickAction(tid!, a.dataset.action as CommentAction);
         break;
+      case "resolve-all":
+        await resolveAll();
+        break;
       case "arbitrate":
         if (a.dataset.side === "reviewer") await quickAction(tid!, "reopen", "Decision: this must be fixed.");
         else await quickAction(tid!, "resolve", "Decision: keep it as is.");
@@ -2379,7 +2422,7 @@ export function mountReview(
         break;
       case "since-hide":
         S.sinceNote = false;
-        renderWelcome();
+        renderSinceNote();
         break;
       case "since":
         S.since = !S.since;
@@ -2416,22 +2459,6 @@ export function mountReview(
         break;
       case "close":
         closeLayer();
-        break;
-      case "welcome-close":
-        S.welcome = false;
-        setWelcomeSeen(() => localStorage, me().name, true);
-        // The card said where the help is: the one-line tip would repeat it.
-        S.hint = false;
-        markHintSeen();
-        renderWelcome();
-        renderStatus();
-        break;
-      case "welcome-show":
-        S.welcome = true;
-        setWelcomeSeen(() => localStorage, me().name, false);
-        closeLayer();
-        renderWelcome();
-        $<HTMLElement>("#welcome .welcome")?.scrollIntoView({ block: "nearest" });
         break;
       case "dnote":
         a.closest(".sendw")?.classList.toggle("open");
@@ -2520,8 +2547,12 @@ export function mountReview(
         break;
       }
       case "att-other": {
-        const input = a.closest(".dother")?.querySelector<HTMLInputElement>(".dother-in");
-        if (input) await pickChoice(Number(a.dataset.i), input.value);
+        // A click in the field only places the cursor; elsewhere on the row, it picks what is typed, or asks for it.
+        if ((e.target as HTMLElement).matches("input")) break;
+        const input = a.querySelector<HTMLInputElement>(".dother-in");
+        if (!input) break;
+        if (input.value.trim()) await pickChoice(Number(a.dataset.i), input.value);
+        else input.focus();
         break;
       }
       case "comp-diff":
@@ -3013,6 +3044,12 @@ export function mountReview(
   document.addEventListener("mouseover", onMouseOver);
   document.addEventListener("mouseup", onMouseUp);
   document.addEventListener("input", onInput);
+  // Leaving a decision's "Other…" field with text in it picks that text, as Enter does.
+  const onChange = (e: Event) => {
+    const el = e.target as HTMLElement;
+    if (el instanceof HTMLInputElement && el.classList.contains("dother-in") && app.contains(el) && el.value.trim()) void pickChoice(Number(el.dataset.i), el.value);
+  };
+  document.addEventListener("change", onChange);
   document.addEventListener("paste", onPaste);
   document.addEventListener("dragover", onDragOver);
   document.addEventListener("dragleave", onDragLeave);
@@ -3030,18 +3067,14 @@ export function mountReview(
     true,
   );
   const unmountTips = mountTips(app);
-  const onHide = () => {
-    if (document.visibilityState === "hidden" && S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
-  };
-  document.addEventListener("visibilitychange", onHide);
-  window.addEventListener("pagehide", onHide);
 
   void load(true);
 
   return {
     setRoute(tab: Tab | null, zoom: RouteZoom = {}) {
       // The address leads: the back button collapses a component, or returns to the file a breadcrumb was on.
-      const comp = tab === "summary" ? (zoom.component ?? null) : S.comp;
+      // The bare review link (no tab) shows the Summary: it reads as the Summary with no component open.
+      const comp = (tab ?? DEFAULT_TAB) === "summary" ? (zoom.component ?? null) : S.comp;
       const crumb = tab === "code" && zoom.component && zoom.file ? { component: zoom.component, file: zoom.file } : null;
       const crumbMoved = (crumb?.file ?? null) !== (S.crumb?.file ?? null) || (crumb?.component ?? null) !== (S.crumb?.component ?? null);
       const compMoved = comp !== S.comp;
@@ -3054,7 +3087,13 @@ export function mountReview(
       const was = S.tab;
       showTab(tab ?? DEFAULT_TAB);
       if (S.tab === "code" && crumb && crumbMoved) void gotoCode(crumb.file);
-      else if (S.tab !== was || compMoved || crumbMoved) render();
+      else if (S.tab !== was || compMoved || crumbMoved) {
+        render();
+        // Back (or forward) to an address the page left: scroll where it was then.
+        const top = scrollMemo.get(location.hash);
+        const el = scroller();
+        if (top !== undefined && el) el.scrollTop = top;
+      }
     },
     onRemoteChange() {
       // A free answer being typed in a decision's "Other…" is kept in S.otherText, but a reload would take the focus.
@@ -3066,12 +3105,12 @@ export function mountReview(
       } else void load();
     },
     destroy() {
-      if (S.data) keepVisit(visitKey(ctx.pid, S.data.review.uid), visitNow());
       document.removeEventListener("click", onClick);
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("mouseover", onMouseOver);
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("input", onInput);
+      document.removeEventListener("change", onChange);
       document.removeEventListener("paste", onPaste);
       document.removeEventListener("dragover", onDragOver);
       document.removeEventListener("dragleave", onDragLeave);
@@ -3081,8 +3120,6 @@ export function mountReview(
       window.removeEventListener("resize", onResize);
       roomObserver?.disconnect();
       unmountTips();
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", onHide);
     },
   };
 }

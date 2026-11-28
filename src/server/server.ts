@@ -9,7 +9,7 @@ import { shownReady } from "../core/approval.ts";
 import { browse, describeProject, type Project, type Projects } from "../core/projects.ts";
 import { Dispatcher, type Events } from "../core/dispatch.ts";
 import type { Delivery } from "../core/notify.ts";
-import { createPr, planPr, type GhRunner } from "../core/pr.ts";
+import { createPr, planPr, runGh, type GhRunner } from "../core/pr.ts";
 import { ReviewError, Reviews } from "../core/reviews.ts";
 import type { UpdateStatus } from "../core/update.ts";
 import * as writes from "../core/writes.ts";
@@ -133,7 +133,7 @@ export function createServer(opts: ServerOptions): LocalServer {
         timer ??= setTimeout(flush, 120);
       });
     } catch {}
-    const e: Entry = { project, reviews, me, watcher, dispatcher: new Dispatcher(reviews, opts.delivery) };
+    const e: Entry = { project, reviews, me, watcher, dispatcher: new Dispatcher(reviews, opts.delivery, opts.gh ?? runGh) };
     entries.set(pid, e);
     prune(e);
     return e;
@@ -162,7 +162,7 @@ export function createServer(opts: ServerOptions): LocalServer {
         branch: g.currentBranch(p.path),
         open: list.length,
         needsHuman: list.filter((s) => s.needsHuman).length,
-        ready: list.filter(shownReady).length,
+        ready: list.filter((s) => shownReady(s) && !s.pr).length,
       };
     } catch {
       return empty;
@@ -381,7 +381,7 @@ export function createServer(opts: ServerOptions): LocalServer {
     {
       method: "POST",
       pattern: /^\/reviews\/(\d+)\/pr$/,
-      handle: (e, m) => createPr(e.reviews, e.reviews.get(num(m[1])), opts.gh),
+      handle: (e, m, b) => createPr(e.reviews, e.reviews.get(num(m[1])), opts.gh, { push: b.push === true }),
     },
     {
       method: "GET",
