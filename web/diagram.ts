@@ -66,9 +66,11 @@ export interface LayoutInput {
 export function layoutInput(d: ManifestDiagram, mode: DiagramMode, m: Pick<Manifest, "review"> = {}): LayoutInput {
   const { nodes, edges } = filterDiagram(d, mode);
   const kind = kindOf(d);
+  // The evidence is about the new code: the Before drawing carries no mark, or it would read as the old code lacking a proof.
+  const owed = mode !== "before";
   return {
     kind,
-    nodes: nodes.map((n) => ({ ...n, ...nodeBox(n, kind), fullLabel: n.label ?? n.id, unproven: isUnproven(m, n) })),
+    nodes: nodes.map((n) => ({ ...n, ...nodeBox(n, kind), fullLabel: n.label ?? n.id, unproven: owed && isUnproven(m, n) })),
     edges: edges.map((e, i) => {
       const labelText = e.label ? clip(e.label, 28) : undefined;
       const status = e.status ?? "unchanged";
@@ -79,7 +81,7 @@ export function layoutInput(d: ManifestDiagram, mode: DiagramMode, m: Pick<Manif
         ...(labelText ? { labelText } : {}),
         width: labelText ? Math.ceil(labelText.length * EDGE_CH) + 10 : 0,
         height: labelText ? 16 : 0,
-        unproven: isUnproven(m, { ...e, status }),
+        unproven: owed && isUnproven(m, { ...e, status }),
       };
     }),
   };

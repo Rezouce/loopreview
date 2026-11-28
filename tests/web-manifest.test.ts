@@ -217,6 +217,10 @@ describe("UI: diagrams", () => {
     expect(svg).toContain("Covered by 1 proof");
     const arch = diagramSVG(layoutDiagram(layoutInput(flow, "after", { review: "architecture" })), { uid: "f", diagramId: "post", mode: "after", badge: () => 0, selected: {}, zoom: null });
     expect(arch).not.toContain('class="unp"');
+    // The Before drawing shows the old code: the modified, unproven db node carries no mark there.
+    const before = diagramSVG(layoutDiagram(layoutInput(flow, "before", {})), { uid: "f", diagramId: "post", mode: "before", badge: () => 0, selected: {}, zoom: null });
+    expect(before).toContain('data-node="db"');
+    expect(before).not.toContain('class="unp"');
     // A data diagram still reads top to bottom.
     const D = layoutDiagram(layoutInput(diagram, "after"));
     expect(D.nodes.find((n) => n.id === "Comment")!.y).toBeLessThan(D.nodes.find((n) => n.id === "Article")!.y);

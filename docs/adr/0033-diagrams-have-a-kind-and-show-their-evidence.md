@@ -39,7 +39,10 @@ or a test no symbol declares.
 
 A node or an edge that is `added` or `modified` and lists no evidence is **unproven**. The Architecture tab marks
 it, and the diagram's header counts them ("3 of 8 changed steps have no proof"). Unchanged parts are never
-unproven: the branch does not owe evidence for them. An architecture review comes before the code (ADR 0006),
+unproven: the branch does not owe evidence for them. Removed parts are not either, and do not count as changes in
+the header: they are gone from the code the evidence is about, and the effect of a removal shows on the parts that
+remain (the step that now refuses, the branch that replaced it). The Before drawing carries no mark for the same
+reason. An architecture review comes before the code (ADR 0006),
 so its diagrams take no evidence and show no unproven part.
 
 A node's tooltip and its panel list its evidence, each item a link to the proof in the Verification block or to
