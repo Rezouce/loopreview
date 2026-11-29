@@ -12,7 +12,7 @@ import {
   type CodeMode,
 } from "./code.ts";
 import type { DiagramMode } from "./diagram.ts";
-import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type Row, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
+import { coverSym, defaultSugg, type FileDiffModel, fileDiffModel, type Gap, gapOf, isOnFile, type LineAt, lineAt, type Row, rowIndexAt, rowOf, sameRows, selToInput, threadsOf } from "./diffmodel.ts";
 import { attentionAtLines, attentionByFile, attentionByGroup, attentionHTML, decisionOptions, pickToast, typedOther, undescribedFiles } from "./attention.ts";
 import { choicePlan, viewerChoices } from "../src/core/choice.ts";
 import { componentFileLines, pointHome } from "./components.ts";
@@ -1868,20 +1868,33 @@ export function mountReview(
   const scroller = () => $<HTMLElement>("#doc") ?? diffEl;
   /**
    * `row`: the line of the diff at the top of the view, and how far below the top it was. Files off screen have an
-   * estimated height (content-visibility: auto), so after a render the scroll offset alone lands elsewhere.
+   * estimated height (content-visibility: auto), so after a render the scroll offset alone lands elsewhere. Lines
+   * are kept by their numbers: a jump that expands a gap moves the rows' indexes.
    */
   type Spot = {
     top: number;
-    cur: { f: number; i: number } | null;
+    cur: LineAt | null;
     mode: CodeMode | null;
     since: boolean;
-    row: { f: string; i: string; off: number } | null;
+    row: (LineAt & { off: number }) | null;
+  };
+  const lineOf = (p: { f: number; i: number } | null): LineAt | null => {
+    const fs = p ? S.files[p.f] : undefined;
+    const r = fs?.rows[p!.i];
+    return fs && r ? lineAt(fs.f.path, r) : null;
+  };
+  const placeOfLine = (at: LineAt): { f: number; i: number } | null => {
+    const fs = S.files.find((x) => x.f.path === at.path);
+    const i = fs ? rowIndexAt(fs.rows, at) : -1;
+    return fs && i >= 0 ? { f: fs.idx, i } : null;
   };
   function topRow(box: HTMLElement): Spot["row"] {
     const r = box.getBoundingClientRect();
-    for (const dy of [4, 24, 48, 96]) {
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + dy)?.closest<HTMLElement>("[data-f][data-i]");
-      if (hit && box.contains(hit)) return { f: hit.dataset.f!, i: hit.dataset.i!, off: hit.getBoundingClientRect().top - r.top };
+    // The file's header is sticky at the top, and a banner or a fold can sit there: look lower for the first line.
+    for (let dy = 4; dy < r.height / 2; dy += 16) {
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + dy)?.closest<HTMLElement>(".row[data-f][data-i]");
+      const at = hit && box.contains(hit) ? lineOf({ f: Number(hit.dataset.f), i: Number(hit.dataset.i) }) : null;
+      if (at) return { ...at, off: hit!.getBoundingClientRect().top - r.top };
     }
     return null;
   }
@@ -1898,7 +1911,7 @@ export function mountReview(
     const el = scroller();
     if (!el) return null;
     const code = S.tab === "code" && el === diffEl;
-    return { top: el.scrollTop, cur: code ? S.cur : null, mode: S.mode, since: S.since, row: code ? topRow(el) : null };
+    return { top: el.scrollTop, cur: code ? lineOf(S.cur) : null, mode: S.mode, since: S.since, row: code ? topRow(el) : null };
   }
   function leave(left = spot()) {
     if (left) scrollMemo.set(here, left);
@@ -1913,13 +1926,15 @@ export function mountReview(
     render();
     const el = scroller();
     if (!m || !el) return false;
-    if (m.cur && S.files[m.cur.f]?.rows[m.cur.i]) {
-      S.cur = S.anchor = m.cur;
+    const cur = m.cur && placeOfLine(m.cur);
+    if (cur) {
+      S.cur = S.anchor = cur;
       S.sel = null;
       paint();
     }
     el.scrollTop = m.top;
-    const row = m.row && el === diffEl ? el.querySelector(`[data-f="${m.row.f}"][data-i="${m.row.i}"]`) : null;
+    const top = m.row && el === diffEl ? placeOfLine(m.row) : null;
+    const row = top ? el.querySelector(`.row[data-f="${top.f}"][data-i="${top.i}"]`) : null;
     if (row) scrollToEl(row, 0, false, m.row!.off);
     return true;
   }

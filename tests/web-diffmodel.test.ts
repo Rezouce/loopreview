@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DiffLine, FileView, Hunk, ManifestView, ThreadView } from "../src/core/model.ts";
-import { buildRows, coverSym, defaultSugg, fileDiffModel, gapOf, pairRows, rowOf, sameRows, selToInput, threadsOf, type Row } from "../web/diffmodel.ts";
+import { buildRows, coverSym, defaultSugg, fileDiffModel, gapOf, lineAt, pairRows, rowIndexAt, rowOf, sameRows, selToInput, threadsOf, type Row } from "../web/diffmodel.ts";
 
 const ctx = (o: number, n: number, text = `line ${n}`): DiffLine => ({ t: " ", o, n, text });
 const del = (o: number, text: string): DiffLine => ({ t: "-", o, n: null, text });
@@ -195,5 +195,24 @@ describe("UI: file diff model", () => {
     const m = fileDiffModel(file(), null, new Set(), [], null);
     expect(defaultSugg(m, 0, 5)).toBe("line 4\nnew five\nnew six\nline 7");
     expect(defaultSugg(m, 1, 2)).toBe("");
+  });
+});
+
+describe("rowIndexAt", () => {
+  const row = (t: Row["t"], o: number | null, n: number | null): Row => ({ t, o, n, text: "", fresh: false });
+  it("finds a line again by its numbers once a gap above it is expanded", () => {
+    const before = [row(" ", 1, 1), row("+", null, 2), row(" ", 150, 151), row("-", 151, null)];
+    const at = lineAt("src/a.ts", before[2]!);
+    expect(at).toEqual({ path: "src/a.ts", o: 150, n: 151 });
+    const expanded = [row(" ", 1, 1), row("+", null, 2), ...Array.from({ length: 100 }, (_, k) => row(" ", 50 + k, 51 + k)), ...before.slice(2)];
+    expect(rowIndexAt(expanded, at)).toBe(102);
+    // A removed line has no new number: only its old one finds it.
+    expect(rowIndexAt(expanded, lineAt("src/a.ts", before[3]!))).toBe(103);
+  });
+  it("falls back to the new number, and says when the line is gone", () => {
+    const rows = [row("+", null, 5)];
+    expect(rowIndexAt(rows, { o: 4, n: 5 })).toBe(0);
+    expect(rowIndexAt(rows, { o: 9, n: null })).toBe(-1);
+    expect(rowIndexAt(rows, { o: null, n: 7 })).toBe(-1);
   });
 });
