@@ -47,5 +47,6 @@ The key comes from lr: it names the review and the participant. <id> is the loca
 review's uid or a uid prefix of at least 4 characters. --json: same content, as JSON.
 
 lr serve checks once a day whether a new version is published on npm (LR_NO_UPDATE_CHECK=1
-to skip the check).
+to skip the check). When an lr serve already runs on the port, lr serve opens it if it is the same
+build, and otherwise stops it and takes its place.
 `;

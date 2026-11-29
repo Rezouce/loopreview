@@ -53,6 +53,11 @@ in `.claude/settings.json`), so agents always use the latest main. It keeps its 
 lr serve          # opens http://127.0.0.1:4747
 ```
 
+The links lr prints point at port 4747. When an `lr serve` already runs there, a new
+`lr serve` opens it if it runs the same build, and otherwise stops it and takes the port, so an
+update reaches those links. A server from before this check cannot be stopped this way:
+`lr serve` then says so, and you stop that one yourself.
+
 - The home page lists your projects (git repositories). "Add a project" accepts a path or
   lets you browse folders; repositories are marked `git` there. A repository is also added
   on its own when you run `lr serve` in it or when an agent creates a review in it

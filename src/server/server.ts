@@ -25,6 +25,18 @@ export interface ServerOptions {
   watch?: WatchDir;
   /** How often the media nothing refers to are deleted in the opened projects (default 1 hour, 0 disables). */
   pruneMs?: number;
+  /** What this server runs, answered on GET /api/server so a later `lr serve` can tell whether to reuse it. */
+  identity?: { version: string; build: string };
+  /** Called on POST /api/server/stop, when a newer `lr serve` takes the port over. Without it the route refuses. */
+  onStop?: () => void;
+}
+
+/** What GET /api/server answers: enough for `lr serve` to recognise another LoopReview server and its build. */
+export interface ServerInfo {
+  app: "loopreview";
+  version: string;
+  build: string;
+  pid: number;
 }
 
 export type WatchDir = (dir: string, onFile: (file: string) => void) => { close(): void };
@@ -191,6 +203,22 @@ export function createServer(opts: ServerOptions): LocalServer {
     },
     { method: "GET", pattern: /^\/api\/fs$/, handle: (_m, _b, url) => browse(url.searchParams.get("path") ?? undefined) },
     { method: "GET", pattern: /^\/api\/update$/, handle: () => opts.updates?.status() ?? null },
+    {
+      method: "GET",
+      pattern: /^\/api\/server$/,
+      handle: (): ServerInfo => ({ app: "loopreview", version: opts.identity?.version ?? "unknown", build: opts.identity?.build ?? "unknown", pid: process.pid }),
+    },
+    {
+      method: "POST",
+      pattern: /^\/api\/server\/stop$/,
+      readOnly: true,
+      handle: () => {
+        const stop = opts.onStop;
+        if (!stop) throw new HttpError(409, "This server cannot be stopped from the API.");
+        setImmediate(stop); // Once the answer is sent.
+        return { ok: true };
+      },
+    },
   ];
 
   const scoped: Route<ProjectHandler>[] = [
