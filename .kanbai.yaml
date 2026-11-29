@@ -1,8 +1,8 @@
 version: 1
 types:
   feature-development: { approvals: 1, storyPoints: required }
-  bugfix:              { approvals: 1 }
-  technical-debt:      { approvals: 1 }
-  documentation:       { approvals: 1 }
-  migration:           { approvals: 1 }
-  deployment:          { approvals: 1 }
+  bugfix:              { approvals: 1, storyPoints: optional }
+  technical-debt:      { approvals: 1, storyPoints: optional }
+  documentation:       { approvals: 1, storyPoints: optional }
+  migration:           { approvals: 1, storyPoints: optional }
+  deployment:          { approvals: 1, storyPoints: optional }
