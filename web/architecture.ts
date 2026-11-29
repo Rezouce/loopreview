@@ -73,9 +73,9 @@ export function kindLegend(m: Manifest, d: ManifestDiagram): string {
   const kind = kindOf(d);
   const items = LEGEND[kind].filter((x) => d.nodes.some(x.used)).map((x) => {
     const pad = x.shape.initial ? 30 : 1;
-    return `<span class="lgs"><svg viewBox="${-pad} -1 ${34 + pad} 18" width="${34 + pad}" height="18" aria-hidden="true">${nodeShape(kind, x.shape, 32, 16)}</svg>${x.label}</span>`;
+    return `<span class="lgs"><svg viewBox="${-pad} -1 ${34 + pad} 18" width="${(34 + pad) / 12}rem" height="1.5rem" aria-hidden="true">${nodeShape(kind, x.shape, 32, 16)}</svg>${x.label}</span>`;
   });
-  if (kind === "flow" && d.edges?.some((e) => e.type === "back")) items.push(`<span class="lgs"><svg width="30" height="10" aria-hidden="true"><path class="lgback" d="M1 5H29"/></svg>goes back</span>`);
+  if (kind === "flow" && d.edges?.some((e) => e.type === "back")) items.push(`<span class="lgs"><svg viewBox="0 0 30 10" width="2.5rem" height="0.8333rem" aria-hidden="true"><path class="lgback" d="M1 5H29"/></svg>goes back</span>`);
   if (owesEvidence(m) && [...d.nodes, ...(d.edges ?? [])].some((p) => isUnproven(m, p))) items.push(`<span class="lgs"><span class="unpi">!</span>no proof or test</span>`);
   return items.length ? `<div class="dleg kleg">${items.join("")}</div>` : "";
 }
@@ -167,7 +167,7 @@ export function archPanelHTML(ctx: BlockCtx, sel: ArchSel): string {
     const target = { type: "node" as const, diagram: d.id, id: n.id };
     const what = nodeTypeText(kindOf(d), n);
     title = `<b>${esc(n.label ?? n.id)}</b>${statusPill(n.status)}`;
-    body = `<div class="psec"><div class="mut" style="font-size:11.5px">Diagram "${esc(d.title)}"${what ? ` · ${esc(what)}` : ""}</div>${n.note ? `<div class="desc">${esc(n.note)}</div>` : ""}</div>
+    body = `<div class="psec"><div class="mut" style="font-size:0.9583rem">Diagram "${esc(d.title)}"${what ? ` · ${esc(what)}` : ""}</div>${n.note ? `<div class="desc">${esc(n.note)}</div>` : ""}</div>
       ${evidenceHTML(m, n)}
       <div class="psec"><div class="bh"><h4>Threads on this node</h4><span class="sp"></span>${commentBtn(target)}</div>${ctx.block(target) || '<div class="pempty sm">No threads.</div>'}</div>
       ${c ? `<div class="psec"><h4>Component</h4>${componentHTML(ctx, c)}</div>

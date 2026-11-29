@@ -1,5 +1,5 @@
 import type { CodeMode } from "./code.ts";
-import { esc } from "./util.ts";
+import { esc, UI_SCALE } from "./util.ts";
 
 /** The layout the viewer picked in the View menu; "auto" lets the room left for the diff decide. */
 export type LayoutChoice = "auto" | "unified" | "split";
@@ -12,9 +12,10 @@ export const HINT_KEY = "loopreview.shortcutsHint";
 
 /**
  * The narrowest diff, in CSS pixels, that still fits two readable columns: each side keeps its
- * line-number gutter (62px) and about 60 characters of 12px monospace code.
+ * line-number gutter and about 60 characters of monospace code: 1000px at the design base, scaled
+ * with the UI.
  */
-export const MIN_SPLIT_WIDTH = 1000;
+export const MIN_SPLIT_WIDTH = Math.round(1000 * UI_SCALE);
 
 type Store = () => Storage | undefined;
 const local: Store = () => globalThis.localStorage;

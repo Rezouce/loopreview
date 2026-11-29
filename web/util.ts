@@ -1,5 +1,8 @@
 import { IMAGE_REF } from "../src/core/mediaref.ts";
 
+/** How much larger than its 12px design base the UI is drawn: the root font size (style.css) over 12. */
+export const UI_SCALE = 16 / 12;
+
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 

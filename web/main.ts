@@ -130,9 +130,9 @@ function projectCard(p: ProjectInfo) {
 
 async function openAddProject() {
   const layer = document.createElement("div");
-  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Add a project" style="width:min(680px,100%)">
+  layer.innerHTML = `<div class="overlay"><div class="modal" role="dialog" aria-label="Add a project" style="width:min(56.6667rem,100%)">
     <div class="mh"><h3>Add a project</h3><button class="x" data-x aria-label="Close">✕</button></div>
-    <form id="addf" style="margin-top:12px">
+    <form id="addf" style="margin-top:1rem">
       <label class="field">Git repository folder
         <div class="pathrow"><input name="path" id="ppath" autocomplete="off" spellcheck="false" placeholder="C:\\path\\to\\my-project or ~/code/project">
         <button class="btn pri" type="submit" id="padd">Add</button></div></label>
@@ -246,7 +246,7 @@ async function renderProject(pid: string) {
       <span class="sp"></span>${closed ? `<button class="btn" data-l="closed">${showClosed ? "Hide" : "Show"} closed (${closed})</button>` : ""}
       <button class="btn" data-l="sync" title="Fetches the reviews shared through git, then shares yours (lr sync)">Sync</button>
       <button class="btn pri" data-l="new">New review</button></div>
-    <div class="ppath mono" style="margin:-8px 0 14px">${esc(p.path)}</div>
+    <div class="ppath mono" style="margin:-0.6667rem 0 1.1667rem">${esc(p.path)}</div>
     ${updateSlot()}
     ${
       shown.length
@@ -328,7 +328,7 @@ async function openNew(pid: string) {
       <p class="fnote" data-agent>The same name as its <code>--as</code>: the agent is the owner, you are the reviewer and can approve.</p>
       <label class="field">Title<input name="title" placeholder="Default: the first commit of the branch"></label>
       <label class="field">Description<textarea name="description" placeholder="Context, attention points…"></textarea></label>
-      <label class="field" style="max-width:220px">Maximum rounds per reviewer<input name="maxRounds" type="number" min="1" value="${DEFAULT_MAX_ROUNDS}"></label>
+      <label class="field" style="max-width:18.3333rem">Maximum rounds per reviewer<input name="maxRounds" type="number" min="1" value="${DEFAULT_MAX_ROUNDS}"></label>
       <div class="mf"><span class="sp"></span><button type="button" class="btn" data-x>Cancel</button><button class="btn pri" type="submit">Create review</button></div>
     </form></div></div>`;
   document.body.appendChild(layer);

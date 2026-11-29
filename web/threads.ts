@@ -56,8 +56,8 @@ export function threadHTML(t: ThreadView, ui: ThreadUi): string {
   let h = `<div class="thread${t.draft ? " draft" : ""}${t.status === "disputed" ? " disputed" : ""}" id="t${t.id}" data-tid="${t.id}">
     <div class="msg"><div class="who">${who(t.author)}${flags}<span class="when">T${t.id} · ${t.draft ? "" : ago(first?.at ?? t.createdAt) + " · "}${esc(placeLabel(t, ui.manifest))}</span>
       ${mine ? `<span class="tools"><button class="lk" data-act="edit" data-tid="${t.id}">Edit</button><button class="lk" data-act="del" data-tid="${t.id}">Delete</button></span>` : ""}</div>
-      ${t.quote ? `<div class="quote" style="margin:4px 0 6px">"${esc(t.quote)}"</div>` : ""}
-      ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:4px 0 6px"><div class="sh">Commented code (version ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
+      ${t.quote ? `<div class="quote" style="margin:0.3333rem 0 0.5rem">"${esc(t.quote)}"</div>` : ""}
+      ${t.pos.outdated && t.snippet.length ? `<div class="sugg" style="margin:0.3333rem 0 0.5rem"><div class="sh">Commented code (version ${t.revision})</div>${t.snippet.map((s) => `<div class="l c">${esc(s.text)}</div>`).join("")}</div>` : ""}
       <div class="body">${md(first?.body ?? "", ui.mediaUrl)}</div>${first?.suggestion !== undefined ? suggHTML(t, first.suggestion) : ""}</div>`;
   t.comments.slice(1).forEach((c, k) => {
     // A resolve that only repeats the message before it says nothing more than its "resolved" label.
@@ -109,7 +109,7 @@ export function composerHTML(c: ComposerView, me: Actor, where: string, code: st
     <div class="kinds">${KIND_ORDER.map((k, n) => `<button class="kchip k-${k}${c.kind === k ? " on" : ""}" data-act="kind" data-kind="${k}" title="Alt+${n + 1}">${KIND_LABEL[k]}</button>`).join("")}</div>
     <textarea class="ta main-ta" placeholder="Your comment… (\`code\`, **bold** and pasted or dropped images accepted)">${esc(c.text)}</textarea>
     ${code !== null && c.sugg !== null ? `<div class="sedit"><div class="sh">Suggested code (replaces ${esc(code)})<button class="lk" data-act="sugg-off">Remove</button></div><textarea class="ta code-ta" spellcheck="false">${esc(c.sugg)}</textarea></div>` : ""}
-    ${c.error ? `<div class="err" style="padding-top:6px">${esc(c.error)}</div>` : ""}
+    ${c.error ? `<div class="err" style="padding-top:0.5rem">${esc(c.error)}</div>` : ""}
     <div class="cbar">${code !== null && c.sugg === null ? '<button class="btn" data-act="sugg-on">± Suggest code</button>' : ""}
       <span class="hint"><kbd>Ctrl</kbd>+<kbd>↵</kbd> · <kbd>Esc</kbd></span>
       <button class="btn" data-act="c-cancel">Cancel</button><button class="btn pri" data-act="c-save">${c.editId ? "Save" : "Add to round"}</button></div></div>`;
