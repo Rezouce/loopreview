@@ -351,8 +351,8 @@ export class Reviews {
     let headSha = g.revParse(this.root, r.head);
     if (!headSha) {
       const lastHead = lastRev(r).head;
-      const baseShas = g.baseCommits(this.root, r.base);
-      if (!baseShas.length || baseShas.some((b) => g.isAncestor(this.root, lastHead, b))) return r;
+      if (!g.revParse(this.root, r.base)) return r;
+      if (g.baseCommits(this.root, r.base).some((b) => g.isAncestor(this.root, lastHead, b))) return r;
       const taken = new Set(this.list().filter((x) => x.id !== r.id && x.state === "open").map((x) => x.head));
       const defaultBase = g.defaultBase(this.root);
       const found = g.branchesContaining(this.root, lastHead).filter((b) => b !== r.base && b !== defaultBase && !taken.has(b));

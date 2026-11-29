@@ -379,9 +379,35 @@ describe("Diff base", () => {
     const upstream = remoteMainAhead("src/up.ts");
     repo.git("remote", "add", "origin", "https://example.invalid/repo.git");
     repo.git("merge", "-q", "--no-edit", "origin/main");
-    repo.git("branch", "-q", "-D", "main");
     expect(reviews.get(review.id).revisions[1]!.base).toBe(upstream);
     expect(paths(review.id)).toEqual(["src/app.ts", "src/new.ts"]);
+
+    repo.git("branch", "-q", "-D", "main");
+    repo.write("src/more.ts", "more\n");
+    repo.commit("more");
+    expect(reviews.get(review.id).revisions[2]!.base).toBe(upstream);
+    expect(paths(review.id)).toEqual(["src/app.ts", "src/more.ts", "src/new.ts"]);
+  });
+
+  it("does not follow a vanished branch already merged into the remote base", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    track();
+    repo.git("update-ref", "refs/remotes/origin/main", "feat");
+    repo.git("checkout", "-q", "-b", "next");
+    repo.git("branch", "-q", "-D", "feat");
+    expect(reviews.get(review.id).head).toBe("feat");
+  });
+
+  it("does not follow a vanished branch when only a stale remote-tracking branch is left of its base", () => {
+    repo.git("checkout", "-q", "-b", "feat2");
+    repo.write("src/two.ts", "two\n");
+    repo.commit("feat2");
+    const { review } = reviews.open({ base: "feat", head: "feat2", author: codex });
+    repo.git("remote", "add", "origin", "https://example.invalid/repo.git");
+    repo.git("update-ref", "refs/remotes/origin/feat", "feat");
+    repo.git("checkout", "-q", "-b", "next");
+    repo.git("branch", "-q", "-D", "feat", "feat2");
+    expect(reviews.get(review.id).head).toBe("feat2");
   });
 });
 

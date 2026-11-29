@@ -18,4 +18,6 @@ differ; each revision keeps the base computed when it was recorded, so the revie
 its readers. An open review with a stale base gets the right one on its next revision.
 
 The same set of commits decides whether a vanished branch was merged into the base (ADR 0008): merged
-into `origin/main` counts even when the local `main` has not been pulled.
+into `origin/main` counts even when the local `main` has not been pulled. Whether the base itself is gone
+(stacked PRs) still depends on the local branch only: a stale remote-tracking branch, left by a fetch
+without `--prune`, does not make lr guess.
