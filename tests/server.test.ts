@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { browse, Projects } from "../src/core/projects.ts";
 import { Reviews } from "../src/core/reviews.ts";
+import { occupant, stopServer } from "../src/server/claim.ts";
 import { createServer, listen, type LocalServer } from "../src/server/server.ts";
 import { lines, makeRepo, repoFixture, type Repo } from "./helpers.ts";
 
@@ -394,6 +395,51 @@ describe("projects API", () => {
       expect(listing.hidden).toBe(2);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("server identity and takeover", () => {
+  const portOf = (b: string) => Number(new URL(b).port);
+
+  it("tells who it is, and stops on request only when it can", async () => {
+    const info = await (await call("GET", "/api/server")).json();
+    expect(info).toEqual({ app: "loopreview", version: "unknown", build: "unknown", pid: process.pid });
+    expect((await call("POST", "/api/server/stop")).status).toBe(409);
+    expect(await occupant(portOf(base))).toEqual({ kind: "loopreview", info });
+  });
+
+  it("is stopped by a later lr serve, which then finds the port free", async () => {
+    await local.close();
+    let stopped = false;
+    local = createServer({ projects, webDir: null, pollMs: 0, identity: { version: "1.2.3", build: "abc" }, onStop: () => ((stopped = true), void local.close()) });
+    base = `http://127.0.0.1:${await listen(local.server, 0)}`;
+    const found = await occupant(portOf(base));
+    expect(found).toMatchObject({ kind: "loopreview", info: { version: "1.2.3", build: "abc" } });
+    expect((await call("POST", "/api/server/stop", undefined, {})).status).toBe(403);
+    expect(await stopServer(portOf(base))).toBe(true);
+    expect(stopped).toBe(true);
+    expect(await occupant(portOf(base))).toEqual({ kind: "free" });
+  });
+
+  it("recognises servers from before /api/server, and other programs", async () => {
+    const fake = (handler: http.RequestListener) => {
+      const s = http.createServer(handler);
+      return listen(s, 0).then((port) => ({ port, close: () => new Promise((r) => s.close(r)) }));
+    };
+    const json = (rs: http.ServerResponse, status: number, body: unknown) => {
+      rs.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+      rs.end(JSON.stringify(body));
+    };
+    const legacy = await fake((_rq, rs) => json(rs, 404, { error: "Unknown route." }));
+    const other = await fake((_rq, rs) => rs.end("hello"));
+    const otherJson = await fake((_rq, rs) => json(rs, 404, { message: "nope" }));
+    try {
+      expect(await occupant(legacy.port)).toEqual({ kind: "legacy" });
+      expect(await occupant(other.port)).toEqual({ kind: "foreign" });
+      expect(await occupant(otherJson.port)).toEqual({ kind: "foreign" });
+    } finally {
+      await Promise.all([legacy.close(), other.close(), otherJson.close()]);
     }
   });
 });
