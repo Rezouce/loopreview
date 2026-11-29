@@ -20,7 +20,7 @@ import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfil
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
 import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
-import { DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
+import { type CodeJump, codeJump, DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { pointFoldKey, summaryHTML } from "./summary.ts";
 import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
@@ -94,6 +94,8 @@ export function mountReview(
       component: string;
       file: string;
     } | null,
+    /** Where the last jump inside the Code tab went (ADR 0034): the address carries it, so Back returns before it. */
+    jump: codeJump(initialTab, initialZoom) as CodeJump | null,
     data: null as ReviewView | null,
     files: [] as FileState[],
     layout: readLayout(),
@@ -180,12 +182,14 @@ export function mountReview(
   /** Shows the asked tab, or the one that replaces it (Architecture without diagrams), and keeps the address in step. */
   function showTab(asked: Tab) {
     S.tab = tabShown(asked, hasDiagrams());
-    if (S.tab !== asked) history.replaceState(history.state, "", reviewHash(ctx.pid, id, S.tab, zoomOf(S.tab)));
+    if (S.tab === asked) return;
+    here = reviewHash(ctx.pid, id, S.tab, zoomOf(S.tab));
+    history.replaceState(history.state, "", here);
   }
   /** What the address says past the tab: the expanded component in the Summary, the breadcrumb's in the Code tab. */
   function zoomOf(tab: Tab | null): RouteZoom {
     if (tab === "summary" && S.comp) return { component: S.comp };
-    if (tab === "code" && S.crumb) return { ...S.crumb };
+    if (tab === "code") return { ...S.crumb, ...S.jump };
     return {};
   }
   /** The threads on lines of code: the Code tab and its comments panel list only these. */
@@ -257,7 +261,7 @@ export function mountReview(
     }
     render();
     if (diffEl) diffEl.scrollTop = keepScroll;
-    if (first && S.tab === "code" && S.crumb) void gotoCode(S.crumb.file);
+    if (first && S.tab === "code") void replayJump();
     autoExpand();
     loadLocks();
   }
@@ -1852,14 +1856,58 @@ export function mountReview(
     return a ? pointHome(a, S.data) : null;
   }
 
-  /** Where each address of the page was scrolled when the page left it: the back button returns there. */
-  const scrollMemo = new Map<string, number>();
+  /**
+   * Where each address of the page was scrolled, and the Code tab's current line, when the page left it: the back
+   * (and forward) button returns there (ADR 0034).
+   */
+  // A jump can switch the Code tab to the by-file view or leave "since your last round": the place it left is read
+  // again in the view it was in.
+  const scrollMemo = new Map<string, { top: number; cur: { f: number; i: number } | null; mode: CodeMode | null; since: boolean }>();
   const scroller = () => $<HTMLElement>("#doc") ?? diffEl;
-  function go(tab: Tab) {
+  /** The address the page shows. */
+  let here = location.hash;
+  function leave() {
     const el = scroller();
-    if (el) scrollMemo.set(location.hash, el.scrollTop);
+    if (el) scrollMemo.set(here, { top: el.scrollTop, cur: S.tab === "code" ? S.cur : null, mode: S.mode, since: S.since });
+  }
+  /** Renders the address the page now shows, where it was when the page left it, if it did: false when it never did. */
+  function renderBack(): boolean {
+    const m = scrollMemo.get(here);
+    if (m && S.tab === "code") {
+      S.mode = m.mode;
+      S.since = m.since && !!S.data?.since;
+    }
+    render();
+    const el = scroller();
+    if (!m || !el) return false;
+    if (m.cur && S.files[m.cur.f]?.rows[m.cur.i]) {
+      S.cur = S.anchor = m.cur;
+      S.sel = null;
+      paint();
+    }
+    el.scrollTop = m.top;
+    return true;
+  }
+  /**
+   * Shows a tab. In the Code tab, `jump` is where a jump inside the diff goes: a new address, hence an entry of the
+   * history, so that Back returns to the place the jump left. Plain scrolling and the keyboard create none.
+   */
+  function go(tab: Tab, jump: CodeJump | null = null) {
     S.tab = tab;
-    navigate(reviewHash(ctx.pid, id, tab, zoomOf(tab)));
+    S.jump = tab === "code" ? jump : null;
+    const h = reviewHash(ctx.pid, id, tab, zoomOf(tab));
+    if (h === here) return;
+    leave();
+    here = h;
+    navigate(h);
+  }
+
+  /** Goes where the address's breadcrumb or jump points, without a new entry: a shared link, a reload. */
+  async function replayJump() {
+    const j = S.jump;
+    if (j && "thread" in j) await jumpTo(j.thread);
+    else if (j) await gotoCode(j.file, j.line);
+    else if (S.crumb) await gotoCode(S.crumb.file);
   }
 
   // Picks run one after the other: leaving "Other…" saves it, and the click that left it (another option, or the
@@ -1960,7 +2008,8 @@ export function mountReview(
         }
       }
     }
-    go("code");
+    // A jump to a line, or to a file outside the breadcrumb, is an entry of the history (ADR 0034).
+    go("code", line ? { file: path, line } : S.crumb ? null : { file: path });
     render();
     gotoFile(fs.idx, i < 0);
     if (i >= 0) {
@@ -1991,7 +2040,7 @@ export function mountReview(
     if (!t) return;
     S.shown.add(tid);
     if (t.target) return jumpToTarget(t as ThreadView & { target: ThreadTarget });
-    if (S.tab !== "code") go("code");
+    go("code", { thread: tid });
     S.filter = "";
     const spot = panelSpot(t);
     if (spot) {
@@ -3073,27 +3122,31 @@ export function mountReview(
 
   return {
     setRoute(tab: Tab | null, zoom: RouteZoom = {}) {
-      // The address leads: the back button collapses a component, or returns to the file a breadcrumb was on.
-      // The bare review link (no tab) shows the Summary: it reads as the Summary with no component open.
+      // The address leads: the back button collapses a component, returns to the file a breadcrumb was on, or to the
+      // place a jump in the code left. The bare review link (no tab) shows the Summary: it reads as the Summary with
+      // no component open.
+      if (location.hash !== here) {
+        leave();
+        here = location.hash;
+      }
       const comp = (tab ?? DEFAULT_TAB) === "summary" ? (zoom.component ?? null) : S.comp;
       const crumb = tab === "code" && zoom.component && zoom.file ? { component: zoom.component, file: zoom.file } : null;
+      const jump = codeJump(tab, zoom);
       const crumbMoved = (crumb?.file ?? null) !== (S.crumb?.file ?? null) || (crumb?.component ?? null) !== (S.crumb?.component ?? null);
+      const jumpMoved = reviewHash("", 0, "code", { ...jump }) !== reviewHash("", 0, "code", { ...S.jump });
       const compMoved = comp !== S.comp;
       S.comp = comp;
       S.crumb = crumb;
+      S.jump = jump;
       if (!S.data) {
         S.tab = tab;
         return;
       }
       const was = S.tab;
       showTab(tab ?? DEFAULT_TAB);
-      if (S.tab === "code" && crumb && crumbMoved) void gotoCode(crumb.file);
-      else if (S.tab !== was || compMoved || crumbMoved) {
-        render();
-        // Back (or forward) to an address the page left: scroll where it was then.
-        const top = scrollMemo.get(location.hash);
-        const el = scroller();
-        if (top !== undefined && el) el.scrollTop = top;
+      if (S.tab !== was || compMoved || crumbMoved || jumpMoved) {
+        // An address the page left is read again where it was; one it never showed is gone to.
+        if (!renderBack() && S.tab === "code" && (crumbMoved || jumpMoved)) void replayJump();
       }
     },
     onRemoteChange() {
