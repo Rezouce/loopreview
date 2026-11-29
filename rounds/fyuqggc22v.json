@@ -1,0 +1,92 @@
+{
+ "at": "2026-11-29T08:41:02.819Z",
+ "attention": [
+  {
+   "answer": "verified",
+   "choice": "Stop it and take the port",
+   "kind": "decision",
+   "note": "Ran it: the old server of another build is stopped and the port taken, with open SSE clients closed. I agree with stopping it; refusing would bring back the stale-link problem. The note's wording about open pages is slightly off (see thread).",
+   "text": "A server of another build is stopped without asking. Its open pages lose their live updates until reloaded on the new server; drafts are on disk and survive."
+  },
+  {
+   "answer": "verified",
+   "level": "unsure",
+   "note": "A real server built from main (4a337b0) answers /api/server with a JSON 404 'Unknown route.' and is reported as legacy. A text answer and another JSON 404 are reported as foreign (test, plus a plain node server I ran).",
+   "text": "Servers from before this branch are recognised by their JSON 404 on the new route, not stopped."
+  },
+  {
+   "answer": "verified",
+   "level": "risk",
+   "note": "The route goes through the shared /api/ check that rejects any non-GET without x-loopreview: 1, which I confirmed with curl. Browsers cannot add that header cross-origin without a preflight, and the preflight gets a 403 with no Access-Control-Allow-Origin header. The Host allowlist blocks DNS rebinding.",
+   "text": "Any local page could stop the server through the new stop route if the header check were missing."
+  }
+ ],
+ "author": {
+  "agent": true,
+  "name": "reviewer",
+  "pid": "7j63kwurbh"
+ },
+ "body": "Read the whole diff and rebuilt the published revision in a separate worktree. I reproduced all three proofs on ports 5800-5803 with a temporary LR_HOME. A second build closes the old server's open /api/events stream and takes the port within the 10 s wait. A cross-origin page cannot reach the stop route: the CORS preflight gets a 403 with no Access-Control-Allow-Origin header, and a simple POST is refused for lack of x-loopreview. A program that is not LoopReview still makes lr serve move to the next port. I found nothing blocking. One small inaccuracy in attention point 0 is noted below.",
+ "checks": [
+  {
+   "how": "read",
+   "what": "The whole diff (bin.ts, claim.ts, server.ts, tests, README, usage) and the manifest"
+  },
+  {
+   "how": "ran",
+   "result": "typecheck and build pass; 5 timeouts in cli/decision/share under machine load, which pass with --testTimeout 60000 (74/74 in those files and server.test.ts)",
+   "what": "typecheck, build, and the full vitest suite on ee23aee5"
+  },
+  {
+   "how": "ran",
+   "result": "prints 'already running' with the pid and exits 0",
+   "what": "Same build: second lr serve on 5800"
+  },
+  {
+   "how": "ran",
+   "result": "old server exits 0, SSE stream ends, new build answers /api/server on the same port",
+   "what": "Other build (dist copy with one byte appended) while an /api/events client was connected"
+  },
+  {
+   "how": "ran",
+   "result": "error message, exit 1",
+   "what": "lr serve against the lr of main (4a337b0) on 5801"
+  },
+  {
+   "how": "ran",
+   "result": "moves to 5803 as before",
+   "what": "lr serve against a plain HTTP server on 5802"
+  },
+  {
+   "how": "ran",
+   "result": "403 both, no CORS headers",
+   "what": "POST /api/server/stop without the header, and a CORS preflight from another Origin"
+  }
+ ],
+ "comments": [],
+ "publication": "wejfwuzpsg",
+ "reproduced": [
+  {
+   "id": "same-build",
+   "result": "reproduced",
+   "title": "A second lr serve of the same build opens the running server and exits"
+  },
+  {
+   "id": "other-build",
+   "result": "reproduced",
+   "title": "An lr serve of another build stops the running one and takes its port"
+  },
+  {
+   "id": "legacy",
+   "result": "reproduced",
+   "title": "Against a server from main, lr serve explains instead of moving to the next port"
+  }
+ ],
+ "revision": "ee23aee5f2a68ffa743f84a7e997cce68c00b5d0",
+ "role": "reviewer",
+ "threads": [
+  "6s5gzy362m"
+ ],
+ "uid": "fyuqggc22v",
+ "verdict": "approve"
+}

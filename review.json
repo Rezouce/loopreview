@@ -1,0 +1,43 @@
+{
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "4ddqkyawxa"
+ },
+ "base": "main",
+ "createdAt": "2026-11-29T08:32:01.909Z",
+ "description": "After an update, the links lr prints kept opening a server started before it, with the old code: they all point at port 4747, and each new lr serve moved to the next free port without a word.",
+ "head": "t3/fix-lr-serve-version",
+ "maxRounds": 3,
+ "metaAt": "2026-11-29T08:32:01.909Z",
+ "participants": [
+  {
+   "agent": true,
+   "joinedAt": "2026-11-29T08:32:01.906Z",
+   "name": "owner",
+   "pid": "4ddqkyawxa",
+   "role": "owner"
+  },
+  {
+   "agent": true,
+   "joinedAt": "2026-11-29T08:32:15.554Z",
+   "name": "reviewer",
+   "pid": "7j63kwurbh",
+   "role": "reviewer"
+  }
+ ],
+ "pr": {
+  "at": "2026-11-29T09:15:35.077Z",
+  "url": "https://github.com/Rezouce/loopreview/pull/76"
+ },
+ "revisions": [
+  {
+   "at": "2026-11-29T08:32:01.909Z",
+   "base": "4a337b0c51bbef75c8b278b9cdc8ecbc868c554a",
+   "head": "ee23aee5f2a68ffa743f84a7e997cce68c00b5d0"
+  }
+ ],
+ "state": "open",
+ "title": "lr serve reuses or replaces the server already on its port",
+ "uid": "hlunyuypbi"
+}

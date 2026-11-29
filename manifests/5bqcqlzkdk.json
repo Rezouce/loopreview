@@ -1,0 +1,342 @@
+{
+ "at": "2026-11-29T08:32:01.906Z",
+ "author": {
+  "agent": true,
+  "name": "owner",
+  "pid": "4ddqkyawxa"
+ },
+ "data": {
+  "attention": [
+   {
+    "choice": "Stop it and take the port",
+    "kind": "decision",
+    "options": [
+     "Stop it and take the port",
+     "Refuse with an error and let the user stop it"
+    ],
+    "refs": [
+     "serve"
+    ],
+    "text": "A server of another build is stopped without asking. Its open pages lose their live updates until reloaded on the new server; drafts are on disk and survive."
+   },
+   {
+    "kind": "risk",
+    "level": "unsure",
+    "refs": [
+     "src/server/claim.ts#occupant"
+    ],
+    "text": "Servers from before this branch are recognised by their JSON 404 on the new route, not stopped."
+   },
+   {
+    "kind": "risk",
+    "level": "risk",
+    "refs": [
+     "src/server/server.ts:214"
+    ],
+    "text": "Any local page could stop the server through the new stop route if the header check were missing."
+   }
+  ],
+  "checks": [
+   {
+    "command": "npm run typecheck",
+    "name": "typecheck",
+    "result": "pass"
+   },
+   {
+    "command": "npm test",
+    "name": "tests",
+    "output": "Test Files  44 passed (44)\nTests  695 passed (695)",
+    "result": "pass",
+    "summary": "695 tests"
+   },
+   {
+    "command": "npm run build",
+    "name": "build",
+    "result": "pass"
+   }
+  ],
+  "components": [
+   {
+    "changes": [
+     "GET /api/server answers app, version, build and pid.",
+     "POST /api/server/stop calls the server's onStop once the answer is sent; it needs the x-loopreview header like other writes, and answers 409 without onStop.",
+     "The probe and the stop live in a new module: occupant() tells free, loopreview, legacy or foreign apart; stopServer() waits up to 10 s for the port to be free."
+    ],
+    "files": [
+     {
+      "note": "Who holds the port, and how to stop it",
+      "path": "src/server/claim.ts"
+     },
+     {
+      "note": "The two routes and the identity options",
+      "path": "src/server/server.ts"
+     }
+    ],
+    "id": "identity",
+    "name": "Server identity",
+    "status": "added",
+    "summary": "Each server says what it runs and can be asked to stop."
+   },
+   {
+    "changes": [
+     "The build is a hash of the running bundle: every main commit has the same package version.",
+     "Same build: prints the link, opens it and exits 0. Other build: stops it, then listens on the same port.",
+     "A legacy LoopReview server is an error; a foreign program keeps the old move to the next port.",
+     "Ctrl+C and the stop route share one stop path."
+    ],
+    "dependsOn": [
+     "identity"
+    ],
+    "files": [
+     {
+      "note": "The start-up decision and the build hash",
+      "path": "src/cli/bin.ts"
+     }
+    ],
+    "id": "serve",
+    "name": "lr serve start-up",
+    "status": "modified",
+    "summary": "Before listening, lr serve looks at its port and reuses, replaces or refuses the server there."
+   },
+   {
+    "files": [
+     "tests/**"
+    ],
+    "id": "tests",
+    "name": "Tests",
+    "status": "added",
+    "summary": "Covers the identity route, the takeover and the detection of old servers and other programs.",
+    "supporting": true
+   },
+   {
+    "files": [
+     "README.md",
+     "src/cli/usage.ts"
+    ],
+    "id": "docs",
+    "name": "Docs",
+    "status": "modified",
+    "summary": "README and lr help describe the reuse and the takeover.",
+    "supporting": true
+   }
+  ],
+  "diagrams": [
+   {
+    "edges": [
+     {
+      "from": "run",
+      "status": "added",
+      "to": "probe"
+     },
+     {
+      "from": "probe",
+      "label": "free or another program",
+      "status": "added",
+      "to": "listen",
+      "type": "branch"
+     },
+     {
+      "from": "probe",
+      "label": "LoopReview, same build",
+      "proofs": [
+       "same-build"
+      ],
+      "status": "added",
+      "to": "reuse",
+      "type": "branch"
+     },
+     {
+      "from": "probe",
+      "label": "LoopReview, other build",
+      "proofs": [
+       "other-build"
+      ],
+      "status": "added",
+      "to": "stop",
+      "type": "branch"
+     },
+     {
+      "from": "probe",
+      "label": "LoopReview from before",
+      "proofs": [
+       "legacy"
+      ],
+      "status": "added",
+      "to": "error",
+      "type": "branch"
+     },
+     {
+      "from": "stop",
+      "label": "port freed",
+      "status": "added",
+      "to": "listen",
+      "type": "branch"
+     },
+     {
+      "from": "stop",
+      "label": "still held after 10 s",
+      "status": "added",
+      "to": "error",
+      "type": "branch"
+     }
+    ],
+    "id": "start",
+    "kind": "flow",
+    "nodes": [
+     {
+      "id": "run",
+      "label": "User runs lr serve",
+      "status": "unchanged",
+      "type": "human"
+     },
+     {
+      "component": "identity",
+      "id": "probe",
+      "label": "Who holds the port?",
+      "status": "added",
+      "tests": [
+       {
+        "name": "recognises servers from before /api/server, and other programs",
+        "path": "tests/server.test.ts"
+       }
+      ],
+      "type": "decision"
+     },
+     {
+      "component": "serve",
+      "id": "reuse",
+      "label": "Open the running server, exit",
+      "proofs": [
+       "same-build"
+      ],
+      "status": "added"
+     },
+     {
+      "component": "serve",
+      "id": "stop",
+      "label": "Ask it to stop, wait for the port",
+      "proofs": [
+       "other-build"
+      ],
+      "status": "added",
+      "tests": [
+       {
+        "name": "is stopped by a later lr serve, which then finds the port free",
+        "path": "tests/server.test.ts"
+       }
+      ]
+     },
+     {
+      "component": "serve",
+      "id": "error",
+      "label": "Error: stop the old server yourself",
+      "proofs": [
+       "legacy"
+      ],
+      "status": "added"
+     },
+     {
+      "component": "serve",
+      "id": "listen",
+      "label": "Listen (next port if taken)",
+      "status": "unchanged"
+     }
+    ],
+    "title": "Starting lr serve"
+   }
+  ],
+  "proofs": [
+   {
+    "command": "node dist/lr.js serve --port 5747 --no-open  # while one already runs",
+    "id": "same-build",
+    "kind": "command",
+    "output": "LoopReview already running: http://127.0.0.1:5747/#/p/d22e7d5580  (pid 56952)\nexit 0",
+    "title": "A second lr serve of the same build opens the running server and exits"
+   },
+   {
+    "command": "node dist2/lr.js serve --port 5747 --no-open  # dist2: a copy of dist with one byte changed",
+    "id": "other-build",
+    "kind": "command",
+    "output": "Stopping the lr serve of another build on port 5747 (version 0.1.0, pid 56952).\nLoopReview: http://127.0.0.1:5747/#/p/d22e7d5580  (1 project, Ctrl+C to stop)\n(first server: exited)",
+    "title": "An lr serve of another build stops the running one and takes its port"
+   },
+   {
+    "command": "node dist/lr.js serve --no-open  # port 4747 held by the lr of main",
+    "id": "legacy",
+    "kind": "command",
+    "output": "lr: Port 4747 is held by an lr serve too old to be replaced automatically. Stop it (Ctrl+C in its terminal, or end its node process), then run lr serve again.\nexit 1",
+    "title": "Against a server from main, lr serve explains instead of moving to the next port"
+   }
+  ],
+  "review": "code",
+  "summary": "Starting the web UI when it already runs opens the running one if it is the same build, and otherwise replaces it. Review links therefore always reach the latest installed version.",
+  "symbols": [
+   {
+    "endLine": 43,
+    "line": 29,
+    "name": "occupant",
+    "path": "src/server/claim.ts",
+    "summary": "Tells who listens on the port: nobody, a LoopReview server with its identity, an older LoopReview server, or another program.",
+    "tests": [
+     {
+      "endLine": 410,
+      "explanation": "A running server is reported as loopreview with the identity it answers.",
+      "line": 405,
+      "name": "tells who it is, and stops on request only when it can",
+      "path": "tests/server.test.ts"
+     },
+     {
+      "endLine": 445,
+      "explanation": "A JSON 'Unknown route.' 404 is legacy; plain text or another JSON 404 is foreign.",
+      "line": 425,
+      "name": "recognises servers from before /api/server, and other programs",
+      "path": "tests/server.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 59,
+    "line": 46,
+    "name": "stopServer",
+    "path": "src/server/claim.ts",
+    "summary": "Posts the stop request and waits until the port is free.",
+    "tests": [
+     {
+      "endLine": 423,
+      "explanation": "The server's onStop runs, the request without header is refused with 403, and the port is free afterwards.",
+      "line": 412,
+      "name": "is stopped by a later lr serve, which then finds the port free",
+      "path": "tests/server.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 222,
+    "line": 205,
+    "name": "createServer",
+    "path": "src/server/server.ts",
+    "summary": "Adds the identity and stop routes.",
+    "tests": [
+     {
+      "endLine": 410,
+      "explanation": "Without identity it answers unknown, and without onStop the stop route answers 409.",
+      "line": 405,
+      "name": "tells who it is, and stops on request only when it can",
+      "path": "tests/server.test.ts"
+     }
+    ]
+   },
+   {
+    "endLine": 67,
+    "line": 12,
+    "name": "bin.ts",
+    "path": "src/cli/bin.ts",
+    "summary": "Computes the build hash and decides, before listening, whether to reuse, replace or refuse the server on the port.",
+    "tests": []
+   }
+  ],
+  "version": 1
+ },
+ "revision": "ee23aee5f2a68ffa743f84a7e997cce68c00b5d0",
+ "uid": "5bqcqlzkdk"
+}
