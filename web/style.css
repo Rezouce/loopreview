@@ -71,7 +71,9 @@
 * { box-sizing: border-box; }
 /* Every size is in rem on a 12px design base (1rem = 12px of the original design), so the root sets
    the scale of the whole UI: 16px draws it at 4/3. UI_SCALE in web/util.ts must match it. Hairlines
-   (2px and less) stay in px, and so does the text inside diagrams, which scales with its SVG. */
+   (2px and less) stay in px, and so does the text inside diagrams, which scales with its SVG.
+   Media queries are in px, already scaled: in a media query, rem is the browser's default font
+   size, not this root. The layout widths in web/review.ts scale with UI_SCALE the same way. */
 html { font-size: 16px; }
 html, body { height: 100%; }
 body { margin: 0; background: var(--background); color: var(--foreground); font: 1.0833rem/1.45 var(--font-sans); }
@@ -223,7 +225,7 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .lkcount { font-size: 0.9167rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .lkbar { display: flex; align-items: center; gap: 0.6667rem; padding: 0.5rem 1.1667rem; font-family: var(--font-sans); font-size: 1rem; color: var(--muted); border-bottom: 1px solid var(--border); }
 .lknarrow { display: none; }
-@media (max-width: 53.3333rem) { .fhead .lkcount, .lkcap { display: none; } .lknarrow { display: inline; } }
+@media (max-width: 853px) { .fhead .lkcount, .lkcap { display: none; } .lknarrow { display: inline; } }
 .lkwrap { overflow-x: auto; padding: 0.3333rem 1.1667rem 0.8333rem; }
 .lktable { border-collapse: collapse; width: 100%; font-size: 1rem; }
 .lktable th { text-align: left; font-family: var(--font-sans); font-size: 0.875rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 0.5rem 0.6667rem; border-bottom: 1px solid var(--border); }
@@ -442,14 +444,14 @@ pre.mdpre, .code-box { background: var(--code-bg); border: 1px solid var(--borde
 .banner .lform { flex-basis: 100%; display: flex; gap: 0.6667rem; align-items: center; flex-wrap: wrap; min-width: 0; }
 .lsel { border: 1px solid var(--border); border-radius: 0.5rem; background: var(--background); padding: 0.3333rem 0.5rem; font-size: 1.0417rem; max-width: 100%; min-width: 0; }
 .lsel:focus { border-color: var(--brand); outline: none; }
-@media (max-width: 53.3333rem) {
+@media (max-width: 853px) {
   .banner { flex-wrap: wrap; row-gap: 0.3333rem; }
   .banner > .sp { display: none; }
   .dopt { grid-template-columns: minmax(0, 1fr); gap: 0.3333rem; }
   .pl2 { margin-left: 0; }
 }
 
-@media (max-width: 63.3333rem) {
+@media (max-width: 1013px) {
   .trow { flex-wrap: wrap; row-gap: 0.25rem; }
   /* Phone: status, kind, id and meta on the first line, the title on its own full-width line below. */
   .trow .tt { order: 3; flex: 1 1 100%; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
@@ -585,7 +587,7 @@ button.ref:hover { border-color: currentColor; }
 .dgpair.stack { grid-template-columns: minmax(0, 1fr); }
 .dgside { min-width: 0; }
 .dgside .dgbox { margin-top: 0; }
-@media (max-width: 75rem) { .dgpair { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 1200px) { .dgpair { grid-template-columns: minmax(0, 1fr); } }
 .dgbox { margin-top: 0.8333rem; overflow: auto; max-height: 70vh; border: 1px solid var(--border); border-radius: 0.6667rem; background: var(--code-bg); overscroll-behavior: contain; }
 .dg { display: block; margin: 0 auto; height: auto; }
 .dg .s-added { --kc: var(--success); }
@@ -645,7 +647,7 @@ button.ref:hover { border-color: currentColor; }
 .comp .desc { margin-top: 0.5rem; }
 .cacts { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6667rem; }
 
-@media (max-width: 53.3333rem) {
+@media (max-width: 853px) {
   .t1 { flex-wrap: wrap; row-gap: 0.5rem; }
   .t1 .ttl { flex: 1 1 50%; }
   .doc { padding: 1rem; }
@@ -704,10 +706,10 @@ button.tgrp:hover { background: var(--secondary); }
 .tl .ln { color: var(--muted); text-align: right; padding-right: 0.5833rem; font-size: 0.9167rem; opacity: 0.75; user-select: none; }
 .tl.add .ln { background: var(--add-g); }
 .stest .thread { margin: 0.6667rem 0 0; }
-@media (max-width: 63.3333rem) {
+@media (max-width: 1013px) {
   .sympanel { margin-left: 1rem; margin-right: 0.6667rem; }
 }
-@media (max-width: 53.3333rem) {
+@media (max-width: 853px) {
   .cgroup { padding: 1rem 0.8333rem 0.6667rem; }
   .sth .btn { margin-left: 0; }
   .tl { grid-template-columns: 2.6667rem minmax(0, 1fr); }
@@ -735,7 +737,7 @@ button.tgrp:hover { background: var(--secondary); }
 .words dl { margin: 0.6667rem 0 0; display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1rem; }
 .words dt { font-weight: 600; white-space: nowrap; }
 .words dd { margin: 0; color: var(--muted); }
-@media (max-width: 53.3333rem) { .words dl { grid-template-columns: 1fr; gap: 2px; } .words dd { margin-bottom: 0.5rem; } }
+@media (max-width: 853px) { .words dl { grid-template-columns: 1fr; gap: 2px; } .words dd { margin-bottom: 0.5rem; } }
 .narrow .t1 { position: relative; }
 .narrow .sendw { position: static; }
 .narrow .dnote { left: 1rem; right: 1rem; width: auto; max-width: none; }
@@ -776,7 +778,7 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .aunask { font-size: 1rem; margin-top: 0.5rem; }
 .apt .dpick, .apt .dnone { margin-left: 1.3333rem; }
 .att.acode .atitle { font-size: 1.0417rem; padding: 1px 0; }
-@media (max-width: 53.3333rem) { .acbtn .cbl { display: none; } .acbtn { padding: 0 0.5833rem; } }
+@media (max-width: 853px) { .acbtn .cbl { display: none; } .acbtn { padding: 0 0.5833rem; } }
 .scol { display: flex; flex-direction: column; gap: 1.3333rem; min-width: 0; }
 .srisks { margin: -0.3333rem 0 0.8333rem; }
 .dopts { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; font-size: 1.0417rem; }
@@ -806,7 +808,7 @@ button.atitle:hover .attl { text-decoration: underline; text-decoration-color: c
 .vbadges { display: flex; flex-wrap: wrap; gap: 0.3333rem; margin-top: 0.5rem; }
 .vtest { margin-top: 0.6667rem; font-size: 1rem; overflow-wrap: anywhere; }
 .vruns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6667rem; margin-top: 0.6667rem; }
-@media (max-width: 46.6667rem) { .vruns { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 747px) { .vruns { grid-template-columns: minmax(0, 1fr); } }
 .vrun { min-width: 0; padding: 0.6667rem 0.8333rem; border-radius: 0.5rem; border: 1px solid var(--border); background: var(--code-bg); }
 .vrh { font-size: 0.9583rem; font-weight: 700; overflow-wrap: anywhere; }
 .vrun.fail .vrh { color: var(--destructive); }
@@ -864,7 +866,7 @@ pre.vout, pre.vcmd { background: var(--code-bg); border: 1px solid var(--border)
 .cmore:hover { background: var(--secondary); }
 .cout { margin-top: 0.8333rem; }
 .apt .acode-link { margin: 0.3333rem 0 0 1.3333rem; font-size: 1rem; }
-@media (max-width: 53.3333rem) {
+@media (max-width: 853px) {
   .cf { grid-template-columns: minmax(0, 1fr) auto auto auto; row-gap: 2px; gap: 2px 0.6667rem; }
   .cf .cfs { display: none; }
   .cf .cfn { grid-column: 1 / -1; grid-row: 2; color: var(--muted); }

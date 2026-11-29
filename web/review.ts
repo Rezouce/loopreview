@@ -27,7 +27,7 @@ import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, sameTarget,
 import { readThreadFilter, saveThreadFilter, type ThreadFilter, threadListHTML } from "./threadlist.ts";
 import { composerHTML as renderComposer, lineLabel, placeLabel, threadHTML as renderThread, type ThreadUi } from "./threads.ts";
 import { avatar, ICON_C, ICON_T, KIND_LABEL, KIND_ORDER, STATUS_CLASS, STATUS_LABEL, toast, VERDICT_CLASS, VERDICT_LABEL, who } from "./ui.ts";
-import { ago, esc, hl, md, plural, wdiff, worktreeTag } from "./util.ts";
+import { ago, esc, hl, md, plural, UI_SCALE, wdiff, worktreeTag } from "./util.ts";
 import { type DiffLayout, hintPending, markHintSeen, readLayout, readWrap, saveLayout, saveWrap, shownLayout, toggledLayout, viewMenuHTML, type LayoutChoice } from "./viewmenu.ts";
 import { autoSince, decisionNote, decisionNoteHTML, sinceBannerHTML } from "./onboarding.ts";
 import { checksListHTML } from "./checks.ts";
@@ -356,8 +356,8 @@ export function mountReview(
 
   function layout() {
     const w = app.clientWidth;
-    S.wide = w >= 1180;
-    app.classList.toggle("narrow", w < 700);
+    S.wide = w >= 1180 * UI_SCALE;
+    app.classList.toggle("narrow", w < 700 * UI_SCALE);
   }
 
   const mode = (): CodeMode => effectiveMode(S.mode, S.data?.codeGroups ?? null);
@@ -1287,7 +1287,7 @@ export function mountReview(
     const hint = S.hint;
     st.hidden = !hint && !range;
     if (st.hidden) return;
-    if (hint && !hintMarked && app.clientWidth >= 760) {
+    if (hint && !hintMarked && app.clientWidth >= 760 * UI_SCALE) {
       hintMarked = true;
       markHintSeen();
     }
@@ -2782,7 +2782,8 @@ export function mountReview(
     const ar = app.getBoundingClientRect();
     fbar.hidden = false;
     fbar.style.left = Math.max(8, Math.min(rr.left - ar.left, ar.width - fbar.offsetWidth - 8)) + "px";
-    fbar.style.top = (rr.top - ar.top - 40 < 60 ? rr.bottom - ar.top + 6 : rr.top - ar.top - 40) + "px";
+    const above = rr.top - ar.top - fbar.offsetHeight - 6;
+    fbar.style.top = (above < 60 * UI_SCALE ? rr.bottom - ar.top + 6 : above) + "px";
   }
 
   function onScroll() {
