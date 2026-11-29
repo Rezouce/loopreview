@@ -289,7 +289,7 @@ export class Reviews {
     if (!baseSha) throw new ReviewError(`Unknown ref: ${base}`, 404);
     const existing = this.list().find((r) => r.state === "open" && r.head === head && r.base === base);
     if (existing) return { review: this.sync(existing.id), existing: true };
-    const mb = g.mergeBase(this.root, baseSha, headSha);
+    const mb = g.diffBase(this.root, base, headSha)!;
     const commits = g.commitsBetween(this.root, mb, headSha);
     const title = input.title?.trim() || commits[commits.length - 1]?.subject || head;
     const maxRounds = input.maxRounds ?? DEFAULT_MAX_ROUNDS;
@@ -321,7 +321,7 @@ export class Reviews {
     const baseSha = g.revParse(this.root, input.base);
     if (!headSha) throw new ReviewError(`Unknown ref: ${input.head}`, 404);
     if (!baseSha) throw new ReviewError(`Unknown ref: ${input.base}`, 404);
-    const mb = g.mergeBase(this.root, baseSha, headSha);
+    const mb = g.diffBase(this.root, input.base, headSha)!;
     const now = iso();
     return this.store.create((id) => {
       const r = blankReview({
@@ -351,8 +351,8 @@ export class Reviews {
     let headSha = g.revParse(this.root, r.head);
     if (!headSha) {
       const lastHead = lastRev(r).head;
-      const baseSha = g.revParse(this.root, r.base);
-      if (!baseSha || g.isAncestor(this.root, lastHead, baseSha)) return r;
+      const baseShas = g.baseCommits(this.root, r.base);
+      if (!baseShas.length || baseShas.some((b) => g.isAncestor(this.root, lastHead, b))) return r;
       const taken = new Set(this.list().filter((x) => x.id !== r.id && x.state === "open").map((x) => x.head));
       const defaultBase = g.defaultBase(this.root);
       const found = g.branchesContaining(this.root, lastHead).filter((b) => b !== r.base && b !== defaultBase && !taken.has(b));
@@ -369,8 +369,7 @@ export class Reviews {
     if (headSha === last) return r;
     if (!g.hasCommit(this.root, last)) return r;
     if (g.isAncestor(this.root, headSha, last) && !this.abandoned(r, headSha)) return r;
-    const baseSha = g.revParse(this.root, r.base);
-    const mb = baseSha ? g.mergeBase(this.root, baseSha, headSha) : lastRev(r).base;
+    const mb = g.diffBase(this.root, r.base, headSha) ?? lastRev(r).base;
     return this.store.update(id, (rr) => {
       const l = lastRev(rr);
       if (l.head !== headSha) rr.revisions.push({ n: l.n + 1, head: headSha, base: mb, at: iso() });
@@ -392,8 +391,7 @@ export class Reviews {
   recordHead(id: number, headSha: string): Review {
     const r = this.sync(id);
     if (lastRev(r).head === headSha) return r;
-    const baseSha = g.revParse(this.root, r.base);
-    const mb = baseSha ? g.mergeBase(this.root, baseSha, headSha) : lastRev(r).base;
+    const mb = g.diffBase(this.root, r.base, headSha) ?? lastRev(r).base;
     return this.store.update(id, (rr) => {
       const l = lastRev(rr);
       if (l.head !== headSha) rr.revisions.push({ n: l.n + 1, head: headSha, base: mb, at: iso() });

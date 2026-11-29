@@ -304,6 +304,87 @@ const manifestOf = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
+describe("Diff base", () => {
+  /** Commits `file` on main, records it as origin/main and puts the local main back where it was. */
+  function remoteMainAhead(file: string): string {
+    const local = repo.git("rev-parse", "main").trim();
+    repo.git("checkout", "-q", "main");
+    repo.write(file, "upstream\n");
+    const sha = repo.commit(`upstream: ${file}`);
+    repo.git("update-ref", "refs/remotes/origin/main", sha);
+    repo.git("reset", "-q", "--hard", local);
+    repo.git("checkout", "-q", "feat");
+    return sha;
+  }
+  function track() {
+    repo.git("remote", "add", "origin", "https://example.invalid/repo.git");
+    if (!repo.git("for-each-ref", "refs/remotes/origin/main").trim()) repo.git("update-ref", "refs/remotes/origin/main", "main");
+    repo.git("branch", "-q", "--set-upstream-to=origin/main", "main");
+  }
+  const paths = (id: number) => reviews.view(id, codex).files.map((f) => f.path).sort();
+
+  it("takes the remote base when the branch merged it while the local base is behind", () => {
+    const upstream = remoteMainAhead("src/up.ts");
+    track();
+    repo.git("merge", "-q", "--no-edit", "origin/main");
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    expect(review.revisions[0]!.base).toBe(upstream);
+    expect(paths(review.id)).toEqual(["src/app.ts", "src/new.ts"]);
+  });
+
+  it("corrects the base of an open review on its next revision", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const upstream = remoteMainAhead("src/up.ts");
+    track();
+    repo.git("merge", "-q", "--no-edit", "origin/main");
+    const r = reviews.get(review.id);
+    expect(r.revisions.map((x) => x.base)).toEqual([review.revisions[0]!.base, upstream]);
+    expect(paths(review.id)).toEqual(["src/app.ts", "src/new.ts"]);
+  });
+
+  it("keeps the local base when its upstream is behind it or the branch has no upstream", () => {
+    const old = repo.git("rev-parse", "main").trim();
+    track();
+    repo.git("checkout", "-q", "main");
+    repo.write("src/local.ts", "local\n");
+    const local = repo.commit("local: ahead of origin");
+    repo.git("checkout", "-q", "feat");
+    repo.git("merge", "-q", "--no-edit", "main");
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    expect(review.revisions[0]!.base).toBe(local);
+    expect(repo.git("rev-parse", "origin/main").trim()).toBe(old);
+
+    repo.git("branch", "-q", "--unset-upstream", "main");
+    repo.git("remote", "remove", "origin");
+    repo.write("src/more.ts", "more\n");
+    repo.commit("more");
+    expect(reviews.get(review.id).revisions[1]!.base).toBe(local);
+  });
+
+  it("takes the side the branch merged when the local and remote bases diverged", () => {
+    const upstream = remoteMainAhead("src/up.ts");
+    track();
+    repo.git("checkout", "-q", "main");
+    repo.write("src/local.ts", "local\n");
+    repo.commit("local: not pushed");
+    repo.git("checkout", "-q", "feat");
+    repo.git("merge", "-q", "--no-edit", "origin/main");
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    expect(review.revisions[0]!.base).toBe(upstream);
+    expect(paths(review.id)).toEqual(["src/app.ts", "src/new.ts"]);
+  });
+
+  it("uses <remote>/<base> when the base branch has no upstream or does not exist locally", () => {
+    const { review } = reviews.open({ base: "main", head: "feat", author: codex });
+    const upstream = remoteMainAhead("src/up.ts");
+    repo.git("remote", "add", "origin", "https://example.invalid/repo.git");
+    repo.git("merge", "-q", "--no-edit", "origin/main");
+    repo.git("branch", "-q", "-D", "main");
+    expect(reviews.get(review.id).revisions[1]!.base).toBe(upstream);
+    expect(paths(review.id)).toEqual(["src/app.ts", "src/new.ts"]);
+  });
+});
+
 describe("Manifest", () => {
   let dir: string;
   beforeEach(() => {

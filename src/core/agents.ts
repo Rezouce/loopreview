@@ -199,7 +199,7 @@ export class Agents {
       warnings = prefixed("manifest", res.warnings);
       issues.list.push(...prefixed("manifest", res.errors));
       manifest = res.manifest;
-      if (manifest && baseSha) this.checkCodeHasCommits(manifest, baseSha, headSha, base!, issues);
+      if (manifest && baseSha) this.checkCodeHasCommits(manifest, headSha, base!, issues);
     }
     issues.throwIfAny();
 
@@ -216,9 +216,9 @@ export class Agents {
     return { review, participant, key, baseDefaulted: !baseGiven, warnings };
   }
 
-  private checkCodeHasCommits(m: Manifest, baseSha: string, headSha: string, base: string, issues: Issues) {
+  private checkCodeHasCommits(m: Manifest, headSha: string, base: string, issues: Issues) {
     if (m.review !== "code") return;
-    const mb = g.mergeBase(this.root, baseSha, headSha);
+    const mb = g.diffBase(this.root, base, headSha)!;
     if (!g.countCommits(this.root, mb, headSha)) {
       issues.add("manifest.review", `"code" but the branch has no commit relative to ${base}: publish an "architecture" review until the code is ready`);
     }
@@ -267,8 +267,7 @@ export class Agents {
       warnings = prefixed("manifest", res.warnings);
       issues.list.push(...prefixed("manifest", res.errors));
       manifest = res.manifest;
-      const baseSha = g.revParse(this.root, r.base);
-      if (manifest && baseSha) this.checkCodeHasCommits(manifest, baseSha, headSha, r.base, issues);
+      if (manifest && g.baseCommits(this.root, r.base).length) this.checkCodeHasCommits(manifest, headSha, r.base, issues);
     }
     const replies = this.ownerReplies(r, o, headSha, issues);
     const unchanged = o.manifestUnchanged;

@@ -103,6 +103,55 @@ export function mergeBase(cwd: string, a: string, b: string): string {
   return keep ? remember(key, () => out.trim()) : out.trim();
 }
 
+/**
+ * The commits the base branch stands for: the local branch and its remote-tracking branch (the upstream,
+ * or `<remote>/<base>` on each remote when the branch has none or does not exist locally). Duplicates are
+ * dropped; the local one comes first.
+ */
+export function baseCommits(cwd: string, base: string): string[] {
+  if (!base || base.startsWith("-")) return [];
+  const key = `${cwd}\0base\0${base}`;
+  const seen = refs.getStore();
+  if (seen?.has(key)) return seen.get(key)?.split(" ").filter(Boolean) ?? [];
+  const out = base.startsWith("refs/")
+    ? ""
+    : (tryGit(cwd, ["for-each-ref", "--format=%(refname) %(objectname) %(upstream)", `refs/heads/${base}`, `refs/remotes/*/${base}`]) ?? "");
+  const found = new Map<string, { sha: string; upstream: string }>();
+  for (const line of out.split("\n")) {
+    const [name, sha, upstream = ""] = line.trim().split(" ");
+    if (name && sha) found.set(name, { sha, upstream });
+  }
+  const local = found.get(`refs/heads/${base}`);
+  const shas = [local?.sha ?? revParse(cwd, base)];
+  if (local?.upstream) shas.push(found.get(local.upstream)?.sha ?? revParse(cwd, local.upstream));
+  else for (const [name, b] of found) if (name === `refs/remotes/${name.split("/")[2]}/${base}`) shas.push(b.sha);
+  const list = [...new Set(shas.filter((s): s is string => !!s))];
+  seen?.set(key, list.join(" "));
+  return list;
+}
+
+/**
+ * The base of the diff between `base` and `headSha`: of the merge-bases of the head with the base's
+ * commits ({@link baseCommits}), the one that leaves the fewest commits to review. A branch that merged
+ * `origin/main` while the local `main` is behind does not show `origin/main`'s commits as its own.
+ * Null when no commit of the base is known; throws when none shares history with the head.
+ */
+export function diffBase(cwd: string, base: string, headSha: string): string | null {
+  const bases = new Set<string>();
+  let unrelated: unknown = null;
+  for (const sha of baseCommits(cwd, base)) {
+    try {
+      bases.add(mergeBase(cwd, sha, headSha));
+    } catch (e) {
+      unrelated ??= e;
+    }
+  }
+  if (!bases.size && unrelated) throw unrelated;
+  if (bases.size < 2) return [...bases][0] ?? null;
+  const left = (mb: string) => countCommits(cwd, mb, headSha) ?? Infinity;
+  return [...bases].reduce((a, b) => (left(b) < left(a) ? b : a));
+}
+
 export function currentBranch(cwd: string): string | null {
   const out = tryGit(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]);
   return out ? out.trim() : null;
