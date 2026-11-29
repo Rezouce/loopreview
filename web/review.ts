@@ -20,7 +20,7 @@ import { lockFormat, type LockSummary, summarizeLock } from "../src/core/lockfil
 import { lockCountLabel, lockRawBarHTML, lockTableHTML } from "./lockview.ts";
 import { fingerprint, type LightboxShot, lightboxShots, mediaBodyHTML, type MediaInfo, type MediaState } from "./overview.ts";
 import { isBlankImage } from "../src/core/blank.ts";
-import { type CodeJump, codeJump, DEFAULT_TAB, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
+import { type CodeJump, codeJump, DEFAULT_TAB, parseReviewHash, reviewHash, type RouteZoom, shownTab as tabShown, type Tab } from "./route.ts";
 import { settleScroll } from "./scroll.ts";
 import { pointFoldKey, summaryHTML } from "./summary.ts";
 import { commentBtn, generalCardHTML, noManifestHTML, REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, threadsOn, type BlockCtx } from "./targets.ts";
@@ -183,7 +183,7 @@ export function mountReview(
   function showTab(asked: Tab) {
     S.tab = tabShown(asked, hasDiagrams());
     if (S.tab === asked) return;
-    here = reviewHash(ctx.pid, id, S.tab, zoomOf(S.tab));
+    show(reviewHash(ctx.pid, id, S.tab, zoomOf(S.tab)));
     history.replaceState(history.state, "", here);
   }
   /** What the address says past the tab: the expanded component in the Summary, the breadcrumb's in the Code tab. */
@@ -930,10 +930,11 @@ export function mountReview(
     const paths = cid === null ? (d.codeGroups?.find((g) => g.id === null)?.files ?? []) : componentPaths(d, cid);
     if (!paths.length) return toast("No file of the diff matches this component.");
     if (!d.codeGroups) return gotoCode(paths.find((p) => !d.files.find((f) => f.path === p)?.viewed) ?? paths[0]!);
+    const left = spot();
     S.mode = "components";
     S.filter = "";
     if (S.since && !paths.some((p) => S.files.find((x) => x.f.path === p)?.f.hasFresh)) S.since = false;
-    go("code");
+    go("code", null, left);
     render();
     gotoGroup(cid);
   }
@@ -1501,7 +1502,8 @@ export function mountReview(
   // Every scroll of the diff to a new place calls this first, so a jump still settling does
   // not pull the view back to its old target.
   let stopSettling = () => {};
-  function scrollToEl(el: Element | null, pad = 70, center = false) {
+  /** `at`: puts the element that many pixels below the top of the diff, and keeps it there while the layout settles. */
+  function scrollToEl(el: Element | null, pad = 70, center = false, at?: number) {
     if (!el || !diffEl) return;
     const box = diffEl;
     // A file off screen is not laid out (content-visibility: auto) and keeps an estimated height: near the end of
@@ -1514,9 +1516,9 @@ export function mountReview(
       setTimeout(() => file.style.removeProperty("content-visibility"), 1000);
     }
     stopSettling();
-    if (center) {
+    if (center || at !== undefined) {
       stopSettling = settleScroll({
-        offset: () => (el.isConnected ? el.getBoundingClientRect().top - box.getBoundingClientRect().top - box.getBoundingClientRect().height / 3 : null),
+        offset: () => (el.isConnected ? el.getBoundingClientRect().top - box.getBoundingClientRect().top - (at ?? box.getBoundingClientRect().height / 3) : null),
         scrollBy: (px) => (box.scrollTop += px),
         nextFrame: (fn) => requestAnimationFrame(fn),
       });
@@ -1862,13 +1864,44 @@ export function mountReview(
    */
   // A jump can switch the Code tab to the by-file view or leave "since your last round": the place it left is read
   // again in the view it was in.
-  const scrollMemo = new Map<string, { top: number; cur: { f: number; i: number } | null; mode: CodeMode | null; since: boolean }>();
+  const scrollMemo = new Map<string, Spot>();
   const scroller = () => $<HTMLElement>("#doc") ?? diffEl;
-  /** The address the page shows. */
-  let here = location.hash;
-  function leave() {
+  /**
+   * `row`: the line of the diff at the top of the view, and how far below the top it was. Files off screen have an
+   * estimated height (content-visibility: auto), so after a render the scroll offset alone lands elsewhere.
+   */
+  type Spot = {
+    top: number;
+    cur: { f: number; i: number } | null;
+    mode: CodeMode | null;
+    since: boolean;
+    row: { f: string; i: string; off: number } | null;
+  };
+  function topRow(box: HTMLElement): Spot["row"] {
+    const r = box.getBoundingClientRect();
+    for (const dy of [4, 24, 48, 96]) {
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + dy)?.closest<HTMLElement>("[data-f][data-i]");
+      if (hit && box.contains(hit)) return { f: hit.dataset.f!, i: hit.dataset.i!, off: hit.getBoundingClientRect().top - r.top };
+    }
+    return null;
+  }
+  /** The address the page shows, and the last one of the Code tab: the Code tab's button returns there. */
+  let here = "";
+  let lastCode: string | null = null;
+  show(location.hash);
+  function show(h: string) {
+    here = h;
+    if (parseReviewHash(h)?.tab === "code") lastCode = h;
+  }
+  /** Where the page is now: taken before a jump changes the view, so that Back reads it again as it was. */
+  function spot(): Spot | null {
     const el = scroller();
-    if (el) scrollMemo.set(here, { top: el.scrollTop, cur: S.tab === "code" ? S.cur : null, mode: S.mode, since: S.since });
+    if (!el) return null;
+    const code = S.tab === "code" && el === diffEl;
+    return { top: el.scrollTop, cur: code ? S.cur : null, mode: S.mode, since: S.since, row: code ? topRow(el) : null };
+  }
+  function leave(left = spot()) {
+    if (left) scrollMemo.set(here, left);
   }
   /** Renders the address the page now shows, where it was when the page left it, if it did: false when it never did. */
   function renderBack(): boolean {
@@ -1886,19 +1919,21 @@ export function mountReview(
       paint();
     }
     el.scrollTop = m.top;
+    const row = m.row && el === diffEl ? el.querySelector(`[data-f="${m.row.f}"][data-i="${m.row.i}"]`) : null;
+    if (row) scrollToEl(row, 0, false, m.row!.off);
     return true;
   }
   /**
    * Shows a tab. In the Code tab, `jump` is where a jump inside the diff goes: a new address, hence an entry of the
    * history, so that Back returns to the place the jump left. Plain scrolling and the keyboard create none.
    */
-  function go(tab: Tab, jump: CodeJump | null = null) {
+  function go(tab: Tab, jump: CodeJump | null = null, left = spot()) {
     S.tab = tab;
     S.jump = tab === "code" ? jump : null;
     const h = reviewHash(ctx.pid, id, tab, zoomOf(tab));
     if (h === here) return;
-    leave();
-    here = h;
+    leave(left);
+    show(h);
     navigate(h);
   }
 
@@ -1980,6 +2015,7 @@ export function mountReview(
   }
 
   async function gotoCode(path: string, line?: number) {
+    const left = spot();
     const fs = S.files.find((x) => x.f.path === path);
     if (!fs) return toast(`${path} is not part of the diff.`, true);
     // The breadcrumb names the file it was opened on: another file leaves it.
@@ -2009,7 +2045,7 @@ export function mountReview(
       }
     }
     // A jump to a line, or to a file outside the breadcrumb, is an entry of the history (ADR 0034).
-    go("code", line ? { file: path, line } : S.crumb ? null : { file: path });
+    go("code", line ? { file: path, line } : S.crumb ? null : { file: path }, left);
     render();
     gotoFile(fs.idx, i < 0);
     if (i >= 0) {
@@ -2321,7 +2357,8 @@ export function mountReview(
     const t = tid !== null ? threads().find((x) => x.id === tid) : undefined;
     switch (act) {
       case "tab":
-        navigate(reviewHash(ctx.pid, id, a.dataset.tab as Tab));
+        // The Code tab returns to the last place it showed, a jump's included, where it was left.
+        navigate(a.dataset.tab === "code" && lastCode ? lastCode : reviewHash(ctx.pid, id, a.dataset.tab as Tab));
         break;
       case "expand": {
         const fs = S.files[f!]!;
@@ -3127,7 +3164,7 @@ export function mountReview(
       // no component open.
       if (location.hash !== here) {
         leave();
-        here = location.hash;
+        show(location.hash);
       }
       const comp = (tab ?? DEFAULT_TAB) === "summary" ? (zoom.component ?? null) : S.comp;
       const crumb = tab === "code" && zoom.component && zoom.file ? { component: zoom.component, file: zoom.file } : null;

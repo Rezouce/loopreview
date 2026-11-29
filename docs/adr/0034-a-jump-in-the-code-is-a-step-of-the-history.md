@@ -14,6 +14,8 @@ The address already leads the tabs and the component zoom (ADR 0031). A jump ins
   (by component or by file, "since your last round" or not) it was in. Forward returns to the jump's place the
   same way. The page remembers this for each address while it lives; an address it never showed (a shared link,
   a reload) goes to the jump's place.
+- The Code tab's button returns to the last address of the Code tab, where it was left: a human who opens the
+  Summary while reading a test finds the test again.
 - Scrolling, the keyboard (`j`/`k`, the next file or thread) and a click on a file of the tree create no entry: the
   history holds the places a human chose to go to, not every step of their reading.
 
