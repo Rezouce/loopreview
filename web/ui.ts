@@ -10,9 +10,9 @@ export const STATUS_CLASS: Record<ThreadStatus, string> = { open: "k-info", fixe
 export const ACTION_TEXT: Record<CommentAction, string> = { fixed: "marked fixed", dispute: "disputed", resolve: "resolved", reopen: "reopened" };
 
 export const ICON_T =
-  '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 2h4M6.5 2v4.5L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9.5 6.5V2M4.6 10h6.8"/></svg>';
+  '<svg width="0.9167rem" height="0.9167rem" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M6 2h4M6.5 2v4.5L3 13a1 1 0 0 0 .9 1.5h8.2A1 1 0 0 0 13 13L9.5 6.5V2M4.6 10h6.8"/></svg>';
 export const ICON_C =
-  '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7.5h-6L4.5 13v-2.5h-2z"/></svg>';
+  '<svg width="1rem" height="1rem" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7.5h-6L4.5 13v-2.5h-2z"/></svg>';
 
 function hue(name: string) {
   let h = 0;

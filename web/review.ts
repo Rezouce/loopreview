@@ -1265,7 +1265,7 @@ export function mountReview(
       return `<button class="pitem${t.status === "resolved" ? " isres" : ""}" data-act="jump" data-tid="${t.id}"><div class="r1">${avatar(t.author, true)}<b>${esc(t.author.name)}</b>
         <span class="pill k-${t.kind}">${KIND_LABEL[t.kind]}</span><span class="mut${t.target ? "" : " mono"}">${esc(placeLabel(t, m))}</span>
         ${t.draft ? '<span class="pill k-warn">draft</span>' : t.status !== "open" ? `<span class="pill ${STATUS_CLASS[t.status]}">${STATUS_LABEL[t.status]}</span>` : ""}</div>
-        <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:11px;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
+        <div class="ex">${md(first?.body ?? "")}</div>${t.comments.length > 1 ? `<div class="mut" style="font-size:0.9167rem;margin-top:2px">${plural(t.comments.length - 1, "reply", "replies")}</div>` : ""}</button>`;
     };
     const paths = [...new Set(list.map((t) => t.pos.path))].sort();
     for (const path of paths) {
@@ -1361,7 +1361,7 @@ export function mountReview(
       ${banners.join("")}
       ${decisionHTML(d, S.acting, S.createPr)}
       ${participantsHTML(d)}
-      <div class="card"><div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}<button class="btn sm" data-act="edit-review">Edit</button>
+      <div class="card"><div style="display:flex;gap:0.6667rem;align-items:center"><h2 style="margin:0">Review</h2><span class="sp"></span>${commentBtn(REVIEW_TARGET, "Comment on the whole review")}<button class="btn sm" data-act="edit-review">Edit</button>
         <button class="btn sm" data-act="toggle-state">${r.state === "open" ? "Close the review" : "Reopen the review"}</button></div>
         <div class="facts"><span><span class="term"${termAttrs("owner")}>Owner</span>: ${esc(r.author.name)}${r.author.agent ? " (agent)" : ""}</span><span>${esc(r.head)} → ${esc(r.base)}</span>
           <span class="term"${termAttrs("roundLimit")}>Up to ${plural(s.maxRounds, "round")} per reviewer</span><span>${plural(s.blocking, "blocking thread")}</span></div></div>
@@ -1405,8 +1405,8 @@ export function mountReview(
       <button class="lk" data-act="round" data-rid="${x.id}">${open ? "Hide" : "See the sent message"}</button></div>
       ${x.checks?.length ? checksListHTML(x.checks) : ""}
       ${x.reproduced?.length ? reproducedHTML(x.reproduced) : ""}
-      ${x.body ? `<div class="desc" style="margin-top:4px">${md(x.body, mediaUrl)}</div>` : ""}
-      ${open ? `<pre class="prompt" style="margin-top:8px">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
+      ${x.body ? `<div class="desc" style="margin-top:0.3333rem">${md(x.body, mediaUrl)}</div>` : ""}
+      ${open ? `<pre class="prompt" style="margin-top:0.6667rem">${fb ? esc(fb) : "Loading…"}</pre>` : ""}</div></div>`;
   }
 
   function renderLayer() {
@@ -1426,10 +1426,10 @@ export function mountReview(
         ["Summary and architecture"], ["n / p", "next / previous thread"], ["← / →", "before / after in an enlarged screenshot"], ["Esc", "close the panel"],
       ];
       const words = HELP_TERMS.map((k) => `<dt>${esc(TERMS[k].label)}</dt><dd>${esc(termText(k) ?? "")}</dd>`).join("");
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Help" style="width:min(540px,100%)"><div class="mh"><h3>Help</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Help" style="width:min(45rem,100%)"><div class="mh"><h3>Help</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
         <h4 class="hsec">Keyboard shortcuts</h4>
         <div class="keys">${K.map((r) => (r.length === 1 ? `<h5>${r[0]}</h5>` : `<span class="k"><kbd>${esc(r[0])}</kbd></span><span>${r[1]}</span>`)).join("")}</div>
-        <p class="mut" style="font-size:11.5px;margin:14px 0 0">Select text in the code to quote a precise passage.</p>
+        <p class="mut" style="font-size:0.9583rem;margin:1.1667rem 0 0">Select text in the code to quote a precise passage.</p>
         <details class="words"><summary>Words used in LoopReview</summary><dl>${words}</dl></details></div></div>`;
     } else if (S.modal === "pr" && S.pr) {
       const p = S.pr;
@@ -1439,29 +1439,29 @@ export function mountReview(
         const shared =
           "error" in sh
             ? `<div class="banner" style="--kc:var(--warning)"><b>Review not shared</b><span>${esc(sh.error)}. Share it again with "Sync" (or <code class="mono">lr sync</code>).</span></div>`
-            : `<p class="mut" style="font-size:12px">${sh.remote ? `Review pushed to ${esc(sh.remote)}.` : "Review saved locally (no origin remote)."}</p>`;
+            : `<p class="mut" style="font-size:1rem">${sh.remote ? `Review pushed to ${esc(sh.remote)}.` : "Review saved locally (no origin remote)."}</p>`;
         const link = /^https?:\/\//.test(p.created.url)
           ? `<a href="${esc(p.created.url)}" target="_blank" rel="noreferrer noopener">${esc(p.created.url)}</a>`
           : `<span class="mono">${esc(p.created.url || "(gh gave no URL)")}</span>`;
-        content = `<div class="banner" style="--kc:var(--success);margin-top:12px"><b>${p.created.existing ? "Pull request already open" : "Pull request created"}</b><span>${link}</span></div>${shared}
+        content = `<div class="banner" style="--kc:var(--success);margin-top:1rem"><b>${p.created.existing ? "Pull request already open" : "Pull request created"}</b><span>${link}</span></div>${shared}
           <div class="mf"><span class="sp"></span><button class="btn pri" data-act="close">Close</button></div>`;
       } else if (p.error && !p.preview) {
-        content = `<div class="banner" style="--kc:var(--destructive);margin-top:12px"><b>Cannot create the PR</b><span>${esc(p.error)}</span></div>
+        content = `<div class="banner" style="--kc:var(--destructive);margin-top:1rem"><b>Cannot create the PR</b><span>${esc(p.error)}</span></div>
           <div class="mf"><span class="sp"></span><button class="btn" data-act="close">Close</button></div>`;
       } else if (!p.preview) {
-        content = '<p class="mut" style="margin:14px 0">Preparing the preview…</p>';
+        content = '<p class="mut" style="margin:1.1667rem 0">Preparing the preview…</p>';
       } else {
         const pv = p.preview;
         content = `<div class="plabel">Command</div><pre class="prompt">${esc(pv.command)}</pre>
-          <div class="plabel">PR body</div><pre class="prompt" style="max-height:min(320px,40vh)">${esc(pv.body)}</pre>
-          ${pv.notPushed ? `<p class="mut" style="font-size:12px;margin:10px 0 0">The branch is pushed to origin first (${esc(pv.notPushed.replace(/:.*$/, ""))}).</p>` : ""}
-          ${p.error ? `<div class="banner" style="--kc:var(--destructive);margin-top:10px"><b>Failed</b><span>${esc(p.error)}</span></div>` : ""}
+          <div class="plabel">PR body</div><pre class="prompt" style="max-height:min(26.6667rem,40vh)">${esc(pv.body)}</pre>
+          ${pv.notPushed ? `<p class="mut" style="font-size:1rem;margin:0.8333rem 0 0">The branch is pushed to origin first (${esc(pv.notPushed.replace(/:.*$/, ""))}).</p>` : ""}
+          ${p.error ? `<div class="banner" style="--kc:var(--destructive);margin-top:0.8333rem"><b>Failed</b><span>${esc(p.error)}</span></div>` : ""}
           <div class="mf"><span class="hint" style="margin:0">Created with gh (GitHub CLI), then the review is shared.</span><span class="sp"></span><button class="btn" data-act="close">Cancel</button>
             <button class="btn pri" data-act="pr-create" ${S.acting ? "disabled" : ""}>${S.acting ? "Creating…" : pv.notPushed ? "Push and create PR" : "Create PR"}</button></div>`;
       }
       const keep = focusKey(el);
-      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Create the pull request" tabindex="-1" style="width:min(680px,100%)">
-        <div class="mh"><h3>Create the pull request</h3><span class="mut" style="font-size:12px">${esc(d.review.head)} → ${esc(d.review.base)}</span><button class="x" data-act="close" aria-label="Close">✕</button></div>
+      el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="Create the pull request" tabindex="-1" style="width:min(56.6667rem,100%)">
+        <div class="mh"><h3>Create the pull request</h3><span class="mut" style="font-size:1rem">${esc(d.review.head)} → ${esc(d.review.base)}</span><button class="x" data-act="close" aria-label="Close">✕</button></div>
         ${content}</div></div>`;
       focusModal(el, keep);
     } else if (S.modal === "lightbox" && S.lightbox) {
@@ -1478,7 +1478,7 @@ export function mountReview(
       el.innerHTML = `<div class="overlay" data-act="overlay"><div class="modal"><div class="mh"><h3>Edit the review</h3><button class="x" data-act="close" aria-label="Close">✕</button></div>
         <form id="editf"><label class="field">Title<input name="title" required value="${esc(r.title)}"></label>
         <label class="field">Description<textarea name="description">${esc(r.description)}</textarea></label>
-        <label class="field" style="max-width:220px">Maximum rounds per reviewer<input name="maxRounds" type="number" min="${r.maxRounds}" value="${r.maxRounds}" title="The round limit never goes down"></label>
+        <label class="field" style="max-width:18.3333rem">Maximum rounds per reviewer<input name="maxRounds" type="number" min="${r.maxRounds}" value="${r.maxRounds}" title="The round limit never goes down"></label>
         <div class="mf"><span class="sp"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn pri" type="submit">Save</button></div></form></div></div>`;
       $<HTMLFormElement>("#editf")!.addEventListener("submit", async (e) => {
         e.preventDefault();

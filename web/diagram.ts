@@ -1,7 +1,7 @@
 import dagre from "@dagrejs/dagre";
 import { isUnproven, kindOf } from "../src/core/diagrams.ts";
 import type { DiagramEdge, DiagramEvidence, DiagramKind, DiagramNode, DiagramStatus, Manifest, ManifestDiagram } from "../src/core/model.ts";
-import { esc } from "./util.ts";
+import { esc, UI_SCALE } from "./util.ts";
 
 export type DiagramMode = "changes" | "before" | "after";
 export const DIAGRAM_MODES: [DiagramMode, string][] = [
@@ -226,6 +226,7 @@ export function diagramSVG(L: DiagramLayout, o: SvgOptions): string {
         ${count ? `<g class="nb" transform="translate(${n.width - 2} 2)"><circle r="9"/><text dy="3.5">${count > 99 ? "99+" : count}</text></g>` : ""}</g>`;
     })
     .join("");
-  const size = o.zoom === null ? `style="width:100%;max-width:${L.width}px"` : `style="width:${o.zoom}px;max-width:none"`;
+  // At its natural size, a diagram is drawn at the UI scale, like the text around it.
+  const size = o.zoom === null ? `style="width:100%;max-width:${Math.round(L.width * UI_SCALE)}px"` : `style="width:${o.zoom}px;max-width:none"`;
   return `<svg class="dg" viewBox="0 0 ${L.width} ${L.height}" ${size} role="group" aria-label="Diagram" xmlns="http://www.w3.org/2000/svg"><defs>${defs}</defs>${edges}${nodes}</svg>`;
 }
