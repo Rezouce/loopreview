@@ -1888,11 +1888,14 @@ export function mountReview(
     const i = fs ? rowIndexAt(fs.rows, at) : -1;
     return fs && i >= 0 ? { f: fs.idx, i } : null;
   };
+  /** A line of the diff: a row of the unified layout, or one side of the side-by-side layout. */
+  const LINE_EL = ".row[data-f][data-i], .side[data-f][data-i]";
+  const lineEl = (f: number, i: number) => `.row[data-f="${f}"][data-i="${i}"], .side[data-f="${f}"][data-i="${i}"]`;
   function topRow(box: HTMLElement): Spot["row"] {
     const r = box.getBoundingClientRect();
     // The file's header is sticky at the top, and a banner or a fold can sit there: look lower for the first line.
     for (let dy = 4; dy < r.height / 2; dy += 16) {
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + dy)?.closest<HTMLElement>(".row[data-f][data-i]");
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + dy)?.closest<HTMLElement>(LINE_EL);
       const at = hit && box.contains(hit) ? lineOf({ f: Number(hit.dataset.f), i: Number(hit.dataset.i) }) : null;
       if (at) return { ...at, off: hit!.getBoundingClientRect().top - r.top };
     }
@@ -1934,7 +1937,7 @@ export function mountReview(
     }
     el.scrollTop = m.top;
     const top = m.row && el === diffEl ? placeOfLine(m.row) : null;
-    const row = top ? el.querySelector(`.row[data-f="${top.f}"][data-i="${top.i}"]`) : null;
+    const row = top ? el.querySelector(lineEl(top.f, top.i)) : null;
     if (row) scrollToEl(row, 0, false, m.row!.off);
     return true;
   }
