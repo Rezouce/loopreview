@@ -172,3 +172,14 @@ export function defaultSugg(m: WithRows, a: number, b: number): string {
   for (let i = a; i <= b; i++) if (m.rows[i]!.t !== "-") out.push(m.rows[i]!.text);
   return out.join("\n");
 }
+
+/** A line of a file's diff by its numbers, which hold when gaps are expanded or the rows rebuilt (a row's index does not). */
+export type LineAt = { path: string; o: number | null; n: number | null };
+
+export const lineAt = (path: string, r: Pick<Row, "o" | "n">): LineAt => ({ path, o: r.o, n: r.n });
+
+/** The index of the row at `at` in `rows`: the same old and new numbers, else the same new number; -1 when gone. */
+export function rowIndexAt(rows: readonly Pick<Row, "o" | "n">[], at: Pick<LineAt, "o" | "n">): number {
+  const i = rows.findIndex((r) => r.o === at.o && r.n === at.n);
+  return i >= 0 || at.n === null ? i : rows.findIndex((r) => r.n === at.n);
+}

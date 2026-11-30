@@ -4,7 +4,7 @@ import { evidenceCount, isUnproven } from "../src/core/diagrams.ts";
 import { componentFiles, diagramLayout, evidenceChip, evidenceHTML, kindLegend, nodeBadge } from "../web/architecture.ts";
 import { diagramSVG, edgePath, evidenceText, filterDiagram, layoutDiagram, layoutInput, nodeBox, nodeTypeText } from "../web/diagram.ts";
 import { canSlide, classifyRef, fingerprint, frameWidth, lightboxShots, mediaBodyBox, mediaBodyHTML, type MediaInfo, mediaLayout, NO_MEDIA_STATE } from "../web/overview.ts";
-import { canonicalHash, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
+import { canonicalHash, codeJump, DEFAULT_TAB, parseReviewHash, reviewHash, shownTab } from "../web/route.ts";
 import { REVIEW_TARGET, sameTarget, targetKey, targetShort, targetTab, unresolvedOn } from "../web/targets.ts";
 
 const diagram: ManifestDiagram = {
@@ -79,6 +79,35 @@ describe("UI: review URLs", () => {
     expect(parseReviewHash("#/p/ab12/r/3/history/c/ready")).toEqual({ pid: "ab12", id: 3, tab: "history" });
     expect(canonicalHash("#/p/ab12/r/3/history/c/ready")).toBe("#/p/ab12/r/3/history");
     expect(parseReviewHash("#/p/ab12/r/3/summary/c/%E0")).toEqual({ pid: "ab12", id: 3, tab: "summary" });
+  });
+
+  it("carries a jump inside the Code tab, so that Back returns before it", () => {
+    const line = reviewHash("ab12", 3, "code", { file: "tests/cli.test.ts", line: 198 });
+    expect(line).toBe("#/p/ab12/r/3/code/f/tests%2Fcli.test.ts/l/198");
+    expect(parseReviewHash(line)).toEqual({ pid: "ab12", id: 3, tab: "code", file: "tests/cli.test.ts", line: 198 });
+    expect(canonicalHash(line)).toBeNull();
+    const thread = reviewHash("ab12", 3, "code", { thread: 12 });
+    expect(thread).toBe("#/p/ab12/r/3/code/t/12");
+    expect(parseReviewHash(thread)).toEqual({ pid: "ab12", id: 3, tab: "code", thread: 12 });
+    // A thread jump keeps the breadcrumb it was made under.
+    const both = reviewHash("ab12", 3, "code", { component: "ready", file: "a.ts", thread: 4 });
+    expect(parseReviewHash(both)).toEqual({ pid: "ab12", id: 3, tab: "code", component: "ready", file: "a.ts", thread: 4 });
+    // A line needs its file, and a jump belongs to the Code tab.
+    expect(reviewHash("ab12", 3, "code", { line: 5 })).toBe("#/p/ab12/r/3/code");
+    expect(reviewHash("ab12", 3, "summary", { file: "a.ts", line: 5, thread: 2 })).toBe("#/p/ab12/r/3/summary");
+    expect(parseReviewHash("#/p/ab12/r/3/history/t/2")).toEqual({ pid: "ab12", id: 3, tab: "history" });
+    expect(canonicalHash("#/p/ab12/r/3/code/f/a.ts/l/0")).toBe("#/p/ab12/r/3/code/f/a.ts");
+  });
+
+  it("tells a jump from a breadcrumb", () => {
+    expect(codeJump("code", { file: "a.ts", line: 9 })).toEqual({ file: "a.ts", line: 9 });
+    expect(codeJump("code", { file: "a.ts" })).toEqual({ file: "a.ts" });
+    expect(codeJump("code", { thread: 7, component: "ready", file: "a.ts" })).toEqual({ thread: 7 });
+    // The breadcrumb's file alone is the breadcrumb; a line in it is a jump.
+    expect(codeJump("code", { component: "ready", file: "a.ts" })).toBeNull();
+    expect(codeJump("code", { component: "ready", file: "a.ts", line: 3 })).toEqual({ file: "a.ts", line: 3 });
+    expect(codeJump("code", {})).toBeNull();
+    expect(codeJump("summary", { file: "a.ts", line: 9 })).toBeNull();
   });
 
   it("writes the URL and picks the default tab", () => {
