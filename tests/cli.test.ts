@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main, parseAgent } from "../src/cli/main.ts";
+import { CRITERIA } from "../src/core/model.ts";
 import { fakeLaunch, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -37,7 +38,7 @@ describe("lr", () => {
 
     const one = await lr("eval", "--manifest", "manifest.json", "--one-agent", "--runner", "codex", "--model", "o3", "--json");
     expect(one.launch.calls.map((c) => [c.runner, c.model])).toEqual([["codex", "o3"]]);
-    expect(JSON.parse(one.out).agents[0].criteria).toHaveLength(6);
+    expect(JSON.parse(one.out).agents[0].criteria).toHaveLength(CRITERIA.length);
 
     expect((await lr("list")).out).toMatch(/#2 {2}feature → main {2}done/);
     expect((await lr("show", "1")).out).toContain("Evaluation #1");
@@ -59,10 +60,41 @@ describe("lr", () => {
   });
 
   it("reads --agent specs and refuses bad ones", () => {
-    expect(parseAgent("codex:o3=bugs,security")).toEqual({ runner: "codex", model: "o3", criteria: ["bugs", "security"] });
-    expect(parseAgent("claude=intent")).toEqual({ runner: "claude", model: null, criteria: ["intent"] });
+    expect(parseAgent("codex:o3=bugs,security")).toEqual({ runner: "codex", model: "o3", effort: null, criteria: ["bugs", "security"] });
+    expect(parseAgent("claude=intent")).toEqual({ runner: "claude", model: null, effort: null, criteria: ["intent"] });
+    expect(parseAgent("claude:opus@max=bugs")).toEqual({ runner: "claude", model: "opus", effort: "max", criteria: ["bugs"] });
+    expect(parseAgent("codex@high=bugs")).toEqual({ runner: "codex", model: null, effort: "high", criteria: ["bugs"] });
     expect(() => parseAgent("claude")).toThrow(/Invalid/);
     expect(() => parseAgent("claude=speed")).toThrow(/Unknown criterion/);
+  });
+
+  it("prepares an evaluation for a human, then waits for it, or runs it from the terminal", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    const prepared = await lr("prepare", "--manifest", "manifest.json");
+    expect(prepared.code).toBe(0);
+    expect(prepared.out).toContain("Evaluation #1 prepared: http://127.0.0.1:4747/#/p/");
+    expect(prepared.launch.calls).toHaveLength(0);
+    expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
+
+    // lr wait gives up when nobody starts it in time.
+    let out = "";
+    let err = "";
+    const waitIo = { cwd: repo.dir, env: { LR_HOME: home }, out: (s: string) => (out += s), err: (s: string) => (err += s), pollMs: 5 };
+    expect(await main(["wait", "1", "--timeout", "0.0001"], waitIo)).toBe(3);
+    expect(err).toContain("still waiting for its agents");
+
+    const run = await lr("run", "1", "--agent", "claude:opus@max=bugs", "--agent", "codex=security");
+    expect(run.code).toBe(0);
+    expect(run.launch.calls.map((c) => [c.runner, c.model, c.effort])).toEqual([["claude", "opus", "max"], ["codex", null, null]]);
+    expect(run.out).toContain("agent a1 (claude opus effort max, bugs): done");
+    expect((await lr("run", "1", "--criteria", "bugs")).err).toContain("already has its agents");
+
+    out = "";
+    expect(await main(["wait", "1"], waitIo)).toBe(0);
+    expect(out).toContain("Evaluation #1: feature → main (done)");
+    expect((await lr("run", "1", "--effort", "huge")).err).toMatch(/already has its agents|Unknown reasoning level/);
   });
 
   it("prints its usage", async () => {

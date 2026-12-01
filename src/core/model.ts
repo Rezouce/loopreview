@@ -9,7 +9,7 @@ export class LrError extends Error {
   }
 }
 
-export type CriterionId = "intent" | "quality" | "approach" | "bugs" | "regressions" | "security";
+export type CriterionId = "intent" | "quality" | "approach" | "bugs" | "regressions" | "security" | "tests";
 
 export interface Criterion {
   id: CriterionId;
@@ -26,43 +26,71 @@ export const CRITERIA: Criterion[] = [
     id: "intent",
     name: "Does the job",
     question: "Does the code do what it is supposed to do?",
-    guide:
-      "Compare the change with the stated intent (feature, bug fix…). Check that every part of the intent is implemented, that edge cases of the intent are handled, and that nothing unrelated slipped in. A part that does not serve the intent, or serves it wrongly, scores low.",
+    guide: `Compare the change with the stated intent (feature, bug fix…) and the owner's proofs.
+- List what the intent asks for, and find where the change does each thing. A requirement with no code is a finding with part null.
+- Replay the proofs: run the test on the branch (and on the base when it claims to fail there), run the command, compare the screenshots with the code.
+- Try the main path and its edge cases for real when the project lets you (a script, the CLI, a test you write in your checkout).
+- A part that does not serve the intent, serves it wrongly, or slipped in unrelated, scores low.`,
   },
   {
     id: "quality",
     name: "Code quality",
     question: "Is the code understandable, well structured and in line with best practices?",
-    guide:
-      "Judge readability (names, size of functions, comments where needed), structure (responsibilities, coupling, duplication, fit with the existing architecture and conventions of the project) and best practices of the language and framework. Do not score a part low for style nits alone.",
+    guide: `Read the changed code as its next maintainer.
+- Names say what things are; functions do one thing and stay short; comments explain why, not what.
+- Responsibilities sit in the right module; no duplication of code that already exists in the project (search for it); coupling stays low.
+- The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
+- Run the project's linters and type checker when it has them.
+- Do not score a part low for a style nit alone.`,
   },
   {
     id: "approach",
     name: "Best approach",
     question: "Is this the best implementation we could have made?",
-    guide:
-      "Look for a simpler, more robust or more efficient way to reach the same result: an existing helper or library in the project, a better data structure, an approach with fewer moving parts. A part scores low when a clearly better approach exists; say which one.",
+    guide: `Ask whether a simpler, more robust or more efficient way reaches the same result.
+- Search the project and its dependencies for a helper, a library or a pattern that already does the job.
+- Look at the data structures, the algorithms and their cost on realistic sizes; the number of moving parts; what the design makes hard later.
+- Judge the owner's decisions: is the choice right, and does the reason hold?
+- A part scores low only when a clearly better approach exists: name it, and say what it gains.`,
   },
   {
     id: "bugs",
     name: "No new bugs",
     question: "Does the change introduce bugs?",
-    guide:
-      "Look for logic errors, wrong conditions, off-by-one errors, unhandled errors and null values, race conditions, resource leaks, wrong types or units. Trace the data through the changed code. A part scores low when it is likely to misbehave for a realistic input.",
+    guide: `Hunt for inputs and situations where the new code misbehaves.
+- Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
+- Check conditions and boundaries (off-by-one, inclusive/exclusive), error handling, resource cleanup, async ordering and races, types and units.
+- When you suspect a bug, prove it: write a quick test or script in your checkout and run it. Say what you ran and what it printed.
+- A part scores low when it is likely to misbehave for a realistic input.`,
   },
   {
     id: "regressions",
     name: "No regressions",
     question: "Does the change break something that used to work?",
-    guide:
-      "Find the callers and users of what changed (search the repository) and check they still work: changed signatures, behaviour, defaults, removed code, data formats, configuration. Check whether tests cover the change. A part scores low when existing behaviour is likely to break.",
+    guide: `Look for what worked on the base and may not work any more.
+- Find every caller and user of what changed (search the repository): changed signatures, behaviour, defaults, removed code, data formats, configuration, CLI flags, routes.
+- Run the project's whole test suite and its build; compare with the base when something fails (git stash, or a second worktree of the base).
+- A removal the task asks for is not a regression; an unasked one is.
+- A part scores low when existing behaviour is likely to break.`,
   },
   {
     id: "security",
     name: "Security",
     question: "Does the change introduce security holes?",
-    guide:
-      "Look for injection (SQL, shell, HTML), missing authorization or validation, secrets in code, unsafe deserialization, path traversal, SSRF, weak crypto, sensitive data in logs, and risky new dependencies. A part with no security impact scores 10.",
+    guide: `Look at every place where data the code does not control comes in or goes out.
+- Injection (SQL, shell, HTML, paths), missing authorization or validation, secrets in code or logs, unsafe deserialization, SSRF, weak crypto, risky new dependencies, unsafe defaults.
+- Follow untrusted input from where it enters to where it is used; try a malicious value when you can run the code.
+- A part with no security impact scores 10.`,
+  },
+  {
+    id: "tests",
+    name: "Tested",
+    question: "Is the change covered by meaningful tests?",
+    guide: `Check that the tests would catch the change breaking.
+- For each part, find the tests that exercise it (search by name, run the suite with coverage when the project supports it, e.g. vitest --coverage, pytest --cov, go test -cover).
+- New behaviour needs tests of its main path, its edge cases and its error paths; a bug fix needs a test that fails without the fix.
+- A test must assert something that matters: a test that would still pass with the code broken counts as missing.
+- Score each part by how well tests cover it: an untested part with logic scores low, plain wiring or text needs little. Missing tests for the change as a whole are findings with part null.`,
   },
 ];
 
@@ -76,11 +104,19 @@ export const RUNNERS: { id: RunnerId; name: string }[] = [
 ];
 
 /** One agent of an evaluation, as asked when the evaluation was created. */
+/** The reasoning levels each runner accepts (claude --effort, codex model_reasoning_effort). */
+export const EFFORTS: Record<RunnerId, string[]> = {
+  claude: ["low", "medium", "high", "xhigh", "max"],
+  codex: ["minimal", "low", "medium", "high", "xhigh"],
+};
+
 export interface AgentSpec {
   id: string;
   runner: RunnerId;
   /** Model passed to the runner (`--model`); null uses the runner's default. */
   model: string | null;
+  /** Reasoning level passed to the runner; null uses the runner's default. Absent before it existed. */
+  effort?: string | null;
   criteria: CriterionId[];
 }
 
@@ -213,7 +249,8 @@ export interface EvaluationSummary {
   headSha: string;
   intent: string;
   createdAt: string;
-  status: "running" | "done" | "failed";
+  /** "draft": prepared by the owner, waiting for a human to choose the agents and start it. */
+  status: "draft" | "running" | "done" | "failed";
   /** The agents' overall score per criterion (the lowest when several agents score one). */
   scores: Partial<Record<CriterionId, number>>;
 }

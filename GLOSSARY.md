@@ -7,12 +7,13 @@ colours on the code.
 
 **Evaluation**:
 One run of agents on a branch compared to a base branch, at fixed commits. It has a number (`#3`)
-local to the repository.
+local to the repository. The owner prepares it; until a human chooses its agents and starts
+it, it is **waiting for its agents**.
 _Avoid_: review, analysis
 
 **Criterion**:
 One thing an evaluation checks: does the job, code quality, best approach, no new bugs, no
-regressions, security.
+regressions, security, tested.
 _Avoid_: axis, dimension, check
 
 **Intent**:
@@ -38,7 +39,7 @@ The top of an evaluation: the owner's proofs and the project checks, with the ag
 
 **Agent**:
 One headless run of an agent CLI (Claude Code or Codex) that evaluates the change on one or more
-criteria. It is numbered in its evaluation (`a1`, `a2`…).
+criteria, with its model and reasoning level. It is numbered in its evaluation (`a1`, `a2`…).
 _Avoid_: reviewer, bot
 
 **Runner**:
@@ -60,3 +61,6 @@ _Avoid_: issue, comment, remark
 
 **Lens**:
 Which scores colour the code: one criterion, or all of them (the lowest).
+
+**Summary**, **Code**:
+The two pages of an evaluation: what was asked and found, and the diff coloured by score.

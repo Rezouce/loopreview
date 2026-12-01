@@ -1,11 +1,10 @@
 // The agent skills that come with lr, copied where every harness looks for them:
 // .claude/skills (Claude Code) and .agents/skills (Codex, Gemini CLI, OpenCode, Cursor…).
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { LrError } from "./model.ts";
-import { configDir } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 
 export const SKILLS = ["loopreview"];
@@ -47,23 +46,6 @@ export function installSkills(targets: string[], src = skillsSource()): Installe
     }
   }
   return { targets, written, removed };
-}
-
-/** Where the skills were installed before, so that an update reinstalls them there. */
-export function rememberedTargets(env: Record<string, string | undefined>): string[] {
-  try {
-    const d = JSON.parse(readFileSync(join(configDir(env), "skills.json"), "utf8")) as { targets?: unknown };
-    return Array.isArray(d.targets) ? d.targets.filter((t): t is string => typeof t === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-export function rememberTargets(env: Record<string, string | undefined>, targets: string[]): void {
-  const all = [...new Set([...rememberedTargets(env), ...targets])];
-  const dir = configDir(env);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "skills.json"), JSON.stringify({ targets: all }, null, 1));
 }
 
 export const defaultHome = () => homedir();

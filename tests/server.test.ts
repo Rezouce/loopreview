@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,9 @@ afterEach(async () => {
 async function start() {
   repo = featureRepo();
   home = mkdtempSync(join(tmpdir(), "lr-home-"));
-  local = createServer({ projects: new Projects(home), webDir: null, launch: fakeLaunch(), watch: false });
+  const web = mkdtempSync(join(tmpdir(), "lr-web-"));
+  writeFileSync(join(web, "index.html"), "<!doctype html>");
+  local = createServer({ projects: new Projects(home), webDir: web, launch: fakeLaunch(), watch: false });
   port = await listen(local.server, 0);
 }
 
@@ -87,6 +89,31 @@ describe("server", () => {
     const bad = await api("POST", `/projects/${pid}/evals`, { base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], manifest: { risks: [{}] } });
     expect(bad.status).toBe(400);
     expect(bad.body.error).toContain("risks[0].text");
+  });
+
+  it("prepares an evaluation without agents, then starts it with the agents chosen on its page", async () => {
+    await start();
+    const { body: added } = await api("POST", "/projects", { path: repo.dir });
+    const pid = added.project.id;
+    const created = await api("POST", `/projects/${pid}/evals`, { base: "main", head: "feature", manifest: MANIFEST });
+    expect(created.body).toEqual({ id: 1 });
+    await local.idle();
+    const { body: list } = await api("GET", `/projects/${pid}/evals`);
+    expect(list.evaluations[0].status).toBe("draft");
+
+    const bad = await api("POST", `/projects/${pid}/evals/1/start`, { agents: [{ runner: "claude", effort: "huge", criteria: ["bugs"] }] });
+    expect(bad.status).toBe(400);
+    expect((await api("POST", `/projects/${pid}/evals/1/start`, { agents: [{ runner: "claude", model: "opus", effort: "max", criteria: ["bugs"] }] })).status).toBe(200);
+    await local.idle();
+    const { body: view } = await api("GET", `/projects/${pid}/evals/1`);
+    expect(view.evaluation.agents[0]).toMatchObject({ model: "opus", effort: "max", status: "done" });
+    expect((await api("POST", `/projects/${pid}/evals/1/start`, { agents: [{ runner: "claude", criteria: ["bugs"] }] })).status).toBe(409);
+  });
+
+  it("survives a malformed URL", async () => {
+    await start();
+    expect((await fetch(`http://127.0.0.1:${port}/%E0`)).status).toBe(400);
+    expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(200);
   });
 
   it("answers errors with their status", async () => {

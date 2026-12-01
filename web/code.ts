@@ -1,0 +1,234 @@
+// The Code page of an evaluation: the diff as in a pull request, each part on a background coloured
+// by its score, findings under the lines they point at. Nothing is folded unless asked; deleted and
+// generated files are hidden by default, and any file can be hidden from the list.
+
+import { CRITERIA, type DiffLine } from "../src/core/model.ts";
+import { partRange } from "../src/core/parts.ts";
+import { MAX_SCORE, findingCovers, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
+import { api } from "./api.ts";
+import { critName, findingBox, pageHead, scoreFiles, store, type Scored } from "./evaluation.ts";
+import { badge, esc, hl, plural, scoreVar, toast } from "./util.ts";
+
+/** Files hidden until the reader shows them: they add nothing to judge. */
+export const hiddenByDefault = (f: Scored["file"]) => f.skipped === "deleted" || f.skipped === "generated" || f.skipped === "binary";
+
+export interface CodeOptions {
+  lens: Lens;
+  fold: boolean;
+  foldAt: number;
+  weakOnly: boolean;
+  weakAt: number;
+  /** Files the reader showed or hid by hand, by path. */
+  shown: Map<string, boolean>;
+}
+
+export function visibleFiles(files: Scored[], o: CodeOptions): Scored[] {
+  return files.filter((f) => {
+    const byHand = o.shown.get(f.file.path);
+    if (byHand !== undefined) return byHand;
+    if (hiddenByDefault(f.file)) return false;
+    return !o.weakOnly || (f.score !== null && f.score < o.weakAt);
+  });
+}
+
+function line(l: DiffLine, path: string, score: number | null): string {
+  const cls = l.t === "+" ? "add" : l.t === "-" ? "del" : "ctx";
+  const tint = l.t === " " ? "" : ` style="${scoreVar(score)}"`;
+  return `<div class="ln ${cls}${l.t !== " " && score !== null ? " scored" : ""}"${tint}><span class="no">${l.o ?? ""}</span><span class="no">${l.n ?? ""}</span><span class="sg">${l.t === " " ? "" : l.t}</span><span class="tx">${hl(l.text, path, null) || " "}</span></div>`;
+}
+
+function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria: string[], open: Set<string>): string {
+  const head = `<div class="file-h"><span class="file-badge">${f.file.skipped ? "" : badge(f.score)}</span><b class="mono path">${esc(f.file.path)}</b>
+    ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span>
+    <button class="btn sm ghost" data-act="hide-file" data-path="${esc(f.file.path)}" title="Hide this file">Hide</button></div>`;
+  if (f.file.skipped)
+    return `<div class="file" id="file-${f.index}">${head}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : f.file.skipped === "deleted" ? `Deleted file, ${f.file.deletions} lines` : "Generated file"}: not scored.</div></div>`;
+  const parts = f.parts
+    .map(({ part, score, notes }) => {
+      const r = partRange(part);
+      const where = `${r.side === "new" ? "lines" : "removed lines"} ${r.start}–${r.end}`;
+      const pFindings = all.filter((x) => x.part === part.id && (o.lens === "all" || x.criterion === o.lens));
+      if (o.fold && score !== null && score >= o.foldAt && !open.has(part.id) && !pFindings.some((x) => x.score < o.foldAt))
+        return `<button class="part folded" id="part-${part.id}" data-act="unfold" data-part="${part.id}" style="${scoreVar(score)}">${badge(score, "s")}<span class="mono">${esc(where)}</span><span class="mut">${plural(part.lines.length, "line")} · show</span></button>`;
+      const chips = criteria
+        .map((c) => {
+          const s = partScore(notes, c as Lens);
+          return `<span class="chip sc-chip" style="${scoreVar(s)}">${esc(critName(c))} <b>${s ?? "–"}</b></span>`;
+        })
+        .join("");
+      const placed = new Set<FindingRef>();
+      const rows = part.lines
+        .map((l) => {
+          const html = line(l, part.path, lineScore(score, part, l, all, o.lens));
+          const end = pFindings.filter((x) => !placed.has(x) && x.lineStart !== null && findingCovers({ ...x, lineStart: x.lineEnd ?? x.lineStart }, part, l));
+          end.forEach((x) => placed.add(x));
+          return html + end.map((x) => `<div class="inline-f">${findingBox(x)}</div>`).join("");
+        })
+        .join("");
+      const rest = pFindings.filter((x) => !placed.has(x));
+      const noteList = notes.filter((n) => (o.lens === "all" || n.criterion === o.lens) && n.note && n.score < MAX_SCORE).sort((a, b) => a.score - b.score);
+      return `<div class="part" id="part-${part.id}" style="${scoreVar(score)}">
+        <div class="part-h">${badge(score, "s")}<span class="mono">${esc(where)}</span>${chips}
+          ${open.has(part.id) && o.fold ? `<span class="sp"></span><button class="btn sm ghost" data-act="fold" data-part="${part.id}">Fold</button>` : ""}</div>
+        <div class="code"><div class="rows">${rows}</div></div>
+        ${rest.length ? `<div class="part-f">${rest.map((x) => findingBox(x)).join("")}</div>` : ""}
+        ${noteList.length ? `<div class="notes">${noteList.map((n) => `<div class="note">${badge(n.score, "s")}<span class="chip">${esc(critName(n.criterion))}</span>${esc(n.note)}</div>`).join("")}</div>` : ""}
+      </div>`;
+    })
+    .join("");
+  return `<div class="file" id="file-${f.index}">${head}${parts}</div>`;
+}
+
+/** The part or file at the top of the screen, and where it is, to put it back there after a redraw. */
+function anchor(): { id: string; top: number } | null {
+  const bar = document.querySelector(".toolbar")?.getBoundingClientRect().bottom ?? 0;
+  // The first part whose top shows under the toolbar: a part above it, or the file holding them,
+  // change height with the lens. Else the part that covers the top of the screen.
+  const parts = [...document.querySelectorAll<HTMLElement>(".files .part")];
+  const el = parts.find((p) => p.getBoundingClientRect().top >= bar - 4) ?? parts.find((p) => p.getBoundingClientRect().bottom > bar);
+  return el ? { id: el.id, top: el.getBoundingClientRect().top } : null;
+}
+
+export async function renderCode(app: HTMLElement, pid: string, id: number, target: string | null): Promise<() => void> {
+  const o: CodeOptions = {
+    lens: store.get("lens", "all") as Lens,
+    fold: store.get("fold", "0") === "1",
+    foldAt: Number(store.get("foldAt", "9")),
+    weakOnly: store.get("weakOnly", "0") === "1",
+    weakAt: Number(store.get("weakAt", "8")),
+    shown: new Map(),
+  };
+  const open = new Set<string>();
+  let [project, view] = await Promise.all([api.project(pid), api.evaluation(pid, id)]);
+  document.title = `#${id} ${view.evaluation.head} · Code · LoopReview`;
+
+  const draw = (keep = true) => {
+    const at = keep ? anchor() : null;
+    const y = window.scrollY;
+    const e = view.evaluation;
+    const asked = lensCriteria(e, "all");
+    if (o.lens !== "all" && !asked.includes(o.lens)) o.lens = "all";
+    const all = findings(e);
+    const files = scoreFiles(view, o.lens);
+    const visible = visibleFiles(files, o);
+    const shownSet = new Set(visible.map((f) => f.index));
+    const hiddenDefault = files.filter((f) => hiddenByDefault(f.file) && !shownSet.has(f.index)).length;
+    const hidden = files.length - visible.length;
+    const criteria = lensCriteria(e, o.lens);
+
+    const lensBar = asked.length
+      ? `<div class="lens" role="group" aria-label="Colour the code by">
+          <button class="seg${o.lens === "all" ? " on" : ""}" data-act="lens" data-lens="all">All criteria</button>
+          ${CRITERIA.filter((c) => asked.includes(c.id))
+            .map((c) => `<button class="seg${o.lens === c.id ? " on" : ""}" data-act="lens" data-lens="${c.id}">${esc(c.name)}</button>`)
+            .join("")}
+        </div>`
+      : `<span class="mut">No agent has scored this evaluation yet.</span>`;
+    const num = (act: string, value: number) => `<input type="number" class="num" min="0" max="${MAX_SCORE}" value="${value}" data-act="${act}" aria-label="Score">`;
+    const nav = files
+      .map(
+        (f) => `<label class="nav-f${shownSet.has(f.index) ? "" : " off"}">
+          <input type="checkbox" data-act="show-file" data-path="${esc(f.file.path)}"${shownSet.has(f.index) ? " checked" : ""} aria-label="Show ${esc(f.file.path)}">
+          ${f.file.skipped ? `<span class="sc s skip">·</span>` : badge(f.score, "s")}
+          <a href="#" class="nav-p" data-act="goto-file" data-file="${f.index}" title="${esc(f.file.path)}">${esc(f.file.path)}</a></label>`,
+      )
+      .join("");
+
+    app.innerHTML = `${pageHead(project, view, "code")}
+    <main class="page wide codepage">
+      <div class="toolbar">${lensBar}<span class="sp"></span>
+        <label class="check"><input type="checkbox" data-act="fold" ${o.fold ? "checked" : ""}> Fold parts scored ≥ ${num("fold-at", o.foldAt)}</label>
+        <label class="check"><input type="checkbox" data-act="weak-only" ${o.weakOnly ? "checked" : ""}> Only files below ${num("weak-at", o.weakAt)}</label>
+        <span class="legend" aria-hidden="true"><span>0</span><span class="grad"></span><span>${MAX_SCORE}</span></span></div>
+      <div class="codegrid">
+        <details class="nav" open><summary>${plural(files.length, "file")}${hidden ? ` · ${hidden} hidden` : ""}</summary>
+          <div class="nav-acts"><button class="btn sm ghost" data-act="show-all">Show all</button><button class="btn sm ghost" data-act="reset-files">Default</button></div>
+          <div class="nav-l">${nav}</div></details>
+        <div class="files">
+          ${hiddenDefault ? `<div class="hidden-note mut">${plural(hiddenDefault, "deleted or generated file")} hidden. <button class="linkbtn" data-act="show-skipped">Show them</button></div>` : ""}
+          ${visible.map((f) => fileHTML(f, all, o, criteria, open)).join("") || `<div class="empty">No file to show.</div>`}
+        </div>
+      </div>
+    </main>`;
+    const el = at && document.getElementById(at.id);
+    if (el) window.scrollBy(0, el.getBoundingClientRect().top - at.top);
+    else if (keep) window.scrollTo(0, y);
+  };
+
+  const goto = (el: Element | null) => {
+    if (!el) return;
+    el.scrollIntoView({ block: "start" });
+    window.scrollBy(0, -((document.querySelector(".toolbar")?.getBoundingClientRect().bottom ?? 0) + 8));
+    el.classList.add("flash");
+    setTimeout(() => el.classList.remove("flash"), 1400);
+  };
+
+  const reveal = (part: string) => {
+    const file = view.files.find((f) => f.parts.some((p) => p.id === part));
+    if (file) o.shown.set(file.path, true);
+    open.add(part);
+  };
+
+  app.onclick = (ev) => {
+    const b = (ev.target as HTMLElement).closest<HTMLElement>("[data-act]");
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === "lens") {
+      o.lens = b.dataset.lens as Lens;
+      store.set("lens", o.lens);
+      draw();
+    } else if (act === "unfold" || act === "fold") {
+      if (b.tagName === "INPUT") return;
+      if (act === "unfold") open.add(b.dataset.part!);
+      else open.delete(b.dataset.part!);
+      draw();
+    } else if (act === "goto-file") {
+      ev.preventDefault();
+      goto(document.getElementById(`file-${b.dataset.file}`));
+    } else if (act === "hide-file") {
+      o.shown.set(b.dataset.path!, false);
+      draw();
+    } else if (act === "show-all") {
+      for (const f of view.files) o.shown.set(f.path, true);
+      draw();
+    } else if (act === "reset-files") {
+      o.shown.clear();
+      draw();
+    } else if (act === "show-skipped") {
+      for (const f of view.files) if (hiddenByDefault(f)) o.shown.set(f.path, true);
+      draw();
+    }
+  };
+  app.onchange = (ev) => {
+    const t = ev.target as HTMLInputElement;
+    const act = t.dataset.act;
+    if (act === "fold") {
+      o.fold = t.checked;
+      store.set("fold", o.fold ? "1" : "0");
+    } else if (act === "fold-at" || act === "weak-at") {
+      const v = Math.max(0, Math.min(MAX_SCORE, Math.round(Number(t.value))));
+      if (!Number.isFinite(v)) return;
+      if (act === "fold-at") store.set("foldAt", String((o.foldAt = v)));
+      else store.set("weakAt", String((o.weakAt = v)));
+    } else if (act === "weak-only") {
+      o.weakOnly = t.checked;
+      store.set("weakOnly", o.weakOnly ? "1" : "0");
+    } else if (act === "show-file") o.shown.set(t.dataset.path!, t.checked);
+    else return;
+    draw();
+  };
+
+  if (target) reveal(target);
+  draw(false);
+  if (target) goto(document.getElementById(`part-${target}`));
+  else window.scrollTo(0, 0);
+
+  return async () => {
+    try {
+      view = await api.evaluation(pid, id);
+      draw();
+    } catch (e) {
+      toast((e as Error).message, true);
+    }
+  };
+}

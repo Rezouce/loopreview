@@ -9,6 +9,7 @@ import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
 import {
   CRITERION_IDS,
+  EFFORTS,
   LrError,
   RUNNERS,
   type Agent,
@@ -31,6 +32,7 @@ import { DEFAULT_TIMEOUT_MS, type Launch } from "./runner.ts";
 export interface NewAgent {
   runner: RunnerId;
   model?: string | null;
+  effort?: string | null;
   criteria: CriterionId[];
 }
 
@@ -38,7 +40,8 @@ export interface NewEvaluation {
   base: string;
   head: string;
   intent?: string;
-  agents: NewAgent[];
+  /** The agents to run; none prepares the evaluation, for a human to choose them and start it. */
+  agents?: NewAgent[];
   createdBy: string;
   /** The owner's manifest, as written (checked here). */
   manifest?: unknown;
@@ -166,7 +169,7 @@ export class Evals {
     const baseSha = g.diffBase(this.root, base, headSha);
     if (!baseSha) throw new LrError(`${head} and ${base} share no history.`);
     if (baseSha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
-    const agents = validateAgents(input.agents);
+    const agents = input.agents?.length ? validateAgents(input.agents) : [];
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: at least one proof that the change works (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
@@ -239,8 +242,10 @@ ${formatIssues(issues)}`);
     return file;
   }
 
-  /** The earlier evaluations of the same branch against the same base that agents finished, oldest first. */
+  /** The earlier evaluations of the same branch against the same base that agents finished, oldest first; none for a detached HEAD. */
   earlier(e: EvaluationSpec): Evaluation[] {
+    // A detached HEAD or a commit is no branch: two evaluations of "HEAD" may be about unrelated work.
+    if (!g.revParse(this.root, `refs/heads/${e.head}`)) return [];
     return this.list()
       .filter((x) => x.id < e.id && x.head === e.head && x.base === e.base && x.agents.some((a) => a.status === "done" && a.result))
       .sort((a, b) => a.id - b.id);
@@ -279,8 +284,18 @@ ${formatIssues(issues)}`);
   }
 
   /** Runs the agents (all by default) at the same time, and resolves once they all ended. */
+  /** Sets the agents of a prepared evaluation, before it runs. */
+  setAgents(id: number, agents: NewAgent[]): Evaluation {
+    const e = this.get(id);
+    if (e.agents.length) throw new LrError(`Evaluation #${id} already has its agents.`, 409);
+    const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"))!;
+    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: validateAgents(agents) });
+    return this.get(id);
+  }
+
   async run(id: number, opts: RunOptions, only?: string[]): Promise<Evaluation> {
     const e = this.get(id);
+    if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`, 409);
     const agents = e.agents.filter((a) => !only || only.includes(a.id));
     const busy = agents.find((a) => a.status === "running" || a.status === "queued");
     if (busy && only) throw new LrError(`Agent ${busy.id} is already running.`, 409);
@@ -332,6 +347,7 @@ ${formatIssues(issues)}`);
       const res = await opts.launch({
         runner: a.runner,
         model: a.model,
+        effort: a.effort ?? null,
         cwd: tree,
         attachments: stored.length ? this.filesDir(e.id) : null,
         images: stored.filter((f) => IMAGE_EXT.includes(extOf(f))),
@@ -394,7 +410,9 @@ export function validateAgents(agents: NewAgent[]): AgentSpec[] {
     for (const c of criteria) {
       if (!CRITERION_IDS.includes(c)) throw new LrError(`Unknown criterion: ${c}`);
     }
-    return { id: `a${i + 1}`, runner: a.runner, model: a.model?.trim() || null, criteria: CRITERION_IDS.filter((c) => criteria.includes(c)) };
+    const effort = a.effort?.trim() || null;
+    if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
+    return { id: `a${i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: CRITERION_IDS.filter((c) => criteria.includes(c)) };
   });
 }
 

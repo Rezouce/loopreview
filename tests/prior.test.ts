@@ -62,3 +62,15 @@ describe("earlier evaluations", () => {
     expect(out.slice(out.indexOf("### Evaluation #3"))).toContain("ddd");
   });
 });
+
+describe("earlier evaluations of a detached HEAD", () => {
+  it("are not mixed up: a head that is not a branch has no history", async () => {
+    repo = featureRepo();
+    repo.git("checkout", "-q", "--detach", "feature");
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "HEAD", agents, createdBy: "me", manifest: MANIFEST });
+    await evals.run(first.id, { launch: fakeLaunch() });
+    const second = evals.create({ base: "main", head: "HEAD", agents, createdBy: "me", manifest: MANIFEST });
+    expect(evals.prior(second)).toEqual([]);
+  });
+});

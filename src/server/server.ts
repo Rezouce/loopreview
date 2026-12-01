@@ -91,7 +91,9 @@ export function createServer(opts: ServerOptions): LocalServer {
     if (opts.watch !== false) {
       try {
         mkdirSync(e.dir, { recursive: true });
-        watchers.set(pid, watch(e.dir, { recursive: true }, () => notify(pid)));
+        // State and spec files only: an agent's log grows line by line, and its work folder churns.
+        const relevant = (file: string | null) => !file || /\.json$/.test(file);
+        watchers.set(pid, watch(e.dir, { recursive: true }, (_ev, file) => relevant(file ? String(file) : null) && notify(pid)));
       } catch {}
     }
     return e;
@@ -183,8 +185,21 @@ export function createServer(opts: ServerOptions): LocalServer {
           manifest: b?.manifest ?? undefined,
           manifestDir: e.root,
         });
-        start(pid, e, created.id);
+        // Without agents, the evaluation waits for a human to choose them on its page.
+        if (created.agents.length) start(pid, e, created.id);
         return { id: created.id };
+      },
+    ],
+    [
+      "POST",
+      /^\/projects\/(\w+)\/evals\/(\d+)\/start$/,
+      (m, b) => {
+        const e = evalsOf(m[1]!);
+        const id = Number(m[2]);
+        e.setAgents(id, (Array.isArray(b?.agents) ? b.agents : []) as NewAgent[]);
+        start(m[1]!, e, id);
+        notify(m[1]!);
+        return { ok: true };
       },
     ],
     ["GET", /^\/projects\/(\w+)\/evals\/(\d+)$/, (m) => evalsOf(m[1]!).view(Number(m[2]))],
@@ -242,7 +257,14 @@ export function createServer(opts: ServerOptions): LocalServer {
       res.writeHead(404, { "content-type": "text/plain" }).end("The web UI is not built: run npm run build.");
       return;
     }
-    const rel = normalize(decodeURIComponent(path === "/" ? "/index.html" : path)).replace(/^([/\\])+/, "");
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(path === "/" ? "/index.html" : path);
+    } catch {
+      res.writeHead(400, { "content-type": "text/plain" }).end("Bad URL");
+      return;
+    }
+    const rel = normalize(decoded).replace(/^([/\\])+/, "");
     const file = join(opts.webDir, rel);
     if (!file.startsWith(opts.webDir + sep) || !existsSync(file) || !statSync(file).isFile()) {
       res.writeHead(404, { "content-type": "text/plain" }).end("Not found");
@@ -255,7 +277,16 @@ export function createServer(opts: ServerOptions): LocalServer {
   const json = (res: http.ServerResponse, status: number, data: unknown) =>
     res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(data));
 
-  const server = http.createServer(async (req, res) => {
+  // Nothing a request does may stop the server: it runs the agents too.
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      console.error(e);
+      if (!res.headersSent) json(res, 500, { error: (e as Error).message });
+      else res.end();
+    });
+  });
+
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     // Only local pages: a page from another site that resolves its name to 127.0.0.1 gets nothing.
     const host = (req.headers.host ?? "").replace(/:\d+$/, "");
@@ -292,11 +323,11 @@ export function createServer(opts: ServerOptions): LocalServer {
       const body = req.method === "GET" ? undefined : await readBody(req);
       json(res, 200, await route[2](route[1].exec(path)!, body, url));
     } catch (e) {
-      const status = e instanceof LrError ? e.status : e instanceof g.GitError ? 400 : 500;
+      const status = e instanceof LrError ? e.status : e instanceof g.GitError ? 400 : e instanceof URIError ? 400 : 500;
       if (status === 500) console.error(e);
       json(res, status, { error: (e as Error).message });
     }
-  });
+  }
 
   const keepAlive = setInterval(() => {
     for (const c of clients) c.write(": ping\n\n");

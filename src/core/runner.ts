@@ -12,6 +12,8 @@ import { extractJson } from "./prompt.ts";
 export interface LaunchSpec {
   runner: RunnerId;
   model: string | null;
+  /** Reasoning level; null keeps the runner's default. */
+  effort: string | null;
   /** The checkout the agent reads. */
   cwd: string;
   /** The folder of the files the owner attached (screenshots, documents), outside the checkout; null without any. */
@@ -36,6 +38,24 @@ export type Launch = (spec: LaunchSpec) => Promise<LaunchResult>;
 
 export const DEFAULT_TIMEOUT_MS = 30 * 60 * 1000;
 
+/** Remote URL prefixes an agent may not push to: every push to them is rewritten to a URL git cannot reach. */
+const PUSH_PREFIXES = ["https://", "http://", "ssh://", "git://", "git@", "file://"];
+
+/**
+ * Environment variables that make git refuse to push, whatever the agent runs: each remote URL is
+ * rewritten for push only (url.<x>.pushInsteadOf), through git's GIT_CONFIG_* variables, which add
+ * to the ones already set.
+ */
+export function noPushEnv(env: Record<string, string | undefined>): Record<string, string> {
+  const from = Number(env.GIT_CONFIG_COUNT) || 0;
+  const out: Record<string, string> = { GIT_CONFIG_COUNT: String(from + PUSH_PREFIXES.length) };
+  PUSH_PREFIXES.forEach((prefix, i) => {
+    out[`GIT_CONFIG_KEY_${from + i}`] = "url.lr-push-blocked:.pushInsteadOf";
+    out[`GIT_CONFIG_VALUE_${from + i}`] = prefix;
+  });
+  return out;
+}
+
 /** The agent reads and searches the code, runs commands (tests, builds…) and may write in its checkout. */
 const CLAUDE_TOOLS = ["Read", "Grep", "Glob", "Bash", "Edit", "Write"];
 
@@ -56,7 +76,13 @@ function run(cmd: string, args: string[], spec: LaunchSpec): Promise<string> {
     spec.log(`$ ${cmd} ${args.map((a) => (a.length > 120 ? `${a.slice(0, 117)}...` : a)).join(" ")}\n`);
     let child;
     try {
-      child = spawn(cmd, args, { cwd: spec.cwd, stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32" });
+      child = spawn(cmd, args, {
+        cwd: spec.cwd,
+        env: { ...process.env, ...noPushEnv(process.env) },
+        stdio: ["pipe", "pipe", "pipe"],
+        windowsHide: true,
+        detached: process.platform !== "win32",
+      });
     } catch (e) {
       return reject(new Error(`Could not start ${cmd}: ${(e as Error).message}`));
     }
@@ -100,10 +126,13 @@ async function claude(spec: LaunchSpec): Promise<LaunchResult> {
     JSON.stringify(spec.schema),
     "--permission-mode",
     "acceptEdits",
+    "--disallowedTools",
+    "Bash(git push:*)",
     "--allowedTools",
     ...CLAUDE_TOOLS,
   ];
   if (spec.model) args.push("--model", spec.model);
+  if (spec.effort) args.push("--effort", spec.effort);
   // Claude reads the attached files (images included) with its Read tool, from their folder.
   if (spec.attachments) args.push("--add-dir", spec.attachments);
   const out = await run(process.env.LR_CLAUDE || "claude", args, spec);
@@ -120,6 +149,7 @@ async function codex(spec: LaunchSpec): Promise<LaunchResult> {
   writeFileSync(lastFile, "");
   const args = ["exec", ...spec.images.flatMap((img) => ["--image", img]), "--dangerously-bypass-approvals-and-sandbox", "--skip-git-repo-check", "--ephemeral", "-C", spec.cwd, "--output-schema", schemaFile, "-o", lastFile];
   if (spec.model) args.push("-m", spec.model);
+  if (spec.effort) args.push("-c", `model_reasoning_effort="${spec.effort}"`);
   args.push("-");
   await run(process.env.LR_CODEX || "codex", args, spec);
   return { output: extractJson(readFileSync(lastFile, "utf8")), costUsd: null };

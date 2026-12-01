@@ -253,7 +253,7 @@ export const PROOFS_REQUIRED =
  */
 export const ITEM_CRITERIA: Record<ContextKind, CriterionId[] | "all"> = {
   proof: ["intent"],
-  check: ["intent", "regressions"],
+  check: ["intent", "regressions", "tests"],
   decision: ["approach", "quality"],
   diagram: ["approach", "quality"],
   risk: ["bugs", "regressions", "security"],

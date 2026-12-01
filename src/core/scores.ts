@@ -104,6 +104,7 @@ export function overall(e: Evaluation): Partial<Record<CriterionId, number>> {
 }
 
 export function evalStatus(e: Evaluation): EvaluationSummary["status"] {
+  if (!e.agents.length) return "draft";
   if (e.agents.some((a) => a.status === "queued" || a.status === "running")) return "running";
   return e.agents.some((a) => a.status === "done") ? "done" : "failed";
 }

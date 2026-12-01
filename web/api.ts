@@ -31,6 +31,7 @@ export interface BranchList {
 export interface NewAgentInput {
   runner: RunnerId;
   model: string | null;
+  effort: string | null;
   criteria: CriterionId[];
 }
 
@@ -44,7 +45,8 @@ export const api = {
     call<{ commits: { sha: string; subject: string }[] }>("GET", `/projects/${pid}/commits?base=${encodeURIComponent(base)}&head=${encodeURIComponent(head)}`).then((r) => r.commits),
   evaluations: (pid: string) => call<{ evaluations: EvaluationSummary[] }>("GET", `/projects/${pid}/evals`).then((r) => r.evaluations),
   evaluation: (pid: string, id: number) => call<EvaluationView>("GET", `/projects/${pid}/evals/${id}`),
-  create: (pid: string, body: { base: string; head: string; intent: string; agents: NewAgentInput[]; manifest?: unknown }) => call<{ id: number }>("POST", `/projects/${pid}/evals`, body),
+  create: (pid: string, body: { base: string; head: string; intent: string; agents?: NewAgentInput[]; manifest?: unknown }) => call<{ id: number }>("POST", `/projects/${pid}/evals`, body),
+  start: (pid: string, id: number, agents: NewAgentInput[]) => call("POST", `/projects/${pid}/evals/${id}/start`, { agents }),
   remove: (pid: string, id: number) => call("DELETE", `/projects/${pid}/evals/${id}`),
   rerun: (pid: string, id: number, agent: string) => call("POST", `/projects/${pid}/evals/${id}/agents/${agent}/rerun`),
   cancel: (pid: string, id: number, agent: string) => call("POST", `/projects/${pid}/evals/${id}/agents/${agent}/cancel`),

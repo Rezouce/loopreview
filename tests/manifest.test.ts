@@ -51,6 +51,7 @@ describe("validateManifest", () => {
     expect(validateManifest({ verification: {}, proofs: [{ title: "a", command: "b" }] }).issues).toEqual([{ path: "verification", message: "is now the proofs list: move it to proofs" }]);
     expect(validateManifest({ components: [], proofs: [{ title: "a", command: "b" }] }).issues.map((i) => i.path)).toEqual(["components"]);
     expect(contextItems(validateManifest(full).manifest!, ["bugs"]).map((x) => x.item)).toEqual(["risk:neg", "note:n1", "file:f1"]);
+    expect(contextItems(validateManifest(full).manifest!, ["tests"]).map((x) => x.item)).toEqual(["check:tests", "note:n1", "file:f1"]);
   });
 });
 
@@ -81,6 +82,7 @@ describe("an evaluation with a manifest", () => {
     expect(call.prompt).toContain("- decision:d1: Multiply instead of shifting.");
     expect(call.prompt).toContain("### Proofs that the change works\n\n- proof:t (test): f doubles");
     expect(call.prompt).toContain("Checking the proofs is your job");
+    expect(call.prompt.split("- proof:t (test)").length).toBe(2);
     expect(other.prompt).not.toContain("Checking the proofs is your job");
     expect(call.prompt).toContain("On the base branch: fail");
     expect(call.prompt).toContain("node a \"a\" [unchanged, decision]");

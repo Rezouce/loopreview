@@ -36,11 +36,27 @@ describe("Evals.create", () => {
     const create = (over: object) => () => evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST, ...over });
     expect(create({ head: "nope" })).toThrow(/Unknown branch/);
     expect(create({ head: "main" })).toThrow(/no change/);
-    expect(create({ agents: [] })).toThrow(/at least one agent/);
+    expect(create({ agents: [{ runner: "claude", effort: "huge", criteria: ["bugs"] }] })).toThrow(/Unknown reasoning level for claude: huge/);
     expect(create({ agents: [{ runner: "gpt", criteria: ["bugs"] }] })).toThrow(/runner/);
     expect(create({ agents: [{ runner: "claude", criteria: [] }] })).toThrow(/no criterion/);
     expect(create({ agents: [{ runner: "claude", criteria: ["speed"] }] })).toThrow(/Unknown criterion/);
     expect(create({ manifest: undefined })).toThrow(/A manifest is required/);
+  });
+});
+
+describe("a prepared evaluation", () => {
+  it("waits for its agents, takes them once, then runs", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
+    expect(e.agents).toEqual([]);
+    await expect(evals.run(e.id, { launch: fakeLaunch() })).rejects.toThrow(/no agent yet/);
+    evals.setAgents(e.id, [{ runner: "claude", model: "opus", effort: "high", criteria: ["bugs"] }]);
+    expect(() => evals.setAgents(e.id, agents)).toThrow(/already has its agents/);
+    const launch = fakeLaunch();
+    const done = await evals.run(e.id, { launch });
+    expect(launch.calls.map((c) => [c.model, c.effort])).toEqual([["opus", "high"]]);
+    expect(done.agents[0]).toMatchObject({ status: "done", effort: "high" });
   });
 });
 
