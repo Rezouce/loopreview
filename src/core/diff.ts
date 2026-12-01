@@ -103,7 +103,3 @@ export function parseDiff(text: string): FileDiff[] {
   for (const file of files) if (file.status === "deleted") file.path = file.oldPath;
   return files;
 }
-
-export function hunksByPath(text: string): Map<string, Hunk[]> {
-  return new Map(parseDiff(text).map((f) => [f.path, f.hunks]));
-}

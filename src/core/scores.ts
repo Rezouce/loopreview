@@ -1,0 +1,133 @@
+// How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
+
+import { partRange } from "./parts.ts";
+import type { Agent, CriterionId, Evaluation, EvaluationSummary, Finding, DiffLine, Part } from "./model.ts";
+
+export const MAX_SCORE = 10;
+/** At or above it, a part reads as fine. */
+export const GOOD_SCORE = 8;
+
+/** "all" is the lowest score of every criterion. */
+export type Lens = CriterionId | "all";
+
+export interface Note {
+  agent: string;
+  criterion: CriterionId;
+  score: number;
+  note: string;
+}
+
+export interface FindingRef extends Finding {
+  agent: string;
+}
+
+const done = (a: Agent) => a.status === "done" && a.result;
+
+/** Every score given to each part, by agent and criterion. */
+export function partNotes(e: Evaluation): Map<string, Note[]> {
+  const res = new Map<string, Note[]>();
+  for (const a of e.agents) {
+    if (!done(a)) continue;
+    for (const p of a.result!.parts)
+      for (const s of p.scores) {
+        if (!a.criteria.includes(s.criterion)) continue;
+        const list = res.get(p.part) ?? [];
+        list.push({ agent: a.id, criterion: s.criterion, score: s.score, note: s.note });
+        res.set(p.part, list);
+      }
+  }
+  return res;
+}
+
+/** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
+export function contextNotes(e: Evaluation): Map<string, Note[]> {
+  const res = new Map<string, Note[]>();
+  for (const a of e.agents) {
+    if (!done(a)) continue;
+    for (const c of a.result!.context ?? []) {
+      if (!a.criteria.includes(c.criterion)) continue;
+      const list = res.get(c.item) ?? [];
+      list.push({ agent: a.id, criterion: c.criterion, score: c.score, note: c.note });
+      res.set(c.item, list);
+    }
+  }
+  return res;
+}
+
+export function findings(e: Evaluation): FindingRef[] {
+  return e.agents
+    .filter(done)
+    .flatMap((a) => a.result!.findings.filter((f) => a.criteria.includes(f.criterion)).map((f) => ({ ...f, agent: a.id })))
+    .sort((x, y) => x.score - y.score);
+}
+
+const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);
+
+/** The criteria the lens looks at, among those the evaluation asked for. */
+export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
+  const asked = [...new Set(e.agents.flatMap((a) => a.criteria))];
+  return lens === "all" ? asked : asked.filter((c) => c === lens);
+}
+
+/** A part's score under a lens: the lowest of its scores, null when nobody scored it yet. */
+export function partScore(notes: Note[] | undefined, lens: Lens): number | null {
+  return lowest((notes ?? []).filter((n) => lens === "all" || n.criterion === lens).map((n) => n.score));
+}
+
+/** Whether a finding points at this line of the part. */
+export function findingCovers(f: Finding, part: Part, line: DiffLine): boolean {
+  if (f.part !== part.id || f.lineStart === null) return false;
+  const end = f.lineEnd ?? f.lineStart;
+  const side = partRange(part).side;
+  const at = side === "new" ? line.n : line.o;
+  if (at === null || (side === "new" && line.t === "-")) return false;
+  return at >= f.lineStart && at <= end;
+}
+
+/** A line's score: its part's, lowered by the findings that point at it. */
+export function lineScore(base: number | null, part: Part, line: DiffLine, found: FindingRef[], lens: Lens): number | null {
+  const hits = found.filter((f) => (lens === "all" || f.criterion === lens) && findingCovers(f, part, line)).map((f) => f.score);
+  return lowest([...(base === null ? [] : [base]), ...hits]);
+}
+
+/** The agents' overall score per criterion, the lowest when several agents scored it. */
+export function overall(e: Evaluation): Partial<Record<CriterionId, number>> {
+  const res: Partial<Record<CriterionId, number>> = {};
+  for (const a of e.agents) {
+    if (!done(a)) continue;
+    for (const s of a.result!.summary) {
+      if (!a.criteria.includes(s.criterion)) continue;
+      res[s.criterion] = Math.min(res[s.criterion] ?? MAX_SCORE, s.score);
+    }
+  }
+  return res;
+}
+
+export function evalStatus(e: Evaluation): EvaluationSummary["status"] {
+  if (e.agents.some((a) => a.status === "queued" || a.status === "running")) return "running";
+  return e.agents.some((a) => a.status === "done") ? "done" : "failed";
+}
+
+export function summarize(e: Evaluation): EvaluationSummary {
+  return {
+    id: e.id,
+    base: e.base,
+    head: e.head,
+    headSha: e.headSha,
+    intent: e.intent,
+    createdAt: e.createdAt,
+    status: evalStatus(e),
+    scores: overall(e),
+  };
+}
+
+/** The hue of a score: red at 0, through orange and yellow, to green at 10. */
+export function scoreHue(score: number): number {
+  const s = Math.max(0, Math.min(MAX_SCORE, score)) / MAX_SCORE;
+  // Below the "good" mark the hue climbs from red (0) to yellow (50); above it, to green (135).
+  const good = GOOD_SCORE / MAX_SCORE;
+  return s < good ? (s / good) * 50 : 50 + ((s - good) / (1 - good)) * 85;
+}
+
+export const scoreLabel = (score: number | null) =>
+  score === null ? "not scored" : score >= 9 ? "good" : score >= GOOD_SCORE ? "fine" : score >= 5 ? "to look at" : score >= 3 ? "problem" : "serious problem";

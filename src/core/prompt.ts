@@ -1,0 +1,334 @@
+// What an agent is asked, and how its answer is read back.
+
+import { contextItems, judgingCriteria } from "./manifest.ts";
+import {
+  CRITERIA,
+  CRITERION_IDS,
+  type AgentResult,
+  type AgentSpec,
+  type ContextScore,
+  type CriterionId,
+  type EvalFile,
+  type EvaluationSpec,
+  type Finding,
+  type Manifest,
+  type ManifestProof,
+  type Part,
+  type PriorEvaluation,
+  type ProofRun,
+} from "./model.ts";
+import { partRange } from "./parts.ts";
+import { MAX_SCORE } from "./scores.ts";
+
+/** The JSON schema of an agent's answer. Strict: every property required, nulls instead of optional fields. */
+export function resultSchema(criteria: CriterionId[] = CRITERION_IDS) {
+  const crit = { type: "string", enum: criteria };
+  const score = { type: "integer", minimum: 0, maximum: MAX_SCORE };
+  const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+  return obj({
+    summary: { type: "array", items: obj({ criterion: crit, score, summary: { type: "string" } }) },
+    parts: {
+      type: "array",
+      items: obj({ part: { type: "string" }, scores: { type: "array", items: obj({ criterion: crit, score, note: { type: "string" } }) } }),
+    },
+    findings: {
+      type: "array",
+      items: obj({
+        part: { type: ["string", "null"] },
+        criterion: crit,
+        score,
+        line_start: { type: ["integer", "null"] },
+        line_end: { type: ["integer", "null"] },
+        title: { type: "string" },
+        detail: { type: "string" },
+      }),
+    },
+    context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
+  });
+}
+
+const indent = (text: string, pad = "  ") => text.split("\n").map((l) => pad + l).join("\n");
+const block = (text: string) => (text ? `\n${indent(text.includes("\n") ? "```\n" + text + "\n```" : text)}` : "");
+const runText = (label: string, r: ProofRun | null) => (r ? `\n  ${label}: ${r.result}${block(r.output)}` : "");
+
+function proofText(p: ManifestProof): string {
+  const head = `- proof:${p.id} (${p.kind}): ${p.title}`;
+  if (p.kind === "media") return `${head}
+  Shown by the media "${p.media}" below.`;
+  if (p.kind === "command") return `${head}
+  Command: ${p.command}${p.output ? `
+  Output:${block(p.output)}` : ""}`;
+  return `${head}
+  Test: ${p.test.path} › ${p.test.name}${runText("On the base branch", p.base)}${runText("On this branch", p.head)}`;
+}
+
+/** The manifest as the agents read it: every item with the id they score it by, files as absolute paths. */
+export function renderManifest(m: Manifest, filesDir: string): string {
+  const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
+  const out: string[] = [];
+  const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
+  if (m.ticket) out.push(`Ticket: ${m.ticket}`);
+  section("Proofs that the change works", m.proofs.map(proofText));
+  section(
+    "Decisions the owner took",
+    m.decisions.map((d) => `- decision:${d.id}: ${d.title}${block(d.text)}${d.options.length ? `\n  Options: ${d.options.join(" | ")}.` : ""}${d.choice ? ` Chosen: ${d.choice}.` : d.options.length ? " No choice made yet." : ""}`),
+  );
+  section("Risks the owner sees", m.risks.map((x) => `- risk:${x.id} (${x.level}): ${x.title}${block(x.text)}`));
+  section(
+    "Proofs that it works",
+    m.proofs.map((p) => {
+      const head = `- proof:${p.id} (${p.kind}): ${p.title}`;
+      if (p.kind === "media") return `${head}\n  Shown by the media "${p.media}" below.`;
+      if (p.kind === "command") return `${head}\n  Command: ${p.command}${p.output ? `\n  Output:${block(p.output)}` : ""}`;
+      return `${head}\n  Test: ${p.test.path} › ${p.test.name}${runText("On the base branch", p.base)}${runText("On this branch", p.head)}`;
+    }),
+  );
+  section("Project checks the owner ran", m.checks.map((c) => `- check:${c.name}: ${c.result}${c.summary ? ` (${c.summary})` : ""}${c.command ? `\n  Command: ${c.command}` : ""}${c.output ? `\n  Output:${block(c.output)}` : ""}`));
+  section(
+    "Screenshots and videos (open the images to look at them)",
+    m.media.map((x) => `- ${x.id}: ${x.title}${x.caption ? `. ${x.caption}` : ""}${x.before ? `\n  Before: ${at(x.before)}` : ""}${x.after ? `\n  After: ${at(x.after)}` : ""}`),
+  );
+  section(
+    "Diagrams",
+    m.diagrams.map((d) =>
+      [
+        `- diagram:${d.id} (${d.kind}): ${d.title}${d.description ? `. ${d.description}` : ""}`,
+        ...d.nodes.map((n) => `  node ${n.id} "${n.label}" [${[n.status, n.type, n.initial && "initial", n.final && "final"].filter(Boolean).join(", ")}]${n.note ? `: ${n.note}` : ""}`),
+        ...d.edges.map((e) => `  edge ${e.from} -> ${e.to}${e.label ? ` "${e.label}"` : ""} [${[e.status, e.type].filter(Boolean).join(", ")}]`),
+      ].join("\n"),
+    ),
+  );
+  section("Notes", m.notes.map((n) => `- note:${n.id}: ${n.title}${block(n.text)}`));
+  section("Attached files (read them)", m.files.map((f) => `- file:${f.id}: ${f.title}${f.caption ? `. ${f.caption}` : ""}\n  ${at(f.path)}`));
+  return out.join("\n\n");
+}
+
+function renderPart(part: Part): string {
+  const r = partRange(part);
+  const head = `### ${part.id} · ${part.path} · ${r.side === "new" ? "lines" : "removed lines (old version)"} ${r.start}–${r.end}`;
+  const body = part.lines.map((l) => `${String(l.o ?? "").padStart(5)} ${String(l.n ?? "").padStart(5)} ${l.t} ${l.text}`);
+  return [head, "```", ...body, "```"].join("\n");
+}
+
+export function renderDiff(files: EvalFile[]): string {
+  const out: string[] = [];
+  for (const f of files) {
+    const what = f.status === "renamed" ? `renamed from ${f.oldPath}` : f.status;
+    if (f.skipped) {
+      out.push(`## ${f.path} (${what}, ${f.skipped}: not to score)`);
+      continue;
+    }
+    out.push(`## ${f.path} (${what}, +${f.additions} −${f.deletions})`, ...f.parts.map(renderPart));
+  }
+  return out.join("\n\n");
+}
+
+/** Above this size, the older evaluations are shown without their details. */
+export const PRIOR_MAX_CHARS = 40_000;
+const DETAIL_MAX = 600;
+const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+function renderOnePrior(p: PriorEvaluation, full: boolean): string {
+  const lines = [`### Evaluation #${p.id}, at ${p.headSha.slice(0, 10)} (${p.createdAt.slice(0, 16).replace("T", " ")})`];
+  if (p.summaries.length) lines.push("Overall:", ...p.summaries.map((x) => `- ${x.criterion} ${x.score}/10${full && x.summary ? `: ${x.summary}` : ""}`));
+  if (p.findings.length)
+    lines.push("Findings:", ...p.findings.map((f) => `- [${f.criterion} ${f.score}/10] ${f.title} (${f.where})${full && f.detail ? `
+  ${cut(f.detail, DETAIL_MAX)}` : ""}`));
+  if (full && p.partNotes.length) lines.push("Parts scored low:", ...p.partNotes.map((n) => `- [${n.criterion} ${n.score}/10] ${n.where}: ${cut(n.note, DETAIL_MAX)}`));
+  if (p.items.length) lines.push("The owner's manifest, as judged then:", ...p.items.map((i) => `- [${i.criterion} ${i.score}/10] ${i.item} ${i.title}${full && i.note ? `: ${cut(i.note, DETAIL_MAX)}` : ""}`));
+  return lines.join("\n");
+}
+
+/** Every earlier analysis of the branch, oldest first; the older ones lose their details when it gets too long. */
+export function renderPrior(prior: PriorEvaluation[]): string {
+  let fullFrom = 0;
+  const render = () => prior.map((p, i) => renderOnePrior(p, i >= fullFrom)).join("\n\n");
+  let out = render();
+  while (out.length > PRIOR_MAX_CHARS && fullFrom < prior.length - 1) {
+    fullFrom++;
+    out = render();
+  }
+  return out;
+}
+
+export function buildPrompt(
+  spec: EvaluationSpec,
+  agent: AgentSpec,
+  files: EvalFile[],
+  commits: { sha: string; subject: string }[],
+  filesDir = "",
+  prior: PriorEvaluation[] = [],
+): string {
+  const m = spec.manifest ?? null;
+  const items = m ? contextItems(m, agent.criteria).map((x) => x.item) : [];
+  const checksProofs = agent.criteria.includes("intent") && !!m?.proofs.length;
+  const brief = m ? renderManifest(m, filesDir) : "";
+  const crits = CRITERIA.filter((c) => agent.criteria.includes(c.id));
+  const ids = files.flatMap((f) => f.parts.map((p) => p.id));
+  const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => !agent.criteria.includes(c));
+  return `You evaluate a code change for a code review, and score it.
+
+The current folder is your own checkout of the head of the change. The change goes from
+${spec.base} (${spec.baseSha.slice(0, 10)}) to ${spec.head} (${spec.headSha.slice(0, 10)}). Use git
+(\`git diff ${spec.baseSha.slice(0, 10)} HEAD\`, \`git log\`, \`git show\`) and read any file you need: the callers of
+changed code, the tests, the conventions of the project.
+
+Use the project's tools when they help your criteria: install the dependencies, run the tests, a
+build, a type check, a script, the app. The checkout is yours alone and is thrown away after you:
+you may create and change files in it (to try a case, to add a quick test). Do not commit, push or
+change anything outside this folder, and do not touch remote services. Say in your notes what you
+ran and what it showed, and what you could only judge by reading.
+
+## What the change is supposed to do
+
+${spec.intent.trim() || "(not stated: infer it from the commits and the code)"}
+
+${
+  brief
+    ? `## What the owner provides besides the code
+
+The owner of the branch wrote this to explain and back up the work. It is a claim, not a fact:
+check it against the code. Use it as context for your criteria, and score only the items your
+criteria judge (listed under "What to return").${
+      checksProofs
+        ? `
+
+Checking the proofs is your job: they must show at a glance that the change does what it is
+supposed to do. Replay them when you can (run the test on the base and on the branch, run the
+command, compare the screenshots with the code), and score low a proof that does not show what
+its title says, or that does not cover what the change must do.`
+        : ""
+    }
+
+${brief}
+
+`
+    : ""
+}${
+  prior.length
+    ? `## What earlier evaluations of this branch found
+
+This branch was evaluated before, at earlier commits (oldest first). The owner may have fixed some
+points since, or answered them in the manifest. Through your criteria, check each point against
+the code as it is now: do not report again what is fixed, report again (as a finding of this
+evaluation) what still holds, and when the owner disputes a point in the manifest, judge their
+reason. A point raised before is not true because it was raised: judge it again. Line numbers are
+those of the earlier commit.
+
+${renderPrior(prior)}
+
+`
+    : ""
+}## Commits
+
+${commits.map((c) => `- ${c.sha.slice(0, 10)} ${c.subject}`).join("\n") || "(none)"}
+
+## Your criteria
+
+${crits.map((c) => `### ${c.id}: ${c.question}\n${c.guide}`).join("\n\n")}
+
+${others.length ? `Other agents evaluate ${others.join(", ")}: report a problem only through your own criteria, and leave one that only belongs to theirs to them.\n\n` : ""}## How to score
+
+Scores go from 0 to ${MAX_SCORE}, for each criterion above:
+- 10: nothing to say. 8–9: minor remarks. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).
+- Score what the part changes, not the code around it that it does not touch.
+- Be calibrated: most parts of a good change score 9 or 10. Do not lower a score without a concrete reason you can state.
+
+## What to return
+
+- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and a short summary (2–4 sentences) of why.
+- \`parts\`: one entry for EVERY part below (${ids.length} parts: ${ids.join(", ") || "none"}), with a score for each of your criteria. \`note\` says in one or two sentences why the score is below 10; leave it empty for a 10.
+- \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), a short title and the detail (what goes wrong, in which case, and what to do instead). A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
+- \`context\`: ${
+    items.length
+      ? `a score for each of these items of the owner's (${items.join(", ")}), through your criteria, with a note: ${[
+          items.some((i) => i.startsWith("proof:")) && "does the proof show what it claims, and that the change works",
+          items.some((i) => i.startsWith("check:")) && "is the check believable",
+          items.some((i) => i.startsWith("decision:")) && "is the decision right",
+          items.some((i) => i.startsWith("diagram:")) && "is the diagram true to the code",
+          items.some((i) => i.startsWith("risk:")) && "is the risk real, and handled",
+          items.some((i) => /^(note|file):/.test(i)) && "is the note or the document right",
+        ]
+          .filter(Boolean)
+          .join("; ")}. A false claim scores low. Do not score the owner's other items: other criteria judge them.`
+      : m
+        ? "an empty list: none of the owner's items is for your criteria to judge."
+        : "an empty list: the owner provided nothing besides the code."
+  }
+Write everything in English, plainly.
+
+## The diff, cut into parts
+
+Each line gives its number in the old version, its number in the new version, then +, − or a space.
+
+${renderDiff(files)}
+`;
+}
+
+const clampScore = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(MAX_SCORE, Math.round(v))) : null);
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
+
+/** Finds the JSON object in an agent's last message: the whole text, or a fenced ```json block, or the outermost braces. */
+export function extractJson(text: string): unknown {
+  const tries = [text, /```(?:json)?\s*\n([\s\S]*?)\n```/.exec(text)?.[1], text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)];
+  for (const t of tries) {
+    if (!t?.trim()) continue;
+    try {
+      return JSON.parse(t);
+    } catch {}
+  }
+  throw new Error("The agent's answer holds no JSON.");
+}
+
+/** Reads an agent's answer: keeps what fits the schema, the parts that exist and the agent's criteria. */
+export function parseResult(raw: unknown, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null): AgentResult {
+  if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
+  const r = raw as Record<string, unknown>;
+  const known = new Set(partIds);
+  const isCrit = (c: unknown): c is CriterionId => typeof c === "string" && (criteria as string[]).includes(c);
+  const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
+
+  const summary = arr(r.summary).flatMap((s) => {
+    const score = clampScore(s.score);
+    return isCrit(s.criterion) && score !== null ? [{ criterion: s.criterion, score, summary: str(s.summary) }] : [];
+  });
+  const parts = arr(r.parts).flatMap((p) => {
+    const part = str(p.part);
+    if (!known.has(part)) return [];
+    const scores = arr(p.scores).flatMap((s) => {
+      const score = clampScore(s.score);
+      return isCrit(s.criterion) && score !== null ? [{ criterion: s.criterion, score, note: str(s.note) }] : [];
+    });
+    return [{ part, scores }];
+  });
+  const findings: Finding[] = arr(r.findings).flatMap((f) => {
+    const score = clampScore(f.score);
+    if (!isCrit(f.criterion) || score === null || !str(f.title)) return [];
+    const part = str(f.part);
+    const start = int(f.line_start ?? f.lineStart);
+    const end = int(f.line_end ?? f.lineEnd);
+    return [
+      {
+        part: known.has(part) ? part : null,
+        criterion: f.criterion,
+        score,
+        lineStart: start,
+        lineEnd: start === null ? null : Math.max(start, end ?? start),
+        title: str(f.title),
+        detail: str(f.detail),
+      },
+    ];
+  });
+  const items = new Set(manifest ? contextItems(manifest).map((x) => x.item) : []);
+  const context: ContextScore[] = arr(r.context).flatMap((c) => {
+    const score = clampScore(c.score);
+    const item = str(c.item);
+    return items.has(item) && isCrit(c.criterion) && judgingCriteria(item, criteria).includes(c.criterion) && score !== null ? [{ item, criterion: c.criterion, score, note: str(c.note) }] : [];
+  });
+  // One score per item and criterion: the first one counts.
+  const seen = new Set<string>();
+  const unique = context.filter((c) => !seen.has(`${c.item}\0${c.criterion}`) && !!seen.add(`${c.item}\0${c.criterion}`));
+  if (!summary.length && !parts.length) throw new Error("The agent's answer has no score.");
+  return { summary, parts, findings, context: unique };
+}

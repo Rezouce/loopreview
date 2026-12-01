@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { buildPrompt, extractJson, parseResult, resultSchema } from "../src/core/prompt.ts";
+import type { EvalFile } from "../src/core/model.ts";
+
+const files: EvalFile[] = [
+  {
+    path: "src/a.ts",
+    oldPath: "src/a.ts",
+    status: "modified",
+    additions: 1,
+    deletions: 1,
+    skipped: null,
+    parts: [{ id: "P1", path: "src/a.ts", lines: [{ t: "-", o: 3, n: null, text: "old()" }, { t: "+", o: null, n: 3, text: "fresh()" }] }],
+  },
+  { path: "yarn.lock", oldPath: "yarn.lock", status: "modified", additions: 1, deletions: 0, skipped: "generated", parts: [] },
+];
+
+describe("buildPrompt", () => {
+  it("states the intent, the agent's criteria only, and every part with its line numbers", () => {
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", agents: [{ id: "a2", runner: "codex" as const, model: null, criteria: ["security" as const] }] };
+    const p = buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"] }, files, [{ sha: "c".repeat(40), subject: "Fix it" }]);
+    expect(p).toContain("Fix the crash.");
+    expect(p).toContain("### bugs:");
+    expect(p).not.toContain("### security:");
+    expect(p).toContain("### P1 · src/a.ts · lines 3–3");
+    expect(p).toContain("    3       - old()");
+    expect(p).toContain("yarn.lock (modified, generated: not to score)");
+    expect(p).toContain("1 parts: P1");
+    expect(p).toContain("Other agents evaluate security");
+  });
+});
+
+describe("resultSchema", () => {
+  it("is strict: every property required, no extra property", () => {
+    const s = resultSchema(["bugs"]) as any;
+    expect(s.required).toEqual(["summary", "parts", "findings", "context"]);
+    expect(s.properties.findings.items.required).toContain("line_start");
+    expect(s.properties.findings.items.additionalProperties).toBe(false);
+    expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);
+  });
+});
+
+describe("extractJson", () => {
+  it("reads plain JSON, a fenced block, or the outer braces", () => {
+    expect(extractJson('{"a":1}')).toEqual({ a: 1 });
+    expect(extractJson('Here:\n```json\n{"a":2}\n```')).toEqual({ a: 2 });
+    expect(extractJson('Result {"a":3} done')).toEqual({ a: 3 });
+    expect(() => extractJson("nothing")).toThrow(/no JSON/);
+  });
+});
+
+describe("parseResult", () => {
+  it("keeps known parts and the agent's criteria, clamps scores and normalises findings", () => {
+    const r = parseResult(
+      {
+        summary: [{ criterion: "bugs", score: 12, summary: " ok " }, { criterion: "security", score: 1, summary: "not mine" }],
+        parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 6.6, note: "hm" }] }, { part: "P9", scores: [] }],
+        findings: [
+          { part: "P1", criterion: "bugs", score: 2, line_start: 5, line_end: 3, title: "Bad", detail: "d" },
+          { part: "", criterion: "bugs", score: 4, line_start: null, line_end: null, title: "No test", detail: "" },
+          { part: "P1", criterion: "bugs", score: 4, line_start: null, line_end: null, title: "", detail: "no title" },
+        ],
+      },
+      ["P1"],
+      ["bugs"],
+    );
+    expect(r.summary).toEqual([{ criterion: "bugs", score: 10, summary: "ok" }]);
+    expect(r.parts).toEqual([{ part: "P1", scores: [{ criterion: "bugs", score: 7, note: "hm" }] }]);
+    expect(r.findings).toEqual([
+      { part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "Bad", detail: "d" },
+      { part: null, criterion: "bugs", score: 4, lineStart: null, lineEnd: null, title: "No test", detail: "" },
+    ]);
+  });
+
+  it("refuses an answer with no score", () => {
+    expect(() => parseResult({ summary: [], parts: [] }, ["P1"], ["bugs"])).toThrow(/no score/);
+    expect(() => parseResult("text", ["P1"], ["bugs"])).toThrow(/not a JSON object/);
+  });
+});

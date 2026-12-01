@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import * as g from "./git.ts";
-import { ReviewError } from "./reviews.ts";
+import { LrError } from "./model.ts";
 
 export interface Project {
   id: string;
@@ -18,7 +18,7 @@ export function configDir(env: Record<string, string | undefined> = process.env)
 
 const expand = (p: string) => resolve(p.trim().replace(/^~(?=$|[\\/])/, homedir()));
 
-function projectId(gitCommonDir: string): string {
+export function projectId(gitCommonDir: string): string {
   let key = resolve(gitCommonDir);
   if (process.platform === "win32") key = key.toLowerCase();
   return createHash("sha1").update(key).digest("hex").slice(0, 10);
@@ -46,7 +46,7 @@ export function repoNameFromUrl(url: string | null | undefined): string | null {
 
 /**
  * The name a human sees for a project, from the repository rather than the checkout folder
- * (ADR 0029): the origin remote's repository name, else the main checkout's folder, else the
+ * : the origin remote's repository name, else the main checkout's folder, else the
  * folder itself. A linked worktree also gives its folder, to tell it apart.
  */
 export function projectName(repo: { root: string; common: string; gitDir: string; origin: string | null }): ProjectName {
@@ -66,9 +66,9 @@ export function describeProject(path: string): ProjectName {
 
 export const DEFAULT_PORT = 4747;
 
-/** Link to a review in the web UI served by lr serve on its default port. */
-export function reviewUrl(reviews: { commonDir: string }, id: number, port = DEFAULT_PORT): string {
-  return `http://127.0.0.1:${port}/#/p/${projectId(reviews.commonDir)}/r/${id}`;
+/** Link to an evaluation in the web UI served by lr serve on its default port. */
+export function evalUrl(commonDir: string, id: number, port = DEFAULT_PORT): string {
+  return `http://127.0.0.1:${port}/#/p/${projectId(commonDir)}/e/${id}`;
 }
 
 export class Projects {
@@ -93,19 +93,19 @@ export class Projects {
 
   require(id: string): Project {
     const p = this.get(id);
-    if (!p) throw new ReviewError("Unknown project.", 404);
+    if (!p) throw new LrError("Unknown project.", 404);
     return p;
   }
 
   add(path: string): { project: Project; existing: boolean } {
-    if (!path.trim()) throw new ReviewError("Enter the repository path.");
+    if (!path.trim()) throw new LrError("Enter the repository path.");
     const abs = expand(path);
-    if (!existsSync(abs)) throw new ReviewError(`Folder not found: ${abs}`, 404);
+    if (!existsSync(abs)) throw new LrError(`Folder not found: ${abs}`, 404);
     let repo: g.RepoIdentity;
     try {
       repo = g.repoIdentity(abs);
     } catch {
-      throw new ReviewError(`${abs} is not a git repository.`);
+      throw new LrError(`${abs} is not a git repository.`);
     }
     const root = resolve(repo.root);
     const id = projectId(repo.common);
@@ -119,7 +119,7 @@ export class Projects {
 
   remove(id: string): void {
     const list = this.list();
-    if (!list.some((p) => p.id === id)) throw new ReviewError("Unknown project.", 404);
+    if (!list.some((p) => p.id === id)) throw new LrError("Unknown project.", 404);
     this.save(list.filter((p) => p.id !== id));
   }
 
@@ -144,12 +144,12 @@ const BROWSE_LIMIT = 1000;
 
 export function browse(path?: string, limit = BROWSE_LIMIT): DirListing {
   const dir = path?.trim() ? expand(path) : homedir();
-  if (!existsSync(dir)) throw new ReviewError(`Folder not found: ${dir}`, 404);
+  if (!existsSync(dir)) throw new LrError(`Folder not found: ${dir}`, 404);
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
   } catch (e) {
-    throw new ReviewError(`Could not read: ${(e as Error).message}`, 403);
+    throw new LrError(`Could not read: ${(e as Error).message}`, 403);
   }
   const all = entries
     .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !d.name.startsWith("$") && d.name !== "node_modules")

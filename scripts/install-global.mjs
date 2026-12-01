@@ -100,7 +100,7 @@ function main() {
     run(process.execPath, ["build.mjs"], { cwd: src });
     const tgz = npm(["pack", "--silent", "--pack-destination", tmp], src).split("\n").pop();
     npm(["install", "--global", "--no-audit", "--no-fund", join(tmp, tgz)], src);
-    run(process.execPath, [join(src, "dist", "lr.js"), "install-skills", "--global"]);
+    run(process.execPath, [join(src, "dist", "lr.js"), "install-skills"]);
     writeFileSync(join(pkg, MARKER), `${sha}\n`);
 
     log(`installed ${sha}`);

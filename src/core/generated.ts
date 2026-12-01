@@ -22,5 +22,3 @@ const PATTERNS = [
 ];
 
 export const isGenerated = (path: string) => PATTERNS.some((re) => re.test(path));
-
-export const LARGE_DIFF_LINES = 800;

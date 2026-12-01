@@ -1,7 +1,7 @@
 {
   "name": "loopreview",
   "version": "0.1.0",
-  "description": "Local code reviews between two branches, for humans and agents, before the real pull request.",
+  "description": "Evaluate a branch with AI agents that score each part of its code: does it do the job, quality, approach, bugs, regressions, security.",
   "keywords": [
     "code-review",
     "review",
