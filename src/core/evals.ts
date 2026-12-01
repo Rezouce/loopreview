@@ -275,14 +275,6 @@ ${formatIssues(issues)}`);
     });
   }
 
-  remove(id: number): void {
-    const e = this.get(id);
-    if (e.agents.some((a) => a.status === "running" || a.status === "queued"))
-      throw new LrError("Cancel the agents that are still running first.", 409);
-    for (const a of e.agents) g.removeWorktree(this.root, this.worktree(id, a.id));
-    rmSync(this.evalDir(id), { recursive: true, force: true });
-  }
-
   /** Runs the agents (all by default) at the same time, and resolves once they all ended. */
   /** Sets the agents of a prepared evaluation, before it runs. */
   setAgents(id: number, agents: NewAgent[]): Evaluation {

@@ -78,14 +78,13 @@ async function project(pid: string) {
                   : ""
           }<span class="minis">${CRITERIA.filter((c) => e.scores[c.id] !== undefined)
             .map((c) => `<span class="mini" title="${esc(c.name)}">${esc(c.name)} ${badge(e.scores[c.id]!, "s")}</span>`)
-            .join("")}</span><span class="mut">${ago(e.createdAt)}</span>
-            <button class="btn sm ghost" data-act="delete-eval" data-id="${e.id}" ${e.status === "running" ? "disabled" : ""} title="Delete evaluation #${e.id}" aria-label="Delete evaluation #${e.id}">✕</button></div>
+            .join("")}</span><span class="mut">${ago(e.createdAt)}</span></div>
         </a>`,
             )
             .join("")}</div>`
         : `<div class="empty"><h3>No evaluation yet</h3>Choose a branch and what to check: agents score each part of its code.<br><br><a class="btn pri" href="#/p/${pid}/new">New evaluation</a></div>`
     }
-    <div class="foot"><span class="mut path">${esc(p.path)}</span><span class="sp"></span><button class="btn sm" data-act="remove-project">Remove from the list</button></div>
+    <div class="foot"><span class="mut path">${esc(p.path)}</span></div>
   </main>`;
   refresh = () => project(pid);
 }
@@ -125,26 +124,6 @@ app.addEventListener("submit", async (ev) => {
   } catch (e) {
     toast((e as Error).message, true);
   }
-});
-
-app.addEventListener("click", async (ev) => {
-  const del = (ev.target as HTMLElement).closest<HTMLElement>("[data-act='delete-eval']");
-  if (del) {
-    // The button sits in the row's link: it must not open the evaluation.
-    ev.preventDefault();
-    ev.stopPropagation();
-    const r = parseRoute(location.hash);
-    if (r.page !== "project" || !confirm(`Delete evaluation #${del.dataset.id}? Its results and logs are removed.`)) return;
-    await api.remove(r.pid, Number(del.dataset.id)).catch((e) => toast(e.message, true));
-    void project(r.pid);
-    return;
-  }
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-act='remove-project']");
-  if (!el) return;
-  const r = parseRoute(location.hash);
-  if (r.page !== "project" || !confirm("Remove this project from the list? Its evaluations stay in its git folder.")) return;
-  await api.removeProject(r.pid).catch((e) => toast(e.message, true));
-  location.hash = "#/";
 });
 
 window.addEventListener("hashchange", route);

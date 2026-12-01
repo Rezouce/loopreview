@@ -61,8 +61,6 @@ describe("server", () => {
     expect((await api("POST", `/projects/${pid}/evals/1/agents/a1/rerun`)).status).toBe(200);
     await local.idle();
     expect((await api("GET", `/projects/${pid}/evals/1/agents/a1/log`)).status).toBe(200);
-    expect((await api("DELETE", `/projects/${pid}/evals/1`)).status).toBe(200);
-    expect((await api("GET", `/projects/${pid}/evals/1`)).status).toBe(404);
   });
 
   it("takes a manifest whose paths start from the repository root, and serves its files", async () => {

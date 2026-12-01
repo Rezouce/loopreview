@@ -117,12 +117,6 @@ export class Projects {
     return { project, existing: false };
   }
 
-  remove(id: string): void {
-    const list = this.list();
-    if (!list.some((p) => p.id === id)) throw new LrError("Unknown project.", 404);
-    this.save(list.filter((p) => p.id !== id));
-  }
-
   private save(projects: Project[]) {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = `${this.file}.${process.pid}.tmp`;

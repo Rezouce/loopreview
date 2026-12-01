@@ -81,7 +81,7 @@ When another program holds port 4747, `lr serve` takes the next free one.
 
 - **Projects**: the git repositories you added (by path), or where you ran `lr serve` or
   `lr prepare`. A project lists its evaluations with their scores; "waiting for its agents" marks
-  the ones to start, and ✕ deletes one.
+  the ones to start.
 - **New evaluation**: prepare one yourself: the branches, what the change should do, and the
   manifest. Its page then asks for the agents.
 - **Summary**: the task, the verification, the agents (with their log, Cancel and Run again), one

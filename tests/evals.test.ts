@@ -115,11 +115,8 @@ describe("Evals.run", () => {
     const run = evals.run(e.id, { launch: slow });
     await new Promise((r) => setTimeout(r, 50));
     expect(evals.get(e.id).agents[0]!.status).toBe("running");
-    expect(() => evals.remove(e.id)).toThrow(/Cancel/);
     evals.cancel(e.id, "a1");
     expect((await run).agents[0]!.status).toBe("cancelled");
-    evals.remove(e.id);
-    expect(evals.list()).toEqual([]);
   });
 
   it("shows a run whose lr process died as interrupted", () => {

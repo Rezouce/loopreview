@@ -133,17 +133,6 @@ export function createServer(opts: ServerOptions): LocalServer {
     ["GET", /^\/projects$/, () => ({ projects: projects.list().map(projectInfo) })],
     ["POST", /^\/projects$/, (_m, b) => projects.add(String(b?.path ?? ""))],
     [
-      "DELETE",
-      /^\/projects\/(\w+)$/,
-      (m) => {
-        projects.remove(m[1]!);
-        watchers.get(m[1]!)?.close();
-        watchers.delete(m[1]!);
-        evals.delete(m[1]!);
-        return { ok: true };
-      },
-    ],
-    [
       "GET",
       /^\/projects\/(\w+)$/,
       (m) => projectInfo(projects.require(m[1]!)),
@@ -203,15 +192,6 @@ export function createServer(opts: ServerOptions): LocalServer {
       },
     ],
     ["GET", /^\/projects\/(\w+)\/evals\/(\d+)$/, (m) => evalsOf(m[1]!).view(Number(m[2]))],
-    [
-      "DELETE",
-      /^\/projects\/(\w+)\/evals\/(\d+)$/,
-      (m) => {
-        evalsOf(m[1]!).remove(Number(m[2]));
-        notify(m[1]!);
-        return { ok: true };
-      },
-    ],
     [
       "POST",
       /^\/projects\/(\w+)\/evals\/(\d+)\/agents\/(\w+)\/rerun$/,
