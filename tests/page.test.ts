@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import * as g from "../src/core/git.ts";
-import { embedJson, fileLink, pageHTML, writePage } from "../src/core/page.ts";
+import { embedJson, fileLink, GZIP_TYPE, pageHTML, readPageData, writePage } from "../src/core/page.ts";
+import { GZIP_TYPE as WEB_GZIP_TYPE } from "../web/route.ts";
 import { featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -19,12 +20,21 @@ const data = (intent: string) =>
 
 describe("the page of an evaluation", () => {
   it("embeds the evaluation so that nothing in it can close its script element", () => {
-    const html = pageHTML(data("</script><script>alert(1)</script>"), { js: "const a = '</script>';", css: "body{}" });
-    expect(html.match(/<\/script>/g)).toHaveLength(2);
-    expect(html).toContain("const a = '<\\/script>';");
-    const json = /<script id="lr-data" type="application\/json">(.*?)<\/script>/s.exec(html)![1]!;
-    expect(JSON.parse(json).view.evaluation.intent).toBe("</script><script>alert(1)</script>");
+    const intent = "</script><script>alert(1)</script>";
+    for (const compress of [true, false]) {
+      const html = pageHTML(data(intent), { js: "const a = '</script>';", css: "body{}" }, compress);
+      expect(html.match(/<\/script>/g)).toHaveLength(2);
+      expect(html).toContain("const a = '<\\/script>';");
+      expect(readPageData(html).view.evaluation.intent).toBe(intent);
+    }
     expect(JSON.parse(embedJson({ s: "a" + String.fromCharCode(0x2028) + "b" })).s).toBe("a" + String.fromCharCode(0x2028) + "b");
+  });
+
+  it("holds the evaluation gzipped, so that a large diff fits a harness preview", () => {
+    const big = data("x".repeat(400_000));
+    expect(pageHTML(big, { js: "", css: "" }).length).toBeLessThan(20_000);
+    expect(pageHTML(big, { js: "", css: "" }, false).length).toBeGreaterThan(400_000);
+    expect(GZIP_TYPE).toBe(WEB_GZIP_TYPE);
   });
 
   it("carries its logo, so that it needs no file next to it", () => {
@@ -45,7 +55,7 @@ describe("the page of an evaluation", () => {
     const file = writePage(evals, e.id, { js: "", css: "" });
     expect(file).toBe(evals.pageFile(e.id));
     expect(existsSync(join(evals.filesDir(e.id), "1-shot.png"))).toBe(true);
-    expect(readFileSync(file, "utf8")).toContain('"after":"1-shot.png"');
+    expect(JSON.stringify(readPageData(readFileSync(file, "utf8")).view.evaluation.manifest)).toContain('"after":"1-shot.png"');
   });
 
   it("is linked with a file URL", () => {

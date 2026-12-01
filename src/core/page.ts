@@ -1,9 +1,10 @@
 // The page of an evaluation: one self-contained HTML file written next to its data, with the
-// evaluation embedded as JSON and the UI's script and styles inlined. It opens from the disk
+// evaluation embedded (gzipped JSON, in base64) and the UI's script and styles inlined. It opens from the disk
 // (file://), so no server has to run; the manifest's files sit next to it, in files/.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import type { Evals } from "./evals.ts";
 import type { EvaluationView } from "./model.ts";
@@ -47,7 +48,27 @@ export const embedJson = (data: unknown) =>
 
 const embedScript = (js: string) => js.replace(/<\/script/gi, "<\\/script");
 
-export function pageHTML(data: PageData, assets: PageAssets | null): string {
+/** The type of the page's data element when it holds the evaluation gzipped, in base64. */
+export const GZIP_TYPE = "application/gzip+base64";
+
+/**
+ * The evaluation as the page holds it: gzipped and in base64, so that a large diff still fits the
+ * HTML previews of harnesses (T3 Code takes 512 KB); or as plain JSON.
+ */
+export function dataElement(data: PageData, compress: boolean): string {
+  return compress
+    ? `<script id="lr-data" type="${GZIP_TYPE}">${gzipSync(JSON.stringify(data), { level: 9 }).toString("base64")}</script>`
+    : `<script id="lr-data" type="application/json">${embedJson(data)}</script>`;
+}
+
+/** Reads the evaluation back from a page, whichever way it is held (for tests and tools). */
+export function readPageData(html: string): PageData {
+  const m = /<script id="lr-data" type="([^"]+)">(.*?)<\/script>/s.exec(html);
+  if (!m) throw new Error("This page holds no evaluation.");
+  return JSON.parse(m[1] === GZIP_TYPE ? gunzipSync(Buffer.from(m[2]!, "base64")).toString("utf8") : m[2]!) as PageData;
+}
+
+export function pageHTML(data: PageData, assets: PageAssets | null, compress = true): string {
   const e = data.view.evaluation;
   // The page stands alone: the logo goes in as a data URL.
   const icon = assets?.icon ? `data:image/svg+xml;base64,${Buffer.from(assets.icon).toString("base64")}` : "";
@@ -55,7 +76,7 @@ export function pageHTML(data: PageData, assets: PageAssets | null): string {
   const title = `#${e.id} ${e.head} · ${data.project} · LoopReview`.replace(/[<&]/g, "");
   const body = assets
     ? `<div id="app"></div>
-  <script id="lr-data" type="application/json">${embedJson(data)}</script>
+  ${dataElement(data, compress)}
   <script type="module">${embedScript(assets.js)}</script>`
     : `<p>The LoopReview UI is not built: run <code>npm run build</code> in LoopReview, then <code>lr page ${e.id}</code>.</p>`;
   return `<!doctype html>

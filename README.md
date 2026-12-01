@@ -30,9 +30,10 @@ tests, try edge cases and replay the proofs in their own checkout.
 1. The owner of the branch (an agent with the `loopreview` skill, or you) commits, writes the
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
-2. The owner shows you the page (in the harness when it can display HTML, else as a link): the
-   task, the proofs and the rest of the manifest. Then it asks you which criteria and agents to
-   run (Claude Code or Codex, model, reasoning level).
+2. The owner shows you the page (in the harness when it can display HTML, else as a link sent
+   before any question): the task, the proofs and the rest of the manifest. Then it asks you,
+   criterion by criterion, whether to evaluate it and with which agent (Claude Code or Codex,
+   model, reasoning level).
 3. It runs them with `lr run <id> --agent …`, which waits for them and rewrites the page as each
    ends, then shows you the finished page.
 4. It fixes what holds and prepares the next evaluation. Its agents receive every earlier

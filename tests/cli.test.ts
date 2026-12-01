@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main, parseAgent } from "../src/cli/main.ts";
 import { CRITERIA } from "../src/core/model.ts";
+import { readPageData } from "../src/core/page.ts";
 import { fakeLaunch, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 /** A stand-in for the built UI, inlined in the pages the tests write. */
@@ -81,9 +82,8 @@ describe("lr", () => {
     expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
     const pageFile = prepared.out.split("\n")[1]!.replace("Page: ", "").trim();
     const html = readFileSync(pageFile, "utf8");
-    expect(html).toContain('<script id="lr-data" type="application/json">');
     expect(html).toContain("/*app*/");
-    expect(JSON.parse(/<script id="lr-data" type="application\/json">(.*?)<\/script>/s.exec(html)![1]!).view.evaluation.agents).toEqual([]);
+    expect(readPageData(html).view.evaluation.agents).toEqual([]);
     expect(prepared.launch.calls).toHaveLength(0);
     expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
 

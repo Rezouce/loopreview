@@ -47,23 +47,30 @@ lr prepare --manifest <file> [--base B] [--head H]
 
 It checks the manifest, prepares the evaluation of your branch (against the default branch) and
 writes its page; the output gives the page's path and its `file:///` link. Show the user the
-page: if your harness can display an HTML file (an HTML preview, a browser pane), display it;
-otherwise give the link, which opens in any browser (`lr page <id> --open` opens it for them).
-The page shows the task, the proofs and the rest of your manifest.
+page before you ask anything: if your harness can display an HTML file (an HTML preview, a
+browser pane), display it; otherwise send the link in its own message first (`lr page <id>
+--open` opens it in their browser). Never put the link inside a question: a question dialog may
+hide the rest of the conversation. The page shows the task, the proofs and the rest of your
+manifest.
 
 ## 3. Ask the user which agents to run
 
-Never choose the agents yourself, unless the user already told you which. Ask, with your
-harness's question tool when it has one (choices to click), else in a message:
+Never choose the agents yourself, unless the user already told you which. Ask criterion by
+criterion, with your harness's question tool when it has one (one question per criterion,
+choices to click; in several rounds if it takes only a few questions at a time), else in one
+message that lists them:
 
-- the criteria: `intent` (does the job), `quality`, `approach` (best approach), `bugs`,
-  `regressions`, `security`, `tests` (tested). Suggest a set that fits the change: a small bug
-  fix needs `intent,bugs,regressions,tests`; a feature or a refactor, every criterion; add
-  `security` for anything touching input, auth, files or the network;
-- how to split them: one agent per criterion (deeper, costs more) or one agent for several;
-- for each agent: the runner (`claude` or `codex`), the model (the runner's default if they do
-  not say) and the reasoning level (claude: low, medium, high, xhigh, max; codex: minimal, low,
-  medium, high, xhigh).
+- `intent` (Does the job), `quality`, `approach` (Best approach), `bugs`, `regressions`,
+  `security`, `tests` (Tested);
+- for each, the choices: not evaluated, or an agent: runner (`claude` or `codex`), model (the
+  runner's default if they do not say) and reasoning level (claude: low, medium, high, xhigh,
+  max; codex: minimal, low, medium, high, xhigh);
+- mark your suggestion first: a small bug fix needs `intent`, `bugs`, `regressions` and
+  `tests`; a feature or a refactor, every criterion; `security` for anything touching input,
+  auth, files or the network.
+
+Each criterion the user picks gets its own agent, one `--agent` per criterion. Run one agent for
+several criteria only when the user asks for it (it costs less, and looks less deep).
 
 ## 4. Run the agents
 
