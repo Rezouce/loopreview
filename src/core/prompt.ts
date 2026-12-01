@@ -6,6 +6,7 @@ import {
   CRITERION_IDS,
   type AgentResult,
   type AgentSpec,
+  type DiffLine,
   type ContextScore,
   type CriterionId,
   type EvalFile,
@@ -103,22 +104,54 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   return out.join("\n\n");
 }
 
-function renderPart(part: Part): string {
+/** A run of removed lines longer than this shows only its first and last lines: agents read the rest with git. */
+export const REMOVED_RUN_MAX = 12;
+const REMOVED_HEAD = 6;
+const REMOVED_TAIL = 3;
+/** A part that only removes lines shows this many of them at most. */
+export const REMOVED_PART_SHOWN = 4;
+
+function renderPart(part: Part, baseSha = ""): string {
   const r = partRange(part);
   const head = `### ${part.id} · ${part.path} · ${r.side === "new" ? "lines" : "removed lines (old version)"} ${r.start}–${r.end}`;
-  const body = part.lines.map((l) => `${String(l.o ?? "").padStart(5)} ${String(l.n ?? "").padStart(5)} ${l.t} ${l.text}`);
+  const line = (l: DiffLine) => `${String(l.o ?? "").padStart(5)} ${String(l.n ?? "").padStart(5)} ${l.t} ${l.text}`;
+  const body: string[] = [];
+  // A part that only removes code (a rewritten file is cut into many): its first lines and its size.
+  const onlyRemoves = !part.lines.some((l) => l.t === "+");
+  const max = onlyRemoves ? REMOVED_PART_SHOWN : REMOVED_RUN_MAX;
+  for (let i = 0; i < part.lines.length; ) {
+    let j = i;
+    while (j < part.lines.length && part.lines[j]!.t === "-") j++;
+    const run = part.lines.slice(i, j);
+    if (run.length > max) {
+      const shown = onlyRemoves ? REMOVED_PART_SHOWN - 1 : REMOVED_HEAD;
+      const tail = onlyRemoves ? 1 : REMOVED_TAIL;
+      const hidden = run.slice(shown, run.length - tail);
+      body.push(
+        ...run.slice(0, shown).map(line),
+        `            … ${hidden.length} more removed lines (${hidden[0]!.o}–${hidden.at(-1)!.o} of the old version: git show ${baseSha.slice(0, 10) || "<base>"}:${part.path})`,
+        ...run.slice(-tail).map(line),
+      );
+    } else body.push(...run.map(line));
+    if (j === i) body.push(line(part.lines[j++]!));
+    i = j;
+  }
   return [head, "```", ...body, "```"].join("\n");
 }
 
-export function renderDiff(files: EvalFile[]): string {
+export function renderDiff(files: EvalFile[], baseSha = ""): string {
   const out: string[] = [];
   for (const f of files) {
     const what = f.status === "renamed" ? `renamed from ${f.oldPath}` : f.status;
+    if (f.skipped === "deleted") {
+      out.push(`## ${f.path} (deleted, −${f.deletions} lines: not cut into parts; read it with git show ${baseSha.slice(0, 10) || "<base>"}:${f.path})`);
+      continue;
+    }
     if (f.skipped) {
       out.push(`## ${f.path} (${what}, ${f.skipped}: not to score)`);
       continue;
     }
-    out.push(`## ${f.path} (${what}, +${f.additions} −${f.deletions})`, ...f.parts.map(renderPart));
+    out.push(`## ${f.path} (${what}, +${f.additions} −${f.deletions})`, ...f.parts.map((p) => renderPart(p, baseSha)));
   }
   return out.join("\n\n");
 }
@@ -261,7 +294,7 @@ Write everything in English, plainly.
 
 Each line gives its number in the old version, its number in the new version, then +, − or a space.
 
-${renderDiff(files)}
+${renderDiff(files, spec.baseSha)}
 `;
 }
 

@@ -192,8 +192,8 @@ export interface EvalFile {
   status: FileDiff["status"];
   additions: number;
   deletions: number;
-  /** Not scored: binary, or generated (lockfiles, built files). */
-  skipped: "binary" | "generated" | null;
+  /** Not scored: binary, generated (lockfiles, built files), or deleted (no code left to score). */
+  skipped: "binary" | "generated" | "deleted" | null;
   parts: Part[];
 }
 

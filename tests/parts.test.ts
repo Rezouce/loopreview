@@ -55,12 +55,20 @@ describe("cutParts", () => {
       "+++ b/c.ts",
       "@@ -0,0 +1 @@",
       "+c",
+      "diff --git a/old.ts b/old.ts",
+      "deleted file mode 100644",
+      "--- a/old.ts",
+      "+++ /dev/null",
+      "@@ -1,2 +0,0 @@",
+      "-a",
+      "-b",
     ].join("\n");
     const files = cutParts(parseDiff(diff), isGenerated);
     expect(files.map((f) => [f.path, f.skipped, f.parts.map((p) => p.id)])).toEqual([
       ["a.ts", null, ["P1"]],
       ["package-lock.json", "generated", []],
       ["c.ts", null, ["P2"]],
+      ["old.ts", "deleted", []],
     ]);
   });
 });

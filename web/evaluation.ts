@@ -175,7 +175,7 @@ export async function renderEvaluation(app: HTMLElement, pid: string, id: number
       .map((f) => {
         const head = `<div class="file-h"><span class="file-badge">${f.file.skipped ? "" : badge(f.score)}</span><b class="mono path">${esc(f.file.path)}</b>
           ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span></div>`;
-        if (f.file.skipped) return `<div class="file" id="file-${f.index}">${head}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : "Generated file"}: not scored.</div></div>`;
+        if (f.file.skipped) return `<div class="file" id="file-${f.index}">${head}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : f.file.skipped === "deleted" ? `Deleted file, ${f.file.deletions} lines` : "Generated file"}: not scored.</div></div>`;
         const parts = f.parts
           .map(({ part, score, notes }) => {
             const r = partRange(part);

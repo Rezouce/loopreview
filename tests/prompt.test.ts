@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPrompt, extractJson, parseResult, resultSchema } from "../src/core/prompt.ts";
+import { buildPrompt, extractJson, parseResult, renderDiff, resultSchema } from "../src/core/prompt.ts";
 import type { EvalFile } from "../src/core/model.ts";
 
 const files: EvalFile[] = [
@@ -75,5 +75,27 @@ describe("parseResult", () => {
   it("refuses an answer with no score", () => {
     expect(() => parseResult({ summary: [], parts: [] }, ["P1"], ["bugs"])).toThrow(/no score/);
     expect(() => parseResult("text", ["P1"], ["bugs"])).toThrow(/not a JSON object/);
+  });
+});
+
+describe("renderDiff", () => {
+  it("shows a long run of removed lines by its ends, and deleted files by their size", () => {
+    const lines = [
+      ...Array.from({ length: 20 }, (_, i) => ({ t: "-" as const, o: i + 1, n: null, text: `old${i + 1}` })),
+      { t: "+" as const, o: null, n: 1, text: "new" },
+    ];
+    const out = renderDiff(
+      [
+        { path: "a.ts", oldPath: "a.ts", status: "modified", additions: 1, deletions: 20, skipped: null, parts: [{ id: "P1", path: "a.ts", lines }] },
+        { path: "gone.ts", oldPath: "gone.ts", status: "deleted", additions: 0, deletions: 300, skipped: "deleted", parts: [] },
+      ],
+      "b".repeat(40),
+    );
+    expect(out).toContain("old6\n");
+    expect(out).not.toContain("old7\n");
+    expect(out).toContain("… 11 more removed lines (7–17 of the old version: git show bbbbbbbbbb:a.ts)");
+    expect(out).toContain("old18\n");
+    expect(out).toContain("+ new");
+    expect(out).toContain("## gone.ts (deleted, −300 lines: not cut into parts; read it with git show bbbbbbbbbb:gone.ts)");
   });
 });

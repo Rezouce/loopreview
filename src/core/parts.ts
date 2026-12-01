@@ -42,7 +42,9 @@ export function sliceHunk(lines: DiffLine[]): DiffLine[][] {
 export function cutParts(files: FileDiff[], isGenerated: (path: string) => boolean): EvalFile[] {
   let n = 0;
   return files.map((f) => {
-    const skipped = f.binary ? "binary" : isGenerated(f.path) ? "generated" : null;
+    // A deleted file has no code left to score, and a rewrite can delete thousands of lines:
+    // agents get its name and size, and read it with git when they need to.
+    const skipped = f.binary ? "binary" : f.status === "deleted" ? "deleted" : isGenerated(f.path) ? "generated" : null;
     const parts: Part[] = skipped
       ? []
       : f.hunks.flatMap((h) => sliceHunk(h.lines)).map((lines) => ({ id: `P${++n}`, path: f.path, lines }));
