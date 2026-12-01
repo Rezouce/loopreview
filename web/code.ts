@@ -5,9 +5,9 @@
 import { CRITERIA, type DiffLine } from "../src/core/model.ts";
 import { partRange } from "../src/core/parts.ts";
 import { MAX_SCORE, findingCovers, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
-import { api } from "./api.ts";
+import type { PageData } from "../src/core/page.ts";
 import { critName, findingBox, pageHead, scoreFiles, store, type Scored } from "./evaluation.ts";
-import { badge, esc, hl, plural, scoreVar, toast } from "./util.ts";
+import { badge, esc, hl, plural, scoreVar } from "./util.ts";
 
 /** Files hidden until the reader shows them: they add nothing to judge. */
 export const hiddenByDefault = (f: Scored["file"]) => f.skipped === "deleted" || f.skipped === "generated" || f.skipped === "binary";
@@ -89,7 +89,7 @@ function anchor(): { id: string; top: number } | null {
   return el ? { id: el.id, top: el.getBoundingClientRect().top } : null;
 }
 
-export async function renderCode(app: HTMLElement, pid: string, id: number, target: string | null): Promise<() => void> {
+export function renderCode(app: HTMLElement, data: PageData, target: string | null) {
   const o: CodeOptions = {
     lens: store.get("lens", "all") as Lens,
     fold: store.get("fold", "0") === "1",
@@ -99,8 +99,8 @@ export async function renderCode(app: HTMLElement, pid: string, id: number, targ
     shown: new Map(),
   };
   const open = new Set<string>();
-  let [project, view] = await Promise.all([api.project(pid), api.evaluation(pid, id)]);
-  document.title = `#${id} ${view.evaluation.head} · Code · LoopReview`;
+  const view = data.view;
+  document.title = `#${view.evaluation.id} ${view.evaluation.head} · Code · ${data.project} · LoopReview`;
 
   const draw = (keep = true) => {
     const at = keep ? anchor() : null;
@@ -134,7 +134,7 @@ export async function renderCode(app: HTMLElement, pid: string, id: number, targ
       )
       .join("");
 
-    app.innerHTML = `${pageHead(project, view, "code")}
+    app.innerHTML = `${pageHead(data, "code")}
     <main class="page wide codepage">
       <div class="toolbar">${lensBar}<span class="sp"></span>
         <label class="check"><input type="checkbox" data-act="fold" ${o.fold ? "checked" : ""}> Fold parts scored ≥ ${num("fold-at", o.foldAt)}</label>
@@ -223,12 +223,4 @@ export async function renderCode(app: HTMLElement, pid: string, id: number, targ
   if (target) goto(document.getElementById(`part-${target}`));
   else window.scrollTo(0, 0);
 
-  return async () => {
-    try {
-      view = await api.evaluation(pid, id);
-      draw();
-    } catch (e) {
-      toast((e as Error).message, true);
-    }
-  };
 }

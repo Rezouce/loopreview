@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import type { Launch } from "../src/core/runner.ts";
 import { overall } from "../src/core/scores.ts";
-import { fakeLaunch, featureRepo, makeRepo, MANIFEST, type Repo } from "./helpers.ts";
+import { fakeLaunch, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 afterEach(() => repo?.cleanup());
@@ -132,11 +132,18 @@ describe("Evals.run", () => {
   });
 
   it("works from a linked worktree, storing in the common git directory", () => {
-    repo = makeRepo();
-    repo.write("a.txt", "1\n");
-    repo.commit("Base");
-    repo.git("branch", "feature");
-    expect(new Evals(repo.dir).dir).toContain(join(".git", "loopreview", "evals"));
+    repo = featureRepo();
+    const linked = `${repo.dir}-linked`;
+    repo.git("worktree", "add", "-q", "--detach", linked, "feature");
+    try {
+      const fromLinked = new Evals(linked);
+      expect(fromLinked.dir).toBe(new Evals(repo.dir).dir);
+      expect(fromLinked.dir).toContain(join(".git", "loopreview", "evals"));
+      const e = fromLinked.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
+      expect(new Evals(repo.dir).get(e.id).head).toBe("feature");
+    } finally {
+      repo.git("worktree", "remove", "--force", linked);
+    }
   });
 });
 

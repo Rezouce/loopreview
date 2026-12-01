@@ -1,28 +1,6 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+// The name a human sees for a repository on an evaluation's page.
+
 import * as g from "./git.ts";
-import { LrError } from "./model.ts";
-
-export interface Project {
-  id: string;
-  name: string;
-  path: string;
-  addedAt: string;
-}
-
-export function configDir(env: Record<string, string | undefined> = process.env): string {
-  return env.LR_HOME || join(homedir(), ".loopreview");
-}
-
-const expand = (p: string) => resolve(p.trim().replace(/^~(?=$|[\\/])/, homedir()));
-
-export function projectId(gitCommonDir: string): string {
-  let key = resolve(gitCommonDir);
-  if (process.platform === "win32") key = key.toLowerCase();
-  return createHash("sha1").update(key).digest("hex").slice(0, 10);
-}
 
 export interface ProjectName {
   name: string;
@@ -45,9 +23,9 @@ export function repoNameFromUrl(url: string | null | undefined): string | null {
 }
 
 /**
- * The name a human sees for a project, from the repository rather than the checkout folder
- * : the origin remote's repository name, else the main checkout's folder, else the
- * folder itself. A linked worktree also gives its folder, to tell it apart.
+ * The name of a repository rather than of the checkout folder: the origin remote's repository
+ * name, else the main checkout's folder, else the folder itself. A linked worktree also gives its
+ * folder, to tell it apart.
  */
 export function projectName(repo: { root: string; common: string; gitDir: string; origin: string | null }): ProjectName {
   const worktree = repo.gitDir && !samePath(repo.gitDir, repo.common) ? leaf(repo.root) || null : null;
@@ -62,101 +40,4 @@ export function projectName(repo: { root: string; common: string; gitDir: string
 /** projectName() for the repository at this path. */
 export function describeProject(path: string): ProjectName {
   return projectName(g.repoIdentity(path));
-}
-
-export const DEFAULT_PORT = 4747;
-
-/** Link to an evaluation in the web UI served by lr serve on its default port. */
-export function evalUrl(commonDir: string, id: number, port = DEFAULT_PORT): string {
-  return `http://127.0.0.1:${port}/#/p/${projectId(commonDir)}/e/${id}`;
-}
-
-export class Projects {
-  readonly file: string;
-
-  constructor(dir: string) {
-    this.file = join(dir, "projects.json");
-  }
-
-  list(): Project[] {
-    try {
-      const data = JSON.parse(readFileSync(this.file, "utf8")) as { projects?: Project[] };
-      return Array.isArray(data.projects) ? data.projects : [];
-    } catch {
-      return [];
-    }
-  }
-
-  get(id: string): Project | null {
-    return this.list().find((p) => p.id === id) ?? null;
-  }
-
-  require(id: string): Project {
-    const p = this.get(id);
-    if (!p) throw new LrError("Unknown project.", 404);
-    return p;
-  }
-
-  add(path: string): { project: Project; existing: boolean } {
-    if (!path.trim()) throw new LrError("Enter the repository path.");
-    const abs = expand(path);
-    if (!existsSync(abs)) throw new LrError(`Folder not found: ${abs}`, 404);
-    let repo: g.RepoIdentity;
-    try {
-      repo = g.repoIdentity(abs);
-    } catch {
-      throw new LrError(`${abs} is not a git repository.`);
-    }
-    const root = resolve(repo.root);
-    const id = projectId(repo.common);
-    const list = this.list();
-    const found = list.find((p) => p.id === id);
-    if (found) return { project: found, existing: true };
-    const project: Project = { id, name: projectName(repo).name, path: root, addedAt: new Date().toISOString() };
-    this.save([...list, project]);
-    return { project, existing: false };
-  }
-
-  private save(projects: Project[]) {
-    mkdirSync(dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.${process.pid}.tmp`;
-    writeFileSync(tmp, JSON.stringify({ projects }, null, 1));
-    renameSync(tmp, this.file);
-  }
-}
-
-export interface DirListing {
-  path: string;
-  parent: string | null;
-  repo: boolean;
-  dirs: { name: string; path: string; repo: boolean }[];
-  hidden: number;
-  roots: string[];
-}
-
-const BROWSE_LIMIT = 1000;
-
-export function browse(path?: string, limit = BROWSE_LIMIT): DirListing {
-  const dir = path?.trim() ? expand(path) : homedir();
-  if (!existsSync(dir)) throw new LrError(`Folder not found: ${dir}`, 404);
-  let entries;
-  try {
-    entries = readdirSync(dir, { withFileTypes: true });
-  } catch (e) {
-    throw new LrError(`Could not read: ${(e as Error).message}`, 403);
-  }
-  const all = entries
-    .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !d.name.startsWith("$") && d.name !== "node_modules")
-    .map((d) => {
-      const p = join(dir, d.name);
-      return { name: d.name, path: p, repo: existsSync(join(p, ".git")) };
-    })
-    .sort((a, b) => Number(b.repo) - Number(a.repo) || a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
-  const dirs = all.slice(0, limit);
-  const parent = dirname(dir) !== dir ? dirname(dir) : null;
-  const roots =
-    process.platform === "win32"
-      ? "CDEFGHIJKLMNOPQRSTUVWXYZ".split("").map((l) => `${l}:\\`).filter((r) => existsSync(r))
-      : ["/"];
-  return { path: dir, parent, repo: existsSync(join(dir, ".git")), dirs, hidden: all.length - dirs.length, roots };
 }

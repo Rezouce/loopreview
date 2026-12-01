@@ -31,14 +31,6 @@ export function topbar(crumbs: string[]): string {
   return `<header class="top"><a class="brand" href="#/"><span class="logo"></span>LoopReview</a>${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</header>`;
 }
 
-export function toast(text: string, error = false) {
-  const el = document.getElementById("toast");
-  if (!el) return;
-  el.textContent = text;
-  el.className = `toast on${error ? " err" : ""}`;
-  clearTimeout((toast as unknown as { t?: number }).t);
-  (toast as unknown as { t?: number }).t = window.setTimeout(() => (el.className = "toast"), error ? 6000 : 2500);
-}
 
 const KW = new Set(
   (

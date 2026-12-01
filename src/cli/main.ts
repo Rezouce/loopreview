@@ -5,7 +5,7 @@ import { cancelAll, Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { contextItems } from "../core/manifest.ts";
 import { CRITERIA, CRITERION_IDS, EFFORTS, LrError, RUNNERS, criterion, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
-import { configDir, DEFAULT_PORT, evalUrl, Projects } from "../core/projects.ts";
+import { fileLink, writePage, type PageAssets } from "../core/page.ts";
 import { launchAgent, type Launch } from "../core/runner.ts";
 import { contextNotes, evalStatus, findings, overall, scoreLabel, summarize } from "../core/scores.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
@@ -20,9 +20,10 @@ export interface Io {
   launch?: Launch;
   /** The home folder the skills install into (tests set it). */
   home?: string;
-  serve?: (o: { projects: Projects; port: number; open: boolean; project: string | null }) => Promise<void>;
-  /** Makes sure an `lr serve` of this build runs, starting one in the background if needed; returns its port. */
-  ensureServer?: () => Promise<number>;
+  /** Opens a file in the default browser (lr page --open). */
+  open?: (path: string) => void;
+  /** The built UI to inline in pages; tests pass their own. Undefined loads it from the build. */
+  assets?: PageAssets | null;
   /** How often `lr wait` looks at the evaluation (tests shorten it). */
   pollMs?: number;
 }
@@ -30,21 +31,25 @@ export interface Io {
 export const USAGE = `lr: evaluate a branch with agents that score each part of its code.
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--json]
-      Prepares an evaluation of H (the current branch) against B (the default branch) and
-      prints its link, starting lr serve if needed. A human reads the manifest there, chooses
-      the agents (runner, model, reasoning level, criteria) and starts it.
+      Prepares an evaluation of H (the current branch) against B (the default branch) and writes
+      its page, an HTML file to open in a browser: the task, the proofs and the manifest. Then ask
+      the user which agents to run, and run them with lr run.
         --manifest     required: what you provide besides the code, as JSON, with at least one
                        proof that the change works (see lr help manifest)
 
-  lr wait <id> [--timeout MINUTES] [--json]
-      Waits until the agents of an evaluation are chosen and have all ended, then prints its
-      scores and findings.
+  lr run <id> [AGENTS] [--again IDS] [--json]
+      Runs the agents of a prepared evaluation and waits for them, rewriting its page as they end;
+      then prints the result. --again a1,a3 runs those agents of the evaluation again.
 
-  lr run <id> [AGENTS] [--json]
-      Chooses the agents of a prepared evaluation from the terminal, runs them and waits.
+  lr wait <id> [--timeout MINUTES] [--json]
+      Waits until the agents of an evaluation have all ended (when lr run runs elsewhere).
 
   lr eval --manifest FILE [--base B] [--head H] [--intent TEXT] [AGENTS] [--json]
-      prepare and run in one go, with no human choosing the agents.
+      prepare and run in one go.
+
+  lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
+  lr list [--json]            The evaluations of this repository.
+  lr show <id> [--json]       Scores and findings of an evaluation, worst first.
 
   AGENTS (by default one claude agent per criterion, on every criterion):
         --criteria LIST    criteria to evaluate, comma separated: ${CRITERION_IDS.join(", ")}
@@ -55,16 +60,12 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
         --agent SPEC       RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. --agent codex@high=bugs,security
                            (repeatable, replaces the options above)
 
-  lr serve [--port N] [--no-open]
-      Opens the web UI (http://127.0.0.1:${DEFAULT_PORT}).
-  lr list [--json]             The evaluations of this repository.
-  lr show <id> [--json]        Scores and findings of an evaluation, worst first.
   lr install-skills [--local | --dir D]
       Installs the agent skill (loopreview) for every harness: ~/.claude/skills (Claude
       Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…). --local installs in this
       project, --dir in one folder.
   lr version
-  lr help manifest             The format of the manifest.
+  lr help manifest            The format of the manifest.
 `;
 
 const NAMES: Record<string, string> = Object.fromEntries(CRITERIA.map((c) => [c.id, c.name]));
@@ -132,14 +133,20 @@ function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; i
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
-  const e = evals.create({ base, head, intent: values.intent ?? "", agents, createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
-  new Projects(configDir(io.env)).add(evals.root);
-  return e;
+  return evals.create({ base, head, intent: values.intent ?? "", agents, createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
 }
+
+const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);
 
 const bar = (score: number | undefined) => (score === undefined ? "  –" : String(score).padStart(3));
 
-function printEval(e: Evaluation, url: string, out: (s: string) => void) {
+/** The summary of the agent whose score is the criterion's (the lowest), so the two never disagree. */
+function criterionSummary(e: Evaluation, c: CriterionId): string | undefined {
+  const all = e.agents.flatMap((a) => (a.status === "done" && a.criteria.includes(c) ? (a.result?.summary.filter((x) => x.criterion === c) ?? []) : []));
+  return all.sort((a, b) => a.score - b.score)[0]?.summary;
+}
+
+function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})\n`);
   for (const a of e.agents) {
@@ -150,7 +157,7 @@ function printEval(e: Evaluation, url: string, out: (s: string) => void) {
   for (const c of CRITERIA) {
     if (!e.agents.some((a) => a.criteria.includes(c.id))) continue;
     const s = scores[c.id];
-    const summary = e.agents.flatMap((a) => a.result?.summary.filter((x) => x.criterion === c.id) ?? [])[0]?.summary;
+    const summary = criterionSummary(e, c.id);
     out(`${bar(s)}/10  ${c.name}${s === undefined ? "" : ` (${scoreLabel(s)})`}\n`);
     if (summary) out(`        ${summary}\n`);
   }
@@ -176,30 +183,36 @@ function printEval(e: Evaluation, url: string, out: (s: string) => void) {
     out("\nWhat the owner provided, judged weak:\n");
     for (const w of weak.sort((a, b) => a.score - b.score)) out(`${bar(w.score)}/10  [${NAMES[w.criterion]}] ${w.item} ${w.title}${w.note ? `: ${w.note}` : ""}\n`);
   }
-  out(`\n${url}\n`);
+  out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
 
-function report(io: Io, e: Evaluation, url: string, json: boolean | undefined): number {
-  if (json) io.out(JSON.stringify({ ...e, url, scores: overall(e) }, null, 1) + "\n");
-  else printEval(e, url, io.out);
+function report(io: Io, e: Evaluation, pagePath: string, json: boolean | undefined): number {
+  if (json) io.out(JSON.stringify({ ...e, page: pagePath, scores: overall(e) }, null, 1) + "\n");
+  else printEval(e, pagePath, io.out);
   return e.agents.some((a) => a.status === "done") ? 0 : 1;
 }
 
-/** Runs the agents in this process; Ctrl+C cancels them (and their child processes) before lr exits. */
-async function runHere(io: Io, evals: Evals, id: number, json: boolean | undefined): Promise<Evaluation> {
+/** Runs the agents in this process, rewriting the page as they end; Ctrl+C cancels them before lr exits. */
+async function runHere(io: Io, evals: Evals, id: number, json: boolean | undefined, only?: string[]): Promise<Evaluation> {
   let last = "";
   const stop = () => cancelAll();
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
   try {
-    return await evals.run(id, {
-      launch: io.launch ?? launchAgent,
-      onChange: () => {
-        if (json) return;
-        const now = evals.get(id).agents.map((a) => `${a.id} ${a.status}`).join(", ");
-        if (now !== last) io.err(`  ${(last = now)}\n`);
+    return await evals.run(
+      id,
+      {
+        launch: io.launch ?? launchAgent,
+        onChange: () => {
+          const now = evals.get(id).agents.map((a) => `${a.id} ${a.status}`).join(", ");
+          if (now === last) return;
+          last = now;
+          page(io, evals, id);
+          if (!json) io.err(`  ${now}\n`);
+        },
       },
-    });
+      only,
+    );
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
@@ -216,7 +229,6 @@ const ended = (e: Evaluation) => e.agents.length > 0 && !e.agents.some((a) => a.
 
 export async function main(argv: string[], io: Io): Promise<number> {
   const [cmd = "help", ...rest] = argv;
-  const port = async () => (io.ensureServer ? await io.ensureServer() : DEFAULT_PORT);
   try {
     switch (cmd) {
       case "help":
@@ -228,52 +240,45 @@ export async function main(argv: string[], io: Io): Promise<number> {
       case "--version":
         io.out(`${VERSION}\n`);
         return 0;
-      case "serve": {
-        const { values } = parseArgs({ args: rest, options: { port: { type: "string" }, "no-open": { type: "boolean" } } });
-        const projects = new Projects(configDir(io.env));
-        let project: string | null = null;
-        try {
-          project = projects.add(io.cwd).project.id;
-        } catch {}
-        if (!io.serve) throw new Error("lr serve is not available here.");
-        await io.serve({ projects, port: values.port ? Number(values.port) : DEFAULT_PORT, open: !values["no-open"], project });
-        return 0;
-      }
       case "prepare": {
         const { values } = parseArgs({ args: rest, options: { ...CHANGE_OPTIONS, json: { type: "boolean" } } });
         const evals = new Evals(io.cwd);
         const e = prepare(io, evals, values);
-        const url = evalUrl(evals.common, e.id, await port());
-        if (values.json) io.out(JSON.stringify({ id: e.id, url }) + "\n");
+        const path = page(io, evals, e.id);
+        if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path) }) + "\n");
         else
           io.out(
-            `Evaluation #${e.id} prepared: ${url}\n` +
-              `Open it to read the manifest, choose the agents and start it (or: lr run ${e.id} --criteria …).\n` +
-              `Then lr wait ${e.id} prints the result once the agents have ended.\n`,
+            `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
+              `Show it to the user, ask which criteria and agents to run, then: lr run ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
           );
         return 0;
       }
       case "run": {
-        const { values, positionals } = parseArgs({ args: rest, options: { ...AGENT_OPTIONS, json: { type: "boolean" } }, allowPositionals: true });
-        const id = idArg(positionals, "lr run <id> [--criteria …]");
+        const { values, positionals } = parseArgs({ args: rest, options: { ...AGENT_OPTIONS, again: { type: "string" }, json: { type: "boolean" } }, allowPositionals: true });
+        const id = idArg(positionals, "lr run <id> [--criteria …] [--again a1,a2]");
         const evals = new Evals(io.cwd);
-        evals.setAgents(id, agentsFrom(values));
-        const done = await runHere(io, evals, id, values.json);
-        return report(io, done, evalUrl(evals.common, id, await port()), values.json);
+        let only: string[] | undefined;
+        if (values.again) only = values.again.split(",").map((s) => s.trim()).filter(Boolean);
+        else evals.setAgents(id, agentsFrom(values));
+        const done = await runHere(io, evals, id, values.json, only);
+        return report(io, done, page(io, evals, id), values.json);
       }
       case "eval": {
         const { values } = parseArgs({ args: rest, options: { ...CHANGE_OPTIONS, ...AGENT_OPTIONS, json: { type: "boolean" } } });
         const evals = new Evals(io.cwd);
         const e = prepare(io, evals, values, agentsFrom(values));
-        const url = evalUrl(evals.common, e.id);
-        if (!values.json) io.err(`Evaluation #${e.id} started with ${e.agents.length} agent${e.agents.length > 1 ? "s" : ""}: ${url}\n`);
-        return report(io, await runHere(io, evals, e.id, values.json), url, values.json);
+        const path = page(io, evals, e.id);
+        if (!values.json) io.err(`Evaluation #${e.id} started with ${e.agents.length} agent${e.agents.length > 1 ? "s" : ""}: ${path}\n`);
+        const done = await runHere(io, evals, e.id, values.json);
+        return report(io, done, page(io, evals, e.id), values.json);
       }
       case "wait": {
         const { values, positionals } = parseArgs({ args: rest, options: { timeout: { type: "string" }, json: { type: "boolean" } }, allowPositionals: true });
         const id = idArg(positionals, "lr wait <id> [--timeout MINUTES]");
+        const minutes = values.timeout === undefined ? Infinity : Number(values.timeout);
+        if (!(minutes > 0)) throw new LrError(`--timeout takes a number of minutes, not "${values.timeout}".`);
         const evals = new Evals(io.cwd);
-        const until = values.timeout ? Date.now() + Number(values.timeout) * 60_000 : Infinity;
+        const until = Date.now() + minutes * 60_000;
         let e = evals.get(id);
         while (!ended(e)) {
           if (Date.now() > until) {
@@ -283,7 +288,17 @@ export async function main(argv: string[], io: Io): Promise<number> {
           await new Promise((r) => setTimeout(r, io.pollMs ?? 2000));
           e = evals.get(id);
         }
-        return report(io, e, evalUrl(evals.common, id, await port()), values.json);
+        return report(io, e, page(io, evals, id), values.json);
+      }
+      case "page": {
+        const { values, positionals } = parseArgs({ args: rest, options: { open: { type: "boolean" } }, allowPositionals: true });
+        const id = idArg(positionals, "lr page <id> [--open]");
+        const evals = new Evals(io.cwd);
+        evals.get(id);
+        const path = page(io, evals, id);
+        io.out(`${path}\n${fileLink(path)}\n`);
+        if (values.open) io.open?.(path);
+        return 0;
       }
       case "install-skills": {
         const { values } = parseArgs({ args: rest, options: { local: { type: "boolean" }, dir: { type: "string" } } });
@@ -311,7 +326,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         const id = idArg(positionals, "lr show <id>");
         const evals = new Evals(io.cwd);
         const e = evals.get(id);
-        return report(io, e, evalUrl(evals.common, id), values.json), 0;
+        report(io, e, evals.pageFile(id), values.json);
+        return 0;
       }
       default:
         io.err(`Unknown command: ${cmd}\n\n${USAGE}`);

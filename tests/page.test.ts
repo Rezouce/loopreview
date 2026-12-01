@@ -1,0 +1,80 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { Evals } from "../src/core/evals.ts";
+import * as g from "../src/core/git.ts";
+import { embedJson, fileLink, pageHTML, writePage } from "../src/core/page.ts";
+import { featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+
+let repo: Repo;
+afterEach(() => repo?.cleanup());
+
+const data = (intent: string) =>
+  ({
+    project: "app",
+    writtenAt: "",
+    view: { evaluation: { id: 1, head: "feature", base: "main", intent, agents: [] }, files: [], commits: [], earlier: [] },
+  }) as never;
+
+describe("the page of an evaluation", () => {
+  it("embeds the evaluation so that nothing in it can close its script element", () => {
+    const html = pageHTML(data("</script><script>alert(1)</script>"), { js: "const a = '</script>';", css: "body{}" });
+    expect(html.match(/<\/script>/g)).toHaveLength(2);
+    expect(html).toContain("const a = '<\\/script>';");
+    const json = /<script id="lr-data" type="application\/json">(.*?)<\/script>/s.exec(html)![1]!;
+    expect(JSON.parse(json).view.evaluation.intent).toBe("</script><script>alert(1)</script>");
+    expect(JSON.parse(embedJson({ s: "a" + String.fromCharCode(0x2028) + "b" })).s).toBe("a" + String.fromCharCode(0x2028) + "b");
+  });
+
+  it("carries its logo, so that it needs no file next to it", () => {
+    const html = pageHTML(data(""), { js: "", css: ".logo { background: url(icon.svg) }", icon: "<svg/>" });
+    expect(html).not.toContain("url(icon.svg)");
+    expect(html.match(/data:image\/svg\+xml;base64,/g)).toHaveLength(2);
+  });
+
+  it("says how to build the UI when it is missing", () => {
+    expect(pageHTML(data(""), null)).toContain("npm run build");
+  });
+
+  it("is written next to the evaluation's data, whose files it links relatively", () => {
+    repo = featureRepo();
+    repo.write("shot.png", "png");
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, media: [{ id: "s", title: "Shot", after: "shot.png" }] } });
+    const file = writePage(evals, e.id, { js: "", css: "" });
+    expect(file).toBe(evals.pageFile(e.id));
+    expect(existsSync(join(evals.filesDir(e.id), "1-shot.png"))).toBe(true);
+    expect(readFileSync(file, "utf8")).toContain('"after":"1-shot.png"');
+  });
+
+  it("is linked with a file URL", () => {
+    expect(fileLink("C:\\Users\\me\\a b\\index.html")).toBe("file:///C:/Users/me/a%20b/index.html");
+    expect(fileLink("/home/me/index.html")).toBe("file:///home/me/index.html");
+  });
+});
+
+describe("what an evaluation reads from the disk", () => {
+  it("refuses a manifest file outside the repository and the manifest's folder", () => {
+    repo = featureRepo();
+    const outside = mkdtempSync(join(tmpdir(), "lr-outside-"));
+    writeFileSync(join(outside, "secret.txt"), "secret");
+    const evals = new Evals(repo.dir);
+    const create = (path: string) => () =>
+      evals.create({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, files: [{ path }] } });
+    expect(create(join(outside, "secret.txt"))).toThrow(/only attach files of the repository or of its own folder/);
+    expect(create("../secret.txt")).toThrow(/only attach files/);
+    rmSync(outside, { recursive: true, force: true });
+  });
+
+  it("checks out over a folder a crash left behind", () => {
+    repo = featureRepo();
+    const dir = join(tmpdir(), `lr-left-${Date.now()}`);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "stale.txt"), "x");
+    g.addWorktree(repo.dir, dir, repo.git("rev-parse", "feature").trim());
+    expect(existsSync(join(dir, "src", "a.ts"))).toBe(true);
+    expect(existsSync(join(dir, "stale.txt"))).toBe(false);
+    g.removeWorktree(repo.dir, dir);
+  });
+});

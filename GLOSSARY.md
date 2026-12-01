@@ -7,8 +7,8 @@ colours on the code.
 
 **Evaluation**:
 One run of agents on a branch compared to a base branch, at fixed commits. It has a number (`#3`)
-local to the repository. The owner prepares it; until a human chooses its agents and starts
-it, it is **waiting for its agents**.
+local to the repository. The owner prepares it; until the human has chosen its agents and they
+run, it is **waiting for its agents**.
 _Avoid_: review, analysis
 
 **Criterion**:
@@ -62,5 +62,6 @@ _Avoid_: issue, comment, remark
 **Lens**:
 Which scores colour the code: one criterion, or all of them (the lowest).
 
-**Summary**, **Code**:
-The two pages of an evaluation: what was asked and found, and the diff coloured by score.
+**Page**:
+The HTML file of an evaluation, opened from the disk, with no server. It has two views:
+**Summary** (what was asked and found) and **Code** (the diff coloured by score).

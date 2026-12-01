@@ -3,7 +3,7 @@
 // at the same time never write the same file.
 
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
@@ -105,6 +105,8 @@ export class Evals {
   private evalDir = (id: number) => join(this.dir, String(id));
   private agentFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.json`);
   logFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.log`);
+  /** The evaluation's page, next to its data (its links to files/ and agents/ are relative). */
+  pageFile = (id: number) => join(this.evalDir(id), "index.html");
   /** Each agent's own checkout of the head: it may install, build and write there; it is removed after the agent. */
   private worktree = (id: number, agent: string) => join(this.common, "loopreview", "worktrees", `${id}-${agent}`);
 
@@ -209,8 +211,16 @@ export class Evals {
     if (!manifest) throw new LrError(`The manifest is not valid:
 ${formatIssues(issues)}`);
     const sources = new Map<string, string>();
+    // A manifest may only attach files of the repository or of its own folder: it is copied into the
+    // evaluation and handed to the agents.
+    const inside = (file: string, root: string) => {
+      const rel = relative(resolve(root), file);
+      return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    };
     for (const p of manifestPaths(manifest)) {
-      const file = isAbsolute(p) ? p : resolve(dir, p);
+      const file = isAbsolute(p) ? resolve(p) : resolve(dir, p);
+      if (!inside(file, dir) && !inside(file, this.root))
+        throw new LrError(`The manifest may only attach files of the repository or of its own folder: ${p}`);
       if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The manifest points at a file that does not exist: ${p} (looked for ${file})`);
       if (statSync(file).size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
       sources.set(p, file);

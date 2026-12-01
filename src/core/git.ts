@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { userInfo } from "node:os";
 
 export class GitError extends Error {
@@ -145,6 +146,8 @@ export function countCommits(cwd: string, from: string, to: string): number | nu
 /** Checks the commit out, detached, in a new worktree at `dir` (replacing a leftover one). */
 export function addWorktree(cwd: string, dir: string, sha: string): void {
   removeWorktree(cwd, dir);
+  // A folder left behind by a crash, which git no longer knows: git worktree add refuses it.
+  rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
   git(cwd, ["worktree", "add", "--detach", "--force", dir, sha]);
 }
 

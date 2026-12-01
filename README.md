@@ -3,9 +3,10 @@
 # LoopReview
 
 Evaluate a branch with AI agents before you review it. The agent that wrote the branch prepares
-the evaluation and sends you its link; you read what it did, choose the agents, and start them.
-Each agent scores every part of the code from 0 to 10, and the page colours the diff from red (a
-problem) to green (nothing to say), so you see at a glance where to look.
+the evaluation, shows you what it did, asks you which agents to run, and runs them. Each agent
+scores every part of the code from 0 to 10, and a page colours the diff from red (a problem) to
+green (nothing to say), so you see at a glance where to look. The page is a single HTML file:
+no server runs.
 
 What can be evaluated:
 
@@ -27,13 +28,15 @@ tests, try edge cases and replay the proofs in their own checkout.
 ## The workflow
 
 1. The owner of the branch (an agent with the `loopreview` skill, or you) commits, writes the
-   manifest and runs `lr prepare --manifest <file>`. It prints the evaluation's link, starting
-   `lr serve` in the background if needed.
-2. You open the link: the Summary page shows the task, the proofs and the rest of the manifest.
-   You choose the criteria and the agents (Claude Code or Codex, model, reasoning level), then
-   "Start the evaluation".
-3. The owner waits with `lr wait <id>`, reads the scores and findings, fixes what holds, and
-   prepares the next evaluation. Its agents receive every earlier evaluation of the branch.
+   manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
+   path and `file:///` link.
+2. The owner shows you the page (in the harness when it can display HTML, else as a link): the
+   task, the proofs and the rest of the manifest. Then it asks you which criteria and agents to
+   run (Claude Code or Codex, model, reasoning level).
+3. It runs them with `lr run <id> --agent …`, which waits for them and rewrites the page as each
+   ends, then shows you the finished page.
+4. It fixes what holds and prepares the next evaluation. Its agents receive every earlier
+   evaluation of the branch, and check what was fixed.
 
 ## What the owner provides: the manifest
 
@@ -50,13 +53,12 @@ lr prepare --manifest review/manifest.json   # paths in it are relative to the f
 lr help manifest                             # the format, with an example
 ```
 
-In the browser, "New evaluation" loads it too (its paths then start from the repository root).
-The files are copied into the evaluation. The agents read the manifest as a claim to check
-against the code. Each agent scores the items of its role only: the proofs go to "Does the job"
-(which replays them when it can), the checks to it, "No regressions" and "Tested", the decisions
-and diagrams to "Best approach" and "Code quality", the risks to "No new bugs", "No regressions"
-and "Security", the notes and documents to all. The Summary page shows the rest under "From the
-owner", each item with its scores, the weak ones open.
+The files it points at must be in the repository or in the manifest's folder; they are copied
+next to the page. The agents read the manifest as a claim to check against the code. Each agent
+scores the items of its role only: the proofs go to "Does the job" (which replays them when it
+can), the checks to it, "No regressions" and "Tested", the decisions and diagrams to "Best
+approach" and "Code quality", the risks to "No new bugs", "No regressions" and "Security", the
+notes and documents to all.
 
 ## Installation
 
@@ -71,36 +73,26 @@ lr install-skills
 
 From source: `npm install`, `npm run build`, then `npm link`.
 
-## In the browser
+## The page
 
-```sh
-lr serve          # opens http://127.0.0.1:4747
-```
+`.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
+evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-When another program holds port 4747, `lr serve` takes the next free one.
-
-- **Projects**: the git repositories you added (by path), or where you ran `lr serve` or
-  `lr prepare`. A project lists its evaluations with their scores; "waiting for its agents" marks
-  the ones to start.
-- **New evaluation**: prepare one yourself: the branches, what the change should do, and the
-  manifest. Its page then asks for the agents.
-- **Summary**: the task, the verification, the agents (with their log, Cancel and Run again), one
-  tile per criterion with the overall score and summary, the findings worst first (each links to
-  its place in the code), and what the owner provided. Before the start, the agents picker.
-- **Code**: the diff as in a pull request. Each part of it sits on a background coloured by its
-  score, with its scores per criterion; changed lines take the colour of their part, or of a
-  finding that points at them, and the finding shows under its line. The lens ("All criteria" or
-  one criterion) chooses which scores colour the code, and keeps your place when you switch.
-  Nothing is folded unless you tick "Fold parts scored ≥ N". Deleted and generated files are
-  hidden (a line says how many, and shows them); untick a file in the list to hide it, or keep
-  only the files below a score.
-- The pages update as agents finish.
+- **Summary**: the task, the verification, the agents (with a link to each log), one tile per
+  criterion with the overall score and summary, the findings worst first (each links to its place
+  in the code), and what the owner provided, each item with the scores of the agents that judge it.
+  Before the agents run, it says so.
+- **Code**: the diff as in a pull request. Each part sits on a background coloured by its score,
+  with its scores per criterion; changed lines take the colour of their part, or of a finding that
+  points at them, and the finding shows under its line. The lens ("All criteria" or one criterion)
+  chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
+  unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden (a line says how
+  many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
 
 ## For agents
 
-The agent that wrote the branch drives the evaluation with the `loopreview` skill: it writes the
-manifest, runs `lr prepare`, sends you the link, waits with `lr wait`, fixes what the agents
-found and prepares the next evaluation. Install the skill for every harness:
+The agent that wrote the branch drives the evaluation with the `loopreview` skill. Install it for
+every harness:
 
 ```sh
 lr install-skills           # ~/.claude/skills (Claude Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…)
@@ -114,18 +106,20 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 ## In the terminal
 
 ```sh
-lr prepare --manifest m.json              # prepare, print the link (starts lr serve if needed)
-lr wait 3                                 # wait for #3's agents, then print its result
+lr prepare --manifest m.json              # prepare, write the page, print its path and link
+lr run 3 --agent claude:opus@high=intent,tests --agent codex@high=bugs,security
 lr run 3 --criteria bugs,tests --effort high
-                                          # choose #3's agents from the terminal and run them
-lr run 3 --agent claude:opus@max=intent,quality --agent codex@high=bugs,security
-lr eval --manifest m.json --one-agent     # prepare and run at once, nobody choosing
+                                          # agents that share a runner, model and level
+lr run 3 --again a2                       # run agent a2 of #3 again
+lr wait 3                                 # wait for #3's agents when lr run runs elsewhere
+lr eval --manifest m.json --one-agent     # prepare and run at once
+lr page 3 --open                          # write #3's page again and open it
 lr list                                   # the evaluations of this repository
 lr show 3                                 # scores and findings of #3, worst first (--json for the data)
 ```
 
 `lr run`, `lr eval` and `lr wait` print the scores, the findings below 8, the verification and the
-link. They exit with 1 when no agent succeeded; `lr wait --timeout` exits with 3 when time runs out.
+page. They exit with 1 when no agent succeeded; `lr wait --timeout` exits with 3 when time runs out.
 Ctrl+C on `lr run` or `lr eval` stops their agents.
 
 ## How it works
@@ -152,10 +146,8 @@ Ctrl+C on `lr run` or `lr eval` stops their agents.
   older evaluations lose their details. A detached HEAD has no history.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
-  versioned): the spec with the manifest and the agents, its files, the parts, and one state file
-  and one log per agent. The list of projects is in `~/.loopreview/projects.json` (`LR_HOME` moves
-  it). `LR_CLAUDE` and `LR_CODEX` override the agent commands.
-- The server listens on 127.0.0.1 only, and refuses other hosts.
+  versioned): the spec with the manifest and the agents, its files, the parts, one state file and
+  one log per agent, and the page. `LR_CLAUDE` and `LR_CODEX` override the agent commands.
 
 ## Development
 
@@ -164,10 +156,9 @@ npm run dev       # continuous build
 npm run check     # types, tests, build
 ```
 
-- `src/core`: git, diff parsing, parts, prompts, agent runner, evaluations, scores.
+- `src/core`: git, diff parsing, parts, prompts, agent runner, evaluations, scores, the page.
 - `src/cli`: the `lr` command.
-- `src/server`: JSON API and live updates for the UI.
-- `web`: the UI (TypeScript, no framework): `evaluation.ts` (Summary), `code.ts` (Code),
-  `picker.ts` (choosing the agents), `form.ts` (New evaluation), `manifest.ts`, `diagram.ts`.
+- `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
+  `evaluation.ts` (Summary), `code.ts` (Code), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).

@@ -30,7 +30,7 @@ describe("lr install-skills", () => {
     home = mkdtempSync(join(tmpdir(), "lr-skills-"));
     const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
     expect(skill).toContain("lr prepare --manifest");
-    expect(skill).toContain("lr wait <id>");
+    expect(skill).toContain("lr run <id> --agent");
     expect(skill).not.toMatch(/lr (publish|resume|start-reviewing)/);
     expect(MANIFEST_HELP).toContain('"proofs"');
   });

@@ -1,10 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main, parseAgent } from "../src/cli/main.ts";
 import { CRITERIA } from "../src/core/model.ts";
 import { fakeLaunch, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+
+/** A stand-in for the built UI, inlined in the pages the tests write. */
+const ASSETS = { js: "/*app*/", css: "" };
 
 let repo: Repo;
 let home: string;
@@ -17,7 +20,8 @@ async function lr(...argv: string[]) {
   let out = "";
   let err = "";
   const launch = fakeLaunch();
-  const code = await main(argv, { cwd: repo.dir, env: { LR_HOME: home }, out: (s) => (out += s), err: (s) => (err += s), launch });
+  const opened: string[] = [];
+  const code = await main(argv, { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (err += s), launch, assets: ASSETS, open: (p) => opened.push(p) });
   return { code, out, err, launch };
 }
 
@@ -34,7 +38,7 @@ describe("lr", () => {
     expect(r.out).toMatch(/3\/10 {2}No new bugs/);
     expect(r.out).toContain("[No new bugs] Wrong factor (P1 line 4)");
     expect(r.out).toContain("Verification:\n  –/10  f(2) is 4");
-    expect(r.out).toContain("/e/1");
+    expect(r.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
 
     const one = await lr("eval", "--manifest", "manifest.json", "--one-agent", "--runner", "codex", "--model", "o3", "--json");
     expect(one.launch.calls.map((c) => [c.runner, c.model])).toEqual([["codex", "o3"]]);
@@ -74,14 +78,19 @@ describe("lr", () => {
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     const prepared = await lr("prepare", "--manifest", "manifest.json");
     expect(prepared.code).toBe(0);
-    expect(prepared.out).toContain("Evaluation #1 prepared: http://127.0.0.1:4747/#/p/");
+    expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
+    const pageFile = prepared.out.split("\n")[1]!.replace("Page: ", "").trim();
+    const html = readFileSync(pageFile, "utf8");
+    expect(html).toContain('<script id="lr-data" type="application/json">');
+    expect(html).toContain("/*app*/");
+    expect(JSON.parse(/<script id="lr-data" type="application\/json">(.*?)<\/script>/s.exec(html)![1]!).view.evaluation.agents).toEqual([]);
     expect(prepared.launch.calls).toHaveLength(0);
     expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
 
     // lr wait gives up when nobody starts it in time.
     let out = "";
     let err = "";
-    const waitIo = { cwd: repo.dir, env: { LR_HOME: home }, out: (s: string) => (out += s), err: (s: string) => (err += s), pollMs: 5 };
+    const waitIo = { cwd: repo.dir, env: {}, assets: ASSETS, out: (s: string) => (out += s), err: (s: string) => (err += s), pollMs: 5 };
     expect(await main(["wait", "1", "--timeout", "0.0001"], waitIo)).toBe(3);
     expect(err).toContain("still waiting for its agents");
 
@@ -103,5 +112,19 @@ describe("lr", () => {
     expect((await lr("help")).out).toContain("lr eval");
     expect((await lr("help", "manifest")).out).toContain('"decisions"');
     expect((await lr("nope")).code).toBe(2);
+  });
+});
+
+describe("lr page", () => {
+  it("writes the page again, and opens it when asked", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    await lr("prepare", "--manifest", "manifest.json");
+    const r = await lr("page", "1", "--open");
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/index\.html\nfile:\/\/\//);
+    expect((await lr("page", "7")).err).toContain("not found");
+    expect((await lr("wait", "1", "--timeout", "soon")).err).toContain("--timeout takes a number of minutes");
   });
 });
