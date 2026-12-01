@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { main } from "../src/cli/main.ts";
+import { main, USAGE } from "../src/cli/main.ts";
 import { MANIFEST_HELP } from "../src/cli/manifest-help.ts";
 
 let home: string;
@@ -30,8 +30,10 @@ describe("lr install-skills", () => {
     home = mkdtempSync(join(tmpdir(), "lr-skills-"));
     const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
     expect(skill).toContain("lr prepare --manifest");
-    expect(skill).toContain("lr run <id> --agent");
-    expect(skill).not.toMatch(/lr (publish|resume|start-reviewing)/);
+    expect(skill).toContain("lr brief <id> --agent");
+    // Every command the skill names is one lr has.
+    const named = new Set([...skill.matchAll(/lr ([a-z-]+)/g)].map((m) => m[1]!));
+    for (const cmd of named) expect(USAGE, cmd).toContain(`lr ${cmd}`);
     expect(MANIFEST_HELP).toContain('"proofs"');
   });
 });

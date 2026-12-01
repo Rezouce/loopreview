@@ -103,24 +103,25 @@ export const RUNNERS: { id: RunnerId; name: string }[] = [
   { id: "codex", name: "Codex" },
 ];
 
-/** One agent of an evaluation, as asked when the evaluation was created. */
-/** The reasoning levels each runner accepts (claude --effort, codex model_reasoning_effort). */
+/** The reasoning levels of each runner's models. */
 export const EFFORTS: Record<RunnerId, string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: ["minimal", "low", "medium", "high", "xhigh"],
 };
 
+/** A reviewer of an evaluation, as the user chose it: the owner launches it as a subagent. */
 export interface AgentSpec {
   id: string;
   runner: RunnerId;
-  /** Model passed to the runner (`--model`); null uses the runner's default. */
+  /** The model it runs on; null for the runner's default. */
   model: string | null;
-  /** Reasoning level passed to the runner; null uses the runner's default. Absent before it existed. */
+  /** Its reasoning level; null for the runner's default. */
   effort?: string | null;
   criteria: CriterionId[];
 }
 
-export type AgentStatus = "queued" | "running" | "done" | "failed" | "cancelled";
+/** A reviewer waits until it hands in its result with lr submit. */
+export type AgentStatus = "waiting" | "done";
 
 export interface CriterionSummary {
   criterion: CriterionId;
@@ -155,15 +156,10 @@ export interface AgentResult {
   context?: ContextScore[];
 }
 
-/** The state of one agent's run, kept in its own file so that runs never write the same file. */
+/** What a reviewer handed in, kept in its own file so that reviewers never write the same file. */
 export interface AgentRun {
   status: AgentStatus;
-  startedAt: string | null;
-  endedAt: string | null;
-  /** The process that runs the agent, to tell an interrupted run from a running one. */
-  pid: number | null;
-  error: string | null;
-  costUsd: number | null;
+  submittedAt: string | null;
   result: AgentResult | null;
 }
 
@@ -250,7 +246,7 @@ export interface EvaluationSummary {
   intent: string;
   createdAt: string;
   /** "draft": prepared by the owner, waiting for a human to choose the agents and start it. */
-  status: "draft" | "running" | "done" | "failed";
+  status: "draft" | "running" | "done";
   /** The agents' overall score per criterion (the lowest when several agents score one). */
   scores: Partial<Record<CriterionId, number>>;
 }

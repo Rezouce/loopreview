@@ -8,11 +8,7 @@ const agent = (over: Partial<Agent>): Agent => ({
   model: null,
   criteria: ["bugs", "security"],
   status: "done",
-  startedAt: null,
-  endedAt: null,
-  pid: null,
-  error: null,
-  costUsd: null,
+  submittedAt: null,
   result: null,
   ...over,
 });
@@ -31,7 +27,7 @@ describe("scores", () => {
       },
     }),
     agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 8, note: "" }] }], findings: [] } }),
-    agent({ id: "a3", criteria: ["intent"], status: "running" }),
+    agent({ id: "a3", criteria: ["intent"], status: "waiting" }),
   ]);
 
   it("takes the lowest overall score per criterion, ignoring criteria an agent was not asked", () => {

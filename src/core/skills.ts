@@ -8,7 +8,7 @@ import { LrError } from "./model.ts";
 import { packageRoot } from "./version.ts";
 
 export const SKILLS = ["loopreview"];
-/** Skills of earlier versions, removed where lr installs: the one skill is now "loopreview", and LoopReview launches the reviewers itself. */
+/** Skills of earlier versions, removed where lr installs: the one skill is now "loopreview", and the reviewers read the prompt lr brief writes. */
 export const RETIRED_SKILLS = ["loopreview-owner", "loopreview-reviewer"];
 
 export const skillHomes = (root: string) => [join(root, ".claude", "skills"), join(root, ".agents", "skills")];

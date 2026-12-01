@@ -175,14 +175,19 @@ export function renderPrior(prior: PriorEvaluation[]): string {
   return out;
 }
 
-export function buildPrompt(
-  spec: EvaluationSpec,
-  agent: AgentSpec,
-  files: EvalFile[],
-  commits: { sha: string; subject: string }[],
-  filesDir = "",
-  prior: PriorEvaluation[] = [],
-): string {
+export interface PromptOptions {
+  /** Where the manifest's files are stored. */
+  filesDir?: string;
+  prior?: PriorEvaluation[];
+  /** The reviewer's own checkout of the head. */
+  checkout?: string;
+  /** Where it writes its result, and the command that hands it in. */
+  resultFile?: string;
+  submit?: string;
+}
+
+export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], commits: { sha: string; subject: string }[], opts: PromptOptions = {}): string {
+  const { filesDir = "", prior = [], checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
   const items = m ? contextItems(m, agent.criteria).map((x) => x.item) : [];
   const checksProofs = agent.criteria.includes("intent") && !!m?.proofs.length;
@@ -192,7 +197,8 @@ export function buildPrompt(
   const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => !agent.criteria.includes(c));
   return `You evaluate a code change for a code review, and score it.
 
-The current folder is your own checkout of the head of the change. The change goes from
+Your own checkout of the head of the change is ${checkout}: run every command there (cd into it
+first) and read its files. The change goes from
 ${spec.base} (${spec.baseSha.slice(0, 10)}) to ${spec.head} (${spec.headSha.slice(0, 10)}). Use git
 (\`git diff ${spec.baseSha.slice(0, 10)} HEAD\`, \`git log\`, \`git show\`) and read any file you need: the callers of
 changed code, the tests, the conventions of the project.
@@ -286,6 +292,17 @@ Scores go from 0 to ${MAX_SCORE}, for each criterion above:
   }
 Write everything in English, plainly.
 
+## How to hand in your result
+
+Write your result as one JSON object to ${resultFile}, following this JSON schema:
+
+\`\`\`json
+${JSON.stringify(resultSchema(agent.criteria))}
+\`\`\`
+
+Then run \`${submit}\`. It checks the result: when it says what is missing or wrong, fix the file
+and run it again, until it takes it. Then end with one line saying it is handed in.
+
 ## The diff, cut into parts
 
 Each line gives its number in the old version, its number in the new version, then +, − or a space.
@@ -308,6 +325,18 @@ export function extractJson(text: string): unknown {
     } catch {}
   }
   throw new Error("The agent's answer holds no JSON.");
+}
+
+/** What a result lacks: a summary or a part score for one of the agent's criteria. */
+export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[]): string[] {
+  const scored = new Map(r.parts.map((p) => [p.part, new Set(p.scores.map((s) => s.criterion))]));
+  return criteria.flatMap((c) => {
+    const out: string[] = [];
+    if (!r.summary.some((s) => s.criterion === c)) out.push(`no summary for ${c}`);
+    const left = partIds.filter((id) => !scored.get(id)?.has(c));
+    if (left.length) out.push(`no ${c} score for ${left.length > 10 ? `${left.slice(0, 10).join(", ")} and ${left.length - 10} more parts` : left.join(", ")}`);
+    return out;
+  });
 }
 
 /** Reads an agent's answer: keeps what fits the schema, the parts that exist and the agent's criteria. */

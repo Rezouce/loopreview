@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get your branch evaluated by LoopReview before the pull request. Write the manifest (what is not code, with proofs that the change works), prepare the evaluation with lr prepare and show the user its page, ask the user which criteria and agents to run, run them with lr run, show the finished evaluation, fix what the agents found, then prepare the next one. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get your branch evaluated by LoopReview before the pull request. Write the manifest (what is not code, with proofs that the change works), prepare the evaluation with lr prepare and show the user its page, ask the user which criteria and agents to run, launch them as subagents with the prompts lr brief writes, show the finished evaluation, fix what the agents found, then prepare the next one. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -72,17 +72,28 @@ message that lists them:
 Each criterion the user picks gets its own agent, one `--agent` per criterion. Run one agent for
 several criteria only when the user asks for it (it costs less, and looks less deep).
 
-## 4. Run the agents
+## 4. Launch the reviewers
 
 ```sh
-lr run <id> --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
+lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
-One `--agent` per agent, e.g. `--agent claude:opus@high=intent,tests --agent codex@high=bugs,security`.
-(`--criteria`, `--one-agent`, `--runner`, `--model` and `--effort` describe agents that all
-share a runner, model and level.) Run it in the background with a long timeout: it waits for
-every agent, rewriting the page as each ends. Each agent works in its own throwaway checkout,
-and may install dependencies and run the tests. The output gives:
+One `--agent` per reviewer, e.g. `--agent claude:opus@high=intent --agent codex@high=bugs`. It
+records the reviewers and gets each one ready: its own checkout of the head, and a prompt file
+that holds everything it needs (the change, your manifest, the earlier evaluations, its criteria,
+and how to hand in its result). It prints one line per reviewer: `Read <prompt> and do what it
+says.`
+
+Launch every reviewer at the same time, each as a **new** subagent (never a fork of you: it must
+not see your context), on the model and reasoning level the user chose, and give it only its
+line. Never write or change its brief yourself: a reviewer judges your work, so what it reads
+comes from LoopReview. With Claude Code, use the Agent tool with the model and effort; in T3
+Code, `delegate_task` for a reviewer on another provider (Codex). When your harness cannot run a
+reviewer on the runner or model the user chose, say so and ask what to do instead.
+
+Each reviewer works in its checkout (it may install dependencies and run the tests), writes its
+result and hands it in with `lr submit`, which checks it and rewrites the page. When they have all
+handed in, run `lr show <id>`. It prints:
 
 - the overall score per criterion, with a summary;
 - the verification: each proof with its score;
@@ -90,9 +101,8 @@ and may install dependencies and run the tests. The output gives:
 - the items of your manifest judged weak;
 - the page.
 
-When it ends, show the user the page again (step 2), now with the result. `lr show <id>` prints
-the result again; add `--json` for the whole data, part by part. `lr run <id> --again a2` runs a
-failed agent again.
+Show the user the page again (step 2), now with the result. A reviewer that stopped without
+handing in: `lr brief <id>` gets the reviewers still waiting ready again; launch them again.
 
 ## 5. Act on it
 

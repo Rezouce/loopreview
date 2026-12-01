@@ -16,4 +16,6 @@ process.exitCode = await main(process.argv.slice(2), {
   out: (s) => process.stdout.write(s),
   err: (s) => process.stderr.write(s),
   open: openInBrowser,
+  // The reviewers hand in their result with this same lr, whatever is on their PATH.
+  self: `node "${process.argv[1]!.replace(/\\/g, "/")}"`,
 });

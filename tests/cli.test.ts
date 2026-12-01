@@ -1,11 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main, parseAgent } from "../src/cli/main.ts";
-import { CRITERIA } from "../src/core/model.ts";
+import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
-import { fakeLaunch, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 
 /** A stand-in for the built UI, inlined in the pages the tests write. */
 const ASSETS = { js: "/*app*/", css: "" };
@@ -20,48 +20,92 @@ afterEach(() => {
 async function lr(...argv: string[]) {
   let out = "";
   let err = "";
-  const launch = fakeLaunch();
   const opened: string[] = [];
-  const code = await main(argv, { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (err += s), launch, assets: ASSETS, open: (p) => opened.push(p) });
-  return { code, out, err, launch };
+  const code = await main(argv, { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (err += s), assets: ASSETS, open: (p) => opened.push(p) });
+  return { code, out, err, opened };
 }
 
+const setUp = () => {
+  repo = featureRepo();
+  home = mkdtempSync(join(tmpdir(), "lr-home-"));
+};
+
 describe("lr", () => {
-  it("evaluates the current branch against the default one, one agent per criterion by default", async () => {
-    repo = featureRepo();
-    home = mkdtempSync(join(tmpdir(), "lr-home-"));
-    repo.write("manifest.json", JSON.stringify(MANIFEST));
-    expect((await lr("eval")).err).toContain("Pass --manifest");
-    const r = await lr("eval", "--manifest", "manifest.json", "--criteria", "bugs,security", "--intent", "Double f");
-    expect(r.code).toBe(0);
-    expect(r.launch.calls.map((c) => c.runner)).toEqual(["claude", "claude"]);
-    expect(r.out).toContain("Evaluation #1: feature → main (done)");
-    expect(r.out).toMatch(/3\/10 {2}No new bugs/);
-    expect(r.out).toContain("[No new bugs] Wrong factor (P1 line 4)");
-    expect(r.out).toContain("Verification:\n  –/10  f(2) is 4");
-    expect(r.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
+  it("prepares an evaluation, briefs the reviewers the user chose, takes their results and shows them", async () => {
+    setUp();
+    expect((await lr("prepare")).err).toContain("Pass --manifest");
+    // An editor may write a byte order mark first.
+    repo.write("manifest.json", String.fromCharCode(0xfeff) + JSON.stringify(MANIFEST));
+    const prepared = await lr("prepare", "--manifest", "manifest.json");
+    expect(prepared.code).toBe(0);
+    expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
+    expect(prepared.out).toContain("then: lr brief 1 --agent");
+    const html = readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");
+    expect(html).toContain("/*app*/");
+    expect(readPageData(html).view.evaluation.agents).toEqual([]);
+    expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
 
-    const one = await lr("eval", "--manifest", "manifest.json", "--one-agent", "--runner", "codex", "--model", "o3", "--json");
-    expect(one.launch.calls.map((c) => [c.runner, c.model])).toEqual([["codex", "o3"]]);
-    expect(JSON.parse(one.out).agents[0].criteria).toHaveLength(CRITERIA.length);
+    const brief = await lr("brief", "1", "--agent", "claude:opus@max=bugs", "--agent", "codex=security");
+    expect(brief.code).toBe(0);
+    expect(brief.out).toContain("2 reviewers to launch");
+    expect(brief.out).toContain("a1  claude, opus, reasoning max: bugs");
+    expect(brief.out).toContain("a2  codex, default model, default reasoning: security");
+    const prompts = [...brief.out.matchAll(/Read (.+?) and do what it says\.\n/g)].map((m) => m[1]!);
+    expect(prompts).toHaveLength(2);
+    const prompt = readFileSync(prompts[0]!, "utf8");
+    const checkout = /checkout of the head of the change is (.+?): run/.exec(prompt)![1]!;
+    expect(prompt).toContain(`Then run \`lr submit 1 a1 --repo "${checkout.replace(/\\/g, "/")}"\``);
+    expect(existsSync(join(checkout, "src", "b.ts"))).toBe(true);
+    expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("already has its agents");
 
-    expect((await lr("list")).out).toMatch(/#2 {2}feature → main {2}done/);
-    expect((await lr("show", "1")).out).toContain("Evaluation #1");
+    // A result that leaves parts unscored is refused, with what is missing.
+    const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
+    writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "s" }], parts: [], findings: [], context: [] }));
+    const partial = await lr("submit", "1", "a1");
+    expect(partial.code).toBe(1);
+    expect(partial.err).toMatch(/not complete:\n- no bugs score for P1, P2/);
+
+    writeFileSync(resultFile, JSON.stringify(fakeResult(prompt, ["bugs"])));
+    expect((await lr("submit", "1", "a1")).out).toContain("Result of a1 handed in: 1 of 2 reviewers of evaluation #1 done.");
+    expect((await lr("submit", "1", "a1")).err).toContain("already handed in");
+    expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}running/);
+
+    // Briefed again, only the reviewer still at work is listed.
+    const again = await lr("brief", "1");
+    expect(again.out).toContain("1 reviewer to launch");
+    expect(again.out).not.toContain("a1  ");
+    let out = "";
+    repo.write("a2.json", JSON.stringify(fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"])));
+    const elsewhere = await main(["submit", "1", "a2", join(repo.dir, "a2.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
+    expect(elsewhere).toBe(0);
+    expect(out).toContain("2 of 2 reviewers");
+    expect(existsSync(checkout)).toBe(false);
+    expect((await lr("brief", "1")).out).toContain("Every reviewer of evaluation #1 handed in its result");
+
+    const shown = await lr("show", "1");
+    expect(shown.out).toContain("Evaluation #1: feature → main (done)");
+    expect(shown.out).toContain("agent a1 (claude, opus, reasoning max; bugs): done");
+    expect(shown.out).toMatch(/3\/10 {2}No new bugs/);
+    expect(shown.out).toContain("[No new bugs] Wrong factor (P1 line 4)");
+    expect(shown.out).toContain("Verification:\n  –/10  f(2) is 4");
+    expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
+    expect(JSON.parse((await lr("show", "1", "--json")).out).scores).toEqual({ bugs: 3, security: 10 });
     expect((await lr("show", "9")).code).toBe(1);
   });
 
   it("reads a manifest from a file, its paths relative to it, and prints the items judged weak", async () => {
-    repo = featureRepo();
-    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    setUp();
     repo.write("review/manifest.json", JSON.stringify({ task: "Double f.", proofs: [{ title: "f(2) is 4", command: "node f.js 2", output: "4" }], notes: [{ id: "speed", text: "No slower." }], files: [{ path: "log.txt" }] }));
     repo.write("review/log.txt", "log");
-    const r = await lr("eval", "--criteria", "intent,bugs", "--one-agent", "--manifest", "review/manifest.json");
-    expect(r.code).toBe(0);
-    expect(r.launch.calls[0]!.prompt).toContain("- note:speed: No slower.");
+    expect((await lr("prepare", "--manifest", "review/manifest.json")).code).toBe(0);
+    await lr("brief", "1", "--agent", "claude=intent,bugs");
+    const { prompts } = review(new Evals(repo.dir), 1);
+    expect(prompts[0]).toContain("- note:speed: No slower.");
+    const r = await lr("show", "1");
     expect(r.out).toContain("What the owner provided, judged weak:");
     expect(r.out).toContain("Verification:\n  6/10  f(2) is 4");
     expect(r.out).toMatch(/6\/10 {2}\[Does the job\] note:speed No slower\./);
-    expect((await lr("eval", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
+    expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 
   it("reads --agent specs and refuses bad ones", () => {
@@ -73,43 +117,9 @@ describe("lr", () => {
     expect(() => parseAgent("claude=speed")).toThrow(/Unknown criterion/);
   });
 
-  it("prepares an evaluation for a human, then waits for it, or runs it from the terminal", async () => {
-    repo = featureRepo();
-    home = mkdtempSync(join(tmpdir(), "lr-home-"));
-    repo.write("manifest.json", JSON.stringify(MANIFEST));
-    const prepared = await lr("prepare", "--manifest", "manifest.json");
-    expect(prepared.code).toBe(0);
-    expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
-    const pageFile = prepared.out.split("\n")[1]!.replace("Page: ", "").trim();
-    const html = readFileSync(pageFile, "utf8");
-    expect(html).toContain("/*app*/");
-    expect(readPageData(html).view.evaluation.agents).toEqual([]);
-    expect(prepared.launch.calls).toHaveLength(0);
-    expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
-
-    // lr wait gives up when nobody starts it in time.
-    let out = "";
-    let err = "";
-    const waitIo = { cwd: repo.dir, env: {}, assets: ASSETS, out: (s: string) => (out += s), err: (s: string) => (err += s), pollMs: 5 };
-    expect(await main(["wait", "1", "--timeout", "0.0001"], waitIo)).toBe(3);
-    expect(err).toContain("still waiting for its agents");
-
-    const run = await lr("run", "1", "--agent", "claude:opus@max=bugs", "--agent", "codex=security");
-    expect(run.code).toBe(0);
-    expect(run.launch.calls.map((c) => [c.runner, c.model, c.effort])).toEqual([["claude", "opus", "max"], ["codex", null, null]]);
-    expect(run.out).toContain("agent a1 (claude opus effort max, bugs): done");
-    expect((await lr("run", "1", "--criteria", "bugs")).err).toContain("already has its agents");
-
-    out = "";
-    expect(await main(["wait", "1"], waitIo)).toBe(0);
-    expect(out).toContain("Evaluation #1: feature → main (done)");
-    expect((await lr("run", "1", "--effort", "huge")).err).toMatch(/already has its agents|Unknown reasoning level/);
-  });
-
   it("prints its usage", async () => {
-    repo = featureRepo();
-    home = mkdtempSync(join(tmpdir(), "lr-home-"));
-    expect((await lr("help")).out).toContain("lr eval");
+    setUp();
+    expect((await lr("help")).out).toContain("lr brief <id>");
     expect((await lr("help", "manifest")).out).toContain('"decisions"');
     expect((await lr("nope")).code).toBe(2);
   });
@@ -117,14 +127,13 @@ describe("lr", () => {
 
 describe("lr page", () => {
   it("writes the page again, and opens it when asked", async () => {
-    repo = featureRepo();
-    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    setUp();
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     await lr("prepare", "--manifest", "manifest.json");
     const r = await lr("page", "1", "--open");
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/index\.html\nfile:\/\/\//);
+    expect(r.opened).toHaveLength(1);
     expect((await lr("page", "7")).err).toContain("not found");
-    expect((await lr("wait", "1", "--timeout", "soon")).err).toContain("--timeout takes a number of minutes");
   });
 });

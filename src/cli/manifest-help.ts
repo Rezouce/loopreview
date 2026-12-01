@@ -1,6 +1,6 @@
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
-Pass it with lr eval --manifest manifest.json (or load it in the "New evaluation" form). The
+Pass it with lr prepare --manifest manifest.json. The
 agents read it and score its items, and the evaluation page shows it with their scores. It is a
 claim the agents check against the code, so write what is true, and give the evidence.
 
@@ -8,8 +8,7 @@ The manifest is required, with at least one proof: what shows at a glance that t
 at the top of the evaluation. Pick what a reader trusts in a few seconds: a before/after
 screenshot of the screen that changed, a test red on the base and green on the branch, or a
 command and its output. The agent on "Does the job" checks the proofs, and replays them when it
-can. Everything else is optional. Paths are relative to the manifest file (to the repository
-root when the manifest is loaded in the browser); the files are copied into the evaluation. Items without an
+can. Everything else is optional. Paths are relative to the manifest file; the files are copied into the evaluation. Items without an
 id get one (d1, r1, p1…). Text fields accept several lines.
 
 {

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import type { PriorEvaluation } from "../src/core/model.ts";
 import { PRIOR_MAX_CHARS, renderPrior } from "../src/core/prompt.ts";
-import { fakeLaunch, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+import { featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 afterEach(() => repo?.cleanup());
@@ -14,22 +14,21 @@ describe("earlier evaluations", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const first = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
-    await evals.run(first.id, { launch: fakeLaunch() });
+    review(evals, first.id);
 
     // Another branch's evaluation is not part of this branch's history.
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("x.ts", "x\n");
     repo.commit("Other");
     const other = evals.create({ base: "main", head: "other", agents, createdBy: "me", manifest: MANIFEST });
-    await evals.run(other.id, { launch: fakeLaunch() });
+    review(evals, other.id);
 
     repo.git("checkout", "-q", "feature");
     repo.write("src/a.ts", "export const a = 2;\n\nexport function f(x: number) {\n  return x + x;\n}\n");
     repo.commit("Fix");
     const second = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
-    const launch = fakeLaunch();
-    await evals.run(second.id, { launch });
-    const prompt = launch.calls[0]!.prompt;
+    const { prompts } = review(evals, second.id);
+    const prompt = prompts[0]!;
 
     expect(prompt).toContain("## What earlier evaluations of this branch found");
     expect(prompt).toContain(`### Evaluation #${first.id}, at ${first.headSha.slice(0, 10)}`);
@@ -41,7 +40,7 @@ describe("earlier evaluations", () => {
     expect(evals.view(second.id).earlier.map((x) => x.id)).toEqual([first.id]);
 
     // The first evaluation of a branch has no history.
-    expect(launch.calls.length).toBe(1);
+    expect(prompts.length).toBe(1);
     expect(evals.view(first.id).earlier).toEqual([]);
   });
 
@@ -69,7 +68,7 @@ describe("earlier evaluations of a detached HEAD", () => {
     repo.git("checkout", "-q", "--detach", "feature");
     const evals = new Evals(repo.dir);
     const first = evals.create({ base: "main", head: "HEAD", agents, createdBy: "me", manifest: MANIFEST });
-    await evals.run(first.id, { launch: fakeLaunch() });
+    review(evals, first.id);
     const second = evals.create({ base: "main", head: "HEAD", agents, createdBy: "me", manifest: MANIFEST });
     expect(evals.prior(second)).toEqual([]);
   });

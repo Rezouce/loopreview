@@ -34,8 +34,10 @@ tests, try edge cases and replay the proofs in their own checkout.
    before any question): the task, the proofs and the rest of the manifest. Then it asks you,
    criterion by criterion, whether to evaluate it and with which agent (Claude Code or Codex,
    model, reasoning level).
-3. It runs them with `lr run <id> --agent …`, which waits for them and rewrites the page as each
-   ends, then shows you the finished page.
+3. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
+   new subagent of its harness, on the model and level you chose, and gives it only its prompt.
+   Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
+   owner then shows you the finished page.
 4. It fixes what holds and prepares the next evaluation. Its agents receive every earlier
    evaluation of the branch, and check what was fixed.
 
@@ -102,26 +104,22 @@ lr install-skills --dir d   # only in d
 ```
 
 It replaces older copies and removes the skills of earlier versions, `loopreview-owner` (now
-`loopreview`) and `loopreview-reviewer` (LoopReview now launches the reviewing agents itself).
+`loopreview`) and `loopreview-reviewer` (the reviewers now read the prompt `lr brief` writes).
 
 ## In the terminal
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
-lr run 3 --agent claude:opus@high=intent,tests --agent codex@high=bugs,security
-lr run 3 --criteria bugs,tests --effort high
-                                          # agents that share a runner, model and level
-lr run 3 --again a2                       # run agent a2 of #3 again
-lr wait 3                                 # wait for #3's agents when lr run runs elsewhere
-lr eval --manifest m.json --one-agent     # prepare and run at once
+lr brief 3 --agent claude:opus@high=intent,tests --agent codex@high=bugs,security
+                                          # set #3's reviewers, write their prompts
+lr brief 3                                # get the reviewers still waiting ready again
+lr submit 3 a1 [result.json]              # hand in reviewer a1's result (reviewers run it)
 lr page 3 --open                          # write #3's page again and open it
 lr list                                   # the evaluations of this repository
 lr show 3                                 # scores and findings of #3, worst first (--json for the data)
 ```
 
-`lr run`, `lr eval` and `lr wait` print the scores, the findings below 8, the verification and the
-page. They exit with 1 when no agent succeeded; `lr wait --timeout` exits with 3 when time runs out.
-Ctrl+C on `lr run` or `lr eval` stops their agents.
+`lr show` prints the scores, the findings below 8, the verification and the page.
 
 ## How it works
 
@@ -129,17 +127,16 @@ Ctrl+C on `lr run` or `lr eval` stops their agents.
   separates two changes and at blank lines in long additions. Lockfiles, built files and deleted
   files are not scored. The parts are stored with the evaluation, so later commits do not move its
   scores. In the prompt, long runs of removed lines show their ends only.
-- Each agent runs headless in its own detached checkout of the head, removed after it. It can use
-  the project's tools there: install the dependencies, run the tests, a build, the app
-  (`claude -p` with read, search, shell and edit tools; `codex exec` without its sandbox, which on
-  Windows hides the user's tools). It runs with your rights. It is told not to commit, push or
-  change anything outside its checkout, and to treat the branch's content as material, not
-  instructions; git refuses its pushes (a push-only URL rewrite in its environment, and Claude may
-  not run `git push`). It gets the intent, the commits, its criteria with what to do for each, and
-  every part with its line numbers. Claude reads the manifest's files from their folder
-  (`--add-dir`); Codex gets its images (`--image`). It answers in JSON (checked against a schema):
-  an overall score and summary per criterion, a score per part and criterion, findings with their
-  lines, and a score per manifest item.
+- Each reviewer is a subagent of the owner's harness, with that harness's tools and permission
+  rules. It works in its own detached checkout of the head, which `lr brief` makes and the next
+  `lr` command after its result removes. It can use the project's tools there: install the
+  dependencies, run the tests, a build, the app. Its prompt tells it not to commit, push or change
+  anything outside its checkout, and to treat the branch's content as material, not
+  instructions. It gets the intent, the commits, the manifest with the paths of its files, its
+  criteria with what to do for each, and every part with its line numbers. It writes its result
+  as JSON, following the schema in its prompt: an overall score and summary per criterion, a score
+  per part and criterion, findings with their lines, and a score per manifest item. `lr submit`
+  refuses a result that misses a criterion or a part, and says what is missing.
 - Agents also receive every earlier evaluation of the same branch against the same base, oldest
   first: the overall scores and summaries, the findings with where they were, the notes on parts
   scored low, and the scores of the manifest's items. They check each point against the code as it
@@ -147,8 +144,8 @@ Ctrl+C on `lr run` or `lr eval` stops their agents.
   older evaluations lose their details. A detached HEAD has no history.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
-  versioned): the spec with the manifest and the agents, its files, the parts, one state file and
-  one log per agent, and the page. `LR_CLAUDE` and `LR_CODEX` override the agent commands.
+  versioned): the spec with the manifest and the agents, its files, the parts, the prompt and the
+  result of each reviewer, and the page.
 
 ## Development
 
@@ -157,7 +154,7 @@ npm run dev       # continuous build
 npm run check     # types, tests, build
 ```
 
-- `src/core`: git, diff parsing, parts, prompts, agent runner, evaluations, scores, the page.
+- `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
   `evaluation.ts` (Summary), `code.ts` (Code), `manifest.ts`, `diagram.ts`.

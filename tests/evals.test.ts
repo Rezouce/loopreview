@@ -1,10 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
-import type { Launch } from "../src/core/runner.ts";
 import { overall } from "../src/core/scores.ts";
-import { fakeLaunch, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 afterEach(() => repo?.cleanup());
@@ -23,8 +22,8 @@ describe("Evals.create", () => {
     expect(e.baseSha).toBe(repo.git("rev-parse", "main").trim());
     expect(e.intent).toBe("Double f");
     expect(e.agents.map((a) => [a.id, a.runner, a.model, a.criteria, a.status])).toEqual([
-      ["a1", "claude", null, ["bugs"], "queued"],
-      ["a2", "codex", "o3", ["quality", "security"], "queued"],
+      ["a1", "claude", null, ["bugs"], "waiting"],
+      ["a2", "codex", "o3", ["quality", "security"], "waiting"],
     ]);
     expect(evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST }).id).toBe(2);
     expect(evals.list().map((x) => x.id)).toEqual([2, 1]);
@@ -45,39 +44,34 @@ describe("Evals.create", () => {
 });
 
 describe("a prepared evaluation", () => {
-  it("waits for its agents, takes them once, then runs", async () => {
+  it("waits for its reviewers, takes them once, then briefs them", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
     expect(e.agents).toEqual([]);
-    await expect(evals.run(e.id, { launch: fakeLaunch() })).rejects.toThrow(/no agent yet/);
+    expect(() => evals.brief(e.id, () => "lr submit")).toThrow(/no agent yet/);
     evals.setAgents(e.id, [{ runner: "claude", model: "opus", effort: "high", criteria: ["bugs"] }]);
     expect(() => evals.setAgents(e.id, agents)).toThrow(/already has its agents/);
-    const launch = fakeLaunch();
-    const done = await evals.run(e.id, { launch });
-    expect(launch.calls.map((c) => [c.model, c.effort])).toEqual([["opus", "high"]]);
-    expect(done.agents[0]).toMatchObject({ status: "done", effort: "high" });
+    review(evals, e.id);
+    expect(evals.get(e.id).agents[0]).toMatchObject({ status: "done", model: "opus", effort: "high" });
   });
 });
 
-describe("Evals.run", () => {
-  it("runs every agent on a checkout of the head and stores their results", async () => {
+describe("the reviewers", () => {
+  it("each get a checkout of the head and a prompt, and their results are stored", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
-    const launch = fakeLaunch();
-    let changes = 0;
-    const done = await evals.run(e.id, { launch, onChange: () => changes++ });
+    const { prompts, checkouts } = review(evals, e.id);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("### P1 · src/a.ts");
+    expect(prompts[1]).toContain('"enum":["quality","security"]');
+    // Each checkout is gone once its reviewer handed in its result.
+    expect(checkouts.filter(existsSync)).toEqual([]);
+    const done = evals.get(e.id);
     expect(done.agents.map((a) => a.status)).toEqual(["done", "done"]);
-    expect(launch.calls.map((c) => [c.runner, c.model])).toEqual([["claude", null], ["codex", "o3"]]);
-    // The agent read the head, in a checkout that is gone once the run ended.
-    const cwd = launch.calls[0]!.cwd;
-    expect(existsSync(cwd)).toBe(false);
-    expect(launch.calls[0]!.prompt).toContain("### P1 · src/a.ts");
     expect(overall(done)).toEqual({ bugs: 3, quality: 10, security: 10 });
     expect(done.agents[0]!.result!.findings[0]).toMatchObject({ part: "P1", lineStart: 4 });
-    expect(done.agents[0]!.costUsd).toBe(0.01);
-    expect(changes).toBeGreaterThan(2);
     const view = evals.view(e.id);
     expect(view.files.map((f) => [f.path, f.skipped])).toEqual([
       ["package-lock.json", "generated"],
@@ -87,48 +81,24 @@ describe("Evals.run", () => {
     expect(view.commits.map((c) => c.subject)).toEqual(["Double f"]);
   });
 
-  it("marks an agent failed with the reason, keeps a log, and runs it again alone", async () => {
-    repo = featureRepo();
-    const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
-    const failing: Launch = async (spec) => {
-      spec.log("starting\n");
-      if (spec.runner === "codex") throw new Error("codex is not installed or not on the PATH.");
-      return fakeLaunch()(spec);
-    };
-    const first = await evals.run(e.id, { launch: failing });
-    expect(first.agents.map((a) => a.status)).toEqual(["done", "failed"]);
-    expect(first.agents[1]!.error).toMatch(/not installed/);
-    expect(evals.log(e.id, "a2")).toContain("starting");
-    const launch = fakeLaunch();
-    const again = await evals.run(e.id, { launch }, ["a2"]);
-    expect(launch.calls).toHaveLength(1);
-    expect(again.agents.map((a) => a.status)).toEqual(["done", "done"]);
-  });
-
-  it("cancels a running agent", async () => {
+  it("keep the checkout a reviewer submits from until the next lr command", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents: [agents[0]!], createdBy: "me", manifest: MANIFEST });
-    const slow: Launch = (spec) =>
-      new Promise((_, reject) => spec.signal.addEventListener("abort", () => reject(new Error("Cancelled."))));
-    const run = evals.run(e.id, { launch: slow });
-    await new Promise((r) => setTimeout(r, 50));
-    expect(evals.get(e.id).agents[0]!.status).toBe("running");
-    evals.cancel(e.id, "a1");
-    expect((await run).agents[0]!.status).toBe("cancelled");
+    const [r] = evals.brief(e.id, () => "lr submit");
+    new Evals(r!.checkout).submit(e.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
+    expect(existsSync(r!.checkout)).toBe(true);
+    evals.sweep();
+    expect(existsSync(r!.checkout)).toBe(false);
   });
 
-  it("shows a run whose lr process died as interrupted", () => {
+  it("refuse a result that is not JSON, or for an agent that does not exist", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents: [agents[0]!], createdBy: "me", manifest: MANIFEST });
-    const file = join(evals.dir, String(e.id), "agents", "a1.json");
-    writeFileSync(file, JSON.stringify({ status: "running", startedAt: null, endedAt: null, pid: 999999, error: null, costUsd: null, result: null }));
-    const a = evals.get(e.id).agents[0]!;
-    expect(a.status).toBe("failed");
-    expect(a.error).toMatch(/Interrupted/);
-    expect(JSON.parse(readFileSync(file, "utf8")).status).toBe("running");
+    expect(() => evals.submit(e.id, "a1", "I found nothing.")).toThrow(/not valid: .*no JSON/);
+    expect(() => evals.submit(e.id, "a9", "{}")).toThrow(/no agent a9/);
+    expect(evals.get(e.id).agents[0]!.status).toBe("waiting");
   });
 
   it("works from a linked worktree, storing in the common git directory", () => {

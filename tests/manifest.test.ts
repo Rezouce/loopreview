@@ -5,7 +5,7 @@ import { Evals } from "../src/core/evals.ts";
 import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { buildPrompt, parseResult } from "../src/core/prompt.ts";
 import { contextNotes } from "../src/core/scores.ts";
-import { fakeLaunch, featureRepo, type Repo } from "./helpers.ts";
+import { featureRepo, review, type Repo } from "./helpers.ts";
 
 const full = {
   version: 1,
@@ -71,13 +71,12 @@ describe("an evaluation with a manifest", () => {
     expect(readFileSync(evals.file(e.id, "2-spec.txt"), "utf8")).toBe("The spec.");
     expect(() => evals.file(e.id, "../spec.json")).toThrow(/not found/);
 
-    const launch = fakeLaunch();
-    const done = await evals.run(e.id, { launch });
-    const call = launch.calls[0]!;
-    const other = launch.calls[1]!;
-    expect(call.cwd).not.toBe(other.cwd);
-    expect(call.attachments).toBe(evals.filesDir(e.id));
-    expect(call.images).toEqual([join(evals.filesDir(e.id), "1-shot.png")]);
+    const { prompts, checkouts } = review(evals, e.id);
+    const done = evals.get(e.id);
+    const call = { prompt: prompts[0]! };
+    const other = { prompt: prompts[1]! };
+    expect(checkouts[0]).not.toBe(checkouts[1]);
+    expect(call.prompt).toContain(join(evals.filesDir(e.id), "1-shot.png"));
     expect(call.prompt).toContain("## What the owner provides besides the code");
     expect(call.prompt).toContain("- decision:d1: Multiply instead of shifting.");
     expect(call.prompt).toContain("### Proofs that the change works\n\n- proof:t (test): f doubles");

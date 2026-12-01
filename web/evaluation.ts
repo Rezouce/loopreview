@@ -18,7 +18,7 @@ import {
   type Note,
 } from "../src/core/scores.ts";
 import { manifestHTML, verificationHTML, type ManifestView } from "./manifest.ts";
-import { ago, badge, duration, esc, plural, scoreVar, topbar } from "./util.ts";
+import { ago, badge, esc, plural, scoreVar, topbar } from "./util.ts";
 
 export const store = {
   get: (k: string, d: string) => {
@@ -87,22 +87,11 @@ export function pageHead(data: PageData, tab: "summary" | "code"): string {
 
 function agentRow(a: Agent): string {
   const runner = RUNNERS.find((r) => r.id === a.runner)?.name ?? a.runner;
-  const live = a.status === "running" || a.status === "queued";
-  const pill =
-    a.status === "done"
-      ? `<span class="pill k-ok">done</span>`
-      : live
-        ? `<span class="pill k-run">${a.status === "queued" ? "starting" : "scoring"}</span>`
-        : a.status === "cancelled"
-          ? `<span class="pill">cancelled</span>`
-          : `<span class="pill k-bad">failed</span>`;
-  const meta = [duration(a.startedAt, a.endedAt), a.costUsd !== null ? `$${a.costUsd.toFixed(2)}` : ""].filter(Boolean).join(" · ");
+  const pill = a.status === "done" ? `<span class="pill k-ok">done</span>` : `<span class="pill k-run">reviewing</span>`;
   const how = [a.model, a.effort && `reasoning ${a.effort}`].filter(Boolean).join(" · ");
   return `<div class="agent">
-    <div class="agent-main"><b>${esc(runner)}</b>${how ? ` <span class="mut mono">${esc(how)}</span>` : ""} ${pill} <span class="mut">${meta}</span>
-      <div class="agent-crits">${a.criteria.map((c) => `<span class="chip">${esc(critName(c))}</span>`).join("")}</div>
-      ${a.error ? `<div class="agent-err">${esc(a.error)}</div>` : ""}</div>
-    <div class="agent-acts"><a class="btn sm" href="agents/${a.id}.log" target="_blank" rel="noopener">Log</a></div>
+    <div class="agent-main"><b>${esc(runner)}</b>${how ? ` <span class="mut mono">${esc(how)}</span>` : ""} ${pill}
+      <div class="agent-crits">${a.criteria.map((c) => `<span class="chip">${esc(critName(c))}</span>`).join("")}</div></div>
   </div>`;
 }
 
@@ -146,7 +135,7 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
       const found = all.filter((f) => lens === "all" || f.criterion === lens);
       const partFile = new Map(view.files.flatMap((f) => f.parts.map((p) => [p.id, f] as const)));
       const weak = (c: string) => scoreFiles(view, c as Lens).flatMap((f) => f.parts).filter((p) => p.score !== null && p.score < GOOD_SCORE).length;
-      const busy = (c: string) => e.agents.some((a) => a.criteria.includes(c as never) && (a.status === "running" || a.status === "queued"));
+      const busy = (c: string) => e.agents.some((a) => a.criteria.includes(c as never) && a.status !== "done");
       const tiles = CRITERIA.filter((c) => asked.includes(c.id))
         .map((c) => {
           const s = scores[c.id] ?? null;

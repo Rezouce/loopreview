@@ -2,7 +2,7 @@
 // one folder per evaluation with its spec and one state file per agent, so that agents running
 // at the same time never write the same file.
 
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
@@ -13,6 +13,7 @@ import {
   LrError,
   RUNNERS,
   type Agent,
+  type AgentResult,
   type AgentRun,
   type AgentSpec,
   type CriterionId,
@@ -23,11 +24,10 @@ import {
   type PriorEvaluation,
   type RunnerId,
 } from "./model.ts";
-import { contextItems, extOf, formatIssues, IMAGE_EXT, manifestPaths, mapPaths, validateManifest } from "./manifest.ts";
+import { contextItems, formatIssues, manifestPaths, mapPaths, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
 import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
-import { buildPrompt, parseResult, resultSchema } from "./prompt.ts";
-import { DEFAULT_TIMEOUT_MS, type Launch } from "./runner.ts";
+import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
 export interface NewAgent {
   runner: RunnerId;
@@ -40,7 +40,7 @@ export interface NewEvaluation {
   base: string;
   head: string;
   intent?: string;
-  /** The agents to run; none prepares the evaluation, for a human to choose them and start it. */
+  /** The reviewers; none prepares the evaluation, for the user to choose them. */
   agents?: NewAgent[];
   createdBy: string;
   /** The owner's manifest, as written (checked here). */
@@ -55,17 +55,16 @@ export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 /** A stored file's name: kept to what is safe in a URL and a path. */
 export const STORED_NAME = /^[\w][\w.-]*$/;
 
-export interface RunOptions {
-  launch: Launch;
-  /** Called after each change of an agent's state. */
-  onChange?: () => void;
-  timeoutMs?: number;
+/** Where a reviewer works, what it reads and where it writes its result. */
+export interface Reviewer {
+  agent: string;
+  /** Its own checkout of the head, removed once it handed in its result. */
+  checkout: string;
+  prompt: string;
+  result: string;
 }
 
-const IDLE: AgentRun = { status: "queued", startedAt: null, endedAt: null, pid: null, error: null, costUsd: null, result: null };
-
-/** The runs of this process, to cancel them. */
-const running = new Map<string, AbortController>();
+const WAITING: AgentRun = { status: "waiting", submittedAt: null, result: null };
 
 function writeJson(file: string, data: unknown) {
   const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
@@ -78,15 +77,6 @@ function readJson<T>(file: string): T | null {
     return JSON.parse(readFileSync(file, "utf8")) as T;
   } catch {
     return null;
-  }
-}
-
-function alive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === "EPERM";
   }
 }
 
@@ -104,11 +94,10 @@ export class Evals {
 
   private evalDir = (id: number) => join(this.dir, String(id));
   private agentFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.json`);
-  logFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.log`);
   /** The evaluation's page, next to its data (its links to files/ and agents/ are relative). */
   pageFile = (id: number) => join(this.evalDir(id), "index.html");
-  /** Each agent's own checkout of the head: it may install, build and write there; it is removed after the agent. */
-  private worktree = (id: number, agent: string) => join(this.common, "loopreview", "worktrees", `${id}-${agent}`);
+  /** The reviewers' checkouts of the head: they may install, build and write there. */
+  private worktrees = () => join(this.common, "loopreview", "worktrees");
 
   ids(): number[] {
     if (!existsSync(this.dir)) return [];
@@ -138,12 +127,7 @@ export class Evals {
   }
 
   private runState(id: number, agent: string): AgentRun {
-    const run = readJson<AgentRun>(this.agentFile(id, agent)) ?? IDLE;
-    const active = run.status === "running" || run.status === "queued";
-    const orphan = active && run.pid !== null && run.pid !== process.pid && !alive(run.pid);
-    const lost = active && run.pid === process.pid && !running.has(`${this.dir}:${id}:${agent}`);
-    if (orphan || lost) return { ...run, status: "failed", error: "Interrupted: the lr process that ran this agent stopped." };
-    return run;
+    return readJson<AgentRun>(this.agentFile(id, agent)) ?? WAITING;
   }
 
   view(id: number): EvaluationView {
@@ -285,8 +269,7 @@ ${formatIssues(issues)}`);
     });
   }
 
-  /** Runs the agents (all by default) at the same time, and resolves once they all ended. */
-  /** Sets the agents of a prepared evaluation, before it runs. */
+  /** Sets the reviewers of a prepared evaluation, once. */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
     if (e.agents.length) throw new LrError(`Evaluation #${id} already has its agents.`, 409);
@@ -295,112 +278,75 @@ ${formatIssues(issues)}`);
     return this.get(id);
   }
 
-  async run(id: number, opts: RunOptions, only?: string[]): Promise<Evaluation> {
+  reviewer = (id: number, agent: string): Reviewer => ({
+    agent,
+    checkout: join(this.worktrees(), `${id}-${agent}`),
+    prompt: join(this.evalDir(id), "agents", `${agent}.prompt.md`),
+    result: join(this.evalDir(id), "agents", `${agent}.result.json`),
+  });
+
+  /**
+   * Gets the reviewers that did not hand in their result ready: a checkout of the head each, and
+   * the prompt that tells it what to evaluate and how to hand in its result (`submit` gives the
+   * command it runs).
+   */
+  brief(id: number, submit: (agent: string) => string): Reviewer[] {
+    this.sweep();
     const e = this.get(id);
     if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`, 409);
-    const agents = e.agents.filter((a) => !only || only.includes(a.id));
-    const busy = agents.find((a) => a.status === "running" || a.status === "queued");
-    if (busy && only) throw new LrError(`Agent ${busy.id} is already running.`, 409);
-    const controllers = agents.map((a) => {
-      const c = new AbortController();
-      running.set(`${this.dir}:${id}:${a.id}`, c);
-      return c;
-    });
-    for (const a of agents) {
-      writeJson(this.agentFile(id, a.id), { ...IDLE, pid: process.pid });
-      writeFileSync(this.logFile(id, a.id), "");
-    }
-    opts.onChange?.();
     const { files, commits } = this.diffOf(e);
     const prior = this.prior(e);
-    await Promise.all(agents.map((a, i) => this.runAgent(e, a, files, commits, prior, controllers[i]!, opts)));
+    return e.agents
+      .filter((a) => a.status !== "done")
+      .map((a) => {
+        const r = this.reviewer(id, a.id);
+        if (!existsSync(r.checkout)) {
+          try {
+            g.addWorktree(this.root, r.checkout, e.headSha);
+          } catch (err) {
+            throw new LrError(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
+          }
+        }
+        const prompt = buildPrompt(e, a, files, commits, { filesDir: this.filesDir(id), prior, checkout: r.checkout, resultFile: r.result, submit: submit(a.id) });
+        writeFileSync(r.prompt, prompt);
+        return r;
+      });
+  }
+
+  /** Takes a reviewer's result: refused, with what to fix, unless it scores every part on each of its criteria. */
+  submit(id: number, agent: string, text: string): Evaluation {
+    const e = this.get(id);
+    const a = e.agents.find((x) => x.id === agent);
+    if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`, 404);
+    if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`, 409);
+    const ids = this.diffOf(e).files.flatMap((f) => f.parts.map((p) => p.id));
+    let result: AgentResult;
+    try {
+      result = parseResult(extractJson(text), ids, a.criteria, e.manifest ?? null);
+    } catch (err) {
+      throw new LrError(`The result is not valid: ${(err as Error).message}`);
+    }
+    const missing = missingScores(result, ids, a.criteria);
+    if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
+    writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun);
+    this.sweep();
     return this.get(id);
   }
 
-  private async runAgent(
-    e: Evaluation,
-    a: AgentSpec,
-    files: EvaluationView["files"],
-    commits: EvaluationView["commits"],
-    prior: PriorEvaluation[],
-    controller: AbortController,
-    opts: RunOptions,
-  ) {
-    const key = `${this.dir}:${e.id}:${a.id}`;
-    const startedAt = new Date().toISOString();
-    writeJson(this.agentFile(e.id, a.id), { ...IDLE, status: "running", startedAt, pid: process.pid });
-    opts.onChange?.();
-    const workDir = join(this.evalDir(e.id), "agents", `${a.id}.work`);
-    mkdirSync(workDir, { recursive: true });
-    const log = (text: string) => {
-      try {
-        appendFileSync(this.logFile(e.id, a.id), text);
-      } catch {}
-    };
-    const tree = this.worktree(e.id, a.id);
-    try {
-      try {
-        g.addWorktree(this.root, tree, e.headSha);
-      } catch (err) {
-        throw new Error(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
-      }
-      const prompt = buildPrompt(e, a, files, commits, this.filesDir(e.id), prior);
-      const stored = e.manifest ? manifestPaths(e.manifest).map((name) => join(this.filesDir(e.id), name)) : [];
-      const res = await opts.launch({
-        runner: a.runner,
-        model: a.model,
-        effort: a.effort ?? null,
-        cwd: tree,
-        attachments: stored.length ? this.filesDir(e.id) : null,
-        images: stored.filter((f) => IMAGE_EXT.includes(extOf(f))),
-        prompt,
-        schema: resultSchema(a.criteria),
-        workDir,
-        log,
-        signal: controller.signal,
-        timeoutMs: opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-      });
-      const ids = files.flatMap((f) => f.parts.map((p) => p.id));
-      const result = parseResult(res.output, ids, a.criteria, e.manifest ?? null);
-      this.finish(e.id, a, { status: "done", startedAt, result, costUsd: res.costUsd });
-    } catch (err) {
-      const cancelled = controller.signal.aborted;
-      log(`\n${(err as Error).message}\n`);
-      this.finish(e.id, a, { status: cancelled ? "cancelled" : "failed", startedAt, error: cancelled ? null : (err as Error).message });
-    } finally {
-      running.delete(key);
-      g.removeWorktree(this.root, tree);
-      rmSync(workDir, { recursive: true, force: true });
-      opts.onChange?.();
+  /**
+   * Removes the checkouts of the reviewers that handed in their result, but the one lr runs in
+   * (a reviewer runs lr submit from its checkout: the next lr command removes it).
+   */
+  sweep(): void {
+    if (!existsSync(this.worktrees())) return;
+    for (const name of readdirSync(this.worktrees())) {
+      const m = /^(\d+)-(a\d+)$/.exec(name);
+      const dir = join(this.worktrees(), name);
+      if (!m || resolve(dir) === resolve(this.root)) continue;
+      const a = this.find(Number(m[1]))?.agents.find((x) => x.id === m[2]);
+      if (!a || a.status === "done") g.removeWorktree(this.root, dir);
     }
   }
-
-  private finish(id: number, a: AgentSpec, run: Partial<AgentRun>) {
-    writeJson(this.agentFile(id, a.id), { ...IDLE, pid: process.pid, ...run, endedAt: new Date().toISOString() });
-  }
-
-  /** Stops an agent run by this process. */
-  cancel(id: number, agent: string): void {
-    const a = this.get(id).agents.find((x) => x.id === agent);
-    if (!a) throw new LrError(`Agent ${agent} not found.`, 404);
-    const c = running.get(`${this.dir}:${id}:${agent}`);
-    if (c) return c.abort();
-    if (a.status === "running" || a.status === "queued")
-      throw new LrError(`Agent ${agent} runs in another lr process (pid ${a.pid}): stop it there.`, 409);
-  }
-
-  log(id: number, agent: string): string {
-    try {
-      return readFileSync(this.logFile(id, agent), "utf8");
-    } catch {
-      return "";
-    }
-  }
-}
-
-/** Cancels every agent this process runs (when lr stops). */
-export function cancelAll(): void {
-  for (const c of running.values()) c.abort();
 }
 
 export function validateAgents(agents: NewAgent[]): AgentSpec[] {

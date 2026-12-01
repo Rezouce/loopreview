@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentResult } from "../src/core/model.ts";
-import type { Launch, LaunchSpec } from "../src/core/runner.ts";
+import type { Evals } from "../src/core/evals.ts";
 
 export interface Repo {
   dir: string;
@@ -47,22 +47,24 @@ export function featureRepo(): Repo {
   return r;
 }
 
-/** A fake agent: answers with a score per part and criterion, from the part ids found in the prompt. */
-export function fakeLaunch(score = (part: string, criterion: string) => (part === "P1" && criterion === "bugs" ? 3 : 10)): Launch & { calls: LaunchSpec[] } {
-  const calls: LaunchSpec[] = [];
-  const launch = async (spec: LaunchSpec) => {
-    calls.push(spec);
-    const parts = [...new Set([...spec.prompt.matchAll(/^### (P\d+) ·/gm)].map((m) => m[1]!))];
-    const criteria = (spec.schema as any).properties.summary.items.properties.criterion.enum as string[];
-    const result: any = {
-      summary: criteria.map((c) => ({ criterion: c, score: Math.min(...parts.map((p) => score(p, c))), summary: `Summary of ${c}.` })),
-      parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on ${p}.` : "" })) })),
-      findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles." }] : [],
-      context: [...new Set([...spec.prompt.matchAll(/^- ((?:decision|risk|proof|check|diagram|note|file):[\w.-]+)/gm)].map((m) => m[1]!))].map((item) => ({ item, criterion: criteria[0]!, score: 6, note: `Checked ${item}.` })),
-    } satisfies Record<keyof AgentResult, unknown>;
-    return { output: result, costUsd: 0.01 };
-  };
-  return Object.assign(launch, { calls });
+/** A fake reviewer's answer: a score per part and criterion, from the part ids found in its prompt. */
+export function fakeResult(prompt: string, criteria: string[], score: (part: string, criterion: string) => number = (part, criterion) => (part === "P1" && criterion === "bugs" ? 3 : 10)) {
+  const parts = [...new Set([...prompt.matchAll(/^### (P\d+) ·/gm)].map((m) => m[1]!))];
+  return {
+    summary: criteria.map((c) => ({ criterion: c, score: Math.min(10, ...parts.map((p) => score(p, c))), summary: `Summary of ${c}.` })),
+    parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on ${p}.` : "" })) })),
+    findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles." }] : [],
+    context: [...new Set([...prompt.matchAll(/^- ((?:decision|risk|proof|check|diagram|note|file):[\w.-]+)/gm)].map((m) => m[1]!))].map((item) => ({ item, criterion: criteria[0]!, score: 6, note: `Checked ${item}.` })),
+  } satisfies Record<keyof AgentResult, unknown>;
+}
+
+/** Briefs the reviewers of an evaluation and hands in a fake result for each, as subagents would. */
+export function review(evals: Evals, id: number, score?: (part: string, criterion: string) => number): { prompts: string[]; checkouts: string[] } {
+  const ready = evals.brief(id, (a) => `lr submit ${id} ${a}`);
+  const e = evals.get(id);
+  const prompts = ready.map((r) => readFileSync(r.prompt, "utf8"));
+  ready.forEach((r, i) => evals.submit(id, r.agent, JSON.stringify(fakeResult(prompts[i]!, e.agents.find((a) => a.id === r.agent)!.criteria, score))));
+  return { prompts, checkouts: ready.map((r) => r.checkout) };
 }
 
 /** The smallest valid manifest: one proof that the change works. */

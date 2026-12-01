@@ -37,13 +37,14 @@ and green on the branch, or a command and its output. A manifest holds at least 
 **Verification**:
 The top of an evaluation: the owner's proofs and the project checks, with the agents' verdict.
 
-**Agent**:
-One headless run of an agent CLI (Claude Code or Codex) that evaluates the change on one or more
-criteria, with its model and reasoning level. It is numbered in its evaluation (`a1`, `a2`…).
-_Avoid_: reviewer, bot
+**Agent** (or reviewer):
+A subagent the owner launches to evaluate the change on one or more criteria, with the model and
+reasoning level the user chose. It reads the prompt `lr brief` writes and hands in its result
+with `lr submit`. It is numbered in its evaluation (`a1`, `a2`…).
+_Avoid_: bot
 
 **Runner**:
-The agent CLI an agent runs on: `claude` or `codex`.
+The harness a reviewer runs on: `claude` (Claude Code) or `codex`.
 
 **Part**:
 A piece of the diff scored on its own: a hunk, or a slice of a long one. Parts are numbered
