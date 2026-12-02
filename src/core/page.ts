@@ -1,12 +1,15 @@
 // The page of an evaluation: one self-contained HTML file written next to its data, with the
 // evaluation embedded (gzipped JSON, in base64) and the UI's script and styles inlined. It opens from the disk
-// (file://), so no server has to run; the manifest's files sit next to it, in files/.
+// (file://), so no server has to run; the manifest's files sit next to it, in files/, and its
+// screenshots are inlined too, as far as the page stays small.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import type { Evals } from "./evals.ts";
+import { extOf, IMAGE_EXT } from "./manifest.ts";
+import type { Manifest } from "./model.ts";
 import type { EvaluationView } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
@@ -16,6 +19,35 @@ export interface PageData {
   project: string;
   view: EvaluationView;
   writtenAt: string;
+  /** Screenshots of the manifest as data URLs, by stored name: a harness preview cannot load files/. */
+  images?: Record<string, string>;
+}
+
+/** How much the inlined screenshots may weigh, in base64, so that the page fits a harness preview (T3 Code takes 512 KB). */
+export const IMAGE_BUDGET = 320 * 1024;
+
+const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+
+/**
+ * The manifest's screenshots as data URLs, the proofs' first, as many as the budget takes; the
+ * others stay links to files/.
+ */
+export function inlineImages(m: Manifest | null | undefined, dir: string, budget = IMAGE_BUDGET): Record<string, string> {
+  const res: Record<string, string> = {};
+  if (!m) return res;
+  const proofMedia = new Set(m.proofs.flatMap((p) => (p.kind === "media" ? [p.media] : [])));
+  const media = [...m.media.filter((x) => proofMedia.has(x.id)), ...m.media.filter((x) => !proofMedia.has(x.id))];
+  let left = budget;
+  for (const name of media.flatMap((x) => [x.before, x.after])) {
+    if (!name || name in res || !IMAGE_EXT.includes(extOf(name))) continue;
+    const file = join(dir, name);
+    if (!existsSync(file)) continue;
+    const url = `data:${MIME[extOf(name)]};base64,${readFileSync(file).toString("base64")}`;
+    if (url.length > left) continue;
+    res[name] = url;
+    left -= url.length;
+  }
+  return res;
 }
 
 export interface PageAssets {
@@ -39,10 +71,10 @@ export function loadAssets(): PageAssets | null {
   return null;
 }
 
-/** JSON that cannot close the script element it sits in. */
 /** A JSON escape of one character, such as the six characters backslash, u, 0, 0, 3, c for "<". */
 const escapeOf = (code: number) => String.fromCharCode(92) + "u" + code.toString(16).padStart(4, "0");
 
+/** JSON that cannot close the script element it sits in. */
 export const embedJson = (data: unknown) =>
   JSON.stringify(data).replace(new RegExp("[<" + String.fromCharCode(0x2028, 0x2029) + "]", "g"), (c) => escapeOf(c.charCodeAt(0)));
 
@@ -98,7 +130,9 @@ export function pageHTML(data: PageData, assets: PageAssets | null, compress = t
 /** Writes (or rewrites) the page of an evaluation, and returns its path. */
 export function writePage(evals: Evals, id: number, assets: PageAssets | null = loadAssets()): string {
   const file = evals.pageFile(id);
-  const data: PageData = { project: describeProject(evals.root).name, view: evals.view(id), writtenAt: new Date().toISOString() };
+  const view = evals.view(id);
+  const images = inlineImages(view.evaluation.manifest, evals.filesDir(id));
+  const data: PageData = { project: describeProject(evals.root).name, view, writtenAt: new Date().toISOString(), ...(Object.keys(images).length ? { images } : {}) };
   writeFileSync(file, pageHTML(data, assets));
   return file;
 }

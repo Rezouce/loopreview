@@ -101,3 +101,15 @@ describe("renderDiff", () => {
     expect(out).toContain("## gone.ts (deleted, −300 lines: not cut into parts; read it with git show bbbbbbbbbb:gone.ts)");
   });
 });
+
+describe("a part that only removes lines", () => {
+  it("shows its first lines and its size: a rewritten file is cut into many such parts", () => {
+    const lines = Array.from({ length: 10 }, (_, i) => ({ t: "-" as const, o: i + 1, n: null, text: `gone${i + 1}` }));
+    const out = renderDiff([{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 0, deletions: 10, skipped: null, parts: [{ id: "P1", path: "a.ts", lines }] }], "c".repeat(40));
+    expect(out).toContain("### P1 · a.ts · removed lines (old version) 1–10");
+    expect(out).toContain("gone3\n");
+    expect(out).not.toContain("gone4\n");
+    expect(out).toContain("… 6 more removed lines (4–9 of the old version: git show cccccccccc:a.ts)");
+    expect(out).toContain("gone10\n");
+  });
+});

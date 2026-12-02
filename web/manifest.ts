@@ -28,7 +28,7 @@ function item(v: ManifestView, key: string, title: string, tags: string, body: s
   const list = (v.notes.get(key) ?? []).filter((n) => v.lens === "all" || n.criterion === v.lens);
   const score = partScore(list, "all");
   const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
-  return `<details class="mitem" data-item="${esc(key)}"${open ? " open" : ""}>
+  return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
     <summary>${badge(score, "s")}<b>${esc(title)}</b>${tags}</summary>
     <div class="mbody">${body}${agentNotes(list)}</div></details>`;
 }
@@ -43,8 +43,10 @@ function runHTML(label: string, r: ProofRun | null): string {
 
 function mediaFile(v: ManifestView, name: string, alt: string): string {
   const url = esc(v.fileUrl(name));
+  const img = `<img src="${url}" alt="${esc(alt)}" loading="lazy">`;
+  // A browser opens no data URL in a tab: an inlined screenshot is not a link.
   return IMAGE_EXT.includes(extOf(name))
-    ? `<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(alt)}" loading="lazy"></a>`
+    ? url.startsWith("data:") ? img : `<a href="${url}" target="_blank" rel="noopener">${img}</a>`
     : `<video src="${url}" controls preload="metadata"></video>`;
 }
 
@@ -116,14 +118,15 @@ export function manifestHTML(m: Manifest, v: ManifestView): string {
       .join(""),
   );
   add("Risks", m.risks.map((x) => item(v, `risk:${x.id}`, x.title, tag(x.level, x.level === "breaking" ? "bad" : "warn"), text(x.text))).join(""));
+  // The screenshots a proof shows are not shown twice.
+  const media = m.media.filter((x) => !m.proofs.some((p) => p.kind === "media" && p.media === x.id));
   add(
     "Screenshots and videos",
-    m.media.filter((x) => !m.proofs.some((p) => p.kind === "media" && p.media === x.id)).length
-      ? `<div class="mmedia">${m.media
-          .filter((x) => !m.proofs.some((p) => p.kind === "media" && p.media === x.id))
+    media.length
+      ? `<div class="mmedia">${media
           .map(
             (x) => `<figure class="mfig"><figcaption><b>${esc(x.title)}</b>${x.caption ? ` <span class="mut">${esc(x.caption)}</span>` : ""}</figcaption>
-            <div class="mpair${x.before && x.after ? " two" : ""}">${x.before ? `<div><div class="mut mlabel">Before</div>${mediaFile(v, x.before, `${x.title}, before`)}</div>` : ""}${x.after ? `<div><div class="mut mlabel">After</div>${mediaFile(v, x.after, `${x.title}, after`)}</div>` : ""}</div></figure>`,
+            ${mediaPair(v, x)}</figure>`,
           )
           .join("")}</div>`
       : "",

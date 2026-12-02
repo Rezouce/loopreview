@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import * as g from "../src/core/git.ts";
-import { embedJson, fileLink, GZIP_TYPE, pageHTML, readPageData, writePage } from "../src/core/page.ts";
+import { embedJson, fileLink, GZIP_TYPE, inlineImages, pageHTML, readPageData, writePage } from "../src/core/page.ts";
 import { GZIP_TYPE as WEB_GZIP_TYPE } from "../web/route.ts";
 import { featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
@@ -55,7 +55,30 @@ describe("the page of an evaluation", () => {
     const file = writePage(evals, e.id, { js: "", css: "" });
     expect(file).toBe(evals.pageFile(e.id));
     expect(existsSync(join(evals.filesDir(e.id), "1-shot.png"))).toBe(true);
-    expect(JSON.stringify(readPageData(readFileSync(file, "utf8")).view.evaluation.manifest)).toContain('"after":"1-shot.png"');
+    const page = readPageData(readFileSync(file, "utf8"));
+    expect(JSON.stringify(page.view.evaluation.manifest)).toContain('"after":"1-shot.png"');
+    // The screenshot is inlined too: a harness preview cannot load files/.
+    expect(page.images).toEqual({ "1-shot.png": `data:image/png;base64,${Buffer.from("png").toString("base64")}` });
+  });
+
+  it("inlines the proofs' screenshots first, as many as the budget takes, and no video", () => {
+    const dir = mkdtempSync(join(tmpdir(), "lr-files-"));
+    for (const [name, size] of [["a.png", 30], ["b.jpg", 30], ["c.mp4", 3], ["d.webp", 600]] as const) writeFileSync(join(dir, name), "x".repeat(size));
+    const m = {
+      ...MANIFEST,
+      media: [
+        { id: "other", title: "Other", caption: "", before: "a.png", after: null },
+        { id: "shown", title: "Shown", caption: "", before: "b.jpg", after: "c.mp4" },
+        { id: "big", title: "Big", caption: "", before: null, after: "d.webp" },
+      ],
+      proofs: [{ id: "p", title: "Shown", kind: "media", media: "shown" }],
+    } as never;
+    // 30 bytes are 40 in base64, plus the data URL's head: room for one screenshot only, the proof's.
+    expect(Object.keys(inlineImages(m, dir, 100))).toEqual(["b.jpg"]);
+    expect(Object.keys(inlineImages(m, dir, 200))).toEqual(["b.jpg", "a.png"]);
+    expect(inlineImages(m, dir, 200)["b.jpg"]).toMatch(/^data:image\/jpeg;base64,/);
+    expect(inlineImages(null, dir)).toEqual({});
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it("is linked with a file URL", () => {

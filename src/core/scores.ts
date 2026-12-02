@@ -74,14 +74,23 @@ export function partScore(notes: Note[] | undefined, lens: Lens): number | null 
   return lowest((notes ?? []).filter((n) => lens === "all" || n.criterion === lens).map((n) => n.score));
 }
 
+/** The line's number on the side the part's findings count from, null for a line not on it. */
+function lineOn(part: Part, line: DiffLine): number | null {
+  const side = partRange(part).side;
+  if (side === "new" && line.t === "-") return null;
+  return side === "new" ? line.n : line.o;
+}
+
 /** Whether a finding points at this line of the part. */
 export function findingCovers(f: Finding, part: Part, line: DiffLine): boolean {
   if (f.part !== part.id || f.lineStart === null) return false;
-  const end = f.lineEnd ?? f.lineStart;
-  const side = partRange(part).side;
-  const at = side === "new" ? line.n : line.o;
-  if (at === null || (side === "new" && line.t === "-")) return false;
-  return at >= f.lineStart && at <= end;
+  const at = lineOn(part, line);
+  return at !== null && at >= f.lineStart && at <= (f.lineEnd ?? f.lineStart);
+}
+
+/** Whether this line is the last one a finding points at: the Code page shows the finding under it. */
+export function findingEndsOn(f: Finding, part: Part, line: DiffLine): boolean {
+  return findingCovers(f, part, line) && lineOn(part, line) === (f.lineEnd ?? f.lineStart);
 }
 
 /** A line's score: its part's, lowered by the findings that point at it. */

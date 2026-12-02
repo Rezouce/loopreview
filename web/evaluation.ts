@@ -36,8 +36,8 @@ export const store = {
 };
 
 
-/** Where the page finds a file of the manifest: next to it, in files/. */
-export const fileUrl = (name: string) => `files/${encodeURIComponent(name)}`;
+/** Where the page finds a file of the manifest: inlined, or next to it, in files/. */
+export const fileUrl = (data: PageData) => (name: string) => data.images?.[name] ?? `files/${encodeURIComponent(name)}`;
 
 export interface Scored {
   file: EvalFile;
@@ -94,9 +94,6 @@ function agentRow(a: Agent): string {
   </div>`;
 }
 
-let openItems: Map<string, boolean> | null = null;
-let toggleWatched = false;
-
 export function renderEvaluation(app: HTMLElement, data: PageData) {
   const st = { lens: store.get("lens", "all") as Lens, items: new Map<string, boolean>(), minor: false };
   const view = data.view;
@@ -104,11 +101,14 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
   document.title = `#${e.id} ${e.head} · ${data.project} · LoopReview`;
 
   const draw = () => {
+    // Keep the manifest items the reader opened or closed by hand.
+    for (const d of app.querySelectorAll<HTMLDetailsElement>("details[data-item]"))
+      if (d.open !== d.hasAttribute("data-open")) st.items.set(d.dataset.item!, d.open);
     const status = evalStatus(e);
     const asked = lensCriteria(e, "all");
     if (st.lens !== "all" && !asked.includes(st.lens)) st.lens = "all";
     const lens = st.lens;
-    const mview: ManifestView = { notes: contextNotes(e), lens, open: st.items, fileUrl };
+    const mview: ManifestView = { notes: contextNotes(e), lens, open: st.items, fileUrl: fileUrl(data) };
     const intro = `<section class="card head">
         ${e.intent ? `<div class="intent"><span class="mut">Task</span><div>${esc(e.intent).replace(/\n/g, "<br>")}</div></div>` : ""}
         ${verificationHTML(e.manifest ?? null, mview, status === "draft" || e.criteria.some((c) => asked.includes(c.id) && c.judges.includes("proof")))}
@@ -187,20 +187,6 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
       draw();
     }
   };
-  openItems = st.items;
-  if (!toggleWatched) {
-    toggleWatched = true;
-    // Remember the manifest items opened or closed by hand, so a redraw keeps them.
-    app.addEventListener(
-      "toggle",
-      (ev) => {
-        const d = ev.target as HTMLElement;
-        if (d instanceof HTMLDetailsElement && d.dataset.item) openItems?.set(d.dataset.item, d.open);
-      },
-      true,
-    );
-  }
-
   draw();
   window.scrollTo(0, 0);
 }

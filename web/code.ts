@@ -4,7 +4,7 @@
 
 import type { DiffLine } from "../src/core/model.ts";
 import { partRange } from "../src/core/parts.ts";
-import { MAX_SCORE, findingCovers, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
+import { MAX_SCORE, findingEndsOn, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
 import type { PageData } from "../src/core/page.ts";
 import { findingBox, pageHead, scoreFiles, store, type Scored } from "./evaluation.ts";
 import { badge, critName, esc, hl, plural, scoreVar } from "./util.ts";
@@ -37,7 +37,7 @@ function line(l: DiffLine, path: string, score: number | null): string {
   return `<div class="ln ${cls}${l.t !== " " && score !== null ? " scored" : ""}"${tint}><span class="no">${l.o ?? ""}</span><span class="no">${l.n ?? ""}</span><span class="sg">${l.t === " " ? "" : l.t}</span><span class="tx">${hl(l.text, path, null) || " "}</span></div>`;
 }
 
-function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria: string[], open: Set<string>): string {
+export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria: string[], open: Set<string>): string {
   const head = `<div class="file-h"><span class="file-badge">${f.file.skipped ? "" : badge(f.score)}</span><b class="mono path">${esc(f.file.path)}</b>
     ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span>
     <button class="btn sm ghost" data-act="hide-file" data-path="${esc(f.file.path)}" title="Hide this file">Hide</button></div>`;
@@ -60,7 +60,7 @@ function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria: string
       const rows = part.lines
         .map((l) => {
           const html = line(l, part.path, lineScore(score, part, l, all, o.lens));
-          const end = pFindings.filter((x) => !placed.has(x) && x.lineStart !== null && findingCovers({ ...x, lineStart: x.lineEnd ?? x.lineStart }, part, l));
+          const end = pFindings.filter((x) => !placed.has(x) && findingEndsOn(x, part, l));
           end.forEach((x) => placed.add(x));
           return html + end.map((x) => `<div class="inline-f">${findingBox(x)}</div>`).join("");
         })
@@ -207,7 +207,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
       store.set("fold", o.fold ? "1" : "0");
     } else if (act === "fold-at" || act === "weak-at") {
       const v = Math.max(0, Math.min(MAX_SCORE, Math.round(Number(t.value))));
-      if (!Number.isFinite(v)) return;
+      if (!t.value.trim() || !Number.isFinite(v)) return;
       if (act === "fold-at") store.set("foldAt", String((o.foldAt = v)));
       else store.set("weakAt", String((o.weakAt = v)));
     } else if (act === "weak-only") {

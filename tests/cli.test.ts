@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { main, parseAgent } from "../src/cli/main.ts";
+import { criterionSummary, main, parseAgent } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
@@ -124,6 +124,20 @@ describe("lr", () => {
     expect((await lr("help")).out).toContain("lr brief <id>");
     expect((await lr("help", "manifest")).out).toContain('"decisions"');
     expect((await lr("nope")).code).toBe(2);
+  });
+});
+
+describe("the summary of a criterion", () => {
+  it("is the one of the agent that scored it lowest, among those done", () => {
+    const agent = (id: string, status: "done" | "waiting", score: number, criteria = ["bugs"]) => ({
+      id,
+      status,
+      criteria,
+      result: { summary: criteria.map((criterion) => ({ criterion, score, summary: `${id} says ${score}.` })), parts: [], findings: [], context: [] },
+    });
+    const e = { agents: [agent("a1", "done", 7), agent("a2", "done", 3), agent("a3", "waiting", 1), agent("a4", "done", 0, ["security"])] } as never;
+    expect(criterionSummary(e, "bugs")).toBe("a2 says 3.");
+    expect(criterionSummary(e, "tests")).toBeUndefined();
   });
 });
 
