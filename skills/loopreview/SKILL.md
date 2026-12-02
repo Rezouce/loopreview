@@ -60,12 +60,13 @@ criterion, with your harness's question tool when it has one (one question per c
 choices to click; in several rounds if it takes only a few questions at a time), else in one
 message that lists them:
 
-- `intent` (Does the job), `quality`, `approach` (Best approach), `bugs`, `regressions`,
-  `security`, `tests` (Tested);
+- the criteria `lr prepare` printed, and only those: they come from the user's criteria files
+  (`lr criteria` lists them again), so they may not be LoopReview's seven;
 - for each, the choices: not evaluated, or an agent: runner (`claude` or `codex`), model (the
   runner's default if they do not say) and reasoning level (claude: low, medium, high, xhigh,
   max; codex: minimal, low, medium, high, xhigh);
-- mark your suggestion first: a small bug fix needs `intent`, `bugs`, `regressions` and
+- mark your suggestion first, from what each criterion's question asks and what the change
+  is. With LoopReview's criteria: a small bug fix needs `intent`, `bugs`, `regressions` and
   `tests`; a feature or a refactor, every criterion; `security` for anything touching input,
   auth, files or the network.
 

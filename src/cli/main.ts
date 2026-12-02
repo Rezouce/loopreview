@@ -1,10 +1,11 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "../core/criteria.ts";
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { contextItems } from "../core/manifest.ts";
-import { CRITERIA, CRITERION_IDS, EFFORTS, LrError, RUNNERS, criterion, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
+import { EFFORTS, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
 import { fileLink, writePage, type PageAssets } from "../core/page.ts";
 import { contextNotes, evalStatus, findings, overall, scoreLabel, summarize } from "../core/scores.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
@@ -31,7 +32,8 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the task, the proofs and the manifest. Then ask
-      the user which criteria and agents to run, and get them ready with lr brief.
+      the user which of its criteria to evaluate and with which agents, and get them ready with
+      lr brief. It prints the criteria (see lr criteria).
         --manifest     required: what you provide besides the code, as JSON, with at least one
                        proof that the change works (see lr help manifest)
 
@@ -41,13 +43,16 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
       reviewer, on its model and reasoning level, and give it only: Read <its prompt> and do what
       it says.
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. codex@high=bugs,security
-                       criteria: ${CRITERION_IDS.join(", ")}
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
   lr submit <id> <agent> [FILE] [--repo DIR]
       Hands in a reviewer's result (by default the file its prompt names), checks it and rewrites
       the page. The reviewers run it, with --repo: a folder of the repository evaluated.
 
+  lr criteria [--json]        The criteria an evaluation prepared here scores, and where they come from.
+  lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
+                              repository's), one Markdown file each, to edit, remove or add to. The
+                              repository's folder wins over yours; with neither, LoopReview's apply.
   lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
   lr show <id> [--json]       Scores and findings of an evaluation, worst first.
@@ -60,8 +65,6 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
   lr help manifest            The format of the manifest.
 `;
 
-const NAMES: Record<string, string> = Object.fromEntries(CRITERIA.map((c) => [c.id, c.name]));
-
 const CHANGE_OPTIONS = {
   base: { type: "string" },
   head: { type: "string" },
@@ -69,10 +72,11 @@ const CHANGE_OPTIONS = {
   manifest: { type: "string" },
 } as const;
 
+/** Criterion ids; whether the evaluation has them is checked when the agents are set. */
 function parseCriteria(list: string): CriterionId[] {
   const ids = list.split(",").map((s) => s.trim()).filter(Boolean);
-  for (const id of ids) if (!criterion(id)) throw new LrError(`Unknown criterion: ${id}. Known: ${CRITERION_IDS.join(", ")}.`);
-  return ids as CriterionId[];
+  for (const id of ids) if (!CRITERION_ID.test(id)) throw new LrError(`Invalid criterion id: ${id}.`);
+  return ids;
 }
 
 function parseRunner(r: string): RunnerId {
@@ -107,11 +111,14 @@ function readManifest(io: Io, path: string | undefined): { manifest: unknown; ma
   }
 }
 
+const home = (io: Io) => io.home ?? defaultHome();
+
 function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string }): Evaluation {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
-  return evals.create({ base, head, intent: values.intent ?? "", createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
+  const { criteria } = loadCriteria(evals.root, home(io));
+  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
 }
 
 const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);
@@ -129,10 +136,11 @@ export function criterionSummary(e: Evaluation, c: CriterionId): string | undefi
 
 function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
+  const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})\n`);
   for (const a of e.agents) out(`  agent ${a.id} (${agentHow(a)}; ${a.criteria.join(", ")}): ${a.status}\n`);
   out("\n");
-  for (const c of CRITERIA) {
+  for (const c of e.criteria) {
     if (!e.agents.some((a) => a.criteria.includes(c.id))) continue;
     const s = scores[c.id];
     const summary = criterionSummary(e, c.id);
@@ -144,7 +152,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
     out("\nFindings, worst first:\n");
     for (const f of found) {
       const where = f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
-      out(`${bar(f.score)}/10  [${NAMES[f.criterion]}] ${f.title} (${where})\n`);
+      out(`${bar(f.score)}/10  [${name(f.criterion)}] ${f.title} (${where})\n`);
     }
   }
   const notes = contextNotes(e);
@@ -159,7 +167,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const weak = e.manifest ? contextItems(e.manifest).flatMap((x) => (notes.get(x.item) ?? []).filter((n) => n.score < 8).map((n) => ({ ...x, ...n }))) : [];
   if (weak.length) {
     out("\nWhat the owner provided, judged weak:\n");
-    for (const w of weak.sort((a, b) => a.score - b.score)) out(`${bar(w.score)}/10  [${NAMES[w.criterion]}] ${w.item} ${w.title}${w.note ? `: ${w.note}` : ""}\n`);
+    for (const w of weak.sort((a, b) => a.score - b.score)) out(`${bar(w.score)}/10  [${name(w.criterion)}] ${w.item} ${w.title}${w.note ? `: ${w.note}` : ""}\n`);
   }
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
@@ -189,11 +197,13 @@ export async function main(argv: string[], io: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const path = page(io, evals, e.id);
-        if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path) }) + "\n");
+        if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path), criteria: e.criteria.map(({ id, name, question }) => ({ id, name, question })) }) + "\n");
         else
           io.out(
             `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
-              `Show it to the user, ask which criteria and agents to run, then: lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
+              `\nIts criteria:\n` +
+              e.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
+              `\nShow the page to the user, ask for each criterion whether to evaluate it and with which agent, then:\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
           );
         return 0;
       }
@@ -237,6 +247,25 @@ export async function main(argv: string[], io: Io): Promise<number> {
         io.out(`Result of ${agent} handed in: ${done} of ${e.agents.length} reviewers of evaluation #${id} done.\n`);
         return 0;
       }
+      case "criteria": {
+        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" }, local: { type: "boolean" } }, allowPositionals: true });
+        const root = new Evals(io.cwd).root;
+        if (positionals[0] === "init") {
+          const dir = criteriaDirs(root, home(io))[values.local ? 0 : 1]!;
+          const files = writeDefaultCriteria(dir);
+          io.out(`${files.length} criteria written in ${dir}:\n${files.map((f) => `  ${f}\n`).join("")}Edit them, remove those you do not want, add your own: one Markdown file per criterion.\n`);
+          return 0;
+        }
+        if (positionals.length) throw new LrError("Usage: lr criteria [--json] | lr criteria init [--local]");
+        const set = loadCriteria(root, home(io));
+        if (values.json) io.out(JSON.stringify(set, null, 1) + "\n");
+        else
+          io.out(
+            `${set.from ? `From ${set.from}` : "LoopReview's own (lr criteria init writes them out, to change them)"}:\n` +
+              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")})` : ""}\n`).join(""),
+          );
+        return 0;
+      }
       case "page": {
         const { values, positionals } = parseArgs({ args: rest, options: { open: { type: "boolean" } }, allowPositionals: true });
         const id = idArg(positionals, "lr page <id> [--open]");
@@ -263,7 +292,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         else if (!list.length) io.out("No evaluation yet: run lr prepare.\n");
         else
           for (const s of list) {
-            const scores = CRITERIA.filter((c) => s.scores[c.id] !== undefined).map((c) => `${c.id} ${s.scores[c.id]}`).join(", ");
+            const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${v}`).join(", ");
             io.out(`#${s.id}  ${s.head} → ${s.base}  ${s.status}${scores ? `  (${scores})` : ""}\n`);
           }
         return 0;

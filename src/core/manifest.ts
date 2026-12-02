@@ -4,6 +4,7 @@
 import type {
   ChangeStatus,
   ContextKind,
+  Criterion,
   CriterionId,
   DiagramEdge,
   DiagramKind,
@@ -245,35 +246,18 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
 export const PROOFS_REQUIRED =
   "needs at least one proof that shows at a glance that the change works (a before/after screenshot, a test red on the base and green on the branch, or a command and its output)";
 
-/**
- * Which criteria judge each kind of manifest item: only an agent with one of them scores it. The
- * proofs and checks say the change works, which is the job of "Does the job" (and, for the checks,
- * of "No regressions"); decisions and the diagrams belong to the approach and the
- * quality; a risk to the criteria it threatens. Notes and documents are context for every agent.
- */
-export const ITEM_CRITERIA: Record<ContextKind, CriterionId[] | "all"> = {
-  proof: ["intent"],
-  check: ["intent", "regressions", "tests"],
-  decision: ["approach", "quality"],
-  diagram: ["approach", "quality"],
-  risk: ["bugs", "regressions", "security"],
-  note: "all",
-  file: "all",
-};
-
 export const itemKind = (item: string) => item.split(":")[0] as ContextKind;
 
-/** Whether an agent on these criteria judges this item, and through which of them. */
-export function judgingCriteria(item: string, criteria: CriterionId[]): CriterionId[] {
-  const allowed = ITEM_CRITERIA[itemKind(item)];
-  if (!allowed) return [];
-  return allowed === "all" ? criteria : criteria.filter((c) => allowed.includes(c));
+/** Which of an agent's criteria judge this item: those whose file lists its kind (judges: proof, risk…). */
+export function judgingCriteria(item: string, criteria: CriterionId[], defs: Criterion[]): CriterionId[] {
+  const kind = itemKind(item);
+  return criteria.filter((c) => defs.find((d) => d.id === c)?.judges.includes(kind));
 }
 
 export const formatIssues = (issues: ManifestIssue[]) => issues.map((i) => `  - ${i.path || "(root)"}: ${i.message}`).join("\n");
 
-/** Every item an agent can score, as `<kind>:<id>` with its title. */
-export function contextItems(m: Manifest, criteria?: CriterionId[]): { item: string; title: string }[] {
+/** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
+export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
   const all = [
     ...m.proofs.map((p) => ({ item: `proof:${p.id}`, title: p.title })),
     ...m.checks.map((c) => ({ item: `check:${c.name}`, title: c.name })),
@@ -283,7 +267,7 @@ export function contextItems(m: Manifest, criteria?: CriterionId[]): { item: str
     ...m.notes.map((n) => ({ item: `note:${n.id}`, title: n.title })),
     ...m.files.map((f) => ({ item: `file:${f.id}`, title: f.title })),
   ];
-  return criteria ? all.filter((x) => judgingCriteria(x.item, criteria).length) : all;
+  return by ? all.filter((x) => judgingCriteria(x.item, by.criteria, by.defs).length) : all;
 }
 
 

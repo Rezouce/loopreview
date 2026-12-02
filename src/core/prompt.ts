@@ -2,12 +2,11 @@
 
 import { contextItems, judgingCriteria } from "./manifest.ts";
 import {
-  CRITERIA,
-  CRITERION_IDS,
   type AgentResult,
   type AgentSpec,
   type DiffLine,
   type ContextScore,
+  type Criterion,
   type CriterionId,
   type EvalFile,
   type EvaluationSpec,
@@ -22,7 +21,7 @@ import { partRange } from "./parts.ts";
 import { MAX_SCORE } from "./scores.ts";
 
 /** The JSON schema of an agent's answer. Strict: every property required, nulls instead of optional fields. */
-export function resultSchema(criteria: CriterionId[] = CRITERION_IDS) {
+export function resultSchema(criteria: CriterionId[]) {
   const crit = { type: "string", enum: criteria };
   const score = { type: "integer", minimum: 0, maximum: MAX_SCORE };
   const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
@@ -189,10 +188,10 @@ export interface PromptOptions {
 export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], commits: { sha: string; subject: string }[], opts: PromptOptions = {}): string {
   const { filesDir = "", prior = [], checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
-  const items = m ? contextItems(m, agent.criteria).map((x) => x.item) : [];
-  const checksProofs = agent.criteria.includes("intent") && !!m?.proofs.length;
+  const items = m ? contextItems(m, { criteria: agent.criteria, defs: spec.criteria }).map((x) => x.item) : [];
+  const crits = spec.criteria.filter((c) => agent.criteria.includes(c.id));
+  const checksProofs = crits.some((c) => c.judges.includes("proof")) && !!m?.proofs.length;
   const brief = m ? renderManifest(m, filesDir) : "";
-  const crits = CRITERIA.filter((c) => agent.criteria.includes(c.id));
   const ids = files.flatMap((f) => f.parts.map((p) => p.id));
   const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => !agent.criteria.includes(c));
   return `You evaluate a code change for a code review, and score it.
@@ -340,7 +339,7 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
 }
 
 /** Reads an agent's answer: keeps what fits the schema, the parts that exist and the agent's criteria. */
-export function parseResult(raw: unknown, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null): AgentResult {
+export function parseResult(raw: unknown, partIds: string[], criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[]): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
   const known = new Set(partIds);
@@ -382,7 +381,7 @@ export function parseResult(raw: unknown, partIds: string[], criteria: Criterion
   const context: ContextScore[] = arr(r.context).flatMap((c) => {
     const score = clampScore(c.score);
     const item = str(c.item);
-    return items.has(item) && isCrit(c.criterion) && judgingCriteria(item, criteria).includes(c.criterion) && score !== null ? [{ item, criterion: c.criterion, score, note: str(c.note) }] : [];
+    return items.has(item) && isCrit(c.criterion) && judgingCriteria(item, criteria, defs).includes(c.criterion) && score !== null ? [{ item, criterion: c.criterion, score, note: str(c.note) }] : [];
   });
   // One score per item and criterion: the first one counts.
   const seen = new Set<string>();

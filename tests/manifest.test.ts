@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { buildPrompt, parseResult } from "../src/core/prompt.ts";
+import { DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { contextNotes } from "../src/core/scores.ts";
 import { featureRepo, review, type Repo } from "./helpers.ts";
 
@@ -50,8 +51,8 @@ describe("validateManifest", () => {
     expect(validateManifest({ task: "x" }).issues).toEqual([{ path: "proofs", message: expect.stringMatching(/^needs at least one proof that shows at a glance/) }]);
     expect(validateManifest({ verification: {}, proofs: [{ title: "a", command: "b" }] }).issues).toEqual([{ path: "verification", message: "is now the proofs list: move it to proofs" }]);
     expect(validateManifest({ components: [], proofs: [{ title: "a", command: "b" }] }).issues.map((i) => i.path)).toEqual(["components"]);
-    expect(contextItems(validateManifest(full).manifest!, ["bugs"]).map((x) => x.item)).toEqual(["risk:neg", "note:n1", "file:f1"]);
-    expect(contextItems(validateManifest(full).manifest!, ["tests"]).map((x) => x.item)).toEqual(["check:tests", "note:n1", "file:f1"]);
+    expect(contextItems(validateManifest(full).manifest!, { criteria: ["bugs"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["risk:neg", "note:n1", "file:f1"]);
+    expect(contextItems(validateManifest(full).manifest!, { criteria: ["tests"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["check:tests", "note:n1", "file:f1"]);
   });
 });
 
@@ -108,7 +109,7 @@ describe("an evaluation with a manifest", () => {
 
 describe("prompt without a manifest", () => {
   it("asks for an empty context and keeps only known items when reading the answer", () => {
-    const spec = { id: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", agents: [] };
+    const spec = { id: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", criteria: DEFAULT_CRITERIA, agents: [] };
     expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"] }, [], [])).toContain("`context`: an empty list");
     const m = validateManifest({ proofs: [{ id: "run", title: "Runs", command: "x" }], notes: [{ id: "x", text: "t" }] }).manifest!;
     const r = parseResult(
@@ -116,6 +117,7 @@ describe("prompt without a manifest", () => {
       [],
       ["bugs"],
       m,
+      DEFAULT_CRITERIA,
     );
     expect(r.context).toEqual([{ item: "note:x", criterion: "bugs", score: 3, note: "false" }]);
   });

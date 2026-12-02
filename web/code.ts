@@ -2,12 +2,12 @@
 // by its score, findings under the lines they point at. Nothing is folded unless asked; deleted and
 // generated files are hidden by default, and any file can be hidden from the list.
 
-import { CRITERIA, type DiffLine } from "../src/core/model.ts";
+import type { DiffLine } from "../src/core/model.ts";
 import { partRange } from "../src/core/parts.ts";
 import { MAX_SCORE, findingCovers, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
 import type { PageData } from "../src/core/page.ts";
-import { critName, findingBox, pageHead, scoreFiles, store, type Scored } from "./evaluation.ts";
-import { badge, esc, hl, plural, scoreVar } from "./util.ts";
+import { findingBox, pageHead, scoreFiles, store, type Scored } from "./evaluation.ts";
+import { badge, critName, esc, hl, plural, scoreVar } from "./util.ts";
 
 /** Files hidden until the reader shows them: they add nothing to judge. */
 export const hiddenByDefault = (f: Scored["file"]) => f.skipped === "deleted" || f.skipped === "generated" || f.skipped === "binary";
@@ -119,7 +119,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
     const lensBar = asked.length
       ? `<div class="lens" role="group" aria-label="Colour the code by">
           <button class="seg${o.lens === "all" ? " on" : ""}" data-act="lens" data-lens="all">All criteria</button>
-          ${CRITERIA.filter((c) => asked.includes(c.id))
+          ${e.criteria.filter((c) => asked.includes(c.id))
             .map((c) => `<button class="seg${o.lens === c.id ? " on" : ""}" data-act="lens" data-lens="${c.id}">${esc(c.name)}</button>`)
             .join("")}
         </div>`

@@ -1,4 +1,10 @@
+import type { Criterion } from "../src/core/model.ts";
 import { MAX_SCORE, scoreHue, scoreLabel } from "../src/core/scores.ts";
+
+/** The names of the page's criteria: a page shows one evaluation, whose criteria are set once as it loads. */
+const names = new Map<string, string>();
+export const useCriteria = (list: Criterion[]) => list.forEach((c) => names.set(c.id, c.name));
+export const critName = (id: string) => names.get(id) ?? id;
 
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

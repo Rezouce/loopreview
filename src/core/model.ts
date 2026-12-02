@@ -9,7 +9,8 @@ export class LrError extends Error {
   }
 }
 
-export type CriterionId = "intent" | "quality" | "approach" | "bugs" | "regressions" | "security" | "tests";
+/** A criterion's id: the name of its file (bugs.md is "bugs"). */
+export type CriterionId = string;
 
 export interface Criterion {
   id: CriterionId;
@@ -19,12 +20,16 @@ export interface Criterion {
   question: string;
   /** What the agent looks at and how it scores. */
   guide: string;
+  /** The kinds of manifest items an agent on this criterion scores (the proofs, the risks…). */
+  judges: ContextKind[];
 }
 
-export const CRITERIA: Criterion[] = [
+/** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
+export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "intent",
     name: "Does the job",
+    judges: ["proof", "check", "note", "file"],
     question: "Does the code do what it is supposed to do?",
     guide: `Compare the change with the stated intent (feature, bug fix…) and the owner's proofs.
 - List what the intent asks for, and find where the change does each thing. A requirement with no code is a finding with part null.
@@ -35,6 +40,7 @@ export const CRITERIA: Criterion[] = [
   {
     id: "quality",
     name: "Code quality",
+    judges: ["decision", "diagram", "note", "file"],
     question: "Is the code understandable, well structured and in line with best practices?",
     guide: `Read the changed code as its next maintainer.
 - Names say what things are; functions do one thing and stay short; comments explain why, not what.
@@ -46,6 +52,7 @@ export const CRITERIA: Criterion[] = [
   {
     id: "approach",
     name: "Best approach",
+    judges: ["decision", "diagram", "note", "file"],
     question: "Is this the best implementation we could have made?",
     guide: `Ask whether a simpler, more robust or more efficient way reaches the same result.
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job.
@@ -56,6 +63,7 @@ export const CRITERIA: Criterion[] = [
   {
     id: "bugs",
     name: "No new bugs",
+    judges: ["risk", "note", "file"],
     question: "Does the change introduce bugs?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
@@ -66,6 +74,7 @@ export const CRITERIA: Criterion[] = [
   {
     id: "regressions",
     name: "No regressions",
+    judges: ["check", "risk", "note", "file"],
     question: "Does the change break something that used to work?",
     guide: `Look for what worked on the base and may not work any more.
 - Find every caller and user of what changed (search the repository): changed signatures, behaviour, defaults, removed code, data formats, configuration, CLI flags, routes.
@@ -76,6 +85,7 @@ export const CRITERIA: Criterion[] = [
   {
     id: "security",
     name: "Security",
+    judges: ["risk", "note", "file"],
     question: "Does the change introduce security holes?",
     guide: `Look at every place where data the code does not control comes in or goes out.
 - Injection (SQL, shell, HTML, paths), missing authorization or validation, secrets in code or logs, unsafe deserialization, SSRF, weak crypto, risky new dependencies, unsafe defaults.
@@ -85,6 +95,7 @@ export const CRITERIA: Criterion[] = [
   {
     id: "tests",
     name: "Tested",
+    judges: ["check", "note", "file"],
     question: "Is the change covered by meaningful tests?",
     guide: `Check that the tests would catch the change breaking.
 - For each part, find the tests that exercise it (search by name, run the suite with coverage when the project supports it, e.g. vitest --coverage, pytest --cov, go test -cover).
@@ -94,8 +105,6 @@ export const CRITERIA: Criterion[] = [
   },
 ];
 
-export const CRITERION_IDS = CRITERIA.map((c) => c.id);
-export const criterion = (id: string) => CRITERIA.find((c) => c.id === id);
 
 export type RunnerId = "claude" | "codex";
 export const RUNNERS: { id: RunnerId; name: string }[] = [
@@ -173,6 +182,8 @@ export interface EvaluationSpec {
   createdAt: string;
   createdBy: string;
   agents: AgentSpec[];
+  /** The criteria it was prepared with, as they were then. */
+  criteria: Criterion[];
   /** What the owner provided besides the code, its files stored with the evaluation. */
   manifest?: Manifest | null;
 }

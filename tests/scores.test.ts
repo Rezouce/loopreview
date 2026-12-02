@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Agent, Evaluation, Part } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, type Agent, type Evaluation, type Part } from "../src/core/model.ts";
 import { findings, lineScore, overall, partNotes, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
 
 const agent = (over: Partial<Agent>): Agent => ({
@@ -13,7 +13,7 @@ const agent = (over: Partial<Agent>): Agent => ({
   ...over,
 });
 
-const evaluation = (agents: Agent[]): Evaluation => ({ id: 1, base: "main", head: "f", baseSha: "", headSha: "", intent: "", createdAt: "", createdBy: "", agents });
+const evaluation = (agents: Agent[]): Evaluation => ({ id: 1, base: "main", head: "f", baseSha: "", headSha: "", intent: "", createdAt: "", createdBy: "", criteria: DEFAULT_CRITERIA, agents });
 
 const part: Part = { id: "P1", path: "a", lines: [{ t: "+", o: null, n: 4, text: "x" }, { t: "+", o: null, n: 5, text: "y" }] };
 

@@ -39,7 +39,8 @@ describe("lr", () => {
     const prepared = await lr("prepare", "--manifest", "manifest.json");
     expect(prepared.code).toBe(0);
     expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
-    expect(prepared.out).toContain("then: lr brief 1 --agent");
+    expect(prepared.out).toContain("Its criteria:\n  intent       Does the job: Does the code do what it is supposed to do?\n");
+    expect(prepared.out).toContain("  lr brief 1 --agent");
     const html = readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");
     expect(html).toContain("/*app*/");
     expect(readPageData(html).view.evaluation.agents).toEqual([]);
@@ -57,6 +58,7 @@ describe("lr", () => {
     expect(prompt).toContain(`Then run \`lr submit 1 a1 --repo "${checkout.replace(/\\/g, "/")}"\``);
     expect(existsSync(join(checkout, "src", "b.ts"))).toBe(true);
     expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("already has its agents");
+    expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
 
     // A result that leaves parts unscored is refused, with what is missing.
     const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
@@ -114,7 +116,7 @@ describe("lr", () => {
     expect(parseAgent("claude:opus@max=bugs")).toEqual({ runner: "claude", model: "opus", effort: "max", criteria: ["bugs"] });
     expect(parseAgent("codex@high=bugs")).toEqual({ runner: "codex", model: null, effort: "high", criteria: ["bugs"] });
     expect(() => parseAgent("claude")).toThrow(/Invalid/);
-    expect(() => parseAgent("claude=speed")).toThrow(/Unknown criterion/);
+    expect(() => parseAgent("claude=Speed!")).toThrow(/Invalid criterion id/);
   });
 
   it("prints its usage", async () => {

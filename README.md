@@ -8,7 +8,7 @@ scores every part of the code from 0 to 10, and a page colours the diff from red
 green (nothing to say), so you see at a glance where to look. The page is a single HTML file:
 no server runs.
 
-What can be evaluated:
+What can be evaluated, by default:
 
 | Criterion      | The question the agent answers                                              |
 | -------------- | --------------------------------------------------------------------------- |
@@ -24,6 +24,37 @@ Pick only the criteria a change needs (a one-line fix rarely needs "Best approac
 them to as many agents as you like, each with its runner, model and reasoning level: one agent
 per criterion looks deeper, one agent for all costs less. Agents do not only read: they run the
 tests, try edge cases and replay the proofs in their own checkout.
+
+## Your own criteria
+
+Each criterion is a Markdown file, and the files of one folder are all the criteria: 5 files
+are 5 criteria. LoopReview takes the first folder that exists:
+
+1. `.loopreview/criteria/` in the repository, versioned, for the whole team;
+2. `~/.loopreview/criteria/`, yours, for all your projects;
+3. else its own seven, above.
+
+`lr criteria init` writes the seven into `~/.loopreview/criteria/` (`--local`: into the
+repository) to start from: edit them, remove those you do not want (no `tests.md` if you never
+write tests), add your own. `lr criteria` lists the criteria in use and where they come from.
+The file's name is the criterion's id (`docs.md` is `docs`):
+
+```markdown
+---
+name: Documented
+question: Is the change documented where users look?
+# The manifest items it scores: decision, risk, proof, check, diagram, note, file.
+judges: proof, note
+order: 8
+---
+
+Read the README and the help of every command the change touches…
+```
+
+`name` shows on the page, `question` and the text below the front matter tell the agent what to
+look at and how to score; `judges` says which items of the owner's manifest an agent on it
+scores (a criterion that judges `proof` checks the proofs); `order` sorts the criteria (by
+name otherwise). Each evaluation keeps the criteria it was prepared with.
 
 ## The workflow
 

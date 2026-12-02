@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPrompt, extractJson, parseResult, renderDiff, resultSchema } from "../src/core/prompt.ts";
-import type { EvalFile } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, type EvalFile } from "../src/core/model.ts";
 
 const files: EvalFile[] = [
   {
@@ -17,7 +17,7 @@ const files: EvalFile[] = [
 
 describe("buildPrompt", () => {
   it("states the intent, the agent's criteria only, and every part with its line numbers", () => {
-    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", agents: [{ id: "a2", runner: "codex" as const, model: null, criteria: ["security" as const] }] };
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", criteria: DEFAULT_CRITERIA, agents: [{ id: "a2", runner: "codex" as const, model: null, criteria: ["security" as const] }] };
     const p = buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"] }, files, [{ sha: "c".repeat(40), subject: "Fix it" }]);
     expect(p).toContain("Fix the crash.");
     expect(p).toContain("### bugs:");
@@ -63,6 +63,8 @@ describe("parseResult", () => {
       },
       ["P1"],
       ["bugs"],
+      null,
+      DEFAULT_CRITERIA,
     );
     expect(r.summary).toEqual([{ criterion: "bugs", score: 10, summary: "ok" }]);
     expect(r.parts).toEqual([{ part: "P1", scores: [{ criterion: "bugs", score: 7, note: "hm" }] }]);
@@ -73,8 +75,8 @@ describe("parseResult", () => {
   });
 
   it("refuses an answer with no score", () => {
-    expect(() => parseResult({ summary: [], parts: [] }, ["P1"], ["bugs"])).toThrow(/no score/);
-    expect(() => parseResult("text", ["P1"], ["bugs"])).toThrow(/not a JSON object/);
+    expect(() => parseResult({ summary: [], parts: [] }, ["P1"], ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/no score/);
+    expect(() => parseResult("text", ["P1"], ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/not a JSON object/);
   });
 });
 

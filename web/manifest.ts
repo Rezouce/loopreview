@@ -1,13 +1,12 @@
 // The manifest on the evaluation page: what the owner provided besides the code, each item with
 // the scores the agents gave it.
 
-import { criterion, type Manifest, type ManifestProof, type ProofRun } from "../src/core/model.ts";
+import { type Manifest, type ManifestProof, type ProofRun } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
 import { GOOD_SCORE, partScore, type Lens, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
-import { badge, esc } from "./util.ts";
+import { badge, critName, esc } from "./util.ts";
 
-const critName = (id: string) => criterion(id)?.name ?? id;
 const text = (s: string) => (s ? `<div class="mtext">${esc(s).replace(/\n/g, "<br>")}</div>` : "");
 const pre = (s: string) => (s ? `<pre class="mout">${esc(s)}</pre>` : "");
 
@@ -69,7 +68,7 @@ function glance(p: ManifestProof, m: Manifest, v: ManifestView): string {
 
 /**
  * What shows at a glance that the branch works: the owner's proofs, each with the verdict of the
- * agents on "Does the job", then the project checks on one line.
+ * agents whose criteria judge them, then the project checks on one line.
  */
 export function verificationHTML(m: Manifest | null, v: ManifestView, judged: boolean): string {
   if (!m?.proofs.length)
@@ -93,7 +92,7 @@ export function verificationHTML(m: Manifest | null, v: ManifestView, judged: bo
         .join("")}</div>`
     : "";
   return `<div class="verif"><div class="hrow"><span class="mut vlabel">Verification</span><span class="sp"></span>${
-    judged ? "" : `<span class="mut">No agent evaluates “Does the job”: nobody checks these proofs.</span>`
+    judged ? "" : `<span class="mut">No agent evaluates a criterion that judges the proofs: nobody checks them.</span>`
   }</div>${proofs}${checks}</div>`;
 }
 

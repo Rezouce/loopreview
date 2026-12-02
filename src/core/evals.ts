@@ -8,7 +8,7 @@ import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
 import {
-  CRITERION_IDS,
+  DEFAULT_CRITERIA,
   EFFORTS,
   LrError,
   RUNNERS,
@@ -16,6 +16,7 @@ import {
   type AgentResult,
   type AgentRun,
   type AgentSpec,
+  type Criterion,
   type CriterionId,
   type Evaluation,
   type EvaluationSpec,
@@ -40,6 +41,8 @@ export interface NewEvaluation {
   base: string;
   head: string;
   intent?: string;
+  /** The criteria the reviewers may score (LoopReview's own by default). */
+  criteria?: Criterion[];
   /** The reviewers; none prepares the evaluation, for the user to choose them. */
   agents?: NewAgent[];
   createdBy: string;
@@ -117,7 +120,7 @@ export class Evals {
   find(id: number): Evaluation | null {
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"));
     if (!spec) return null;
-    return { ...spec, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
+    return { ...spec, criteria: spec.criteria ?? DEFAULT_CRITERIA, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
   }
 
   get(id: number): Evaluation {
@@ -155,7 +158,8 @@ export class Evals {
     const baseSha = g.diffBase(this.root, base, headSha);
     if (!baseSha) throw new LrError(`${head} and ${base} share no history.`);
     if (baseSha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
-    const agents = input.agents?.length ? validateAgents(input.agents) : [];
+    const criteria = input.criteria ?? DEFAULT_CRITERIA;
+    const agents = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: at least one proof that the change works (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
@@ -182,6 +186,7 @@ export class Evals {
       createdAt: new Date().toISOString(),
       createdBy: input.createdBy,
       agents,
+      criteria,
       manifest: this.storeManifest(id, manifest.manifest, manifest.sources),
     };
     mkdirSync(join(this.evalDir(id), "agents"));
@@ -274,7 +279,7 @@ ${formatIssues(issues)}`);
     const e = this.get(id);
     if (e.agents.length) throw new LrError(`Evaluation #${id} already has its agents.`, 409);
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"))!;
-    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: validateAgents(agents) });
+    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: validateAgents(agents, e.criteria) });
     return this.get(id);
   }
 
@@ -322,7 +327,7 @@ ${formatIssues(issues)}`);
     const ids = this.diffOf(e).files.flatMap((f) => f.parts.map((p) => p.id));
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), ids, a.criteria, e.manifest ?? null);
+      result = parseResult(extractJson(text), ids, a.criteria, e.manifest ?? null, e.criteria);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
@@ -349,18 +354,19 @@ ${formatIssues(issues)}`);
   }
 }
 
-export function validateAgents(agents: NewAgent[]): AgentSpec[] {
+export function validateAgents(agents: NewAgent[], defs: Criterion[]): AgentSpec[] {
+  const ids = defs.map((d) => d.id);
   if (!Array.isArray(agents) || !agents.length) throw new LrError("Add at least one agent.");
   return agents.map((a, i) => {
     if (!RUNNERS.some((r) => r.id === a.runner)) throw new LrError(`Unknown agent runner: ${a.runner}`);
     const criteria = [...new Set(a.criteria ?? [])];
     if (!criteria.length) throw new LrError(`Agent ${i + 1} has no criterion to evaluate.`);
     for (const c of criteria) {
-      if (!CRITERION_IDS.includes(c)) throw new LrError(`Unknown criterion: ${c}`);
+      if (!ids.includes(c)) throw new LrError(`Unknown criterion: ${c}. This evaluation's criteria: ${ids.join(", ")}.`);
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    return { id: `a${i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: CRITERION_IDS.filter((c) => criteria.includes(c)) };
+    return { id: `a${i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
 }
 

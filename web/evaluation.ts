@@ -1,7 +1,7 @@
 // The Summary page of an evaluation: the task, the owner's proofs and manifest, the agents, the
 // scores per criterion and the findings. The page is a file: everything comes from its data.
 
-import { CRITERIA, RUNNERS, criterion, type Agent, type EvalFile, type EvaluationView, type Part } from "../src/core/model.ts";
+import { RUNNERS, type Agent, type EvalFile, type EvaluationView, type Part } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import {
   GOOD_SCORE,
@@ -18,7 +18,7 @@ import {
   type Note,
 } from "../src/core/scores.ts";
 import { manifestHTML, verificationHTML, type ManifestView } from "./manifest.ts";
-import { ago, badge, esc, plural, scoreVar, topbar } from "./util.ts";
+import { ago, badge, critName, esc, plural, scoreVar, topbar } from "./util.ts";
 
 export const store = {
   get: (k: string, d: string) => {
@@ -35,7 +35,6 @@ export const store = {
   },
 };
 
-export const critName = (id: string) => criterion(id)?.name ?? id;
 
 /** Where the page finds a file of the manifest: next to it, in files/. */
 export const fileUrl = (name: string) => `files/${encodeURIComponent(name)}`;
@@ -112,7 +111,7 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
     const mview: ManifestView = { notes: contextNotes(e), lens, open: st.items, fileUrl };
     const intro = `<section class="card head">
         ${e.intent ? `<div class="intent"><span class="mut">Task</span><div>${esc(e.intent).replace(/\n/g, "<br>")}</div></div>` : ""}
-        ${verificationHTML(e.manifest ?? null, mview, status === "draft" || asked.includes("intent"))}
+        ${verificationHTML(e.manifest ?? null, mview, status === "draft" || e.criteria.some((c) => asked.includes(c.id) && c.judges.includes("proof")))}
         ${
           view.earlier.length
             ? `<div class="earlier mut">Earlier evaluations of this branch${status === "draft" ? ", which its agents will read" : ", read by these agents"}: ${view.earlier
@@ -136,7 +135,7 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
       const partFile = new Map(view.files.flatMap((f) => f.parts.map((p) => [p.id, f] as const)));
       const weak = (c: string) => scoreFiles(view, c as Lens).flatMap((f) => f.parts).filter((p) => p.score !== null && p.score < GOOD_SCORE).length;
       const busy = (c: string) => e.agents.some((a) => a.criteria.includes(c as never) && a.status !== "done");
-      const tiles = CRITERIA.filter((c) => asked.includes(c.id))
+      const tiles = e.criteria.filter((c) => asked.includes(c.id))
         .map((c) => {
           const s = scores[c.id] ?? null;
           const summary = e.agents.flatMap((a) => a.result?.summary.filter((x) => x.criterion === c.id) ?? []);

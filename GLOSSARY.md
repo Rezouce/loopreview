@@ -12,8 +12,10 @@ run, it is **waiting for its agents**.
 _Avoid_: review, analysis
 
 **Criterion**:
-One thing an evaluation checks: does the job, code quality, best approach, no new bugs, no
-regressions, security, tested.
+One thing an evaluation checks, with a question for the agent, how to score it and the manifest
+items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
+default LoopReview's seven: does the job, code quality, best approach, no new bugs, no
+regressions, security, tested. An evaluation keeps the criteria it was prepared with.
 _Avoid_: axis, dimension, check
 
 **Intent**:

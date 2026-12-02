@@ -6,6 +6,7 @@ import { GZIP_TYPE } from "./route.ts";
 import { renderCode } from "./code.ts";
 import { renderEvaluation } from "./evaluation.ts";
 import { parseRoute } from "./route.ts";
+import { useCriteria } from "./util.ts";
 
 const app = document.getElementById("app")!;
 
@@ -25,6 +26,7 @@ async function readData(): Promise<PageData | null> {
 }
 
 const data = await readData();
+if (data) useCriteria(data.view.evaluation.criteria);
 
 function route() {
   if (!data) {
