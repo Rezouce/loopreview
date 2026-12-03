@@ -352,7 +352,7 @@ ${formatIssues(issues)}`);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const missing = missingScores(result, ids, a.criteria);
+    const missing = missingScores(result, ids, a.criteria, e.manifest ?? null, e.criteria);
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
     try {
       writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun, true);

@@ -189,6 +189,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
   const { filesDir = "", prior = [], checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
   const items = m ? contextItems(m, { criteria: agent.criteria, defs: spec.criteria }).map((x) => x.item) : [];
+  const assignments = items.flatMap((item) => judgingCriteria(item, agent.criteria, spec.criteria).map((criterion) => `  - ${criterion} → ${item}`));
   const crits = spec.criteria.filter((c) => agent.criteria.includes(c.id));
   const checksProofs = crits.some((c) => c.judges.includes("proof")) && !!m?.proofs.length;
   const brief = m ? renderManifest(m, filesDir) : "";
@@ -284,7 +285,7 @@ Scores go from 0 to ${MAX_SCORE}, for each criterion above:
           items.some((i) => /^(note|file):/.test(i)) && "is the note or the document right",
         ]
           .filter(Boolean)
-          .join("; ")}. A false claim scores low. Do not score the owner's other items: other criteria judge them.`
+          .join("; ")}. A false claim scores low. Return one entry per assignment below.\n\n${assignments.join("\n")}`
       : m
         ? "an empty list: none of the owner's items is for your criteria to judge."
         : "an empty list: the owner provided nothing besides the code."
@@ -327,13 +328,27 @@ export function extractJson(text: string): unknown {
 }
 
 /** What a result lacks: a summary or a part score for one of the agent's criteria. */
-export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[]): string[] {
-  const scored = new Map(r.parts.map((p) => [p.part, new Set(p.scores.map((s) => s.criterion))]));
+export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = []): string[] {
+  const scored = new Map<string, Map<CriterionId, number>>();
+  for (const part of r.parts) {
+    const counts = scored.get(part.part) ?? new Map<CriterionId, number>();
+    for (const { criterion } of part.scores) counts.set(criterion, (counts.get(criterion) ?? 0) + 1);
+    scored.set(part.part, counts);
+  }
+  const context = new Set((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
+  const items = manifest ? contextItems(manifest) : [];
+  const list = (ids: string[]) => ids.length > 10 ? `${ids.slice(0, 10).join(", ")} and ${ids.length - 10} more` : ids.join(", ");
   return criteria.flatMap((c) => {
     const out: string[] = [];
-    if (!r.summary.some((s) => s.criterion === c)) out.push(`no summary for ${c}`);
+    const summaries = r.summary.filter((s) => s.criterion === c).length;
+    if (!summaries) out.push(`no summary for ${c}`);
+    if (summaries > 1) out.push(`duplicate summaries for ${c}`);
     const left = partIds.filter((id) => !scored.get(id)?.has(c));
     if (left.length) out.push(`no ${c} score for ${left.length > 10 ? `${left.slice(0, 10).join(", ")} and ${left.length - 10} more parts` : left.join(", ")}`);
+    const duplicates = partIds.filter((id) => (scored.get(id)?.get(c) ?? 0) > 1);
+    if (duplicates.length) out.push(`duplicate ${c} scores for ${list(duplicates)}`);
+    const unjudged = items.filter(({ item }) => judgingCriteria(item, [c], defs).length && !context.has(`${item}\0${c}`));
+    if (unjudged.length) out.push(`no ${c} score for manifest items ${list(unjudged.map(({ item }) => item))}`);
     return out;
   });
 }

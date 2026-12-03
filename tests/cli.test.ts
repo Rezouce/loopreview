@@ -103,7 +103,15 @@ describe("lr", () => {
     repo.write("review/log.txt", "log");
     expect((await lr("prepare", "--manifest", "review/manifest.json")).code).toBe(0);
     await lr("brief", "1", "--agent", "claude=intent,bugs");
-    const { prompts } = review(new Evals(repo.dir), 1);
+    const evals = new Evals(repo.dir);
+    const [reviewer] = evals.brief(1, () => "");
+    const prompt = readFileSync(reviewer!.prompt, "utf8");
+    const result = fakeResult(prompt, ["intent", "bugs"]);
+    writeFileSync(reviewer!.result, JSON.stringify({ ...result, context: result.context.filter((s) => s.criterion !== "bugs") }));
+    expect((await lr("submit", "1", "a1")).err).toContain("no bugs score for manifest items");
+    writeFileSync(reviewer!.result, JSON.stringify({ ...result, parts: [...result.parts, result.parts[0]] }));
+    expect((await lr("submit", "1", "a1")).err).toContain("duplicate bugs scores for P1");
+    const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("- note:speed: No slower.");
     const r = await lr("show", "1");
     expect(r.out).toContain("What the owner provided, judged weak:");

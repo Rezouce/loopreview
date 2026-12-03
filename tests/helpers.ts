@@ -54,7 +54,7 @@ export function fakeResult(prompt: string, criteria: string[], score: (part: str
     summary: criteria.map((c) => ({ criterion: c, score: Math.min(10, ...parts.map((p) => score(p, c))), summary: `Summary of ${c}.` })),
     parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on ${p}.` : "" })) })),
     findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles." }] : [],
-    context: [...new Set([...prompt.matchAll(/^- ((?:decision|risk|proof|check|diagram|note|file):[\w.-]+)/gm)].map((m) => m[1]!))].map((item) => ({ item, criterion: criteria[0]!, score: 6, note: `Checked ${item}.` })),
+    context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item}.` })),
   } satisfies Record<keyof AgentResult, unknown>;
 }
 
