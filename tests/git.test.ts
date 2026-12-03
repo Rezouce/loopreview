@@ -25,4 +25,22 @@ describe("the base of the diff", () => {
     expect(diffBase(repo.dir, "main", head)).toBe(old);
     expect(diffBase(repo.dir, "nope", head)).toBe(null);
   });
+
+  it("uses the configured upstream even when its name differs and ignores another remote's tip", () => {
+    repo = makeRepo();
+    repo.write("a.txt", "1\n");
+    const old = repo.commit("Old main");
+    repo.write("a.txt", "2\n");
+    const fresh = repo.commit("Upstream trunk");
+    repo.git("reset", "-q", "--hard", old);
+    repo.git("remote", "add", "upstream", ".");
+    repo.git("update-ref", "refs/remotes/upstream/trunk", fresh);
+    repo.git("branch", "--set-upstream-to", "upstream/trunk", "main");
+    repo.git("checkout", "-q", "-b", "feature", fresh);
+    repo.write("b.txt", "b\n");
+    const head = repo.commit("Feature");
+    repo.git("update-ref", "refs/remotes/origin/main", head);
+    expect(diffBase(repo.dir, "main", head)).toBe(fresh);
+    expect(diffBase(repo.dir, "upstream/trunk", head)).toBe(fresh);
+  });
 });

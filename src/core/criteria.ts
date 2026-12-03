@@ -2,8 +2,9 @@
 // .loopreview/criteria/ or else in ~/.loopreview/criteria/; LoopReview's own where neither exists.
 // The first folder found holds them all: 5 files are 5 criteria.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
+import { git, revParse } from "./git.ts";
 import { CONTEXT_KINDS, DEFAULT_CRITERIA, LrError, type ContextKind, type Criterion } from "./model.ts";
 
 export const CRITERIA_DIR = join(".loopreview", "criteria");
@@ -20,12 +21,35 @@ export interface CriteriaSet {
 /** Where the criteria come from: the repository's folder, else the user's. */
 export const criteriaDirs = (root: string, home: string) => [join(root, CRITERIA_DIR), join(home, CRITERIA_DIR)];
 
-export function loadCriteria(root: string, home: string): CriteriaSet {
+export function loadCriteria(root: string, home: string, base?: string): CriteriaSet {
+  if (base !== undefined) {
+    const ref = revParse(root, base);
+    if (!ref) throw new LrError(`Unknown branch or commit: ${base}`);
+    const folder = ".loopreview/criteria";
+    const tree = git(root, ["ls-tree", ref, "--", folder]);
+    if (tree.startsWith("040000 tree ")) {
+      const entries = git(root, ["ls-tree", "-z", `${ref}:${folder}`]).split("\0");
+      const files = entries.flatMap((entry) => {
+        const match = /^100(?:644|755) blob ([a-f0-9]+)\t([a-z][a-z0-9-]*\.md)$/.exec(entry);
+        return match ? [{ name: match[2]!, text: git(root, ["cat-file", "blob", match[1]!]) }] : [];
+      });
+      return makeSet(`${base}:${folder}`, files);
+    }
+    return loadFolder(join(home, CRITERIA_DIR));
+  }
   const dir = criteriaDirs(root, home).find(existsSync);
-  if (!dir) return { criteria: DEFAULT_CRITERIA, from: null };
+  return dir ? loadFolder(dir) : { criteria: DEFAULT_CRITERIA, from: null };
+}
+
+function loadFolder(dir: string): CriteriaSet {
+  if (!existsSync(dir)) return { criteria: DEFAULT_CRITERIA, from: null };
   const names = readdirSync(dir).filter((n) => n.endsWith(".md")).sort();
-  if (!names.length) throw new LrError(`${dir} holds no criterion: add one Markdown file per criterion, or remove the folder.`);
-  const parsed = names.map((n) => parseCriterion(n.slice(0, -3), readFileSync(join(dir, n), "utf8"), join(dir, n)));
+  return makeSet(dir, names.map((name) => ({ name, text: readFileSync(join(dir, name), "utf8") })));
+}
+
+function makeSet(dir: string, files: { name: string; text: string }[]): CriteriaSet {
+  if (!files.length) throw new LrError(`${dir} holds no criterion: add one Markdown file per criterion, or remove the folder.`);
+  const parsed = files.map(({ name, text }) => parseCriterion(name.slice(0, -3), text, `${dir}/${name}`));
   // Sorted by the order the files ask for, then by name (sort is stable).
   return { criteria: parsed.sort((a, b) => a.order - b.order).map((x) => x.criterion), from: dir };
 }
@@ -76,11 +100,17 @@ ${c.guide}
 
 /** Writes LoopReview's criteria into a folder to start from; refuses one that holds criteria already. */
 export function writeDefaultCriteria(dir: string): string[] {
+  const parent = dirname(dir);
+  const root = dirname(parent);
+  for (const [path, name] of [[parent, ".loopreview"], [dir, join(".loopreview", "criteria")]] as const) {
+    if (existsSync(path) && relative(realpathSync(root), realpathSync(path)) !== name)
+      throw new LrError(`The criteria target ${path} redirects outside its expected directory.`);
+  }
   if (existsSync(dir) && readdirSync(dir).some((n) => n.endsWith(".md"))) throw new LrError(`${dir} holds criteria already: edit them there.`);
   mkdirSync(dir, { recursive: true });
   return DEFAULT_CRITERIA.map((c, i) => {
     const file = join(dir, `${c.id}.md`);
-    writeFileSync(file, renderCriterion(c, i + 1));
+    writeFileSync(file, renderCriterion(c, i + 1), { flag: "wx" });
     return file;
   });
 }

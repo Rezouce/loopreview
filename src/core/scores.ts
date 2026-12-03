@@ -7,8 +7,9 @@ export const MAX_SCORE = 10;
 /** At or above it, a part reads as fine. */
 export const GOOD_SCORE = 8;
 
-/** "all" is the lowest score of every criterion. */
-export type Lens = CriterionId | "all";
+/** The aggregate lens uses an ID that cannot be a criterion filename. */
+export const ALL_CRITERIA = "*";
+export type Lens = CriterionId | typeof ALL_CRITERIA;
 
 export interface Note {
   agent: string;
@@ -66,12 +67,12 @@ const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null
 /** The criteria the lens looks at, among those the evaluation asked for. */
 export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
   const asked = [...new Set(e.agents.flatMap((a) => a.criteria))];
-  return lens === "all" ? asked : asked.filter((c) => c === lens);
+  return lens === ALL_CRITERIA ? asked : asked.filter((c) => c === lens);
 }
 
 /** A part's score under a lens: the lowest of its scores, null when nobody scored it yet. */
 export function partScore(notes: Note[] | undefined, lens: Lens): number | null {
-  return lowest((notes ?? []).filter((n) => lens === "all" || n.criterion === lens).map((n) => n.score));
+  return lowest((notes ?? []).filter((n) => lens === ALL_CRITERIA || n.criterion === lens).map((n) => n.score));
 }
 
 /** The line's number on the side the part's findings count from, null for a line not on it. */
@@ -95,13 +96,13 @@ export function findingEndsOn(f: Finding, part: Part, line: DiffLine): boolean {
 
 /** A line's score: its part's, lowered by the findings that point at it. */
 export function lineScore(base: number | null, part: Part, line: DiffLine, found: FindingRef[], lens: Lens): number | null {
-  const hits = found.filter((f) => (lens === "all" || f.criterion === lens) && findingCovers(f, part, line)).map((f) => f.score);
+  const hits = found.filter((f) => (lens === ALL_CRITERIA || f.criterion === lens) && findingCovers(f, part, line)).map((f) => f.score);
   return lowest([...(base === null ? [] : [base]), ...hits]);
 }
 
 /** The agents' overall score per criterion, the lowest when several agents scored it. */
 export function overall(e: Evaluation): Partial<Record<CriterionId, number>> {
-  const res: Partial<Record<CriterionId, number>> = {};
+  const res: Partial<Record<CriterionId, number>> = Object.create(null);
   for (const a of e.agents) {
     if (!done(a)) continue;
     for (const s of a.result!.summary) {

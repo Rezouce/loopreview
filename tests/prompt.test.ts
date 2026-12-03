@@ -95,10 +95,10 @@ describe("renderDiff", () => {
     );
     expect(out).toContain("old6\n");
     expect(out).not.toContain("old7\n");
-    expect(out).toContain("… 11 more removed lines (7–17 of the old version: git show bbbbbbbbbb:a.ts)");
+    expect(out).toContain("… 11 more removed lines (7–17 of the old version at bbbbbbbbbb)");
     expect(out).toContain("old18\n");
     expect(out).toContain("+ new");
-    expect(out).toContain("## gone.ts (deleted, −300 lines: not cut into parts; read it with git show bbbbbbbbbb:gone.ts)");
+    expect(out).toContain("## gone.ts (deleted, −300 lines: not cut into parts; present in bbbbbbbbbb)");
   });
 });
 
@@ -109,7 +109,7 @@ describe("a part that only removes lines", () => {
     expect(out).toContain("### P1 · a.ts · removed lines (old version) 1–10");
     expect(out).toContain("gone3\n");
     expect(out).not.toContain("gone4\n");
-    expect(out).toContain("… 6 more removed lines (4–9 of the old version: git show cccccccccc:a.ts)");
+    expect(out).toContain("… 6 more removed lines (4–9 of the old version at cccccccccc)");
     expect(out).toContain("gone10\n");
   });
 });

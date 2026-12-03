@@ -29,13 +29,14 @@ export interface Io {
 
 export const USAGE = `lr: evaluate a branch with agents that score each part of its code.
 
-  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--json]
+  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the task, the proofs and the manifest. Then ask
       the user which of its criteria to evaluate and with which agents, and get them ready with
       lr brief. It prints the criteria (see lr criteria).
         --manifest     required: what you provide besides the code, as JSON, with at least one
                        proof that the change works (see lr help manifest)
+        --worktree-criteria  explicitly use the working tree's criteria instead of the base's
 
   lr brief <id> [--agent SPEC …] [--json]
       Sets the reviewers of an evaluation (the first time), and gets ready those that did not hand
@@ -49,10 +50,10 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
       Hands in a reviewer's result (by default the file its prompt names), checks it and rewrites
       the page. The reviewers run it, with --repo: a folder of the repository evaluated.
 
-  lr criteria [--json]        The criteria an evaluation prepared here scores, and where they come from.
+  lr criteria [--base B | --worktree-criteria] [--json]  The available criteria and their source.
   lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
-                              repository's), one Markdown file each, to edit, remove or add to. The
-                              repository's folder wins over yours; with neither, LoopReview's apply.
+                              repository's), one Markdown file each, to edit, remove or add to.
+                              The base branch's folder wins over yours; with neither, LoopReview's apply.
   lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
   lr show <id> [--json]       Scores and findings of an evaluation, worst first.
@@ -70,6 +71,7 @@ const CHANGE_OPTIONS = {
   head: { type: "string" },
   intent: { type: "string" },
   manifest: { type: "string" },
+  "worktree-criteria": { type: "boolean" },
 } as const;
 
 /** Criterion ids; whether the evaluation has them is checked when the agents are set. */
@@ -113,11 +115,11 @@ function readManifest(io: Io, path: string | undefined): { manifest: unknown; ma
 
 const home = (io: Io) => io.home ?? defaultHome();
 
-function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string }): Evaluation {
+function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean }): Evaluation {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
-  const { criteria } = loadCriteria(evals.root, home(io));
+  const { criteria } = loadCriteria(evals.root, home(io), values["worktree-criteria"] ? undefined : base);
   return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
 }
 
@@ -213,8 +215,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         const evals = new Evals(io.cwd);
         if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
         const self = io.self ?? "lr";
-        // The repository is given: a reviewer may run the command from anywhere.
-        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent} --repo "${evals.reviewer(id, agent).checkout.replace(/\\/g, "/")}"`);
+        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`);
         const e = evals.get(id);
         const path = page(io, evals, id);
         const rows = ready.map((r) => ({ ...r, ...e.agents.find((a) => a.id === r.agent)! }));
@@ -238,17 +239,21 @@ export async function main(argv: string[], io: Io): Promise<number> {
         const { values, positionals } = parseArgs({ args: rest, options: { repo: { type: "string" } }, allowPositionals: true });
         const id = idArg(positionals, "lr submit <id> <agent> [FILE] [--repo DIR]");
         const agent = positionals[1];
-        if (!agent) throw new LrError("Usage: lr submit <id> <agent> [FILE] [--repo DIR]");
+        if (!agent || !/^a\d+$/.test(agent)) throw new LrError("Usage: lr submit <id> <agent> [FILE] [--repo DIR]");
         const evals = new Evals(values.repo ? resolve(io.cwd, values.repo) : io.cwd);
         const file = positionals[2] ? resolve(io.cwd, positionals[2]) : evals.reviewer(id, agent).result;
         const e = evals.submit(id, agent, readText(file, "the result"));
-        page(io, evals, id);
+        try {
+          page(io, evals, id);
+        } catch (err) {
+          io.err(`Result saved, but the page could not be refreshed: ${(err as Error).message}\nRun lr page ${id} to refresh it.\n`);
+        }
         const done = e.agents.filter((a) => a.status === "done").length;
         io.out(`Result of ${agent} handed in: ${done} of ${e.agents.length} reviewers of evaluation #${id} done.\n`);
         return 0;
       }
       case "criteria": {
-        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" }, local: { type: "boolean" } }, allowPositionals: true });
+        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" }, local: { type: "boolean" }, base: CHANGE_OPTIONS.base, "worktree-criteria": CHANGE_OPTIONS["worktree-criteria"] }, allowPositionals: true });
         const root = new Evals(io.cwd).root;
         if (positionals[0] === "init") {
           const dir = criteriaDirs(root, home(io))[values.local ? 0 : 1]!;
@@ -257,7 +262,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
           return 0;
         }
         if (positionals.length) throw new LrError("Usage: lr criteria [--json] | lr criteria init [--local]");
-        const set = loadCriteria(root, home(io));
+        const base = values.base ?? g.defaultBase(root);
+        if (!base && !values["worktree-criteria"]) throw new LrError("No default branch found: pass --base.");
+        const set = loadCriteria(root, home(io), values["worktree-criteria"] ? undefined : base ?? undefined);
         if (values.json) io.out(JSON.stringify(set, null, 1) + "\n");
         else
           io.out(

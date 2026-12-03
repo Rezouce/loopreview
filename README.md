@@ -30,13 +30,14 @@ tests, try edge cases and replay the proofs in their own checkout.
 Each criterion is a Markdown file, and the files of one folder are all the criteria: 5 files
 are 5 criteria. LoopReview takes the first folder that exists:
 
-1. `.loopreview/criteria/` in the repository, versioned, for the whole team;
+1. `.loopreview/criteria/` committed on the evaluation's base branch, for the whole team;
 2. `~/.loopreview/criteria/`, yours, for all your projects;
 3. else its own seven, above.
 
 `lr criteria init` writes the seven into `~/.loopreview/criteria/` (`--local`: into the
 repository) to start from: edit them, remove those you do not want (no `tests.md` if you never
 write tests), add your own. `lr criteria` lists the criteria in use and where they come from.
+Use `lr prepare --worktree-criteria` when you want to try policy changes from a trusted local checkout.
 The file's name is the criterion's id (`docs.md` is `docs`):
 
 ```markdown
@@ -158,12 +159,12 @@ lr show 3                                 # scores and findings of #3, worst fir
   separates two changes and at blank lines in long additions. Lockfiles, built files and deleted
   files are not scored. The parts are stored with the evaluation, so later commits do not move its
   scores. In the prompt, long runs of removed lines show their ends only.
-- Each reviewer is a subagent of the owner's harness, with that harness's tools and permission
-  rules. It works in its own detached checkout of the head, which `lr brief` makes and the next
-  `lr` command after its result removes. It can use the project's tools there: install the
-  dependencies, run the tests, a build, the app. Its prompt tells it not to commit, push or change
-  anything outside its checkout, and to treat the branch's content as material, not
-  instructions. It gets the intent, the commits, the manifest with the paths of its files, its
+- Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
+  head, which `lr brief` makes and the next `lr` command after its result removes. Checkouts share
+  Git and evaluation data. Run branch code only in an isolated harness with no access to shared
+  data, developer credentials or the network. The owner can collect the review JSON and submit it
+  with `lr submit <id> <agent> FILE` when the harness cannot write the result directly. The reviewer
+  gets the intent, the commits, the manifest with the paths of its files, its
   criteria with what to do for each, and every part with its line numbers. It writes its result
   as JSON, following the schema in its prompt: an overall score and summary per criterion, a score
   per part and criterion, findings with their lines, and a score per manifest item. `lr submit`

@@ -3,7 +3,8 @@
 // (file://), so no server has to run; the manifest's files sit next to it, in files/, and its
 // screenshots are inlined too, as far as the page stays small.
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -25,6 +26,7 @@ export interface PageData {
 
 /** How much the inlined screenshots may weigh, in base64, so that the page fits a harness preview (T3 Code takes 512 KB). */
 export const IMAGE_BUDGET = 320 * 1024;
+const PREVIEW_BUDGET = 512 * 1024;
 
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
@@ -42,10 +44,10 @@ export function inlineImages(m: Manifest | null | undefined, dir: string, budget
     if (!name || name in res || !IMAGE_EXT.includes(extOf(name))) continue;
     const file = join(dir, name);
     if (!existsSync(file)) continue;
-    const url = `data:${MIME[extOf(name)]};base64,${readFileSync(file).toString("base64")}`;
-    if (url.length > left) continue;
-    res[name] = url;
-    left -= url.length;
+    const prefix = `data:${MIME[extOf(name)]};base64,`;
+    if (prefix.length + 4 * Math.ceil(statSync(file).size / 3) > left) continue;
+    res[name] = prefix + readFileSync(file).toString("base64");
+    left -= res[name]!.length;
   }
   return res;
 }
@@ -130,10 +132,36 @@ export function pageHTML(data: PageData, assets: PageAssets | null, compress = t
 /** Writes (or rewrites) the page of an evaluation, and returns its path. */
 export function writePage(evals: Evals, id: number, assets: PageAssets | null = loadAssets()): string {
   const file = evals.pageFile(id);
-  const view = evals.view(id);
-  const images = inlineImages(view.evaluation.manifest, evals.filesDir(id));
-  const data: PageData = { project: describeProject(evals.root).name, view, writtenAt: new Date().toISOString(), ...(Object.keys(images).length ? { images } : {}) };
-  writeFileSync(file, pageHTML(data, assets));
+  const project = describeProject(evals.root).name;
+  for (;;) {
+    const view = evals.view(id);
+    const data: PageData = { project, view, writtenAt: new Date().toISOString() };
+    const withoutImages = pageHTML(data, assets);
+    const budget = Math.max(0, PREVIEW_BUDGET - Buffer.byteLength(withoutImages));
+    const images = inlineImages(view.evaluation.manifest, evals.filesDir(id), budget);
+    const names = Object.keys(images);
+    let html = withoutImages;
+    while (names.length) {
+      const withImages = pageHTML({ ...data, images }, assets);
+      if (Buffer.byteLength(withImages) <= PREVIEW_BUDGET) {
+        html = withImages;
+        break;
+      }
+      delete images[names.pop()!];
+    }
+    const tmp = `${file}.${randomUUID()}.tmp`;
+    try {
+      writeFileSync(tmp, html);
+      renameSync(tmp, file);
+    } finally {
+      rmSync(tmp, { force: true });
+    }
+    // Results only move from waiting to done. If another writer published while this
+    // snapshot was rendering, retry so this writer cannot leave its older page behind.
+    const latest = evals.get(id);
+    const snapshot = view.evaluation.agents;
+    if (latest.agents.length === snapshot.length && latest.agents.every((a, i) => a.status === snapshot[i]?.status)) break;
+  }
   return file;
 }
 

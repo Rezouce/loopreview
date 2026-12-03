@@ -55,7 +55,7 @@ describe("lr", () => {
     expect(prompts).toHaveLength(2);
     const prompt = readFileSync(prompts[0]!, "utf8");
     const checkout = /checkout of the head of the change is (.+?): run/.exec(prompt)![1]!;
-    expect(prompt).toContain(`Then run \`lr submit 1 a1 --repo "${checkout.replace(/\\/g, "/")}"\``);
+    expect(prompt).toContain("From your reviewer checkout, run `lr submit 1 a1`.");
     expect(existsSync(join(checkout, "src", "b.ts"))).toBe(true);
     expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("already has its agents");
     expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
@@ -82,6 +82,8 @@ describe("lr", () => {
     expect(elsewhere).toBe(0);
     expect(out).toContain("2 of 2 reviewers");
     expect(existsSync(checkout)).toBe(false);
+    const finalPage = readPageData(readFileSync(new Evals(repo.dir).pageFile(1), "utf8"));
+    expect(finalPage.view.evaluation.agents.map((a) => a.status)).toEqual(["done", "done"]);
     expect((await lr("brief", "1")).out).toContain("Every reviewer of evaluation #1 handed in its result");
 
     const shown = await lr("show", "1");

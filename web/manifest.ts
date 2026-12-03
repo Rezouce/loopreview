@@ -3,7 +3,7 @@
 
 import { type Manifest, type ManifestProof, type ProofRun } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
-import { GOOD_SCORE, partScore, type Lens, type Note } from "../src/core/scores.ts";
+import { ALL_CRITERIA, GOOD_SCORE, partScore, type Lens, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
 import { badge, critName, esc } from "./util.ts";
 
@@ -25,8 +25,8 @@ function agentNotes(list: Note[]): string {
 
 /** One item: its score under the lens, its title, and its body with the agents' notes, folded unless it scores low. */
 function item(v: ManifestView, key: string, title: string, tags: string, body: string): string {
-  const list = (v.notes.get(key) ?? []).filter((n) => v.lens === "all" || n.criterion === v.lens);
-  const score = partScore(list, "all");
+  const list = (v.notes.get(key) ?? []).filter((n) => v.lens === ALL_CRITERIA || n.criterion === v.lens);
+  const score = partScore(list, ALL_CRITERIA);
   const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
     <summary>${badge(score, "s")}<b>${esc(title)}</b>${tags}</summary>
@@ -65,7 +65,7 @@ function glance(p: ManifestProof, m: Manifest, v: ManifestView): string {
     return `<div class="vtest"><span class="mono mcmd">${esc(p.test.path)} › ${esc(p.test.name)}</span><span class="vruns"><span class="mut">base</span> ${res(p.base)} <span class="mut">→ branch</span> ${res(p.head)}</span></div>
       ${p.base?.output || p.head?.output ? `<details class="vmore"><summary class="mut">Outputs</summary>${runHTML("On the base", p.base)}${runHTML("On the branch", p.head)}</details>` : ""}`;
   }
-  return `<div class="mono mcmd">$ ${esc(p.command)}</div>${pre(p.output)}`;
+  return `<pre class="mout">$ ${esc(p.command)}</pre>${pre(p.output)}`;
 }
 
 /**
@@ -78,7 +78,7 @@ export function verificationHTML(m: Manifest | null, v: ManifestView, judged: bo
   const proofs = m.proofs
     .map((p) => {
       const list = v.notes.get(`proof:${p.id}`) ?? [];
-      const score = partScore(list, "all");
+      const score = partScore(list, ALL_CRITERIA);
       return `<div class="vproof">
         <div class="verif-h">${badge(score)}<b>${esc(p.title)}</b></div>
         <div class="verif-b">${glance(p, m, v)}${score === null && judged ? `<span class="mut">Not checked yet.</span>` : ""}${agentNotes(list)}</div></div>`;
@@ -89,7 +89,7 @@ export function verificationHTML(m: Manifest | null, v: ManifestView, judged: bo
         .map((c) => {
           const list = v.notes.get(`check:${c.name}`) ?? [];
           const tip = [c.command && `$ ${c.command}`, c.output, ...list.map((n) => `${n.score}/10 ${critName(n.criterion)}: ${n.note}`)].filter(Boolean).join("\n");
-          return `<span class="vcheck" title="${esc(tip)}">${c.result === "pass" ? '<span class="plus">✓</span>' : '<span class="minus">✗</span>'} ${esc(c.summary || c.name)}${list.length ? ` ${badge(partScore(list, "all"), "s")}` : ""}</span>`;
+          return `<span class="vcheck" title="${esc(tip)}">${c.result === "pass" ? '<span class="plus">✓</span>' : '<span class="minus">✗</span>'} ${esc(c.summary || c.name)}${list.length ? ` ${badge(partScore(list, ALL_CRITERIA), "s")}` : ""}</span>`;
         })
         .join("")}</div>`
     : "";
@@ -135,7 +135,7 @@ export function manifestHTML(m: Manifest, v: ManifestView): string {
   add("Notes", m.notes.map((n) => item(v, `note:${n.id}`, n.title, "", text(n.text))).join(""));
   add(
     "Files",
-    m.files.map((f) => item(v, `file:${f.id}`, f.title, tag(extOf(f.path) || "file"), `${text(f.caption)}<a class="btn sm" href="${esc(v.fileUrl(f.path))}" target="_blank" rel="noopener">Open ${esc(f.title)}</a>`)).join(""),
+    m.files.map((f) => item(v, `file:${f.id}`, f.title, tag(extOf(f.path) || "file"), `${text(f.caption)}<a class="btn sm" href="${esc(v.fileUrl(f.path))}" download>Download ${esc(f.title)}</a>`)).join(""),
   );
   if (!sections.length && !m.ticket) return "";
   return `<section class="card mcard">

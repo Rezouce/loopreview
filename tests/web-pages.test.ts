@@ -1,3 +1,4 @@
+import { ALL_CRITERIA } from "../src/core/scores.ts";
 import { describe, expect, it } from "vitest";
 import { fileHTML, type CodeOptions } from "../web/code.ts";
 import type { Scored } from "../web/evaluation.ts";
@@ -17,7 +18,7 @@ describe("the Code page", () => {
     score: Math.min(...parts.map(([, s]) => s)),
   });
   const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, title: "T", detail: "", ...over });
-  const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: "all", fold: true, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
+  const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: true, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
   const f = scored([[part("P1", 1), 10], [part("P2", 10), 9], [part("P3", 20), 5]]);
   const folded = (html: string) => [...html.matchAll(/class="part folded" id="part-(P\d+)"/g)].map((m) => m[1]);
 
@@ -42,7 +43,7 @@ describe("the Code page", () => {
 
 describe("the verification on the Summary page", () => {
   const m = { proofs: [{ id: "p", title: "f(2) is 4", kind: "command", command: "node f.js 2", output: "4" }], checks: [], media: [] } as unknown as Manifest;
-  const view = (notes: [string, Note[]][] = []): ManifestView => ({ notes: new Map(notes), lens: "all", open: new Map(), fileUrl: (n) => `files/${n}` });
+  const view = (notes: [string, Note[]][] = []): ManifestView => ({ notes: new Map(notes), lens: ALL_CRITERIA, open: new Map(), fileUrl: (n) => `files/${n}` });
 
   it("says when nothing shows that the change works", () => {
     expect(verificationHTML(null, view(), true)).toContain("No verification");

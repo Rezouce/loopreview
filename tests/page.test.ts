@@ -1,12 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import * as g from "../src/core/git.ts";
 import { embedJson, fileLink, GZIP_TYPE, inlineImages, pageHTML, readPageData, writePage } from "../src/core/page.ts";
 import { GZIP_TYPE as WEB_GZIP_TYPE } from "../web/route.ts";
-import { featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+import { fakeResult, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 afterEach(() => repo?.cleanup());
@@ -81,6 +82,37 @@ describe("the page of an evaluation", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  it("fits two proof images that exceed the old fixed budget", () => {
+    repo = featureRepo();
+    for (const name of ["before.png", "after.png"]) writeFileSync(join(repo.dir, name), randomBytes(130 * 1024));
+    const evals = new Evals(repo.dir);
+    const manifest = {
+      ...MANIFEST,
+      proofs: [{ id: "p", title: "Before and after", kind: "media", media: "s" }],
+      media: [{ id: "s", title: "Shot", before: "before.png", after: "after.png" }],
+    };
+    const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest });
+    const html = readFileSync(writePage(evals, e.id, { js: "", css: "" }), "utf8");
+    expect(Buffer.byteLength(html)).toBeLessThan(512 * 1024);
+    expect(Object.keys(readPageData(html).images ?? {})).toEqual(["1-before.png", "2-after.png"]);
+  });
+
+  it("republishes when a newer result arrived after it read the evaluation", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST, agents: [{ runner: "codex", criteria: ["bugs"] }] });
+    const [reviewer] = evals.brief(e.id, () => "");
+    const view = evals.view.bind(evals);
+    vi.spyOn(evals, "view").mockImplementationOnce((id) => {
+      const stale = view(id);
+      evals.submit(id, reviewer!.agent, JSON.stringify(fakeResult(readFileSync(reviewer!.prompt, "utf8"), ["bugs"])));
+      writePage(new Evals(repo.dir), id, { js: "", css: "" });
+      return stale;
+    });
+    const html = readFileSync(writePage(evals, e.id, { js: "", css: "" }), "utf8");
+    expect(readPageData(html).view.evaluation.agents[0]?.status).toBe("done");
+  });
+
   it("is linked with a file URL", () => {
     expect(fileLink("C:\\Users\\me\\a b\\index.html")).toBe("file:///C:/Users/me/a%20b/index.html");
     expect(fileLink("/home/me/index.html")).toBe("file:///home/me/index.html");
@@ -97,6 +129,8 @@ describe("what an evaluation reads from the disk", () => {
       evals.create({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, files: [{ path }] } });
     expect(create(join(outside, "secret.txt"))).toThrow(/only attach files of the repository or of its own folder/);
     expect(create("../secret.txt")).toThrow(/only attach files/);
+    symlinkSync(outside, join(repo.dir, "linked"), process.platform === "win32" ? "junction" : "dir");
+    expect(create("linked/secret.txt")).toThrow(/only attach files/);
     rmSync(outside, { recursive: true, force: true });
   });
 

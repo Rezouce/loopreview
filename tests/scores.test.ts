@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, type Agent, type Evaluation, type Part } from "../src/core/model.ts";
-import { findings, lineScore, overall, partNotes, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
+import { ALL_CRITERIA, findings, lineScore, overall, partNotes, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
 
 const agent = (over: Partial<Agent>): Agent => ({
   id: "a1",
@@ -36,15 +36,29 @@ describe("scores", () => {
 
   it("gives a part the lowest score under the lens", () => {
     const notes = partNotes(e).get("P1");
-    expect(partScore(notes, "all")).toBe(7);
+    expect(partScore(notes, ALL_CRITERIA)).toBe(7);
     expect(partScore(notes, "security")).toBe(9);
     expect(partScore(notes, "intent")).toBeNull();
   });
 
+  it("supports criteria named all and constructor", () => {
+    const custom = evaluation([agent({
+      criteria: ["all", "constructor"],
+      result: {
+        summary: [{ criterion: "all", score: 9, summary: "" }, { criterion: "constructor", score: 5, summary: "" }],
+        parts: [{ part: "P1", scores: [{ criterion: "all", score: 9, note: "" }, { criterion: "constructor", score: 5, note: "" }] }],
+        findings: [],
+      },
+    })]);
+    expect(overall(custom)).toEqual({ all: 9, constructor: 5 });
+    expect(partScore(partNotes(custom).get("P1"), "all")).toBe(9);
+    expect(partScore(partNotes(custom).get("P1"), ALL_CRITERIA)).toBe(5);
+  });
+
   it("lowers the lines a finding points at", () => {
     const f = findings(e);
-    expect(lineScore(7, part, part.lines[0]!, f, "all")).toBe(7);
-    expect(lineScore(7, part, part.lines[1]!, f, "all")).toBe(2);
+    expect(lineScore(7, part, part.lines[0]!, f, ALL_CRITERIA)).toBe(7);
+    expect(lineScore(7, part, part.lines[1]!, f, ALL_CRITERIA)).toBe(2);
     expect(lineScore(9, part, part.lines[1]!, f, "security")).toBe(9);
   });
 

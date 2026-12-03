@@ -66,7 +66,8 @@ describe("the reviewers", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[0]).toContain("### P1 · src/a.ts");
     expect(prompts[1]).toContain('"enum":["quality","security"]');
-    // Each checkout is gone once its reviewer handed in its result.
+    // An owner command cleans up after submission so reviewers cannot remove each other's cwd.
+    evals.sweep();
     expect(checkouts.filter(existsSync)).toEqual([]);
     const done = evals.get(e.id);
     expect(done.agents.map((a) => a.status)).toEqual(["done", "done"]);

@@ -4,7 +4,7 @@
 
 import type { DiffLine } from "../src/core/model.ts";
 import { partRange } from "../src/core/parts.ts";
-import { MAX_SCORE, findingEndsOn, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
+import { ALL_CRITERIA, MAX_SCORE, findingEndsOn, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
 import type { PageData } from "../src/core/page.ts";
 import { findingBox, pageHead, scoreFiles, store, type Scored } from "./evaluation.ts";
 import { badge, critName, esc, hl, plural, scoreVar } from "./util.ts";
@@ -47,7 +47,7 @@ export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria:
     .map(({ part, score, notes }) => {
       const r = partRange(part);
       const where = `${r.side === "new" ? "lines" : "removed lines"} ${r.start}–${r.end}`;
-      const pFindings = all.filter((x) => x.part === part.id && (o.lens === "all" || x.criterion === o.lens));
+      const pFindings = all.filter((x) => x.part === part.id && (o.lens === ALL_CRITERIA || x.criterion === o.lens));
       if (o.fold && score !== null && score >= o.foldAt && !open.has(part.id) && !pFindings.some((x) => x.score < o.foldAt))
         return `<button class="part folded" id="part-${part.id}" data-act="unfold" data-part="${part.id}" style="${scoreVar(score)}">${badge(score, "s")}<span class="mono">${esc(where)}</span><span class="mut">${plural(part.lines.length, "line")} · show</span></button>`;
       const chips = criteria
@@ -59,14 +59,14 @@ export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria:
       const placed = new Set<FindingRef>();
       const rows = part.lines
         .map((l) => {
-          const html = line(l, part.path, lineScore(score, part, l, all, o.lens));
+          const html = line(l, part.path, lineScore(score, part, l, pFindings, o.lens));
           const end = pFindings.filter((x) => !placed.has(x) && findingEndsOn(x, part, l));
           end.forEach((x) => placed.add(x));
           return html + end.map((x) => `<div class="inline-f">${findingBox(x)}</div>`).join("");
         })
         .join("");
       const rest = pFindings.filter((x) => !placed.has(x));
-      const noteList = notes.filter((n) => (o.lens === "all" || n.criterion === o.lens) && n.note && n.score < MAX_SCORE).sort((a, b) => a.score - b.score);
+      const noteList = notes.filter((n) => (o.lens === ALL_CRITERIA || n.criterion === o.lens) && n.note && n.score < MAX_SCORE).sort((a, b) => a.score - b.score);
       return `<div class="part" id="part-${part.id}" style="${scoreVar(score)}">
         <div class="part-h">${badge(score, "s")}<span class="mono">${esc(where)}</span>${chips}
           ${open.has(part.id) && o.fold ? `<span class="sp"></span><button class="btn sm ghost" data-act="fold" data-part="${part.id}">Fold</button>` : ""}</div>
@@ -91,7 +91,7 @@ function anchor(): { id: string; top: number } | null {
 
 export function renderCode(app: HTMLElement, data: PageData, target: string | null) {
   const o: CodeOptions = {
-    lens: store.get("lens", "all") as Lens,
+    lens: store.get("criterionLens", ALL_CRITERIA) as Lens,
     fold: store.get("fold", "0") === "1",
     foldAt: Number(store.get("foldAt", "9")),
     weakOnly: store.get("weakOnly", "0") === "1",
@@ -106,8 +106,8 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
     const at = keep ? anchor() : null;
     const y = window.scrollY;
     const e = view.evaluation;
-    const asked = lensCriteria(e, "all");
-    if (o.lens !== "all" && !asked.includes(o.lens)) o.lens = "all";
+    const asked = lensCriteria(e, ALL_CRITERIA);
+    if (o.lens !== ALL_CRITERIA && !asked.includes(o.lens)) o.lens = ALL_CRITERIA;
     const all = findings(e);
     const files = scoreFiles(view, o.lens);
     const visible = visibleFiles(files, o);
@@ -118,7 +118,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
 
     const lensBar = asked.length
       ? `<div class="lens" role="group" aria-label="Colour the code by">
-          <button class="seg${o.lens === "all" ? " on" : ""}" data-act="lens" data-lens="all">All criteria</button>
+          <button class="seg${o.lens === ALL_CRITERIA ? " on" : ""}" data-act="lens" data-lens="${ALL_CRITERIA}">All criteria</button>
           ${e.criteria.filter((c) => asked.includes(c.id))
             .map((c) => `<button class="seg${o.lens === c.id ? " on" : ""}" data-act="lens" data-lens="${c.id}">${esc(c.name)}</button>`)
             .join("")}
@@ -175,7 +175,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
     const act = b.dataset.act;
     if (act === "lens") {
       o.lens = b.dataset.lens as Lens;
-      store.set("lens", o.lens);
+      store.set("criterionLens", o.lens);
       draw();
     } else if (act === "unfold" || act === "fold") {
       if (b.tagName === "INPUT") return;

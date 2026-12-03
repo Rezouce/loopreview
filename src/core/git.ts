@@ -69,15 +69,19 @@ export function mergeBase(cwd: string, a: string, b: string): string | null {
 }
 
 /**
- * The commits the base branch stands for: the local branch and its remote-tracking branches
- * (`<remote>/<base>`). A branch that merged `origin/main` while the local `main` is behind must not
- * show `origin/main`'s commits as its own.
+ * A local base can lag behind its configured upstream. If none is configured, use origin's
+ * matching branch. Explicit commit and remote-tracking refs stand on their own.
  */
 function baseCommits(cwd: string, base: string): string[] {
-  const out = tryGit(cwd, ["for-each-ref", "--format=%(objectname)", `refs/heads/${base}`, `refs/remotes/*/${base}`]) ?? "";
-  const shas = out.split("\n").map((l) => l.trim()).filter(Boolean);
   const direct = revParse(cwd, base);
-  return [...new Set([...(direct ? [direct] : []), ...shas])];
+  if (!direct) return [];
+  const local = base.startsWith("refs/heads/") ? base : `refs/heads/${base}`;
+  if (revParse(cwd, local) !== direct) return [direct];
+  const upstreams = git(cwd, ["for-each-ref", "--format=%(refname)%09%(upstream)", local]);
+  const row = upstreams.split("\n").find((line) => line.split("\t")[0] === local);
+  const upstream = row?.split("\t")[1] || `refs/remotes/origin/${local.slice("refs/heads/".length)}`;
+  const remote = revParse(cwd, upstream);
+  return remote && remote !== direct ? [direct, remote] : [direct];
 }
 
 /** The base of the diff: of the merge-bases of the head with the base's commits, the one that leaves the fewest commits. */
@@ -125,7 +129,7 @@ export function userName(cwd: string): string {
 }
 
 export function diff(cwd: string, from: string, to: string): string {
-  return git(cwd, ["diff", "--no-color", "--no-ext-diff", "--full-index", "--find-renames", "-U3", from, to]);
+  return git(cwd, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--find-renames", "-U3", from, to]);
 }
 
 export function commitsBetween(cwd: string, from: string, to: string): { sha: string; subject: string }[] {
@@ -148,7 +152,8 @@ export function addWorktree(cwd: string, dir: string, sha: string): void {
   removeWorktree(cwd, dir);
   // A folder left behind by a crash, which git no longer knows: git worktree add refuses it.
   rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
-  git(cwd, ["worktree", "add", "--detach", "--force", dir, sha]);
+  // Creating a review checkout must not invoke the repository's checkout hook.
+  git(cwd, ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "worktree", "add", "--detach", "--force", dir, sha]);
 }
 
 export function removeWorktree(cwd: string, dir: string): void {

@@ -2,7 +2,8 @@
 // one folder per evaluation with its spec and one state file per agent, so that agents running
 // at the same time never write the same file.
 
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
@@ -69,10 +70,16 @@ export interface Reviewer {
 
 const WAITING: AgentRun = { status: "waiting", submittedAt: null, result: null };
 
-function writeJson(file: string, data: unknown) {
-  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+function writeJson(file: string, data: unknown, exclusive = false) {
+  const tmp = `${file}.${randomUUID()}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 1));
-  renameSync(tmp, file);
+  if (exclusive) {
+    try {
+      linkSync(tmp, file);
+    } finally {
+      unlinkSync(tmp);
+    }
+  } else renameSync(tmp, file);
 }
 
 function readJson<T>(file: string): T | null {
@@ -204,15 +211,18 @@ ${formatIssues(issues)}`);
     // evaluation and handed to the agents.
     const inside = (file: string, root: string) => {
       const rel = relative(resolve(root), file);
-      return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+      return rel !== "" && rel.split(/[\\/]/)[0] !== ".." && !isAbsolute(rel);
     };
     for (const p of manifestPaths(manifest)) {
       const file = isAbsolute(p) ? resolve(p) : resolve(dir, p);
       if (!inside(file, dir) && !inside(file, this.root))
         throw new LrError(`The manifest may only attach files of the repository or of its own folder: ${p}`);
       if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The manifest points at a file that does not exist: ${p} (looked for ${file})`);
-      if (statSync(file).size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
-      sources.set(p, file);
+      const source = realpathSync(file);
+      if (!inside(source, realpathSync(dir)) && !inside(source, realpathSync(this.root)))
+        throw new LrError(`The manifest may only attach files of the repository or of its own folder: ${p}`);
+      if (statSync(source).size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
+      sources.set(p, source);
     }
     return { manifest, sources };
   }
@@ -305,7 +315,18 @@ ${formatIssues(issues)}`);
       .filter((a) => a.status !== "done")
       .map((a) => {
         const r = this.reviewer(id, a.id);
-        if (!existsSync(r.checkout)) {
+        if (existsSync(r.checkout)) {
+          let valid = false;
+          try {
+            const repo = g.repoIdentity(r.checkout);
+            valid = realpathSync(repo.root) === realpathSync(r.checkout) &&
+              realpathSync(repo.common) === realpathSync(this.common) &&
+              g.currentBranch(r.checkout) === null && g.revParse(r.checkout, "HEAD") === e.headSha;
+          } catch (err) {
+            if (!(err instanceof g.GitError)) throw err;
+          }
+          if (!valid) throw new LrError(`The reviewer checkout at ${r.checkout} is not a detached checkout of the expected commit. Move it aside and run lr brief again.`);
+        } else {
           try {
             g.addWorktree(this.root, r.checkout, e.headSha);
           } catch (err) {
@@ -333,14 +354,18 @@ ${formatIssues(issues)}`);
     }
     const missing = missingScores(result, ids, a.criteria);
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
-    writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun);
-    this.sweep();
+    try {
+      writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun, true);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Agent ${agent} already handed in its result.`, 409);
+      throw err;
+    }
     return this.get(id);
   }
 
   /**
    * Removes the checkouts of the reviewers that handed in their result, but the one lr runs in
-   * (a reviewer runs lr submit from its checkout: the next lr command removes it).
+   * (a reviewer runs lr submit from its checkout: a later owner command removes it).
    */
   sweep(): void {
     if (!existsSync(this.worktrees())) return;

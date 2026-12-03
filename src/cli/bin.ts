@@ -10,6 +10,10 @@ function openInBrowser(path: string) {
   } catch {}
 }
 
+// Quote the installed path for PowerShell on Windows and POSIX shells elsewhere.
+const script = process.argv[1]!.replace(/\\/g, "/");
+const quotedScript = process.platform === "win32" ? `'${script.replace(/'/g, "''")}'` : `'${script.replace(/'/g, "'\\''")}'`;
+
 process.exitCode = await main(process.argv.slice(2), {
   cwd: process.cwd(),
   env: process.env,
@@ -17,5 +21,5 @@ process.exitCode = await main(process.argv.slice(2), {
   err: (s) => process.stderr.write(s),
   open: openInBrowser,
   // The reviewers hand in their result with this same lr, whatever is on their PATH.
-  self: `node "${process.argv[1]!.replace(/\\/g, "/")}"`,
+  self: `node ${quotedScript}`,
 });

@@ -9,6 +9,7 @@ import {
   contextNotes,
   evalStatus,
   findings,
+  ALL_CRITERIA,
   lensCriteria,
   overall,
   partNotes,
@@ -95,7 +96,7 @@ function agentRow(a: Agent): string {
 }
 
 export function renderEvaluation(app: HTMLElement, data: PageData) {
-  const st = { lens: store.get("lens", "all") as Lens, items: new Map<string, boolean>(), minor: false };
+  const st = { lens: store.get("criterionLens", ALL_CRITERIA) as Lens, items: new Map<string, boolean>(), minor: false };
   const view = data.view;
   const e = view.evaluation;
   document.title = `#${e.id} ${e.head} · ${data.project} · LoopReview`;
@@ -105,8 +106,8 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
     for (const d of app.querySelectorAll<HTMLDetailsElement>("details[data-item]"))
       if (d.open !== d.hasAttribute("data-open")) st.items.set(d.dataset.item!, d.open);
     const status = evalStatus(e);
-    const asked = lensCriteria(e, "all");
-    if (st.lens !== "all" && !asked.includes(st.lens)) st.lens = "all";
+    const asked = lensCriteria(e, ALL_CRITERIA);
+    if (st.lens !== ALL_CRITERIA && !asked.includes(st.lens)) st.lens = ALL_CRITERIA;
     const lens = st.lens;
     const mview: ManifestView = { notes: contextNotes(e), lens, open: st.items, fileUrl: fileUrl(data) };
     const intro = `<section class="card head">
@@ -131,7 +132,7 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
     } else {
       const scores = overall(e);
       const all = findings(e);
-      const found = all.filter((f) => lens === "all" || f.criterion === lens);
+      const found = all.filter((f) => lens === ALL_CRITERIA || f.criterion === lens);
       const partFile = new Map(view.files.flatMap((f) => f.parts.map((p) => [p.id, f] as const)));
       const weak = (c: string) => scoreFiles(view, c as Lens).flatMap((f) => f.parts).filter((p) => p.score !== null && p.score < GOOD_SCORE).length;
       const busy = (c: string) => e.agents.some((a) => a.criteria.includes(c as never) && a.status !== "done");
@@ -158,8 +159,8 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
       body = `${intro}
         <section class="tiles">${tiles}</section>
         <section class="card">
-          <div class="hrow"><h2>Findings</h2><span class="mut">${lens === "all" ? "" : esc(critName(lens))}</span><span class="sp"></span>
-            ${lens !== "all" ? `<button class="btn sm ghost" data-act="lens" data-lens="all">All criteria</button>` : ""}
+          <div class="hrow"><h2>Findings</h2><span class="mut">${lens === ALL_CRITERIA ? "" : esc(critName(lens))}</span><span class="sp"></span>
+            ${lens !== ALL_CRITERIA ? `<button class="btn sm ghost" data-act="lens" data-lens="${ALL_CRITERIA}">All criteria</button>` : ""}
             ${found.length > shown.length || st.minor ? `<button class="btn sm" data-act="minor">${st.minor ? "Hide minor ones" : `Show ${plural(found.length - shown.length, "minor one")}`}</button>` : ""}</div>
           ${
             shown.length
@@ -180,7 +181,7 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
     if (!b) return;
     if (b.dataset.act === "lens") {
       st.lens = b.dataset.lens as Lens;
-      store.set("lens", st.lens);
+      store.set("criterionLens", st.lens);
       draw();
     } else if (b.dataset.act === "minor") {
       st.minor = !st.minor;

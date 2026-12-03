@@ -80,6 +80,20 @@ describe("the criteria", () => {
     expect(JSON.parse((await lr("show", "1", "--json")).out).criteria[0].name).toBe("Documented");
   });
 
+  it("reads shared policy from the base unless the owner explicitly picks the working tree", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.git("checkout", "main");
+    repo.write(".loopreview/criteria/docs.md", DOCS);
+    repo.commit("Team review policy");
+    repo.git("checkout", "feature");
+    repo.write(".loopreview/criteria/docs.md", DOCS.replace("Documented", "Changed on the branch"));
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--manifest", "manifest.json")).out).toContain("Documented: Is the change documented");
+    expect((await lr("prepare", "--manifest", "manifest.json", "--worktree-criteria")).out).toContain("Changed on the branch: Is the change documented");
+    expect((await lr("criteria")).out).toContain("From main:.loopreview/criteria:");
+  });
+
   it("are read from files that say what is wrong with them", () => {
     const bad = (id: string, text: string) => () => parseCriterion(id, text);
     expect(bad("Bugs", DOCS)).toThrow(/file name is its id/);
