@@ -57,11 +57,6 @@ function contestRow(r: OwnerResponse, judged: VerdictRef[]): string {
     <div class="row2b">${block("Where", r.point.where)}${block("Problem", r.point.detail)}${block("The owner", r.text)}${notes}</div></details>`;
 }
 
-function settledRow(s: NonNullable<Evaluation["settled"]>[number]): string {
-  return `<details class="row2d" style="${scoreVar(s.point.score)}"><summary class="row2">${head(s.point, `<span class="tag">accepted in #${s.evaluation}</span>`)}</summary>
-    <div class="row2b">${block("Where", s.point.where)}${block("The owner", s.text)}</div></details>`;
-}
-
 /** A folded section: its title and count, and its rows once the reader shows them. */
 const folded = (title: string, hint: string, n: number, act: string, open: boolean, rows: string, lead = "") =>
   `<section class="card${open ? "" : " collapsed"}">
@@ -74,7 +69,6 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
   if (status === "draft")
     return `<section class="banner k-info"><span>No review yet. Does the job runs first, on the What it does tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>`;
   const { toFix, minor, contested } = reviewPoints(e);
-  const settled = e.settled ?? [];
   const judged = verdicts(e);
   const verdict = `<section class="card"><div class="verdict2">
       <span><span class="n r">${toFix.length}</span>to fix</span>
@@ -89,21 +83,18 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
           : `<p class="mut">${status === "running" ? "The agents are still at work." : "Nothing to fix."}</p>`
       }
     </section>`;
-  // This round's contestations wait for the user's decision; the points closed earlier are there so that nobody raises them again.
-  const contest =
-    contested.length || settled.length
-      ? folded(
-          "Contested",
-          "disputed by the owner",
-          contested.length + settled.length,
-          "contested",
-          st.contested,
-          [...contested.map((r) => contestRow(r, judged.get(r.finding) ?? [])), ...settled.map(settledRow)].join(""),
-          contested.length
-            ? `<p class="mut hint">When you ask for the next round, name the contestations you refuse (${contested.map((r) => r.contest).join(", ")}): the owner will have to fix them. Those you do not name are accepted.</p>`
-            : "",
-        )
-      : "";
+  // This round's contestations wait for the user's decision. The points closed in earlier rounds are not shown: the reviewers get them in their prompt.
+  const contest = contested.length
+    ? folded(
+        "Contested",
+        "disputed by the owner",
+        contested.length,
+        "contested",
+        st.contested,
+        contested.map((r) => contestRow(r, judged.get(r.finding) ?? [])).join(""),
+        `<p class="mut hint">When you ask for the next round, name the contestations you refuse (${contested.map((r) => r.contest).join(", ")}): the owner will have to fix them. Those you do not name are accepted.</p>`,
+      )
+    : "";
   const minors = minor.length ? folded("Minor", `score ${GOOD_SCORE} or more`, minor.length, "minor", st.minor, minor.map(pointRow).join("")) : "";
   return `${verdict}${fix}${contest}${minors}`;
 }

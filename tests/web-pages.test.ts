@@ -113,7 +113,7 @@ describe("the Review tab", () => {
     expect(reviewHTML(e, st({ minor: true }))).toContain("Nit");
   });
 
-  it("shows nothing of the previous round but the fixes not accepted and the contestations", () => {
+  it("shows nothing of the previous rounds but the fixes not accepted and this round's contestations", () => {
     const e = evaluation(
       [],
       {
@@ -129,7 +129,7 @@ describe("the Review tab", () => {
     expect(html).toContain("<span class=\"n r\">1</span>to fix");
     expect(html).toMatch(/id="contest-C1".*Point 3.*reviewer disagrees.*Answer &lt;3&gt;/s);
     expect(html).toContain("name the contestations you refuse (C1)");
-    expect(html).toMatch(/Old point.*accepted in #0/s);
+    expect(html).not.toContain("Old point");
     expect(reviewHTML(e, st())).not.toContain("Point 3");
   });
 
