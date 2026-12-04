@@ -1,526 +1,226 @@
-export type Kind = "fix" | "suggest" | "question" | "nit" | "praise";
-export const KINDS: Kind[] = ["fix", "suggest", "question", "nit", "praise"];
-export const INPUT_KINDS: Kind[] = ["fix", "suggest", "question"];
+// The data of an evaluation, shared by the CLI, the server and the web UI (no Node imports here).
 
-export type ThreadStatus = "open" | "fixed" | "disputed" | "resolved";
-export const THREAD_STATUSES: ThreadStatus[] = ["open", "fixed", "disputed", "resolved"];
+/** An error lr explains to the user: printed as it is, with no stack. */
+export class LrError extends Error {}
 
-export type Verdict = "comment" | "approve" | "changes";
-export const VERDICTS: Verdict[] = ["comment", "approve", "changes"];
+/** The type of a page's data element when it holds the evaluation gzipped, in base64 (the page and its script read it). */
+export const GZIP_TYPE = "application/gzip+base64";
 
-export type Side = "new" | "old";
+/** A criterion's id: the name of its file (bugs.md is "bugs"). */
+export type CriterionId = string;
 
-export type CommentAction = "fixed" | "dispute" | "resolve" | "reopen";
-
-export interface Actor {
+export interface Criterion {
+  id: CriterionId;
+  /** Short label for chips and tiles. */
   name: string;
-  agent: boolean;
-  pid?: Uid;
+  /** The question the agent answers, shown in the UI too. */
+  question: string;
+  /** What the agent looks at and how it scores. */
+  guide: string;
+  /** The kinds of manifest items an agent on this criterion scores (the proofs, the risks…). */
+  judges: ContextKind[];
 }
 
-export type ParticipantRole = "owner" | "reviewer";
+/** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
+export const DEFAULT_CRITERIA: Criterion[] = [
+  {
+    id: "intent",
+    name: "Does the job",
+    judges: ["proof", "check", "note", "file"],
+    question: "Does the code do what it is supposed to do?",
+    guide: `Compare the change with the stated intent (feature, bug fix…) and the owner's proofs.
+- List what the intent asks for, and find where the change does each thing. A requirement with no code is a finding with part null.
+- Replay the proofs: run the test on the branch (and on the base when it claims to fail there), run the command, compare the screenshots with the code.
+- Try the main path and its edge cases for real when the project lets you (a script, the CLI, a test you write in your checkout).
+- A part that does not serve the intent, serves it wrongly, or slipped in unrelated, scores low.`,
+  },
+  {
+    id: "quality",
+    name: "Code quality",
+    judges: ["decision", "diagram", "note", "file"],
+    question: "Is the code understandable, well structured and in line with best practices?",
+    guide: `Read the changed code as its next maintainer.
+- Names say what things are; functions do one thing and stay short; comments explain why, not what.
+- Responsibilities sit in the right module; no duplication of code that already exists in the project (search for it); coupling stays low.
+- The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
+- Run the project's linters and type checker when it has them.
+- Do not score a part low for a style nit alone.`,
+  },
+  {
+    id: "approach",
+    name: "Best approach",
+    judges: ["decision", "diagram", "note", "file"],
+    question: "Is this the best implementation we could have made?",
+    guide: `Ask whether a simpler, more robust or more efficient way reaches the same result.
+- Search the project and its dependencies for a helper, a library or a pattern that already does the job.
+- Look at the data structures, the algorithms and their cost on realistic sizes; the number of moving parts; what the design makes hard later.
+- Judge the owner's decisions: is the choice right, and does the reason hold?
+- A part scores low only when a clearly better approach exists: name it, and say what it gains.`,
+  },
+  {
+    id: "bugs",
+    name: "No new bugs",
+    judges: ["risk", "note", "file"],
+    question: "Does the change introduce bugs?",
+    guide: `Hunt for inputs and situations where the new code misbehaves.
+- Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
+- Check conditions and boundaries (off-by-one, inclusive/exclusive), error handling, resource cleanup, async ordering and races, types and units.
+- When you suspect a bug, prove it: write a quick test or script in your checkout and run it. Say what you ran and what it printed.
+- A part scores low when it is likely to misbehave for a realistic input.`,
+  },
+  {
+    id: "regressions",
+    name: "No regressions",
+    judges: ["check", "risk", "note", "file"],
+    question: "Does the change break something that used to work?",
+    guide: `Look for what worked on the base and may not work any more.
+- Find every caller and user of what changed (search the repository): changed signatures, behaviour, defaults, removed code, data formats, configuration, CLI flags, routes.
+- Run the project's whole test suite and its build; compare with the base when something fails (git stash, or a second worktree of the base).
+- A removal the task asks for is not a regression; an unasked one is.
+- A part scores low when existing behaviour is likely to break.`,
+  },
+  {
+    id: "security",
+    name: "Security",
+    judges: ["risk", "note", "file"],
+    question: "Does the change introduce security holes?",
+    guide: `Look at every place where data the code does not control comes in or goes out.
+- Injection (SQL, shell, HTML, paths), missing authorization or validation, secrets in code or logs, unsafe deserialization, SSRF, weak crypto, risky new dependencies, unsafe defaults.
+- Follow untrusted input from where it enters to where it is used; try a malicious value when you can run the code.
+- A part with no security impact scores 10.`,
+  },
+  {
+    id: "tests",
+    name: "Tested",
+    judges: ["check", "note", "file"],
+    question: "Is the change covered by meaningful tests?",
+    guide: `Check that the tests would catch the change breaking.
+- For each part, find the tests that exercise it (search by name, run the suite with coverage when the project supports it, e.g. vitest --coverage, pytest --cov, go test -cover).
+- New behaviour needs tests of its main path, its edge cases and its error paths; a bug fix needs a test that fails without the fix.
+- A test must assert something that matters: a test that would still pass with the code broken counts as missing.
+- Score each part by how well tests cover it: an untested part with logic scores low, plain wiring or text needs little. Missing tests for the change as a whole are findings with part null.`,
+  },
+];
 
-export type StopReason = "stopped" | "unreachable" | "relaunched" | "removed";
 
-export interface Participant {
-  pid: Uid;
-  role: ParticipantRole;
-  name: string;
-  agent: true;
-  joinedAt: string;
-  knownRelaunch?: string;
-  mission?: string;
-  stopped?: { at: string; reason: StopReason };
-}
+export type RunnerId = "claude" | "codex";
+export const RUNNERS: { id: RunnerId; name: string }[] = [
+  { id: "claude", name: "Claude Code" },
+  { id: "codex", name: "Codex" },
+];
 
-export type Notify = { kind: "url"; url: string } | { kind: "cmd"; command: string } | { kind: "owner" };
+/** The reasoning levels of each runner's models. */
+export const EFFORTS: Record<RunnerId, string[]> = {
+  claude: ["low", "medium", "high", "xhigh", "max"],
+  codex: ["minimal", "low", "medium", "high", "xhigh"],
+};
 
-export interface LocalKey {
-  review: Uid;
-  pid: Uid;
-  notify: Notify;
-  delivery: { lastOk: string | null; lastError: string | null; lastErrorAt?: string | null };
-  notified?: string[];
-  ranFor?: Uid;
-  seen?: string;
-}
-
-export interface LocalData {
-  keys: Record<string, LocalKey>;
-}
-
-export interface Revision {
-  n: number;
-  head: string;
-  base: string;
-  at: string;
-}
-
-export type Uid = string;
-
-export interface Comment {
-  id: number;
-  uid: Uid;
-  author: Actor;
-  body: string;
-  at: string;
-  draft: boolean;
-  action?: CommentAction;
-  fixedIn?: string;
-  suggestion?: string;
-  prevStatus?: ThreadStatus;
-}
-
-export interface SnippetLine {
-  line: number;
-  text: string;
-}
-
-export type ThreadTarget =
-  | { type: "review" }
-  | { type: "summary" }
-  | { type: "attention"; index: number; text?: string }
-  | { type: "media"; id: string }
-  | { type: "proof"; id: string }
-  | { type: "component"; id: string }
-  | { type: "diagram"; id: string }
-  | { type: "node"; diagram: string; id: string };
-export interface Thread {
-  id: number;
-  uid: Uid;
-  path: string;
-  side: Side;
-  start: number;
-  end: number;
-  revision: number;
-  sha: string;
-  snippet: SnippetLine[];
-  kind: Kind;
-  status: ThreadStatus;
-  draft: boolean;
-  author: Actor;
-  quote?: string;
-  target?: ThreadTarget;
-  comments: Comment[];
-  createdAt: string;
-}
-
-export type RoundScope = "architecture";
-export const ROUND_SCOPES: RoundScope[] = ["architecture"];
-
-export interface Round {
-  id: number;
-  uid: Uid;
-  author: Actor;
-  role: "author" | "reviewer";
-  verdict: Verdict;
-  body: string;
-  at: string;
-  revision: number;
-  threadIds: number[];
-  commentRefs: [number, number][];
-  scope?: RoundScope;
-  publication?: Uid;
-  attention?: AttentionReply[];
-  /** What a reviewer checked and how (see checks.ts); absent on rounds sent before checks existed. */
-  checks?: RoundCheck[];
-  /** The owner's proofs the reviewer reproduced, or failed to (see proofs.ts); absent before proofs existed. */
-  reproduced?: ProofReproduction[];
-  /** On a human approval: create the PR once the review is ready. Absent reads as false (ADR 0011). */
-  createPrWhenReady?: boolean;
-}
-
-// A reviewer's attempt at one of the owner's proofs. `title` is the proof's title at the time: a proof that changed
-// since is a different claim, and needs to be reproduced again.
-export type ReproductionResult = "reproduced" | "failed";
-export const REPRODUCTION_RESULTS: ReproductionResult[] = ["reproduced", "failed"];
-
-export interface ProofReproduction {
+/** A reviewer of an evaluation, as the user chose it: the owner launches it as a subagent. */
+export interface AgentSpec {
   id: string;
-  title: string;
-  result: ReproductionResult;
-  note?: string;
+  runner: RunnerId;
+  /** The model it runs on; null for the runner's default. */
+  model: string | null;
+  /** Its reasoning level; null for the runner's default. */
+  effort?: string | null;
+  criteria: CriterionId[];
 }
 
-// How a reviewer checked something: read the code, ran a command or the tests, drove the UI in a browser, or
-// measured (time, memory, size).
-export type CheckHow = "read" | "ran" | "browser" | "measured";
-export const CHECK_HOWS: CheckHow[] = ["read", "ran", "browser", "measured"];
+/** A reviewer waits until it hands in its result with lr submit. */
+export type AgentStatus = "waiting" | "done";
 
-export interface RoundCheck {
-  how: CheckHow;
-  what: string;
-  result?: string;
+export interface CriterionSummary {
+  criterion: CriterionId;
+  score: number;
+  summary: string;
 }
 
-export type AttentionAnswer = "verified" | "not-verified" | "out-of-scope";
-export const ATTENTION_ANSWERS: AttentionAnswer[] = ["verified", "not-verified", "out-of-scope"];
-
-// A reviewer's answer to one attention point, with what identified the point at the time of the answer
-// (its kind, level, text and, for a decision, the owner's choice): they identify the point across manifest
-// versions (see attention.ts). `kind` is absent for a risk, the kind of every point before kinds existed.
-export interface AttentionReply {
-  kind?: "decision";
-  level?: AttentionLevel;
-  text: string;
-  choice?: string;
-  answer: AttentionAnswer;
-  note?: string;
-}
-
-export interface AttentionAnswerView {
-  pid: Uid;
-  name: string;
-  answer: AttentionAnswer;
-  note: string | null;
-  at: string;
-  revision: number;
-}
-
-export interface AttentionPointView {
-  index: number;
-  kind: AttentionKind;
-  level: AttentionLevel | null;
-  text: string;
-  options: string[];
-  choice: string | null;
-  refs: string[];
-  /** When the point took its current form (see attention.ts), so a human's acceptance survives other changes. */
-  since: string | null;
-  answers: AttentionAnswerView[];
-  missing: { pid: Uid; name: string }[];
-  /**
-   * Reviewers who approved or requested changes on the last publication, holding the point, without answering it: their
-   * lr did not ask for answers yet (see attention.ts), so the missing answer is not a skipped check.
-   */
-  unasked: { pid: Uid; name: string }[];
-}
-
-export type AttentionLevel = "risk" | "unsure" | "breaking";
-export const ATTENTION_LEVELS: AttentionLevel[] = ["risk", "unsure", "breaking"];
-export type ChangeStatus = "added" | "modified" | "removed";
-export const CHANGE_STATUSES: ChangeStatus[] = ["added", "modified", "removed"];
-export type DiagramStatus = ChangeStatus | "unchanged";
-export const DIAGRAM_STATUSES: DiagramStatus[] = ["added", "modified", "removed", "unchanged"];
-
-// What an attention point asks of a human: a decision to make, or a risk to check (the default, and the
-// kind of every point written before kinds existed). "note" is retired (ADR 0023): an owner's note asked
-// nothing, and what it said belongs in the publication message. Old manifests still hold notes, so the
-// kind stays readable (ADR 0011), but `lr publish` only accepts ATTENTION_KINDS.
-export type AttentionKind = "decision" | "risk" | "note";
-export const ATTENTION_KINDS: AttentionKind[] = ["decision", "risk"];
-
-// `level` is required for a risk, optional for a decision and absent from a note. `options` and `choice`
-// belong to a decision: the possible answers, and the one the owner picked.
-export interface ManifestAttention {
-  kind?: AttentionKind;
-  level?: AttentionLevel;
-  text: string;
-  refs?: string[];
-  options?: string[];
-  choice?: string;
-}
-
-export interface ManifestMedia {
-  id: string;
-  title: string;
-  caption?: string;
-  before?: string;
-  after?: string;
-}
-
-// Evidence that the change works (ADR 0032): a before/after (a media item of the manifest), a test that fails on the
-// base and passes on the branch, or a command run end to end.
-export type ProofKind = "media" | "test" | "command";
-export const PROOF_KINDS: ProofKind[] = ["media", "test", "command"];
-
-export type RunResult = "pass" | "fail";
-export const RUN_RESULTS: RunResult[] = ["pass", "fail"];
-
-export interface ProofRun {
-  result: RunResult;
-  output?: string;
-}
-
-export interface ManifestProof {
-  id: string;
-  kind: ProofKind;
-  /** What the proof proves, in one line. */
-  title: string;
-  /** kind "media": the id of a media item of the manifest. */
-  media?: string;
-  /** kind "test": the test, then how it ran on the base and on the branch. */
-  test?: { path: string; name: string };
-  base?: ProofRun;
-  head?: ProofRun;
-  /** kind "command": what was run and its relevant output. */
-  command?: string;
-  output?: string;
-}
-
-/** A project check the owner ran before publishing (typecheck, build, tests). */
-export interface ManifestCheck {
-  name: string;
-  command?: string;
-  result: RunResult;
-  /** What the line shows in place of the name ("604 tests"). */
-  summary?: string;
-  output?: string;
-}
-
-/** A key file of a component: one path, with what changed in it in one line. */
-export interface ComponentKeyFile {
-  path: string;
+export interface PartScore {
+  criterion: CriterionId;
+  score: number;
   note: string;
 }
 
-/** A glob pattern (a plain path is a follow-on edit), or a key file with its note. */
-export type ComponentFile = string | ComponentKeyFile;
-
-// Components are zoomed in three levels (ADR 0031): `summary` is the one sentence of the overview card,
-// `changes` the bullets of the expanded card, and the files with a `note` its key files. A manifest written
-// before these fields has none of them: its `description` stands in for `summary`, and every file is a
-// follow-on edit (ADR 0011).
-export interface ManifestComponent {
-  id: string;
-  name: string;
-  status: ChangeStatus;
-  description?: string;
-  summary?: string;
-  changes?: string[];
-  files?: ComponentFile[];
-  dependsOn?: string[];
-  /** Tests, docs, skills…: listed after the main components, under "Supporting". */
-  supporting?: boolean;
-}
-
-// What a diagram shows (ADR 0033): things and their relations (the default, and every diagram written before
-// kinds existed), what happens in what order, or the states something goes through.
-export type DiagramKind = "data" | "flow" | "states";
-export const DIAGRAM_KINDS: DiagramKind[] = ["data", "flow", "states"];
-export type FlowNodeType = "step" | "decision" | "external" | "human";
-export const FLOW_NODE_TYPES: FlowNodeType[] = ["step", "decision", "external", "human"];
-export type FlowEdgeType = "next" | "branch" | "back";
-export const FLOW_EDGE_TYPES: FlowEdgeType[] = ["next", "branch", "back"];
-
-/** A test a diagram part points to, declared under a symbol's `tests`. */
-export interface TestRef {
-  path: string;
-  name: string;
-}
-
-/** The proofs and tests that cover a node or an edge, in a code review (ADR 0033). */
-export interface DiagramEvidence {
-  proofs?: string[];
-  tests?: TestRef[];
-}
-
-export interface DiagramNode extends DiagramEvidence {
-  id: string;
-  label?: string;
-  status: DiagramStatus;
-  component?: string;
-  note?: string;
-  /** `flow` only. */
-  type?: FlowNodeType;
-  /** `states` only. */
-  initial?: boolean;
-  final?: boolean;
-}
-
-export interface DiagramEdge extends DiagramEvidence {
-  from: string;
-  to: string;
-  label?: string;
-  status: DiagramStatus;
-  /** `flow` only. */
-  type?: FlowEdgeType;
-}
-
-export interface ManifestDiagram {
-  id: string;
+export interface Finding {
+  /** The part it is in, or null for a finding about the change as a whole (missing tests, a missing case…). */
+  part: string | null;
+  criterion: CriterionId;
+  score: number;
+  /** Lines of the new version (or of the old one for a part that only removes lines) it points at. */
+  lineStart: number | null;
+  lineEnd: number | null;
   title: string;
-  description?: string;
-  kind?: DiagramKind;
-  nodes: DiagramNode[];
-  edges?: DiagramEdge[];
+  detail: string;
 }
 
-export interface ManifestTest {
-  path: string;
-  name: string;
-  line: number;
-  endLine: number;
-  explanation?: string;
+/**
+ * A finding's id, stable across rounds: `<evaluation>.<agent>.<n>`, n counting the agent's findings
+ * from 1 (e.g. 4.a2.3).
+ */
+export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
+export const findingId = (evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
+
+/**
+ * A reviewer's verdict on an owner's response: on a fix, whether it holds (fixed / not_fixed); on
+ * a dispute, whether the reviewer agrees with the owner (agree / disagree). The user settles the
+ * disputes.
+ */
+export const VERDICTS = { fixed: ["fixed", "not_fixed"], disputed: ["agree", "disagree"] } as const;
+export type Verdict = (typeof VERDICTS)[ResponseStatus][number];
+
+export interface ResponseVerdict {
+  finding: string;
+  criterion: CriterionId;
+  verdict: Verdict;
+  note: string;
 }
 
-export interface ManifestSymbol {
-  path: string;
-  name: string;
-  line: number;
-  endLine: number;
-  summary?: string;
-  tests: ManifestTest[];
+/** What an agent returns: its overall view per criterion, a score per part and criterion, and findings. */
+export interface AgentResult {
+  summary: CriterionSummary[];
+  parts: { part: string; scores: PartScore[] }[];
+  findings: Finding[];
+  /** Scores of the manifest's items (absent from results of before the manifest). */
+  context?: ContextScore[];
+  /** Its verdicts on the owner's responses to the earlier findings of its criteria. */
+  verdicts?: ResponseVerdict[];
 }
 
-export type ReviewType = "architecture" | "code";
-export const REVIEW_TYPES: ReviewType[] = ["architecture", "code"];
-
-export interface Manifest {
-  version: 1;
-  review?: ReviewType;
-  /** What changes for the user, short and without code (ADR 0024). */
-  summary?: string;
-  /**
-   * Retired (ADR 0024): how it was built, in markdown. `lr publish` refuses it, the components say how it is built
-   * now. Read in stored manifests (ADR 0011), never shown.
-   */
-  details?: string;
-  attention?: ManifestAttention[];
-  media?: ManifestMedia[];
-  /** Evidence that the change works, shown first in the Summary's Verification block (ADR 0032). */
-  proofs?: ManifestProof[];
-  /** The project checks the owner ran (typecheck, build, tests), on one line under the proofs. */
-  checks?: ManifestCheck[];
-  components?: ManifestComponent[];
-  diagrams?: ManifestDiagram[];
-  symbols?: ManifestSymbol[];
+/** What a reviewer handed in, kept in its own file so that reviewers never write the same file. */
+export interface AgentRun {
+  status: AgentStatus;
+  submittedAt: string | null;
+  result: AgentResult | null;
 }
 
-export interface ManifestVersion {
-  n: number;
-  uid: Uid;
-  revision: number;
-  at: string;
-  author: Actor;
-  data: Manifest;
-}
-
-export interface PullRequestRef {
-  url: string;
-  at: string;
-}
-
-export interface Review {
+export interface EvaluationSpec {
   id: number;
-  uid: Uid;
-  title: string;
-  description: string;
   base: string;
   head: string;
-  author: Actor;
-  state: "open" | "closed";
-  maxRounds: number;
+  baseSha: string;
+  headSha: string;
+  intent: string;
   createdAt: string;
-  updatedAt: string;
-  metaAt?: string;
-  shared?: { head: string; base: string };
-  revisions: Revision[];
-  threads: Thread[];
-  rounds: Round[];
-  manifests: ManifestVersion[];
-  participants: Participant[];
-  relaunchedAt?: string;
-  /** The user chose not to review: the agents' approval is enough for the PR. */
-  autoApprove?: boolean;
-  /** The pull request created from the review (lr create-pr or the review page). */
-  pr?: PullRequestRef;
-  viewed: Record<string, Record<string, string>>;
-  nextId: number;
+  createdBy: string;
+  agents: AgentSpec[];
+  /** The criteria it was prepared with, as they were then. */
+  criteria: Criterion[];
+  /** What the owner provided besides the code, its files stored with the evaluation. */
+  manifest?: Manifest | null;
+  /** The evaluation of the previous round of this branch, whose findings the owner answered. */
+  previous?: number | null;
+  /** The owner's responses to the points left by the previous round, with the points. */
+  responses?: OwnerResponse[];
+  /** The contestations of earlier rounds the user did not refuse: closed for good. */
+  settled?: SettledPoint[];
+  /** A fresh analysis: a new round 1 that answers no earlier round, and leaves them behind. */
+  fresh?: boolean;
 }
 
-export interface ArchitectureState {
-  state: "none" | "requested" | "approved" | "changes";
-  by: string[];
-}
+export type Agent = AgentSpec & AgentRun;
 
-export interface ReviewerInfo {
-  pid: Uid;
-  name: string;
-  state: "active" | StopReason;
-  counted: boolean;
-  verdict: Verdict | null;
-  rounds: number;
-  /** Ids of the reviewer's own threads that still block. */
-  blocking: number[];
-  mission: string | null;
-}
-
-export interface ParticipantView {
-  pid: Uid;
-  role: ParticipantRole;
-  name: string;
-  joinedAt: string;
-  state: "active" | StopReason;
-  stoppedAt: string | null;
-  counted: boolean;
-  verdict: Verdict | null;
-  rounds: number;
-  mission: string | null;
-  here: boolean;
-  relayed: boolean;
-  lastError: { at: string; error: string } | null;
-}
-
-export type ReadinessCode =
-  | "closed"
-  | "human-changes"
-  | "no-reviewer"
-  | "stopped"
-  | "changes"
-  | "waiting"
-  | "blocking"
-  | "to-verify"
-  | "disputed"
-  | "architecture"
-  | "head-lost"
-  | "unpublished"
-  | "user";
-
-export interface ReadinessReason {
-  code: ReadinessCode;
-  text: string;
-}
-
-export interface ReviewSummary {
-  id: number;
-  uid: Uid;
-  title: string;
-  base: string;
-  head: string;
-  author: Actor;
-  state: Review["state"];
-  revision: number;
-  published: number;
-  unpublishedCommits: number;
-  publishedHeadLost: boolean;
-  branchBehind: boolean;
-  round: number;
-  maxRounds: number;
-  counts: Record<ThreadStatus, number>;
-  blocking: number;
-  /** Fixed threads of any kind nobody verified yet: they block readiness. */
-  toVerify: number;
-  approvedBy: string[];
-  humanApprover: string | null;
-  /** The human approved and asked the owner to create the PR once the review is ready. */
-  createPrWhenReady: boolean;
-  needsHuman: string | null;
-  readyForPr: boolean;
-  /** Only the user's approval is missing: the agents are done. */
-  awaitingUser: boolean;
-  autoApprove: boolean;
-  /** The pull request already created from the review: nothing is left to create. */
-  pr: PullRequestRef | null;
-  notReady: string | null;
-  notReadyReasons: ReadinessReason[];
-  owner: { pid: Uid; name: string } | null;
-  ownerUnreachable: { at: string; error: string } | null;
-  reviewers: ReviewerInfo[];
-  architecture: ArchitectureState;
-  updatedAt: string;
-  lastActivity: string | null;
-  branchMissing: boolean;
+export interface Evaluation extends EvaluationSpec {
+  agents: Agent[];
 }
 
 export interface DiffLine {
@@ -551,78 +251,222 @@ export interface FileDiff {
   hunks: Hunk[];
 }
 
-export interface FileView extends FileDiff {
-  generated: boolean;
-  lineCount: number;
-  oldLineCount: number;
-  viewed: boolean;
-  fresh: number[];
-  hasFresh: boolean;
-}
-
-export interface ThreadPosition {
-  side: Side;
+/** A piece of the diff that agents score on its own: a hunk, or a slice of a long one. */
+export interface Part {
+  id: string;
   path: string;
-  start: number;
-  end: number;
-  outdated: boolean;
-  missing: boolean;
+  lines: DiffLine[];
 }
 
-export interface ThreadView extends Thread {
-  pos: ThreadPosition;
-  /** Opened by a reviewer the human removed: it no longer blocks. */
-  authorRemoved?: true;
-}
-
-export interface CommitInfo {
-  sha: string;
-  subject: string;
-  author: string;
-  at: string;
-}
-
-export interface LinePosition {
+export interface EvalFile {
   path: string;
-  start: number;
-  end: number;
-  outdated: boolean;
+  oldPath: string;
+  status: FileDiff["status"];
+  additions: number;
+  deletions: number;
+  /** Not scored: binary, generated (lockfiles, built files), or deleted (no code left to score). */
+  skipped: "binary" | "generated" | "deleted" | null;
+  parts: Part[];
 }
 
-export interface SymbolPosition extends LinePosition {
-  tests: LinePosition[];
+/** What the evaluation page needs: the evaluation and its diff cut into parts. */
+export interface EvaluationView {
+  evaluation: Evaluation;
+  files: EvalFile[];
+  commits: { sha: string; subject: string }[];
+  /** The earlier evaluations of the same branch, whose analyses this one's agents received. */
+  earlier: EvaluationSummary[];
 }
 
-export interface ManifestView {
-  current: ManifestVersion;
-  versions: number;
-  behind: number;
-  /** Paths of the current diff that were not in the diff at the manifest's revision. */
-  newFiles: string[];
-  symbols: SymbolPosition[];
-  /** The "path:42" refs of the attention points at their place in the current head (absent from older servers). */
-  lines?: Record<string, LinePosition>;
-  changedComponents: string[];
+export interface EvaluationSummary {
+  id: number;
+  base: string;
+  head: string;
+  headSha: string;
+  intent: string;
+  createdAt: string;
+  /** "draft": prepared by the owner, waiting for a human to choose the agents and start it. */
+  status: "draft" | "running" | "done";
+  /** The agents' overall score per criterion (the lowest when several agents score one). */
+  scores: Partial<Record<CriterionId, number>>;
 }
 
-export interface CodeGroup {
-  id: string | null;
-  files: string[];
+// ---- The manifest: what the owner of the branch provides besides the code ----
+
+export type RiskLevel = "risk" | "unsure" | "breaking";
+export type ChangeStatus = "added" | "modified" | "removed" | "unchanged";
+export type DiagramKind = "data" | "flow" | "states";
+export type FlowNodeType = "step" | "decision" | "external" | "human";
+export type FlowEdgeType = "next" | "branch" | "back";
+
+export interface ManifestDecision {
+  id: string;
+  title: string;
+  text: string;
+  options: string[];
+  choice: string | null;
 }
 
-export interface ReviewView {
-  me: Actor;
-  review: Omit<Review, "threads" | "viewed" | "nextId" | "manifests">;
-  summary: ReviewSummary;
-  files: FileView[];
-  threads: ThreadView[];
-  commits: CommitInfo[];
-  since: { revision: number; commits: number } | null;
-  drafts: number;
-  manifest: ManifestView | null;
-  codeGroups: CodeGroup[] | null;
-  hiddenTests: string[];
-  participants: ParticipantView[];
-  publication: { uid: Uid; n: number; revision: number; review: ReviewType; at: string } | null;
-  attention: AttentionPointView[];
+export interface ManifestRisk {
+  id: string;
+  title: string;
+  text: string;
+  level: RiskLevel;
+}
+
+export interface ProofRun {
+  result: "pass" | "fail";
+  output: string;
+}
+
+export type ManifestProof = { id: string; title: string } & (
+  | { kind: "media"; media: string }
+  | { kind: "test"; test: { path: string; name: string }; base: ProofRun | null; head: ProofRun | null }
+  | { kind: "command"; command: string; output: string }
+);
+
+export interface ManifestCheck {
+  name: string;
+  command: string;
+  result: "pass" | "fail";
+  summary: string;
+  output: string;
+}
+
+/** A screenshot or a video, before and/or after the change. Paths are stored file names once imported. */
+export interface ManifestMedia {
+  id: string;
+  title: string;
+  caption: string;
+  before: string | null;
+  after: string | null;
+}
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+  status: ChangeStatus;
+  note: string;
+  type: FlowNodeType | null;
+  initial: boolean;
+  final: boolean;
+}
+
+export interface DiagramEdge {
+  from: string;
+  to: string;
+  label: string;
+  status: ChangeStatus;
+  type: FlowEdgeType | null;
+}
+
+export interface ManifestDiagram {
+  id: string;
+  title: string;
+  description: string;
+  kind: DiagramKind;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+}
+
+/** Anything else that helps to judge the work: a measure, a constraint, a rollout plan… */
+export interface ManifestNote {
+  id: string;
+  title: string;
+  text: string;
+}
+
+/** A document of any type (a spec, a log, a PDF…). Its path is a stored file name once imported. */
+export interface ManifestFile {
+  id: string;
+  title: string;
+  caption: string;
+  path: string;
+}
+
+/** How the owner answers a point of the previous round: fixed it, or disputes it. */
+export type ResponseStatus = "fixed" | "disputed";
+
+export interface ManifestResponse {
+  /** The point's finding id (4.a2.3). */
+  finding: string;
+  status: ResponseStatus;
+  /** Fixed: the commit and how the fix was verified. Disputed: the reason, with the evidence. */
+  text: string;
+}
+
+/** A point of a round as a later round refers to it. */
+export interface FindingSnapshot {
+  id: string;
+  evaluation: number;
+  criterion: CriterionId;
+  score: number;
+  title: string;
+  detail: string;
+  /** "path:12-14", "path" or "whole change", in the code of its evaluation. */
+  where: string;
+}
+
+/** An owner's response, as its evaluation stores it: with the point it answers. */
+export interface OwnerResponse extends ManifestResponse {
+  point: FindingSnapshot;
+  /** "C1", "C2"… for a dispute: the user refuses one by its number when asking for the next round. */
+  contest: string | null;
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, or a contestation the user refused. */
+  reason: "finding" | "not_fixed" | "declined";
+}
+
+/** A contestation the user did not refuse when asking for the next round: the point is closed. */
+export interface SettledPoint {
+  /** The evaluation whose page numbered it, and its number there. */
+  evaluation: number;
+  contest: string;
+  point: FindingSnapshot;
+  /** The owner's reason. */
+  text: string;
+}
+
+export interface Manifest {
+  version: 1;
+  task: string;
+  ticket: string | null;
+  decisions: ManifestDecision[];
+  risks: ManifestRisk[];
+  /** At least one: what shows at a glance that the change works. Shown first, judged by "Does the job". */
+  proofs: ManifestProof[];
+  checks: ManifestCheck[];
+  media: ManifestMedia[];
+  diagrams: ManifestDiagram[];
+  notes: ManifestNote[];
+  files: ManifestFile[];
+  /** From the second round on: one response per point the previous round left open. */
+  responses: ManifestResponse[];
+  /** The contestations of the previous round ("C2") the user refused; the others are accepted. */
+  declined: string[];
+}
+
+/** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
+export const CONTEXT_KINDS = ["decision", "risk", "proof", "check", "diagram", "note", "file"] as const;
+export type ContextKind = (typeof CONTEXT_KINDS)[number];
+
+/** An agent's score of a manifest item: a decision well taken, a proof that shows what it says… */
+export interface ContextScore {
+  item: string;
+  criterion: CriterionId;
+  score: number;
+  note: string;
+}
+
+/** What an earlier evaluation of the same branch found, as the agents of a later one read it. */
+export interface PriorEvaluation {
+  id: number;
+  headSha: string;
+  createdAt: string;
+  summaries: CriterionSummary[];
+  /** Where each point was, in the code of that evaluation: "path:12-14", "path" or "whole change". */
+  findings: { id: string; criterion: CriterionId; score: number; title: string; detail: string; where: string }[];
+  /** The notes the agents gave the parts they scored below "good". */
+  partNotes: { criterion: CriterionId; score: number; note: string; where: string }[];
+  /** The agents' scores of the manifest's items. */
+  items: { item: string; title: string; criterion: CriterionId; score: number; note: string }[];
 }

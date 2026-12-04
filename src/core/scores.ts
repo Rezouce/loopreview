@@ -1,0 +1,147 @@
+// How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
+
+import { partRange } from "./parts.ts";
+import { findingId, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type Part, type Verdict } from "./model.ts";
+
+export const MAX_SCORE = 10;
+/** At or above it, a part reads as fine. */
+export const GOOD_SCORE = 8;
+
+/** The aggregate lens uses an ID that cannot be a criterion filename. */
+export const ALL_CRITERIA = "*";
+export type Lens = CriterionId | typeof ALL_CRITERIA;
+
+export interface Note {
+  agent: string;
+  criterion: CriterionId;
+  score: number;
+  note: string;
+}
+
+export interface FindingRef extends Finding {
+  agent: string;
+  /** Its id, which the owner's response names (4.a2.3). */
+  id: string;
+}
+
+const done = (a: Agent) => a.status === "done" && a.result;
+
+/** What the agents that handed in said on their own criteria, grouped by what it is about. */
+function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: (r: AgentResult) => T[], key: (x: T) => string, row: (a: Agent, x: T) => R): Map<string, R[]> {
+  const res = new Map<string, R[]>();
+  for (const a of e.agents) {
+    if (!done(a)) continue;
+    for (const x of entries(a.result!)) {
+      if (!a.criteria.includes(x.criterion)) continue;
+      const k = key(x);
+      res.set(k, [...(res.get(k) ?? []), row(a, x)]);
+    }
+  }
+  return res;
+}
+
+const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
+
+/** Every score given to each part, by agent and criterion. */
+export const partNotes = (e: Evaluation): Map<string, Note[]> =>
+  byKey(e, (r) => r.parts.flatMap((p) => p.scores.map((s) => ({ ...s, part: p.part }))), (s) => s.part, note);
+
+/** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
+export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
+
+export function findings(e: Evaluation): FindingRef[] {
+  return e.agents
+    .filter(done)
+    .flatMap((a) => a.result!.findings.flatMap((f, i) => (a.criteria.includes(f.criterion) ? [{ ...f, agent: a.id, id: findingId(e.id, a.id, i) }] : [])))
+    .sort((x, y) => x.score - y.score);
+}
+
+export interface VerdictRef {
+  agent: string;
+  verdict: Verdict;
+  note: string;
+}
+
+/** The reviewers' verdicts on each of the owner's responses, by finding id. */
+export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
+  byKey(e, (r) => r.verdicts ?? [], (v) => v.finding, (a, v) => ({ agent: a.id, verdict: v.verdict, note: v.note }));
+
+const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);
+
+/** The criteria the lens looks at, among those the evaluation asked for. */
+export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
+  const asked = [...new Set(e.agents.flatMap((a) => a.criteria))];
+  return lens === ALL_CRITERIA ? asked : asked.filter((c) => c === lens);
+}
+
+/** A part's score under a lens: the lowest of its scores, null when nobody scored it yet. */
+export function partScore(notes: Note[] | undefined, lens: Lens): number | null {
+  return lowest((notes ?? []).filter((n) => lens === ALL_CRITERIA || n.criterion === lens).map((n) => n.score));
+}
+
+/** The line's number on the side the part's findings count from, null for a line not on it. */
+function lineOn(part: Part, line: DiffLine): number | null {
+  const side = partRange(part).side;
+  if (side === "new" && line.t === "-") return null;
+  return side === "new" ? line.n : line.o;
+}
+
+/** Whether a finding points at this line of the part. */
+export function findingCovers(f: Finding, part: Part, line: DiffLine): boolean {
+  if (f.part !== part.id || f.lineStart === null) return false;
+  const at = lineOn(part, line);
+  return at !== null && at >= f.lineStart && at <= (f.lineEnd ?? f.lineStart);
+}
+
+/** Whether this line is the last one a finding points at: the Code page shows the finding under it. */
+export function findingEndsOn(f: Finding, part: Part, line: DiffLine): boolean {
+  return findingCovers(f, part, line) && lineOn(part, line) === (f.lineEnd ?? f.lineStart);
+}
+
+/** A line's score: its part's, lowered by the findings that point at it. */
+export function lineScore(base: number | null, part: Part, line: DiffLine, found: FindingRef[], lens: Lens): number | null {
+  const hits = found.filter((f) => (lens === ALL_CRITERIA || f.criterion === lens) && findingCovers(f, part, line)).map((f) => f.score);
+  return lowest([...(base === null ? [] : [base]), ...hits]);
+}
+
+/** The agents' overall score per criterion, the lowest when several agents scored it. */
+export function overall(e: Evaluation): Partial<Record<CriterionId, number>> {
+  const res: Partial<Record<CriterionId, number>> = Object.create(null);
+  for (const a of e.agents) {
+    if (!done(a)) continue;
+    for (const s of a.result!.summary) {
+      if (!a.criteria.includes(s.criterion)) continue;
+      res[s.criterion] = Math.min(res[s.criterion] ?? MAX_SCORE, s.score);
+    }
+  }
+  return res;
+}
+
+export function evalStatus(e: Evaluation): EvaluationSummary["status"] {
+  if (!e.agents.length) return "draft";
+  return e.agents.every((a) => a.status === "done") ? "done" : "running";
+}
+
+export function summarize(e: Evaluation): EvaluationSummary {
+  return {
+    id: e.id,
+    base: e.base,
+    head: e.head,
+    headSha: e.headSha,
+    intent: e.intent,
+    createdAt: e.createdAt,
+    status: evalStatus(e),
+    scores: overall(e),
+  };
+}
+
+/** The hue of a score: red at 0, through orange and yellow, to green at 10. */
+export function scoreHue(score: number): number {
+  const s = Math.max(0, Math.min(MAX_SCORE, score)) / MAX_SCORE;
+  // Below the "good" mark the hue climbs from red (0) to yellow (50); above it, to green (135).
+  const good = GOOD_SCORE / MAX_SCORE;
+  return s < good ? (s / good) * 50 : 50 + ((s - good) / (1 - good)) * 85;
+}
+
+export const scoreLabel = (score: number | null) =>
+  score === null ? "not scored" : score >= 9 ? "good" : score >= GOOD_SCORE ? "fine" : score >= 5 ? "to look at" : score >= 3 ? "problem" : "serious problem";

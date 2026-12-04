@@ -1,0 +1,135 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { main } from "../src/cli/main.ts";
+import { loadCriteria, parseCriterion, renderCriterion } from "../src/core/criteria.ts";
+import { DEFAULT_CRITERIA } from "../src/core/model.ts";
+import { featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+
+let repo: Repo;
+let home: string;
+afterEach(() => {
+  repo?.cleanup();
+  if (home) rmSync(home, { recursive: true, force: true });
+});
+
+async function lr(...argv: string[]) {
+  let out = "";
+  let err = "";
+  const code = await main(argv, { cwd: repo.dir, env: {}, home, out: (s) => (out += s), err: (s) => (err += s), assets: { js: "", css: "" } });
+  return { code, out, err };
+}
+
+const DOCS = `---
+name: Documented
+question: Is the change documented where users look?
+judges: proof, note
+---
+
+Read the README and the help of every command the change touches.
+`;
+
+describe("the criteria", () => {
+  it("are LoopReview's own until a folder holds some", () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    expect(loadCriteria(repo.dir, home)).toEqual({ criteria: DEFAULT_CRITERIA, from: null });
+  });
+
+  it("are the files of the first folder found, the repository's before the user's: 2 files, 2 criteria", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    const init = await lr("criteria", "init");
+    expect(init.out).toContain(`7 criteria written in ${join(home, ".loopreview", "criteria")}`);
+    expect((await lr("criteria", "init")).err).toContain("holds criteria already");
+    expect(loadCriteria(repo.dir, home).criteria).toEqual(DEFAULT_CRITERIA);
+
+    // The user keeps two of them, in their own order, and adds one.
+    const mine = join(home, ".loopreview", "criteria");
+    for (const id of ["intent", "quality", "approach", "regressions", "security"]) unlinkSync(join(mine, `${id}.md`));
+    writeFileSync(join(mine, "docs.md"), DOCS);
+    expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["docs", "bugs", "tests"]);
+    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  docs         Documented: Is the change documented where users look? (judges proof, note)\n`);
+
+    // The repository's folder wins, whole.
+    mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
+    writeFileSync(join(repo.dir, ".loopreview", "criteria", "bugs.md"), renderCriterion(DEFAULT_CRITERIA[3]!));
+    expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["bugs"]);
+  });
+
+  it("are stored with the evaluation, which its reviewers and its page keep to", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    const dir = join(home, ".loopreview", "criteria");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "docs.md"), DOCS);
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    const prepared = await lr("prepare", "--manifest", "manifest.json");
+    expect(prepared.out).toContain("Its criteria:\n  docs         Documented: Is the change documented where users look?\n\n");
+    expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("Unknown criterion: bugs. This evaluation's criteria: docs.");
+    const brief = await lr("brief", "1", "--agent", "claude=docs");
+    const prompt = readFileSync(/Read (.+?) and do what it says/.exec(brief.out)![1]!, "utf8");
+    expect(prompt).toContain("### docs: Is the change documented where users look?\nRead the README");
+    // It judges the proofs, so its reviewer checks them.
+    expect(prompt).toContain("Checking the proofs is your job");
+    expect(prompt).toContain("(proof:doubles)");
+
+    // A later change of the files leaves the evaluation as it was prepared.
+    writeFileSync(join(dir, "docs.md"), DOCS.replace("Documented", "Docs"));
+    expect(JSON.parse((await lr("show", "1", "--json")).out).criteria[0].name).toBe("Documented");
+  });
+
+  it("reads shared policy from the base unless the owner explicitly picks the working tree", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.git("checkout", "main");
+    repo.write(".loopreview/criteria/docs.md", DOCS);
+    repo.commit("Team review policy");
+    repo.git("checkout", "feature");
+    repo.write(".loopreview/criteria/docs.md", DOCS.replace("Documented", "Changed on the branch"));
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--manifest", "manifest.json")).out).toContain("Documented: Is the change documented");
+    expect((await lr("prepare", "--manifest", "manifest.json", "--worktree-criteria")).out).toContain("Changed on the branch: Is the change documented");
+    expect((await lr("criteria")).out).toContain("From main:.loopreview/criteria:");
+  });
+
+  it("come from the upstream base when the branch starts from it, in lr criteria as in lr prepare", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.git("checkout", "-q", "main");
+    repo.write(".loopreview/criteria/docs.md", DOCS);
+    const local = repo.commit("Local policy");
+    repo.write(".loopreview/criteria/docs.md", DOCS.replace("Documented", "Upstream docs"));
+    const upstream = repo.commit("Upstream policy");
+    // The local main lags behind origin/main, which the branch starts from.
+    repo.git("update-ref", "refs/remotes/origin/main", upstream);
+    repo.git("reset", "-q", "--hard", local);
+    repo.git("checkout", "-q", "-b", "next", upstream);
+    repo.write("c.ts", "export const c = 1;\n");
+    repo.commit("Next");
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--manifest", "manifest.json")).out).toContain("Upstream docs: Is the change documented");
+    expect((await lr("criteria")).out).toContain("Upstream docs: Is the change documented");
+  });
+
+  it("are read from files that say what is wrong with them", () => {
+    const bad = (id: string, text: string) => () => parseCriterion(id, text);
+    expect(bad("Bugs", DOCS)).toThrow(/file name is its id/);
+    expect(bad("docs", "No front matter")).toThrow(/front matter/);
+    expect(bad("docs", DOCS.replace("name: Documented\n", ""))).toThrow(/needs a name/);
+    expect(bad("docs", DOCS.replace("judges: proof, note", "judges: proof, vibes"))).toThrow(/judges "vibes", which is no kind of manifest item/);
+    expect(bad("docs", DOCS.replace("judges:", "weight: 2\njudges:"))).toThrow(/unknown field "weight"/);
+    expect(bad("docs", DOCS.replace(/---\n\n[\s\S]*$/, "---\n"))).toThrow(/what the agent does/);
+    // A byte order mark and Windows line ends are fine.
+    expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["proof", "note"]);
+    for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
+  });
+
+  it("refuse an empty folder rather than evaluating nothing", () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
+    expect(() => loadCriteria(repo.dir, home)).toThrow(/holds no criterion/);
+  });
+});
