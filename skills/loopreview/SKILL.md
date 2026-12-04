@@ -111,18 +111,23 @@ handing in: `lr brief <id>` gets the reviewers still waiting ready again; launch
 
 ## 5. Act on it
 
-- The owner's work is done only when every finding has a response. Use scores to decide
-  the order of work. For each finding, either fix it, commit the change, and record how you
-  verified it, or dispute it with a specific reason and supporting evidence.
+- Read the full findings in `lr show <id> --json`. The plain-text summary only lists
+  findings below 8. The owner's work is done only when every finding has a response.
+  Use scores to decide the order of work. For each finding, either fix it, commit the change,
+  and record how you verified it, or dispute it with a specific reason and supporting evidence.
 - Record each response in the next manifest. Identify the original evaluation and finding,
   then point to the fix and its verification or give the rationale for disputing it in a
-  `decision`. Reviewers receive the earlier findings and can check the responses against them.
+  `decision`. Reviewers receive earlier findings when the evaluation uses the same named
+  head and base. If either changes or the head is detached, include the original finding
+  alongside your response. If there is no next evaluation, record the same responses
+  in the handover.
 - Partial fixes and deferrals leave a finding open. If a finding needs a decision from the
   user, report it as open and explain the decision needed.
 - A proof scored low: fix the code or the proof, rerun it, and update its output in the manifest.
 - Then prepare the next evaluation (step 2), show it and ask again for its agents (step 3).
-  A score threshold or a limit on review rounds can stop further rounds. Report any open
-  findings before handing back the work.
+  Unless the user specifies otherwise, stop further rounds when all criteria reach 8,
+  after three rounds, or when a decision from the user is needed. Report any open findings
+  before handing back the work.
 
 ## 6. Hand over to the user
 
