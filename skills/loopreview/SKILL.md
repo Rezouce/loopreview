@@ -69,20 +69,27 @@ manifest.
 
 ## 3. Ask the user which agents to run
 
-Never choose the agents yourself, unless the user already told you which. Ask criterion by
-criterion, with your harness's question tool when it has one (one question per criterion,
-choices to click; in several rounds if it takes only a few questions at a time), else in one
-message that lists them:
+Never choose the agents yourself, unless the user already told you which. Ask in one plain
+message, not with a question tool: a numbered list, one line per criterion, with its choices
+and your recommendation, so that the user answers every criterion at once. Then end your turn
+and wait for the answer.
 
-- the criteria `lr prepare` printed, and only those: they come from the user's criteria files
-  (`lr criteria` lists them again), so they may not be LoopReview's seven;
-- for each, the choices: not evaluated, or an agent: runner (`claude` or `codex`), model (the
-  runner's default if they do not say) and reasoning level (claude: low, medium, high, xhigh,
-  max; codex: minimal, low, medium, high, xhigh);
-- mark your suggestion first, from what each criterion's question asks and what the change
-  is. With LoopReview's criteria: a small bug fix needs `intent`, `bugs`, `regressions` and
-  `tests`; a feature or a refactor, every criterion; `security` for anything touching input,
-  auth, files or the network.
+```
+1. Does the job (intent): Opus medium, Opus high, Sol high, not evaluated (recommended: Opus medium)
+2. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
+3. …
+```
+
+- One line for each criterion `lr prepare` printed, and only those: they come from the user's
+  criteria files (`lr criteria` lists them again), so they may not be LoopReview's seven.
+- The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
+  medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
+  Offer the few that fit; the user may answer anything else.
+- Recommend from what each criterion's question asks and what the change is. With LoopReview's
+  criteria: a small bug fix needs `intent`, `bugs`, `regressions` and `tests`; a feature or a
+  refactor, every criterion; `security` for anything touching input, auth, files or the network.
+- The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
+  only about what their answer leaves unclear.
 
 Each criterion the user picks gets its own agent, one `--agent` per criterion. Run one agent for
 several criteria only when the user asks for it (it costs less, and looks less deep).
@@ -143,8 +150,8 @@ its points.
 
 ## 6. A next round, when the user asks for one
 
-1. **The reviewers.** Ask again, criterion by criterion (step 3), with the previous round's
-   reviewer as the first choice of each: `lr show <previous id>` ends with the `--agent` specs
+1. **The reviewers.** Ask again with the list of step 3, recommending for each criterion the
+   previous round's reviewer: `lr show <previous id>` ends with the `--agent` specs
    of the same reviewers. The user may drop or add criteria.
 2. **The contestations the user refuses** are those they named in their request (C1, C2… of the
    previous round's page). Do not ask about the others: unnamed means accepted.

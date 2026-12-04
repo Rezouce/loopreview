@@ -63,9 +63,9 @@ name otherwise). Each evaluation keeps the criteria it was prepared with.
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
 2. The owner shows you the page (in the harness when it can display HTML, else as a link sent
-   before any question): the task, the proofs and the rest of the manifest. Then it asks you,
-   criterion by criterion, whether to evaluate it and with which agent (Claude Code or Codex,
-   model, reasoning level).
+   before any question): the task, the proofs and the rest of the manifest. Then it sends you a
+   numbered list of the criteria, each with a few agents to choose from (Claude Code or Codex,
+   model, reasoning level) and its recommendation, and you answer for all of them at once.
 3. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
