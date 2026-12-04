@@ -127,7 +127,8 @@ function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; i
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
-  const { criteria } = loadCriteria(evals.root, home(io), values["worktree-criteria"] ? undefined : base);
+  // The policy comes from the base commit the diff starts from, unless the user asks for the working tree's.
+  const criteria = values["worktree-criteria"] ? loadCriteria(evals.root, home(io)).criteria : (tip: string) => loadCriteria(evals.root, home(io), tip, base).criteria;
   return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), fresh: values.fresh, ...readManifest(io, values.manifest) });
 }
 
@@ -205,7 +206,15 @@ function idArg(positionals: string[], usage: string): number {
   return id;
 }
 
-export async function main(argv: string[], io: Io): Promise<number> {
+/**
+ * Text for the terminal: lr prints what reviewers and owners wrote (titles, notes, responses), and
+ * a control character in it could move the cursor, clear the screen or hide a line. Tabs and new
+ * lines stay; JSON output escapes them anyway.
+ */
+export const printable = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+
+export async function main(argv: string[], terminal: Io): Promise<number> {
+  const io: Io = { ...terminal, out: (s) => terminal.out(printable(s)), err: (s) => terminal.err(printable(s)) };
   const [cmd = "help", ...rest] = argv;
   try {
     switch (cmd) {
@@ -294,7 +303,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         if (positionals.length) throw new LrError("Usage: lr criteria [--json] | lr criteria init [--local]");
         const base = values.base ?? g.defaultBase(root);
         if (!base && !values["worktree-criteria"]) throw new LrError("No default branch found: pass --base.");
-        const set = loadCriteria(root, home(io), values["worktree-criteria"] ? undefined : base ?? undefined);
+        const set = values["worktree-criteria"] || !base ? loadCriteria(root, home(io)) : loadCriteria(root, home(io), g.resolveBase(root, base), base);
         if (values.json) io.out(JSON.stringify(set, null, 1) + "\n");
         else
           io.out(

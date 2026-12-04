@@ -3,7 +3,7 @@
 // at the same time never write the same file.
 
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
@@ -13,7 +13,6 @@ import {
   EFFORTS,
   LrError,
   RUNNERS,
-  type Agent,
   type AgentResult,
   type AgentRun,
   type AgentSpec,
@@ -43,8 +42,8 @@ export interface NewEvaluation {
   base: string;
   head: string;
   intent?: string;
-  /** The criteria the reviewers may score (LoopReview's own by default). */
-  criteria?: Criterion[];
+  /** The criteria the reviewers may score (LoopReview's own by default), or how to read them from the base commit the diff starts from. */
+  criteria?: Criterion[] | ((baseTip: string) => Criterion[]);
   /** The reviewers; none prepares the evaluation, for the user to choose them. */
   agents?: NewAgent[];
   createdBy: string;
@@ -61,6 +60,27 @@ export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 
 /** A stored file's name: kept to what is safe in a URL and a path. */
 export const STORED_NAME = /^[\w][\w.-]*$/;
+
+/** A file the manifest attaches, as it was checked: inside the allowed folders, and not too large. */
+interface Attachment {
+  path: string;
+  source: string;
+  dev: bigint;
+  ino: bigint;
+}
+
+/** Reads an attachment through one descriptor, refused unless it is still the file that was checked. */
+function readAttachment(a: Attachment): Buffer {
+  const fd = openSync(a.source, "r");
+  try {
+    const st = fstatSync(fd, { bigint: true });
+    if (!st.isFile() || st.dev !== a.dev || st.ino !== a.ino) throw new LrError(`${a.path} changed while it was being attached: run lr prepare again.`);
+    if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${a.path} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
+    return readFileSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
 
 /** Where a reviewer works, what it reads and where it writes its result. */
 export interface Reviewer {
@@ -135,7 +155,7 @@ export class Evals {
 
   get(id: number): Evaluation {
     const e = this.find(id);
-    if (!e) throw new LrError(`Evaluation #${id} not found.`, 404);
+    if (!e) throw new LrError(`Evaluation #${id} not found.`);
     return e;
   }
 
@@ -164,11 +184,14 @@ export class Evals {
     const head = input.head.trim();
     const headSha = g.revParse(this.root, head);
     if (!headSha) throw new LrError(`Unknown branch or commit: ${head}`);
-    if (!g.revParse(this.root, base)) throw new LrError(`Unknown branch or commit: ${base}`);
-    const baseSha = g.diffBase(this.root, base, headSha);
-    if (!baseSha) throw new LrError(`${head} and ${base} share no history.`);
+    const ref = g.resolveBase(this.root, base);
+    if (!g.revParse(this.root, ref)) throw new LrError(`Unknown branch or commit: ${base}`);
+    // The base is resolved once: the diff starts from it, and the policy is read from it.
+    const picked = g.pickBase(this.root, ref, headSha);
+    if (!picked) throw new LrError(`${head} and ${base} share no history.`);
+    const baseSha = picked.sha;
     if (baseSha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
-    const criteria = input.criteria ?? DEFAULT_CRITERIA;
+    const criteria = typeof input.criteria === "function" ? input.criteria(picked.tip) : (input.criteria ?? DEFAULT_CRITERIA);
     const agents = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: at least one proof that the change works (see lr help manifest).");
@@ -208,11 +231,11 @@ export class Evals {
     return this.get(id);
   }
 
-  private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, string> } {
+  private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
     const { manifest, issues } = validateManifest(raw);
     if (!manifest) throw new LrError(`The manifest is not valid:
 ${formatIssues(issues)}`);
-    const sources = new Map<string, string>();
+    const sources = new Map<string, Attachment>();
     // A manifest may only attach files of the repository or of its own folder: it is copied into the
     // evaluation and handed to the agents.
     const inside = (file: string, root: string) => {
@@ -227,22 +250,23 @@ ${formatIssues(issues)}`);
       const source = realpathSync(file);
       if (!inside(source, realpathSync(dir)) && !inside(source, realpathSync(this.root)))
         throw new LrError(`The manifest may only attach files of the repository or of its own folder: ${p}`);
-      if (statSync(source).size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
-      sources.set(p, source);
+      const st = statSync(source, { bigint: true });
+      if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
+      sources.set(p, { path: p, source, dev: st.dev, ino: st.ino });
     }
     return { manifest, sources };
   }
 
   /** Copies the manifest's files into the evaluation, so that it keeps them whatever happens to the originals. */
-  private storeManifest(id: number, m: Manifest, sources: Map<string, string>): Manifest {
+  private storeManifest(id: number, m: Manifest, sources: Map<string, Attachment>): Manifest {
     const dir = this.filesDir(id);
     const names = new Map<string, string>();
     let n = 0;
     for (const [p, file] of sources) {
-      const safe = basename(file).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+      const safe = basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
       const name = `${++n}-${safe}`;
       mkdirSync(dir, { recursive: true });
-      copyFileSync(file, join(dir, name));
+      writeFileSync(join(dir, name), readAttachment(file));
       names.set(p, name);
     }
     return mapPaths(m, (p) => names.get(p) ?? p);
@@ -253,7 +277,7 @@ ${formatIssues(issues)}`);
   /** A file stored with an evaluation's manifest. */
   file(id: number, name: string): string {
     const file = join(this.filesDir(id), name);
-    if (!STORED_NAME.test(name) || !existsSync(file)) throw new LrError("File not found.", 404);
+    if (!STORED_NAME.test(name) || !existsSync(file)) throw new LrError("File not found.");
     return file;
   }
 
@@ -325,12 +349,19 @@ ${formatIssues(issues)}`);
     });
   }
 
-  /** Sets the reviewers of a prepared evaluation, once. */
+  /** Sets the reviewers of a prepared evaluation, once: a second lr brief, even at the same time, is refused. */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
-    if (e.agents.length) throw new LrError(`Evaluation #${id} already has its agents.`, 409);
+    const chosen = validateAgents(agents, e.criteria);
+    if (e.agents.length) throw new LrError(`Evaluation #${id} already has its agents.`);
+    try {
+      writeJson(join(this.evalDir(id), "agents", "chosen.json"), chosen, true);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} already has its agents.`);
+      throw err;
+    }
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"))!;
-    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: validateAgents(agents, e.criteria) });
+    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: chosen });
     return this.get(id);
   }
 
@@ -349,7 +380,7 @@ ${formatIssues(issues)}`);
   brief(id: number, submit: (agent: string) => string): Reviewer[] {
     this.sweep();
     const e = this.get(id);
-    if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`, 409);
+    if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`);
     const { files, commits } = this.diffOf(e);
     const prior = this.prior(e);
     return e.agents
@@ -384,8 +415,8 @@ ${formatIssues(issues)}`);
   submit(id: number, agent: string, text: string): Evaluation {
     const e = this.get(id);
     const a = e.agents.find((x) => x.id === agent);
-    if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`, 404);
-    if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`, 409);
+    if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
+    if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
     const ids = this.diffOf(e).files.flatMap((f) => f.parts.map((p) => p.id));
     let result: AgentResult;
     try {
@@ -398,7 +429,7 @@ ${formatIssues(issues)}`);
     try {
       writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun, true);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Agent ${agent} already handed in its result.`, 409);
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Agent ${agent} already handed in its result.`);
       throw err;
     }
     return this.get(id);
@@ -436,4 +467,3 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[]): AgentSpec
   });
 }
 
-export type { Agent };

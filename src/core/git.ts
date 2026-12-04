@@ -84,12 +84,29 @@ function baseCommits(cwd: string, base: string): string[] {
   return remote && remote !== direct ? [direct, remote] : [direct];
 }
 
-/** The base of the diff: of the merge-bases of the head with the base's commits, the one that leaves the fewest commits. */
-export function diffBase(cwd: string, base: string, headSha: string): string | null {
-  const bases = [...new Set(baseCommits(cwd, base).map((sha) => mergeBase(cwd, sha, headSha)).filter((s): s is string => !!s))];
-  if (bases.length < 2) return bases[0] ?? null;
+/**
+ * The base of the diff and the base commit it comes from: of the merge-bases of the head with the
+ * base's commits (the local branch, its upstream), the one that leaves the fewest commits.
+ */
+export function pickBase(cwd: string, base: string, headSha: string): { tip: string; sha: string } | null {
+  const picks = baseCommits(cwd, base).flatMap((tip) => {
+    const sha = mergeBase(cwd, tip, headSha);
+    return sha ? [{ tip, sha }] : [];
+  });
+  if (picks.length < 2) return picks[0] ?? null;
   const left = (mb: string) => countCommits(cwd, mb, headSha) ?? Infinity;
-  return bases.reduce((a, b) => (left(b) < left(a) ? b : a));
+  return picks.reduce((a, b) => (left(b.sha) < left(a.sha) ? b : a));
+}
+
+export const diffBase = (cwd: string, base: string, headSha: string) => pickBase(cwd, base, headSha)?.sha ?? null;
+
+/**
+ * The ref a base name stands for: the local branch first, then a remote-tracking branch, so that
+ * a tag of the same name cannot take their place. A full ref, a tag or a commit stands for itself.
+ */
+export function resolveBase(cwd: string, base: string): string {
+  if (base.startsWith("refs/")) return base;
+  return [`refs/heads/${base}`, `refs/remotes/${base}`].find((ref) => revParse(cwd, ref)) ?? base;
 }
 
 export function currentBranch(cwd: string): string | null {

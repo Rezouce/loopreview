@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { criterionSummary, main, parseAgent } from "../src/cli/main.ts";
+import { criterionSummary, main, parseAgent, printable } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
@@ -97,6 +97,14 @@ describe("lr", () => {
     expect(json.scores).toEqual({ bugs: 3, security: 10 });
     expect(json.findings[0]).toMatchObject({ id: "1.a1.1", agent: "a1", criterion: "bugs" });
     expect((await lr("show", "9")).code).toBe(1);
+  });
+
+  it("prints no control character it was given, so that a reviewer's text cannot rewrite the terminal", async () => {
+    expect(printable("a\u001b[2Jb\u0007\tc\r\n\u009b")).toBe("a[2Jb\tc\n");
+    let err = "";
+    expect(await main(["\u001b]0;pwned\u0007x"], { cwd: tmpdir(), env: {}, out: () => {}, err: (s) => (err += s) })).toBe(2);
+    expect(err).toContain("Unknown command: ]0;pwnedx");
+    expect(err).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
   });
 
   it("reads a manifest from a file, its paths relative to it, and prints the items judged weak", async () => {

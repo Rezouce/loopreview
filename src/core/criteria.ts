@@ -21,7 +21,8 @@ export interface CriteriaSet {
 /** Where the criteria come from: the repository's folder, else the user's. */
 export const criteriaDirs = (root: string, home: string) => [join(root, CRITERIA_DIR), join(home, CRITERIA_DIR)];
 
-export function loadCriteria(root: string, home: string, base?: string): CriteriaSet {
+/** The criteria in use: from `base` (a branch or a commit, shown as `label`), else from the working tree. */
+export function loadCriteria(root: string, home: string, base?: string, label = base): CriteriaSet {
   if (base !== undefined) {
     const ref = revParse(root, base);
     if (!ref) throw new LrError(`Unknown branch or commit: ${base}`);
@@ -33,7 +34,7 @@ export function loadCriteria(root: string, home: string, base?: string): Criteri
         const match = /^100(?:644|755) blob ([a-f0-9]+)\t([a-z][a-z0-9-]*\.md)$/.exec(entry);
         return match ? [{ name: match[2]!, text: git(root, ["cat-file", "blob", match[1]!]) }] : [];
       });
-      return makeSet(`${base}:${folder}`, files);
+      return makeSet(`${label}:${folder}`, files);
     }
     return loadFolder(join(home, CRITERIA_DIR));
   }

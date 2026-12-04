@@ -1,13 +1,7 @@
 // The data of an evaluation, shared by the CLI, the server and the web UI (no Node imports here).
 
-export class LrError extends Error {
-  constructor(
-    message: string,
-    readonly status = 400,
-  ) {
-    super(message);
-  }
-}
+/** An error lr explains to the user: printed as it is, with no stack. */
+export class LrError extends Error {}
 
 /** The type of a page's data element when it holds the evaluation gzipped, in base64 (the page and its script read it). */
 export const GZIP_TYPE = "application/gzip+base64";
