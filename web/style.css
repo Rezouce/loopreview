@@ -233,8 +233,10 @@ details[open] > summary.finding-h::after { content: "▾"; }
 .msec { margin-top: 1rem; }
 .msec h3 { font-size: 0.9583rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 0.5rem; }
 .mitem { border: 1px solid var(--border); border-radius: 0.6667rem; margin-top: 0.4167rem; background: var(--card); }
-.mitem > summary { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; padding: 0.5rem 0.75rem; cursor: pointer; list-style: none; }
+.mitem > summary { display: flex; gap: 0.5rem; align-items: center; flex-wrap: nowrap; padding: 0.5rem 0.75rem; cursor: pointer; list-style: none; }
 .mitem > summary::-webkit-details-marker { display: none; }
+.mitem > summary > b { min-width: 0; }
+.mitem > summary > .tag { flex: none; }
 .mitem > summary::after { content: "▸"; color: var(--muted); margin-left: auto; }
 .mitem[open] > summary::after { content: "▾"; }
 .mbody { padding: 0 0.75rem 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
