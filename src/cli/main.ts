@@ -5,7 +5,8 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { EFFORTS, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
-import { fileLink, writePage, type PageAssets } from "../core/page.ts";
+import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
+import { IMAGE_EXT, extOf } from "../core/manifest.ts";
 import { GOOD_SCORE, contextNotes, evalStatus, findings, overall, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
@@ -222,6 +223,13 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
 
+/** The manifest's screenshots the page links to instead of holding them: a preview of the page alone cannot show them. */
+function notEmbedded(pagePath: string): string[] {
+  const data = readPageData(readFileSync(pagePath, "utf8"));
+  const media = data.view.evaluation.manifest?.media ?? [];
+  return media.flatMap((x) => [x.before, x.after]).filter((n): n is string => !!n && IMAGE_EXT.includes(extOf(n)) && !data.images?.[n]);
+}
+
 function idArg(positionals: string[], usage: string): number {
   const id = Number(String(positionals[0] ?? "").replace(/^#/, ""));
   if (!Number.isInteger(id) || id < 1) throw new LrError(`Usage: ${usage}`);
@@ -255,6 +263,11 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const path = page(io, evals, e.id);
+        const heavy = notEmbedded(path);
+        if (heavy.length)
+          io.err(
+            `Too large to embed in the page: ${heavy.join(", ")}. A harness preview shows the page alone and cannot load them: crop each screenshot to what it proves, and keep it small.` + String.fromCharCode(10),
+          );
         if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path), criteria: e.criteria.map(({ id, name, question }) => ({ id, name, question })) }) + "\n");
         else
           io.out(

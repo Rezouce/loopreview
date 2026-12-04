@@ -26,7 +26,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "intent",
     name: "Does the job",
-    judges: ["proof", "check", "note", "file"],
+    judges: ["proof", "check", "change", "note", "file"],
     question: "Does the code do what it is supposed to do?",
     guide: `Compare the change with the stated intent (feature, bug fix…) and the owner's proofs.
 - List what the intent asks for, and find where the change does each thing. A requirement with no code is a finding with part null.
@@ -37,7 +37,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "quality",
     name: "Code quality",
-    judges: ["decision", "diagram", "note", "file"],
+    judges: ["change", "diagram", "note", "file"],
     question: "Is the code understandable, well structured and in line with best practices?",
     guide: `Read the changed code as its next maintainer.
 - Names say what things are; functions do one thing and stay short; comments explain why, not what.
@@ -49,12 +49,12 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "approach",
     name: "Best approach",
-    judges: ["decision", "diagram", "note", "file"],
+    judges: ["change", "diagram", "note", "file"],
     question: "Is this the best implementation we could have made?",
     guide: `Ask whether a simpler, more robust or more efficient way reaches the same result.
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job.
 - Look at the data structures, the algorithms and their cost on realistic sizes; the number of moving parts; what the design makes hard later.
-- Judge the owner's decisions: is the choice right, and does the reason hold?
+- Judge the choices the owner explains in its changes: is the choice right, and does the reason hold?
 - A part scores low only when a clearly better approach exists: name it, and say what it gains.`,
   },
   {
@@ -303,13 +303,6 @@ export type DiagramKind = "data" | "flow" | "states";
 export type FlowNodeType = "step" | "decision" | "external" | "human";
 export type FlowEdgeType = "next" | "branch" | "back";
 
-export interface ManifestDecision {
-  id: string;
-  title: string;
-  text: string;
-  options: string[];
-  choice: string | null;
-}
 
 export interface ManifestRisk {
   id: string;
@@ -373,13 +366,21 @@ export interface ManifestDiagram {
   edges: DiagramEdge[];
 }
 
-/** One thing the change does, as the owner tells it: a behaviour added, changed or removed. */
+/**
+ * One thing the change does, as the owner tells it: a behaviour added, changed or removed, and the
+ * choice made for it when there was one to make.
+ */
 export interface ManifestChange {
+  id: string;
   title: string;
+  /** What it does and, for a choice, why: a sentence or two. */
   text: string;
   kind: "added" | "changed" | "removed";
   /** The files where it happens, relative to the repository. */
   files: string[];
+  /** The ways it could have been done, when there was a choice; choice is the one taken. */
+  options: string[];
+  choice: string | null;
 }
 
 /** Anything else that helps to judge the work: a measure, a constraint, a rollout plan… */
@@ -443,9 +444,8 @@ export interface Manifest {
   version: 1;
   task: string;
   ticket: string | null;
-  /** What the change does, one entry per behaviour: the first thing a reader of the page sees. */
+  /** What the change does, one entry per behaviour, with the choices made for it. */
   changes: ManifestChange[];
-  decisions: ManifestDecision[];
   risks: ManifestRisk[];
   /** At least one: what shows at a glance that the change works. Shown first, judged by "Does the job". */
   proofs: ManifestProof[];
@@ -461,7 +461,7 @@ export interface Manifest {
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = ["decision", "risk", "proof", "check", "diagram", "note", "file"] as const;
+export const CONTEXT_KINDS = ["change", "risk", "proof", "check", "diagram", "note", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
 /** An agent's score of a manifest item: a decision well taken, a proof that shows what it says… */

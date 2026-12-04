@@ -26,7 +26,7 @@ criterion is judged against it.
 Who wrote the branch, an agent or a person. They may give a manifest with it.
 
 **Manifest**:
-What the owner provides besides the code to judge the work: the task, decisions, risks, proofs,
+What the owner provides besides the code to judge the work: the task, the changes with their choices, risks, proofs,
 checks, screenshots, diagrams, notes and documents. Agents check it against the code
 and score each of its items.
 _Avoid_: brief, description

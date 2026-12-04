@@ -7,7 +7,7 @@ import { ALL_CRITERIA, GOOD_SCORE, partScore, type Lens, type Note } from "../sr
 import { diagramSVG } from "./diagram.ts";
 import { badge, critName, esc } from "./util.ts";
 
-const text = (s: string) => (s ? `<div class="mtext">${esc(s).replace(/\n/g, "<br>")}</div>` : "");
+export const text = (s: string) => (s ? `<div class="mtext">${esc(s).replace(/\n/g, "<br>")}</div>` : "");
 
 export interface ManifestView {
   notes: Map<string, Note[]>;
@@ -22,21 +22,24 @@ function agentNotes(list: Note[]): string {
   return shown.length ? `<div class="mnotes">${shown.map((n) => `<div class="note">${badge(n.score, "s")}<span class="chip">${esc(critName(n.criterion))}</span>${esc(n.note)}</div>`).join("")}</div>` : "";
 }
 
-/** One item: its score under the lens, its title, and its body with the agents' notes, folded unless it scores low. */
-function item(v: ManifestView, key: string, title: string, tags: string, body: string): string {
+/** One item: its score under the lens, its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
+export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = ""): string {
   const list = (v.notes.get(key) ?? []).filter((n) => v.lens === ALL_CRITERIA || n.criterion === v.lens);
   const score = partScore(list, ALL_CRITERIA);
   const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${badge(score, "s")}<b>${esc(title)}</b>${tags}</summary>
+    <summary>${lead}${badge(score, "s")}<b>${esc(title)}</b>${tags}</summary>
     <div class="mbody">${body}${agentNotes(list)}</div></details>`;
 }
 
-const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
+export const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
 
 function mediaFile(v: ManifestView, name: string, alt: string): string {
   const url = esc(v.fileUrl(name));
-  const img = `<img src="${url}" alt="${esc(alt)}" loading="lazy">`;
+  // A screenshot too large to inline sits next to the page, in files/: a harness preview that shows the page alone cannot load it, so the page says so.
+  const img = url.startsWith("data:")
+    ? `<img src="${url}" alt="${esc(alt)}" loading="lazy">`
+    : `<img src="${url}" alt="${esc(alt)}" loading="lazy" onerror="this.classList.add('broken')"><span class="mmissing mut">${esc(name)} is too large to embed in the page: open the page in a browser to see it.</span>`;
   // A browser opens no data URL in a tab: an inlined screenshot is not a link.
   return IMAGE_EXT.includes(extOf(name))
     ? url.startsWith("data:") ? img : `<a href="${url}" target="_blank" rel="noopener">${img}</a>`
@@ -94,28 +97,13 @@ export function proofsHTML(m: Manifest | null, v: ManifestView, state: ProofStat
 }
 
 /**
- * The rest of the manifest, folded under the change: its decisions, risks, screenshots, diagrams,
+ * The rest of the manifest, folded at the bottom: its risks, screenshots, diagrams,
  * notes and files. "" when the owner gave none.
  */
 export function ownerExtrasHTML(m: Manifest, v: ManifestView): string {
   const sections: [string, string, number][] = [];
   const add = (title: string, html: string, n: number) => html && sections.push([title, html, n]);
 
-  add(
-    "Decisions",
-    m.decisions
-      .map((d) =>
-        item(
-          v,
-          `decision:${d.id}`,
-          d.title,
-          d.choice ? `<span class="mut mchoice">→ ${esc(d.choice)}</span>` : d.options.length ? tag("open") : "",
-          `${text(d.text)}${d.options.length ? `<ul class="mopts">${d.options.map((o) => `<li${o === d.choice ? ' class="on"' : ""}>${esc(o)}${o === d.choice ? " <span class=\"mut\">(chosen)</span>" : ""}</li>`).join("")}</ul>` : ""}`,
-        ),
-      )
-      .join(""),
-    m.decisions.length,
-  );
   add("Risks", m.risks.map((x) => item(v, `risk:${x.id}`, x.title, tag(x.level, x.level === "breaking" ? "bad" : "warn"), text(x.text))).join(""), m.risks.length);
   // The screenshots a proof shows are not shown twice.
   const media = m.media.filter((x) => !m.proofs.some((p) => p.kind === "media" && p.media === x.id));

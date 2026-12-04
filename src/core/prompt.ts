@@ -77,14 +77,13 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   const out: string[] = [];
   const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
   if (m.ticket) out.push(`Ticket: ${m.ticket}`);
-  section(
-    "What the owner says the change does",
-    (m.changes ?? []).map((c) => `- ${c.kind}: ${c.title}${c.text ? `. ${c.text}` : ""}${c.files.length ? ` (${c.files.join(", ")})` : ""}`),
-  );
   section("Proofs that the change works", m.proofs.map(proofText));
   section(
-    "Decisions the owner took",
-    m.decisions.map((d) => `- decision:${d.id}: ${d.title}${block(d.text)}${d.options.length ? `\n  Options: ${d.options.join(" | ")}.` : ""}${d.choice ? ` Chosen: ${d.choice}.` : d.options.length ? " No choice made yet." : ""}`),
+    "What the owner says the change does, and the choices made",
+    m.changes.map(
+      (c) =>
+        `- change:${c.id} (${c.kind}): ${c.title}${block(c.text)}${c.files.length ? `\n  Files: ${c.files.join(", ")}.` : ""}${c.options.length ? `\n  Options: ${c.options.join(" | ")}.` : ""}${c.choice ? ` Chosen: ${c.choice}.` : c.options.length ? " No choice made yet." : ""}`,
+    ),
   );
   section("Risks the owner sees", m.risks.map((x) => `- risk:${x.id} (${x.level}): ${x.title}${block(x.text)}`));
   section("Project checks the owner ran", m.checks.map((c) => `- check:${c.name}: ${c.result}${c.summary ? ` (${c.summary})` : ""}${c.command ? `\n  Command: ${c.command}` : ""}${c.output ? `\n  Output:${block(c.output)}` : ""}`));
@@ -336,12 +335,12 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
   const questions = [
     has("proof") && "does the proof show what it claims, and that the change works",
     has("check") && "is the check believable",
-    has("decision") && "is the decision right",
+    has("change") && "does the code do what the change says, and is the choice right",
     has("diagram") && "is the diagram true to the code",
     has("risk") && "is the risk real, and handled",
     (has("note") || has("file")) && "is the note or the document right",
   ].filter(Boolean);
-  return `a score for each of these items of the owner's (${items.join(", ")}), through your criteria, with a note: ${questions.join("; ")}. A false claim scores low. Return one entry per assignment below.\n\n${assignments.join("\n")}`;
+  return `a score for each of these items of the owner's (${items.join(", ")}), through your criteria, with a note of one sentence: ${questions.join("; ")}. A false claim scores low. Return one entry per assignment below.\n\n${assignments.join("\n")}`;
 }
 
 function returnSection(crits: Criterion[], ids: string[], context: string, mine: OwnerResponse[]): string {
@@ -349,7 +348,7 @@ function returnSection(crits: Criterion[], ids: string[], context: string, mine:
   return section(
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: the main problem, or that there is none. Not what you read or ran.
-- \`parts\`: one entry for EVERY part below (${ids.length} parts: ${ids.join(", ") || "none"}), with a score for each of your criteria. \`note\` says in one or two sentences why the score is below 10; leave it empty for a 10.
+- \`parts\`: one entry for EVERY part below (${ids.length} parts: ${ids.join(", ") || "none"}), with a score for each of your criteria. \`note\` says in one sentence why the score is below 10; leave it empty for a 10.
 - \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"); \`detail\`: what goes wrong and in which case, in two or three sentences; \`fix\`: what to do instead, in one sentence. A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdicts}

@@ -44,7 +44,7 @@ The file's name is the criterion's id (`docs.md` is `docs`):
 ---
 name: Documented
 question: Is the change documented where users look?
-# The manifest items it scores: decision, risk, proof, check, diagram, note, file.
+# The manifest items it scores: change, risk, proof, check, diagram, note, file.
 judges: proof, note
 order: 8
 ---
@@ -93,7 +93,7 @@ owner: a JSON file with what is not code. It must hold at least one **proof** th
 glance that the change works: a before/after screenshot, a test red on the base and green on the
 branch, or a command and its output. The proofs, with the project checks on one line, open the
 evaluation under "Verification", each with the verdict of the agent on "Does the job". The rest is
-optional: the task and its ticket, the decisions taken and why, the risks they see, screenshots
+optional: the task and its ticket, what the change does with the choices made and why, the risks they see, screenshots
 and videos, diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF).
 
 ```sh
@@ -104,7 +104,7 @@ lr help manifest                             # the format, with an example
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
 scores the items of its role only: the proofs go to "Does the job" (which replays them when it
-can), the checks to it, "No regressions" and "Tested", the decisions and diagrams to "Best
+can), the checks to it, "No regressions" and "Tested", the changes to it too, the changes and diagrams to "Best
 approach" and "Code quality", the risks to "No new bugs", "No regressions" and "Security", the
 notes and documents to all.
 
@@ -126,10 +126,10 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **What it does**: the task, what the change does (the owner's `changes`, or the commits), and
-  whether it works: each proof with the verdict of the agents that judge it, and the project
-  checks. The rest of the manifest (decisions, risks, diagrams, notes, files) is folded below. The
-  page opens on this tab until a review has run.
+- **What it does**: the task; the verifications, each proof with the verdict of the agents
+  that judge it, and the project checks; what the change does (the owner's `changes` with the
+  choices made, or the commits), folded; the rest of the manifest (risks, diagrams, notes,
+  files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
   and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
   its score, criterion and problem that opens the Code where it is; the fixes of the previous

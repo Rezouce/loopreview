@@ -140,7 +140,7 @@ describe("lr", () => {
   it("prints its usage", async () => {
     setUp();
     expect((await lr("help")).out).toContain("lr brief <id>");
-    expect((await lr("help", "manifest")).out).toContain('"decisions"');
+    expect((await lr("help", "manifest")).out).toContain('"changes"');
     expect((await lr("nope")).code).toBe(2);
   });
 });

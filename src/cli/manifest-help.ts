@@ -17,15 +17,11 @@ id get one (d1, r1, p1…). Text fields accept several lines.
   "task": "What the change must do: the feature, the bug it fixes, the acceptance criteria.",
   "ticket": "https://tracker.example/ABC-12",
   "changes": [
-    { "kind": "added", "title": "Readers can comment under an article",
-      "text": "The form posts the comment; the list shows the newest last.",
-      "files": ["src/comments.ts", "src/article.tsx"] },
+    { "id": "comment", "kind": "added", "title": "Readers can comment under an article",
+      "text": "Shown oldest first: newest first breaks the reading order of a discussion.",
+      "files": ["src/comments.ts", "src/article.tsx"],
+      "options": ["Oldest first", "Newest first"], "choice": "Oldest first" },
     { "kind": "removed", "title": "The legacy_id column is gone", "files": ["db/migrate/012.sql"] }
-  ],
-  "decisions": [
-    { "id": "order", "title": "Comments are shown oldest first",
-      "text": "Newest first suits long threads, but breaks the reading order of a discussion.",
-      "options": ["Oldest first", "Newest first"], "choice": "Oldest first" }
   ],
   "risks": [
     { "id": "drop", "level": "breaking", "title": "The migration drops legacy_id",
@@ -96,15 +92,15 @@ refuses it otherwise):
                and closed for good.
 
 Who judges what: the proofs go to "Does the job", the checks to it and "No regressions",
-decisions and diagrams to "Best approach" and "Code quality", risks to "No new bugs",
+changes to "Does the job", changes and diagrams to "Best approach" and "Code quality", risks to "No new bugs",
 "No regressions" and "Security"; notes and files to every agent.
 
 Fields:
   task         text, what the change must do (fills the evaluation's intent)
   ticket       a link or a reference
-  changes[]    what the change does, one per behaviour, shown first on the page: title (or
-               text), text, kind: added | changed | removed, files (paths in the repository)
-  decisions[]  text (required), id, title, options (list), choice (one of the options)
+  changes[]    what the change does, one per behaviour: title (required), id, text (what it
+               does, and why when it was a choice), kind: added | changed | removed, files
+               (paths in the repository), options (list), choice (one of the options)
   risks[]      text (required), id, title, level: risk | unsure | breaking
   proofs[]     at least one: title (required), id, kind:
                  test     test { path, name }, base and head { result: pass | fail, output }
@@ -121,6 +117,7 @@ Fields:
   notes[]      text (required), id, title: anything else that helps to judge the work
   files[]      path (required), id, title, caption: any document (spec, log, PDF…)
 
-Outputs are excerpts of 4000 characters at most; lists hold 30 items at most (responses have no
+The page is read at a glance: titles hold 80 characters at most; a change's text, a risk and a
+caption 300; the task 1000. Outputs are excerpts of 4000 characters at most; lists hold 30 items at most (responses have no
 limit); files 50 MB at most.
 `;

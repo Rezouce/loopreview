@@ -14,7 +14,6 @@ import type {
   Manifest,
   ManifestChange,
   ManifestCheck,
-  ManifestDecision,
   ManifestDiagram,
   ManifestFile,
   ManifestMedia,
@@ -29,6 +28,10 @@ import { FINDING_ID } from "./model.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
+/** What the page shows at a glance stays short: a title in a few words, a text in a sentence or two, the task in a few lines. */
+export const TITLE_MAX = 80;
+export const SHORT_MAX = 300;
+export const TASK_MAX = 1000;
 export const LIST_MAX = 30;
 export const MEDIA_EXT = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"];
 export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -59,7 +62,7 @@ class Reader {
       return "";
     }
     const max = opts.max ?? TEXT_MAX;
-    if (v.length > max) this.fail(`${path}.${key}`, `is longer than ${max} characters`);
+    if (v.length > max) this.fail(`${path}.${key}`, `is longer than ${max} characters${max <= TASK_MAX ? ": the page is read at a glance, say it shorter" : ""}`);
     return v.trim();
   }
   oneOf<T extends string>(o: Obj, key: string, path: string, allowed: readonly T[], fallback: T | null): T | null {
@@ -142,28 +145,30 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  const known = new Set(["version", "task", "verification", "components", "ticket", "changes", "decisions", "risks", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
-  for (const k of Object.keys(raw)) if (!known.has(k)) r.fail(k, `unknown field (known: ${[...known].join(", ")})`);
+  const known = new Set(["version", "task", "verification", "components", "ticket", "changes", "risks", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
+  for (const k of Object.keys(raw))
+    if (k === "decisions") r.fail(k, "are part of changes now: give the change its text (what and why), options and choice");
+    else if (!known.has(k)) r.fail(k, `unknown field (known: ${[...known].join(", ")})`);
 
   const changes: ManifestChange[] = r.list(raw, "changes").map((o, i) => {
     const path = `changes[${i}]`;
-    const text = r.str(o, "text", path);
-    const title = r.str(o, "title", path, { max: 200 }) || firstSentence(text);
-    if (!title) r.fail(path, "needs a title or a text");
-    return { title, text: title === text ? "" : text, kind: r.oneOf(o, "kind", path, ["added", "changed", "removed"] as const, "changed")!, files: r.strings(o, "files", path) };
-  });
-  const decisions: ManifestDecision[] = r.list(raw, "decisions").map((o, i) => {
-    const path = `decisions[${i}]`;
-    const text = r.str(o, "text", path, { required: true });
     const options = r.strings(o, "options", path);
-    const choice = r.str(o, "choice", path) || null;
+    const choice = r.str(o, "choice", path, { max: TITLE_MAX }) || null;
     if (choice && options.length && !options.includes(choice)) r.fail(`${path}.choice`, "must be one of the options");
-    return { id: r.id(o, path, "d", i), title: r.str(o, "title", path, { max: 200 }) || firstSentence(text), text, options, choice };
+    return {
+      id: r.id(o, path, "c", i),
+      title: r.str(o, "title", path, { required: true, max: TITLE_MAX }),
+      text: r.str(o, "text", path, { max: SHORT_MAX }),
+      kind: r.oneOf(o, "kind", path, ["added", "changed", "removed"] as const, "changed")!,
+      files: r.strings(o, "files", path),
+      options,
+      choice,
+    };
   });
   const risks: ManifestRisk[] = r.list(raw, "risks").map((o, i) => {
     const path = `risks[${i}]`;
-    const text = r.str(o, "text", path, { required: true });
-    return { id: r.id(o, path, "r", i), title: r.str(o, "title", path, { max: 200 }) || firstSentence(text), text, level: r.oneOf(o, "level", path, RISK_LEVELS, "risk")! };
+    const text = r.str(o, "text", path, { required: true, max: SHORT_MAX });
+    return { id: r.id(o, path, "r", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || firstSentence(text, TITLE_MAX), text, level: r.oneOf(o, "level", path, RISK_LEVELS, "risk")! };
   });
   const media: ManifestMedia[] = r.list(raw, "media").map((o, i) => {
     const path = `media[${i}]`;
@@ -172,10 +177,10 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     if (!before && !after) r.fail(path, "needs before and/or after");
     for (const [k, v] of [["before", before], ["after", after]] as const)
       if (v && !MEDIA_EXT.includes(extOf(v))) r.fail(`${path}.${k}`, `must be one of: ${MEDIA_EXT.join(", ")}`);
-    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { required: true, max: 200 }), caption: r.str(o, "caption", path), before, after };
+    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
   });
   const proof = (o: Obj, path: string, id: string): ManifestProof => {
-    const base = { id, title: r.str(o, "title", path, { required: true, max: 200 }) };
+    const base = { id, title: r.str(o, "title", path, { required: true, max: TITLE_MAX }) };
     const kind = r.oneOf(o, "kind", path, ["media", "test", "command"] as const, "command")!;
     if (kind === "media") {
       const m = r.str(o, "media", path, { required: true });
@@ -191,7 +196,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     return { ...base, kind, command: r.str(o, "command", path, { required: true }), output: r.str(o, "output", path, { max: OUTPUT_MAX }) };
   };
   if (raw.verification !== undefined) r.fail("verification", "is now the proofs list: move it to proofs");
-  if (raw.components !== undefined) r.fail("components", "components were removed: say what the design is in decisions and diagrams");
+  if (raw.components !== undefined) r.fail("components", "components were removed: say what the design is in changes and diagrams");
   const proofs: ManifestProof[] = r.list(raw, "proofs").map((o, i) => proof(o, `proofs[${i}]`, r.id(o, `proofs[${i}]`, "p", i)));
   if (!proofs.length && !r.issues.some((i) => i.path === "proofs")) r.fail("proofs", PROOFS_REQUIRED);
   const names = new Set<string>();
@@ -200,7 +205,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     const name = r.str(o, "name", path, { required: true, max: 100 });
     if (names.has(name)) r.fail(`${path}.name`, `"${name}" is used twice`);
     names.add(name);
-    return { name, command: r.str(o, "command", path), result: r.oneOf(o, "result", path, ["pass", "fail"], "pass")!, summary: r.str(o, "summary", path, { max: 200 }), output: r.str(o, "output", path, { max: OUTPUT_MAX }) };
+    return { name, command: r.str(o, "command", path), result: r.oneOf(o, "result", path, ["pass", "fail"], "pass")!, summary: r.str(o, "summary", path, { max: TITLE_MAX }), output: r.str(o, "output", path, { max: OUTPUT_MAX }) };
   });
   const diagrams: ManifestDiagram[] = r.list(raw, "diagrams").map((o, i) => {
     const path = `diagrams[${i}]`;
@@ -229,17 +234,17 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       for (const [k, v] of [["from", from], ["to", to]] as const) if (v && !ids.has(v)) r.fail(`${ep}.${k}`, `no node has the id "${v}"`);
       return { from, to, label: r.str(e, "label", ep, { max: 60 }), status: r.oneOf(e, "status", ep, STATUS, "unchanged")!, type: kind === "flow" ? r.oneOf(e, "type", ep, FLOW_EDGES, "next") : null };
     });
-    return { id: r.id(o, path, "g", i), title: r.str(o, "title", path, { required: true, max: 200 }), description: r.str(o, "description", path), kind, nodes, edges };
+    return { id: r.id(o, path, "g", i), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), description: r.str(o, "description", path), kind, nodes, edges };
   });
   const notes: ManifestNote[] = r.list(raw, "notes").map((o, i) => {
     const path = `notes[${i}]`;
     const text = r.str(o, "text", path, { required: true });
-    return { id: r.id(o, path, "n", i), title: r.str(o, "title", path, { max: 200 }) || firstSentence(text), text };
+    return { id: r.id(o, path, "n", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || firstSentence(text, TITLE_MAX), text };
   });
   const files: ManifestFile[] = r.list(raw, "files").map((o, i) => {
     const path = `files[${i}]`;
     const p = r.str(o, "path", path, { required: true });
-    return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: 200 }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path), path: p };
+    return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
   });
 
   // As many responses as the previous round left points: no limit. One response may answer
@@ -263,9 +268,9 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   for (const c of declined) if (!/^C\d+$/.test(c)) r.fail("declined", `"${c}" is not a contestation number, such as C2`);
   if (new Set(declined).size !== declined.length) r.fail("declined", "lists a contestation twice");
 
-  const task = r.str(raw, "task", "", { max: 8000 });
+  const task = r.str(raw, "task", "", { max: TASK_MAX });
   const ticket = r.str(raw, "ticket", "", { max: 500 }) || null;
-  const manifest: Manifest = { version: 1, task, ticket, changes, decisions, risks, proofs, checks, media, diagrams, notes, files, responses, declined };
+  const manifest: Manifest = { version: 1, task, ticket, changes, risks, proofs, checks, media, diagrams, notes, files, responses, declined };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
@@ -288,7 +293,7 @@ export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: 
   const all = [
     ...m.proofs.map((p) => ({ item: `proof:${p.id}`, title: p.title })),
     ...m.checks.map((c) => ({ item: `check:${c.name}`, title: c.name })),
-    ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.title })),
+    ...m.changes.map((c) => ({ item: `change:${c.id}`, title: c.title })),
     ...m.risks.map((x) => ({ item: `risk:${x.id}`, title: x.title })),
     ...m.diagrams.map((d) => ({ item: `diagram:${d.id}`, title: d.title })),
     ...m.notes.map((n) => ({ item: `note:${n.id}`, title: n.title })),
@@ -309,5 +314,26 @@ export function mapPaths(m: Manifest, to: (path: string) => string): Manifest {
     ...m,
     media: m.media.map((x) => ({ ...x, before: x.before && to(x.before), after: x.after && to(x.after) })),
     files: m.files.map((f) => ({ ...f, path: to(f.path) })),
+  };
+}
+
+type LegacyManifest = Omit<Manifest, "changes"> & {
+  changes?: Partial<ManifestChange>[];
+  decisions?: { id: string; title: string; text: string; options?: string[]; choice?: string | null }[];
+};
+
+/**
+ * A manifest as an evaluation stored it, in today's shape: older ones had no changes, or changes
+ * without their choices, and decisions apart.
+ */
+export function upgradeManifest(stored: Manifest | null | undefined): Manifest | null {
+  if (!stored) return null;
+  const { decisions = [], changes = [], ...rest } = stored as LegacyManifest;
+  return {
+    ...rest,
+    changes: [
+      ...changes.map((c, i) => ({ id: c.id ?? `c${i + 1}`, title: c.title ?? "", text: c.text ?? "", kind: c.kind ?? "changed", files: c.files ?? [], options: c.options ?? [], choice: c.choice ?? null })),
+      ...decisions.map((d) => ({ id: d.id, title: d.title, text: d.text, kind: "changed" as const, files: [], options: d.options ?? [], choice: d.choice ?? null })),
+    ],
   };
 }

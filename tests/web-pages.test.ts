@@ -175,22 +175,25 @@ describe("the What it does tab", () => {
     expect(html).toMatch(/lbl r">base · fails<\/div><pre>expected throw<\/pre>.*lbl g">branch · passes<\/div><pre>1 passed<\/pre>/s);
   });
 
-  it("lists what the change does, each file linked to its code, or the commits when the owner said nothing", () => {
+  it("lists what the change does folded to titles, each with its choice, files and score, or the commits when the owner said nothing", () => {
     const v = (changes: unknown[]) =>
       ({
         evaluation: { manifest: { changes } },
         files: [{ path: "src/a.ts", parts: [{ id: "P3" }] }],
         commits: [{ sha: "abcdef0123", subject: "Add <it>" }],
       }) as unknown as EvaluationView;
-    const html = changesHTML(v([{ kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts", "README.md"] }]));
-    expect(html).toContain('title="added">+</span>');
-    expect(html).toContain("<b>Refuses a bad round</b>");
-    expect(html).toContain('<a href="#code/P3" title="src/a.ts">a.ts</a>');
-    expect(html).toContain('<span title="README.md">README.md</span>');
-    const none = changesHTML(v([]));
+    const change = { id: "gate", kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts", "README.md"], options: ["Refuse", "Warn"], choice: "Refuse" };
+    const html = changesHTML(v([change]), view());
+    expect(html).toMatch(/<details class="mitem" data-item="change:gate">\s*<summary><span class="ic add" title="added">\+<\/span>.*<b>Refuses a bad round<\/b><\/summary>/);
+    expect(html).toContain('<li class="on">Refuse <span class="mut">(chosen)</span></li><li>Warn</li>');
+    expect(html).toContain('<a href="#code/P3">src/a.ts</a> · <span>README.md</span>');
+    // An agent that scores it low opens it.
+    const judged = changesHTML(v([change]), view([["change:gate", [{ agent: "a1", criterion: "approach", score: 5, note: "Warn is enough." }]]]));
+    expect(judged).toContain('data-item="change:gate" open');
+    expect(judged).toContain("Warn is enough.");
+    const none = changesHTML(v([]), view());
     expect(none).toContain("did not say what the change does");
-    expect(none).toContain("<b>Add &lt;it&gt;</b>");
-    expect(none).toContain("abcdef0");
+    expect(none).toContain("abcdef0</span> Add &lt;it&gt;");
   });
 });
 

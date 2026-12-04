@@ -25,7 +25,7 @@ import {
   type PriorEvaluation,
   type RunnerId,
 } from "./model.ts";
-import { contextItems, formatIssues, manifestPaths, mapPaths, validateManifest } from "./manifest.ts";
+import { contextItems, formatIssues, manifestPaths, mapPaths, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
 import { branchName, openPoints, resolveRound, type OpenPoint, type Round } from "./rounds.ts";
 import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
@@ -150,7 +150,7 @@ export class Evals {
   find(id: number): Evaluation | null {
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"));
     if (!spec) return null;
-    return { ...spec, criteria: spec.criteria ?? DEFAULT_CRITERIA, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
+    return { ...spec, manifest: upgradeManifest(spec.manifest), criteria: spec.criteria ?? DEFAULT_CRITERIA, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
   }
 
   get(id: number): Evaluation {

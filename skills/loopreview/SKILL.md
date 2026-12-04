@@ -29,22 +29,33 @@ Write the manifest, a JSON file kept outside the repository (so you don't commit
 - `proofs` (required, at least one): what shows at a glance that the change works. Pick what a
   reader trusts in a few seconds:
   - a UI change: a before/after screenshot of each screen touched (`media` item, then a proof of
-    kind `media`), a video for a flow;
+    kind `media`), a video for a flow. Crop each one to what it proves, at the size it is read:
+    a whole page captured at full height is too large to embed, and `lr prepare` says so;
   - a bug fix: a test red on the base and green on the branch. Run it on both and paste the real
     output excerpts;
   - otherwise: a command a reader can replay and its real output.
   The agent on "Does the job" replays the proofs: a proof that does not hold scores low.
 - `task`: what the change must do, from the user's request (the feature, the bug, the acceptance
   criteria). The user reads it first, and the agents judge the code against it.
-- `changes`: what the change does, one entry per behaviour added, changed or removed, each with
-  a title a reader gets at a glance, a sentence, and its files. With the proofs, it is the first
-  tab of the page: the user should understand the change from it without reading the code.
+- `changes`: what the change does, one entry per behaviour added, changed or removed: a title,
+  a sentence on what it does (and why, when you made a choice), its files, and the `options` you
+  weighed with your `choice` when there was a choice to make. Do not list the same thing twice.
 - `checks`: the project checks you ran on the commit you evaluate, with their real result.
-- `decisions`: each choice a reviewer should know about, with why, and the options you weighed.
 - `risks`: what could break, honestly; `level` is `risk`, `unsure` or `breaking`.
 - `diagrams` for a change of more than a few files: a data model, a flow with its error paths, or
   states.
 - `notes` and `files`: anything else that helps to judge (a measure, a constraint, a spec, a log).
+
+Write for a reader in a hurry: the page is read at a glance, and `lr prepare` refuses longer
+text.
+
+- A title says one thing in a few words, 80 characters at most: "Refuses a round with an
+  unanswered point", not the whole story.
+- A change's text, a risk, a caption: one or two sentences, 300 characters at most. Say what it
+  does, not how you got there.
+- The task: the request in a few lines, 1000 characters at most; the reviewers get the rest
+  from the code.
+- No item repeats another: a proof does not restate a change, a note does not restate the task.
 
 Write only what is true: the agents check every item against the code, and a false claim scores
 low. Paths in the manifest are relative to the manifest file, and may only point inside the

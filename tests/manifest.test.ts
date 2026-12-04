@@ -2,9 +2,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
-import { contextItems, validateManifest } from "../src/core/manifest.ts";
+import { contextItems, upgradeManifest, validateManifest } from "../src/core/manifest.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
-import { DEFAULT_CRITERIA } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, type Manifest } from "../src/core/model.ts";
 import { contextNotes } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, review, type Repo } from "./helpers.ts";
 
@@ -12,7 +12,7 @@ const full = {
   version: 1,
   task: "Double f.",
   ticket: "ABC-1",
-  decisions: [{ text: "Multiply instead of shifting. Clearer.", options: ["Multiply", "Shift"], choice: "Multiply" }],
+  changes: [{ title: "Multiply instead of shifting", text: "Clearer.", options: ["Multiply", "Shift"], choice: "Multiply" }],
   risks: [{ id: "neg", level: "breaking", title: "Negative input", text: "f(-1) changes sign." }],
   proofs: [
     { id: "t", kind: "test", title: "f doubles", test: { path: "a.test.ts", name: "doubles" }, base: { result: "fail", output: "1 != 2" }, head: { result: "pass" } },
@@ -29,24 +29,24 @@ describe("validateManifest", () => {
   it("normalises a full manifest: ids and titles filled in, every field present", () => {
     const { manifest: m, issues } = validateManifest(full);
     expect(issues).toEqual([]);
-    expect(m!.decisions[0]).toEqual({ id: "d1", title: "Multiply instead of shifting.", text: "Multiply instead of shifting. Clearer.", options: ["Multiply", "Shift"], choice: "Multiply" });
+    expect(m!.changes[0]).toEqual({ id: "c1", title: "Multiply instead of shifting", text: "Clearer.", kind: "changed", files: [], options: ["Multiply", "Shift"], choice: "Multiply" });
     expect(m!.proofs[1]).toMatchObject({ id: "p2", kind: "media", media: "shot" });
     expect(m!.diagrams[0]!.nodes[0]).toMatchObject({ id: "a", label: "a", status: "unchanged", type: "decision", initial: false });
     expect(m!.files[0]).toMatchObject({ id: "f1", title: "spec.txt" });
-    expect(contextItems(m!).map((x) => x.item)).toEqual(["proof:t", "proof:p2", "check:tests", "decision:d1", "risk:neg", "diagram:flow", "note:n1", "file:f1"]);
+    expect(contextItems(m!).map((x) => x.item)).toEqual(["proof:t", "proof:p2", "check:tests", "change:c1", "risk:neg", "diagram:flow", "note:n1", "file:f1"]);
   });
 
   it("says what is wrong, with the path", () => {
     const { manifest, issues } = validateManifest({
       extra: 1,
       proofs: [{ kind: "test", title: "t" }, { kind: "media", title: "t", media: "none" }],
-      decisions: [{ options: ["a"], choice: "b" }],
+      changes: [{ options: ["a"], choice: "b" }],
       risks: [{ text: "x", level: "huge" }],
       media: [{ title: "m", before: "a.svg" }],
       diagrams: [{ title: "d", nodes: [{ id: "a" }], edges: [{ from: "a", to: "z" }] }],
     });
     expect(manifest).toBeNull();
-    expect(issues.map((i) => i.path)).toEqual(["extra", "decisions[0].text", "decisions[0].choice", "risks[0].level", "media[0].before", "proofs[0].test", "proofs[1].media", "diagrams[0].edges[0].to"]);
+    expect(issues.map((i) => i.path)).toEqual(["extra", "changes[0].choice", "changes[0].title", "risks[0].level", "media[0].before", "proofs[0].test", "proofs[1].media", "diagrams[0].edges[0].to"]);
     expect(validateManifest([]).issues[0]!.message).toMatch(/JSON object/);
     expect(validateManifest({ task: "x" }).issues).toEqual([{ path: "proofs", message: expect.stringMatching(/^needs at least one proof that shows at a glance/) }]);
     expect(validateManifest({ verification: {}, proofs: [{ title: "a", command: "b" }] }).issues).toEqual([{ path: "verification", message: "is now the proofs list: move it to proofs" }]);
@@ -55,18 +55,37 @@ describe("validateManifest", () => {
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["tests"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["check:tests", "note:n1", "file:f1"]);
   });
 
-  it("reads what the change does: a title from its text when it has none, and changed by default", () => {
+  it("reads what the change does, with the choice made, and keeps it short", () => {
+    const proofs = [{ title: "a", command: "b" }];
     const { manifest: m } = validateManifest({
-      proofs: [{ title: "a", command: "b" }],
-      changes: [{ kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts"] }, { text: "Docs updated. In two places." }],
+      proofs,
+      changes: [{ id: "gate", kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts"], options: ["Refuse", "Warn"], choice: "Refuse" }],
     });
-    expect(m!.changes).toEqual([
-      { kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts"] },
-      { kind: "changed", title: "Docs updated.", text: "Docs updated. In two places.", files: [] },
+    expect(m!.changes).toEqual([{ id: "gate", kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts"], options: ["Refuse", "Warn"], choice: "Refuse" }]);
+    // The agents read it too, as the owner's claim, and score it.
+    expect(renderManifest(m!, "/f")).toContain(
+      "### What the owner says the change does, and the choices made\n\n- change:gate (added): Refuses a bad round\n  Every point needs a response.\n  Files: src/a.ts.\n  Options: Refuse | Warn. Chosen: Refuse.",
+    );
+    const issues = (raw: object) => validateManifest({ proofs, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
+    expect(issues({ changes: [{ kind: "moved", title: "x".repeat(81), text: "y".repeat(301) }] })).toEqual([
+      "changes[0].title is longer than 80 characters: the page is read at a glance, say it shorter",
+      "changes[0].text is longer than 300 characters: the page is read at a glance, say it shorter",
+      "changes[0].kind must be one of: added, changed, removed",
     ]);
-    expect(validateManifest({ proofs: [{ title: "a", command: "b" }], changes: [{ kind: "moved" }] }).issues.map((i) => i.path)).toEqual(["changes[0]", "changes[0].kind"]);
-    // The agents read it too, as the owner's claim.
-    expect(renderManifest(m!, "/f")).toContain("### What the owner says the change does\n\n- added: Refuses a bad round. Every point needs a response. (src/a.ts)");
+    expect(issues({ task: "z".repeat(1001) })).toEqual(["task is longer than 1000 characters: the page is read at a glance, say it shorter"]);
+    expect(issues({ decisions: [] })).toEqual(["decisions are part of changes now: give the change its text (what and why), options and choice"]);
+  });
+
+  it("reads the manifest an older evaluation stored: its decisions become changes", () => {
+    const old = { proofs: [], changes: [{ title: "Gate", text: "", kind: "added", files: [] }], decisions: [{ id: "d1", title: "Refuse", text: "Why.", options: ["Refuse", "Warn"], choice: "Refuse" }] } as unknown as Manifest;
+    expect(upgradeManifest(old)).toEqual({
+      proofs: [],
+      changes: [
+        { id: "c1", title: "Gate", text: "", kind: "added", files: [], options: [], choice: null },
+        { id: "d1", title: "Refuse", text: "Why.", kind: "changed", files: [], options: ["Refuse", "Warn"], choice: "Refuse" },
+      ],
+    });
+    expect(upgradeManifest(undefined)).toBeNull();
   });
 
   it("lets one response answer the findings that report the same problem, one each", () => {
@@ -109,7 +128,7 @@ describe("an evaluation with a manifest", () => {
     expect(checkouts[0]).not.toBe(checkouts[1]);
     expect(call.prompt).toContain(join(evals.filesDir(e.id), "1-shot.png"));
     expect(call.prompt).toContain("## What the owner provides besides the code");
-    expect(call.prompt).toContain("- decision:d1: Multiply instead of shifting.");
+    expect(call.prompt).toContain("- change:c1 (changed): Multiply instead of shifting");
     expect(call.prompt).toContain("### Proofs that the change works\n\n- proof:t (test): f doubles");
     expect(call.prompt).toContain("Checking the proofs is your job");
     expect(call.prompt.split("- proof:t (test)").length).toBe(2);
@@ -117,11 +136,14 @@ describe("an evaluation with a manifest", () => {
     expect(call.prompt).toContain("On the base branch: fail");
     expect(call.prompt).toContain("node a \"a\" [unchanged, decision]");
     expect(call.prompt).toContain(join(evals.filesDir(e.id), "2-spec.txt"));
-    expect(call.prompt).toContain("`context`: a score for each of these items of the owner's (proof:t, proof:p2, check:tests, note:n1, file:f1)");
-    expect(other.prompt).toContain("(decision:d1, diagram:flow, note:n1, file:f1)");
+    expect(call.prompt).toContain("`context`: a score for each of these items of the owner's (proof:t, proof:p2, check:tests, change:c1, note:n1, file:f1)");
+    expect(other.prompt).toContain("(change:c1, diagram:flow, note:n1, file:f1)");
     const notes = contextNotes(done);
     expect(notes.get("proof:t")).toEqual([{ agent: "a1", criterion: "intent", score: 6, note: "Checked proof:t." }]);
-    expect(notes.get("decision:d1")).toEqual([{ agent: "a2", criterion: "approach", score: 6, note: "Checked decision:d1." }]);
+    expect(notes.get("change:c1")).toEqual([
+      { agent: "a1", criterion: "intent", score: 6, note: "Checked change:c1." },
+      { agent: "a2", criterion: "approach", score: 6, note: "Checked change:c1." },
+    ]);
     expect(notes.has("risk:neg")).toBe(false);
   });
 
