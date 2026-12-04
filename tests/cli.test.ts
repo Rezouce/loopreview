@@ -93,7 +93,9 @@ describe("lr", () => {
     expect(shown.out).toContain("[No new bugs] Wrong factor (P1 line 4)");
     expect(shown.out).toContain("Verification:\n  –/10  f(2) is 4");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
-    expect(JSON.parse((await lr("show", "1", "--json")).out).scores).toEqual({ bugs: 3, security: 10 });
+    const json = JSON.parse((await lr("show", "1", "--json")).out);
+    expect(json.scores).toEqual({ bugs: 3, security: 10 });
+    expect(json.findings[0]).toMatchObject({ id: "1.a1.1", agent: "a1", criterion: "bugs" });
     expect((await lr("show", "9")).code).toBe(1);
   });
 

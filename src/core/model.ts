@@ -216,6 +216,8 @@ export interface EvaluationSpec {
   responses?: OwnerResponse[];
   /** The contestations of earlier rounds the user did not refuse: closed for good. */
   settled?: SettledPoint[];
+  /** A fresh analysis: a new round 1 that answers no earlier round, and leaves them behind. */
+  fresh?: boolean;
 }
 
 export type Agent = AgentSpec & AgentRun;

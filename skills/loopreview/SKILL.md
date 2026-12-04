@@ -146,7 +146,8 @@ Then stop. Do not fix anything, and do not start another round, until the user a
 
 When the user asks for a new analysis that does not answer the previous round (a fresh start),
 run step 1 to 5 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
-its points.
+its points. Its reviewers do not get the rounds before it; the points the user closed stay
+closed.
 
 ## 6. A next round, when the user asks for one
 
@@ -156,14 +157,16 @@ its points.
 2. **The contestations the user refuses** are those they named in their request (C1, C2… of the
    previous round's page). Do not ask about the others: unnamed means accepted.
 3. **Every point the previous round left gets an answer**, whatever its score:
-   - each of its findings (`lr show <previous id> --json` has them all, with their ids);
+   - each of its findings (`lr show <previous id>` lists them all with their ids, and `--json`
+     adds their details under `findings`);
    - each fix its reviewers judged `not_fixed`;
    - each contestation the user refused: it must be fixed now, not disputed again.
 
    For each, decide whether it holds. If it does, fix it, commit, and verify the fix (run the
    test, the command). If it does not, change nothing and write why, with the evidence: the user
    will settle it. Fix only what the point is about.
-4. **Update the manifest**: one entry in `responses` per point (`finding`: its id; `status`:
+4. **Update the manifest**: one entry in `responses` per point (`finding`: its id, or the list
+   of the ids that report one problem; `status`:
    `fixed` or `disputed`; `text`: the commit and how you verified it, or the reason and the
    evidence), and the refused contestations in `declined`. Refresh the proofs and the checks
    for the new head. `lr help manifest` has the format.

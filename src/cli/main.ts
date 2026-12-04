@@ -230,7 +230,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
             `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
               (e.previous
                 ? `\nIt answers evaluation #${e.previous}: ${e.responses!.filter((r) => r.status === "fixed").length} fixed, ${e.responses!.filter((r) => r.status === "disputed").length} disputed.\n`
-                : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
+                : e.fresh
+                  ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
+                  : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
               `\nIts criteria:\n` +
               e.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `\nShow the page to the user, ask for each criterion whether to evaluate it and with which agent, then:\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
@@ -339,7 +341,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
         evals.sweep();
         const e = evals.get(id);
         const path = page(io, evals, id);
-        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e) }, null, 1) + "\n");
+        // The findings with their ids, which a next round's responses name.
+        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e) }, null, 1) + "\n");
         else printEval(e, path, io.out);
         return 0;
       }

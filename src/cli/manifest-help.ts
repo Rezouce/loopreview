@@ -71,6 +71,8 @@ refuses it otherwise):
   "responses": [
     { "finding": "4.a2.3", "status": "fixed",
       "text": "Fixed in 1a2b3c4: the parser escapes quotes; tests/parse.test.ts covers O'Brien." },
+    { "finding": ["4.a1.2", "4.a3.1"], "status": "fixed",
+      "text": "Both report the same missing check, fixed in 5d6e7f8; tests/cache.test.ts covers it." },
     { "finding": "4.a1.1", "status": "disputed",
       "text": "The cache is per request, so it cannot go stale: see src/cache.ts:12." }
   ],
@@ -78,7 +80,8 @@ refuses it otherwise):
 
   responses[]  one per point the previous round left open, no more: each of its findings (their
                ids are on its page and in lr show), each fix its reviewers judged not_fixed, and
-               each contestation the user refused. finding (required), status: fixed | disputed,
+               each contestation the user refused. finding (required): an id, or a list of the
+               ids that report one problem (it answers each); status: fixed | disputed;
                text (required): fixed, the commit and how you verified it; disputed, the reason
                and the evidence.
   declined[]   the contestations of the previous round (C1, C2… on its page) the user refused

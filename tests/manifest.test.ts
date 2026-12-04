@@ -54,6 +54,22 @@ describe("validateManifest", () => {
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["bugs"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["risk:neg", "note:n1", "file:f1"]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["tests"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["check:tests", "note:n1", "file:f1"]);
   });
+
+  it("lets one response answer the findings that report the same problem, one each", () => {
+    const proofs = [{ title: "a", command: "b" }];
+    const { manifest } = validateManifest({ proofs, responses: [{ finding: ["1.a1.2", "1.a3.1"], status: "fixed", text: "Same problem." }, { finding: "1.a2.1", status: "disputed", text: "No." }] });
+    expect(manifest!.responses).toEqual([
+      { finding: "1.a1.2", status: "fixed", text: "Same problem." },
+      { finding: "1.a3.1", status: "fixed", text: "Same problem." },
+      { finding: "1.a2.1", status: "disputed", text: "No." },
+    ]);
+    const issues = (responses: unknown) => validateManifest({ proofs, responses }).issues.map((i) => `${i.path} ${i.message}`);
+    expect(issues([{ finding: ["1.a1.1", "1.a1.2"], status: "fixed", text: "x" }, { finding: "1.a1.2", status: "fixed", text: "y" }])).toEqual(['responses[1].finding "1.a1.2" is answered twice']);
+    expect(issues([{ finding: [], status: "fixed", text: "x" }, { finding: ["1.a1.1", "x"], status: "fixed", text: "x" }])).toEqual([
+      "responses[0].finding must be a finding id, such as 4.a2.3, or a list of them",
+      "responses[1].finding must be a finding id, such as 4.a2.3, or a list of them",
+    ]);
+  });
 });
 
 describe("an evaluation with a manifest", () => {

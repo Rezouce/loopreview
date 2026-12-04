@@ -83,6 +83,40 @@ describe("rounds", () => {
     expect(readFileSync(r5!.prompt, "utf8")).toContain(`## Points the user closed\n\nThe owner disputed these points, and the user accepted the dispute: do not report them again.\n\n- ${fourthFinding} [bugs] Wrong factor`);
   });
 
+  it("find the previous round however the base is spelled, skip an abandoned one, and start again after a fresh analysis", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const round = (base: string, responses: { finding: string | string[]; status: string; text: string }[] = [], fresh = false) =>
+      evals.create({ base, head: "feature", agents, createdBy: "me", fresh, manifest: { ...MANIFEST, responses } });
+    const first = round("main");
+    review(evals, first.id);
+    const dispute = [{ finding: [`${first.id}.a1.1`], status: "disputed", text: "By design." }];
+
+    // refs/heads/main is the same target as main: round 1 must be answered.
+    expect(() => round("refs/heads/main")).toThrow(/no response to 1\.a1\.1 /);
+    // A round whose reviewer never handed in is not the previous one: the next round answers the round before it.
+    const abandoned = round("refs/heads/main", dispute);
+    expect(abandoned.previous).toBe(first.id);
+    const second = round("main", dispute);
+    expect(second.previous).toBe(first.id);
+    review(evals, second.id);
+    const third = round("main", [{ finding: `${second.id}.a1.1`, status: "fixed", text: "Fixed." }]);
+    expect(third.settled).toMatchObject([{ evaluation: second.id, contest: "C1", point: { id: `${first.id}.a1.1` } }]);
+    review(evals, third.id);
+
+    // A fresh analysis answers nothing and keeps the points the user closed; its reviewers do not get the rounds before it.
+    const fresh = round("main", [], true);
+    expect(fresh).toMatchObject({ previous: null, responses: [], fresh: true, settled: third.settled });
+    const { prompts } = review(evals, fresh.id);
+    expect(prompts[0]).not.toContain("## What earlier evaluations of this branch found");
+    expect(prompts[0]).toContain("## Points the user closed");
+    // The round after it answers the fresh analysis, and its reviewers get it alone as history.
+    expect(() => round("main", [{ finding: `${third.id}.a1.1`, status: "fixed", text: "x" }])).toThrow(`no response to ${fresh.id}.a1.1 `);
+    const next = round("main", [{ finding: `${fresh.id}.a1.1`, status: "fixed", text: "Fixed." }]);
+    expect(next.previous).toBe(fresh.id);
+    expect(evals.prior(next).map((p) => p.id)).toEqual([fresh.id]);
+  });
+
   it("let the manifest hold as many responses as there are points", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);

@@ -234,17 +234,22 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: 200 }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path), path: p };
   });
 
-  // As many responses as the previous round left points: no limit.
+  // As many responses as the previous round left points: no limit. One response may answer
+  // several findings (the same problem found by several reviewers): it stands for one each.
   const answered = new Set<string>();
-  const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).map((o, i) => {
+  const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).flatMap((o, i) => {
     const path = `responses[${i}]`;
-    const finding = r.str(o, "finding", path, { required: true, max: 40 });
-    if (finding && !FINDING_ID.test(finding)) r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3");
-    if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
-    answered.add(finding);
+    const ids = Array.isArray(o.finding) ? o.finding : [o.finding];
+    if (!ids.length || ids.some((id) => typeof id !== "string" || !FINDING_ID.test(id)))
+      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, or a list of them");
     const status = r.oneOf(o, "status", path, ["fixed", "disputed"] as const, null);
     if (!status) r.fail(`${path}.status`, "is required: fixed or disputed");
-    return { finding, status: status ?? "fixed", text: r.str(o, "text", path, { required: true }) };
+    const text = r.str(o, "text", path, { required: true });
+    return ids.filter((id): id is string => typeof id === "string").map((finding) => {
+      if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
+      answered.add(finding);
+      return { finding, status: status ?? "fixed", text };
+    });
   });
   const declined = r.strings(raw, "declined", "");
   for (const c of declined) if (!/^C\d+$/.test(c)) r.fail("declined", `"${c}" is not a contestation number, such as C2`);

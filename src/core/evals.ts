@@ -22,15 +22,14 @@ import {
   type Evaluation,
   type EvaluationSpec,
   type EvaluationView,
-  type FindingSnapshot,
   type Manifest,
-  type OwnerResponse,
   type PriorEvaluation,
   type RunnerId,
 } from "./model.ts";
 import { contextItems, formatIssues, manifestPaths, mapPaths, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
-import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize, verdicts } from "./scores.ts";
+import { branchName, openPoints, resolveRound, type OpenPoint, type Round } from "./rounds.ts";
+import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
 export interface NewAgent {
@@ -201,6 +200,7 @@ export class Evals {
       criteria,
       manifest: this.storeManifest(id, manifest.manifest, manifest.sources),
       ...round,
+      ...(input.fresh ? { fresh: true } : {}),
     };
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
@@ -258,77 +258,36 @@ ${formatIssues(issues)}`);
   }
 
   /**
-   * The previous round of a branch: its latest evaluation against the same base whose reviewers
-   * all handed in their result. None for a detached HEAD, whose evaluations may be unrelated work.
+   * The evaluations of a branch against a target, oldest first, from its latest fresh analysis
+   * on (the rounds before it are left behind). None for a detached HEAD, whose evaluations may be
+   * unrelated work.
    */
-  previous(head: string, base: string, before = Number.MAX_SAFE_INTEGER): Evaluation | null {
-    if (!g.revParse(this.root, `refs/heads/${head}`)) return null;
-    const done = this.list().filter((x) => x.id < before && x.head === head && x.base === base && x.agents.length > 0 && x.agents.every((a) => a.status === "done"));
-    return done.sort((a, b) => b.id - a.id)[0] ?? null;
+  private history(head: string, base: string, before: number): Evaluation[] {
+    if (!g.revParse(this.root, `refs/heads/${head}`)) return [];
+    const target = branchName(base);
+    const all = this.list()
+      .filter((x) => x.id < before && x.head === head && branchName(x.base) === target)
+      .sort((a, b) => a.id - b.id);
+    return all.slice(Math.max(0, all.findLastIndex((x) => x.fresh)));
   }
 
-  /**
-   * The points a round leaves to the next one: its findings, the fixes its reviewers did not
-   * accept, and the contestations the user refused (`declined`, by their number on its page).
-   */
-  openPoints(prev: Evaluation, declined: string[] = []): { point: FindingSnapshot; reason: OwnerResponse["reason"] }[] {
-    const where = this.whereIn(prev);
-    const contests = (prev.responses ?? []).filter((r) => r.contest);
-    for (const c of declined)
-      if (!contests.some((r) => r.contest === c))
-        throw new LrError(`Evaluation #${prev.id} has no contestation ${c}${contests.length ? ` (its contestations: ${contests.map((r) => r.contest).join(", ")})` : ""}.`);
-    const judged = verdicts(prev);
-    return [
-      ...allFindings(prev).map((f) => ({
-        point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, where: where(f.part, f.lineStart, f.lineEnd) },
-        reason: "finding" as const,
-      })),
-      ...(prev.responses ?? []).flatMap((r): { point: FindingSnapshot; reason: OwnerResponse["reason"] }[] =>
-        r.status === "fixed" && judged.get(r.finding)?.some((v) => v.verdict === "not_fixed")
-          ? [{ point: r.point, reason: "not_fixed" }]
-          : r.contest && declined.includes(r.contest)
-            ? [{ point: r.point, reason: "declined" }]
-            : [],
-      ),
-    ];
+  /** The previous round of a branch: its latest evaluation whose reviewers all handed in their result. */
+  previous(head: string, base: string, before = Number.MAX_SAFE_INTEGER): Evaluation | null {
+    return this.history(head, base, before).findLast((x) => x.agents.length > 0 && x.agents.every((a) => a.status === "done")) ?? null;
+  }
+
+  /** The points a round leaves to the next one (see rounds.ts). */
+  openPoints(prev: Evaluation, declined: string[] = []): OpenPoint[] {
+    return openPoints(prev, declined, this.whereIn(prev));
   }
 
   /**
    * Checks that the manifest answers every point the previous round left, and resolves the
    * answers: what the new evaluation stores (none on a first round).
    */
-  private answer(head: string, base: string, m: Manifest, fresh: boolean): Pick<EvaluationSpec, "previous" | "responses" | "settled"> {
-    const prev = fresh ? null : this.previous(head, base);
-    if (!prev) {
-      if (m.responses.length || m.declined.length)
-        throw new LrError(
-          fresh
-            ? "A fresh analysis answers no earlier round: remove responses and declined from the manifest."
-            : "This is the first round of this branch: there is no earlier finding to respond to. Remove responses and declined from the manifest.",
-        );
-      return { previous: null, responses: [], settled: [] };
-    }
-    const open = this.openPoints(prev, m.declined);
-    const given = new Map(m.responses.map((r) => [r.finding, r] as const));
-    const line = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${p.where})`;
-    const issues = [
-      ...open.filter((o) => !given.has(o.point.id)).map((o) => `no response to ${line(o.point)}${o.reason === "declined" ? ": the user refused its contestation, fix it" : o.reason === "not_fixed" ? ": the reviewers judged its fix insufficient" : ""}`),
-      ...m.responses.filter((r) => !open.some((o) => o.point.id === r.finding)).map((r) => `${r.finding} is not a point evaluation #${prev.id} left open`),
-      ...open.filter((o) => o.reason === "declined" && given.get(o.point.id)?.status === "disputed").map((o) => `${o.point.id}: the user refused its contestation, so it must be fixed, not disputed again`),
-    ];
-    if (issues.length)
-      throw new LrError(`Evaluation #${prev.id} left ${open.length} point${open.length === 1 ? "" : "s"} to answer: the manifest needs one response each (responses: fixed or disputed).
-${issues.map((i) => `- ${i}`).join("\n")}`);
-    let n = 0;
-    const responses: OwnerResponse[] = open.map((o) => {
-      const r = given.get(o.point.id)!;
-      return { ...r, point: o.point, reason: o.reason, contest: r.status === "disputed" ? `C${++n}` : null };
-    });
-    const settled = [
-      ...(prev.settled ?? []),
-      ...(prev.responses ?? []).filter((r) => r.contest && !m.declined.includes(r.contest)).map((r) => ({ evaluation: prev.id, contest: r.contest!, point: r.point, text: r.text })),
-    ];
-    return { previous: prev.id, responses, settled };
+  private answer(head: string, base: string, m: Manifest, fresh: boolean): Round {
+    const prev = this.previous(head, base);
+    return resolveRound(prev, m, prev ? this.whereIn(prev) : () => "whole change", fresh);
   }
 
   /** Where a finding of an evaluation points, in its code: "path:12-14", "path" or "whole change". */
@@ -343,13 +302,10 @@ ${issues.map((i) => `- ${i}`).join("\n")}`);
     };
   }
 
-  /** The earlier evaluations of the same branch against the same base that agents finished, oldest first; none for a detached HEAD. */
+  /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh analysis. */
   earlier(e: EvaluationSpec): Evaluation[] {
-    // A detached HEAD or a commit is no branch: two evaluations of "HEAD" may be about unrelated work.
-    if (!g.revParse(this.root, `refs/heads/${e.head}`)) return [];
-    return this.list()
-      .filter((x) => x.id < e.id && x.head === e.head && x.base === e.base && x.agents.some((a) => a.status === "done" && a.result))
-      .sort((a, b) => a.id - b.id);
+    if (e.fresh) return [];
+    return this.history(e.head, e.base, e.id).filter((x) => x.agents.some((a) => a.status === "done" && a.result));
   }
 
   /** What the earlier evaluations of this branch found, for the agents of this one. */
