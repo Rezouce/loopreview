@@ -175,7 +175,7 @@ describe("an evaluation with a manifest", () => {
     expect(notes.has("risk:c1")).toBe(false);
   });
 
-  it("refuses a result that scores an item twice: which score counts must not depend on the order", () => {
+  it("refuses a result that scores an item twice, leaves a low score unexplained, or writes what the page reader cannot follow", () => {
     repo = featureRepo();
     repo.write("shot.png", "png");
     repo.write("spec.txt", "The spec.");

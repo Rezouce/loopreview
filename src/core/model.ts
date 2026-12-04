@@ -37,7 +37,7 @@ export const JOB_CRITERION: Criterion = {
   guide: `Judge the result, not the code. Other reviewers judge the code's quality, its approach, its bugs, its regressions, its security and its tests: say nothing of these.
 - For each point of the task (task:<n>), find what the change does for it and check that the result is the one asked for. Run it when the harness lets you (the CLI, a script, the page, a test you write in your checkout). A point the change does not meet scores low; one it meets in full scores 10.
 - Replay each proof: run the test on the base and on the branch, run the command, compare the screenshots with the code. A proof that does not show what its claim says, or whose output you cannot get, scores low.
-- For each change the owner lists, check that the code does what its sentence says, and that a user who has not seen the code understands the sentence.
+- For each change the owner lists, check that the code does what its sentence says and that a user who has not seen the code understands it: a sentence the code does not bear out, or that such a user cannot follow, scores low.
 - The overall score says whether the task is done: 9 or 10 when every point is met and proved; lower as soon as one is not.`,
 };
 
