@@ -63,7 +63,9 @@ name otherwise). Each evaluation keeps the criteria it was prepared with. Does t
 of them: `job.md` is refused.
 
 Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
-`lr submit` refuses a result that does not. On the page, a score shows the reason on hover.
+`lr submit` refuses a result that does not. On the page, a score shows the reason on hover. What a reviewer writes is read at first reading: short sentences in plain words, no file
+name, id or evaluation number, and a note below 10 that says only what keeps it from 10 and what
+to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id or a number.
 
 ## The workflow
 

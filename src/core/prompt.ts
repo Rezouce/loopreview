@@ -328,7 +328,9 @@ export const NOTE_MAX = 240;
 const TITLE_WORDS = 8;
 /** A finding's fix and detail, read beside the code on the Code tab. */
 export const FIX_MAX = 200;
-export const FINDING_DETAIL_MAX = 600;
+export const FINDING_DETAIL_MAX = 300;
+/** The longest sentence a reviewer may write: a longer one is read twice. */
+export const SENTENCE_WORDS = 25;
 
 const SCORING = section(
   "How to score",
@@ -337,7 +339,22 @@ const SCORING = section(
 - Score what the part changes, not the code around it that it does not touch.
 - Be calibrated: most parts of a good change score 9 or 10. Do not lower a score without a concrete reason you can state.
 - Every score below 10 comes with what keeps it from 10, precise enough for the owner to reach 10: a 9 without its reason leaves the owner nothing to do. lr submit refuses a score below 10 without it.
-- Everything you write is read on the page by the user, in plain words and short, with no id (of a part, a finding or an item such as task:2) and no evaluation number such as #9: say what it is; put a name from the code in backticks. Your summary, your notes on the owner's items and your findings' titles are read by a user who has not seen the code: no file name either, say what the user sees or does. lr submit refuses them otherwise: a summary of ${SUMMARY_MAX} characters at most, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}.`,
+`,
+);
+
+const WRITING = section(
+  "How to write",
+  `Everything you write is read on the page by the owner and the user, who read it in a few seconds and may not have seen the code. Write so that they understand it at first reading:
+- A note below 10 says only what keeps the score from 10, then what to do to reach 10. Not what works: the score already says it. A 9 with nothing to do is a 10.
+- Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".
+- Say what goes wrong for the user, not how the code is built: "An empty comment is saved" rather than "validate() skips the empty-string branch".
+- No file name, no id (of a part, a finding or an item such as task:2), no evaluation number such as #9: say what it is. Put a name from the code in backticks when you need one.
+- Not what you read or ran, unless it is why the score is below 10 ("the command fails when replayed").
+
+Not readable: "Owner sentences are checked for ids, numbers, file names and length. Reviewer problem and fix texts are only length-checked, and plainness is not measured."
+Readable: "A reviewer's fix can name a file. Refuse file names in fixes as in notes."
+
+lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}.`,
 );
 
 /** What the agent is asked to judge of the owner's manifest. */
@@ -403,6 +420,7 @@ function buildJobPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[
     section("Commits", commits.map((c) => `- ${c.sha.slice(0, 10)} ${c.subject}`).join("\n") || "(none)"),
     section(`Your check: ${job.name}`, `${job.question}\n\n${job.guide}`),
     SCORING,
+    WRITING,
     section(
       "What to return",
       `- \`summary\`: one entry, criterion ${JOB}: whether the task is done, and one or two sentences on why: below 10, what keeps it from 10 (the points not met, the proofs that do not hold). Not what you read or ran.
@@ -443,6 +461,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     section("Commits", commits.map((c) => `- ${c.sha.slice(0, 10)} ${c.subject}`).join("\n") || "(none)"),
     criteriaSection(crits, others),
     SCORING,
+    WRITING,
     returnSection(crits, ids, contextAsk(m, items, assignments), mine),
     handInSection(agent.criteria, resultFile, submit),
     section(
@@ -481,9 +500,11 @@ const counts = (keys: string[]) => {
 
 /** What a result lacks or says twice: a summary, a part, item or response left without its score or verdict, or given two. */
 /** Why a text a reviewer writes for the page would lose its reader, or "". */
-function unplain(text: string, max: number, files = true): string {
+function unplain(text: string, max: number): string {
   if (text.length > max) return `is longer than ${max} characters`;
-  return unclearIn(text, false, files);
+  const long = text.split(/(?<=[.!?])\s+/).find((s) => s.split(/\s+/).filter(Boolean).length > SENTENCE_WORDS);
+  if (long) return `has a sentence of more than ${SENTENCE_WORDS} words ("${long.split(/\s+/).slice(0, 6).join(" ")} …"): split it`;
+  return unclearIn(text, false);
 }
 
 export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = []): string[] {
@@ -521,14 +542,19 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
     for (const f of r.findings.filter((x) => x.criterion === c)) {
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
       if (why) out.push(`the ${c} finding "${f.title}" ${why}`);
-      // Its detail and fix are read beside the code: a file name is fine there.
-      const fix = unplain(f.fix ?? "", FIX_MAX, false);
+      const fix = unplain(f.fix ?? "", FIX_MAX);
       if (fix) out.push(`the fix of the ${c} finding "${f.title}" ${fix}`);
-      const detail = unplain(f.detail, FINDING_DETAIL_MAX, false);
+      const detail = unplain(f.detail, FINDING_DETAIL_MAX);
       if (detail) out.push(`the detail of the ${c} finding "${f.title}" ${detail}`);
     }
-    const noisy = r.parts.filter((p) => p.scores.some((s) => s.criterion === c && unplain(s.note, NOTE_MAX, false))).map((p) => p.part);
-    if (noisy.length) out.push(`the ${c} notes of ${list(noisy, " parts")} are longer than ${NOTE_MAX} characters or name an id or a number`);
+    for (const p of r.parts) {
+      const why = p.scores.filter((s) => s.criterion === c).map((s) => unplain(s.note, NOTE_MAX)).find(Boolean);
+      if (why) out.push(`the ${c} note of ${p.part} ${why}`);
+    }
+    for (const v of (r.verdicts ?? []).filter((x) => x.criterion === c)) {
+      const why = unplain(v.note, NOTE_MAX);
+      if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
+    }
     const duplicates = partIds.filter((id) => (scored.get(id)?.get(c) ?? 0) > 1);
     if (duplicates.length) out.push(`duplicate ${c} scores for ${list(duplicates)}`);
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);

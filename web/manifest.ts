@@ -105,7 +105,7 @@ export function proofsHTML(m: Manifest | null, v: ManifestView, state: ProofStat
     ? `<div class="checks">${m.checks
         .map((c) => {
           const list = v.notes.get(`check:${c.name}`) ?? [];
-          const tip = [c.command && `$ ${c.command}`, c.output, ...list.map((n) => `${n.score}/10 ${critName(n.criterion)}: ${n.note}`)].filter(Boolean).join("\n");
+          const tip = [c.command && `$ ${c.command}`, c.output, ...list.filter((n) => n.note).map((n) => (list.length > 1 ? `${critName(n.criterion)}: ${n.note}` : n.note))].filter(Boolean).join("\n");
           return `<span class="vcheck" title="${esc(tip)}">${c.result === "pass" ? '<span class="ok">✓</span>' : '<span class="minus">✗</span>'} ${esc(c.name)}${c.summary ? ` <span class="mut">${esc(c.summary)}</span>` : ""}${list.length ? ` ${badge(partScore(list, ALL_CRITERIA), "s")}` : ""}</span>`;
         })
         .join("")}</div>`
