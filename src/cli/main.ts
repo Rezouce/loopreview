@@ -216,7 +216,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
     out("\nVerification:\n");
     for (const p of e.manifest.proofs) {
       const v = notes.get(`proof:${p.id}`) ?? [];
-      out(`${bar(v.length ? Math.min(...v.map((n) => n.score)) : undefined)}/10  ${p.title}\n`);
+      out(`${bar(v.length ? Math.min(...v.map((n) => n.score)) : undefined)}/10  ${p.claim}\n`);
     }
   }
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);

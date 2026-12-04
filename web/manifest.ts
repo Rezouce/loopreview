@@ -7,7 +7,10 @@ import { ALL_CRITERIA, GOOD_SCORE, partScore, type Lens, type Note } from "../sr
 import { diagramSVG } from "./diagram.ts";
 import { badge, critName, esc } from "./util.ts";
 
-export const text = (s: string) => (s ? `<div class="mtext">${esc(s).replace(/\n/g, "<br>")}</div>` : "");
+/** A short text the owner wrote, with `code` in backticks shown as code. */
+export const rich = (s: string) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+
+export const text = (s: string) => (s ? `<div class="mtext">${rich(s).replace(/\n/g, "<br>")}</div>` : "");
 
 export interface ManifestView {
   notes: Map<string, Note[]>;
@@ -28,7 +31,7 @@ export function item(v: ManifestView, key: string, title: string, tags: string, 
   const score = partScore(list, ALL_CRITERIA);
   const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${lead}${badge(score, "s")}<b>${esc(title)}</b>${tags}</summary>
+    <summary>${lead}${badge(score, "s")}<b>${rich(title)}</b>${tags}</summary>
     <div class="mbody">${body}${agentNotes(list)}</div></details>`;
 }
 
@@ -46,7 +49,7 @@ function mediaFile(v: ManifestView, name: string, alt: string): string {
     : `<video src="${url}" controls preload="metadata"></video>`;
 }
 
-function mediaPair(v: ManifestView, x: Manifest["media"][number]): string {
+export function mediaPair(v: ManifestView, x: Manifest["media"][number]): string {
   return `<div class="mpair${x.before && x.after ? " two" : ""}">${x.before ? `<div><div class="mut mlabel">Before</div>${mediaFile(v, x.before, `${x.title}, before`)}</div>` : ""}${x.after ? `<div><div class="mut mlabel">After</div>${mediaFile(v, x.after, `${x.title}, after`)}</div>` : ""}</div>`;
 }
 
@@ -66,6 +69,8 @@ function glance(p: ManifestProof, m: Manifest, v: ManifestView): string {
   return `<pre class="out">$ ${esc(p.command)}${p.output ? `\n${esc(p.output)}` : ""}</pre>`;
 }
 
+const PROOF_ICON: Record<ManifestProof["kind"], string> = { media: "🖼️", test: "🧪", command: "⌨️" };
+
 /** Whether the proofs are judged: not yet (no review), by agents at work or done, or by nobody. */
 export type ProofState = "waiting" | "judged" | "unjudged";
 
@@ -81,7 +86,8 @@ export function proofsHTML(m: Manifest | null, v: ManifestView, state: ProofStat
       const list = v.notes.get(`proof:${p.id}`) ?? [];
       const score = partScore(list, ALL_CRITERIA);
       const status = score !== null ? badge(score, "s") : state === "unjudged" ? `<span class="st claimed">nobody checks it</span>` : `<span class="st claimed">not checked yet</span>`;
-      return `<div class="proof"><div class="proof-h">${status}<b>${esc(p.title)}</b></div>${glance(p, m, v)}${agentNotes(list)}</div>`;
+      const look = p.look ? `<div class="look"><span class="lk">Look at</span>${rich(p.look)}</div>` : "";
+      return `<div class="proof"><div class="proof-h">${status}<span class="pk" title="${p.kind}">${PROOF_ICON[p.kind]}</span><b>${rich(p.claim)}</b></div>${look}${glance(p, m, v)}${agentNotes(list)}</div>`;
     })
     .join("");
   const checks = m.checks.length
@@ -97,16 +103,15 @@ export function proofsHTML(m: Manifest | null, v: ManifestView, state: ProofStat
 }
 
 /**
- * The rest of the manifest, folded at the bottom: its risks, screenshots, diagrams,
+ * The rest of the manifest, folded at the bottom: its other screenshots, diagrams,
  * notes and files. "" when the owner gave none.
  */
 export function ownerExtrasHTML(m: Manifest, v: ManifestView): string {
   const sections: [string, string, number][] = [];
   const add = (title: string, html: string, n: number) => html && sections.push([title, html, n]);
 
-  add("Risks", m.risks.map((x) => item(v, `risk:${x.id}`, x.title, tag(x.level, x.level === "breaking" ? "bad" : "warn"), text(x.text))).join(""), m.risks.length);
-  // The screenshots a proof shows are not shown twice.
-  const media = m.media.filter((x) => !m.proofs.some((p) => p.kind === "media" && p.media === x.id));
+  // The screenshots a proof or the task shows are not shown twice.
+  const media = m.media.filter((x) => x.id !== m.task?.media && !m.proofs.some((p) => p.kind === "media" && p.media === x.id));
   add(
     "Screenshots and videos",
     media.length

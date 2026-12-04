@@ -79,7 +79,7 @@ describe("the page of an evaluation", () => {
         { id: "shown", title: "Shown", caption: "", before: "b.jpg", after: "c.mp4" },
         { id: "big", title: "Big", caption: "", before: null, after: "d.webp" },
       ],
-      proofs: [{ id: "p", title: "Shown", kind: "media", media: "shown" }],
+      proofs: [{ id: "p", claim: "Shown", kind: "media", media: "shown", look: "The list" }],
     } as never;
     // 30 bytes are 40 in base64, plus the data URL's head: room for one screenshot only, the proof's.
     expect(Object.keys(inlineImages(m, dir, 100))).toEqual(["b.jpg"]);
@@ -95,7 +95,7 @@ describe("the page of an evaluation", () => {
     const evals = new Evals(repo.dir);
     const manifest = {
       ...MANIFEST,
-      proofs: [{ id: "p", title: "Before and after", kind: "media", media: "s" }],
+      proofs: [{ id: "p", claim: "Before and after", kind: "media", media: "s", look: "The list" }],
       media: [{ id: "s", title: "Shot", before: "before.png", after: "after.png" }],
     };
     const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest });

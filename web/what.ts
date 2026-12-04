@@ -1,11 +1,11 @@
 // The What it does tab: the task, the verifications that show whether the change works, then what
-// the change does, folded, each entry with the choice made for it. A reader gets it at a glance.
-// It is the first tab until a review has run.
+// the change does, folded, each entry with what was there before, the choice made and the risk run.
+// A reader gets it at a glance. It is the first tab until a review has run.
 
 import type { EvaluationView, ManifestChange } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ALL_CRITERIA, contextNotes, evalStatus, lensCriteria } from "../src/core/scores.ts";
-import { item, ownerExtrasHTML, proofsHTML, text, type ManifestView, type ProofState } from "./manifest.ts";
+import { item, mediaPair, ownerExtrasHTML, proofsHTML, rich, type ManifestView, type ProofState } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { esc, plural } from "./util.ts";
 
@@ -17,14 +17,28 @@ function fileLink(view: EvaluationView, path: string): string {
   return part ? `<a href="#code/${esc(part.id)}">${esc(path)}</a>` : `<span>${esc(path)}</span>`;
 }
 
-/** One change: its title on a line, then what it does and why, its files, the options weighed and the agents' notes. */
+/**
+ * One change: what the reader sees now on a line, with a ⚠ when it runs a risk and a ✓ when a
+ * proof shows it working; opened, what was there before, why, the options, the risk and its files.
+ */
 function changeHTML(view: EvaluationView, v: ManifestView, c: ManifestChange): string {
   const [cls, sign] = ICON[c.kind];
+  const proofs = view.evaluation.manifest?.proofs.filter((p) => p.proves.includes(c.id)) ?? [];
+  const tags =
+    (c.risk ? `<span class="tag ${c.risk.level === "breaking" ? "bad" : "warn"}" title="${esc(c.risk.text)}">⚠ ${esc(c.risk.level)}</span>` : "") +
+    (proofs.length ? `<span class="tag good" title="${esc(proofs.map((p) => p.claim).join("\n"))}">✓ proved</span>` : "");
+  const row = (label: string, html: string) => (html ? `<div class="crow"><span class="lk">${label}</span><div>${html}</div></div>` : "");
   const options = c.options.length
-    ? `<ul class="mopts">${c.options.map((o) => `<li${o === c.choice ? ' class="on"' : ""}>${esc(o)}${o === c.choice ? ' <span class="mut">(chosen)</span>' : ""}</li>`).join("")}</ul>`
+    ? `<ul class="mopts">${c.options.map((o) => `<li${o === c.choice ? ' class="on"' : ""}>${rich(o)}${o === c.choice ? ' <span class="mut">(chosen)</span>' : ""}</li>`).join("")}</ul>`
     : "";
-  const files = c.files.length ? `<div class="cfiles mono">${c.files.map((f) => fileLink(view, f)).join(" · ")}</div>` : "";
-  return item(v, `change:${c.id}`, c.title, "", `${text(c.text)}${options}${files}`, `<span class="ic ${cls}" title="${c.kind}">${sign}</span>`);
+  const body =
+    row("Before", c.before && rich(c.before)) +
+    row("Why", c.why && rich(c.why)) +
+    row("Options", options) +
+    row(c.risk ? `⚠ ${esc(c.risk.level)}` : "", c.risk ? rich(c.risk.text) : "") +
+    row("Proved by", proofs.map((p) => rich(p.claim)).join("<br>")) +
+    row("Files", c.files.length ? `<div class="cfiles mono">${c.files.map((f) => fileLink(view, f)).join(" · ")}</div>` : "");
+  return item(v, `change:${c.id}`, c.now, tags, body, `<span class="ic ${cls}" title="${c.kind}">${sign}</span>`);
 }
 
 /** What the change does: the owner's changes, or the commits when they listed none. */
@@ -36,6 +50,22 @@ export function changesHTML(view: EvaluationView, v: ManifestView): string {
   return `<div class="changes">${changes.map((c) => changeHTML(view, v, c)).join("")}</div>`;
 }
 
+/** The task: its goal, its points and its picture; the intent as one text for older evaluations. */
+function taskHTML(data: PageData, v: ManifestView): string {
+  const e = data.view.evaluation;
+  const m = e.manifest ?? null;
+  const ticket = m?.ticket ? (/^https?:\/\//.test(m.ticket) ? `<a href="${esc(m.ticket)}" target="_blank" rel="noopener">${esc(m.ticket)}</a>` : `<span class="mono">${esc(m.ticket)}</span>`) : "";
+  const t = m?.task;
+  const media = t?.media ? m!.media.find((x) => x.id === t.media) : undefined;
+  const body = t
+    ? `<p class="goal">${rich(t.goal)}</p>${t.points.length ? `<ul class="points">${t.points.map((p) => `<li>${rich(p)}</li>`).join("")}</ul>` : ""}${media ? mediaPair(v, media) : ""}`
+    : e.intent
+      ? `<p class="lead">${esc(e.intent).replace(/\n/g, "<br>")}</p>`
+      : "";
+  if (!body && !ticket) return "";
+  return `<section class="card"><div class="hrow"><div class="sect">The task</div><span class="sp"></span>${ticket}</div>${body}</section>`;
+}
+
 export function whatHTML(data: PageData, open: Map<string, boolean>): string {
   const view = data.view;
   const e = view.evaluation;
@@ -44,10 +74,9 @@ export function whatHTML(data: PageData, open: Map<string, boolean>): string {
   const asked = lensCriteria(e, ALL_CRITERIA);
   const state: ProofState =
     evalStatus(e) === "draft" ? "waiting" : e.criteria.some((c) => asked.includes(c.id) && c.judges.includes("proof")) ? "judged" : "unjudged";
-  const ticket = m?.ticket ? (/^https?:\/\//.test(m.ticket) ? `<a href="${esc(m.ticket)}" target="_blank" rel="noopener">${esc(m.ticket)}</a>` : `<span class="mono">${esc(m.ticket)}</span>`) : "";
   const n = m?.changes.length || view.commits.length;
   return `${pageHead(data, "what")}<main class="page">
-    ${e.intent || ticket ? `<section class="card"><div class="hrow"><div class="sect">The task</div><span class="sp"></span>${ticket}</div>${e.intent ? `<p class="lead">${esc(e.intent).replace(/\n/g, "<br>")}</p>` : ""}</section>` : ""}
+    ${taskHTML(data, v)}
     <section class="card"><div class="sect">Verifications</div>${proofsHTML(m, v, state)}</section>
     <details class="card fold" data-item="changes"${open.get("changes") ? " open" : ""}>
       <summary class="hrow"><span class="sect">What the change does</span><span class="mut">${m?.changes.length ? plural(n, "change") : plural(n, "commit")}</span></summary>

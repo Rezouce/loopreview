@@ -94,4 +94,4 @@ export function review(evals: Evals, id: number, score?: (part: string, criterio
 }
 
 /** The smallest valid manifest: one proof that the change works. */
-export const MANIFEST = { task: "Double f.", proofs: [{ id: "doubles", kind: "command", title: "f(2) is 4", command: "node -e f(2)", output: "4" }] };
+export const MANIFEST = { task: { goal: "Double f." }, proofs: [{ id: "doubles", kind: "command", claim: "f(2) is 4", command: "node -e f(2)", output: "4" }] };

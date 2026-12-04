@@ -32,7 +32,8 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - List what the intent asks for, and find where the change does each thing. A requirement with no code is a finding with part null.
 - Replay the proofs: run the test on the branch (and on the base when it claims to fail there), run the command, compare the screenshots with the code.
 - Try the main path and its edge cases for real when the project lets you (a script, the CLI, a test you write in your checkout).
-- A part that does not serve the intent, serves it wrongly, or slipped in unrelated, scores low.`,
+- A part that does not serve the intent, serves it wrongly, or slipped in unrelated, scores low.
+- The owner's sentences (a change, a proof's claim, what to look at) are read by a user who has not seen the code. One that this user could not understand, or that you cannot match to what the code does, scores its item low, with a note saying what is unclear.`,
   },
   {
     id: "quality",
@@ -304,11 +305,18 @@ export type FlowNodeType = "step" | "decision" | "external" | "human";
 export type FlowEdgeType = "next" | "branch" | "back";
 
 
+/** What could go wrong with a change, said on that change. */
 export interface ManifestRisk {
-  id: string;
-  title: string;
-  text: string;
   level: RiskLevel;
+  text: string;
+}
+
+/** The task at a glance: one sentence, a few points, and a picture when one says it better (a mockup). */
+export interface ManifestTask {
+  goal: string;
+  points: string[];
+  /** A media id. */
+  media: string | null;
 }
 
 export interface ProofRun {
@@ -316,7 +324,11 @@ export interface ProofRun {
   output: string;
 }
 
-export type ManifestProof = { id: string; title: string } & (
+/**
+ * A proof: what works, said as the user would say it (claim), what to look at in it (look), and the
+ * changes it shows working.
+ */
+export type ManifestProof = { id: string; claim: string; look: string; proves: string[] } & (
   | { kind: "media"; media: string }
   | { kind: "test"; test: { path: string; name: string }; base: ProofRun | null; head: ProofRun | null }
   | { kind: "command"; command: string; output: string }
@@ -372,15 +384,19 @@ export interface ManifestDiagram {
  */
 export interface ManifestChange {
   id: string;
-  title: string;
-  /** What it does and, for a choice, why: a sentence or two. */
-  text: string;
+  /** What the reader sees now, in one plain sentence. */
+  now: string;
+  /** What they saw before, when it helps to understand the change. */
+  before: string;
+  /** Why it is done this way, when there was a choice. */
+  why: string;
   kind: "added" | "changed" | "removed";
   /** The files where it happens, relative to the repository. */
   files: string[];
   /** The ways it could have been done, when there was a choice; choice is the one taken. */
   options: string[];
   choice: string | null;
+  risk: ManifestRisk | null;
 }
 
 /** Anything else that helps to judge the work: a measure, a constraint, a rollout plan… */
@@ -442,11 +458,10 @@ export interface SettledPoint {
 
 export interface Manifest {
   version: 1;
-  task: string;
+  task: ManifestTask | null;
   ticket: string | null;
-  /** What the change does, one entry per behaviour, with the choices made for it. */
+  /** What the change does, one entry per behaviour, with the choice made and the risk run for it. */
   changes: ManifestChange[];
-  risks: ManifestRisk[];
   /** At least one: what shows at a glance that the change works. Shown first, judged by "Does the job". */
   proofs: ManifestProof[];
   checks: ManifestCheck[];

@@ -93,8 +93,11 @@ owner: a JSON file with what is not code. It must hold at least one **proof** th
 glance that the change works: a before/after screenshot, a test red on the base and green on the
 branch, or a command and its output. The proofs, with the project checks on one line, open the
 evaluation under "Verification", each with the verdict of the agent on "Does the job". The rest is
-optional: the task and its ticket, what the change does with the choices made and why, the risks they see, screenshots
-and videos, diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF).
+optional: the task (a goal, a few points, a picture) and its ticket, what the change does (what the
+user sees now and before, the choice made and why, the risk it runs), screenshots and videos,
+diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF). Each proof says
+what works, what to look at in it, and the changes it proves. Every sentence is written for a user
+who has not seen the code: `lr prepare` refuses file names, ids and lists after a colon in them.
 
 ```sh
 lr prepare --manifest review/manifest.json   # paths in it are relative to the file
@@ -105,7 +108,7 @@ The files it points at must be in the repository or in the manifest's folder; th
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
 scores the items of its role only: the proofs go to "Does the job" (which replays them when it
 can), the checks to it, "No regressions" and "Tested", the changes to it too, the changes and diagrams to "Best
-approach" and "Code quality", the risks to "No new bugs", "No regressions" and "Security", the
+approach" and "Code quality", the changes' risks to "No new bugs", "No regressions" and "Security", the
 notes and documents to all.
 
 ## Installation
@@ -127,9 +130,9 @@ From source: `npm install`, `npm run build`, then `npm link`.
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
 - **What it does**: the task; the verifications, each proof with the verdict of the agents
-  that judge it, and the project checks; what the change does (the owner's `changes` with the
-  choices made, or the commits), folded; the rest of the manifest (risks, diagrams, notes,
-  files), folded. The page opens on this tab until a review has run.
+  that judge it, and the project checks; what the change does (the owner's `changes`, each
+  marked ⚠ when it runs a risk and ✓ when a proof shows it working, or the commits), folded; the
+  rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
   and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
   its score, criterion and problem that opens the Code where it is; the fixes of the previous

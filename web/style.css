@@ -315,6 +315,16 @@ details[open] > summary.finding-h::after { content: "▾"; }
 .sect { font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 0.6rem; font-weight: 600; }
 .hrow > .sect { margin: 0; }
 .lead { font-size: 1.1667rem; line-height: 1.55; margin: 0.4rem 0 0; }
+.goal { font-size: 1.25rem; font-weight: 600; line-height: 1.45; margin: 0.4rem 0 0; }
+.points { margin: 0.5rem 0 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 1.0833rem; }
+.goal + .mpair, .points + .mpair { margin-top: 0.75rem; }
+.look { font-size: 1rem; color: var(--muted); display: flex; gap: 0.5rem; align-items: baseline; }
+.lk { flex: none; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); min-width: 4.5rem; }
+.pk { font-size: 1rem; }
+.crow { display: flex; gap: 0.75rem; align-items: baseline; margin: 0.3rem 0; }
+.crow > div { min-width: 0; }
+.tag.good { color: var(--success); border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+.mitem code, .proof code, .goal code, .points code { font: 0.9em var(--font-mono); background: var(--secondary); padding: 0 0.25rem; border-radius: 0.25rem; }
 .fold > summary { cursor: pointer; list-style: none; }
 .fold > summary::-webkit-details-marker { display: none; }
 .fold > summary::after { content: "▸"; color: var(--muted); margin-left: auto; }

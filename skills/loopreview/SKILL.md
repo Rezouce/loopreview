@@ -26,36 +26,48 @@ the project's checks (typecheck, build, tests) and fix what you know is broken.
 Write the manifest, a JSON file kept outside the repository (so you don't commit it). Run
 `lr help manifest` for the format and a full example. What matters:
 
-- `proofs` (required, at least one): what shows at a glance that the change works. Pick what a
-  reader trusts in a few seconds:
+The page is read by a user who has not seen the code, in a minute: the task, the proofs that
+the change works, then what the change does. Write every sentence for this user.
+
+- `task`: the user's request as a `goal` in one sentence and up to five short `points` (what
+  must be true when it is done), with a `media` picture when one says it better: the mockup the
+  user validated, a diagram. Not the history of the conversation: the reviewers get it from the code.
+- `changes`: one per behaviour the user can see, added, changed or removed. `now` says what
+  the user sees now, in one sentence with a verb; `before` what they saw before, when it helps
+  to understand. Give its `files`; its `why`, `options` and `choice` when you made a choice;
+  its `risk` (`level` `risk`, `unsure` or `breaking`, and a sentence) when it can go wrong.
+- `proofs` (required, at least one): what shows that the change works. Each says what works
+  (`claim`), what to look at in it (`look`), and the changes it shows working (`proves`).
+  Pick what the user trusts in a few seconds:
   - a UI change: a before/after screenshot of each screen touched (`media` item, then a proof of
     kind `media`), a video for a flow. Crop each one to what it proves, at the size it is read:
     a whole page captured at full height is too large to embed, and `lr prepare` says so;
   - a bug fix: a test red on the base and green on the branch. Run it on both and paste the real
     output excerpts;
-  - otherwise: a command a reader can replay and its real output.
+  - otherwise: a command the user can replay and its real output.
   The agent on "Does the job" replays the proofs: a proof that does not hold scores low.
-- `task`: what the change must do, from the user's request (the feature, the bug, the acceptance
-  criteria). The user reads it first, and the agents judge the code against it.
-- `changes`: what the change does, one entry per behaviour added, changed or removed: a title,
-  a sentence on what it does (and why, when you made a choice), its files, and the `options` you
-  weighed with your `choice` when there was a choice to make. Do not list the same thing twice.
 - `checks`: the project checks you ran on the commit you evaluate, with their real result.
-- `risks`: what could break, honestly; `level` is `risk`, `unsure` or `breaking`.
 - `diagrams` for a change of more than a few files: a data model, a flow with its error paths, or
   states.
 - `notes` and `files`: anything else that helps to judge (a measure, a constraint, a spec, a log).
 
-Write for a reader in a hurry: the page is read at a glance, and `lr prepare` refuses longer
-text.
+How to write a sentence the user understands (`lr prepare` refuses what breaks the first three):
 
-- A title says one thing in a few words, 80 characters at most: "Refuses a round with an
-  unanswered point", not the whole story.
-- A change's text, a risk, a caption: one or two sentences, 300 characters at most. Say what it
-  does, not how you got there.
-- The task: the request in a few lines, 1000 characters at most; the reviewers get the rest
-  from the code.
-- No item repeats another: a proof does not restate a change, a note does not restate the task.
+- One statement with a verb, not a heading and a list after a colon.
+  Not "Short text: limits in the manifest, rules for reviewers",
+  but "`lr prepare` refuses a manifest title over 80 characters".
+- Nothing the user cannot open: no file names (they go in `files`), no finding or part ids, no
+  evaluation numbers. Not "What it does on #9: task, verifications, changes folded",
+  but "Before any review, the page opens on the task and the proofs".
+- Short: `now` and `claim` 100 characters, `goal`, `before`, `why`, `look` and a risk 160.
+- The user's words, not the code's: what they see or do, not the function or the field that does it.
+  Put a command or a field the user types in backticks.
+- A proof's `look` names what is in the picture or the output: "the list of changes is folded at
+  the bottom", not "see screenshot".
+- Nothing twice: a proof does not restate a change, a point of the task does not restate a change.
+
+Before `lr prepare`, read your manifest again as the user, who has not seen the diff: rewrite
+every sentence they would need the code to understand.
 
 Write only what is true: the agents check every item against the code, and a false claim scores
 low. Paths in the manifest are relative to the manifest file, and may only point inside the

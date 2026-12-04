@@ -21,6 +21,7 @@ import type {
   ManifestProof,
   ManifestResponse,
   ManifestRisk,
+  ManifestTask,
   ProofRun,
   RiskLevel,
 } from "./model.ts";
@@ -28,10 +29,13 @@ import { FINDING_ID } from "./model.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
-/** What the page shows at a glance stays short: a title in a few words, a text in a sentence or two, the task in a few lines. */
+/** What the page shows at a glance stays short: a title in a few words, a text in a sentence or two. */
 export const TITLE_MAX = 80;
 export const SHORT_MAX = 300;
-export const TASK_MAX = 1000;
+/** The sentences the user reads first: a change, a proof, the task's goal and points. */
+export const SENTENCE_MAX = 100;
+export const LINE_MAX = 160;
+export const POINTS_MAX = 5;
 export const LIST_MAX = 30;
 export const MEDIA_EXT = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"];
 export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -62,8 +66,18 @@ class Reader {
       return "";
     }
     const max = opts.max ?? TEXT_MAX;
-    if (v.length > max) this.fail(`${path}.${key}`, `is longer than ${max} characters${max <= TASK_MAX ? ": the page is read at a glance, say it shorter" : ""}`);
+    if (v.length > max) this.fail(`${path}.${key}`, `is longer than ${max} characters${max <= SHORT_MAX ? ": the page is read at a glance, say it shorter" : ""}`);
     return v.trim();
+  }
+  /**
+   * A sentence the user reads without the code: checked for what such a reader cannot follow.
+   * `sentence`: one statement, not a heading followed by a list.
+   */
+  plain(o: Obj, key: string, path: string, opts: { required?: boolean; max: number; sentence?: boolean }): string {
+    const v = this.str(o, key, path, opts);
+    const unclear = unclearIn(v, !!opts.sentence);
+    if (unclear) this.fail(`${path}.${key}`, `${unclear}. Write it for a user who has not seen the code`);
+    return v;
   }
   oneOf<T extends string>(o: Obj, key: string, path: string, allowed: readonly T[], fallback: T | null): T | null {
     const v = o[key];
@@ -118,6 +132,20 @@ class Reader {
   }
 }
 
+/**
+ * Why a sentence would lose a reader who has not seen the code, or "". Text in backticks (a
+ * command, a field) is left alone.
+ */
+export function unclearIn(text: string, sentence: boolean): string {
+  const t = text.replace(/`[^`]*`/g, "x");
+  if (/(^|\s)#\d+\b/.test(t)) return "names a number (#12) the reader cannot open: say what it is";
+  if (/\b\d+\.a\d+\.\d+\b/.test(t) || /\bP\d+\b/.test(t)) return "names a finding or a part by its id: say what it is";
+  if (/\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
+    return "names a file: say what the reader sees, and list the files in files";
+  if (sentence && /:\s/.test(t)) return "is a heading followed by a list: write one sentence that says what the reader sees";
+  return "";
+}
+
 /** The first sentence of a text, as its title when it has none. */
 export function firstSentence(text: string, max = 120): string {
   const s = /^(.+?[.!?])(\s|$)/.exec(text.trim())?.[1] ?? text.trim().split("\n")[0] ?? "";
@@ -145,9 +173,10 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  const known = new Set(["version", "task", "verification", "components", "ticket", "changes", "risks", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
+  const known = new Set(["version", "task", "verification", "components", "ticket", "changes", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
   for (const k of Object.keys(raw))
-    if (k === "decisions") r.fail(k, "are part of changes now: give the change its text (what and why), options and choice");
+    if (k === "decisions") r.fail(k, "are part of changes now: give the change its why, options and choice");
+    else if (k === "risks") r.fail(k, "are part of changes now: give the change that runs it a risk { level, text }");
     else if (!known.has(k)) r.fail(k, `unknown field (known: ${[...known].join(", ")})`);
 
   const changes: ManifestChange[] = r.list(raw, "changes").map((o, i) => {
@@ -155,20 +184,22 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     const options = r.strings(o, "options", path);
     const choice = r.str(o, "choice", path, { max: TITLE_MAX }) || null;
     if (choice && options.length && !options.includes(choice)) r.fail(`${path}.choice`, "must be one of the options");
+    for (const k of ["title", "text"]) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is now: now (what the reader sees now, one sentence), before (what they saw before) and why (for a choice)");
+    let risk: ManifestRisk | null = null;
+    if (o.risk !== undefined && o.risk !== null)
+      if (isObj(o.risk)) risk = { level: r.oneOf(o.risk, "level", `${path}.risk`, RISK_LEVELS, "risk")!, text: r.plain(o.risk, "text", `${path}.risk`, { required: true, max: LINE_MAX }) };
+      else r.fail(`${path}.risk`, "must be { level, text }");
     return {
       id: r.id(o, path, "c", i),
-      title: r.str(o, "title", path, { required: true, max: TITLE_MAX }),
-      text: r.str(o, "text", path, { max: SHORT_MAX }),
+      now: r.plain(o, "now", path, { required: true, max: SENTENCE_MAX, sentence: true }),
+      before: r.plain(o, "before", path, { max: LINE_MAX }),
+      why: r.plain(o, "why", path, { max: LINE_MAX }),
       kind: r.oneOf(o, "kind", path, ["added", "changed", "removed"] as const, "changed")!,
       files: r.strings(o, "files", path),
       options,
       choice,
+      risk,
     };
-  });
-  const risks: ManifestRisk[] = r.list(raw, "risks").map((o, i) => {
-    const path = `risks[${i}]`;
-    const text = r.str(o, "text", path, { required: true, max: SHORT_MAX });
-    return { id: r.id(o, path, "r", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || firstSentence(text, TITLE_MAX), text, level: r.oneOf(o, "level", path, RISK_LEVELS, "risk")! };
   });
   const media: ManifestMedia[] = r.list(raw, "media").map((o, i) => {
     const path = `media[${i}]`;
@@ -177,11 +208,19 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     if (!before && !after) r.fail(path, "needs before and/or after");
     for (const [k, v] of [["before", before], ["after", after]] as const)
       if (v && !MEDIA_EXT.includes(extOf(v))) r.fail(`${path}.${k}`, `must be one of: ${MEDIA_EXT.join(", ")}`);
-    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
+    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
   });
   const proof = (o: Obj, path: string, id: string): ManifestProof => {
-    const base = { id, title: r.str(o, "title", path, { required: true, max: TITLE_MAX }) };
+    if (o.title !== undefined) r.fail(`${path}.title`, "is now claim: what works, as the user would say it");
     const kind = r.oneOf(o, "kind", path, ["media", "test", "command"] as const, "command")!;
+    const proves = r.strings(o, "proves", path);
+    for (const c of proves) if (!changes.some((x) => x.id === c)) r.fail(`${path}.proves`, `no change has the id "${c}"`);
+    const base = {
+      id,
+      claim: r.plain(o, "claim", path, { required: true, max: SENTENCE_MAX, sentence: true }),
+      look: r.plain(o, "look", path, { required: kind === "media", max: LINE_MAX }),
+      proves,
+    };
     if (kind === "media") {
       const m = r.str(o, "media", path, { required: true });
       if (m && !media.some((x) => x.id === m)) r.fail(`${path}.media`, `no media has the id "${m}"`);
@@ -268,9 +307,22 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   for (const c of declined) if (!/^C\d+$/.test(c)) r.fail("declined", `"${c}" is not a contestation number, such as C2`);
   if (new Set(declined).size !== declined.length) r.fail("declined", "lists a contestation twice");
 
-  const task = r.str(raw, "task", "", { max: TASK_MAX });
+  let task: ManifestTask | null = null;
+  if (typeof raw.task === "string") r.fail("task", "is now { goal, points, media }: the goal in one sentence, a few short points, and a picture when one says it better");
+  else if (isObj(raw.task)) {
+    const points = r.strings(raw.task, "points", "task");
+    if (points.length > POINTS_MAX) r.fail("task.points", `has more than ${POINTS_MAX} points: keep what the user must know`);
+    points.forEach((p, i) => {
+      if (p.length > SENTENCE_MAX + 20) r.fail(`task.points[${i}]`, `is longer than ${SENTENCE_MAX + 20} characters: the page is read at a glance, say it shorter`);
+      const unclear = unclearIn(p, false);
+      if (unclear) r.fail(`task.points[${i}]`, `${unclear}. Write it for a user who has not seen the code`);
+    });
+    const tm = r.str(raw.task, "media", "task") || null;
+    if (tm && !media.some((x) => x.id === tm)) r.fail("task.media", `no media has the id "${tm}"`);
+    task = { goal: r.plain(raw.task, "goal", "task", { required: true, max: LINE_MAX }), points, media: tm };
+  } else if (raw.task !== undefined && raw.task !== null) r.fail("task", "must be { goal, points, media }");
   const ticket = r.str(raw, "ticket", "", { max: 500 }) || null;
-  const manifest: Manifest = { version: 1, task, ticket, changes, risks, proofs, checks, media, diagrams, notes, files, responses, declined };
+  const manifest: Manifest = { version: 1, task, ticket, changes, proofs, checks, media, diagrams, notes, files, responses, declined };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
@@ -291,10 +343,10 @@ export const formatIssues = (issues: ManifestIssue[]) => issues.map((i) => `  - 
 /** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
 export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
   const all = [
-    ...m.proofs.map((p) => ({ item: `proof:${p.id}`, title: p.title })),
+    ...m.proofs.map((p) => ({ item: `proof:${p.id}`, title: p.claim })),
     ...m.checks.map((c) => ({ item: `check:${c.name}`, title: c.name })),
-    ...m.changes.map((c) => ({ item: `change:${c.id}`, title: c.title })),
-    ...m.risks.map((x) => ({ item: `risk:${x.id}`, title: x.title })),
+    ...m.changes.map((c) => ({ item: `change:${c.id}`, title: c.now })),
+    ...m.changes.flatMap((c) => (c.risk ? [{ item: `risk:${c.id}`, title: firstSentence(c.risk.text, TITLE_MAX) }] : [])),
     ...m.diagrams.map((d) => ({ item: `diagram:${d.id}`, title: d.title })),
     ...m.notes.map((n) => ({ item: `note:${n.id}`, title: n.title })),
     ...m.files.map((f) => ({ item: `file:${f.id}`, title: f.title })),
@@ -317,23 +369,44 @@ export function mapPaths(m: Manifest, to: (path: string) => string): Manifest {
   };
 }
 
-type LegacyManifest = Omit<Manifest, "changes"> & {
-  changes?: Partial<ManifestChange>[];
+/** The task as one text: what the reviewers read as the intent. */
+export const taskText = (t: ManifestTask | null) => (t ? [t.goal, ...t.points.map((p) => `- ${p}`)].join("\n") : "");
+
+type LegacyChange = Partial<ManifestChange> & { title?: string; text?: string };
+type LegacyManifest = Omit<Manifest, "changes" | "task" | "proofs"> & {
+  task?: string | ManifestTask | null;
+  changes?: LegacyChange[];
+  proofs?: (ManifestProof & { title?: string })[];
   decisions?: { id: string; title: string; text: string; options?: string[]; choice?: string | null }[];
+  risks?: { id: string; title: string; text: string; level: ManifestRisk["level"] }[];
 };
 
 /**
- * A manifest as an evaluation stored it, in today's shape: older ones had no changes, or changes
- * without their choices, and decisions apart.
+ * A manifest as an evaluation stored it, in today's shape: older ones had a task as one text,
+ * changes with a title and a text, decisions and risks apart, and proofs with a title.
  */
 export function upgradeManifest(stored: Manifest | null | undefined): Manifest | null {
   if (!stored) return null;
-  const { decisions = [], changes = [], ...rest } = stored as LegacyManifest;
+  const { decisions = [], changes = [], risks = [], task, proofs = [], ...rest } = stored as LegacyManifest;
+  const change = (c: LegacyChange, i: number): ManifestChange => ({
+    id: c.id ?? `c${i + 1}`,
+    now: c.now ?? c.title ?? "",
+    before: c.before ?? "",
+    why: c.why ?? c.text ?? "",
+    kind: c.kind ?? "changed",
+    files: c.files ?? [],
+    options: c.options ?? [],
+    choice: c.choice ?? null,
+    risk: c.risk ?? null,
+  });
   return {
     ...rest,
+    task: typeof task === "string" ? (task ? { goal: task, points: [], media: null } : null) : (task ?? null),
+    proofs: proofs.map((p) => ({ ...p, claim: p.claim ?? p.title ?? "", look: p.look ?? "", proves: p.proves ?? [] })),
     changes: [
-      ...changes.map((c, i) => ({ id: c.id ?? `c${i + 1}`, title: c.title ?? "", text: c.text ?? "", kind: c.kind ?? "changed", files: c.files ?? [], options: c.options ?? [], choice: c.choice ?? null })),
-      ...decisions.map((d) => ({ id: d.id, title: d.title, text: d.text, kind: "changed" as const, files: [], options: d.options ?? [], choice: d.choice ?? null })),
+      ...changes.map(change),
+      ...decisions.map((d) => change({ id: d.id, title: d.title, text: d.text, options: d.options, choice: d.choice }, 0)),
+      ...risks.map((x) => change({ id: x.id, title: x.title, risk: { level: x.level, text: x.text } }, 0)),
     ],
   };
 }

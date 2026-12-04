@@ -150,7 +150,7 @@ describe("the Review tab", () => {
 });
 
 describe("the What it does tab", () => {
-  const m = { proofs: [{ id: "p", title: "f(2) is 4", kind: "command", command: "node f.js 2", output: "4" }], checks: [], media: [] } as unknown as Manifest;
+  const m = { proofs: [{ id: "p", claim: "f(2) is 4", kind: "command", command: "node f.js 2", output: "4" }], checks: [], media: [] } as unknown as Manifest;
   const view = (notes: [string, Note[]][] = []): ManifestView => ({ notes: new Map(notes), lens: ALL_CRITERIA, open: new Map(), fileUrl: (n) => `files/${n}` });
 
   it("says when nothing shows that the change works", () => {
@@ -170,21 +170,24 @@ describe("the What it does tab", () => {
   });
 
   it("shows a test failing on the base and passing on the branch side by side", () => {
-    const test = { ...m, proofs: [{ id: "t", title: "Refused", kind: "test", test: { path: "a.test.ts", name: "refuses" }, base: { result: "fail", output: "expected throw" }, head: { result: "pass", output: "1 passed" } }] } as unknown as Manifest;
+    const test = { ...m, proofs: [{ id: "t", claim: "Refused", kind: "test", test: { path: "a.test.ts", name: "refuses" }, base: { result: "fail", output: "expected throw" }, head: { result: "pass", output: "1 passed" } }] } as unknown as Manifest;
     const html = proofsHTML(test, view(), "waiting");
     expect(html).toMatch(/lbl r">base · fails<\/div><pre>expected throw<\/pre>.*lbl g">branch · passes<\/div><pre>1 passed<\/pre>/s);
   });
 
-  it("lists what the change does folded to titles, each with its choice, files and score, or the commits when the owner said nothing", () => {
+  it("lists what the change does folded to a sentence, each with what was before, its choice, risk, proofs, files and score, or the commits when the owner said nothing", () => {
     const v = (changes: unknown[]) =>
       ({
-        evaluation: { manifest: { changes } },
+        evaluation: { manifest: { changes, proofs: [{ id: "p", claim: "A bad round is refused", proves: ["gate"] }] } },
         files: [{ path: "src/a.ts", parts: [{ id: "P3" }] }],
         commits: [{ sha: "abcdef0123", subject: "Add <it>" }],
       }) as unknown as EvaluationView;
-    const change = { id: "gate", kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts", "README.md"], options: ["Refuse", "Warn"], choice: "Refuse" };
+    const change = { id: "gate", kind: "added", now: "A round with an unanswered point is refused by `lr prepare`", before: "Points could be skipped", why: "", files: ["src/a.ts", "README.md"], options: ["Refuse", "Warn"], choice: "Refuse", risk: { level: "breaking", text: "Old manifests fail" } };
     const html = changesHTML(v([change]), view());
-    expect(html).toMatch(/<details class="mitem" data-item="change:gate">\s*<summary><span class="ic add" title="added">\+<\/span>.*<b>Refuses a bad round<\/b><\/summary>/);
+    expect(html).toMatch(/<details class="mitem" data-item="change:gate">\s*<summary><span class="ic add" title="added">\+<\/span>.*<b>A round with an unanswered point is refused by <code>lr prepare<\/code><\/b><span class="tag bad" title="Old manifests fail">⚠ breaking<\/span><span class="tag good" title="A bad round is refused">✓ proved<\/span><\/summary>/);
+    expect(html).toContain('<span class="lk">Before</span><div>Points could be skipped</div>');
+    expect(html).toContain('<span class="lk">Proved by</span><div>A bad round is refused</div>');
+    expect(html).not.toContain(">Why<");
     expect(html).toContain('<li class="on">Refuse <span class="mut">(chosen)</span></li><li>Warn</li>');
     expect(html).toContain('<a href="#code/P3">src/a.ts</a> · <span>README.md</span>');
     // An agent that scores it low opens it.
@@ -200,7 +203,7 @@ describe("the What it does tab", () => {
 describe("a diagram", () => {
   it("draws every node and edge with its status, and escapes the owner's text", () => {
     const { manifest } = validateManifest({
-      proofs: [{ title: "a", command: "b" }],
+      proofs: [{ claim: "a", command: "b" }],
       diagrams: [
         {
           id: "flow",

@@ -25,7 +25,7 @@ import {
   type PriorEvaluation,
   type RunnerId,
 } from "./model.ts";
-import { contextItems, formatIssues, manifestPaths, mapPaths, upgradeManifest, validateManifest } from "./manifest.ts";
+import { contextItems, formatIssues, manifestPaths, mapPaths, taskText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
 import { branchName, openPoints, resolveRound, type OpenPoint, type Round } from "./rounds.ts";
 import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
@@ -216,7 +216,7 @@ export class Evals {
       head,
       baseSha,
       headSha,
-      intent: input.intent?.trim() || manifest.manifest.task || "",
+      intent: input.intent?.trim() || taskText(manifest.manifest.task),
       createdAt: new Date().toISOString(),
       createdBy: input.createdBy,
       agents,

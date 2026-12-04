@@ -61,7 +61,7 @@ const block = (text: string) => (text ? `\n${indent(text.includes("\n") ? "```\n
 const runText = (label: string, r: ProofRun | null) => (r ? `\n  ${label}: ${r.result}${block(r.output)}` : "");
 
 function proofText(p: ManifestProof): string {
-  const head = `- proof:${p.id} (${p.kind}): ${p.title}`;
+  const head = `- proof:${p.id} (${p.kind}): ${p.claim}${p.look ? `\n  Look at: ${p.look}` : ""}${p.proves.length ? `\n  Proves: ${p.proves.map((c) => `change:${c}`).join(", ")}` : ""}`;
   if (p.kind === "media") return `${head}
   Shown by the media "${p.media}" below.`;
   if (p.kind === "command") return `${head}
@@ -82,10 +82,10 @@ export function renderManifest(m: Manifest, filesDir: string): string {
     "What the owner says the change does, and the choices made",
     m.changes.map(
       (c) =>
-        `- change:${c.id} (${c.kind}): ${c.title}${block(c.text)}${c.files.length ? `\n  Files: ${c.files.join(", ")}.` : ""}${c.options.length ? `\n  Options: ${c.options.join(" | ")}.` : ""}${c.choice ? ` Chosen: ${c.choice}.` : c.options.length ? " No choice made yet." : ""}`,
+        `- change:${c.id} (${c.kind}): ${c.now}${c.before ? `\n  Before: ${c.before}` : ""}${c.why ? `\n  Why: ${c.why}` : ""}${c.files.length ? `\n  Files: ${c.files.join(", ")}.` : ""}${c.options.length ? `\n  Options: ${c.options.join(" | ")}.` : ""}${c.choice ? ` Chosen: ${c.choice}.` : c.options.length ? " No choice made yet." : ""}`,
     ),
   );
-  section("Risks the owner sees", m.risks.map((x) => `- risk:${x.id} (${x.level}): ${x.title}${block(x.text)}`));
+  section("Risks the owner sees", m.changes.flatMap((c) => (c.risk ? [`- risk:${c.id} (${c.risk.level}), run by change:${c.id}: ${c.risk.text}`] : [])));
   section("Project checks the owner ran", m.checks.map((c) => `- check:${c.name}: ${c.result}${c.summary ? ` (${c.summary})` : ""}${c.command ? `\n  Command: ${c.command}` : ""}${c.output ? `\n  Output:${block(c.output)}` : ""}`));
   section(
     "Screenshots and videos (open the images to look at them)",

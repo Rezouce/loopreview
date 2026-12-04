@@ -109,7 +109,7 @@ describe("lr", () => {
 
   it("reads a manifest from a file, its paths relative to it", async () => {
     setUp();
-    repo.write("review/manifest.json", JSON.stringify({ task: "Double f.", proofs: [{ title: "f(2) is 4", command: "node f.js 2", output: "4" }], notes: [{ id: "speed", text: "No slower." }], files: [{ path: "log.txt" }] }));
+    repo.write("review/manifest.json", JSON.stringify({ task: { goal: "Double f." }, proofs: [{ claim: "f(2) is 4", command: "node f.js 2", output: "4" }], notes: [{ id: "speed", text: "No slower." }], files: [{ path: "log.txt" }] }));
     repo.write("review/log.txt", "log");
     expect((await lr("prepare", "--manifest", "review/manifest.json")).code).toBe(0);
     await lr("brief", "1", "--agent", "claude=intent,bugs");
