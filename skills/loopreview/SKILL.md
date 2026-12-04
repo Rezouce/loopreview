@@ -36,6 +36,9 @@ Write the manifest, a JSON file kept outside the repository (so you don't commit
   The agent on "Does the job" replays the proofs: a proof that does not hold scores low.
 - `task`: what the change must do, from the user's request (the feature, the bug, the acceptance
   criteria). The user reads it first, and the agents judge the code against it.
+- `changes`: what the change does, one entry per behaviour added, changed or removed, each with
+  a title a reader gets at a glance, a sentence, and its files. With the proofs, it is the first
+  tab of the page: the user should understand the change from it without reading the code.
 - `checks`: the project checks you ran on the commit you evaluate, with their real result.
 - `decisions`: each choice a reviewer should know about, with why, and the options you weighed.
 - `risks`: what could break, honestly; `level` is `risk`, `unsure` or `breaking`.
@@ -64,8 +67,8 @@ path and its `file:///` link. Show the user the
 page before you ask anything: if your harness can display an HTML file (an HTML preview, a
 browser pane), display it; otherwise send the link in its own message first (`lr page <id>
 --open` opens it in their browser). Never put the link inside a question: a question dialog may
-hide the rest of the conversation. The page shows the task, the proofs and the rest of your
-manifest.
+hide the rest of the conversation. The page opens on its What it does tab: the task, your
+`changes` and your proofs, the rest of your manifest folded below.
 
 ## 3. Ask the user which agents to run
 
@@ -121,26 +124,35 @@ submit it from the owner workspace if the reviewer's harness cannot write the re
 Submission checks the result and rewrites the page. When they have all
 handed in, run `lr show <id>`. It prints:
 
-- the overall score per criterion, with a summary;
-- the verification: each proof with its score;
-- every finding, worst first, with its id (`4.a2.3`), its part and lines;
-- from round 2: your responses with the reviewers' verdicts, and the contestations (C1, C2…);
-- the items of your manifest judged weak;
-- the page.
+- how many points to fix (scored 7 or less) and minor findings, and the score per criterion;
+- the points to fix, worst first, each with its id (`4.a2.3`), its place and the fix; from
+  round 2, with them, your fixes the reviewers did not accept;
+- the minor findings;
+- from round 2: the contestations (C1, C2…) with the reviewers' verdicts;
+- the proofs with their scores, and the page.
 
 A reviewer that stopped without handing in: `lr brief <id>` gets the reviewers still waiting
 ready again; launch them again.
 
 ## 5. Show the result, and stop
 
-Show the user the page again (step 2), now with the result, and say in a few lines:
+Show the user the page again (step 2): it opens on its Review tab. Then write, in the user's
+language and in this shape, nothing more:
 
-- the score per criterion;
-- the main findings (the page and `lr show <id>` list them all, with their ids);
-- from round 2: how the reviewers judged your fixes, and each contestation by its number, with
-  what you disputed and what the reviewers think of it;
-- that they can ask for another round, and name the contestations they refuse in that request:
-  those they do not name are accepted, and closed for good.
+```
+#9: 3 to fix, 12 minor. Weakest: Security (6).
+intent 8 · quality 8 · approach 8 · bugs 9 · regressions 9 · security 6 · tests 8
+To fix:
+- 9.a6.1 Submit does not check which reviewer hands in
+- 9.a6.2 A short Git ref can change which criteria apply
+- 9.a1.1 lr show --json has no finding ids
+Contested: C1 (reviewer agrees), C2 (reviewer disagrees).
+Ask for another round when you want; name the contestations you refuse in it.
+```
+
+- The points to fix: the five worst at most, by id and title; the page has the others.
+- The contestations line only from round 2, when there are some: those the user does not name
+  are accepted, and closed for good.
 
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 

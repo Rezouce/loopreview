@@ -87,10 +87,10 @@ describe("lr", () => {
     expect((await lr("brief", "1")).out).toContain("Every reviewer of evaluation #1 handed in its result");
 
     const shown = await lr("show", "1");
-    expect(shown.out).toContain("Evaluation #1: feature → main (done)");
-    expect(shown.out).toContain("agent a1 (claude, opus, reasoning max; bugs): done");
-    expect(shown.out).toMatch(/3\/10 {2}No new bugs/);
-    expect(shown.out).toContain("[No new bugs] Wrong factor (P1 line 4)");
+    expect(shown.out).toContain("Evaluation #1: feature → main (done) · 2 agents (claude, opus, reasoning max; codex, default model, default reasoning)");
+    expect(shown.out).toContain("1 to fix · 0 minor\n");
+    expect(shown.out).toContain("bugs 3 · security 10\n  bugs 3: Summary of bugs.\n");
+    expect(shown.out).toContain("[No new bugs] Wrong factor (P1 line 4)\n        → Multiply by 3.\n");
     expect(shown.out).toContain("Verification:\n  –/10  f(2) is 4");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
@@ -107,7 +107,7 @@ describe("lr", () => {
     expect(err).not.toMatch(/[\u0000-\u0008\u000b-\u001f]/);
   });
 
-  it("reads a manifest from a file, its paths relative to it, and prints the items judged weak", async () => {
+  it("reads a manifest from a file, its paths relative to it", async () => {
     setUp();
     repo.write("review/manifest.json", JSON.stringify({ task: "Double f.", proofs: [{ title: "f(2) is 4", command: "node f.js 2", output: "4" }], notes: [{ id: "speed", text: "No slower." }], files: [{ path: "log.txt" }] }));
     repo.write("review/log.txt", "log");
@@ -124,9 +124,7 @@ describe("lr", () => {
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("- note:speed: No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("What the owner provided, judged weak:");
     expect(r.out).toContain("Verification:\n  6/10  f(2) is 4");
-    expect(r.out).toMatch(/6\/10 {2}\[Does the job\] note:speed No slower\./);
     expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 

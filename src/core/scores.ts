@@ -1,11 +1,13 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import { findingId, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type Part, type Verdict } from "./model.ts";
+import { findingId, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict } from "./model.ts";
 
 export const MAX_SCORE = 10;
-/** At or above it, a part reads as fine. */
+/** At or above it, a part reads as fine, and a finding is minor. */
 export const GOOD_SCORE = 8;
+/** At or below it, a point to fix shows on the Review page without asking for all of them. */
+export const URGENT_SCORE = 6;
 
 /** The aggregate lens uses an ID that cannot be a criterion filename. */
 export const ALL_CRITERIA = "*";
@@ -145,3 +147,34 @@ export function scoreHue(score: number): number {
 
 export const scoreLabel = (score: number | null) =>
   score === null ? "not scored" : score >= 9 ? "good" : score >= GOOD_SCORE ? "fine" : score >= 5 ? "to look at" : score >= 3 ? "problem" : "serious problem";
+
+/** A point to fix: a finding of this round, or a fix of the previous round its reviewers did not accept. */
+export interface ReviewPoint extends FindingRef {
+  /** Set for a fix not accepted: where the point was, in the code of its round, and what still fails. */
+  notFixed?: { where: string; note: string };
+}
+
+/** What the Review page and lr show list: this round's points to fix, its minor findings, and the contestations. */
+export interface ReviewPoints {
+  toFix: ReviewPoint[];
+  minor: FindingRef[];
+  /** The owner's disputes of this round (C1, C2…), for the user to accept or refuse. */
+  contested: OwnerResponse[];
+}
+
+export function reviewPoints(e: Evaluation): ReviewPoints {
+  const all = findings(e);
+  const judged = verdicts(e);
+  const notFixed: ReviewPoint[] = (e.responses ?? []).flatMap((r) => {
+    const v = (judged.get(r.finding) ?? []).filter((x) => x.verdict === "not_fixed");
+    if (!v.length) return [];
+    const p = r.point;
+    const note = v.map((x) => x.note).filter(Boolean).join(" ");
+    return [{ agent: v[0]!.agent, id: r.finding, part: null, criterion: p.criterion, score: p.score, lineStart: null, lineEnd: null, title: p.title, detail: p.detail, fix: "", notFixed: { where: p.where, note } }];
+  });
+  return {
+    toFix: [...all.filter((f) => f.score < GOOD_SCORE), ...notFixed].sort((x, y) => x.score - y.score),
+    minor: all.filter((f) => f.score >= GOOD_SCORE),
+    contested: (e.responses ?? []).filter((r) => r.contest),
+  };
+}

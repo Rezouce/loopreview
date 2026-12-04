@@ -8,13 +8,20 @@ The manifest is required, with at least one proof: what shows at a glance that t
 at the top of the evaluation. Pick what a reader trusts in a few seconds: a before/after
 screenshot of the screen that changed, a test red on the base and green on the branch, or a
 command and its output. The agent on "Does the job" checks the proofs, and replays them when it
-can. Everything else is optional. Paths are relative to the manifest file; the files are copied into the evaluation. Items without an
+can. Then say what the change does in changes: with the proofs, it is what the user reads
+first. Everything else is optional. Paths are relative to the manifest file; the files are copied into the evaluation. Items without an
 id get one (d1, r1, p1…). Text fields accept several lines.
 
 {
   "version": 1,
   "task": "What the change must do: the feature, the bug it fixes, the acceptance criteria.",
   "ticket": "https://tracker.example/ABC-12",
+  "changes": [
+    { "kind": "added", "title": "Readers can comment under an article",
+      "text": "The form posts the comment; the list shows the newest last.",
+      "files": ["src/comments.ts", "src/article.tsx"] },
+    { "kind": "removed", "title": "The legacy_id column is gone", "files": ["db/migrate/012.sql"] }
+  ],
   "decisions": [
     { "id": "order", "title": "Comments are shown oldest first",
       "text": "Newest first suits long threads, but breaks the reading order of a discussion.",
@@ -95,6 +102,8 @@ decisions and diagrams to "Best approach" and "Code quality", risks to "No new b
 Fields:
   task         text, what the change must do (fills the evaluation's intent)
   ticket       a link or a reference
+  changes[]    what the change does, one per behaviour, shown first on the page: title (or
+               text), text, kind: added | changed | removed, files (paths in the repository)
   decisions[]  text (required), id, title, options (list), choice (one of the options)
   risks[]      text (required), id, title, level: risk | unsure | breaking
   proofs[]     at least one: title (required), id, kind:

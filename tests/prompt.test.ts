@@ -27,6 +27,9 @@ describe("buildPrompt", () => {
     expect(p).toContain("yarn.lock (modified, generated: no part to score; read its diff in your checkout when your criteria need it");
     expect(p).toContain("1 parts: P1");
     expect(p).toContain("Other agents evaluate security");
+    // Each finding comes with a short title and the fix.
+    expect(p).toContain("`title`: the problem in a few plain words, eight at most");
+    expect(p).toContain("`fix`: what to do instead, in one sentence");
     // The branch's attributes must not pick a diff program for the reviewer.
     expect(p).toContain(`git diff --no-ext-diff --no-textconv ${"a".repeat(10)} HEAD`);
   });
@@ -65,7 +68,7 @@ describe("parseResult", () => {
         summary: [{ criterion: "bugs", score: 12, summary: " ok " }, { criterion: "security", score: 1, summary: "not mine" }],
         parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 6.6, note: "hm" }] }, { part: "P9", scores: [] }],
         findings: [
-          { part: "P1", criterion: "bugs", score: 2, line_start: 5, line_end: 3, title: "Bad", detail: "d" },
+          { part: "P1", criterion: "bugs", score: 2, line_start: 5, line_end: 3, title: "Bad", detail: "d", fix: " Do it right. " },
           { part: "", criterion: "bugs", score: 4, line_start: null, line_end: null, title: "No test", detail: "" },
           { part: "P1", criterion: "bugs", score: 4, line_start: null, line_end: null, title: "", detail: "no title" },
         ],
@@ -78,8 +81,8 @@ describe("parseResult", () => {
     expect(r.summary).toEqual([{ criterion: "bugs", score: 10, summary: "ok" }]);
     expect(r.parts).toEqual([{ part: "P1", scores: [{ criterion: "bugs", score: 7, note: "hm" }] }]);
     expect(r.findings).toEqual([
-      { part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "Bad", detail: "d" },
-      { part: null, criterion: "bugs", score: 4, lineStart: null, lineEnd: null, title: "No test", detail: "" },
+      { part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "Bad", detail: "d", fix: "Do it right." },
+      { part: null, criterion: "bugs", score: 4, lineStart: null, lineEnd: null, title: "No test", detail: "", fix: "" },
     ]);
   });
 

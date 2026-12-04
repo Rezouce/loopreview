@@ -58,7 +58,8 @@ A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one p
 criterion, and one overall per criterion. Where several scores meet, the lowest counts.
 
 **Finding**:
-A concrete problem an agent reports, with its criterion, a score, a title and its detail. Its id
+A concrete problem an agent reports, with its criterion, a score, a short title, its detail and
+the fix. Scored 7 or less, it is a point to fix; 8 or more, it is minor. Its id
 is `<evaluation>.<agent>.<n>` (`4.a2.3`). It
 points at lines of a part, at a whole part, or at the whole change (a missing test).
 _Avoid_: issue, comment, remark
@@ -82,5 +83,6 @@ _Avoid_: objection, appeal
 Which scores colour the code: one criterion, or all of them (the lowest).
 
 **Page**:
-The HTML file of an evaluation, opened from the disk, with no server. It has two views:
-**Summary** (what was asked and found) and **Code** (the diff coloured by score).
+The HTML file of an evaluation, opened from the disk, with no server. It has three tabs:
+**What it does** (the task, the change, and whether it works), **Review** (what this round's
+reviewers found) and **Code** (the diff coloured by score).

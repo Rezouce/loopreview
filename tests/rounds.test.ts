@@ -48,8 +48,8 @@ describe("rounds", () => {
 
     let out = "";
     await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
-    expect(out).toContain(`C1  disputed  ${found} [No new bugs] Wrong factor: agree (a1)`);
-    expect(out).toContain("Contestations: C1. When asking for the next round, the user names those they refuse");
+    expect(out).toContain(`C1  ${found} [No new bugs] Wrong factor: agree (a1)`);
+    expect(out).toContain("The user names those they refuse when asking for the next round; the others are accepted.");
     expect(out).toContain(`/10  ${second.id}.a1.1 [No new bugs] Wrong factor`);
     expect(out).toContain("The same reviewers, for a next round: --agent claude=bugs");
 

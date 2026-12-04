@@ -126,13 +126,19 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **Summary**: the task, the verification, the agents (with a link to each log), one tile per
-  criterion with the overall score and summary, the findings worst first (each links to its place
-  in the code), and what the owner provided, each item with the scores of the agents that judge it.
-  Before the agents run, it says so.
+- **What it does**: the task, what the change does (the owner's `changes`, or the commits), and
+  whether it works: each proof with the verdict of the agents that judge it, and the project
+  checks. The rest of the manifest (decisions, risks, diagrams, notes, files) is folded below. The
+  page opens on this tab until a review has run.
+- **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
+  and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
+  its score, criterion and problem that opens the Code where it is; the fixes of the previous
+  round the reviewers did not accept; the contestations (C1, C2… of this round, and those closed
+  earlier); the minor findings, folded. The page opens on this tab once a review has run.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score,
   with its scores per criterion; changed lines take the colour of their part, or of a finding that
-  points at them, and the finding shows under its line. The lens ("All criteria" or one criterion)
+  points at them, and the finding shows under its line, folded to its title. A point opened from
+  the Review shows its problem and its fix, with Previous and Next to go through the others. The lens ("All criteria" or one criterion)
   chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
   unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden (a line says how
   many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
@@ -164,7 +170,7 @@ lr list                                   # the evaluations of this repository
 lr show 3                                 # scores and findings of #3, worst first (--json for the data)
 ```
 
-`lr show` prints the scores, the findings below 8, the verification and the page.
+`lr show` prints the points to fix with their fix, the minor findings, the contestations, the proofs and the page.
 
 ## How it works
 
@@ -202,6 +208,7 @@ npm run check     # types, tests, build
 - `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
-  `evaluation.ts` (Summary), `code.ts` (Code), `manifest.ts`, `diagram.ts`.
+  `what.ts` (What it does), `review.ts` (Review), `code.ts` (Code), `shell.ts` (what the tabs
+  share), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).

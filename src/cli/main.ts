@@ -4,10 +4,9 @@ import { parseArgs } from "node:util";
 import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "../core/criteria.ts";
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
-import { contextItems } from "../core/manifest.ts";
 import { EFFORTS, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
 import { fileLink, writePage, type PageAssets } from "../core/page.ts";
-import { contextNotes, evalStatus, findings, overall, scoreLabel, summarize, verdicts } from "../core/scores.ts";
+import { GOOD_SCORE, contextNotes, evalStatus, findings, overall, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
@@ -58,8 +57,9 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
                               The base branch's folder wins over yours; with neither, LoopReview's apply.
   lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show <id> [--json]       Scores and findings of an evaluation, worst first, each finding with its id,
-                              the owner's responses with the reviewers' verdicts, and the contestations.
+  lr show <id> [--json]       An evaluation's review: the points to fix, worst first, each with its id
+                              and fix, the minor findings, the contestations with the reviewers'
+                              verdicts, and the proofs.
 
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
@@ -70,8 +70,7 @@ accept, and each contestation the user refused (see lr help manifest: responses,
       Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…). --local installs in this
       project, --dir in one folder.
   lr version
-  lr help manifest            The format of the manifest.
-`;
+  lr help manifest            The format of the manifest.\n`;
 
 const CHANGE_OPTIONS = {
   base: { type: "string" },
@@ -159,37 +158,55 @@ export function criterionSummary(e: Evaluation, c: CriterionId): string | undefi
   return all.sort((a, b) => a.score - b.score)[0]?.summary;
 }
 
+/** The reviewers in one line: identical ones grouped ("claude, opus, reasoning low ×7"). */
+export function agentsLine(e: Evaluation): string {
+  const groups = new Map<string, number>();
+  for (const a of e.agents) groups.set(agentHow(a), (groups.get(agentHow(a)) ?? 0) + 1);
+  const waiting = e.agents.filter((a) => a.status !== "done").length;
+  return `${e.agents.length} ${e.agents.length === 1 ? "agent" : "agents"} (${[...groups].map(([how, n]) => (n > 1 ? `${how} ×${n}` : how)).join("; ")})${waiting ? `, ${waiting} still at work` : ""}`;
+}
+
 function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
   const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
-  out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})\n`);
-  for (const a of e.agents) out(`  agent ${a.id} (${agentHow(a)}; ${a.criteria.join(", ")}): ${a.status}\n`);
-  out("\n");
-  for (const c of e.criteria) {
-    if (!e.agents.some((a) => a.criteria.includes(c.id))) continue;
-    const s = scores[c.id];
-    const summary = criterionSummary(e, c.id);
-    out(`${bar(s)}/10  ${c.name}${s === undefined ? "" : ` (${scoreLabel(s)})`}\n`);
-    if (summary) out(`        ${summary}\n`);
-  }
-  const responses = e.responses ?? [];
-  if (responses.length) {
-    const judged = verdicts(e);
-    out(`\nThe owner's responses to evaluation #${e.previous}, with the reviewers' verdicts:\n`);
-    for (const r of responses) {
-      const v = judged.get(r.finding) ?? [];
-      out(`  ${(r.contest ?? "").padEnd(4)}${r.status.padEnd(9)} ${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
+  out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
+  if (!e.agents.length) out("No reviewer yet: ask the user which criteria and agents to run, then lr brief.\n");
+  else {
+    const { toFix, minor, contested } = reviewPoints(e);
+    out(`${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
+    const asked = e.criteria.filter((c) => e.agents.some((a) => a.criteria.includes(c.id)));
+    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"}`).join(" · ")}\n`);
+    for (const c of asked) {
+      const s = scores[c.id];
+      const summary = criterionSummary(e, c.id);
+      if (s !== undefined && s < GOOD_SCORE && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
-    const contests = responses.filter((r) => r.contest);
-    if (contests.length)
-      out(`Contestations: ${contests.map((r) => r.contest).join(", ")}. When asking for the next round, the user names those they refuse; the others are accepted.\n`);
-  }
-  const found = findings(e);
-  if (found.length) {
-    out("\nFindings, worst first (a next round answers each one):\n");
-    for (const f of found) {
-      const where = f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
-      out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where})\n`);
+    const where = (f: FindingRef) =>
+      f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
+    if (toFix.length) {
+      out("\nTo fix, worst first (a next round answers each one):\n");
+      for (const f of toFix) {
+        if (f.notFixed) {
+          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${f.notFixed.where}): fix not accepted\n`);
+          if (f.notFixed.note) out(`        ${f.notFixed.note}\n`);
+        } else {
+          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where(f)})\n`);
+          if (f.fix) out(`        → ${f.fix}\n`);
+        }
+      }
+    }
+    if (minor.length) {
+      out("\nMinor (a next round answers them too):\n");
+      for (const f of minor) out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where(f)})\n`);
+    }
+    if (contested.length) {
+      const judged = verdicts(e);
+      out(`\nContested by the owner, with the reviewers' verdicts:\n`);
+      for (const r of contested) {
+        const v = judged.get(r.finding) ?? [];
+        out(`  ${r.contest!.padEnd(4)}${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
+      }
+      out(`The user names those they refuse when asking for the next round; the others are accepted.\n`);
     }
   }
   const notes = contextNotes(e);
@@ -200,11 +217,6 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
       const v = notes.get(`proof:${p.id}`) ?? [];
       out(`${bar(v.length ? Math.min(...v.map((n) => n.score)) : undefined)}/10  ${p.title}\n`);
     }
-  }
-  const weak = e.manifest ? contextItems(e.manifest).flatMap((x) => (notes.get(x.item) ?? []).filter((n) => n.score < 8).map((n) => ({ ...x, ...n }))) : [];
-  if (weak.length) {
-    out("\nWhat the owner provided, judged weak:\n");
-    for (const w of weak.sort((a, b) => a.score - b.score)) out(`${bar(w.score)}/10  [${name(w.criterion)}] ${w.item} ${w.title}${w.note ? `: ${w.note}` : ""}\n`);
   }
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);

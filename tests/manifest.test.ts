@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { contextItems, validateManifest } from "../src/core/manifest.ts";
-import { buildPrompt, parseResult } from "../src/core/prompt.ts";
+import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { contextNotes } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, review, type Repo } from "./helpers.ts";
@@ -53,6 +53,20 @@ describe("validateManifest", () => {
     expect(validateManifest({ components: [], proofs: [{ title: "a", command: "b" }] }).issues.map((i) => i.path)).toEqual(["components"]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["bugs"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["risk:neg", "note:n1", "file:f1"]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["tests"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["check:tests", "note:n1", "file:f1"]);
+  });
+
+  it("reads what the change does: a title from its text when it has none, and changed by default", () => {
+    const { manifest: m } = validateManifest({
+      proofs: [{ title: "a", command: "b" }],
+      changes: [{ kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts"] }, { text: "Docs updated. In two places." }],
+    });
+    expect(m!.changes).toEqual([
+      { kind: "added", title: "Refuses a bad round", text: "Every point needs a response.", files: ["src/a.ts"] },
+      { kind: "changed", title: "Docs updated.", text: "Docs updated. In two places.", files: [] },
+    ]);
+    expect(validateManifest({ proofs: [{ title: "a", command: "b" }], changes: [{ kind: "moved" }] }).issues.map((i) => i.path)).toEqual(["changes[0]", "changes[0].kind"]);
+    // The agents read it too, as the owner's claim.
+    expect(renderManifest(m!, "/f")).toContain("### What the owner says the change does\n\n- added: Refuses a bad round. Every point needs a response. (src/a.ts)");
   });
 
   it("lets one response answer the findings that report the same problem, one each", () => {

@@ -12,6 +12,7 @@ import type {
   FlowEdgeType,
   FlowNodeType,
   Manifest,
+  ManifestChange,
   ManifestCheck,
   ManifestDecision,
   ManifestDiagram,
@@ -141,9 +142,16 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  const known = new Set(["version", "task", "verification", "components", "ticket", "decisions", "risks", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
+  const known = new Set(["version", "task", "verification", "components", "ticket", "changes", "decisions", "risks", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
   for (const k of Object.keys(raw)) if (!known.has(k)) r.fail(k, `unknown field (known: ${[...known].join(", ")})`);
 
+  const changes: ManifestChange[] = r.list(raw, "changes").map((o, i) => {
+    const path = `changes[${i}]`;
+    const text = r.str(o, "text", path);
+    const title = r.str(o, "title", path, { max: 200 }) || firstSentence(text);
+    if (!title) r.fail(path, "needs a title or a text");
+    return { title, text: title === text ? "" : text, kind: r.oneOf(o, "kind", path, ["added", "changed", "removed"] as const, "changed")!, files: r.strings(o, "files", path) };
+  });
   const decisions: ManifestDecision[] = r.list(raw, "decisions").map((o, i) => {
     const path = `decisions[${i}]`;
     const text = r.str(o, "text", path, { required: true });
@@ -257,7 +265,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
 
   const task = r.str(raw, "task", "", { max: 8000 });
   const ticket = r.str(raw, "ticket", "", { max: 500 }) || null;
-  const manifest: Manifest = { version: 1, task, ticket, decisions, risks, proofs, checks, media, diagrams, notes, files, responses, declined };
+  const manifest: Manifest = { version: 1, task, ticket, changes, decisions, risks, proofs, checks, media, diagrams, notes, files, responses, declined };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }

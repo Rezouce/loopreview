@@ -1,14 +1,13 @@
-// The manifest on the evaluation page: what the owner provided besides the code, each item with
-// the scores the agents gave it.
+// The manifest on the What it does tab: the owner's proofs, and the rest of what they provided
+// besides the code, each item with the scores the agents gave it.
 
-import { type Manifest, type ManifestProof, type ProofRun } from "../src/core/model.ts";
+import type { Manifest, ManifestProof, ProofRun } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
 import { ALL_CRITERIA, GOOD_SCORE, partScore, type Lens, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
 import { badge, critName, esc } from "./util.ts";
 
 const text = (s: string) => (s ? `<div class="mtext">${esc(s).replace(/\n/g, "<br>")}</div>` : "");
-const pre = (s: string) => (s ? `<pre class="mout">${esc(s)}</pre>` : "");
 
 export interface ManifestView {
   notes: Map<string, Note[]>;
@@ -35,12 +34,6 @@ function item(v: ManifestView, key: string, title: string, tags: string, body: s
 
 const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
 
-function runHTML(label: string, r: ProofRun | null): string {
-  if (!r) return "";
-  return `<div class="mrun"><span class="mut">${label}</span> ${r.result === "pass" ? tag("pass", "ok") : tag("fail", "bad")}${pre(r.output)}</div>`;
-}
-
-
 function mediaFile(v: ManifestView, name: string, alt: string): string {
   const url = esc(v.fileUrl(name));
   const img = `<img src="${url}" alt="${esc(alt)}" loading="lazy">`;
@@ -54,54 +47,59 @@ function mediaPair(v: ManifestView, x: Manifest["media"][number]): string {
   return `<div class="mpair${x.before && x.after ? " two" : ""}">${x.before ? `<div><div class="mut mlabel">Before</div>${mediaFile(v, x.before, `${x.title}, before`)}</div>` : ""}${x.after ? `<div><div class="mut mlabel">After</div>${mediaFile(v, x.after, `${x.title}, after`)}</div>` : ""}</div>`;
 }
 
-/** A proof as it reads at a glance: the screenshots, the test red then green, or the command and its output. */
+/** A proof as it reads at a glance: the screenshots, the test failing on the base then passing, or the command and its output. */
 function glance(p: ManifestProof, m: Manifest, v: ManifestView): string {
   if (p.kind === "media") {
     const x = m.media.find((y) => y.id === p.media);
     return x ? mediaPair(v, x) : "";
   }
   if (p.kind === "test") {
-    const res = (r: ProofRun | null) => (r ? (r.result === "pass" ? tag("pass", "ok") : tag("fail", "bad")) : tag("not run"));
-    return `<div class="vtest"><span class="mono mcmd">${esc(p.test.path)} › ${esc(p.test.name)}</span><span class="vruns"><span class="mut">base</span> ${res(p.base)} <span class="mut">→ branch</span> ${res(p.head)}</span></div>
-      ${p.base?.output || p.head?.output ? `<details class="vmore"><summary class="mut">Outputs</summary>${runHTML("On the base", p.base)}${runHTML("On the branch", p.head)}</details>` : ""}`;
+    const side = (label: string, r: ProofRun | null) =>
+      r
+        ? `<div><div class="lbl ${r.result === "pass" ? "g" : "r"}">${label} · ${r.result === "pass" ? "passes" : "fails"}</div>${r.output ? `<pre>${esc(r.output)}</pre>` : ""}</div>`
+        : `<div><div class="lbl mut">${label} · not run</div></div>`;
+    return `<div class="mono mcmd mut">${esc(p.test.path)} › ${esc(p.test.name)}</div><div class="redgreen">${side("base", p.base)}${side("branch", p.head)}</div>`;
   }
-  return `<pre class="mout">$ ${esc(p.command)}</pre>${pre(p.output)}`;
+  return `<pre class="out">$ ${esc(p.command)}${p.output ? `\n${esc(p.output)}` : ""}</pre>`;
 }
 
+/** Whether the proofs are judged: not yet (no review), by agents at work or done, or by nobody. */
+export type ProofState = "waiting" | "judged" | "unjudged";
+
 /**
- * What shows at a glance that the branch works: the owner's proofs, each with the verdict of the
- * agents whose criteria judge them, then the project checks on one line.
+ * Does the change work: the owner's proofs, each with what the agents whose criteria judge them
+ * made of it, then the project checks on one line.
  */
-export function verificationHTML(m: Manifest | null, v: ManifestView, judged: boolean): string {
+export function proofsHTML(m: Manifest | null, v: ManifestView, state: ProofState): string {
   if (!m?.proofs.length)
-    return `<div class="verif none"><span class="sc s skip">!</span><div><b>No verification</b><div class="mut">Nothing shows that the change works: the owner gave no proof.</div></div></div>`;
+    return `<div class="verif none"><span class="sc s skip">!</span><div><b>No proof</b><div class="mut">Nothing shows that the change works: the owner gave no proof.</div></div></div>`;
   const proofs = m.proofs
     .map((p) => {
       const list = v.notes.get(`proof:${p.id}`) ?? [];
       const score = partScore(list, ALL_CRITERIA);
-      return `<div class="vproof">
-        <div class="verif-h">${badge(score)}<b>${esc(p.title)}</b></div>
-        <div class="verif-b">${glance(p, m, v)}${score === null && judged ? `<span class="mut">Not checked yet.</span>` : ""}${agentNotes(list)}</div></div>`;
+      const status = score !== null ? badge(score, "s") : state === "unjudged" ? `<span class="st claimed">nobody checks it</span>` : `<span class="st claimed">not checked yet</span>`;
+      return `<div class="proof"><div class="proof-h">${status}<b>${esc(p.title)}</b></div>${glance(p, m, v)}${agentNotes(list)}</div>`;
     })
     .join("");
   const checks = m.checks.length
-    ? `<div class="vchecks">${m.checks
+    ? `<div class="checks">${m.checks
         .map((c) => {
           const list = v.notes.get(`check:${c.name}`) ?? [];
           const tip = [c.command && `$ ${c.command}`, c.output, ...list.map((n) => `${n.score}/10 ${critName(n.criterion)}: ${n.note}`)].filter(Boolean).join("\n");
-          return `<span class="vcheck" title="${esc(tip)}">${c.result === "pass" ? '<span class="plus">✓</span>' : '<span class="minus">✗</span>'} ${esc(c.summary || c.name)}${list.length ? ` ${badge(partScore(list, ALL_CRITERIA), "s")}` : ""}</span>`;
+          return `<span class="vcheck" title="${esc(tip)}">${c.result === "pass" ? '<span class="ok">✓</span>' : '<span class="minus">✗</span>'} ${esc(c.name)}${c.summary ? ` <span class="mut">${esc(c.summary)}</span>` : ""}${list.length ? ` ${badge(partScore(list, ALL_CRITERIA), "s")}` : ""}</span>`;
         })
         .join("")}</div>`
     : "";
-  return `<div class="verif"><div class="hrow"><span class="mut vlabel">Verification</span><span class="sp"></span>${
-    judged ? "" : `<span class="mut">No agent evaluates a criterion that judges the proofs: nobody checks them.</span>`
-  }</div>${proofs}${checks}</div>`;
+  return `<div class="proofs">${proofs}${checks}</div>`;
 }
 
-/** The manifest's sections, or "" when the owner provided nothing besides the task. */
-export function manifestHTML(m: Manifest, v: ManifestView): string {
-  const sections: [string, string][] = [];
-  const add = (title: string, html: string) => html && sections.push([title, html]);
+/**
+ * The rest of the manifest, folded under the change: its decisions, risks, screenshots, diagrams,
+ * notes and files. "" when the owner gave none.
+ */
+export function ownerExtrasHTML(m: Manifest, v: ManifestView): string {
+  const sections: [string, string, number][] = [];
+  const add = (title: string, html: string, n: number) => html && sections.push([title, html, n]);
 
   add(
     "Decisions",
@@ -116,8 +114,9 @@ export function manifestHTML(m: Manifest, v: ManifestView): string {
         ),
       )
       .join(""),
+    m.decisions.length,
   );
-  add("Risks", m.risks.map((x) => item(v, `risk:${x.id}`, x.title, tag(x.level, x.level === "breaking" ? "bad" : "warn"), text(x.text))).join(""));
+  add("Risks", m.risks.map((x) => item(v, `risk:${x.id}`, x.title, tag(x.level, x.level === "breaking" ? "bad" : "warn"), text(x.text))).join(""), m.risks.length);
   // The screenshots a proof shows are not shown twice.
   const media = m.media.filter((x) => !m.proofs.some((p) => p.kind === "media" && p.media === x.id));
   add(
@@ -130,17 +129,19 @@ export function manifestHTML(m: Manifest, v: ManifestView): string {
           )
           .join("")}</div>`
       : "",
+    media.length,
   );
-  add("Diagrams", m.diagrams.map((d) => item(v, `diagram:${d.id}`, d.title, tag(d.kind), `${text(d.description)}<div class="dgbox">${diagramSVG(d, `dg-${d.id}`)}</div>`)).join(""));
-  add("Notes", m.notes.map((n) => item(v, `note:${n.id}`, n.title, "", text(n.text))).join(""));
+  add("Diagrams", m.diagrams.map((d) => item(v, `diagram:${d.id}`, d.title, tag(d.kind), `${text(d.description)}<div class="dgbox">${diagramSVG(d, `dg-${d.id}`)}</div>`)).join(""), m.diagrams.length);
+  add("Notes", m.notes.map((n) => item(v, `note:${n.id}`, n.title, "", text(n.text))).join(""), m.notes.length);
   add(
     "Files",
     m.files.map((f) => item(v, `file:${f.id}`, f.title, tag(extOf(f.path) || "file"), `${text(f.caption)}<a class="btn sm" href="${esc(v.fileUrl(f.path))}" download>Download ${esc(f.title)}</a>`)).join(""),
+    m.files.length,
   );
-  if (!sections.length && !m.ticket) return "";
-  return `<section class="card mcard">
-    <div class="hrow"><h2>From the owner</h2><span class="mut">what was provided besides the code, scored by the agents</span><span class="sp"></span>
-      ${m.ticket ? (/^https?:\/\//.test(m.ticket) ? `<a href="${esc(m.ticket)}" target="_blank" rel="noopener">${esc(m.ticket)}</a>` : `<span class="mono">${esc(m.ticket)}</span>`) : ""}</div>
+  if (!sections.length) return "";
+  const counts = sections.map(([title, , n]) => `${n} ${title === "Screenshots and videos" ? (n === 1 ? "screenshot" : "screenshots") : (n === 1 ? title.slice(0, -1) : title).toLowerCase()}`).join(" · ");
+  return `<details class="card more-owner" data-item="owner-extras"${v.open.get("owner-extras") ? " open data-open" : ""}>
+    <summary class="mut">From the owner, too: ${counts}</summary>
     ${sections.map(([title, html]) => `<div class="msec"><h3>${title}</h3>${html}</div>`).join("")}
-  </section>`;
+  </details>`;
 }

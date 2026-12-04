@@ -149,8 +149,12 @@ export interface Finding {
   /** Lines of the new version (or of the old one for a part that only removes lines) it points at. */
   lineStart: number | null;
   lineEnd: number | null;
+  /** A short title: the problem in a few words. */
   title: string;
+  /** What goes wrong, in which case. */
   detail: string;
+  /** What to do instead, in a sentence or two ("" in results of before it was asked). */
+  fix: string;
 }
 
 /**
@@ -369,6 +373,15 @@ export interface ManifestDiagram {
   edges: DiagramEdge[];
 }
 
+/** One thing the change does, as the owner tells it: a behaviour added, changed or removed. */
+export interface ManifestChange {
+  title: string;
+  text: string;
+  kind: "added" | "changed" | "removed";
+  /** The files where it happens, relative to the repository. */
+  files: string[];
+}
+
 /** Anything else that helps to judge the work: a measure, a constraint, a rollout plan… */
 export interface ManifestNote {
   id: string;
@@ -430,6 +443,8 @@ export interface Manifest {
   version: 1;
   task: string;
   ticket: string | null;
+  /** What the change does, one entry per behaviour: the first thing a reader of the page sees. */
+  changes: ManifestChange[];
   decisions: ManifestDecision[];
   risks: ManifestRisk[];
   /** At least one: what shows at a glance that the change works. Shown first, judged by "Does the job". */

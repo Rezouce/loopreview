@@ -45,6 +45,7 @@ export function resultSchema(criteria: CriterionId[]) {
         line_end: { type: ["integer", "null"] },
         title: { type: "string" },
         detail: { type: "string" },
+        fix: { type: "string" },
       }),
     },
     context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
@@ -76,6 +77,10 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   const out: string[] = [];
   const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
   if (m.ticket) out.push(`Ticket: ${m.ticket}`);
+  section(
+    "What the owner says the change does",
+    (m.changes ?? []).map((c) => `- ${c.kind}: ${c.title}${c.text ? `. ${c.text}` : ""}${c.files.length ? ` (${c.files.join(", ")})` : ""}`),
+  );
   section("Proofs that the change works", m.proofs.map(proofText));
   section(
     "Decisions the owner took",
@@ -343,9 +348,9 @@ function returnSection(crits: Criterion[], ids: string[], context: string, mine:
   const verdicts = mine.length ? `one entry per response listed above for your criteria (${mine.map((r) => `${r.finding} → ${r.point.criterion}`).join(", ")}).` : "an empty list.";
   return section(
     "What to return",
-    `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and a short summary (2–4 sentences) of why.
+    `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: the main problem, or that there is none. Not what you read or ran.
 - \`parts\`: one entry for EVERY part below (${ids.length} parts: ${ids.join(", ") || "none"}), with a score for each of your criteria. \`note\` says in one or two sentences why the score is below 10; leave it empty for a 10.
-- \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), a short title and the detail (what goes wrong, in which case, and what to do instead). A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
+- \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"); \`detail\`: what goes wrong and in which case, in two or three sentences; \`fix\`: what to do instead, in one sentence. A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdicts}
 Write everything in English, plainly.`,
@@ -494,6 +499,7 @@ export function parseResult(raw: unknown, partIds: string[], criteria: Criterion
         lineEnd: start === null ? null : Math.max(start, end ?? start),
         title: str(f.title),
         detail: str(f.detail),
+        fix: str(f.fix),
       },
     ];
   });
