@@ -111,17 +111,18 @@ handing in: `lr brief <id>` gets the reviewers still waiting ready again; launch
 
 ## 5. Act on it
 
-- Fix the real problems: anything below 5, and the 5–7 that are cheap to fix. Commit.
-- The agents of the next evaluation of this branch receive every earlier analysis (scores,
-  findings, notes): you don't need to copy the findings into the manifest. They check what you
-  fixed and report what still holds.
-- An agent can be wrong. When you disagree, do not change the code to please it: add a
-  `decision` to the manifest that names the finding, what you chose and why. The next agents
-  judge your reason, and the user sees it.
+- The owner's work is done only when every finding has a response. Use scores to decide
+  the order of work. For each finding, either fix it, commit the change, and record how you
+  verified it, or dispute it with a specific reason and supporting evidence.
+- Record each response in the next manifest. Identify the original evaluation and finding,
+  then point to the fix and its verification or give the rationale for disputing it in a
+  `decision`. Reviewers receive the earlier findings and can check the responses against them.
+- Partial fixes and deferrals leave a finding open. If a finding needs a decision from the
+  user, report it as open and explain the decision needed.
 - A proof scored low: fix the code or the proof, rerun it, and update its output in the manifest.
 - Then prepare the next evaluation (step 2), show it and ask again for its agents (step 3).
-  Stop when no criterion is below 8, after three evaluations, or when what remains needs the
-  user's decision.
+  A score threshold or a limit on review rounds can stop further rounds. Report any open
+  findings before handing back the work.
 
 ## 6. Hand over to the user
 
