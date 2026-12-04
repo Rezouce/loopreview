@@ -74,6 +74,10 @@ describe("rounds", () => {
     const fourth = round([{ finding: fourthFinding, status: "disputed", text: "By design." }, { finding: found, status: "fixed", text: "Really fixed now." }]);
     review(evals, fourth.id);
     const fifth = round([{ finding: `${fourth.id}.a1.1`, status: "fixed", text: "Done." }]);
+    // A fresh analysis, when the user asks for one, answers nothing: the next round answers it.
+    expect(() => evals.create({ base: "main", head: "feature", agents, createdBy: "me", fresh: true, manifest: { ...MANIFEST, responses: [{ finding: found, status: "fixed", text: "x" }] } })).toThrow(/A fresh analysis answers no earlier round/);
+    const fresh = evals.create({ base: "main", head: "feature", createdBy: "me", fresh: true, manifest: MANIFEST });
+    expect(fresh).toMatchObject({ previous: null, responses: [], settled: [] });
     expect(fifth.settled).toMatchObject([{ evaluation: fourth.id, contest: "C1", point: { id: fourthFinding }, text: "By design." }]);
     const [r5] = evals.brief(fifth.id, (a) => `lr submit ${fifth.id} ${a}`);
     expect(readFileSync(r5!.prompt, "utf8")).toContain(`## Points the user closed\n\nThe owner disputed these points, and the user accepted the dispute: do not report them again.\n\n- ${fourthFinding} [bugs] Wrong factor`);

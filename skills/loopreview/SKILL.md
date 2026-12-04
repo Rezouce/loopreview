@@ -137,6 +137,10 @@ Show the user the page again (step 2), now with the result, and say in a few lin
 
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 
+When the user asks for a new analysis that does not answer the previous round (a fresh start),
+run step 1 to 5 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
+its points.
+
 ## 6. A next round, when the user asks for one
 
 1. **The reviewers.** Ask again, criterion by criterion (step 3), with the previous round's

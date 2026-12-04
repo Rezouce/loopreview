@@ -29,7 +29,7 @@ export interface Io {
 
 export const USAGE = `lr: evaluate a branch with agents that score each part of its code.
 
-  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--json]
+  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the task, the proofs and the manifest. Then ask
       the user which of its criteria to evaluate and with which agents, and get them ready with
@@ -37,6 +37,8 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
         --manifest     required: what you provide besides the code, as JSON, with at least one
                        proof that the change works (see lr help manifest)
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
+        --fresh        a new round 1, an analysis that does not answer the previous round: only
+                       when the user asks for one
 
   lr brief <id> [--agent SPEC …] [--json]
       Sets the reviewers of an evaluation (the first time), and gets ready those that did not hand
@@ -77,6 +79,7 @@ const CHANGE_OPTIONS = {
   intent: { type: "string" },
   manifest: { type: "string" },
   "worktree-criteria": { type: "boolean" },
+  fresh: { type: "boolean" },
 } as const;
 
 /** Criterion ids; whether the evaluation has them is checked when the agents are set. */
@@ -120,12 +123,12 @@ function readManifest(io: Io, path: string | undefined): { manifest: unknown; ma
 
 const home = (io: Io) => io.home ?? defaultHome();
 
-function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean }): Evaluation {
+function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean; fresh?: boolean }): Evaluation {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
   const { criteria } = loadCriteria(evals.root, home(io), values["worktree-criteria"] ? undefined : base);
-  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
+  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), fresh: values.fresh, ...readManifest(io, values.manifest) });
 }
 
 const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);

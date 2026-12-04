@@ -53,6 +53,8 @@ export interface NewEvaluation {
   manifest?: unknown;
   /** The folder the manifest's relative paths start from. */
   manifestDir?: string;
+  /** A new round 1: an analysis that does not answer the previous round, when the user asks for one. */
+  fresh?: boolean;
 }
 
 /** A file attached to a manifest is refused above this size. */
@@ -172,7 +174,7 @@ export class Evals {
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: at least one proof that the change works (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
-    const round = this.answer(head, base, manifest.manifest);
+    const round = this.answer(head, base, manifest.manifest, input.fresh ?? false);
 
     mkdirSync(this.dir, { recursive: true });
     let id = (this.ids()[0] ?? 0) + 1;
@@ -295,11 +297,15 @@ ${formatIssues(issues)}`);
    * Checks that the manifest answers every point the previous round left, and resolves the
    * answers: what the new evaluation stores (none on a first round).
    */
-  private answer(head: string, base: string, m: Manifest): Pick<EvaluationSpec, "previous" | "responses" | "settled"> {
-    const prev = this.previous(head, base);
+  private answer(head: string, base: string, m: Manifest, fresh: boolean): Pick<EvaluationSpec, "previous" | "responses" | "settled"> {
+    const prev = fresh ? null : this.previous(head, base);
     if (!prev) {
       if (m.responses.length || m.declined.length)
-        throw new LrError("This is the first round of this branch: there is no earlier finding to respond to. Remove responses and declined from the manifest.");
+        throw new LrError(
+          fresh
+            ? "A fresh analysis answers no earlier round: remove responses and declined from the manifest."
+            : "This is the first round of this branch: there is no earlier finding to respond to. Remove responses and declined from the manifest.",
+        );
       return { previous: null, responses: [], settled: [] };
     }
     const open = this.openPoints(prev, m.declined);
