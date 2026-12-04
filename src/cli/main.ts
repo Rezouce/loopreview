@@ -123,6 +123,16 @@ function readManifest(io: Io, path: string | undefined): { manifest: unknown; ma
 
 const home = (io: Io) => io.home ?? defaultHome();
 
+/**
+ * The base commit lr prepare would read the policy from for the current branch: the local base,
+ * or its upstream when that one is ahead (see git.pickBase). The base ref itself with no common history.
+ */
+function policyCommit(root: string, base: string): string {
+  const ref = g.resolveBase(root, base);
+  const head = g.revParse(root, "HEAD");
+  return (head && g.pickBase(root, ref, head)?.tip) || ref;
+}
+
 function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean; fresh?: boolean }): Evaluation {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
@@ -303,7 +313,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (positionals.length) throw new LrError("Usage: lr criteria [--json] | lr criteria init [--local]");
         const base = values.base ?? g.defaultBase(root);
         if (!base && !values["worktree-criteria"]) throw new LrError("No default branch found: pass --base.");
-        const set = values["worktree-criteria"] || !base ? loadCriteria(root, home(io)) : loadCriteria(root, home(io), g.resolveBase(root, base), base);
+        const set = values["worktree-criteria"] || !base ? loadCriteria(root, home(io)) : loadCriteria(root, home(io), policyCommit(root, base), base);
         if (values.json) io.out(JSON.stringify(set, null, 1) + "\n");
         else
           io.out(

@@ -50,8 +50,13 @@ export function responsesHTML(e: Evaluation, running: boolean): string {
   if (!list.length && !settled.length) return "";
   const judged = verdicts(e);
   const contests = list.filter((r) => r.contest);
+  // A fresh analysis answers no round, but keeps the points closed before it.
+  const head =
+    e.previous === null || e.previous === undefined
+      ? `<h2>Points closed earlier</h2><span class="mut">a fresh analysis: it answers no earlier round</span>`
+      : `<h2>Responses to evaluation #${e.previous}</h2><span class="mut">every point it left, fixed or disputed by the owner</span>`;
   return `<section class="card">
-    <div class="hrow"><h2>Responses to evaluation #${e.previous}</h2><span class="mut">every point it left, fixed or disputed by the owner</span></div>
+    <div class="hrow">${head}</div>
     ${
       contests.length
         ? `<div class="banner k-warn"><span><b>${contests.length === 1 ? "1 contestation" : `${contests.length} contestations`}: ${contests.map((r) => `<a href="#resp-${esc(r.finding)}">${r.contest}</a>`).join(", ")}.</b> When you ask for the next round, name those you refuse: the owner will have to fix them. Those you do not name are accepted.</span></div>`

@@ -94,6 +94,25 @@ describe("the criteria", () => {
     expect((await lr("criteria")).out).toContain("From main:.loopreview/criteria:");
   });
 
+  it("come from the upstream base when the branch starts from it, in lr criteria as in lr prepare", async () => {
+    repo = featureRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.git("checkout", "-q", "main");
+    repo.write(".loopreview/criteria/docs.md", DOCS);
+    const local = repo.commit("Local policy");
+    repo.write(".loopreview/criteria/docs.md", DOCS.replace("Documented", "Upstream docs"));
+    const upstream = repo.commit("Upstream policy");
+    // The local main lags behind origin/main, which the branch starts from.
+    repo.git("update-ref", "refs/remotes/origin/main", upstream);
+    repo.git("reset", "-q", "--hard", local);
+    repo.git("checkout", "-q", "-b", "next", upstream);
+    repo.write("c.ts", "export const c = 1;\n");
+    repo.commit("Next");
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--manifest", "manifest.json")).out).toContain("Upstream docs: Is the change documented");
+    expect((await lr("criteria")).out).toContain("Upstream docs: Is the change documented");
+  });
+
   it("are read from files that say what is wrong with them", () => {
     const bad = (id: string, text: string) => () => parseCriterion(id, text);
     expect(bad("Bugs", DOCS)).toThrow(/file name is its id/);

@@ -101,6 +101,11 @@ describe("the responses on the Summary page", () => {
     expect(responsesHTML(evaluation([]), true)).toContain("Reviewers at work.");
     expect(responsesHTML(evaluation([]), false)).toContain("No reviewer of this round judges this criterion: not checked.");
     expect(responsesHTML({ id: 1, agents: [] } as unknown as Evaluation, false)).toBe("");
+    // A fresh analysis answers nothing, but shows the points closed before it.
+    const fresh = responsesHTML({ ...evaluation([]), previous: null, responses: [] } as Evaluation, false);
+    expect(fresh).toContain("<h2>Points closed earlier</h2>");
+    expect(fresh).not.toContain("#null");
+    expect(fresh).toContain("#0 C4");
   });
 });
 
