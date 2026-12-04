@@ -67,7 +67,7 @@ describe("lr", () => {
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
     expect(judged).toContain("Does the job: 10/10\n");
-    expect(judged).toContain("  6/10  Double f.\n        Checked task:goal.\n");
+    expect(judged).toContain("  6/10  Double f.\n        Checked task goal.\n");
     expect(judged).toContain("No detailed review yet: once the user says Does the job is fine");
     expect((await lr("config", "job", "--unset")).out).toContain("no default agent any more");
 
@@ -121,7 +121,7 @@ describe("lr", () => {
     expect(shown.out).toContain("Review: 1 to fix · 0 minor\n");
     expect(shown.out).toContain("bugs 3 · security 10\n  bugs 3: Summary of bugs.\n");
     expect(shown.out).toContain("[No new bugs] Wrong factor (P1 line 4)\n        → Multiply by 3.\n");
-    expect(shown.out).toContain("Verification:\n  6/10  f(2) is 4\n        Checked proof:doubles.\n");
+    expect(shown.out).toContain("Verification:\n  6/10  f(2) is 4\n        Checked proof doubles.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ job: 10, bugs: 3, security: 10 });

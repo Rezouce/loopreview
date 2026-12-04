@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria } from "./manifest.ts";
+import { contextItems, judgingCriteria, unclearIn } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -322,13 +322,19 @@ function criteriaSection(crits: Criterion[], others: CriterionId[]): string {
   return section("Your criteria", crits.map((c) => `### ${c.id}: ${c.question}\n${c.guide}`).join("\n\n") + theirs);
 }
 
+/** The longest summary and note on an item a reviewer may write: the page shows them on hover. */
+export const SUMMARY_MAX = 400;
+export const NOTE_MAX = 240;
+const TITLE_WORDS = 8;
+
 const SCORING = section(
   "How to score",
   `Scores go from 0 to ${MAX_SCORE}, for each criterion above:
 - 10: nothing to say. 8–9: minor remarks. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).
 - Score what the part changes, not the code around it that it does not touch.
 - Be calibrated: most parts of a good change score 9 or 10. Do not lower a score without a concrete reason you can state.
-- Every score below 10 comes with what keeps it from 10, precise enough for the owner to reach 10: a 9 without its reason leaves the owner nothing to do. lr submit refuses a score below 10 without it.`,
+- Every score below 10 comes with what keeps it from 10, precise enough for the owner to reach 10: a 9 without its reason leaves the owner nothing to do. lr submit refuses a score below 10 without it.
+- Your summary, your notes on the owner's items and your findings' titles are read on the page by a user who has not seen the code: short, in plain words, with no file name, no id (of a part, a finding or an item such as task:2) and no evaluation number such as #9. Say what the user sees or does; put a name from the code in backticks. lr submit refuses them otherwise: a summary of ${SUMMARY_MAX} characters at most, a note of ${NOTE_MAX}, a title of eight words.`,
 );
 
 /** What the agent is asked to judge of the owner's manifest. */
@@ -471,6 +477,12 @@ const counts = (keys: string[]) => {
 };
 
 /** What a result lacks or says twice: a summary, a part, item or response left without its score or verdict, or given two. */
+/** Why a text a reviewer writes for the page would lose its reader, or "". */
+function unplain(text: string, max: number): string {
+  if (text.length > max) return `is longer than ${max} characters`;
+  return unclearIn(text, false);
+}
+
 export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = []): string[] {
   const scored = new Map<string, Map<CriterionId, number>>();
   for (const part of r.parts) {
@@ -494,6 +506,19 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
     if (silent.length) out.push(`${c} scores below 10 without a note saying what keeps them from 10, for ${list(silent, " parts")}`);
     const mute = (r.context ?? []).filter((x) => x.criterion === c && x.score < MAX_SCORE && !x.note).map((x) => x.item);
     if (mute.length) out.push(`${c} scores below 10 without a note saying what keeps them from 10, for manifest items ${list(mute)}`);
+    // What the page shows the user: plain, and short.
+    for (const s of r.summary.filter((x) => x.criterion === c)) {
+      const why = unplain(s.summary, SUMMARY_MAX);
+      if (why) out.push(`the ${c} summary ${why}`);
+    }
+    for (const x of (r.context ?? []).filter((x) => x.criterion === c)) {
+      const why = unplain(x.note, NOTE_MAX);
+      if (why) out.push(`the ${c} note on ${x.item} ${why}`);
+    }
+    for (const f of r.findings.filter((x) => x.criterion === c)) {
+      const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
+      if (why) out.push(`the ${c} finding "${f.title}" ${why}`);
+    }
     const duplicates = partIds.filter((id) => (scored.get(id)?.get(c) ?? 0) > 1);
     if (duplicates.length) out.push(`duplicate ${c} scores for ${list(duplicates)}`);
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);

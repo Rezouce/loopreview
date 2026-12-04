@@ -85,7 +85,8 @@ describe("validateManifest", () => {
     const issues = (now: string) => validateManifest({ proofs: [{ claim: "a", command: "b" }], changes: [{ now }] }).issues.map((i) => i.message.split(".")[0]);
     expect(issues("Short text: limits, rules")).toEqual(["is a heading followed by a list: write one sentence that says what the reader sees"]);
     expect(issues("Fixes the page of #9")).toEqual(["names a number, such as #12, that the reader cannot open: say what it is"]);
-    expect(issues("Answers 9.a1.2 on P64")).toEqual(["names a finding or a part by its id: say what it is"]);
+    expect(issues("Answers 9.a1.2 on P64")).toEqual(["names a finding, a part or an item by its id: say what it is"]);
+    expect(issues("Proves task:2 and change:gate")).toEqual(["names a finding, a part or an item by its id: say what it is"]);
     expect(issues("Rewrites web/what.ts")).toEqual(["names a file: say what the reader sees, and list the files in files"]);
     expect(issues("Moves main.ts")).toEqual(["names a file: say what the reader sees, and list the files in files"]);
     // Backticks hold a command or a field as it is; before/after and Node.js are words.
@@ -165,11 +166,11 @@ describe("an evaluation with a manifest", () => {
     expect(call.prompt).toContain("`context`: a score for each of these items of the owner's (task:goal, proof:t, proof:p2, check:tests, change:c1)");
     expect(other.prompt).toContain("(change:c1, diagram:flow, note:n1, file:f1)");
     const notes = contextNotes(done);
-    expect(notes.get("proof:t")).toEqual([{ agent: "a1", criterion: "job", score: 6, note: "Checked proof:t." }]);
-    expect(notes.get("task:goal")).toEqual([{ agent: "a1", criterion: "job", score: 6, note: "Checked task:goal." }]);
+    expect(notes.get("proof:t")).toEqual([{ agent: "a1", criterion: "job", score: 6, note: "Checked proof t." }]);
+    expect(notes.get("task:goal")).toEqual([{ agent: "a1", criterion: "job", score: 6, note: "Checked task goal." }]);
     expect(notes.get("change:c1")).toEqual([
-      { agent: "a1", criterion: "job", score: 6, note: "Checked change:c1." },
-      { agent: "a2", criterion: "approach", score: 6, note: "Checked change:c1." },
+      { agent: "a1", criterion: "job", score: 6, note: "Checked change c1." },
+      { agent: "a2", criterion: "approach", score: 6, note: "Checked change c1." },
     ]);
     expect(notes.has("risk:c1")).toBe(false);
   });
@@ -188,6 +189,10 @@ describe("an evaluation with a manifest", () => {
     const mute = result.context.map((c) => ({ ...c, note: "" }));
     expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/job scores below 10 without a note saying what keeps them from 10, for manifest items task:goal, proof:t/);
     expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "job", score: 9, summary: "" }] }))).toThrow(/the job summary scores below 10 and does not say what keeps it from 10/);
+    // What the page shows the user is short and plain, as the owner's sentences are.
+    const unclear = result.context.map((c, i) => ({ ...c, note: i ? "Shown in web/what.ts." : "x".repeat(300) }));
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: unclear }))).toThrow(/the job note on task:goal is longer than 240 characters\n- the job note on proof:t names a file/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "job", score: 9, summary: "Point task:2 is not met, as #9 shows." }] }))).toThrow(/the job summary names a number/);
     evals.submit(e.id, "a1", JSON.stringify(result));
   });
 
