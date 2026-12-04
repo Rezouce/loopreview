@@ -5,16 +5,19 @@ description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an anal
 
 # LoopReview: get your branch evaluated
 
-LoopReview has agents score every part of a branch's diff from 0 to 10 on the criteria the user
-picks, check what the manifest claims, and colour the code from red to green on a page: a single
-HTML file, opened from the disk, with no server. You are the owner of the evaluation: you prepare
-it, the user chooses the reviewers, you launch them and show the result.
+LoopReview first checks that a branch does the job: an agent checks that the change gives the
+result the task asks for and that your proofs hold, whatever the implementation. Then, once the
+user says it is fine, agents score every part of the diff from 0 to 10 on the criteria the user
+picks, and the page colours the code from red to green: a single HTML file, opened from the disk,
+with no server. You are the owner of the evaluation: you prepare it, the user chooses the agents,
+you launch them and show the result.
 
 It goes in rounds:
 
-- **Round 1 is an analysis** (steps 1 to 5): manifest, reviewers, review, result. You fix
-  nothing: the user may want a review of a branch they are not responsible for. Stop there.
-- **A next round only when the user asks for one** (step 6): you answer every point the previous
+- **Round 1 is an analysis** (steps 1 to 6): manifest, Does the job, then, when the user says it
+  is fine, the detailed review. You fix nothing: the user may want a review of a branch they are
+  not responsible for. Stop after each result.
+- **A next round only when the user asks for one** (step 7): you answer every point the previous
   round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
   reviewers judge the answers and the code again. Then you show the result and stop again.
 
@@ -93,44 +96,84 @@ browser pane), display it; otherwise send the link in its own message first (`lr
 hide the rest of the conversation. The page opens on its What it does tab: the task, your
 `changes` and your proofs, the rest of your manifest folded below.
 
-## 3. Ask the user which agents to run
+## 3. Does the job
 
-Never choose the agents yourself, unless the user already told you which. Ask in one plain
-message, not with a question tool: a numbered list, one line per criterion, with its choices
-and your recommendation, so that the user answers every criterion at once. Then end your turn
-and wait for the answer.
+Does the job is LoopReview's own check, apart from the criteria, and always first: it checks that
+the change gives the result the task asks for and that your proofs and changes say true. It does
+not judge the code: no part of it, no finding on the Review tab. Its verdict is on the What it
+does tab: a score for the task, for each of its points, each proof and each change.
+
+**Its agent**, in this order:
+
+1. the one the user names in their request ("review with Opus high");
+2. else the user's default: `lr config` prints it;
+3. else ask the user, in one line, which agent runs it (a model and a reasoning level), then
+   whether to keep it as their default; if they say yes, `lr config job RUNNER[:MODEL][@EFFORT]`.
+   They may change it later the same way (`lr config job --unset` removes it).
+
+```sh
+lr brief <id> --job                                # the user's default
+lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=job  # the agent the user named
+```
+
+Launch it as step 5 says, then show the page again (step 2) and write, in the user's language:
 
 ```
-1. Does the job (intent): Opus medium, Opus high, Sol high, not evaluated (recommended: Opus medium)
-2. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
+#12 Does the job: 7/10. The task is not done: point 2 is not met.
+- 6/10 The Review shows only this round's points: the previous round's answers are still listed
+- 5/10 Proof "lr prepare refuses an unclear sentence": its output is not the command's
+Say when it is fine for the detailed review, or ask me to iterate.
+```
+
+- The points of the task and the proofs scored below 10, with what keeps them from 10
+  (`lr show <id>` prints them).
+- Then stop. Do not fix anything, and do not offer the detailed review until the user says Does
+  the job is fine.
+- **When the user asks to iterate** until a score ("iterate until 9"): fix what Does the job
+  reports, commit, update the manifest, `lr prepare` (a next round: step 7 says how), and run Does
+  the job again with the same agent. Stop when the score is reached or after 3 rounds, whichever
+  comes first, show the result, and ask the user what to do next.
+
+## 4. Ask the user which agents run the detailed review
+
+Only once the user says Does the job is fine. Never choose the agents yourself, unless the user
+already told you which. Ask in one plain message, not with a question tool: a numbered list, one
+line per criterion, with its choices and your recommendation, so that the user answers every
+criterion at once. Then end your turn and wait for the answer.
+
+```
+1. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
+2. No new bugs (bugs): Opus high, Sol high, not evaluated (recommended: Opus high)
 3. …
 ```
 
-- One line for each criterion `lr prepare` printed, and only those: they come from the user's
-  criteria files (`lr criteria` lists them again), so they may not be LoopReview's seven.
+- One line for each criterion `lr prepare` printed under "ask for each criterion", and only those:
+  they come from the user's criteria files (`lr criteria` lists them again), so they may not be
+  LoopReview's six.
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
   medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
   Offer the few that fit; the user may answer anything else.
 - Recommend from what each criterion's question asks and what the change is. With LoopReview's
-  criteria: a small bug fix needs `intent`, `bugs`, `regressions` and `tests`; a feature or a
-  refactor, every criterion; `security` for anything touching input, auth, files or the network.
+  criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor,
+  every criterion; `security` for anything touching input, auth, files or the network.
 - The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
   only about what their answer leaves unclear.
 
 Each criterion the user picks gets its own agent, one `--agent` per criterion. Run one agent for
 several criteria only when the user asks for it (it costs less, and looks less deep).
 
-## 4. Launch the reviewers
-
 ```sh
 lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
-One `--agent` per reviewer, e.g. `--agent claude:opus@high=intent --agent codex@high=bugs`. It
-records the reviewers and gets each one ready: its own checkout of the head, and a prompt file
-that holds everything it needs (the change, your manifest, the earlier evaluations, its criteria,
-and how to hand in its result). It prints one line per reviewer: `Read <prompt> and do what it
-says.`
+`lr brief` refuses the criteria while Does the job has not handed in its result.
+
+## 5. Launch the agents
+
+`lr brief` records the agents and gets each one ready: its own checkout of the head, and a prompt
+file that holds everything it needs (the change, your manifest, the earlier evaluations, its
+criteria, and how to hand in its result). It prints one line per agent: `Read <prompt> and do
+what it says.`
 
 Launch every reviewer at the same time, each as a **new** subagent (never a fork of you: it must
 not see your context), on the model and reasoning level the user chose, and give it only its
@@ -147,6 +190,7 @@ submit it from the owner workspace if the reviewer's harness cannot write the re
 Submission checks the result and rewrites the page. When they have all
 handed in, run `lr show <id>`. It prints:
 
+- Does the job: its score, and the points of the task scored below 10 with what keeps them from 10;
 - how many points to fix (scored 7 or less) and minor findings, and the score per criterion;
 - the points to fix, worst first, each with its id (`4.a2.3`), its place and the fix; from
   round 2, with them, your fixes the reviewers did not accept;
@@ -157,14 +201,14 @@ handed in, run `lr show <id>`. It prints:
 A reviewer that stopped without handing in: `lr brief <id>` gets the reviewers still waiting
 ready again; launch them again.
 
-## 5. Show the result, and stop
+## 6. Show the result of the detailed review, and stop
 
 Show the user the page again (step 2): it opens on its Review tab. Then write, in the user's
 language and in this shape, nothing more:
 
 ```
 #9: 3 to fix, 12 minor. Weakest: Security (6).
-intent 8 · quality 8 · approach 8 · bugs 9 · regressions 9 · security 6 · tests 8
+job 9 · quality 8 · approach 8 · bugs 9 · regressions 9 · security 6 · tests 8
 To fix:
 - 9.a6.1 Submit does not check which reviewer hands in
 - 9.a6.2 A short Git ref can change which criteria apply
@@ -180,15 +224,16 @@ Ask for another round when you want; name the contestations you refuse in it.
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 
 When the user asks for a new analysis that does not answer the previous round (a fresh start),
-run step 1 to 5 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
+run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
 its points. Its reviewers do not get the rounds before it; the points the user closed stay
 closed.
 
-## 6. A next round, when the user asks for one
+## 7. A next round, when the user asks for one
 
-1. **The reviewers.** Ask again with the list of step 3, recommending for each criterion the
-   previous round's reviewer: `lr show <previous id>` ends with the `--agent` specs
-   of the same reviewers. The user may drop or add criteria.
+1. **The agents.** Does the job runs first again, with the same agent (step 3); the detailed
+   review follows when the user says it is fine, or at once when they asked for the round with
+   its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
+   id>` ends with the `--agent` specs of the same reviewers. The user may drop or add criteria.
 2. **The contestations the user refuses** are those they named in their request (C1, C2… of the
    previous round's page). Do not ask about the others: unnamed means accepted.
 3. **Every point the previous round left gets an answer**, whatever its score:
@@ -208,7 +253,7 @@ closed.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Show the page, brief and launch the reviewers (steps 2 and 4), and show the result (step 5).
+6. Show the page, run Does the job and the reviewers (steps 2 to 5), and show the result (step 6).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 

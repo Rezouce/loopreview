@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import { findingId, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict } from "./model.ts";
+import { findingId, JOB, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict } from "./model.ts";
 
 export const MAX_SCORE = 10;
 /** At or above it, a part reads as fine, and a finding is minor. */
@@ -70,9 +70,25 @@ export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
 
 const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);
 
-/** The criteria the lens looks at, among those the evaluation asked for. */
+/** Does the job's agents, and the reviewers of the other criteria (the detailed review). */
+export const jobAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(JOB));
+export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(JOB));
+
+/** Where Does the job is: not run, at work, or done. */
+export function jobStatus(e: Evaluation): "none" | "running" | "done" {
+  const a = jobAgents(e);
+  return !a.length ? "none" : a.every((x) => x.status === "done") ? "done" : "running";
+}
+
+/** Where the detailed review is: not asked yet (draft), at work, or done. */
+export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {
+  const a = reviewers(e);
+  return !a.length ? "draft" : a.every((x) => x.status === "done") ? "done" : "running";
+}
+
+/** The criteria the lens looks at, among those the detailed review asked for (Does the job scores no code). */
 export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
-  const asked = [...new Set(e.agents.flatMap((a) => a.criteria))];
+  const asked = [...new Set(reviewers(e).flatMap((a) => a.criteria))];
   return lens === ALL_CRITERIA ? asked : asked.filter((c) => c === lens);
 }
 

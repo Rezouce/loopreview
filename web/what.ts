@@ -4,10 +4,11 @@
 
 import type { EvaluationView, ManifestChange } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { ALL_CRITERIA, contextNotes, evalStatus, GOOD_SCORE, lensCriteria, partScore } from "../src/core/scores.ts";
-import { item, mediaPair, ownerExtrasHTML, proofsHTML, rich, type ManifestView, type ProofState } from "./manifest.ts";
+import { JOB } from "../src/core/model.ts";
+import { ALL_CRITERIA, contextNotes, GOOD_SCORE, jobStatus, overall, partScore } from "../src/core/scores.ts";
+import { item, mediaPair, ownerExtrasHTML, proofsHTML, rich, scoreBadge, type ManifestView, type ProofState } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
-import { esc, plural } from "./util.ts";
+import { badge, esc, plural } from "./util.ts";
 
 const ICON: Record<ManifestChange["kind"], [string, string]> = { added: ["add", "+"], changed: ["mod", "~"], removed: ["del", "−"] };
 
@@ -54,20 +55,34 @@ export function changesHTML(view: EvaluationView, v: ManifestView): string {
   return `<div class="changes">${changes.map((c) => changeHTML(view, v, c)).join("")}</div>`;
 }
 
-/** The task: its goal, its points and its picture; the intent as one text for older evaluations. */
+/** Does the job's verdict on the task: not run, at work, or its score with its reason on hover. */
+function jobVerdict(data: PageData): string {
+  const e = data.view.evaluation;
+  if (!e.criteria.some((c) => c.id === JOB)) return "";
+  const status = jobStatus(e);
+  if (status !== "done") return `<span class="st claimed">Does the job · ${status === "none" ? "not checked yet" : "at work"}</span>`;
+  const score = overall(e)[JOB] ?? null;
+  const why = e.agents.flatMap((a) => (a.criteria.includes(JOB) ? (a.result?.summary.filter((s) => s.criterion === JOB) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
+  return `<span class="jobv"><span class="mut">Does the job</span>${badge(score, "", why ? `Does the job ${score}/10: ${why}` : undefined)}</span>`;
+}
+
+/** The task: its goal, its points (each with Does the job's score, the reason on hover) and its picture; the intent as one text for older evaluations. */
 function taskHTML(data: PageData, v: ManifestView): string {
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
   const ticket = m?.ticket ? (/^https?:\/\//.test(m.ticket) ? `<a href="${esc(m.ticket)}" target="_blank" rel="noopener">${esc(m.ticket)}</a>` : `<span class="mono">${esc(m.ticket)}</span>`) : "";
   const t = m?.task;
   const media = t?.media ? m!.media.find((x) => x.id === t.media) : undefined;
+  const scored = (key: string, bullet = "") => scoreBadge(v.notes.get(key) ?? []) || bullet;
   const body = t
-    ? `<p class="goal">${rich(t.goal)}</p>${t.points.length ? `<ul class="points">${t.points.map((p) => `<li>${rich(p)}</li>`).join("")}</ul>` : ""}${media ? mediaPair(v, media) : ""}`
+    ? `<p class="goal">${t.points.length ? "" : scored("task:goal")}${rich(t.goal)}</p>${
+        t.points.length ? `<ul class="points">${t.points.map((p, i) => `<li>${scored(`task:${i + 1}`, `<span class="bul">•</span>`)}<span>${rich(p)}</span></li>`).join("")}</ul>` : ""
+      }${media ? mediaPair(v, media) : ""}`
     : e.intent
       ? `<p class="lead">${esc(e.intent).replace(/\n/g, "<br>")}</p>`
       : "";
   if (!body && !ticket) return "";
-  return `<section class="card"><div class="hrow"><div class="sect">The task</div><span class="sp"></span>${ticket}</div>${body}</section>`;
+  return `<section class="card"><div class="hrow"><div class="sect">The task</div><span class="sp"></span>${ticket}${jobVerdict(data)}</div>${body}</section>`;
 }
 
 export function whatHTML(data: PageData, open: Map<string, boolean>): string {
@@ -75,9 +90,9 @@ export function whatHTML(data: PageData, open: Map<string, boolean>): string {
   const e = view.evaluation;
   const m = e.manifest ?? null;
   const v: ManifestView = { notes: contextNotes(e), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
-  const asked = lensCriteria(e, ALL_CRITERIA);
-  const state: ProofState =
-    evalStatus(e) === "draft" ? "waiting" : e.criteria.some((c) => asked.includes(c.id) && c.judges.includes("proof")) ? "judged" : "unjudged";
+  // The proofs wait for Does the job; on an older evaluation, for a criterion that judges them.
+  const asked = new Set(e.agents.flatMap((a) => a.criteria));
+  const state: ProofState = !e.agents.length ? "waiting" : e.criteria.some((c) => asked.has(c.id) && c.judges.includes("proof")) ? "judged" : "unjudged";
   const n = m?.changes.length || view.commits.length;
   return `${pageHead(data, "what")}<main class="page">
     ${taskHTML(data, v)}

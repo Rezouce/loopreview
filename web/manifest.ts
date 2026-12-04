@@ -20,19 +20,28 @@ export interface ManifestView {
   open: Map<string, boolean>;
 }
 
-function agentNotes(list: Note[]): string {
-  const shown = list.filter((n) => n.note || n.score < 10).sort((a, b) => a.score - b.score);
-  return shown.length ? `<div class="mnotes">${shown.map((n) => `<div class="note">${badge(n.score, "s")}<span class="chip">${esc(critName(n.criterion))}</span>${esc(n.note)}</div>`).join("")}</div>` : "";
+/** What the agents said of an item, for the hover of its score: each criterion's score and why it is not 10. */
+export function notesTip(list: Note[]): string {
+  return [...list]
+    .sort((a, b) => a.score - b.score)
+    .map((n) => `${critName(n.criterion)} ${n.score}/10${n.note ? `: ${n.note}` : ""}`)
+    .join("\n");
 }
 
-/** One item: its score under the lens (none before an agent scored it), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
+/** An item's score, the lowest its agents gave, with their reasons on hover; nothing before an agent scored it. */
+export function scoreBadge(list: Note[]): string {
+  const score = partScore(list, ALL_CRITERIA);
+  return score === null ? "" : badge(score, "s", notesTip(list));
+}
+
+/** One item: its score under the lens (none before an agent scored it, the reasons on hover), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
 export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = ""): string {
   const list = (v.notes.get(key) ?? []).filter((n) => v.lens === ALL_CRITERIA || n.criterion === v.lens);
   const score = partScore(list, ALL_CRITERIA);
   const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${lead}${score !== null ? badge(score, "s") : ""}<b>${rich(title)}</b>${tags}</summary>
-    <div class="mbody">${body}${agentNotes(list)}</div></details>`;
+    <summary>${lead}${scoreBadge(list)}<b>${rich(title)}</b>${tags}</summary>
+    <div class="mbody">${body}</div></details>`;
 }
 
 export const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
@@ -84,10 +93,9 @@ export function proofsHTML(m: Manifest | null, v: ManifestView, state: ProofStat
   const proofs = m.proofs
     .map((p) => {
       const list = v.notes.get(`proof:${p.id}`) ?? [];
-      const score = partScore(list, ALL_CRITERIA);
-      const status = score !== null ? badge(score, "s") : state === "unjudged" ? `<span class="st claimed">nobody checks it</span>` : `<span class="st claimed">not checked yet</span>`;
+      const status = list.length ? scoreBadge(list) : state === "unjudged" ? `<span class="st claimed">nobody checks it</span>` : `<span class="st claimed">not checked yet</span>`;
       const look = p.look ? `<div class="look"><span class="lk">Look at</span>${rich(p.look)}</div>` : "";
-      return `<div class="proof"><div class="proof-h">${status}<span class="pk" title="${p.kind}">${PROOF_ICON[p.kind]}</span><b>${rich(p.claim)}</b></div>${look}${glance(p, m, v)}${agentNotes(list)}</div>`;
+      return `<div class="proof"><div class="proof-h">${status}<span class="pk" title="${p.kind}">${PROOF_ICON[p.kind]}</span><b>${rich(p.claim)}</b></div>${look}${glance(p, m, v)}</div>`;
     })
     .join("");
   const checks = m.checks.length

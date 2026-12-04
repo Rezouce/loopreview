@@ -3,7 +3,7 @@
 
 import type { EvalFile, EvaluationView, Part } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { evalStatus, partNotes, partScore, reviewPoints, type Lens, type Note } from "../src/core/scores.ts";
+import { partNotes, partScore, reviewPoints, reviewStatus, type Lens, type Note } from "../src/core/scores.ts";
 import { ago, esc, plural, topbar } from "./util.ts";
 
 export const store = {
@@ -46,13 +46,13 @@ export function scoreFiles(view: EvaluationView, lens: Lens): Scored[] {
 
 export type Tab = "what" | "review" | "code";
 
-/** The tab an address without one shows: What it does until a review has run, then the Review. */
-export const defaultTab = (data: PageData): Tab => (evalStatus(data.view.evaluation) === "draft" ? "what" : "review");
+/** The tab an address without one shows: What it does until the detailed review has started, then the Review. */
+export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "what" : "review");
 
 /** What the Review tab says next to its name: not run yet, at work, or a dot when points are left to fix. */
 function reviewState(data: PageData): string {
   const e = data.view.evaluation;
-  const status = evalStatus(e);
+  const status = reviewStatus(e);
   if (status === "draft") return ` <span class="cnt">not run</span>`;
   if (status === "running") return ` <span class="cnt">at work</span>`;
   return reviewPoints(e).toFix.length ? ` <span class="dot" title="Points to fix"></span>` : "";

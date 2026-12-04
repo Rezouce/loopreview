@@ -4,7 +4,7 @@
 
 import { RUNNERS, type Evaluation, type OwnerResponse, type Verdict } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { GOOD_SCORE, URGENT_SCORE, evalStatus, reviewPoints, verdicts, type ReviewPoint, type VerdictRef } from "../src/core/scores.ts";
+import { GOOD_SCORE, URGENT_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint, type VerdictRef } from "../src/core/scores.ts";
 import { pageHead } from "./shell.ts";
 import { badge, critName, esc, plural, scoreVar } from "./util.ts";
 
@@ -15,16 +15,17 @@ export interface ReviewState {
   contested: boolean;
 }
 
-/** The reviewers in a line, identical ones grouped: "7 agents · Claude Code · opus · reasoning low". */
+/** The reviewers of the detailed review in a line, identical ones grouped: "7 agents · Claude Code · opus · reasoning low". */
 export function agentsLine(e: Evaluation): string {
   const groups = new Map<string, number>();
-  for (const a of e.agents) {
+  const agents = reviewers(e);
+  for (const a of agents) {
     const how = [RUNNERS.find((r) => r.id === a.runner)?.name ?? a.runner, a.model, a.effort && `reasoning ${a.effort}`].filter(Boolean).join(" · ");
     groups.set(how, (groups.get(how) ?? 0) + 1);
   }
-  const waiting = e.agents.filter((a) => a.status !== "done").length;
+  const waiting = agents.filter((a) => a.status !== "done").length;
   const list = groups.size === 1 ? [...groups.keys()][0] : [...groups].map(([how, n]) => `${n} × ${how}`).join(", ");
-  return `${plural(e.agents.length, "agent")} · ${list}${waiting ? ` · ${waiting} still at work` : ""}`;
+  return `${plural(agents.length, "agent")} · ${list}${waiting ? ` · ${waiting} still at work` : ""}`;
 }
 
 const head = (p: { score: number; criterion: string; title: string }, extra = "") =>
@@ -71,9 +72,9 @@ const folded = (title: string, hint: string, n: number, act: string, open: boole
   </section>`;
 
 export function reviewHTML(e: Evaluation, st: ReviewState): string {
-  const status = evalStatus(e);
+  const status = reviewStatus(e);
   if (status === "draft")
-    return `<section class="banner k-info"><span>No review yet: the agent that prepared this evaluation asks you which criteria and agents to run, then this tab shows what they found.</span></section>`;
+    return `<section class="banner k-info"><span>No review yet. Does the job runs first, on the What it does tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>`;
   const { toFix, minor, contested } = reviewPoints(e);
   const settled = e.settled ?? [];
   const judged = verdicts(e);

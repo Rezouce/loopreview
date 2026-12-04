@@ -318,7 +318,12 @@ details[open] > summary.finding-h::after { content: "▾"; }
 .hrow > .sect { margin: 0; }
 .lead { font-size: 1.1667rem; line-height: 1.55; margin: 0.4rem 0 0; }
 .goal { font-size: 1.25rem; font-weight: 600; line-height: 1.45; margin: 0.4rem 0 0; }
-.points { margin: 0.5rem 0 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.2rem; font-size: 1.0833rem; }
+.points { margin: 0.5rem 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.3rem; font-size: 1.0833rem; }
+.points li { display: flex; gap: 0.6rem; align-items: baseline; }
+.points .bul { flex: none; width: 1.75rem; text-align: center; color: var(--muted); }
+.goal .sc { margin-right: 0.5rem; }
+.sc.tip { cursor: help; }
+.jobv { display: inline-flex; gap: 0.5rem; align-items: center; margin-left: 0.75rem; }
 .goal + .mpair, .points + .mpair { margin-top: 0.75rem; }
 .look { font-size: 1rem; color: var(--muted); display: flex; gap: 0.5rem; align-items: baseline; }
 .lk { flex: none; font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); min-width: 4.5rem; }

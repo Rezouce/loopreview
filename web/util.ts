@@ -30,8 +30,9 @@ export function duration(from: string | null, to: string | null): string {
 export const scoreVar = (score: number | null) => (score === null ? "--h:0;--sat:0%" : `--h:${Math.round(scoreHue(score))}`);
 
 /** A score badge, coloured from red (0) to green (10). */
-export const badge = (score: number | null, extra = "") =>
-  `<span class="sc ${extra}" style="${scoreVar(score)}" title="${esc(score === null ? "Not scored yet" : `${score}/${MAX_SCORE}: ${scoreLabel(score)}`)}">${score === null ? "–" : score}</span>`;
+/** A score in its colour; `tip`, shown on hover, says why (the default names the score's level). */
+export const badge = (score: number | null, extra = "", tip?: string) =>
+  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score)}" title="${esc(tip ?? (score === null ? "Not scored yet" : `${score}/${MAX_SCORE}: ${scoreLabel(score)}`))}">${score === null ? "–" : score}</span>`;
 
 export function topbar(crumbs: string[]): string {
   return `<header class="top"><a class="brand" href="#/"><span class="logo"></span>LoopReview</a>${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</header>`;

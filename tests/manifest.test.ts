@@ -32,7 +32,7 @@ describe("validateManifest", () => {
     expect(m!.proofs[1]).toMatchObject({ id: "p2", kind: "media", media: "shot" });
     expect(m!.diagrams[0]!.nodes[0]).toMatchObject({ id: "a", label: "a", status: "unchanged", type: "decision", initial: false });
     expect(m!.files[0]).toMatchObject({ id: "f1", title: "spec.txt" });
-    expect(contextItems(m!).map((x) => x.item)).toEqual(["proof:t", "proof:p2", "check:tests", "change:c1", "risk:c1", "diagram:flow", "note:n1", "file:f1"]);
+    expect(contextItems(m!).map((x) => x.item)).toEqual(["task:goal", "proof:t", "proof:p2", "check:tests", "change:c1", "risk:c1", "diagram:flow", "note:n1", "file:f1"]);
   });
 
   it("says what is wrong, with the path", () => {
@@ -140,7 +140,7 @@ describe("an evaluation with a manifest", () => {
     repo.write("shot.png", "png");
     repo.write("spec.txt", "The spec.");
     const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["intent"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["job"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
     expect(e.intent).toBe("Double f.");
     expect(e.manifest!.media[0]!.after).toBe("1-shot.png");
     expect(e.manifest!.files[0]!.path).toBe("2-spec.txt");
@@ -162,12 +162,13 @@ describe("an evaluation with a manifest", () => {
     expect(call.prompt).toContain("On the base branch: fail");
     expect(call.prompt).toContain("node a \"a\" [unchanged, decision]");
     expect(call.prompt).toContain(join(evals.filesDir(e.id), "2-spec.txt"));
-    expect(call.prompt).toContain("`context`: a score for each of these items of the owner's (proof:t, proof:p2, check:tests, change:c1, note:n1, file:f1)");
+    expect(call.prompt).toContain("`context`: a score for each of these items of the owner's (task:goal, proof:t, proof:p2, check:tests, change:c1)");
     expect(other.prompt).toContain("(change:c1, diagram:flow, note:n1, file:f1)");
     const notes = contextNotes(done);
-    expect(notes.get("proof:t")).toEqual([{ agent: "a1", criterion: "intent", score: 6, note: "Checked proof:t." }]);
+    expect(notes.get("proof:t")).toEqual([{ agent: "a1", criterion: "job", score: 6, note: "Checked proof:t." }]);
+    expect(notes.get("task:goal")).toEqual([{ agent: "a1", criterion: "job", score: 6, note: "Checked task:goal." }]);
     expect(notes.get("change:c1")).toEqual([
-      { agent: "a1", criterion: "intent", score: 6, note: "Checked change:c1." },
+      { agent: "a1", criterion: "job", score: 6, note: "Checked change:c1." },
       { agent: "a2", criterion: "approach", score: 6, note: "Checked change:c1." },
     ]);
     expect(notes.has("risk:c1")).toBe(false);
@@ -178,11 +179,15 @@ describe("an evaluation with a manifest", () => {
     repo.write("shot.png", "png");
     repo.write("spec.txt", "The spec.");
     const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["intent"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["job"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
-    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["intent"]);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["job"]);
     const twice = [...result.context, { ...result.context[0]!, score: 2 }];
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate intent scores for manifest items proof:t/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate job scores for manifest items task:goal/);
+    // A score below 10 says what keeps it from 10.
+    const mute = result.context.map((c) => ({ ...c, note: "" }));
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/job scores below 10 without a note saying what keeps them from 10, for manifest items task:goal, proof:t/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "job", score: 9, summary: "" }] }))).toThrow(/the job summary scores below 10 and does not say what keeps it from 10/);
     evals.submit(e.id, "a1", JSON.stringify(result));
   });
 

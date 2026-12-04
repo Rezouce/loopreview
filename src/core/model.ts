@@ -21,20 +21,28 @@ export interface Criterion {
   judges: ContextKind[];
 }
 
+/** Does the job: LoopReview's own check, apart from the criteria, and run before them. */
+export const JOB = "job";
+
+/**
+ * Does the job checks the result only: that the change does what the task asks and that the
+ * owner's proofs and changes say true. It scores no part of the code and reports no finding: its
+ * verdict is on the What it does tab, and the other criteria wait for it.
+ */
+export const JOB_CRITERION: Criterion = {
+  id: JOB,
+  name: "Does the job",
+  judges: ["task", "proof", "check", "change"],
+  question: "Does the change give the result the task asks for, and do the owner's proofs show it?",
+  guide: `Judge the result, not the code. Other reviewers judge the code's quality, its approach, its bugs, its regressions, its security and its tests: say nothing of these.
+- For each point of the task (task:<n>), find what the change does for it and check that the result is the one asked for. Run it when the harness lets you (the CLI, a script, the page, a test you write in your checkout). A point the change does not meet scores low; one it meets in full scores 10.
+- Replay each proof: run the test on the base and on the branch, run the command, compare the screenshots with the code. A proof that does not show what its claim says, or whose output you cannot get, scores low.
+- For each change the owner lists, check that the code does what its sentence says, and that a user who has not seen the code understands the sentence.
+- The overall score says whether the task is done: 9 or 10 when every point is met and proved; lower as soon as one is not.`,
+};
+
 /** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
 export const DEFAULT_CRITERIA: Criterion[] = [
-  {
-    id: "intent",
-    name: "Does the job",
-    judges: ["proof", "check", "change", "note", "file"],
-    question: "Does the code do what it is supposed to do?",
-    guide: `Compare the change with the stated intent (feature, bug fix…) and the owner's proofs.
-- List what the intent asks for, and find where the change does each thing. A requirement with no code is a finding with part null.
-- Replay the proofs: run the test on the branch (and on the base when it claims to fail there), run the command, compare the screenshots with the code.
-- Try the main path and its edge cases for real when the project lets you (a script, the CLI, a test you write in your checkout).
-- A part that does not serve the intent, serves it wrongly, or slipped in unrelated, scores low.
-- The owner's sentences (a change, a proof's claim, what to look at) are read by a user who has not seen the code. One that this user could not understand, or that you cannot match to what the code does, scores its item low, with a note saying what is unclear.`,
-  },
   {
     id: "quality",
     name: "Code quality",
@@ -476,7 +484,7 @@ export interface Manifest {
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = ["change", "risk", "proof", "check", "diagram", "note", "file"] as const;
+export const CONTEXT_KINDS = ["task", "change", "risk", "proof", "check", "diagram", "note", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
 /** An agent's score of a manifest item: a decision well taken, a proof that shows what it says… */

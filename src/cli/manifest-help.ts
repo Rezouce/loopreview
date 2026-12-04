@@ -102,8 +102,8 @@ refuses it otherwise):
                when asking for this round; their points must be fixed. The others are accepted,
                and closed for good.
 
-Who judges what: the proofs go to "Does the job", the checks to it and "No regressions",
-changes to "Does the job", changes and diagrams to "Best approach" and "Code quality", the
+Who judges what: the task's points, the proofs and the changes go to "Does the job", the checks
+to it, "No regressions" and "Tested", changes and diagrams to "Best approach" and "Code quality", the
 changes' risks to "No new bugs", "No regressions" and "Security"; notes and files to every agent.
 
 Fields:

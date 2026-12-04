@@ -92,8 +92,10 @@ describe("the Review tab", () => {
     finding: `1.a1.${n}`, status, text: `Answer <${n}>`, point: point(n, `Point ${n}`), reason: "finding", contest,
   });
 
-  it("says no review has run before the agents are chosen", () => {
+  it("says no review has run before the agents are chosen, nor while only Does the job has", () => {
     expect(reviewHTML({ id: 1, agents: [] } as unknown as Evaluation, st())).toContain("No review yet");
+    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["job"], status: "done", result: { summary: [{ criterion: "job", score: 7, summary: "Point 2 is not met." }], parts: [], findings: [], context: [] } }] } as never);
+    expect(reviewHTML(job, st())).toContain("Does the job runs first");
   });
 
   it("lists the points to fix at 6 or less, the ones at 7 on demand, and folds the minor ones", () => {
@@ -164,7 +166,9 @@ describe("the What it does tab", () => {
     expect(waiting).toContain("not checked yet");
     expect(proofsHTML(m, view(), "unjudged")).toContain("nobody checks it");
     const checked = proofsHTML(m, view([["proof:p", [{ agent: "a1", criterion: "intent", score: 4, note: "It prints 5." }]]]), "judged");
-    expect(checked).toContain("It prints 5.");
+    // The reason of a score shows on hover, not under the proof.
+    expect(checked).toContain('title="intent 4/10: It prints 5."');
+    expect(checked).not.toContain("mnotes");
     expect(checked).not.toContain("not checked yet");
     expect(checked).toMatch(/class="sc[^"]*"[^>]*>4</);
   });
@@ -197,7 +201,8 @@ describe("the What it does tab", () => {
     // An agent that scores it low opens it.
     const judged = changesHTML(v([change]), view([["change:gate", [{ agent: "a1", criterion: "approach", score: 5, note: "Warn is enough." }]]]));
     expect(judged).toContain('data-item="change:gate" open');
-    expect(judged).toContain("Warn is enough.");
+    expect(judged).toContain('title="approach 5/10: Warn is enough."');
+    expect(judged).not.toContain("mnotes");
     const none = changesHTML(v([]), view());
     expect(none).toContain("did not say what the change does");
     expect(none).toContain("abcdef0</span> Add &lt;it&gt;");

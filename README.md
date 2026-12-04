@@ -8,11 +8,15 @@ scores every part of the code from 0 to 10, and a page colours the diff from red
 green (nothing to say), so you see at a glance where to look. The page is a single HTML file:
 no server runs.
 
-What can be evaluated, by default:
+First, always, **Does the job**: an agent checks that the change gives the result the task asks
+for, point by point, and that the owner's proofs and changes say true, whatever the
+implementation. It scores no code and reports nothing on the Review tab: its verdict is on the
+What it does tab. The detailed review waits until you say it is fine.
+
+Then, what the detailed review can evaluate, by default:
 
 | Criterion      | The question the agent answers                                              |
 | -------------- | --------------------------------------------------------------------------- |
-| Does the job   | Does the code do what it is supposed to do (the stated intent)?             |
 | Code quality   | Is the code understandable, well structured and in line with best practices? |
 | Best approach  | Is this the best implementation we could have made?                         |
 | No new bugs    | Does the change introduce bugs?                                             |
@@ -32,9 +36,9 @@ are 5 criteria. LoopReview takes the first folder that exists:
 
 1. `.loopreview/criteria/` committed on the evaluation's base branch, for the whole team;
 2. `~/.loopreview/criteria/`, yours, for all your projects;
-3. else its own seven, above.
+3. else its own six, above.
 
-`lr criteria init` writes the seven into `~/.loopreview/criteria/` (`--local`: into the
+`lr criteria init` writes the six into `~/.loopreview/criteria/` (`--local`: into the
 repository) to start from: edit them, remove those you do not want (no `tests.md` if you never
 write tests), add your own. `lr criteria` lists the criteria in use and where they come from.
 Use `lr prepare --worktree-criteria` when you want to try policy changes from a trusted local checkout.
@@ -55,7 +59,11 @@ Read the README and the help of every command the change touches…
 `name` shows on the page, `question` and the text below the front matter tell the agent what to
 look at and how to score; `judges` says which items of the owner's manifest an agent on it
 scores (a criterion that judges `proof` checks the proofs); `order` sorts the criteria (by
-name otherwise). Each evaluation keeps the criteria it was prepared with.
+name otherwise). Each evaluation keeps the criteria it was prepared with. Does the job is not one
+of them: `job.md` is refused.
+
+Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
+`lr submit` refuses a result that does not. On the page, a score shows the reason on hover.
 
 ## The workflow
 
@@ -63,10 +71,14 @@ name otherwise). Each evaluation keeps the criteria it was prepared with.
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
 2. The owner shows you the page (in the harness when it can display HTML, else as a link sent
-   before any question): the task, the proofs and the rest of the manifest. Then it sends you a
-   numbered list of the criteria, each with a few agents to choose from (Claude Code or Codex,
-   model, reasoning level) and its recommendation, and you answer for all of them at once.
-3. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
+   before any question): the task, the proofs and the rest of the manifest.
+3. Does the job runs, with the agent you name, else your default (`lr config job`), else the one
+   you choose when the owner asks (and may keep as your default). The owner shows you its verdict
+   and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
+4. Once you say Does the job is fine, the owner sends you a numbered list of the criteria, each
+   with a few agents to choose from (Claude Code or Codex, model, reasoning level) and its
+   recommendation, and you answer for all of them at once.
+5. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
    owner then shows you the finished page, and stops: round 1 is an analysis, which also suits a
@@ -106,9 +118,9 @@ lr help manifest                             # the format, with an example
 
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
-scores the items of its role only: the proofs go to "Does the job" (which replays them when it
-can), the checks to it, "No regressions" and "Tested", the changes to it too, the changes and diagrams to "Best
-approach" and "Code quality", the changes' risks to "No new bugs", "No regressions" and "Security", the
+scores the items of its role only: the task's points, the proofs and the changes go to "Does
+the job" (which replays the proofs when it can), the checks to it, "No regressions" and
+"Tested", the changes and diagrams to "Best approach" and "Code quality", the changes' risks to "No new bugs", "No regressions" and "Security", the
 notes and documents to all.
 
 ## Installation
@@ -165,13 +177,15 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
-lr brief 3 --agent claude:opus@high=intent,tests --agent codex@high=bugs,security
-                                          # set #3's reviewers, write their prompts
+lr config job claude:opus@medium         # your default agent for Does the job
+lr brief 3 --job                          # run Does the job on #3 with it (or --agent SPEC=job)
+lr brief 3 --agent claude:opus@high=tests --agent codex@high=bugs,security
+                                          # then add #3's reviewers, write their prompts
 lr brief 3                                # get the reviewers still waiting ready again
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result (reviewers run it)
 lr page 3 --open                          # write #3's page again and open it
 lr list                                   # the evaluations of this repository
-lr show 3                                 # scores and findings of #3, worst first (--json for the data)
+lr show 3                                 # Does the job, then the scores and findings of #3, worst first (--json for the data)
 ```
 
 `lr show` prints the points to fix with their fix, the minor findings, the contestations, the proofs and the page.

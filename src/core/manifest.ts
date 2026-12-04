@@ -340,9 +340,14 @@ export function judgingCriteria(item: string, criteria: CriterionId[], defs: Cri
 
 export const formatIssues = (issues: ManifestIssue[]) => issues.map((i) => `  - ${i.path || "(root)"}: ${i.message}`).join("\n");
 
+/** The task as items to score: each of its points (task:1…), or its goal when it has none. */
+export const taskItems = (m: Manifest) =>
+  !m.task ? [] : m.task.points.length ? m.task.points.map((p, i) => ({ item: `task:${i + 1}`, title: p })) : [{ item: "task:goal", title: m.task.goal }];
+
 /** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
 export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
   const all = [
+    ...taskItems(m),
     ...m.proofs.map((p) => ({ item: `proof:${p.id}`, title: p.claim })),
     ...m.checks.map((c) => ({ item: `check:${c.name}`, title: c.name })),
     ...m.changes.map((c) => ({ item: `change:${c.id}`, title: c.now })),

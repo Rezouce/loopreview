@@ -11,6 +11,8 @@ import * as g from "./git.ts";
 import {
   DEFAULT_CRITERIA,
   EFFORTS,
+  JOB,
+  JOB_CRITERION,
   LrError,
   RUNNERS,
   type AgentResult,
@@ -191,7 +193,9 @@ export class Evals {
     if (!picked) throw new LrError(`${head} and ${base} share no history.`);
     const baseSha = picked.sha;
     if (baseSha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
-    const criteria = typeof input.criteria === "function" ? input.criteria(picked.tip) : (input.criteria ?? DEFAULT_CRITERIA);
+    // Does the job comes with every evaluation, before the criteria of the policy.
+    const policy = typeof input.criteria === "function" ? input.criteria(picked.tip) : (input.criteria ?? DEFAULT_CRITERIA);
+    const criteria = [JOB_CRITERION, ...policy.filter((c) => c.id !== JOB)];
     const agents = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: at least one proof that the change works (see lr help manifest).");
@@ -349,19 +353,31 @@ ${formatIssues(issues)}`);
     });
   }
 
-  /** Sets the reviewers of a prepared evaluation, once: a second lr brief, even at the same time, is refused. */
+  /**
+   * Adds reviewers to a prepared evaluation, in two waves: Does the job alone first, then, once it
+   * has handed in, the reviewers of the other criteria. A wave waits for the one before it, and
+   * two lr brief at the same time cannot both add one.
+   */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
-    const chosen = validateAgents(agents, e.criteria);
-    if (e.agents.length) throw new LrError(`Evaluation #${id} already has its agents.`);
+    const chosen = validateAgents(agents, e.criteria, e.agents.length);
+    const job = chosen.some((a) => a.criteria.includes(JOB));
+    if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
+    if (job && chosen.length > 1) throw new LrError("Does the job runs alone, before the other criteria: brief it on its own.");
+    const hasJob = e.criteria.some((c) => c.id === JOB);
+    if (!job && hasJob && !e.agents.some((a) => a.criteria.includes(JOB)))
+      throw new LrError(`Does the job comes first: run it (lr brief ${id} --job), show the user its verdict, and run the other criteria once they say it is fine.`);
+    const taken = new Set(e.agents.flatMap((a) => a.criteria));
+    const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
+    if (again.length) throw new LrError(`Evaluation #${id} already evaluated ${[...new Set(again)].join(", ")}: for another look at a newer commit, run lr prepare again.`);
     try {
-      writeJson(join(this.evalDir(id), "agents", "chosen.json"), chosen, true);
+      writeJson(join(this.evalDir(id), "agents", `wave-${e.agents.length}.json`), chosen, true);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} already has its agents.`);
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} got its reviewers from another lr brief meanwhile: run lr brief ${id} to see them.`);
       throw err;
     }
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"))!;
-    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: chosen });
+    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: [...spec.agents, ...chosen] });
     return this.get(id);
   }
 
@@ -451,7 +467,8 @@ ${formatIssues(issues)}`);
   }
 }
 
-export function validateAgents(agents: NewAgent[], defs: Criterion[]): AgentSpec[] {
+/** Checks the reviewers chosen; their ids follow those of the `from` reviewers the evaluation has already. */
+export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0): AgentSpec[] {
   const ids = defs.map((d) => d.id);
   if (!Array.isArray(agents) || !agents.length) throw new LrError("Add at least one agent.");
   return agents.map((a, i) => {
@@ -463,7 +480,8 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[]): AgentSpec
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    return { id: `a${i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
+    if (criteria.includes(JOB) && criteria.length > 1) throw new LrError("Does the job runs alone, before the other criteria: give it an agent of its own.");
+    return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
 }
 

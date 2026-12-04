@@ -16,6 +16,8 @@ import {
   type OwnerResponse,
   type ResponseVerdict,
   type SettledPoint,
+  JOB,
+  JOB_CRITERION,
   VERDICTS,
   type Part,
   type PriorEvaluation,
@@ -325,7 +327,8 @@ const SCORING = section(
   `Scores go from 0 to ${MAX_SCORE}, for each criterion above:
 - 10: nothing to say. 8–9: minor remarks. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).
 - Score what the part changes, not the code around it that it does not touch.
-- Be calibrated: most parts of a good change score 9 or 10. Do not lower a score without a concrete reason you can state.`,
+- Be calibrated: most parts of a good change score 9 or 10. Do not lower a score without a concrete reason you can state.
+- Every score below 10 comes with what keeps it from 10, precise enough for the owner to reach 10: a 9 without its reason leaves the owner nothing to do. lr submit refuses a score below 10 without it.`,
 );
 
 /** What the agent is asked to judge of the owner's manifest. */
@@ -333,6 +336,7 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
   if (!items.length) return m ? "an empty list: none of the owner's items is for your criteria to judge." : "an empty list: the owner provided nothing besides the code.";
   const has = (kind: string) => items.some((i) => i.startsWith(`${kind}:`));
   const questions = [
+    has("task") && "does the change give this result",
     has("proof") && "does the proof show what it claims, and that the change works",
     has("check") && "is the check believable",
     has("change") && "does the code do what the change says, and is the choice right",
@@ -340,15 +344,15 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
     has("risk") && "is the risk real, and handled",
     (has("note") || has("file")) && "is the note or the document right",
   ].filter(Boolean);
-  return `a score for each of these items of the owner's (${items.join(", ")}), through your criteria, with a note of one sentence: ${questions.join("; ")}. A false claim scores low. Return one entry per assignment below.\n\n${assignments.join("\n")}`;
+  return `a score for each of these items of the owner's (${items.join(", ")}), through your criteria, with a note of one sentence (required below 10: what keeps it from 10): ${questions.join("; ")}. A false claim scores low. Return one entry per assignment below.\n\n${assignments.join("\n")}`;
 }
 
 function returnSection(crits: Criterion[], ids: string[], context: string, mine: OwnerResponse[]): string {
   const verdicts = mine.length ? `one entry per response listed above for your criteria (${mine.map((r) => `${r.finding} → ${r.point.criterion}`).join(", ")}).` : "an empty list.";
   return section(
     "What to return",
-    `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: the main problem, or that there is none. Not what you read or ran.
-- \`parts\`: one entry for EVERY part below (${ids.length} parts: ${ids.join(", ") || "none"}), with a score for each of your criteria. \`note\` says in one sentence why the score is below 10; leave it empty for a 10.
+    `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: below 10, what keeps it from 10; at 10, that there is nothing to say. Not what you read or ran.
+- \`parts\`: one entry for EVERY part below (${ids.length} parts: ${ids.join(", ") || "none"}), with a score for each of your criteria. \`note\` says in one sentence what keeps the score from 10 (required below 10); leave it empty for a 10.
 - \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"); \`detail\`: what goes wrong and in which case, in two or three sentences; \`fix\`: what to do instead, in one sentence. A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdicts}
@@ -370,8 +374,46 @@ and run it again, until it takes it. Then end with one line saying it is handed 
   );
 }
 
+/**
+ * Does the job's prompt: the task, the owner's proofs and changes, and how to check the result.
+ * No part of the code to score and no finding: other reviewers judge the code.
+ */
+function buildJobPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], commits: { sha: string; subject: string }[], opts: PromptOptions): string {
+  const { filesDir = "", prior = [], checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
+  const m = spec.manifest ?? null;
+  const job = spec.criteria.find((c) => c.id === JOB) ?? JOB_CRITERION;
+  const items = m ? contextItems(m, { criteria: [JOB], defs: spec.criteria }).map((x) => x.item) : [];
+  const task = m?.task
+    ? [m.task.goal, ...(m.task.points.length ? ["", ...m.task.points.map((p, i) => `- task:${i + 1}: ${p}`)] : ["", "(no points: score the goal as task:goal)"])].join("\n")
+    : `${spec.intent.trim() || "(not stated: infer it from the commits)"}`;
+  return [
+    introSection(spec, checkout),
+    section("The task", task),
+    manifestSection(m, filesDir, true),
+    priorSection(prior),
+    section("Commits", commits.map((c) => `- ${c.sha.slice(0, 10)} ${c.subject}`).join("\n") || "(none)"),
+    section(`Your check: ${job.name}`, `${job.question}\n\n${job.guide}`),
+    SCORING,
+    section(
+      "What to return",
+      `- \`summary\`: one entry, criterion ${JOB}: whether the task is done, and one or two sentences on why: below 10, what keeps it from 10 (the points not met, the proofs that do not hold). Not what you read or ran.
+- \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${JOB} → ${item}`))}
+- \`parts\`, \`findings\` and \`verdicts\`: empty lists. You judge the result, not the code: other reviewers score the code.
+Write everything in English, plainly.`,
+    ),
+    handInSection([JOB], resultFile, submit),
+    section(
+      "The diff, to see what the change does",
+      `Read it to find what the change does for each point of the task; do not score it.
+
+${renderDiff(files, spec.baseSha)}`,
+    ),
+  ].join("").trimEnd() + "\n";
+}
+
 /** The prompt of one reviewer: the change, the owner's manifest and answers, its criteria, what to return, and the diff. */
 export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], commits: { sha: string; subject: string }[], opts: PromptOptions = {}): string {
+  if (agent.criteria.includes(JOB)) return buildJobPrompt(spec, agent, files, commits, opts);
   const { filesDir = "", prior = [], checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
   const items = m ? contextItems(m, { criteria: agent.criteria, defs: spec.criteria }).map((x) => x.item) : [];
@@ -444,8 +486,14 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
     const summaries = r.summary.filter((s) => s.criterion === c).length;
     if (!summaries) out.push(`no summary for ${c}`);
     if (summaries > 1) out.push(`duplicate summaries for ${c}`);
-    const left = partIds.filter((id) => !scored.get(id)?.has(c));
+    const left = c === JOB ? [] : partIds.filter((id) => !scored.get(id)?.has(c));
     if (left.length) out.push(`no ${c} score for ${list(left, " parts")}`);
+    // A score below 10 says what keeps it from 10: without it, the owner cannot reach 10.
+    if (r.summary.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.summary)) out.push(`the ${c} summary scores below 10 and does not say what keeps it from 10`);
+    const silent = r.parts.filter((p) => p.scores.some((s) => s.criterion === c && s.score < MAX_SCORE && !s.note)).map((p) => p.part);
+    if (silent.length) out.push(`${c} scores below 10 without a note saying what keeps them from 10, for ${list(silent, " parts")}`);
+    const mute = (r.context ?? []).filter((x) => x.criterion === c && x.score < MAX_SCORE && !x.note).map((x) => x.item);
+    if (mute.length) out.push(`${c} scores below 10 without a note saying what keeps them from 10, for manifest items ${list(mute)}`);
     const duplicates = partIds.filter((id) => (scored.get(id)?.get(c) ?? 0) > 1);
     if (duplicates.length) out.push(`duplicate ${c} scores for ${list(duplicates)}`);
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
@@ -479,13 +527,13 @@ export function parseResult(raw: unknown, partIds: string[], criteria: Criterion
     if (!known.has(part)) return [];
     const scores = arr(p.scores).flatMap((s) => {
       const score = clampScore(s.score);
-      return isCrit(s.criterion) && score !== null ? [{ criterion: s.criterion, score, note: str(s.note) }] : [];
+      return isCrit(s.criterion) && s.criterion !== JOB && score !== null ? [{ criterion: s.criterion, score, note: str(s.note) }] : [];
     });
     return [{ part, scores }];
   });
   const findings: Finding[] = arr(r.findings).flatMap((f) => {
     const score = clampScore(f.score);
-    if (!isCrit(f.criterion) || score === null || !str(f.title)) return [];
+    if (!isCrit(f.criterion) || f.criterion === JOB || score === null || !str(f.title)) return [];
     const part = str(f.part);
     const start = int(f.line_start ?? f.lineStart);
     const end = int(f.line_end ?? f.lineEnd);

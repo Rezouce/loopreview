@@ -14,13 +14,19 @@ _Avoid_: review, analysis
 **Criterion**:
 One thing an evaluation checks, with a question for the agent, how to score it and the manifest
 items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
-default LoopReview's seven: does the job, code quality, best approach, no new bugs, no
-regressions, security, tested. An evaluation keeps the criteria it was prepared with.
+default LoopReview's six: code quality, best approach, no new bugs, no regressions, security,
+tested. An evaluation keeps the criteria it was prepared with.
+
+**Does the job**:
+LoopReview's own check, run before the criteria: whether the change gives the result the task
+asks for, point by point, and whether the owner's proofs and changes say true. It does not judge
+the code. The detailed review (the criteria) waits until the user says it is fine.
+_Avoid_: intent criterion
 _Avoid_: axis, dimension, check
 
 **Intent**:
-What the change is supposed to do, written when the evaluation is created. The "Does the job"
-criterion is judged against it.
+What the change is supposed to do, written when the evaluation is created: the manifest's task.
+Does the job is judged against it.
 
 **Owner**:
 Who wrote the branch, an agent or a person. They may give a manifest with it.
