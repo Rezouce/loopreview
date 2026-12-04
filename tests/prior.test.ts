@@ -26,7 +26,7 @@ describe("earlier evaluations", () => {
     repo.git("checkout", "-q", "feature");
     repo.write("src/a.ts", "export const a = 2;\n\nexport function f(x: number) {\n  return x + x;\n}\n");
     repo.commit("Fix");
-    const second = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
+    const second = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses: [{ finding: `${first.id}.a1.1`, status: "fixed", text: "f adds x to itself now." }] } });
     const { prompts } = review(evals, second.id);
     const prompt = prompts[0]!;
 
@@ -34,7 +34,7 @@ describe("earlier evaluations", () => {
     expect(prompt).toContain(`### Evaluation #${first.id}, at ${first.headSha.slice(0, 10)}`);
     expect(prompt).not.toContain(`### Evaluation #${other.id}`);
     expect(prompt).toContain("- bugs 3/10: Summary of bugs.");
-    expect(prompt).toContain("- [bugs 2/10] Wrong factor (src/a.ts:4)\n  Doubles.");
+    expect(prompt).toContain(`- ${first.id}.a1.1 [bugs 2/10] Wrong factor (src/a.ts:4)\n  Doubles.`);
     expect(prompt).toContain("- [bugs 3/10] src/a.ts:1-5: Note on P1.");
     expect(prompt).toContain("- [intent 6/10] proof:doubles f(2) is 4: Checked proof:doubles.");
     expect(evals.view(second.id).earlier.map((x) => x.id)).toEqual([first.id]);
@@ -50,13 +50,13 @@ describe("earlier evaluations", () => {
       headSha: "a".repeat(40),
       createdAt: "2026-01-01T00:00:00Z",
       summaries: [{ criterion: "bugs", score: 5, summary: "s" }],
-      findings: Array.from({ length: 30 }, (_, i) => ({ criterion: "bugs" as const, score: 4, title: `F${i}`, detail: "d".repeat(600), where: "a.ts:1" })),
+      findings: Array.from({ length: 30 }, (_, i) => ({ id: `${id}.a1.${i + 1}`, criterion: "bugs" as const, score: 4, title: `F${i}`, detail: "d".repeat(600), where: "a.ts:1" })),
       partNotes: [],
       items: [],
     });
     const out = renderPrior([big(1), big(2), big(3)]);
     expect(out.length).toBeLessThanOrEqual(PRIOR_MAX_CHARS);
-    expect(out).toContain("- [bugs 4/10] F29 (a.ts:1)\n\n### Evaluation #2");
+    expect(out).toContain("- 1.a1.30 [bugs 4/10] F29 (a.ts:1)\n\n### Evaluation #2");
     expect(out).toContain("### Evaluation #3");
     expect(out.slice(out.indexOf("### Evaluation #3"))).toContain("ddd");
   });

@@ -1,14 +1,22 @@
 ---
 name: loopreview
-description: Get your branch evaluated by LoopReview before the pull request. Write the manifest (what is not code, with proofs that the change works), prepare the evaluation with lr prepare and show the user its page, ask the user which criteria and agents to run, launch them as subagents with the prompts lr brief writes, show the finished evaluation, fix what the agents found, then prepare the next one. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (what is not code, with proofs that the change works), prepare the evaluation with lr prepare and show the user its page, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
 
-You wrote the code of this branch. LoopReview has agents score every part of its diff from 0 to
-10 on the criteria the user picks, check what your manifest claims, and colour the code from red
-to green on a page: a single HTML file, opened from the disk, with no server. You prepare the
-evaluation, the user chooses the agents, you run them and act on what they find.
+LoopReview has agents score every part of a branch's diff from 0 to 10 on the criteria the user
+picks, check what the manifest claims, and colour the code from red to green on a page: a single
+HTML file, opened from the disk, with no server. You are the owner of the evaluation: you prepare
+it, the user chooses the reviewers, you launch them and show the result.
+
+It goes in rounds:
+
+- **Round 1 is an analysis** (steps 1 to 5): manifest, reviewers, review, result. You fix
+  nothing: the user may want a review of a branch they are not responsible for. Stop there.
+- **A next round only when the user asks for one** (step 6): you answer every point the previous
+  round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
+  reviewers judge the answers and the code again. Then you show the result and stop again.
 
 ## 1. Commit, then write the manifest
 
@@ -108,37 +116,51 @@ handed in, run `lr show <id>`. It prints:
 
 - the overall score per criterion, with a summary;
 - the verification: each proof with its score;
-- the findings below 8, worst first, with their part and lines;
+- every finding, worst first, with its id (`4.a2.3`), its part and lines;
+- from round 2: your responses with the reviewers' verdicts, and the contestations (C1, C2…);
 - the items of your manifest judged weak;
 - the page.
 
-Show the user the page again (step 2), now with the result. A reviewer that stopped without
-handing in: `lr brief <id>` gets the reviewers still waiting ready again; launch them again.
+A reviewer that stopped without handing in: `lr brief <id>` gets the reviewers still waiting
+ready again; launch them again.
 
-## 5. Act on it
+## 5. Show the result, and stop
 
-- Read the full findings in `lr show <id> --json`. The plain-text summary only lists
-  findings below 8. The owner's work is done only when every finding has a response.
-  Use scores to decide the order of work. For each finding, either fix it, commit the change,
-  and record how you verified it, or dispute it with a specific reason and supporting evidence.
-- Record each response in the next manifest. Identify the original evaluation and finding,
-  then point to the fix and its verification or give the rationale for disputing it in a
-  `decision`. Reviewers receive earlier findings when the evaluation uses the same named
-  head and base. If either changes or the head is detached, include the original finding
-  alongside your response. If there is no next evaluation, record the same responses
-  in the handover.
-- Partial fixes and deferrals leave a finding open. If a finding needs a decision from the
-  user, report it as open and explain the decision needed.
-- A proof scored low: fix the code or the proof, rerun it, and update its output in the manifest.
-- Then prepare the next full-branch evaluation against the same target branch (step 2),
-  show it and ask again for its agents (step 3).
-  Unless the user specifies otherwise, stop further rounds when all criteria reach 8,
-  after three rounds, or when a decision from the user is needed. Report any open findings
-  before handing back the work.
+Show the user the page again (step 2), now with the result, and say in a few lines:
 
-## 6. Hand over to the user
+- the score per criterion;
+- the main findings (the page and `lr show <id>` list them all, with their ids);
+- from round 2: how the reviewers judged your fixes, and each contestation by its number, with
+  what you disputed and what the reviewers think of it;
+- that they can ask for another round, and name the contestations they refuse in that request:
+  those they do not name are accepted, and closed for good.
 
-Show the page of the last evaluation and, in a few lines: the scores per criterion, what you
-fixed, what remains and why (including where you disagree with an agent).
+Then stop. Do not fix anything, and do not start another round, until the user asks for one.
+
+## 6. A next round, when the user asks for one
+
+1. **The reviewers.** Ask again, criterion by criterion (step 3), with the previous round's
+   reviewer as the first choice of each: `lr show <previous id>` ends with the `--agent` specs
+   of the same reviewers. The user may drop or add criteria.
+2. **The contestations the user refuses** are those they named in their request (C1, C2… of the
+   previous round's page). Do not ask about the others: unnamed means accepted.
+3. **Every point the previous round left gets an answer**, whatever its score:
+   - each of its findings (`lr show <previous id> --json` has them all, with their ids);
+   - each fix its reviewers judged `not_fixed`;
+   - each contestation the user refused: it must be fixed now, not disputed again.
+
+   For each, decide whether it holds. If it does, fix it, commit, and verify the fix (run the
+   test, the command). If it does not, change nothing and write why, with the evidence: the user
+   will settle it. Fix only what the point is about.
+4. **Update the manifest**: one entry in `responses` per point (`finding`: its id; `status`:
+   `fixed` or `disputed`; `text`: the commit and how you verified it, or the reason and the
+   evidence), and the refused contestations in `declined`. Refresh the proofs and the checks
+   for the new head. `lr help manifest` has the format.
+5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
+   manifest that leaves a point unanswered, names a point that is not open, or disputes a
+   refused contestation, and lists what to change: fix the manifest and run it again.
+6. Show the page, brief and launch the reviewers (steps 2 and 4), and show the result (step 5).
+   The reviewers give a verdict on each response of their criteria: a fix holds or not, they
+   agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
 Create the pull request only when the user asks (or as the project's workflow says).

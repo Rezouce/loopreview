@@ -19,6 +19,7 @@ import {
   type Note,
 } from "../src/core/scores.ts";
 import { manifestHTML, verificationHTML, type ManifestView } from "./manifest.ts";
+import { responsesHTML } from "./responses.ts";
 import { ago, badge, critName, esc, plural, scoreVar, topbar } from "./util.ts";
 
 export const store = {
@@ -62,7 +63,7 @@ export function scoreFiles(view: EvaluationView, lens: Lens): Scored[] {
 
 export function findingBox(f: FindingRef, withPlace = ""): string {
   const lines = f.lineStart ? `line${f.lineEnd && f.lineEnd !== f.lineStart ? `s ${f.lineStart}–${f.lineEnd}` : ` ${f.lineStart}`}` : "";
-  const head = `${badge(f.score, "s")}<span class="chip">${esc(critName(f.criterion))}</span><b>${esc(f.title)}</b>${withPlace}${lines && !withPlace ? `<span class="mut">${lines}</span>` : ""}`;
+  const head = `${badge(f.score, "s")}<span class="chip">${esc(critName(f.criterion))}</span><b>${esc(f.title)}</b>${withPlace}${lines && !withPlace ? `<span class="mut">${lines}</span>` : ""}<span class="sp"></span><span class="mono mut fid" title="Its id: the owner's response names it">${esc(f.id)}</span>`;
   if (!f.detail) return `<div class="finding" style="${scoreVar(f.score)}"><div class="finding-h">${head}</div></div>`;
   return `<details class="finding" style="${scoreVar(f.score)}"><summary class="finding-h">${head}</summary><div class="finding-d">${esc(f.detail)}</div></details>`;
 }
@@ -123,11 +124,13 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
         ${e.agents.length ? `<div class="agents">${e.agents.map(agentRow).join("")}</div>` : ""}
       </section>`;
     const owner = e.manifest ? manifestHTML(e.manifest, mview) : "";
+    const answers = responsesHTML(e, status !== "done");
 
     let body: string;
     if (status === "draft") {
       body = `${intro}
         <section class="banner k-info"><span>No agent yet: the agent that prepared this evaluation asks you which criteria and agents to run, then this page shows their result.</span></section>
+        ${answers}
         ${owner}`;
     } else {
       const scores = overall(e);
@@ -158,6 +161,7 @@ export function renderEvaluation(app: HTMLElement, data: PageData) {
       };
       body = `${intro}
         <section class="tiles">${tiles}</section>
+        ${answers}
         <section class="card">
           <div class="hrow"><h2>Findings</h2><span class="mut">${lens === ALL_CRITERIA ? "" : esc(critName(lens))}</span><span class="sp"></span>
             ${lens !== ALL_CRITERIA ? `<button class="btn sm ghost" data-act="lens" data-lens="${ALL_CRITERIA}">All criteria</button>` : ""}

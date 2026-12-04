@@ -19,10 +19,12 @@ import type {
   ManifestMedia,
   ManifestNote,
   ManifestProof,
+  ManifestResponse,
   ManifestRisk,
   ProofRun,
   RiskLevel,
 } from "./model.ts";
+import { FINDING_ID } from "./model.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
@@ -74,15 +76,15 @@ class Reader {
   bool(o: Obj, key: string): boolean {
     return o[key] === true;
   }
-  list(o: Obj, key: string, path = key): Obj[] {
+  list(o: Obj, key: string, path = key, max = LIST_MAX): Obj[] {
     const v = o[key];
     if (v === undefined || v === null) return [];
     if (!Array.isArray(v)) {
       this.fail(path, "must be a list");
       return [];
     }
-    if (v.length > LIST_MAX) this.fail(path, `has more than ${LIST_MAX} items`);
-    return v.slice(0, LIST_MAX).flatMap((x, i) => {
+    if (v.length > max) this.fail(path, `has more than ${max} items`);
+    return v.slice(0, max).flatMap((x, i) => {
       if (isObj(x)) return [x];
       this.fail(`${path}[${i}]`, "must be an object");
       return [];
@@ -139,7 +141,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  const known = new Set(["version", "task", "verification", "components", "ticket", "decisions", "risks", "proofs", "checks", "media", "diagrams", "notes", "files"]);
+  const known = new Set(["version", "task", "verification", "components", "ticket", "decisions", "risks", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
   for (const k of Object.keys(raw)) if (!known.has(k)) r.fail(k, `unknown field (known: ${[...known].join(", ")})`);
 
   const decisions: ManifestDecision[] = r.list(raw, "decisions").map((o, i) => {
@@ -232,9 +234,25 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: 200 }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path), path: p };
   });
 
+  // As many responses as the previous round left points: no limit.
+  const answered = new Set<string>();
+  const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).map((o, i) => {
+    const path = `responses[${i}]`;
+    const finding = r.str(o, "finding", path, { required: true, max: 40 });
+    if (finding && !FINDING_ID.test(finding)) r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3");
+    if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
+    answered.add(finding);
+    const status = r.oneOf(o, "status", path, ["fixed", "disputed"] as const, null);
+    if (!status) r.fail(`${path}.status`, "is required: fixed or disputed");
+    return { finding, status: status ?? "fixed", text: r.str(o, "text", path, { required: true }) };
+  });
+  const declined = r.strings(raw, "declined", "");
+  for (const c of declined) if (!/^C\d+$/.test(c)) r.fail("declined", `"${c}" is not a contestation number, such as C2`);
+  if (new Set(declined).size !== declined.length) r.fail("declined", "lists a contestation twice");
+
   const task = r.str(raw, "task", "", { max: 8000 });
   const ticket = r.str(raw, "ticket", "", { max: 500 }) || null;
-  const manifest: Manifest = { version: 1, task, ticket, decisions, risks, proofs, checks, media, diagrams, notes, files };
+  const manifest: Manifest = { version: 1, task, ticket, decisions, risks, proofs, checks, media, diagrams, notes, files, responses, declined };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }

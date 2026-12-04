@@ -13,6 +13,10 @@ import {
   type Finding,
   type Manifest,
   type ManifestProof,
+  type OwnerResponse,
+  type ResponseVerdict,
+  type SettledPoint,
+  VERDICTS,
   type Part,
   type PriorEvaluation,
   type ProofRun,
@@ -44,6 +48,10 @@ export function resultSchema(criteria: CriterionId[]) {
       }),
     },
     context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
+    verdicts: {
+      type: "array",
+      items: obj({ finding: { type: "string" }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed] }, note: { type: "string" } }),
+    },
   });
 }
 
@@ -155,7 +163,7 @@ function renderOnePrior(p: PriorEvaluation, full: boolean): string {
   const lines = [`### Evaluation #${p.id}, at ${p.headSha.slice(0, 10)} (${p.createdAt.slice(0, 16).replace("T", " ")})`];
   if (p.summaries.length) lines.push("Overall:", ...p.summaries.map((x) => `- ${x.criterion} ${x.score}/10${full && x.summary ? `: ${x.summary}` : ""}`));
   if (p.findings.length)
-    lines.push("Findings:", ...p.findings.map((f) => `- [${f.criterion} ${f.score}/10] ${f.title} (${f.where})${full && f.detail ? `
+    lines.push("Findings:", ...p.findings.map((f) => `- ${f.id} [${f.criterion} ${f.score}/10] ${f.title} (${f.where})${full && f.detail ? `
   ${cut(f.detail, DETAIL_MAX)}` : ""}`));
   if (full && p.partNotes.length) lines.push("Parts scored low:", ...p.partNotes.map((n) => `- [${n.criterion} ${n.score}/10] ${n.where}: ${cut(n.note, DETAIL_MAX)}`));
   if (p.items.length) lines.push("The owner's manifest, as judged then:", ...p.items.map((i) => `- [${i.criterion} ${i.score}/10] ${i.item} ${i.title}${full && i.note ? `: ${cut(i.note, DETAIL_MAX)}` : ""}`));
@@ -173,6 +181,31 @@ export function renderPrior(prior: PriorEvaluation[]): string {
   }
   return out;
 }
+
+const WHY_OPEN: Record<OwnerResponse["reason"], string> = {
+  finding: "a finding of the previous round",
+  not_fixed: "its fix was judged insufficient in the previous round",
+  declined: "the owner disputed it, and the user refused the contestation: it had to be fixed",
+};
+
+/** The owner's responses to the points the previous round left, as the reviewers judge them. */
+export function renderResponses(responses: OwnerResponse[]): string {
+  return responses
+    .map((r) => {
+      const p = r.point;
+      return [
+        `- ${p.id} [${p.criterion} ${p.score}/10, evaluation #${p.evaluation}] ${p.title} (${p.where})`,
+        ...(p.detail ? [`  The point: ${cut(p.detail, DETAIL_MAX)}`] : []),
+        `  Open because: ${WHY_OPEN[r.reason]}.`,
+        `  The owner ${r.status === "fixed" ? "fixed it" : "disputes it"}:${block(r.text)}`,
+      ].join("\n");
+    })
+    .join("\n");
+}
+
+/** The contestations the user accepted: points closed for good. */
+export const renderSettled = (settled: SettledPoint[]) =>
+  settled.map((s) => `- ${s.point.id} [${s.point.criterion}] ${s.point.title} (${s.point.where}): the owner disputed it (${cut(s.text, DETAIL_MAX)})`).join("\n");
 
 export interface PromptOptions {
   /** Where the manifest's files are stored. */
@@ -195,6 +228,9 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
   const brief = m ? renderManifest(m, filesDir) : "";
   const ids = files.flatMap((f) => f.parts.map((p) => p.id));
   const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => !agent.criteria.includes(c));
+  const responses = spec.responses ?? [];
+  const mine = responses.filter((r) => agent.criteria.includes(r.point.criterion));
+  const settled = spec.settled ?? [];
   return `You evaluate a code change for a code review, and score it.
 
 Your own checkout of the head of the change is ${checkout}: run every command there (cd into it
@@ -243,14 +279,42 @@ ${brief}
   prior.length
     ? `## What earlier evaluations of this branch found
 
-This branch was evaluated before, at earlier commits (oldest first). The owner may have fixed some
-points since, or answered them in the manifest. Through your criteria, check each point against
-the code as it is now: do not report again what is fixed, report again (as a finding of this
-evaluation) what still holds, and when the owner disputes a point in the manifest, judge their
-reason. A point raised before is not true because it was raised: judge it again. Line numbers are
-those of the earlier commit.
+This branch was evaluated before, at earlier commits (oldest first). Through your criteria, check
+the code as it is now. The points the owner answered for this round are listed under "The owner's
+responses": judge them there, with a verdict, and do not report them again as findings. Report as
+a finding of this evaluation an earlier point that still holds and that no response covers. A point
+raised before is not true because it was raised: judge it again. Line numbers are those of the
+earlier commit.
 
 ${renderPrior(prior)}
+
+`
+    : ""
+}${
+  responses.length
+    ? `## The owner's responses to the points of the previous round
+
+The owner answered each point the previous round left open: fixed (with the commit and how it was
+verified) or disputed (with the reason). ${
+        mine.length
+          ? `Judge the ${mine.length === 1 ? "response" : `${mine.length} responses`} on your criteria (${mine.map((r) => r.finding).join(", ")}), one verdict each in \`verdicts\`:
+- a fix: \`fixed\` when the code as it is now fixes the point, \`not_fixed\` otherwise (the note says what still fails);
+- a dispute: \`agree\` when the owner's reason holds, \`disagree\` otherwise (the note says why). The user settles the disputes: give them what they need to decide.
+Check fixes in the code and with the tests, not on the owner's word.`
+          : "None of them is on your criteria: leave \`verdicts\` empty."
+      }
+
+${renderResponses(responses)}
+
+`
+    : ""
+}${
+  settled.length
+    ? `## Points the user closed
+
+The owner disputed these points, and the user accepted the dispute: do not report them again.
+
+${renderSettled(settled)}
 
 `
     : ""
@@ -290,6 +354,7 @@ Scores go from 0 to ${MAX_SCORE}, for each criterion above:
         ? "an empty list: none of the owner's items is for your criteria to judge."
         : "an empty list: the owner provided nothing besides the code."
   }
+- \`verdicts\`: ${mine.length ? `one entry per response listed above for your criteria (${mine.map((r) => `${r.finding} → ${r.point.criterion}`).join(", ")}).` : "an empty list."}
 Write everything in English, plainly.
 
 ## How to hand in your result
@@ -328,7 +393,8 @@ export function extractJson(text: string): unknown {
 }
 
 /** What a result lacks: a summary or a part score for one of the agent's criteria. */
-export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = []): string[] {
+export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = []): string[] {
+  const judged = new Set((r.verdicts ?? []).map((v) => v.finding));
   const scored = new Map<string, Map<CriterionId, number>>();
   for (const part of r.parts) {
     const counts = scored.get(part.part) ?? new Map<CriterionId, number>();
@@ -349,12 +415,14 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
     if (duplicates.length) out.push(`duplicate ${c} scores for ${list(duplicates)}`);
     const unjudged = items.filter(({ item }) => judgingCriteria(item, [c], defs).length && !context.has(`${item}\0${c}`));
     if (unjudged.length) out.push(`no ${c} score for manifest items ${list(unjudged.map(({ item }) => item))}`);
+    const unanswered = responses.filter((x) => x.point.criterion === c && !judged.has(x.finding));
+    if (unanswered.length) out.push(`no verdict on the owner's responses ${list(unanswered.map((x) => x.finding))}`);
     return out;
   });
 }
 
 /** Reads an agent's answer: keeps what fits the schema, the parts that exist and the agent's criteria. */
-export function parseResult(raw: unknown, partIds: string[], criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[]): AgentResult {
+export function parseResult(raw: unknown, partIds: string[], criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[], responses: OwnerResponse[] = []): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
   const known = new Set(partIds);
@@ -401,6 +469,14 @@ export function parseResult(raw: unknown, partIds: string[], criteria: Criterion
   // One score per item and criterion: the first one counts.
   const seen = new Set<string>();
   const unique = context.filter((c) => !seen.has(`${c.item}\0${c.criterion}`) && !!seen.add(`${c.item}\0${c.criterion}`));
+  // One verdict per response on the agent's criteria, of the kind its status takes: the first one counts.
+  const verdicts: ResponseVerdict[] = [];
+  for (const v of arr(r.verdicts)) {
+    const resp = responses.find((x) => x.finding === str(v.finding));
+    if (!resp || !isCrit(resp.point.criterion) || verdicts.some((x) => x.finding === resp.finding)) continue;
+    const verdict = (VERDICTS[resp.status] as readonly string[]).includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
+    if (verdict) verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note) });
+  }
   if (!summary.length && !parts.length) throw new Error("The agent's answer has no score.");
-  return { summary, parts, findings, context: unique };
+  return { summary, parts, findings, context: unique, verdicts };
 }

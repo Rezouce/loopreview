@@ -65,6 +65,26 @@ id get one (d1, r1, p1…). Text fields accept several lines.
   ]
 }
 
+From the second round of a branch on, the manifest answers the previous round (lr prepare
+refuses it otherwise):
+
+  "responses": [
+    { "finding": "4.a2.3", "status": "fixed",
+      "text": "Fixed in 1a2b3c4: the parser escapes quotes; tests/parse.test.ts covers O'Brien." },
+    { "finding": "4.a1.1", "status": "disputed",
+      "text": "The cache is per request, so it cannot go stale: see src/cache.ts:12." }
+  ],
+  "declined": ["C2"]
+
+  responses[]  one per point the previous round left open, no more: each of its findings (their
+               ids are on its page and in lr show), each fix its reviewers judged not_fixed, and
+               each contestation the user refused. finding (required), status: fixed | disputed,
+               text (required): fixed, the commit and how you verified it; disputed, the reason
+               and the evidence.
+  declined[]   the contestations of the previous round (C1, C2… on its page) the user refused
+               when asking for this round; their points must be fixed. The others are accepted,
+               and closed for good.
+
 Who judges what: the proofs go to "Does the job", the checks to it and "No regressions",
 decisions and diagrams to "Best approach" and "Code quality", risks to "No new bugs",
 "No regressions" and "Security"; notes and files to every agent.
@@ -89,5 +109,6 @@ Fields:
   notes[]      text (required), id, title: anything else that helps to judge the work
   files[]      path (required), id, title, caption: any document (spec, log, PDF…)
 
-Outputs are excerpts of 4000 characters at most; lists hold 30 items at most; files 50 MB at most.
+Outputs are excerpts of 4000 characters at most; lists hold 30 items at most (responses have no
+limit); files 50 MB at most.
 `;

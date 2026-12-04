@@ -17,7 +17,7 @@ describe("the Code page", () => {
     parts: parts.map(([p, s]) => ({ part: p, score: s, notes: [note(s)] })),
     score: Math.min(...parts.map(([, s]) => s)),
   });
-  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, title: "T", detail: "", ...over });
+  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, title: "T", detail: "", ...over });
   const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: true, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
   const f = scored([[part("P1", 1), 10], [part("P2", 10), 9], [part("P3", 20), 5]]);
   const folded = (html: string) => [...html.matchAll(/class="part folded" id="part-(P\d+)"/g)].map((m) => m[1]);

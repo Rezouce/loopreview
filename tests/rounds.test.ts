@@ -1,0 +1,100 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+import { main } from "../src/cli/main.ts";
+import { Evals } from "../src/core/evals.ts";
+import type { ManifestResponse } from "../src/core/model.ts";
+import { verdicts } from "../src/core/scores.ts";
+import { fakeResult, featureRepo, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
+
+let repo: Repo;
+afterEach(() => repo?.cleanup());
+
+const agents = [{ runner: "claude" as const, criteria: ["bugs" as const] }];
+
+describe("rounds", () => {
+  it("make the owner answer every point the previous round left, and the reviewers judge each answer", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const round = (responses: ManifestResponse[] = [], declined: string[] = []) =>
+      evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses, declined } });
+
+    // Round 1 is an analysis: there is nothing to answer yet.
+    expect(() => round([{ finding: "1.a1.1", status: "fixed", text: "x" }])).toThrow(/first round of this branch/);
+    const first = round();
+    review(evals, first.id);
+    const found = `${first.id}.a1.1`;
+
+    // Round 2 is refused until every finding of round 1 has a response, and only those.
+    expect(() => round()).toThrow(new RegExp(`no response to ${found.replace(/\./g, "\\.")} \\[bugs 2/10\\] Wrong factor \\(src/a\\.ts:4\\)`));
+    expect(() => round([{ finding: "9.a1.1", status: "fixed", text: "x" }])).toThrow(/9\.a1\.1 is not a point evaluation #1 left open/);
+    expect(() => round([{ finding: found, status: "fixed", text: "x" }], ["C1"])).toThrow(/Evaluation #1 has no contestation C1/);
+
+    const second = round([{ finding: found, status: "disputed", text: "Doubling is the task." }]);
+    expect(second.previous).toBe(first.id);
+    expect(second.responses).toMatchObject([{ finding: found, status: "disputed", contest: "C1", reason: "finding", point: { title: "Wrong factor", where: "src/a.ts:4" } }]);
+
+    // Its reviewer judges the response, and cannot hand in without a verdict.
+    const [r] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
+    const prompt = readFileSync(r!.prompt, "utf8");
+    expect(prompt).toContain("## The owner's responses to the points of the previous round");
+    expect(prompt).toContain(`Judge the response on your criteria (${found}), one verdict each`);
+    expect(prompt).toContain("The owner disputes it:");
+    const result = fakeResult(prompt, ["bugs"]);
+    expect(() => evals.submit(second.id, "a1", JSON.stringify({ ...result, verdicts: [] }))).toThrow(/no verdict on the owner's responses 1\.a1\.1/);
+    evals.submit(second.id, "a1", JSON.stringify(result));
+    expect(verdicts(evals.get(second.id)).get(found)).toMatchObject([{ agent: "a1", verdict: "agree" }]);
+
+    let out = "";
+    await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain(`C1  disputed  ${found} [No new bugs] Wrong factor: agree (a1)`);
+    expect(out).toContain("Contestations: C1. When asking for the next round, the user names those they refuse");
+    expect(out).toContain(`/10  ${second.id}.a1.1 [No new bugs] Wrong factor`);
+    expect(out).toContain("The same reviewers, for a next round: --agent claude=bugs");
+
+    // Round 3: the user refused C1, so its point must be fixed, not disputed again.
+    const again = `${second.id}.a1.1`;
+    expect(() => round([{ finding: again, status: "fixed", text: "x" }, { finding: found, status: "disputed", text: "Still the task." }], ["C1"])).toThrow(
+      /the user refused its contestation, so it must be fixed, not disputed again/,
+    );
+    expect(() => round([{ finding: again, status: "fixed", text: "x" }], ["C1"])).toThrow(/no response to 1\.a1\.1 .*: the user refused its contestation, fix it/);
+    const third = round([{ finding: again, status: "fixed", text: "f adds x to itself." }, { finding: found, status: "fixed", text: "Fixed with the other one." }], ["C1"]);
+    expect(third.responses!.map((x) => [x.finding, x.reason])).toEqual([[again, "finding"], [found, "declined"]]);
+    expect(third.settled).toEqual([]);
+
+    // Its reviewer finds one fix insufficient: round 4 must answer that point again.
+    const notFixed: FakeVerdict = (f) => (f === found ? "not_fixed" : "fixed");
+    const [r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
+    const prompt3 = readFileSync(r3!.prompt, "utf8");
+    expect(prompt3).toContain("Open because: the owner disputed it, and the user refused the contestation: it had to be fixed.");
+    evals.submit(third.id, "a1", JSON.stringify(fakeResult(prompt3, ["bugs"], undefined, notFixed)));
+    const fourthFinding = `${third.id}.a1.1`;
+    expect(() => round([{ finding: fourthFinding, status: "fixed", text: "x" }])).toThrow(/no response to 1\.a1\.1 .*: the reviewers judged its fix insufficient/);
+
+    // A contestation the user does not refuse is closed: the later reviewers are told not to raise it again.
+    const fourth = round([{ finding: fourthFinding, status: "disputed", text: "By design." }, { finding: found, status: "fixed", text: "Really fixed now." }]);
+    review(evals, fourth.id);
+    const fifth = round([{ finding: `${fourth.id}.a1.1`, status: "fixed", text: "Done." }]);
+    expect(fifth.settled).toMatchObject([{ evaluation: fourth.id, contest: "C1", point: { id: fourthFinding }, text: "By design." }]);
+    const [r5] = evals.brief(fifth.id, (a) => `lr submit ${fifth.id} ${a}`);
+    expect(readFileSync(r5!.prompt, "utf8")).toContain(`## Points the user closed\n\nThe owner disputed these points, and the user accepted the dispute: do not report them again.\n\n- ${fourthFinding} [bugs] Wrong factor`);
+  });
+
+  it("let the manifest hold as many responses as there are points", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    const many = { ...fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"]) };
+    many.findings = Array.from({ length: 35 }, (_, i) => ({ ...many.findings[0]!, title: `F${i}` }));
+    evals.submit(first.id, "a1", JSON.stringify(many));
+    const responses = many.findings.map((_, i) => ({ finding: `${first.id}.a1.${i + 1}`, status: "fixed" as const, text: "Fixed." }));
+    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
+    let out = "";
+    const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("It answers evaluation #1: 35 fixed, 0 disputed.");
+    expect(code).toBe(0);
+    writeFileSync(`${repo.dir}/m.json`, JSON.stringify({ ...MANIFEST, responses: [...responses, responses[0]] }));
+    expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(1);
+    expect(out).toContain('"1.a1.1" is answered twice');
+  });
+});

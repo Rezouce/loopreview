@@ -7,7 +7,7 @@ import * as g from "../core/git.ts";
 import { contextItems } from "../core/manifest.ts";
 import { EFFORTS, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
 import { fileLink, writePage, type PageAssets } from "../core/page.ts";
-import { contextNotes, evalStatus, findings, overall, scoreLabel, summarize } from "../core/scores.ts";
+import { contextNotes, evalStatus, findings, overall, scoreLabel, summarize, verdicts } from "../core/scores.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
@@ -56,7 +56,12 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
                               The base branch's folder wins over yours; with neither, LoopReview's apply.
   lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show <id> [--json]       Scores and findings of an evaluation, worst first.
+  lr show <id> [--json]       Scores and findings of an evaluation, worst first, each finding with its id,
+                              the owner's responses with the reviewers' verdicts, and the contestations.
+
+A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
+not answer every point the previous round left: each finding, each fix the reviewers did not
+accept, and each contestation the user refused (see lr help manifest: responses, declined).
 
   lr install-skills [--local | --dir D]
       Installs the agent skill (loopreview) for every harness: ~/.claude/skills (Claude
@@ -127,6 +132,10 @@ const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.asset
 
 const bar = (score: number | undefined) => (score === undefined ? "  –" : String(score).padStart(3));
 
+/** The --agent spec that launches the same reviewer again. */
+export const agentSpec = (a: { runner: string; model: string | null; effort?: string | null; criteria: string[] }) =>
+  `${a.runner}${a.model ? `:${a.model}` : ""}${a.effort ? `@${a.effort}` : ""}=${a.criteria.join(",")}`;
+
 const agentHow = (a: { runner: string; model: string | null; effort?: string | null }) =>
   [a.runner, a.model ?? "default model", a.effort ? `reasoning ${a.effort}` : "default reasoning"].join(", ");
 
@@ -149,12 +158,24 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
     out(`${bar(s)}/10  ${c.name}${s === undefined ? "" : ` (${scoreLabel(s)})`}\n`);
     if (summary) out(`        ${summary}\n`);
   }
-  const found = findings(e).filter((f) => f.score < 8);
+  const responses = e.responses ?? [];
+  if (responses.length) {
+    const judged = verdicts(e);
+    out(`\nThe owner's responses to evaluation #${e.previous}, with the reviewers' verdicts:\n`);
+    for (const r of responses) {
+      const v = judged.get(r.finding) ?? [];
+      out(`  ${(r.contest ?? "").padEnd(4)}${r.status.padEnd(9)} ${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
+    }
+    const contests = responses.filter((r) => r.contest);
+    if (contests.length)
+      out(`Contestations: ${contests.map((r) => r.contest).join(", ")}. When asking for the next round, the user names those they refuse; the others are accepted.\n`);
+  }
+  const found = findings(e);
   if (found.length) {
-    out("\nFindings, worst first:\n");
+    out("\nFindings, worst first (a next round answers each one):\n");
     for (const f of found) {
       const where = f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
-      out(`${bar(f.score)}/10  [${name(f.criterion)}] ${f.title} (${where})\n`);
+      out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where})\n`);
     }
   }
   const notes = contextNotes(e);
@@ -171,6 +192,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
     out("\nWhat the owner provided, judged weak:\n");
     for (const w of weak.sort((a, b) => a.score - b.score)) out(`${bar(w.score)}/10  [${name(w.criterion)}] ${w.item} ${w.title}${w.note ? `: ${w.note}` : ""}\n`);
   }
+  if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
 
@@ -203,6 +225,9 @@ export async function main(argv: string[], io: Io): Promise<number> {
         else
           io.out(
             `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
+              (e.previous
+                ? `\nIt answers evaluation #${e.previous}: ${e.responses!.filter((r) => r.status === "fixed").length} fixed, ${e.responses!.filter((r) => r.status === "disputed").length} disputed.\n`
+                : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
               `\nIts criteria:\n` +
               e.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `\nShow the page to the user, ask for each criterion whether to evaluate it and with which agent, then:\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,

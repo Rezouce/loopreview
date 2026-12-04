@@ -69,9 +69,22 @@ name otherwise). Each evaluation keeps the criteria it was prepared with.
 3. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
-   owner then shows you the finished page.
-4. It fixes what holds and prepares the next evaluation. Its agents receive every earlier
-   evaluation of the branch, and check what was fixed.
+   owner then shows you the finished page, and stops: round 1 is an analysis, which also suits a
+   branch you are not responsible for.
+
+When you ask for another round:
+
+1. You choose the reviewers again (the previous ones are proposed), and name the contestations of
+   the previous round you refuse (C1, C2… on its page). Those you do not name are accepted.
+2. The owner answers every point the previous round left, whatever its score: each finding (by
+   its id, such as `4.a2.3`), each fix the reviewers did not accept, each contestation you
+   refused. It fixes the point, or disputes it with a reason; a refused contestation must be
+   fixed.
+3. It writes one response per point in the manifest. `lr prepare` refuses the round while a
+   point has no response.
+4. The reviewers judge each response of their criteria (the fix holds or not; they agree with
+   the dispute or not) and the code again. The page shows each point with the owner's response
+   and their verdict, and numbers the disputes C1, C2… for you to settle in your next request.
 
 ## What the owner provides: the manifest
 

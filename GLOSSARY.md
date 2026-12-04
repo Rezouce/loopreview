@@ -58,9 +58,25 @@ A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one p
 criterion, and one overall per criterion. Where several scores meet, the lowest counts.
 
 **Finding**:
-A concrete problem an agent reports, with its criterion, a score, a title and its detail. It
+A concrete problem an agent reports, with its criterion, a score, a title and its detail. Its id
+is `<evaluation>.<agent>.<n>` (`4.a2.3`). It
 points at lines of a part, at a whole part, or at the whole change (a missing test).
 _Avoid_: issue, comment, remark
+
+**Round**:
+One evaluation of the branch in a sequence. Round 1 is an analysis; each next round, asked for by
+the user, answers every point the previous one left before the reviewers run again.
+
+**Response**:
+The owner's answer to a point the previous round left: `fixed` (with the commit and how it was
+verified) or `disputed` (with the reason). A reviewer of the point's criterion gives it a
+verdict: fixed or not_fixed, agree or disagree.
+
+**Contestation**:
+A disputed response, numbered on its evaluation's page (C1, C2…). The user refuses one by naming
+it when asking for the next round, and the owner must then fix the point; one not named is
+accepted, and the point is closed for good.
+_Avoid_: objection, appeal
 
 **Lens**:
 Which scores colour the code: one criterion, or all of them (the lowest).

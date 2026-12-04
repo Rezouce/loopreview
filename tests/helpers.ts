@@ -47,14 +47,40 @@ export function featureRepo(): Repo {
   return r;
 }
 
+/** The responses a prompt asks the reviewer to judge, with their criterion. */
+export const verdictsAsked = (prompt: string) =>
+  (/^- `verdicts`: one entry per response listed above for your criteria \((.+)\)\.$/m.exec(prompt)?.[1] ?? "")
+    .split(", ")
+    .filter(Boolean)
+    .map((x) => {
+      const [finding, criterion] = x.split(" → ");
+      return { finding: finding!, criterion: criterion! };
+    });
+
+/** Whether the owner disputes this point, as the prompt shows the response. */
+const disputed = (prompt: string, finding: string) => {
+  const at = prompt.indexOf(`\n- ${finding} [`, prompt.indexOf("## The owner's responses"));
+  return prompt.slice(at, prompt.indexOf("\n- ", at + 3)).includes("The owner disputes it");
+};
+
 /** A fake reviewer's answer: a score per part and criterion, from the part ids found in its prompt. */
-export function fakeResult(prompt: string, criteria: string[], score: (part: string, criterion: string) => number = (part, criterion) => (part === "P1" && criterion === "bugs" ? 3 : 10)) {
+
+/** A fake reviewer's verdict: every fix holds, every dispute is agreed with. */
+export type FakeVerdict = (finding: string, disputed: boolean) => "fixed" | "not_fixed" | "agree" | "disagree";
+
+export function fakeResult(
+  prompt: string,
+  criteria: string[],
+  score: (part: string, criterion: string) => number = (part, criterion) => (part === "P1" && criterion === "bugs" ? 3 : 10),
+  verdict: FakeVerdict = (_, d) => (d ? "agree" : "fixed"),
+) {
   const parts = [...new Set([...prompt.matchAll(/^### (P\d+) ·/gm)].map((m) => m[1]!))];
   return {
     summary: criteria.map((c) => ({ criterion: c, score: Math.min(10, ...parts.map((p) => score(p, c))), summary: `Summary of ${c}.` })),
     parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on ${p}.` : "" })) })),
     findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles." }] : [],
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item}.` })),
+    verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged ${finding}.` })),
   } satisfies Record<keyof AgentResult, unknown>;
 }
 

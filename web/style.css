@@ -340,3 +340,16 @@ details[open] > summary.finding-h::after { content: "▾"; }
 @media (max-width: 640px) {
   .evhead { padding: 1rem 1rem 0; }
 }
+
+/* The owner's responses to the previous round. */
+.fid { font-size: 0.8333rem; }
+.resps { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.6667rem; }
+.resp { border: 1px solid var(--border); border-radius: 0.5rem; padding: 0.5833rem 0.75rem; }
+.resp > summary { cursor: pointer; list-style: none; }
+.resp > summary::-webkit-details-marker { display: none; }
+.resp-b { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem; font-size: 1rem; line-height: 1.5; overflow-wrap: anywhere; }
+.resp-o { display: flex; flex-direction: column; gap: 0.1667rem; }
+.resps + .settled, .banner + .resps { margin-top: 0.6667rem; }
+.settled { margin-top: 0.6667rem; display: flex; flex-direction: column; gap: 0.3333rem; }
+.settled > summary { cursor: pointer; }
+.resp .note > .tag, .resp .note > .mono { flex: none; white-space: nowrap; }

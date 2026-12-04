@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import type { Agent, CriterionId, Evaluation, EvaluationSummary, Finding, DiffLine, Part } from "./model.ts";
+import { findingId, type Agent, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type Part, type Verdict } from "./model.ts";
 
 export const MAX_SCORE = 10;
 /** At or above it, a part reads as fine. */
@@ -20,6 +20,8 @@ export interface Note {
 
 export interface FindingRef extends Finding {
   agent: string;
+  /** Its id, which the owner's response names (4.a2.3). */
+  id: string;
 }
 
 const done = (a: Agent) => a.status === "done" && a.result;
@@ -58,8 +60,29 @@ export function contextNotes(e: Evaluation): Map<string, Note[]> {
 export function findings(e: Evaluation): FindingRef[] {
   return e.agents
     .filter(done)
-    .flatMap((a) => a.result!.findings.filter((f) => a.criteria.includes(f.criterion)).map((f) => ({ ...f, agent: a.id })))
+    .flatMap((a) => a.result!.findings.flatMap((f, i) => (a.criteria.includes(f.criterion) ? [{ ...f, agent: a.id, id: findingId(e.id, a.id, i) }] : [])))
     .sort((x, y) => x.score - y.score);
+}
+
+export interface VerdictRef {
+  agent: string;
+  verdict: Verdict;
+  note: string;
+}
+
+/** The reviewers' verdicts on each of the owner's responses, by finding id. */
+export function verdicts(e: Evaluation): Map<string, VerdictRef[]> {
+  const res = new Map<string, VerdictRef[]>();
+  for (const a of e.agents) {
+    if (!done(a)) continue;
+    for (const v of a.result!.verdicts ?? []) {
+      if (!a.criteria.includes(v.criterion)) continue;
+      const list = res.get(v.finding) ?? [];
+      list.push({ agent: a.id, verdict: v.verdict, note: v.note });
+      res.set(v.finding, list);
+    }
+  }
+  return res;
 }
 
 const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);

@@ -156,6 +156,28 @@ export interface Finding {
   detail: string;
 }
 
+/**
+ * A finding's id, stable across rounds: `<evaluation>.<agent>.<n>`, n counting the agent's findings
+ * from 1 (e.g. 4.a2.3).
+ */
+export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
+export const findingId = (evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
+
+/**
+ * A reviewer's verdict on an owner's response: on a fix, whether it holds (fixed / not_fixed); on
+ * a dispute, whether the reviewer agrees with the owner (agree / disagree). The user settles the
+ * disputes.
+ */
+export const VERDICTS = { fixed: ["fixed", "not_fixed"], disputed: ["agree", "disagree"] } as const;
+export type Verdict = (typeof VERDICTS)[ResponseStatus][number];
+
+export interface ResponseVerdict {
+  finding: string;
+  criterion: CriterionId;
+  verdict: Verdict;
+  note: string;
+}
+
 /** What an agent returns: its overall view per criterion, a score per part and criterion, and findings. */
 export interface AgentResult {
   summary: CriterionSummary[];
@@ -163,6 +185,8 @@ export interface AgentResult {
   findings: Finding[];
   /** Scores of the manifest's items (absent from results of before the manifest). */
   context?: ContextScore[];
+  /** Its verdicts on the owner's responses to the earlier findings of its criteria. */
+  verdicts?: ResponseVerdict[];
 }
 
 /** What a reviewer handed in, kept in its own file so that reviewers never write the same file. */
@@ -186,6 +210,12 @@ export interface EvaluationSpec {
   criteria: Criterion[];
   /** What the owner provided besides the code, its files stored with the evaluation. */
   manifest?: Manifest | null;
+  /** The evaluation of the previous round of this branch, whose findings the owner answered. */
+  previous?: number | null;
+  /** The owner's responses to the points left by the previous round, with the points. */
+  responses?: OwnerResponse[];
+  /** The contestations of earlier rounds the user did not refuse: closed for good. */
+  settled?: SettledPoint[];
 }
 
 export type Agent = AgentSpec & AgentRun;
@@ -355,6 +385,48 @@ export interface ManifestFile {
   path: string;
 }
 
+/** How the owner answers a point of the previous round: fixed it, or disputes it. */
+export type ResponseStatus = "fixed" | "disputed";
+
+export interface ManifestResponse {
+  /** The point's finding id (4.a2.3). */
+  finding: string;
+  status: ResponseStatus;
+  /** Fixed: the commit and how the fix was verified. Disputed: the reason, with the evidence. */
+  text: string;
+}
+
+/** A point of a round as a later round refers to it. */
+export interface FindingSnapshot {
+  id: string;
+  evaluation: number;
+  criterion: CriterionId;
+  score: number;
+  title: string;
+  detail: string;
+  /** "path:12-14", "path" or "whole change", in the code of its evaluation. */
+  where: string;
+}
+
+/** An owner's response, as its evaluation stores it: with the point it answers. */
+export interface OwnerResponse extends ManifestResponse {
+  point: FindingSnapshot;
+  /** "C1", "C2"… for a dispute: the user refuses one by its number when asking for the next round. */
+  contest: string | null;
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, or a contestation the user refused. */
+  reason: "finding" | "not_fixed" | "declined";
+}
+
+/** A contestation the user did not refuse when asking for the next round: the point is closed. */
+export interface SettledPoint {
+  /** The evaluation whose page numbered it, and its number there. */
+  evaluation: number;
+  contest: string;
+  point: FindingSnapshot;
+  /** The owner's reason. */
+  text: string;
+}
+
 export interface Manifest {
   version: 1;
   task: string;
@@ -368,6 +440,10 @@ export interface Manifest {
   diagrams: ManifestDiagram[];
   notes: ManifestNote[];
   files: ManifestFile[];
+  /** From the second round on: one response per point the previous round left open. */
+  responses: ManifestResponse[];
+  /** The contestations of the previous round ("C2") the user refused; the others are accepted. */
+  declined: string[];
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
@@ -389,7 +465,7 @@ export interface PriorEvaluation {
   createdAt: string;
   summaries: CriterionSummary[];
   /** Where each point was, in the code of that evaluation: "path:12-14", "path" or "whole change". */
-  findings: { criterion: CriterionId; score: number; title: string; detail: string; where: string }[];
+  findings: { id: string; criterion: CriterionId; score: number; title: string; detail: string; where: string }[];
   /** The notes the agents gave the parts they scored below "good". */
   partNotes: { criterion: CriterionId; score: number; note: string; where: string }[];
   /** The agents' scores of the manifest's items. */
