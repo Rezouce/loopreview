@@ -326,6 +326,9 @@ function criteriaSection(crits: Criterion[], others: CriterionId[]): string {
 export const SUMMARY_MAX = 400;
 export const NOTE_MAX = 240;
 const TITLE_WORDS = 8;
+/** A finding's fix and detail, read beside the code on the Code tab. */
+export const FIX_MAX = 200;
+export const FINDING_DETAIL_MAX = 600;
 
 const SCORING = section(
   "How to score",
@@ -334,7 +337,7 @@ const SCORING = section(
 - Score what the part changes, not the code around it that it does not touch.
 - Be calibrated: most parts of a good change score 9 or 10. Do not lower a score without a concrete reason you can state.
 - Every score below 10 comes with what keeps it from 10, precise enough for the owner to reach 10: a 9 without its reason leaves the owner nothing to do. lr submit refuses a score below 10 without it.
-- Your summary, your notes on the owner's items and your findings' titles are read on the page by a user who has not seen the code: short, in plain words, with no file name, no id (of a part, a finding or an item such as task:2) and no evaluation number such as #9. Say what the user sees or does; put a name from the code in backticks. lr submit refuses them otherwise: a summary of ${SUMMARY_MAX} characters at most, a note of ${NOTE_MAX}, a title of eight words.`,
+- Everything you write is read on the page by the user, in plain words and short, with no id (of a part, a finding or an item such as task:2) and no evaluation number such as #9: say what it is; put a name from the code in backticks. Your summary, your notes on the owner's items and your findings' titles are read by a user who has not seen the code: no file name either, say what the user sees or does. lr submit refuses them otherwise: a summary of ${SUMMARY_MAX} characters at most, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}.`,
 );
 
 /** What the agent is asked to judge of the owner's manifest. */
@@ -478,9 +481,9 @@ const counts = (keys: string[]) => {
 
 /** What a result lacks or says twice: a summary, a part, item or response left without its score or verdict, or given two. */
 /** Why a text a reviewer writes for the page would lose its reader, or "". */
-function unplain(text: string, max: number): string {
+function unplain(text: string, max: number, files = true): string {
   if (text.length > max) return `is longer than ${max} characters`;
-  return unclearIn(text, false);
+  return unclearIn(text, false, files);
 }
 
 export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = []): string[] {
@@ -518,7 +521,14 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
     for (const f of r.findings.filter((x) => x.criterion === c)) {
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
       if (why) out.push(`the ${c} finding "${f.title}" ${why}`);
+      // Its detail and fix are read beside the code: a file name is fine there.
+      const fix = unplain(f.fix ?? "", FIX_MAX, false);
+      if (fix) out.push(`the fix of the ${c} finding "${f.title}" ${fix}`);
+      const detail = unplain(f.detail, FINDING_DETAIL_MAX, false);
+      if (detail) out.push(`the detail of the ${c} finding "${f.title}" ${detail}`);
     }
+    const noisy = r.parts.filter((p) => p.scores.some((s) => s.criterion === c && unplain(s.note, NOTE_MAX, false))).map((p) => p.part);
+    if (noisy.length) out.push(`the ${c} notes of ${list(noisy, " parts")} are longer than ${NOTE_MAX} characters or name an id or a number`);
     const duplicates = partIds.filter((id) => (scored.get(id)?.get(c) ?? 0) > 1);
     if (duplicates.length) out.push(`duplicate ${c} scores for ${list(duplicates)}`);
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);

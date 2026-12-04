@@ -25,8 +25,9 @@ export function notesTip(list: Note[]): string {
   // The badge already shows the score: one reason needs nothing more.
   if (list.length === 1) return list[0]!.note;
   return [...list]
+    .filter((n) => n.note)
     .sort((a, b) => a.score - b.score)
-    .map((n) => `${critName(n.criterion)} ${n.score}/10${n.note ? `: ${n.note}` : ""}`)
+    .map((n) => `${critName(n.criterion)}: ${n.note}`)
     .join("\n");
 }
 

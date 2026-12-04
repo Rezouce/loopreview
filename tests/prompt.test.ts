@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPrompt, extractJson, parseResult, renderDiff, renderSettled, resultSchema } from "../src/core/prompt.ts";
+import { buildPrompt, extractJson, missingScores, parseResult, renderDiff, renderSettled, resultSchema } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA, type EvalFile } from "../src/core/model.ts";
 
 const files: EvalFile[] = [
@@ -123,5 +123,24 @@ describe("a part that only removes lines", () => {
     expect(out).not.toContain("gone4\n");
     expect(out).toContain("… 6 more removed lines (4–9 of the old version at cccccccccc)");
     expect(out).toContain("gone10\n");
+  });
+});
+
+describe("missingScores", () => {
+  it("refuses what a reviewer writes for the page that is too long or names an id or a number; a file name only beside the code", () => {
+    const finding = { part: "P1", criterion: "bugs", score: 5, lineStart: 1, lineEnd: 1, title: "Double counted total", detail: "In src/a.ts the total adds the tax twice.", fix: "Add it once." };
+    const ok = { summary: [{ criterion: "bugs", score: 5, summary: "One total is wrong." }], parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 5, note: "Adds the tax twice in src/a.ts." }] }], findings: [finding], context: [], verdicts: [] };
+    expect(missingScores(ok, ["P1"], ["bugs"])).toEqual([]);
+    const bad = {
+      ...ok,
+      parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 5, note: "Same as 3.a1.2." }] }],
+      findings: [{ ...finding, title: "Total wrong in src/a.ts", fix: "x".repeat(201), detail: "As #9 said." }],
+    };
+    expect(missingScores(bad, ["P1"], ["bugs"])).toEqual([
+      "the bugs finding \"Total wrong in src/a.ts\" names a file: say what the reader sees, and list the files in files",
+      "the fix of the bugs finding \"Total wrong in src/a.ts\" is longer than 200 characters",
+      "the detail of the bugs finding \"Total wrong in src/a.ts\" names a number, such as #12, that the reader cannot open: say what it is",
+      "the bugs notes of P1 are longer than 240 characters or name an id or a number",
+    ]);
   });
 });

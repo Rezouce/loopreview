@@ -77,7 +77,7 @@ export function fakeResult(
   const parts = [...new Set([...prompt.matchAll(/^### (P\d+) ·/gm)].map((m) => m[1]!))];
   return {
     summary: criteria.map((c) => ({ criterion: c, score: Math.min(10, ...parts.map((p) => score(p, c))), summary: `Summary of ${c}.` })),
-    parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on ${p}.` : "" })) })),
+    parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on part ${p.slice(1)}.` : "" })) })),
     findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3." }] : [],
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
     verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged ${finding}.` })),

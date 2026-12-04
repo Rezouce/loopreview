@@ -35,7 +35,7 @@ describe("earlier evaluations", () => {
     expect(prompt).not.toContain(`### Evaluation #${other.id}`);
     expect(prompt).toContain("- bugs 3/10: Summary of bugs.");
     expect(prompt).toContain(`- ${first.id}.a2.1 [bugs 2/10] Wrong factor (src/a.ts:4)\n  Doubles.`);
-    expect(prompt).toContain("- [bugs 3/10] src/a.ts:1-5: Note on P1.");
+    expect(prompt).toContain("- [bugs 3/10] src/a.ts:1-5: Note on part 1.");
     expect(prompt).toContain("- [job 6/10] proof:doubles f(2) is 4: Checked proof doubles.");
     expect(evals.view(second.id).earlier.map((x) => x.id)).toEqual([first.id]);
 

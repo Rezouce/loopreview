@@ -134,14 +134,14 @@ class Reader {
 
 /**
  * Why a sentence would lose a reader who has not seen the code, or "". Text in backticks (a
- * command, a field) is left alone.
+ * command, a field) is left alone. `files`: false where the reader sees the code beside it.
  */
-export function unclearIn(text: string, sentence: boolean): string {
+export function unclearIn(text: string, sentence: boolean, files = true): string {
   const t = text.replace(/`[^`]*`/g, "x");
   if (/(^|\s)#\d+\b/.test(t)) return "names a number, such as #12, that the reader cannot open: say what it is";
   if (/\b\d+\.a\d+\.\d+\b/.test(t) || /\bP\d+\b/.test(t) || /\b(task|change|proof|check|risk|media|diagram|note|file):[\w.-]+/.test(t))
     return "names a finding, a part or an item by its id: say what it is";
-  if (/\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
+  if (files && /\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
     return "names a file: say what the reader sees, and list the files in files";
   if (sentence && /:\s/.test(t)) return "is a heading followed by a list: write one sentence that says what the reader sees";
   return "";
