@@ -84,7 +84,7 @@ describe("validateManifest", () => {
   it("refuses a sentence a user who has not seen the code cannot follow", () => {
     const issues = (now: string) => validateManifest({ proofs: [{ claim: "a", command: "b" }], changes: [{ now }] }).issues.map((i) => i.message.split(".")[0]);
     expect(issues("Short text: limits, rules")).toEqual(["is a heading followed by a list: write one sentence that says what the reader sees"]);
-    expect(issues("Fixes the page of #9")).toEqual(["names a number (#12) the reader cannot open: say what it is"]);
+    expect(issues("Fixes the page of #9")).toEqual(["names a number, such as #12, that the reader cannot open: say what it is"]);
     expect(issues("Answers 9.a1.2 on P64")).toEqual(["names a finding or a part by its id: say what it is"]);
     expect(issues("Rewrites web/what.ts")).toEqual(["names a file: say what the reader sees, and list the files in files"]);
     expect(issues("Moves main.ts")).toEqual(["names a file: say what the reader sees, and list the files in files"]);

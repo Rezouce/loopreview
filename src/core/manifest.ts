@@ -138,7 +138,7 @@ class Reader {
  */
 export function unclearIn(text: string, sentence: boolean): string {
   const t = text.replace(/`[^`]*`/g, "x");
-  if (/(^|\s)#\d+\b/.test(t)) return "names a number (#12) the reader cannot open: say what it is";
+  if (/(^|\s)#\d+\b/.test(t)) return "names a number, such as #12, that the reader cannot open: say what it is";
   if (/\b\d+\.a\d+\.\d+\b/.test(t) || /\bP\d+\b/.test(t)) return "names a finding or a part by its id: say what it is";
   if (/\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
     return "names a file: say what the reader sees, and list the files in files";
