@@ -41,6 +41,8 @@ describe("rounds", () => {
     expect(prompt).toContain("The owner disputes it:");
     const result = fakeResult(prompt, ["bugs"]);
     expect(() => evals.submit(second.id, "a1", JSON.stringify({ ...result, verdicts: [] }))).toThrow(/no verdict on the owner's responses 1\.a1\.1/);
+    const twice = [...result.verdicts, { ...result.verdicts[0]!, verdict: "disagree" }];
+    expect(() => evals.submit(second.id, "a1", JSON.stringify({ ...result, verdicts: twice }))).toThrow(/several verdicts on the owner's responses 1\.a1\.1/);
     evals.submit(second.id, "a1", JSON.stringify(result));
     expect(verdicts(evals.get(second.id)).get(found)).toMatchObject([{ agent: "a1", verdict: "agree" }]);
 

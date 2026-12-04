@@ -6,7 +6,7 @@ import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { buildPrompt, parseResult } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { contextNotes } from "../src/core/scores.ts";
-import { featureRepo, review, type Repo } from "./helpers.ts";
+import { fakeResult, featureRepo, review, type Repo } from "./helpers.ts";
 
 const full = {
   version: 1,
@@ -109,6 +109,19 @@ describe("an evaluation with a manifest", () => {
     expect(notes.get("proof:t")).toEqual([{ agent: "a1", criterion: "intent", score: 6, note: "Checked proof:t." }]);
     expect(notes.get("decision:d1")).toEqual([{ agent: "a2", criterion: "approach", score: 6, note: "Checked decision:d1." }]);
     expect(notes.has("risk:neg")).toBe(false);
+  });
+
+  it("refuses a result that scores an item twice: which score counts must not depend on the order", () => {
+    repo = featureRepo();
+    repo.write("shot.png", "png");
+    repo.write("spec.txt", "The spec.");
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["intent"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
+    const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["intent"]);
+    const twice = [...result.context, { ...result.context[0]!, score: 2 }];
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate intent scores for manifest items proof:t/);
+    evals.submit(e.id, "a1", JSON.stringify(result));
   });
 
   it("refuses a manifest that is not valid or points at a missing file, and creates nothing", () => {
