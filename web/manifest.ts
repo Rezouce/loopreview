@@ -25,13 +25,13 @@ function agentNotes(list: Note[]): string {
   return shown.length ? `<div class="mnotes">${shown.map((n) => `<div class="note">${badge(n.score, "s")}<span class="chip">${esc(critName(n.criterion))}</span>${esc(n.note)}</div>`).join("")}</div>` : "";
 }
 
-/** One item: its score under the lens, its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
+/** One item: its score under the lens (none before an agent scored it), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
 export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = ""): string {
   const list = (v.notes.get(key) ?? []).filter((n) => v.lens === ALL_CRITERIA || n.criterion === v.lens);
   const score = partScore(list, ALL_CRITERIA);
   const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
-    <summary>${lead}${badge(score, "s")}<b>${rich(title)}</b>${tags}</summary>
+    <summary>${lead}${score !== null ? badge(score, "s") : ""}<b>${rich(title)}</b>${tags}</summary>
     <div class="mbody">${body}${agentNotes(list)}</div></details>`;
 }
 
