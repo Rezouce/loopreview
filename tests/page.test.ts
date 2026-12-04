@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import * as g from "../src/core/git.ts";
-import { embedJson, fileLink, GZIP_TYPE, inlineImages, pageHTML, readPageData, writePage } from "../src/core/page.ts";
-import { GZIP_TYPE as WEB_GZIP_TYPE } from "../web/route.ts";
+import { embedJson, fileLink, inlineImages, pageHTML, readPageData, writePage } from "../src/core/page.ts";
+import { decodePageData } from "../web/data.ts";
 import { fakeResult, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -35,7 +35,14 @@ describe("the page of an evaluation", () => {
     const big = data("x".repeat(400_000));
     expect(pageHTML(big, { js: "", css: "" }).length).toBeLessThan(20_000);
     expect(pageHTML(big, { js: "", css: "" }, false).length).toBeGreaterThan(400_000);
-    expect(GZIP_TYPE).toBe(WEB_GZIP_TYPE);
+  });
+
+  it("is read back by the page script as it was written, gzipped or not", async () => {
+    for (const compress of [true, false]) {
+      const html = pageHTML(data("Double f. </script> é"), { js: "", css: "" }, compress);
+      const [, type, text] = /<script id="lr-data" type="([^"]+)">(.*?)<\/script>/s.exec(html)!;
+      expect((await decodePageData(type!, text!)).view.evaluation.intent).toBe("Double f. </script> é");
+    }
   });
 
   it("carries its logo, so that it needs no file next to it", () => {

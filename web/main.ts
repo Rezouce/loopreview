@@ -2,8 +2,8 @@
 // shows the Summary (#) or the Code (#code, #code/<part>).
 
 import type { PageData } from "../src/core/page.ts";
-import { GZIP_TYPE } from "./route.ts";
 import { renderCode } from "./code.ts";
+import { decodePageData } from "./data.ts";
 import { renderEvaluation } from "./evaluation.ts";
 import { parseRoute } from "./route.ts";
 import { useCriteria } from "./util.ts";
@@ -15,11 +15,7 @@ async function readData(): Promise<PageData | null> {
   const el = document.getElementById("lr-data");
   if (!el) return null;
   try {
-    const text = el.textContent ?? "";
-    if (el.getAttribute("type") !== GZIP_TYPE) return JSON.parse(text) as PageData;
-    const bytes = Uint8Array.from(atob(text.trim()), (c) => c.charCodeAt(0));
-    const json = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-    return JSON.parse(json) as PageData;
+    return await decodePageData(el.getAttribute("type"), el.textContent ?? "");
   } catch {
     return null;
   }

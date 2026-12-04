@@ -10,8 +10,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import type { Evals } from "./evals.ts";
 import { extOf, IMAGE_EXT } from "./manifest.ts";
-import type { Manifest } from "./model.ts";
-import type { EvaluationView } from "./model.ts";
+import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 
@@ -82,8 +81,6 @@ export const embedJson = (data: unknown) =>
 
 const embedScript = (js: string) => js.replace(/<\/script/gi, "<\\/script");
 
-/** The type of the page's data element when it holds the evaluation gzipped, in base64. */
-export const GZIP_TYPE = "application/gzip+base64";
 
 /**
  * The evaluation as the page holds it: gzipped and in base64, so that a large diff still fits the
@@ -140,14 +137,16 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
     const budget = Math.max(0, PREVIEW_BUDGET - Buffer.byteLength(withoutImages));
     const images = inlineImages(view.evaluation.manifest, evals.filesDir(id), budget);
     const names = Object.keys(images);
-    let html = withoutImages;
-    while (names.length) {
-      const withImages = pageHTML({ ...data, images }, assets);
-      if (Buffer.byteLength(withImages) <= PREVIEW_BUDGET) {
-        html = withImages;
-        break;
+    let html = names.length ? pageHTML({ ...data, images }, assets) : withoutImages;
+    // Gzip barely shrinks an image, so each weighs about its data URL in the page: drop the last
+    // ones until they cover the excess, and check again (once, in practice).
+    while (names.length && Buffer.byteLength(html) > PREVIEW_BUDGET) {
+      for (let excess = Buffer.byteLength(html) - PREVIEW_BUDGET; excess > 0 && names.length; ) {
+        const name = names.pop()!;
+        excess -= images[name]!.length;
+        delete images[name];
       }
-      delete images[names.pop()!];
+      html = pageHTML({ ...data, images }, assets);
     }
     const tmp = `${file}.${randomUUID()}.tmp`;
     try {

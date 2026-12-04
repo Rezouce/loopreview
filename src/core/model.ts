@@ -9,6 +9,9 @@ export class LrError extends Error {
   }
 }
 
+/** The type of a page's data element when it holds the evaluation gzipped, in base64 (the page and its script read it). */
+export const GZIP_TYPE = "application/gzip+base64";
+
 /** A criterion's id: the name of its file (bugs.md is "bugs"). */
 export type CriterionId = string;
 

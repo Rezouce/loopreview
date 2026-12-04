@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import { findingId, type Agent, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type Part, type Verdict } from "./model.ts";
+import { findingId, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type Part, type Verdict } from "./model.ts";
 
 export const MAX_SCORE = 10;
 /** At or above it, a part reads as fine. */
@@ -26,36 +26,28 @@ export interface FindingRef extends Finding {
 
 const done = (a: Agent) => a.status === "done" && a.result;
 
-/** Every score given to each part, by agent and criterion. */
-export function partNotes(e: Evaluation): Map<string, Note[]> {
-  const res = new Map<string, Note[]>();
+/** What the agents that handed in said on their own criteria, grouped by what it is about. */
+function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: (r: AgentResult) => T[], key: (x: T) => string, row: (a: Agent, x: T) => R): Map<string, R[]> {
+  const res = new Map<string, R[]>();
   for (const a of e.agents) {
     if (!done(a)) continue;
-    for (const p of a.result!.parts)
-      for (const s of p.scores) {
-        if (!a.criteria.includes(s.criterion)) continue;
-        const list = res.get(p.part) ?? [];
-        list.push({ agent: a.id, criterion: s.criterion, score: s.score, note: s.note });
-        res.set(p.part, list);
-      }
-  }
-  return res;
-}
-
-/** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
-export function contextNotes(e: Evaluation): Map<string, Note[]> {
-  const res = new Map<string, Note[]>();
-  for (const a of e.agents) {
-    if (!done(a)) continue;
-    for (const c of a.result!.context ?? []) {
-      if (!a.criteria.includes(c.criterion)) continue;
-      const list = res.get(c.item) ?? [];
-      list.push({ agent: a.id, criterion: c.criterion, score: c.score, note: c.note });
-      res.set(c.item, list);
+    for (const x of entries(a.result!)) {
+      if (!a.criteria.includes(x.criterion)) continue;
+      const k = key(x);
+      res.set(k, [...(res.get(k) ?? []), row(a, x)]);
     }
   }
   return res;
 }
+
+const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
+
+/** Every score given to each part, by agent and criterion. */
+export const partNotes = (e: Evaluation): Map<string, Note[]> =>
+  byKey(e, (r) => r.parts.flatMap((p) => p.scores.map((s) => ({ ...s, part: p.part }))), (s) => s.part, note);
+
+/** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
+export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
 
 export function findings(e: Evaluation): FindingRef[] {
   return e.agents
@@ -71,19 +63,8 @@ export interface VerdictRef {
 }
 
 /** The reviewers' verdicts on each of the owner's responses, by finding id. */
-export function verdicts(e: Evaluation): Map<string, VerdictRef[]> {
-  const res = new Map<string, VerdictRef[]>();
-  for (const a of e.agents) {
-    if (!done(a)) continue;
-    for (const v of a.result!.verdicts ?? []) {
-      if (!a.criteria.includes(v.criterion)) continue;
-      const list = res.get(v.finding) ?? [];
-      list.push({ agent: a.id, verdict: v.verdict, note: v.note });
-      res.set(v.finding, list);
-    }
-  }
-  return res;
-}
+export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
+  byKey(e, (r) => r.verdicts ?? [], (v) => v.finding, (a, v) => ({ agent: a.id, verdict: v.verdict, note: v.note }));
 
 const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);
 

@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { fileHTML, type CodeOptions } from "../web/code.ts";
 import type { Scored } from "../web/evaluation.ts";
 import { verificationHTML, type ManifestView } from "../web/manifest.ts";
-import type { DiffLine, Manifest, Part } from "../src/core/model.ts";
+import { diagramSVG } from "../web/diagram.ts";
+import { responsesHTML } from "../web/responses.ts";
+import { validateManifest } from "../src/core/manifest.ts";
+import type { DiffLine, Evaluation, Manifest, OwnerResponse, Part } from "../src/core/model.ts";
 import type { FindingRef, Note } from "../src/core/scores.ts";
 
 const add = (n: number, text = `zz${n}`): DiffLine => ({ t: "+", o: null, n, text });
@@ -61,5 +64,78 @@ describe("the verification on the Summary page", () => {
     expect(checked).toContain("It prints 5.");
     expect(checked).not.toContain("Not checked yet.");
     expect(checked).toMatch(/class="sc[^"]*"[^>]*>4</);
+  });
+});
+
+describe("the responses on the Summary page", () => {
+  const point = (n: number, title: string) => ({ id: `1.a1.${n}`, evaluation: 1, criterion: "bugs", score: 3, title, detail: "", where: "a.ts:2" });
+  const response = (n: number, status: OwnerResponse["status"], contest: string | null): OwnerResponse => ({
+    finding: `1.a1.${n}`, status, text: `Answer <${n}>`, point: point(n, `Point ${n}`), reason: "finding", contest,
+  });
+  const evaluation = (verdicts: { finding: string; verdict: string }[]) =>
+    ({
+      id: 2,
+      previous: 1,
+      responses: [response(1, "fixed", null), response(2, "disputed", "C1"), response(3, "disputed", "C2")],
+      settled: [{ evaluation: 0, contest: "C4", point: point(9, "Old point"), text: "By design." }],
+      agents: [{ id: "a1", criteria: ["bugs"], status: "done", result: { summary: [], parts: [], findings: [], context: [], verdicts: verdicts.map((v) => ({ ...v, criterion: "bugs", note: `Note on ${v.finding}` })) } }],
+    }) as unknown as Evaluation;
+
+  it("shows each response with the reviewers' verdict, and numbers the contestations for the user", () => {
+    const html = responsesHTML(evaluation([{ finding: "1.a1.1", verdict: "not_fixed" }, { finding: "1.a1.2", verdict: "agree" }, { finding: "1.a1.3", verdict: "disagree" }]), false);
+    expect(html).toContain("Responses to evaluation #1");
+    expect(html).toContain('2 contestations: <a href="#resp-1.a1.2">C1</a>, <a href="#resp-1.a1.3">C2</a>.');
+    expect(html).toContain('<span class="pill k-ok">fixed</span>');
+    expect(html).toContain('<span class="pill k-warn">C2 · disputed</span>');
+    expect(html).toContain("not fixed</span>");
+    expect(html).toContain("reviewer agrees</span>");
+    expect(html).toContain("reviewer disagrees</span>");
+    expect(html).toContain("Answer &lt;1&gt;");
+    // A response whose fix was not accepted opens by itself.
+    expect(html).toMatch(/<details class="resp" id="resp-1\.a1\.1" open>/);
+    expect(html).toContain("1 point closed earlier");
+    expect(html).toContain("#0 C4");
+  });
+
+  it("says when no reviewer judged a response yet, and shows nothing on a first round", () => {
+    expect(responsesHTML(evaluation([]), true)).toContain("Reviewers at work.");
+    expect(responsesHTML(evaluation([]), false)).toContain("No reviewer of this round judges this criterion: not checked.");
+    expect(responsesHTML({ id: 1, agents: [] } as unknown as Evaluation, false)).toBe("");
+  });
+});
+
+describe("a diagram", () => {
+  it("draws every node and edge with its status, and escapes the owner's text", () => {
+    const { manifest } = validateManifest({
+      proofs: [{ title: "a", command: "b" }],
+      diagrams: [
+        {
+          id: "flow",
+          title: "Flow",
+          kind: "flow",
+          nodes: [
+            { id: "ask", label: "User <asks>", type: "human", status: "unchanged" },
+            { id: "gate", label: "Answered?", type: "decision", status: "added", note: "lr prepare" },
+            { id: "end", label: "End", status: "removed" },
+          ],
+          edges: [
+            { from: "ask", to: "gate", status: "added" },
+            { from: "gate", to: "end", type: "branch", label: "yes", status: "added" },
+            { from: "gate", to: "ask", type: "back", label: "no", status: "modified" },
+          ],
+        },
+      ],
+    });
+    const svg = diagramSVG(manifest!.diagrams[0]!, "d1");
+    expect(svg.match(/<g class="dn /g)).toHaveLength(3);
+    expect(svg.match(/<path class="de /g)).toHaveLength(3);
+    expect(svg).toContain("User &lt;asks&gt;");
+    expect(svg).not.toContain("<asks>");
+    expect(svg).toContain('class="dn s-added"');
+    expect(svg).toContain('class="dn s-removed dash"');
+    expect(svg).toContain(" back");
+    expect(svg).toContain(">yes</text>");
+    expect(svg).toContain("Answered?: added, decision");
+    expect(svg).toMatch(/viewBox="0 0 [\d.]+ [\d.]+"/);
   });
 });
