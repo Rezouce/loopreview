@@ -45,8 +45,14 @@ repository or the manifest's folder.
 lr prepare --manifest <file> [--base B] [--head H]
 ```
 
-It checks the manifest, prepares the evaluation of your branch (against the default branch) and
-writes its page; the output gives the page's path and its `file:///` link. Show the user the
+Every evaluation covers the branch's full diff from its merge base with the target branch
+through its current head. On follow-up rounds, keep the same target branch and evaluate the
+updated head. Use the repository's default branch when the user has not specified a target.
+Use a narrower range, such as the latest commit or the changes since the last round, only
+when the user explicitly requests that scope.
+
+`lr prepare` checks the manifest and writes the evaluation page. The output gives the page's
+path and its `file:///` link. Show the user the
 page before you ask anything: if your harness can display an HTML file (an HTML preview, a
 browser pane), display it; otherwise send the link in its own message first (`lr page <id>
 --open` opens it in their browser). Never put the link inside a question: a question dialog may
@@ -124,7 +130,8 @@ handing in: `lr brief <id>` gets the reviewers still waiting ready again; launch
 - Partial fixes and deferrals leave a finding open. If a finding needs a decision from the
   user, report it as open and explain the decision needed.
 - A proof scored low: fix the code or the proof, rerun it, and update its output in the manifest.
-- Then prepare the next evaluation (step 2), show it and ask again for its agents (step 3).
+- Then prepare the next full-branch evaluation against the same target branch (step 2),
+  show it and ask again for its agents (step 3).
   Unless the user specifies otherwise, stop further rounds when all criteria reach 8,
   after three rounds, or when a decision from the user is needed. Report any open findings
   before handing back the work.
