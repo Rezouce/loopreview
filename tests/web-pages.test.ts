@@ -86,7 +86,7 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}, v
   }) as unknown as Evaluation;
 
 describe("the Review tab", () => {
-  const st = (over: Partial<ReviewState> = {}): ReviewState => ({ all: false, minor: false, contested: false, ...over });
+  const st = (over: Partial<ReviewState> = {}): ReviewState => ({ minor: false, contested: false, ...over });
   const point = (n: number, title: string) => ({ id: `1.a1.${n}`, evaluation: 1, criterion: "bugs", score: 3, title, detail: "Its detail.", where: "a.ts:2" });
   const response = (n: number, status: OwnerResponse["status"], contest: string | null): OwnerResponse => ({
     finding: `1.a1.${n}`, status, text: `Answer <${n}>`, point: point(n, `Point ${n}`), reason: "finding", contest,
@@ -98,22 +98,19 @@ describe("the Review tab", () => {
     expect(reviewHTML(job, st())).toContain("Does the job runs first");
   });
 
-  it("lists the points to fix at 6 or less, the ones at 7 on demand, and folds the minor ones", () => {
+  it("lists every point to fix, the worst first, and folds the minor ones", () => {
     const e = evaluation([{ score: 4, title: "Bad" }, { score: 7, title: "Meh" }, { score: 8, title: "Nit" }, { score: 6, part: null, title: "No test", detail: "Untested.", fix: "Test it." }]);
     const html = reviewHTML(e, st());
     expect(html).toContain('<span class="n r">3</span>to fix');
     expect(html).toContain('<span class="n m">1</span>minor');
     expect(html).toContain('href="#finding/2.a1.1"');
-    expect(html).not.toContain("Meh");
-    expect(html).toContain("Show all · 1 more at 7");
+    expect(html.indexOf("Bad")).toBeLessThan(html.indexOf("No test"));
+    expect(html.indexOf("No test")).toBeLessThan(html.indexOf("Meh"));
     // A point with no place in the code opens on the Review tab.
     expect(html).toMatch(/<details class="row2d"[^>]*><summary class="row2">.*No test.*whole change.*>Fix<\/span><div>Test it\.<\/div>/s);
     expect(html).toContain("score 8 or more · 1");
     expect(html).not.toContain("Nit");
-    const all = reviewHTML(e, st({ all: true, minor: true }));
-    expect(all).toContain("Meh");
-    expect(all).toContain("Show fewer");
-    expect(all).toContain("Nit");
+    expect(reviewHTML(e, st({ minor: true }))).toContain("Nit");
   });
 
   it("shows nothing of the previous round but the fixes not accepted and the contestations", () => {
@@ -167,7 +164,7 @@ describe("the What it does tab", () => {
     expect(proofsHTML(m, view(), "unjudged")).toContain("nobody checks it");
     const checked = proofsHTML(m, view([["proof:p", [{ agent: "a1", criterion: "intent", score: 4, note: "It prints 5." }]]]), "judged");
     // The reason of a score shows on hover, not under the proof.
-    expect(checked).toContain('title="intent 4/10: It prints 5."');
+    expect(checked).toContain('title="It prints 5."');
     expect(checked).not.toContain("mnotes");
     expect(checked).not.toContain("not checked yet");
     expect(checked).toMatch(/class="sc[^"]*"[^>]*>4</);
@@ -201,7 +198,7 @@ describe("the What it does tab", () => {
     // An agent that scores it low opens it.
     const judged = changesHTML(v([change]), view([["change:gate", [{ agent: "a1", criterion: "approach", score: 5, note: "Warn is enough." }]]]));
     expect(judged).toContain('data-item="change:gate" open');
-    expect(judged).toContain('title="approach 5/10: Warn is enough."');
+    expect(judged).toContain('title="Warn is enough."');
     expect(judged).not.toContain("mnotes");
     const none = changesHTML(v([]), view());
     expect(none).toContain("did not say what the change does");

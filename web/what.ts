@@ -63,7 +63,7 @@ function jobVerdict(data: PageData): string {
   if (status !== "done") return `<span class="st claimed">Does the job · ${status === "none" ? "not checked yet" : "at work"}</span>`;
   const score = overall(e)[JOB] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(JOB) ? (a.result?.summary.filter((s) => s.criterion === JOB) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
-  return `<span class="jobv"><span class="mut">Does the job</span>${badge(score, "", why ? `Does the job ${score}/10: ${why}` : undefined)}</span>`;
+  return `<span class="jobv"><span class="mut">Does the job</span>${badge(score, "", why || undefined)}</span>`;
 }
 
 /** The task: its goal, its points (each with Does the job's score, the reason on hover) and its picture; the intent as one text for older evaluations. */

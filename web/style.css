@@ -382,7 +382,6 @@ img.broken + .mmissing { display: block; }
 .row2 .go { margin-left: auto; color: var(--muted); flex: none; }
 .row2d[open] .go { transform: rotate(90deg); }
 .row2b { padding: 0.25rem 0.85rem 0.75rem 1.1rem; border-left: 0.25rem solid hsl(var(--h) var(--sat) var(--sc-bar)); }
-.showall { margin-top: 0.6rem; }
 .card.collapsed { padding-top: 0.75rem; padding-bottom: 0.75rem; }
 @media (max-width: 640px) { .row2 { flex-wrap: wrap; } .row2 .chip { min-width: 0; } }
 

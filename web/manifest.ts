@@ -22,6 +22,8 @@ export interface ManifestView {
 
 /** What the agents said of an item, for the hover of its score: each criterion's score and why it is not 10. */
 export function notesTip(list: Note[]): string {
+  // The badge already shows the score: one reason needs nothing more.
+  if (list.length === 1) return list[0]!.note;
   return [...list]
     .sort((a, b) => a.score - b.score)
     .map((n) => `${critName(n.criterion)} ${n.score}/10${n.note ? `: ${n.note}` : ""}`)

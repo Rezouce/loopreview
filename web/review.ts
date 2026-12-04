@@ -4,13 +4,11 @@
 
 import { RUNNERS, type Evaluation, type OwnerResponse, type Verdict } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { GOOD_SCORE, URGENT_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint, type VerdictRef } from "../src/core/scores.ts";
+import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint, type VerdictRef } from "../src/core/scores.ts";
 import { pageHead } from "./shell.ts";
 import { badge, critName, esc, plural, scoreVar } from "./util.ts";
 
 export interface ReviewState {
-  /** Every point to fix, not only those scored URGENT_SCORE or less. */
-  all: boolean;
   minor: boolean;
   contested: boolean;
 }
@@ -78,8 +76,6 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
   const { toFix, minor, contested } = reviewPoints(e);
   const settled = e.settled ?? [];
   const judged = verdicts(e);
-  const shown = st.all ? toFix : toFix.filter((p) => p.score <= URGENT_SCORE);
-  const more = toFix.length - shown.length;
   const verdict = `<section class="card"><div class="verdict2">
       <span><span class="n r">${toFix.length}</span>to fix</span>
       <span class="mut"><span class="n m">${minor.length}</span>minor</span>
@@ -89,8 +85,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
       <div class="hrow"><h2>To fix</h2><span class="mut">score ${GOOD_SCORE - 1} or less</span></div>
       ${
         toFix.length
-          ? `${shown.length ? `<div class="rows2">${shown.map(pointRow).join("")}</div>` : ""}
-            ${more ? `<button class="btn sm showall" data-act="all">Show all · ${more} more at ${GOOD_SCORE - 1}</button>` : st.all && toFix.some((p) => p.score > URGENT_SCORE) ? `<button class="btn sm showall" data-act="all">Show fewer</button>` : ""}`
+          ? `<div class="rows2">${toFix.map(pointRow).join("")}</div>`
           : `<p class="mut">${status === "running" ? "The agents are still at work." : "Nothing to fix."}</p>`
       }
     </section>`;
@@ -115,7 +110,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
 
 export function renderReview(app: HTMLElement, data: PageData) {
   const e = data.view.evaluation;
-  const st: ReviewState = { all: false, minor: false, contested: reviewPoints(e).contested.length > 0 };
+  const st: ReviewState = { minor: false, contested: reviewPoints(e).contested.length > 0 };
   document.title = `#${e.id} ${e.head} · Review · ${data.project} · LoopReview`;
   const draw = () => {
     const y = window.scrollY;
