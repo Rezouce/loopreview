@@ -184,7 +184,11 @@ describe("the What it does tab", () => {
       }) as unknown as EvaluationView;
     const change = { id: "gate", kind: "added", now: "A round with an unanswered point is refused by `lr prepare`", before: "Points could be skipped", why: "", files: ["src/a.ts", "README.md"], options: ["Refuse", "Warn"], choice: "Refuse", risk: { level: "breaking", text: "Old manifests fail" } };
     const html = changesHTML(v([change]), view());
-    expect(html).toMatch(/<details class="mitem" data-item="change:gate">\s*<summary><span class="ic add" title="added">\+<\/span>.*<b>A round with an unanswered point is refused by <code>lr prepare<\/code><\/b><span class="tag bad" title="Old manifests fail">⚠ breaking<\/span><span class="tag good" title="A bad round is refused">✓ proved<\/span><\/summary>/);
+    expect(html).toMatch(/<details class="mitem" data-item="change:gate">\s*<summary><span class="ic add" title="added">\+<\/span>.*<b>A round with an unanswered point is refused by <code>lr prepare<\/code><\/b><span class="tag bad" title="Old manifests fail">⚠ breaking<\/span><span class="tag" title="A bad round is refused">proof<\/span><\/summary>/);
+    // Attached by the owner, the proof is a claim until an agent scores it.
+    const proofScored = (score: number) => changesHTML(v([change]), view([["proof:p", [{ agent: "a1", criterion: "intent", score, note: "" }]]]));
+    expect(proofScored(9)).toContain('<span class="tag good" title="A bad round is refused">✓ proved</span>');
+    expect(proofScored(5)).toContain('<span class="tag bad" title="A bad round is refused">✗ proof fails</span>');
     expect(html).toContain('<span class="lk">Before</span><div>Points could be skipped</div>');
     expect(html).toContain('<span class="lk">Proved by</span><div>A bad round is refused</div>');
     expect(html).not.toContain(">Why<");

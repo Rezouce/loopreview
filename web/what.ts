@@ -4,7 +4,7 @@
 
 import type { EvaluationView, ManifestChange } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { ALL_CRITERIA, contextNotes, evalStatus, lensCriteria } from "../src/core/scores.ts";
+import { ALL_CRITERIA, contextNotes, evalStatus, GOOD_SCORE, lensCriteria, partScore } from "../src/core/scores.ts";
 import { item, mediaPair, ownerExtrasHTML, proofsHTML, rich, type ManifestView, type ProofState } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { esc, plural } from "./util.ts";
@@ -18,15 +18,19 @@ function fileLink(view: EvaluationView, path: string): string {
 }
 
 /**
- * One change: what the reader sees now on a line, with a ⚠ when it runs a risk and a ✓ when a
- * proof shows it working; opened, what was there before, why, the options, the risk and its files.
+ * One change: what the reader sees now on a line, with a ⚠ when it runs a risk and the state of
+ * the proofs that show it working; opened, what was there before, why, the options, the risk and its files.
  */
 function changeHTML(view: EvaluationView, v: ManifestView, c: ManifestChange): string {
   const [cls, sign] = ICON[c.kind];
   const proofs = view.evaluation.manifest?.proofs.filter((p) => p.proves.includes(c.id)) ?? [];
+  // A proof the owner attached is only a claim until an agent scores it: grey, then green or red.
+  const scores = proofs.map((p) => partScore(v.notes.get(`proof:${p.id}`) ?? [], ALL_CRITERIA)).filter((s): s is number => s !== null);
+  const worst = scores.length ? Math.min(...scores) : null;
+  const [pcls, plabel] = worst === null ? ["", "proof"] : worst < GOOD_SCORE ? ["bad", "✗ proof fails"] : ["good", "✓ proved"];
   const tags =
     (c.risk ? `<span class="tag ${c.risk.level === "breaking" ? "bad" : "warn"}" title="${esc(c.risk.text)}">⚠ ${esc(c.risk.level)}</span>` : "") +
-    (proofs.length ? `<span class="tag good" title="${esc(proofs.map((p) => p.claim).join("\n"))}">✓ proved</span>` : "");
+    (proofs.length ? `<span class="tag${pcls ? ` ${pcls}` : ""}" title="${esc(proofs.map((p) => p.claim).join("\n"))}">${plabel}</span>` : "");
   const row = (label: string, html: string) => (html ? `<div class="crow"><span class="lk">${label}</span><div>${html}</div></div>` : "");
   const options = c.options.length
     ? `<ul class="mopts">${c.options.map((o) => `<li${o === c.choice ? ' class="on"' : ""}>${rich(o)}${o === c.choice ? ' <span class="mut">(chosen)</span>' : ""}</li>`).join("")}</ul>`

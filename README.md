@@ -131,7 +131,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
 - **What it does**: the task; the verifications, each proof with the verdict of the agents
   that judge it, and the project checks; what the change does (the owner's `changes`, each
-  marked ⚠ when it runs a risk and ✓ when a proof shows it working, or the commits), folded; the
+  marked ⚠ when it runs a risk, and with the state of the proofs attached to it: grey until an
+  agent scores them, then ✓ proved or ✗ proof fails; or the commits), folded; the
   rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
   and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
