@@ -325,10 +325,31 @@ describe("the Split tab", () => {
     expect(html).toContain(">shared</span>");
   });
 
-  it("shows a pull request address that is not http or https as text, never as a link", () => {
+  it("never shows a pull request address that is not http or https, or that holds a password", () => {
     const html = splitHTML(page(split));
-    expect(html).not.toContain('href="javascript:');
-    expect(html).toContain('<span class="mono">javascript:alert(1)</span>');
+    expect(html).not.toContain("javascript:");
+    expect(html).toContain(">invalid address</span>");
+    const kept = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)], "https://me:s3cret@github.com/o/r/pull/7")] }));
+    expect(kept).not.toContain("s3cret");
+    expect(kept).toContain(">invalid address</span>");
+  });
+
+  it("shows the lines each change and each chunk removes", () => {
+    const removing: Change = { ...change("C1", "a.ts", 1, 2), added: 2, removed: 3 };
+    const html = splitHTML(page({ ...split, chunks: [{ ...chunk("split/one", null, [removing]), added: 2, removed: 5 }] }));
+    expect(html).toContain('<span class="plus">+2</span> <span class="minus">−5</span></div>');
+    expect(html).toContain('lines 1–2 · <span class="plus">+2</span> <span class="minus">−3</span>');
+  });
+
+  it("counts a part touching either end of a change in the chunk's score", () => {
+    const worstOf = (start: number, end: number) => {
+      const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", start, end)])] }, scoredBy({ P1: 9, P2: 3 })));
+      return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
+    };
+    expect(worstOf(21, 30)).toBe("3");
+    expect(worstOf(3, 20)).toBe("3");
+    expect(worstOf(2, 19)).toBe("9");
+    expect(worstOf(3, 19)).toBeNull();
   });
 
   it("scores a chunk with the worst score of the parts its changes cover", () => {

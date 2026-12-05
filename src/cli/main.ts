@@ -11,7 +11,7 @@ import { IMAGE_EXT, extOf } from "../core/manifest.ts";
 import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
-import { chunksDepthFirst, createChunks, findSplit, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
+import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
@@ -406,7 +406,7 @@ function recordLinksAndPrintMarkdown(io: Io, evals: Evals, head: string, values:
     split = linkPullRequests(split, values.link);
     saveSplit(evals.common, split);
     rewritePagesOfHead(io, evals, split.headSha);
-    if (!values.markdown) io.out(`Pull requests recorded:\n${split.chunks.map((c) => `  ${c.branch}  ${c.pullRequestUrl ?? "none yet"}\n`).join("")}`);
+    if (!values.markdown) io.out(`Pull requests recorded:\n${split.chunks.map((c) => `  ${c.branch}  ${!c.pullRequestUrl ? "none yet" : isWebUrl(c.pullRequestUrl) ? c.pullRequestUrl : "invalid address"}\n`).join("")}`);
   }
   if (values.markdown) io.out(splitMarkdown(split, values.chunk));
 }

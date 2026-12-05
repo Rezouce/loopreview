@@ -7,7 +7,7 @@ import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
 import { LrError } from "./model.ts";
 
-export { chunksDepthFirst, type Change, type Split, type SplitChunk };
+export { chunksDepthFirst, isWebUrl, type Change, type Split, type SplitChunk };
 
 // The diff is held as a latin1 string, one character per byte, so that a patch written back is
 // byte for byte the diff whatever the files' encoding. Text shown to people is decoded as UTF-8.
@@ -110,7 +110,7 @@ export function listChanges(root: string, base: string, head: string): Changes {
   const mergeBaseSha = g.pickBase(root, g.resolveBase(root, base), headSha)?.sha;
   if (!mergeBaseSha) throw new LrError(`${head} has no common history with ${base}.`);
   const raw = g
-    .gitBytes(root, ["diff", ...g.DIFF_OPTIONS, "--binary", "--src-prefix=a/", "--dst-prefix=b/", mergeBaseSha, headSha])
+    .gitBytes(root, ["diff", ...g.BRANCH_DIFF_OPTIONS, "--binary", "--src-prefix=a/", "--dst-prefix=b/", mergeBaseSha, headSha])
     .toString(BYTES);
   let n = 0;
   const sections = parsePatchSections(raw).map(({ header, body }): FileSection => {
@@ -146,8 +146,7 @@ const planProblems = (problems: string[]) => new LrError(`The plan does not hold
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
-/** The plan's chunks, once every field has the type the rest relies on. */
-function readPlanChunks(plan: unknown, all: Changes): PlanChunk[] {
+function planChunksWithCheckedFields(plan: unknown, all: Changes): PlanChunk[] {
   const p = plan as { head?: unknown; chunks?: unknown } | null;
   if (!p || typeof p !== "object" || !Array.isArray(p.chunks) || !p.chunks.length) throw new LrError('The plan needs "head" and a non-empty "chunks" list (lr help split).');
   if (typeof p.head !== "string" || p.head.length < 7 || !all.headSha.startsWith(p.head))
@@ -261,7 +260,7 @@ function changesAlreadyInAncestors(order: ResolvedChunk[]): string[] {
 }
 
 export function checkPlan(root: string, all: Changes, plan: unknown, force: boolean, kept: Protected): CheckedChunk[] {
-  const chunks = readPlanChunks(plan, all);
+  const chunks = planChunksWithCheckedFields(plan, all);
   const current = new Map(chunks.map((c) => [c.branch, g.revParse(root, `refs/heads/${c.branch}`)]));
   const { resolved, problems } = resolveChangeRefs(all, chunks);
   problems.unshift(...branchProblems(root, chunks, current, force, kept));
@@ -417,7 +416,7 @@ function checkedLinks(split: Split, links: string[]): Map<string, string> {
   const urls = new Map<string, string>();
   for (const link of links) {
     const parts = /^(?<branch>[^=]+)=(?<url>.*)$/.exec(link.trim())?.groups;
-    if (!parts) throw new LrError(`Invalid --link "${link}": expected BRANCH=URL.`);
+    if (!parts) throw new LrError("Invalid --link: expected BRANCH=URL, such as split/parser=https://github.com/o/r/pull/12.");
     const { branch, url } = parts as { branch: string; url: string };
     if (!split.chunks.some((c) => c.branch === branch)) throw new LrError(`No chunk on the branch ${branch}: ${split.chunks.map((c) => c.branch).join(", ")}.`);
     if (!isWebUrl(url)) throw new LrError(`Invalid --link for ${branch}: the pull request must be an http or https address, with no user name or password in it.`);

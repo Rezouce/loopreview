@@ -178,11 +178,11 @@ export function userName(cwd: string): string {
   return tryGit(cwd, ["config", "user.name"])?.trim() || userInfo().username;
 }
 
-/** The diff as git writes it by default, whatever the user's diff programs and text conversions. */
-export const DIFF_OPTIONS = ["--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--find-renames", "-U3"];
+/** The branch diff the review reads and the split cuts: full blob ids, renames, and none of the user's diff programs. */
+export const BRANCH_DIFF_OPTIONS = ["--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--find-renames", "-U3"];
 
 export function diff(cwd: string, from: string, to: string): string {
-  return git(cwd, ["diff", ...DIFF_OPTIONS, from, to]);
+  return git(cwd, ["diff", ...BRANCH_DIFF_OPTIONS, from, to]);
 }
 
 export function commitsBetween(cwd: string, from: string, to: string): { sha: string; subject: string }[] {

@@ -26,7 +26,7 @@ function changeRow(change: Change, parts: ScoredPart[], shared: boolean): string
 
 function pullRequestAddressHTML(url: string | null): string {
   if (!url) return `<span class="tag">no pull request yet</span>`;
-  if (!isWebUrl(url)) return `<span class="mono">${esc(url)}</span>`;
+  if (!isWebUrl(url)) return `<span class="tag warn" title="Not an http or https address, or one with a user name or password: record the pull request again with lr split --link.">invalid address</span>`;
   const num = pullRequestNumber(url);
   return `<a href="${esc(url)}" target="_blank" rel="noopener">${num ? `#${esc(num)}` : "pull request"}</a>`;
 }

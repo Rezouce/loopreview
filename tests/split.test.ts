@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
-import { createChunks, findSplit, listChanges, publishBranches, saveSplit, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
+import { checkPlan, createChunks, findSplit, listChanges, publishBranches, saveSplit, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
+import { hunkCoordinates } from "../src/core/diff.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -247,7 +248,10 @@ describe("lr split", () => {
     // The owner checks each chunk on its branch, then records the pull requests from there.
     repo.git("checkout", "-q", "split/ui");
     expect((await lr("split", "--link", "nope=https://x.example")).err).toContain("No chunk on the branch nope");
-    const linked = await lr("split", "--link", "split/parser=https://github.com/o/r/pull/12", "--link", "split/ui=https://github.com/o/r/pull/13");
+    const pasted = await lr("split", "--link", "https://me:s3cret@github.com/o/r/pull/12");
+    expect(pasted.err).toContain("Invalid --link: expected BRANCH=URL");
+    expect(pasted.err).not.toContain("s3cret");
+    const linked = await lr("split", "--link", "  split/parser=https://github.com/o/r/pull/12 ", "--link", "split/ui=https://github.com/o/r/pull/13");
     expect(linked.out).toContain("split/ui  https://github.com/o/r/pull/13");
     expect(readPageData(readFileSync(pageFile, "utf8")).split!.chunks[1]!.pullRequestUrl).toBe("https://github.com/o/r/pull/13");
 
@@ -410,6 +414,44 @@ describe("lr split", () => {
     rmSync(marker, { force: true });
     expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", changes: all.map((c) => c.id) }]))).code).toBe(0);
     expect(existsSync(marker)).toBe(false);
+  });
+
+  it("refuses an after that is not text, before making any branch", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", changes: all.map((c) => c.id), after: 5 }]));
+    expect(refused.err).toContain('Chunk a: "after" is not a branch name.');
+    expect(repo.git("branch", "--list", "a")).toBe("");
+  });
+
+  it("lists a chain of three chunks whole and in order", async () => {
+    setUp();
+    const { changes: all, headSha, byFile } = await changes();
+    const [parserHunk, uiHunk] = byFile("src/shared.ts");
+    const rest = all.map((c) => c.id).filter((id) => id !== parserHunk && id !== uiHunk);
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "c", title: "Third", changes: rest, after: "b" },
+      { branch: "a", title: "First", changes: [parserHunk] },
+      { branch: "b", title: "Second", changes: [uiHunk], after: "a" },
+    ]));
+    const md = (await lr("split", "--markdown")).out;
+    expect(md).toMatch(/\n- First \(`a` → `main`[^\n]*\n {2}- Second \(`b` → `a`[^\n]*\n {4}- Third \(`c` → `b`/);
+  });
+
+  it("refuses to publish a branch that moved while the plan was checked", async () => {
+    setUp();
+    repo.git("branch", "a", "main");
+    const all = listChanges(repo.dir, "main", "feature");
+    const plan = { head: all.headSha, chunks: [{ branch: "a", title: "A", changes: all.changes.map((c) => c.id) }] };
+    const [checked] = checkPlan(repo.dir, all, plan, true, { branches: new Set(), checkedOut: new Set() });
+    repo.git("branch", "-f", "a", "feature");
+    const sha = repo.git("rev-parse", "feature").trim();
+    expect(() => publishBranches(repo.dir, [{ branch: "a", sha, expectedBranchSha: checked!.expectedBranchSha }])).toThrow("Git refused the branches, so none moved");
+  });
+
+  it("reads a hunk header that leaves out a length of one", () => {
+    expect(hunkCoordinates("@@ -3 +3,2 @@ f()")).toEqual({ oldStart: 3, oldCount: 1, newStart: 3, newCount: 2, header: "f()" });
+    expect(hunkCoordinates("@@ -3,0 +4 @@")).toMatchObject({ oldCount: 0, newCount: 1 });
   });
 
   it("refuses a blank title and changes that are not text", async () => {

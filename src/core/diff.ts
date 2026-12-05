@@ -2,13 +2,7 @@ import type { FileDiff, Hunk } from "./model.ts";
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
 
-export interface HunkCoordinates {
-  oldStart: number;
-  oldCount: number;
-  newStart: number;
-  newCount: number;
-  header: string;
-}
+export type HunkCoordinates = Omit<Hunk, "lines">;
 
 export function hunkCoordinates(line: string): HunkCoordinates | null {
   const m = line.startsWith("@@") ? HUNK.exec(line) : null;
