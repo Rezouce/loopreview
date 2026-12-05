@@ -40,7 +40,7 @@ describe("lr", () => {
     expect(prepared.code).toBe(0);
     expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
     expect(prepared.out).toContain("  lr brief 1 --acceptance ");
-    expect(prepared.out).toContain("  quality      Code quality: Is the code understandable");
+    expect(prepared.out).toContain("  quality      Code quality: Is each part easy to read");
     expect(prepared.out).not.toMatch(/^ {2}job /m);
     const html = readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");
     expect(html).toContain("/*app*/");

@@ -147,13 +147,15 @@ criterion at once. Then end your turn and wait for the answer.
 
 - One line for each criterion `lr prepare` printed under "ask for each criterion", and only those:
   they come from the user's criteria files (`lr criteria` lists them again), so they may not be
-  LoopReview's six.
+  LoopReview's own.
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
   medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
   Offer the few that fit; the user may answer anything else.
 - Recommend from what each criterion's question asks and what the change is. With LoopReview's
-  criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor,
-  every criterion; `security` for anything touching input, auth, files or the network.
+  criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor
+  adds `quality`, `architecture`, `approach` and `docs`; `security` for anything touching
+  input, auth, files, dependencies or the network; `performance` for code on a hot path or large
+  data; `ux` for anything people see (a screen, a command's output, a message).
 - The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
   only about what their answer leaves unclear.
 
