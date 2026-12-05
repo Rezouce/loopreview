@@ -119,7 +119,7 @@ owner: a JSON file with what is not code. It says three things:
   in the app with a screenshot to take), and what one should see. The owner gives no output:
   Acceptance runs them and the page shows what it saw.
 
-The `language` the user writes in (English by default) is the one the reviewers write in. Diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF) are optional.
+The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF) are optional.
 Every sentence is written for a user who has not seen the code: `lr prepare` refuses file names,
 ids and lists after a colon in them.
 
