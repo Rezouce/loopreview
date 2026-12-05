@@ -11,8 +11,10 @@ import { IMAGE_EXT, extOf } from "../core/manifest.ts";
 import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
+import { chunkTree, createChunks, linkPullRequests, listChanges, loadSplit, splitMarkdown, type Change, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
+import { SPLIT_HELP } from "./split-help.ts";
 
 export interface Io {
   cwd: string;
@@ -75,6 +77,17 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
 accept, and each contestation the user refused (see lr help manifest: responses, declined).
+
+  lr split [--base B] [--head H] [--json]
+      Lists the changes of H (the current branch) against B, numbered C1, C2…, to group them
+      into chunks: one pull request each, reviewable and mergeable on its own.
+  lr split --plan FILE [--base B] [--head H] [--force] [--json]
+      Makes one branch per chunk of the plan, from the merge base, or from the branch of the chunk
+      it comes after. The current branch stays as it is. --force replaces branches that exist.
+      The evaluation pages of this head show the split. lr help split gives the plan's format.
+  lr split --link BRANCH=URL … [--markdown [--chunk BRANCH]]
+      Records the pull request of each chunk. --markdown prints the split as a section of a pull
+      request's description, the pull request of --chunk marked.
 
   lr install-skills [--local | --dir D]
       Installs the agent skill (loopreview) for every harness: ~/.claude/skills (Claude
@@ -339,6 +352,19 @@ function idArg(positionals: string[], usage: string): number {
  */
 export const printable = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
 
+function printChanges(changes: Change[], base: string, head: string, out: (s: string) => void): void {
+  const added = changes.reduce((s, c) => s + c.added, 0);
+  const removed = changes.reduce((s, c) => s + c.removed, 0);
+  out(`${changes.length} changes against ${base} (+${added} -${removed}), head ${head}:\n`);
+  let file = "";
+  for (const c of changes) {
+    if (c.file !== file) out(`${(file = c.file)}\n`);
+    const where = c.whole ? `whole file (${c.whole})` : c.lines ? `lines ${c.lines.start}-${c.lines.end}` : "";
+    out(`  ${c.id.padEnd(5)} +${c.added} -${c.removed}  ${where}${c.sample ? `  ${c.sample}` : ""}\n`);
+  }
+  out(`\nGroup them into chunks in a plan (lr help split), with "head": "${head.slice(0, 12)}", then: lr split --plan FILE\n`);
+}
+
 export async function main(argv: string[], terminal: Io): Promise<number> {
   const io: Io = { ...terminal, out: (s) => terminal.out(printable(s)), err: (s) => terminal.err(printable(s)) };
   const [cmd = "help", ...rest] = argv;
@@ -347,7 +373,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "help":
       case "--help":
       case "-h":
-        io.out(rest[0] === "manifest" ? MANIFEST_HELP : USAGE);
+        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "split" ? SPLIT_HELP : USAGE);
         return 0;
       case "version":
       case "--version":
@@ -517,6 +543,73 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e) }, null, 1) + "\n");
         else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
         else printEval(e, path, io.out);
+        return 0;
+      }
+      case "split": {
+        const { values } = parseArgs({
+          args: rest,
+          options: {
+            base: CHANGE_OPTIONS.base,
+            head: CHANGE_OPTIONS.head,
+            plan: { type: "string" },
+            force: { type: "boolean" },
+            link: { type: "string", multiple: true },
+            markdown: { type: "boolean" },
+            chunk: { type: "string" },
+            json: { type: "boolean" },
+          },
+        });
+        const evals = new Evals(io.cwd);
+        const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
+        // The pages of the evaluations of this head show its split.
+        const refresh = (split: Split) => {
+          for (const e of evals.list()) if (e.headSha === split.head) page(io, evals, e.id);
+        };
+        if (values.link?.length || values.markdown) {
+          const headSha = g.revParse(evals.root, head);
+          if (!headSha) throw new LrError(`Unknown head: ${head}.`);
+          let split = loadSplit(evals.common, headSha);
+          if (!split) throw new LrError(`${head} was not split at its current commit: run lr split --plan FILE first.`);
+          if (values.link?.length) {
+            split = linkPullRequests(evals.common, headSha, values.link);
+            refresh(split);
+            if (!values.markdown) io.out(`Pull requests recorded:\n${split.chunks.map((c) => `  ${c.branch}  ${c.pr ?? "none yet"}\n`).join("")}`);
+          }
+          if (values.markdown) io.out(splitMarkdown(split, values.chunk));
+          return 0;
+        }
+        const base = values.base ?? g.defaultBase(evals.root);
+        if (!base) throw new LrError("No default branch found: pass --base.");
+        const all = listChanges(evals.root, base, head);
+        if (!values.plan) {
+          if (values.json) io.out(JSON.stringify({ base, from: all.from, head: all.head, changes: all.changes }, null, 1) + "\n");
+          else printChanges(all.changes, base, all.head, io.out);
+          return 0;
+        }
+        const file = resolve(io.cwd, values.plan);
+        let plan: unknown;
+        try {
+          plan = JSON.parse(readText(file, "the plan"));
+        } catch (e) {
+          if (e instanceof LrError) throw e;
+          throw new LrError(`The plan is not valid JSON: ${(e as Error).message}`);
+        }
+        const split = createChunks(evals.root, evals.common, all, plan, values.force);
+        refresh(split);
+        if (values.json) {
+          io.out(JSON.stringify(split, null, 1) + "\n");
+          return 0;
+        }
+        const shared = split.chunks.flatMap((c) => c.shared);
+        io.out(
+          `${split.chunks.length} branches made, your branch left as it is:\n` +
+            chunkTree(split)
+              .map(({ chunk: c, depth }) => `${"  ".repeat(depth + 1)}${c.branch}  +${c.added} -${c.removed}  → pull request into ${c.target}\n${"  ".repeat(depth + 1)}    ${c.title}\n`)
+              .join("") +
+            (shared.length ? `\nIn several chunks: ${[...new Set(shared)].join(", ")}. Merged together, git takes the same change once.\n` : "") +
+            `\nCheck that each one builds and passes its tests on its own, then push them and open one pull request each, into the branch shown.` +
+            `\nRecord them with lr split --link BRANCH=URL …, then put lr split --markdown --chunk BRANCH in each description.\n`,
+        );
         return 0;
       }
       default:

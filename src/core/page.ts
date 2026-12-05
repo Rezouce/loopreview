@@ -14,12 +14,16 @@ import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 import { acceptanceRuns } from "./scores.ts";
+import type { Split } from "./chunks.ts";
+import { loadSplit } from "./split.ts";
 
 /** What the page script reads from the page. */
 export interface PageData {
   project: string;
   view: EvaluationView;
   writtenAt: string;
+  /** The split of the evaluated head into pull requests, once made (lr split --plan). */
+  split?: Split | null;
   /** Screenshots of the manifest as data URLs, by stored name: a harness preview cannot load files/. */
   images?: Record<string, string>;
 }
@@ -133,7 +137,7 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
   const project = describeProject(evals.root).name;
   for (;;) {
     const view = evals.view(id);
-    const data: PageData = { project, view, writtenAt: new Date().toISOString() };
+    const data: PageData = { project, view, writtenAt: new Date().toISOString(), split: loadSplit(evals.common, view.evaluation.headSha) };
     const withoutImages = pageHTML(data, assets);
     const budget = Math.max(0, PREVIEW_BUDGET - Buffer.byteLength(withoutImages));
     const runs = [...acceptanceRuns(view.evaluation).values()].flatMap((r) => r.media);

@@ -5,6 +5,7 @@ import type { Scored } from "../web/shell.ts";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
 import { requestHTML } from "../web/request.ts";
+import { splitHTML } from "../web/split.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, DiffLine, Evaluation, Finding, OwnerResponse, Part } from "../src/core/model.ts";
@@ -267,5 +268,47 @@ describe("a diagram", () => {
     expect(svg).toContain(">yes</text>");
     expect(svg).toContain("Answered?: added, decision");
     expect(svg).toMatch(/viewBox="0 0 [\d.]+ [\d.]+"/);
+  });
+});
+
+describe("the Split tab", () => {
+  const change = (id: string, file: string, start: number, end: number) => ({ id, file, lines: { start, end }, added: 1, removed: 0, whole: null, sample: "" });
+  const chunk = (branch: string, after: string | null, changes: ReturnType<typeof change>[], pr: string | null = null, shared: string[] = []) =>
+    ({ branch, title: `Title of ${branch}`, after, target: after ?? "main", sha: "s", changes, shared, added: changes.length, removed: 0, pr });
+  const part: Part = { id: "P1", path: "a.ts", lines: [add(1), add(2)] };
+  const page = (split: unknown): PageData =>
+    ({
+      project: "p",
+      writtenAt: "",
+      split,
+      view: {
+        evaluation: { id: 3, base: "main", head: "f", headSha: "h", intent: "", createdAt: new Date().toISOString(), createdBy: "me", criteria: DEFAULT_CRITERIA, manifest: null, agents: [] },
+        files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 2, deletions: 0, skipped: null, parts: [part] }],
+        commits: [],
+        earlier: [],
+      },
+    }) as unknown as PageData;
+  const split = {
+    source: "f", base: "main", from: "b", head: "h", createdAt: "",
+    chunks: [
+      chunk("split/one", null, [change("C1", "a.ts", 1, 2)], "https://github.com/o/r/pull/7", ["C1"]),
+      chunk("split/two", "split/one", [change("C2", "b.ts", 5, 9)]),
+    ],
+  };
+
+  it("shows only once the head is split", () => {
+    expect(requestHTML(page(null), new Map())).not.toContain("#split");
+    expect(requestHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">2</span></a>');
+  });
+
+  it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {
+    const html = splitHTML(page(split));
+    expect(html).toContain("The branch is split into 2 pull requests, each reviewable on its own. One comes after another");
+    expect(html).toContain('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noopener">#7</a>');
+    expect(html).toContain('style="margin-left:1.5rem"');
+    expect(html).toContain("comes after “Title of split/one”");
+    expect(html).toContain('<a class="mono" href="#code/P1">a.ts</a>');
+    expect(html).toContain(">shared</span>");
+    expect(html).toContain('<span class="tag">no pull request yet</span>');
   });
 });

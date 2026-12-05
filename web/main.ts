@@ -1,6 +1,6 @@
 // The page of an evaluation, opened from the disk: it reads the evaluation embedded in it and
-// shows one of its tabs: the Request (#request), the Review (#review) or the Code (#code,
-// #code/<part>, #finding/<id>). With no tab in the address, the Request until a review has run,
+// shows one of its tabs: the Request (#request), the Review (#review), the Split of the head into
+// pull requests (#split) or the Code (#code, #code/<part>, #finding/<id>). With no tab in the address, the Request until a review has run,
 // then the Review.
 
 import type { PageData } from "../src/core/page.ts";
@@ -11,6 +11,7 @@ import { parseRoute } from "./route.ts";
 import { defaultTab } from "./shell.ts";
 import { useCriteria } from "./util.ts";
 import { renderRequest } from "./request.ts";
+import { renderSplit } from "./split.ts";
 
 const app = document.getElementById("app")!;
 
@@ -39,6 +40,7 @@ function route() {
   if (r.page === "code") renderCode(app, data, r.part, r.finding);
   else if (page === "code") renderCode(app, data, null);
   else if (page === "review") renderReview(app, data);
+  else if (page === "split" && data.split) renderSplit(app, data);
   else renderRequest(app, data);
 }
 

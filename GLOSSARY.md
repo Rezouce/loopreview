@@ -96,10 +96,22 @@ again in the next round, until they agree. The user may settle one when asking f
 round: refused, the owner fixes the point; accepted, it is closed.
 _Avoid_: objection, appeal
 
+**Split**:
+The last step, when the user asks for the pull request: the branch's changes are grouped into
+chunks, each made into its own branch and pull request. The branch itself stays as it is.
+
+**Chunk**:
+A group of the branch's changes that becomes one pull request, about one thing and mergeable on
+its own. One that cannot stand without another comes after it: its pull request targets that
+chunk's branch instead of the base. Two independent chunks may share a change. Not a part: a
+chunk groups hunks or whole files.
+_Avoid_: slice, sub-PR
+
 **Lens**:
 Which scores colour the code: one criterion, or all of them (the lowest).
 
 **Page**:
-The HTML file of an evaluation, opened from the disk, with no server. It has three tabs:
+The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
 **Request** (what was asked, what was done, and whether it works), **Review** (what this round's
-reviewers found) and **Code** (the diff coloured by score).
+reviewers found) and **Code** (the diff coloured by score), plus **Split** once the head
+is split.
