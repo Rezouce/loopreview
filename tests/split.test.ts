@@ -211,16 +211,22 @@ describe("lr split", () => {
     expect(repo.git("rev-parse", "a").trim()).toBe(before);
     repo.git("worktree", "remove", "--force", elsewhere);
 
-    // A branch being rebased in a worktree, which git shows as detached there.
+    // A branch being rebased in a worktree, which git shows as detached there, and one the rebase
+    // moves at its end with --update-refs.
     repo.git("branch", "b", "main");
     repo.git("worktree", "add", "-q", elsewhere, "b");
-    writeFileSync(join(elsewhere, "b.txt"), "b\n");
-    repo.git("-C", elsewhere, "add", "b.txt");
-    repo.git("-C", elsewhere, "commit", "-q", "-m", "B");
-    expect(() => repo.git("-C", elsewhere, "rebase", "-q", "--exec", "exit 1", "HEAD~1")).toThrow();
-    const rebased = repo.git("rev-parse", "b").trim();
-    expect((await lr("split", "--base", "main", "--head", "feature", "--plan", one("b"), "--force")).err).toContain("b is in use in a worktree");
-    expect(repo.git("rev-parse", "b").trim()).toBe(rebased);
+    for (const name of ["mid", "b"]) {
+      writeFileSync(join(elsewhere, `${name}.txt`), `${name}\n`);
+      repo.git("-C", elsewhere, "add", `${name}.txt`);
+      repo.git("-C", elsewhere, "commit", "-q", "-m", name);
+    }
+    repo.git("-C", elsewhere, "branch", "mid", "HEAD~1");
+    expect(() => repo.git("-C", elsewhere, "rebase", "-q", "--update-refs", "--exec", "exit 1", "HEAD~2")).toThrow();
+    for (const busyBranch of ["b", "mid"]) {
+      const sha = repo.git("rev-parse", busyBranch).trim();
+      expect((await lr("split", "--base", "main", "--head", "feature", "--plan", one(busyBranch), "--force")).err).toContain(`${busyBranch} is in use in a worktree`);
+      expect(repo.git("rev-parse", busyBranch).trim()).toBe(sha);
+    }
     repo.git("-C", elsewhere, "rebase", "--abort");
     repo.git("worktree", "remove", "--force", elsewhere);
   });
