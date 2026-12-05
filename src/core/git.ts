@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { userInfo } from "node:os";
 
 export class GitError extends Error {
@@ -179,7 +180,17 @@ export function userName(cwd: string): string {
 }
 
 /** The branch diff the review reads and the split cuts: full blob ids, renames, and none of the user's diff programs. */
-export const BRANCH_DIFF_OPTIONS = ["--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--find-renames", "-U3"];
+export const BRANCH_DIFF_OPTIONS = [
+  "--no-color",
+  "--no-ext-diff",
+  "--no-textconv",
+  "--full-index",
+  "--find-renames",
+  "-U3",
+  // A submodule change as one "Subproject commit" line, whatever the repository or the user set to hide or expand it.
+  "--submodule=short",
+  "--ignore-submodules=none",
+];
 
 export function diff(cwd: string, from: string, to: string): string {
   return git(cwd, ["diff", ...BRANCH_DIFF_OPTIONS, from, to]);
@@ -215,15 +226,47 @@ export function moveWorktree(dir: string, sha: string): void {
   git(dir, ["clean", "-fdq"]);
 }
 
-/** The branches checked out in a worktree of the repository, the main one included. */
+/**
+ * The branches in use in a worktree of the repository, the main one included: checked out, or being
+ * rebased or bisected there (git shows such a worktree as detached, but still refuses to move its branch).
+ */
 export function checkedOutBranches(cwd: string): Set<string> {
   const out = git(cwd, ["worktree", "list", "--porcelain"]);
-  return new Set(out.split(/\r?\n/).filter((l) => l.startsWith("branch refs/heads/")).map((l) => l.slice("branch refs/heads/".length).trim()));
+  const branches = new Set(out.split(/\r?\n/).filter((l) => l.startsWith("branch refs/heads/")).map((l) => l.slice("branch refs/heads/".length).trim()));
+  const common = git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
+  for (const dir of [common, ...subfolders(join(common, "worktrees"))]) {
+    for (const file of ["rebase-merge/head-name", "rebase-apply/head-name", "BISECT_START"]) {
+      const name = readOrNull(join(dir, file))?.trim().replace(/^refs\/heads\//, "");
+      // BISECT_START holds a commit id when the bisect started from a detached head.
+      if (name && !/^[0-9a-f]{40,64}$/.test(name)) branches.add(name);
+    }
+  }
+  return branches;
 }
 
+function subfolders(dir: string): string[] {
+  try {
+    return readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => join(dir, e.name));
+  } catch {
+    return [];
+  }
+}
+
+function readOrNull(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether git can hold `name` as a branch. `check-ref-format --branch` alone expands `@{-1}` to the
+ * previous branch and accepts it, so the full ref name is checked too.
+ */
 export function validBranchName(cwd: string, name: string): boolean {
   if (name.startsWith("-")) return false;
-  return tryGit(cwd, ["check-ref-format", "--branch", name]) !== null;
+  return tryGit(cwd, ["check-ref-format", "--branch", name]) !== null && tryGit(cwd, ["check-ref-format", `refs/heads/${name}`]) !== null;
 }
 
 export function removeWorktree(cwd: string, dir: string): void {

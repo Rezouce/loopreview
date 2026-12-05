@@ -207,8 +207,21 @@ describe("lr split", () => {
     repo.git("worktree", "add", "-q", elsewhere, "a");
     const before = repo.git("rev-parse", "a").trim();
     const busy = await lr("split", "--base", "main", "--head", "feature", "--plan", one("a"), "--force");
-    expect(busy.err).toContain("a is checked out in a worktree");
+    expect(busy.err).toContain("a is in use in a worktree");
     expect(repo.git("rev-parse", "a").trim()).toBe(before);
+    repo.git("worktree", "remove", "--force", elsewhere);
+
+    // A branch being rebased in a worktree, which git shows as detached there.
+    repo.git("branch", "b", "main");
+    repo.git("worktree", "add", "-q", elsewhere, "b");
+    writeFileSync(join(elsewhere, "b.txt"), "b\n");
+    repo.git("-C", elsewhere, "add", "b.txt");
+    repo.git("-C", elsewhere, "commit", "-q", "-m", "B");
+    expect(() => repo.git("-C", elsewhere, "rebase", "-q", "--exec", "exit 1", "HEAD~1")).toThrow();
+    const rebased = repo.git("rev-parse", "b").trim();
+    expect((await lr("split", "--base", "main", "--head", "feature", "--plan", one("b"), "--force")).err).toContain("b is in use in a worktree");
+    expect(repo.git("rev-parse", "b").trim()).toBe(rebased);
+    repo.git("-C", elsewhere, "rebase", "--abort");
     repo.git("worktree", "remove", "--force", elsewhere);
   });
 
@@ -524,12 +537,35 @@ describe("lr split", () => {
     expect(treeOf("a")).toBe(treeOf("feature"));
   });
 
+  it("keeps a submodule change whatever the repository or the user set to hide or expand it", async () => {
+    repo = makeRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.write(".gitmodules", '[submodule "lib"]\n\tpath = lib\n\turl = ./lib\n\tignore = all\n');
+    repo.write("a.txt", "one\n");
+    const first = repo.commit("Base");
+    repo.git("update-index", "--add", "--cacheinfo", `160000,${first},lib`);
+    repo.git("commit", "-q", "-m", "Add lib");
+    repo.git("checkout", "-q", "-b", "feature");
+    repo.git("update-index", "--cacheinfo", `160000,${repo.git("rev-parse", "HEAD").trim()},lib`);
+    repo.write("a.txt", "two\n");
+    repo.git("add", "a.txt");
+    repo.git("commit", "-q", "-m", "Move lib");
+    repo.git("config", "diff.ignoreSubmodules", "all");
+    repo.git("config", "diff.submodule", "log");
+    const { changes: all, headSha } = await changes();
+    expect(all.map((c) => c.file).sort()).toEqual(["a.txt", "lib"]);
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "All", changes: all.map((c) => c.id) }]))).code).toBe(0);
+    expect(treeOf("a")).toBe(treeOf("feature"));
+  });
+
   it("refuses a branch name git does not allow, and leaves no index behind", async () => {
     setUp();
     const { changes: all, headSha } = await changes();
     const ids = all.map((c) => c.id);
     const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "bad..name", title: "Bad", changes: ids }]));
     expect(refused.err).toContain('"bad..name" is not a valid branch name.');
+    // check-ref-format --branch alone reads @{-1} as the branch checked out before, and accepts it.
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "@{-1}", title: "Previous", changes: ids }]))).err).toContain('"@{-1}" is not a valid branch name.');
     expect(repo.git("for-each-ref", "--format=%(refname:short)", "refs/heads/").split("\n").filter(Boolean).sort()).toEqual(["feature", "main"]);
 
     const indexes = join(repo.dir, ".git", "loopreview", "split");

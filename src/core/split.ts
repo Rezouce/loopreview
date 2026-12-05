@@ -200,7 +200,7 @@ function branchProblems(root: string, chunks: PlanChunk[], current: Map<string, 
     if (seen.has(name)) problems.push(`Two chunks use the branch ${name}.`);
     else if (!valid) problems.push(`${where}: "${name}" is not a valid branch name.`);
     else if (keptBranch.has(name.toLowerCase())) problems.push(`${where} would replace ${keptBranch.get(name.toLowerCase())}, the branch split or its base.`);
-    else if (checkedOut.has(name.toLowerCase())) problems.push(`${where}: ${name} is checked out in a worktree; switch that worktree to another branch first.`);
+    else if (checkedOut.has(name.toLowerCase())) problems.push(`${where}: ${name} is in use in a worktree (checked out, or being rebased or bisected); move that worktree off it first.`);
     else if (clashing) problems.push(`${where}: git cannot hold both ${name} and ${clashing}; rename one of them.`);
     else if (aliasOf) problems.push(`${where}: ${name} is a symbolic ref to ${aliasOf}; pick another name.`);
     else if (!force && current.get(name)) problems.push(`${where}: the branch already exists (pass --force to replace it).`);
