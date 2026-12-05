@@ -140,23 +140,32 @@ Say when it is fine for the detailed review, or ask me to iterate.
 
 Only once the user says Acceptance is fine. Never choose the agents yourself, unless the user
 already told you which. Ask in one plain message, not with a question tool: a numbered list, one
-line per criterion, with its choices and your recommendation, so that the user answers every
-criterion at once. Then end your turn and wait for the answer.
+line per criterion that fits this project and this change, with its choices and your
+recommendation, so that the user answers every criterion at once. Then one line for the criteria
+you leave out, each with its reason. Then end your turn and wait for the answer.
 
 ```
 1. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
 2. No new bugs (bugs): Opus high, Sol high, not evaluated (recommended: Opus high)
 3. …
+Left out: Tested (the project has no tests), User experience (nothing people see changes). Name one to add it.
 ```
 
-- One line for each criterion `lr prepare` printed under "ask for each criterion", and only those:
+- The criteria are those `lr prepare` printed under "ask for each criterion", and only those:
   they come from the user's criteria files (`lr criteria` lists them again), so they may not be
   LoopReview's own.
+- Before the list, look at the project and the change, and leave out each criterion that cannot
+  find anything there: Tested when the project has no tests (no test files, no test command, no
+  test step in its CI), Documented when it has no documentation the change could touch,
+  User experience when the change touches nothing people see, Performance when no code runs on a
+  hot path or large data. Give the reason in the user's words, from what you found. When you are
+  not sure, keep the criterion in the list. A criterion left out is not evaluated unless the user
+  names it.
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
   medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
   Offer the few that fit; the user may answer anything else.
-- Recommend from what each criterion's question asks and what the change is. With LoopReview's
-  criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor
+- Recommend, for the criteria you keep, from what each criterion's question asks and what the
+  change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor
   adds `quality`, `architecture`, `approach` and `docs`; `security` for anything touching
   input, auth, files, dependencies or the network; `performance` for code on a hot path or large
   data; `ux` for anything people see (a screen, a command's output, a message).
@@ -242,7 +251,8 @@ closed.
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
-   id>` ends with the `--agent` specs of the same reviewers. The user may drop or add criteria.
+   id>` ends with the `--agent` specs of the same reviewers. Leave out, with its reason, a
+   criterion the fixes left with nothing to find (step 4). The user may drop or add criteria.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
