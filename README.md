@@ -148,10 +148,9 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
 - **Request**: the request with its link and Acceptance's verdict; what was done (as requested,
   or each deviation with why and whether it holds); the verifications, with whether they cover
-  the request (each thing it asks, and whether Acceptance saw it working), and each one's steps,
-  what to expect, and what Acceptance saw running it (passed, failed or not run, its output and
-  screenshots); the owner's contestations of Acceptance's points; the rest of the manifest
-  (diagrams, notes, files), folded. The page opens on this tab until a review has run.
+  the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
+  failed or not run, its output and screenshots); the owner's contestations of Acceptance's
+  points; the rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
   and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
   its score, criterion and problem that opens the Code where it is; the fixes of the previous

@@ -218,9 +218,8 @@ describe("the Request tab", () => {
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
     expect(html).toMatch(/Cover the request<\/span><span class="sc[^"]*"[^>]*>7<\/span><\/span><\/div>\s*<div class="vnote">Nothing checks a too long comment\. Add a test\.<\/div>/);
     expect(html.match(/class="vnote"/g)).toHaveLength(2);
-    // What the request asks, as Acceptance split it: what it saw working, and what it did not.
-    expect(html).toContain('<li class="shown"><span class="rq">✓</span><div>A reader comments under an article <span class="mut">· A reader comments under an article</span></div></li>');
-    expect(html).toContain('<li class="missing"><span class="rq">✗</span><div>A too long comment is refused <span class="mut">· no verification</span><div class="mut">Nothing tries one.</div></div></li>');
+    // The list Acceptance split the request into is its working: the page shows only its note.
+    expect(html).not.toContain("A too long comment is refused");
   });
 });
 

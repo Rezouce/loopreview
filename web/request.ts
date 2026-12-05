@@ -2,10 +2,10 @@
 // verifications with what Acceptance saw running each one. A reader knows at a glance what was
 // asked, what was done and whether it works. It is the first tab until the detailed review has run.
 
-import type { ManifestVerification, Requirement, VerificationRun } from "../src/core/model.ts";
+import type { ManifestVerification, VerificationRun } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
-import { acceptanceAgents, acceptanceStatus, ALL_CRITERIA, contextNotes, MAX_SCORE, overall, partScore, verdicts } from "../src/core/scores.ts";
+import { acceptanceStatus, ALL_CRITERIA, contextNotes, MAX_SCORE, overall, partScore, verdicts } from "../src/core/scores.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, esc } from "./util.ts";
@@ -61,16 +61,6 @@ function verificationHTML(x: ManifestVerification, v: ManifestView, run: Verific
     ${evidence}</div>`;
 }
 
-/** What the request asks, as Acceptance split it: each thing, the verification that shows it, and whether Acceptance saw it working. */
-function requirementsHTML(reqs: Requirement[], shows: Map<string, string>): string {
-  if (!reqs.length) return "";
-  const row = (q: Requirement) => {
-    const by = q.verification ? (shows.get(q.verification) ?? q.verification) : "no verification";
-    return `<li class="${q.shown ? "shown" : "missing"}"><span class="rq">${q.shown ? "✓" : "✗"}</span><div>${rich(q.asks)} <span class="mut">· ${rich(by)}</span>${q.shown || !q.note ? "" : `<div class="mut">${rich(q.note)}</div>`}</div></li>`;
-  };
-  return `<ul class="reqs">${reqs.map(row).join("")}</ul>`;
-}
-
 /** The verifications: whether they cover the request, then each one with its run. */
 function verificationsCard(data: PageData, v: ManifestView): string {
   const e = data.view.evaluation;
@@ -83,11 +73,8 @@ function verificationsCard(data: PageData, v: ManifestView): string {
   const coverage = v.notes.get("coverage:request") ?? [];
   const cscore = partScore(coverage, ALL_CRITERIA);
   const gap = cscore !== null && cscore < MAX_SCORE ? coverage.map((n) => n.note).filter(Boolean) : [];
-  const reqs = acceptanceAgents(e).flatMap((a) => a.result?.requirements ?? []);
-  const shows = new Map(m.verifications.map((x) => [x.id, x.shows] as const));
   return `<section class="card"><div class="hrow"><div class="sect">Verifications</div><span class="sp"></span>${cscore !== null ? `<span class="jobv"><span class="mut">Cover the request</span>${scoreBadge(coverage)}</span>` : ""}</div>
     ${gap.length ? `<div class="vnote">${gap.map(rich).join("<br>")}</div>` : ""}
-    ${requirementsHTML(reqs, shows)}
     <div class="proofs">${m.verifications.map((x) => verificationHTML(x, v, runs.get(x.id), waiting)).join("")}</div></section>`;
 }
 

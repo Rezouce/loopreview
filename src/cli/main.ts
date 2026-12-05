@@ -8,7 +8,7 @@ import { readConfig, writeConfig } from "../core/config.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, contextNotes, evalStatus, findings, acceptanceAgents, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, contextNotes, evalStatus, findings, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
@@ -206,9 +206,6 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
         const run = t.item.startsWith("verification:") ? runs.get(t.item.slice("verification:".length)) : undefined;
         const kind = t.item.startsWith("deviation:") ? "Deviation: " : "";
         out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
-        if (t.item === "coverage:request")
-          for (const q of acceptanceAgents(e).flatMap((a) => a.result?.requirements ?? []))
-            out(`        ${q.shown ? "✓" : "✗"} ${q.asks}${q.verification ? ` (${q.verification})` : " (no verification)"}${q.shown ? "" : `: ${q.note}`}\n`);
       }
       const answered = (e.responses ?? []).filter((r) => r.contest && r.point.criterion === ACCEPTANCE);
       if (answered.length) {
