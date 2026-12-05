@@ -52,7 +52,6 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Is each part easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, part by part.
 - Names say what things are; functions do one thing and stay short; comments explain why, not what.
-- No duplication of code that already exists in the project (search for it).
 - The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
 - Run the project's linters and type checker when it has them.
 - Do not score a part low for a style nit alone.`,
@@ -66,7 +65,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Learn how the project is organised before judging: its folders, the modules around the change, its design docs and decision records, the manifest's diagrams.
 - Each new piece of code sits in the module whose job it is. A module does not take on a second job.
 - Dependencies follow the project's layers: the core does not import the interface, a library does not import the app. No cycle appears between modules.
-- The change solves a known problem the way the project already does, or the manifest says why it does not. A second way of doing the same thing scores low.
+- Each concern the project already handles one way (errors, configuration, storage, commands) is handled the same way here, or the manifest says why not. A second pattern for one concern scores low.
 - A module exposes what its callers need, not its internals.
 - Score by what the structure makes harder later. A misplaced helper is minor. A dependency in the wrong direction or a second pattern for one problem scores low. Say where the code should go.`,
   },
@@ -99,7 +98,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     judges: ["note", "file"],
     question: "Does the change break something that used to work, inside or outside the repository?",
     guide: `Look for what worked on the base and may not work any more, for users inside the repository and outside it.
-- Inside: find every caller of what changed (search the repository): signatures, behaviour, defaults, removed code. Run the whole test suite and the build. When something fails, run it on the base too, in a second worktree, to tell a regression from an old failure.
+- Inside: find every caller of what changed (search the repository): signatures, behaviour, defaults, removed code. Run the whole test suite and the build. When something fails, check out the base in your checkout and run it again, to tell a regression from an old failure; then check out the head again.
 - Outside: some users are not in the repository, so a search finds none. A changed thing has such users when it is documented (README, help, changelog), exported by the package's entry point, read from outside (command-line arguments, environment variables, configuration files), written to disk or a database and read back later, or served over the network (routes, messages, webhooks). Changing one is a regression unless the request asks for it or the manifest declares it.
 - Stored data: what the base wrote, the new code must still read. A schema or format change needs a migration: check that it loses no data and, when the project undoes migrations, that it can be undone. When the project runs several versions at once during a deploy, check that the base's code still works on the new schema.
 - A removal the request asks for is not a regression; an unasked one is.
