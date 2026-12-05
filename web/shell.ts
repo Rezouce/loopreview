@@ -44,7 +44,7 @@ export function scoreFiles(view: EvaluationView, lens: Lens): Scored[] {
   });
 }
 
-export type Tab = "request" | "review" | "code";
+export type Tab = "request" | "review" | "code" | "split";
 
 /** The tab an address without one shows: the Request until the detailed review has started, then the Review. */
 export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "request" : "review");
@@ -70,7 +70,7 @@ export function pageHead(data: PageData, tab: Tab): string {
       <div class="hrow wrap"><h1><span class="br">${esc(e.head)}</span> <span class="mut">→</span> <span class="br">${esc(e.base)}</span></h1><span class="sp"></span>
         <span class="mut">${plural(view.commits.length, "commit")} · ${plural(view.files.length, "file")} · <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · ${esc(e.createdBy)}, ${ago(e.createdAt)}</span></div>
       <nav class="tabs" aria-label="Evaluation tabs">
-        ${link("request", "Request")}${link("review", "Review", reviewState(data))}${link("code", "Code")}
+        ${link("request", "Request")}${link("review", "Review", reviewState(data))}${link("code", "Code")}${data.split ? link("split", "Split", ` <span class="cnt">${data.split.chunks.length}</span>`) : ""}
       </nav>
     </div>`;
 }
