@@ -107,6 +107,40 @@ When you ask for another round:
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
    Acceptance does not run again a verification that passed and did not change.
 
+## Split: one branch, several pull requests
+
+A branch that does several things, or a lot of one thing, is hard to review in one pull request.
+When the user asks for the pull request, the owner proposes a split into **chunks**: each about
+one thing, each mergeable on its own (the base plus the chunk builds and passes its tests). Small
+is better, under 50 changed lines is fine, but not at the cost of a pile of pull requests: the
+owner looks for the best compromise between their number, their size and how easily each reads.
+
+1. `lr split` lists the branch's changes against the base, numbered C1, C2…: a hunk each, or a
+   whole file when it cannot be cut (added, deleted, renamed, binary).
+2. The owner groups them into chunks in a plan, and shows it to the user, who may change it. A
+   change may sit in two independent chunks when that reads better: git merges the same change
+   twice cleanly.
+3. `lr split --plan <file>` makes one branch per chunk, with one commit each, from the merge
+   base. A chunk that cannot stand without another one comes `after` it: its branch starts from
+   that chunk's branch, and its pull request targets it instead of the base. The branch itself
+   stays as it is.
+4. The owner runs the project's checks on each branch alone, moves or shares the changes a chunk
+   misses, then pushes the branches and opens one pull request per chunk.
+5. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
+   BRANCH` prints the split for each description: every pull request, each under the one it
+   comes after, this one marked.
+
+The evaluation page of the split head gets a **Split** tab: each chunk with its pull
+request, the branch it targets, its changes (linked to the Code) and the worst score of the code
+it holds, each under the one it comes after.
+
+`lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
+after it, or makes chunks depend on each other in a circle, and makes no branch then. It never
+replaces the branch split, its base or a branch checked out in a worktree, and moves all the
+branches at once or none. It also checks that all the changes together give back the branch, to
+the byte. `--link` and `--markdown` work on the split branch or on one of its chunks. `lr help
+split` gives the plan's format.
+
 ## What the owner provides: the manifest
 
 Code alone does not show everything there is to judge. Every evaluation needs a manifest from the
@@ -168,6 +202,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
   unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden (a line says how
   many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
+- **Split**, once the head is split: each chunk with its pull request, its target, its
+  changes and the worst score of its code, each under the one it comes after.
 
 ## For agents
 
@@ -197,6 +233,10 @@ lr page 3 --open                          # write #3's page again and open it
 lr list                                   # the evaluations of this repository
 lr show 3                                 # Acceptance, then the scores and findings of #3, worst first (--json for the data)
 lr show 3 --markdown                      # the same as a pull request description
+lr split                                  # the branch's changes, numbered, to group into chunks
+lr split --plan plan.json                 # one branch per chunk of the plan (lr help split)
+lr split --link split/a=URL --markdown --chunk split/a
+                                          # record a pull request; the split for its description
 ```
 
 `lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations and the page.
@@ -236,10 +276,10 @@ npm run dev       # continuous build
 npm run check     # types, tests, build
 ```
 
-- `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page.
+- `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page, the split into pull requests.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
-  `request.ts` (Request), `review.ts` (Review), `code.ts` (Code), `shell.ts` (what the tabs
+  `request.ts` (Request), `review.ts` (Review), `code.ts` (Code), `split.ts` (Split), `shell.ts` (what the tabs
   share), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).
