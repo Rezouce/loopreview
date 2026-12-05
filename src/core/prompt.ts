@@ -411,6 +411,8 @@ function handInSection(criteria: CriterionId[], resultFile: string, submit: stri
 ${JSON.stringify(resultSchema(criteria))}
 \`\`\`
 
+In a JSON string, write a backslash as \`\\\\\` (a Windows path \`C:\\Users\` is written \`"C:\\\\Users"\`) and a line break as \`\\n\`.
+
 From your reviewer checkout, run \`${submit}\`. It checks the result: when it says what is missing or wrong, fix the file
 and run it again, until it takes it. Then end with one line saying it is handed in.`,
   );
@@ -512,16 +514,175 @@ const clampScore = (v: unknown): number | null => (typeof v === "number" && Numb
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
 
-/** Finds the JSON object in an agent's last message: the whole text, or a fenced ```json block, or the outermost braces. */
-export function extractJson(text: string): unknown {
-  const tries = [text, /```(?:json)?\s*\n([\s\S]*?)\n```/.exec(text)?.[1], text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)];
-  for (const t of tries) {
-    if (!t?.trim()) continue;
-    try {
-      return JSON.parse(t);
-    } catch {}
+const JSON_ESCAPES = new Set(['"', "\\", "/", "b", "f", "n", "r", "t"]);
+const CONTROL_ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
+/** A drive written with one backslash (`C:\`, not `C:\\`), at the start of a word. */
+const RAW_DRIVE = /(?:^|[^A-Za-z0-9])[A-Za-z]:\\(?!\\)/;
+
+/**
+ * Repairs what agents most often get wrong in a JSON string: a backslash of a Windows path left unescaped
+ * (`"C:\Users\me"`), and a raw line break or tab copied from a command's output. The rule, inside strings only:
+ *
+ * - `\\` and `\"` keep their JSON meaning.
+ * - In a word (a run of characters without spaces) that holds a drive written with one backslash, like
+ *   `C:\Users\me\new`, every other backslash is literal: the agent did not escape that path, so `\n` there is
+ *   part of a name, not a line break.
+ * - Elsewhere, the other valid escapes (`\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\u` and four hex digits) keep their
+ *   meaning, and a backslash before anything else is literal (`src\core` reads `src\core`).
+ * - Raw control characters are escaped.
+ *
+ * A relative path such as `src\new.ts` still reads `\n` as a line break: nothing tells it apart from text, which
+ * is why the prompt asks agents to double every backslash. Returns the repaired text and, for each of its
+ * characters, its index in `text`.
+ */
+export function repairJson(text: string): { text: string; origin: number[] } {
+  let out = "";
+  const origin: number[] = [];
+  const push = (s: string, at: number) => {
+    out += s;
+    for (let k = 0; k < s.length; k++) origin.push(at);
+  };
+  let start = -1; // where the current string's content starts, or -1 outside strings
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (start < 0) {
+      if (c === '"') start = i + 1;
+      push(c, i);
+    } else if (c === "\\") {
+      const next = text[i + 1] ?? "";
+      let valid = JSON_ESCAPES.has(next) || (next === "u" && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6)));
+      if (valid && next !== "\\" && next !== '"') {
+        const word = /\S*$/.exec(text.slice(start, i))![0];
+        if (RAW_DRIVE.test(word + text.slice(i, i + 2))) valid = false;
+      }
+      if (valid) {
+        push(c, i);
+        push(next, i + 1);
+        i++;
+      } else push("\\\\", i);
+    } else if (c === '"') {
+      start = -1;
+      push(c, i);
+    } else if (c < " ") push(CONTROL_ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`, i);
+    else push(c, i);
   }
-  throw new Error("The agent's answer holds no JSON.");
+  return { text: out, origin };
+}
+
+class JsonStop extends Error {
+  constructor(
+    message: string,
+    readonly at: number,
+  ) {
+    super(message);
+  }
+}
+
+/** Where `text` stops being valid JSON, and why; null when it is valid. JSON.parse does not always say where. */
+export function jsonError(text: string): { at: number; message: string } | null {
+  let i = 0;
+  const found = (what: string) => (i < text.length ? `expected ${what}, found ${JSON.stringify(text[i])}` : "the JSON ends too early");
+  const fail = (message: string): never => {
+    throw new JsonStop(message, i);
+  };
+  const ws = () => {
+    while (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r") i++;
+  };
+  const string = () => {
+    i++;
+    for (;;) {
+      const c = text[i];
+      if (c === undefined) fail("a string is not closed");
+      if (c === '"') return void i++;
+      if (c! < " ") fail("a string holds a raw line break or control character: write it as \\n");
+      if (c !== "\\") {
+        i++;
+        continue;
+      }
+      const next = text[i + 1] ?? "";
+      if (next === "u" ? !/^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6)) : !JSON_ESCAPES.has(next)) fail("invalid escape: write a backslash as \\\\");
+      i += next === "u" ? 6 : 2;
+    }
+  };
+  const value = (): void => {
+    ws();
+    const c = text[i];
+    if (c === "{" || c === "[") {
+      const close = c === "{" ? "}" : "]";
+      i++;
+      ws();
+      if (text[i] === close) return void i++;
+      for (;;) {
+        ws();
+        if (c === "{") {
+          if (text[i] !== '"') fail(found("a property name in double quotes"));
+          string();
+          ws();
+          if (text[i] !== ":") fail(found("':'"));
+          i++;
+        }
+        value();
+        ws();
+        if (text[i] === close) return void i++;
+        if (text[i] !== ",") fail(found(`',' or '${close}'`));
+        i++;
+      }
+    }
+    if (c === '"') return string();
+    const m = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(text.slice(i));
+    if (m) return void (i += m[0].length);
+    fail(found("a value"));
+  };
+  try {
+    value();
+    ws();
+    if (i < text.length) fail(`unexpected ${JSON.stringify(text[i])} after the JSON`);
+    return null;
+  } catch (err) {
+    if (err instanceof JsonStop) return { at: err.at, message: err.message };
+    throw err;
+  }
+}
+
+/** Where `index` falls in `text`, as a 1-based line and column, with that line. */
+function lineAndColumn(text: string, index: number): { line: number; column: number; source: string } {
+  const before = text.slice(0, index);
+  const line = before.split("\n").length;
+  const start = before.lastIndexOf("\n") + 1;
+  const end = text.indexOf("\n", start);
+  return { line, column: index - start + 1, source: text.slice(start, end < 0 ? undefined : end).replace(/\r$/, "") };
+}
+
+/**
+ * Finds the JSON object in an agent's last message: the whole text, or a fenced ```json block, or the outermost braces.
+ * Each is read as is, then repaired (see `repairJson`). When none parses, the error says on which line and column of
+ * `text` the JSON breaks, and why, so the agent can fix it at once.
+ */
+export function extractJson(text: string): unknown {
+  const fence = /```(?:json)?\s*\n([\s\S]*?)\n```/.exec(text);
+  const open = text.indexOf("{");
+  const tries: { body: string; offset: number; fenced?: boolean }[] = [{ body: text, offset: 0 }];
+  if (fence) tries.push({ body: fence[1]!, offset: fence.index + fence[0].indexOf(fence[1]!), fenced: true });
+  if (open >= 0) tries.push({ body: text.slice(open, text.lastIndexOf("}") + 1), offset: open });
+  let failure: { at: number; message: string; fenced: boolean } | null = null;
+  for (const { body, offset, fenced = false } of tries) {
+    if (!body.trim()) continue;
+    try {
+      return JSON.parse(body);
+    } catch {}
+    const repaired = repairJson(body);
+    try {
+      return JSON.parse(repaired.text);
+    } catch {}
+    // The error to report is the fenced block's, or else the outer braces': the likeliest to be the JSON.
+    if (failure?.fenced) continue;
+    const error = jsonError(repaired.text);
+    if (error) failure = { at: offset + (repaired.origin[error.at] ?? body.length), message: error.message, fenced };
+  }
+  if (open < 0 || !failure) throw new Error("The agent's answer holds no JSON.");
+  const { line, column, source } = lineAndColumn(text, failure.at);
+  const shown = source.length > 200 ? source.slice(Math.max(0, column - 100), column + 100) : source;
+  throw new Error(`The JSON breaks at line ${line}, column ${column}: ${failure.message}.\n  ${shown}`);
 }
 
 /** The first ten of a list, and how many more. */

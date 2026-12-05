@@ -265,6 +265,26 @@ describe("an evaluation with a manifest", () => {
     expect(readFileSync(carried, "utf8")).toBe("carried");
   });
 
+  it("takes a run whose output holds a Windows path with its backslashes not escaped", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
+    const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+    const text = JSON.stringify({ ...result, runs: [{ verification: "v1", result: "pass", output: "@OUTPUT@", media: [] }] }, null, 2);
+    const broken = text.replace('"@OUTPUT@"', String.raw`"PS C:\Users\me\new> npm test\n3 passed"`);
+    const done = evals.submit(e.id, "a1", broken);
+    expect(done.agents[0]!.result!.runs![0]!.output).toBe("PS C:\\Users\\me\\new> npm test\n3 passed");
+  });
+
+  it("says on which line the result's JSON breaks", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
+    evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
+    expect(() => evals.submit(e.id, "a1", '{\n  "summary": [],\n  "parts": [1 2]\n}')).toThrow(/not valid: The JSON breaks at line 3, column 15: expected ',' or '\]'/);
+  });
+
   it("refuses a result that scores an item twice, leaves a low score unexplained, or writes what the page reader cannot follow", () => {
     repo = featureRepo();
     repo.write("shot.png", "png");

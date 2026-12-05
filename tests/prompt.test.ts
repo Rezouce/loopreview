@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPrompt, extractJson, missingScores, parseResult, renderDiff, renderSettled, resultSchema } from "../src/core/prompt.ts";
+import { buildPrompt, extractJson, missingScores, parseResult, jsonError, renderDiff, repairJson, renderSettled, resultSchema } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA, weakAgent, type EvalFile, type Manifest, type Requirement } from "../src/core/model.ts";
 
 const files: EvalFile[] = [
@@ -66,6 +66,62 @@ describe("extractJson", () => {
     expect(extractJson('Here:\n```json\n{"a":2}\n```')).toEqual({ a: 2 });
     expect(extractJson('Result {"a":3} done')).toEqual({ a: 3 });
     expect(() => extractJson("nothing")).toThrow(/no JSON/);
+  });
+
+  it("reads a Windows path whose backslashes were not escaped", () => {
+    const raw = String.raw`{"output":"PS C:\Users\me\repo> npm test\n12 passed","file":"D:\a\b.txt"}`;
+    expect(extractJson(raw)).toEqual({ output: "PS C:\\Users\\me\\repo> npm test\n12 passed", file: "D:\\a\\b.txt" });
+    expect(extractJson("```json\n" + raw + "\n```")).toEqual(extractJson(raw));
+  });
+
+  it("keeps valid escapes as JSON reads them", () => {
+    const raw = String.raw`{"a":"C:\\Users\\me\nnext","b":"say \"hi\"\t\u00e9\/ src\core","c":"src\new.ts"}`;
+    // A backslash before a letter that is no escape is literal; a relative path cannot be told from text, so \n stays a line break.
+    expect(extractJson(raw)).toEqual({ a: "C:\\Users\\me\nnext", b: 'say "hi"\té/ src\\core', c: "src\new.ts" });
+  });
+
+  it("takes every backslash of an unescaped Windows path literally, even before n, r, t, b, f or u", () => {
+    const raw = String.raw`{"a":"cd C:\new\tmp\bin\file\users\u1234 && echo ok\ndone","b":"(D:\repo)"}`;
+    expect(extractJson(raw)).toEqual({ a: "cd C:\\new\\tmp\\bin\\file\\users\\u1234 && echo ok\ndone", b: "(D:\\repo)" });
+  });
+
+  it("escapes raw line breaks and tabs inside strings, not between them", () => {
+    expect(extractJson('{\n  "output": "line 1\nline 2\tend"\n}')).toEqual({ output: "line 1\nline 2\tend" });
+  });
+
+  it("says on which line and column the JSON breaks", () => {
+    const text = '{\n  "summary": [],\n  "parts": [}\n}';
+    expect(() => extractJson(text)).toThrow(/line 3, column 13/);
+    expect(() => extractJson(text)).toThrow(/"parts": \[}/);
+  });
+
+  it("counts the line and column from the start of the text, past a repaired backslash", () => {
+    const text = 'Here it is:\n```json\n{"a":"C:\\Users",\n "b": 1 2}\n```';
+    expect(() => extractJson(text)).toThrow(/line 4, column 9/);
+  });
+});
+
+describe("jsonError", () => {
+  it("says where and why the JSON breaks, or null", () => {
+    expect(jsonError(String.raw`{"a":[1,{"b":null}],"c":"x\\n\u00e9"}`)).toBeNull();
+    expect(jsonError('{"a":1 "b":2}')).toEqual({ at: 7, message: `expected ',' or '}', found "\\""` });
+    expect(jsonError(String.raw`{"a":"C:\Users"}`)?.message).toMatch(/invalid escape/);
+    expect(jsonError('{"a":"x\ny"}')?.message).toMatch(/raw line break/);
+    expect(jsonError('{"a":[1,2')).toEqual({ at: 9, message: "the JSON ends too early" });
+    expect(jsonError('{"a":1} x')?.message).toMatch(/after the JSON/);
+  });
+});
+
+describe("repairJson", () => {
+  it("leaves valid JSON as it is", () => {
+    const text = JSON.stringify({ a: "C:\\Users\\me", b: 'q"\n\t\u0001' });
+    expect(repairJson(text).text).toBe(text);
+  });
+
+  it("maps each repaired character back to the original text", () => {
+    const { text, origin } = repairJson('"a\\Ub"');
+    expect(text).toBe('"a\\\\Ub"');
+    expect(origin).toEqual([0, 1, 2, 2, 3, 4, 5]);
   });
 });
 
