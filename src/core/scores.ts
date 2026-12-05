@@ -198,7 +198,9 @@ export interface ReviewPoints {
 export function reviewPoints(e: Evaluation): ReviewPoints {
   const all = findings(e);
   const judged = verdicts(e);
+  // Acceptance's points are on the Request tab: the Review lists only the criteria's.
   const notFixed: ReviewPoint[] = (e.responses ?? []).flatMap((r) => {
+    if (r.point.criterion === ACCEPTANCE) return [];
     const v = (judged.get(r.finding) ?? []).filter((x) => x.verdict === "not_fixed");
     if (!v.length) return [];
     const p = r.point;

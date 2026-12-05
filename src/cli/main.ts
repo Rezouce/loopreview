@@ -223,7 +223,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
     const { toFix, minor, contested } = reviewPoints(e);
     out.push(
       "### Review\n\n| Criterion | Score | Summary |\n| --- | --- | --- |\n" +
-        asked.map((c) => `| ${c.name} | ${scores[c.id] ?? "–"}/10 | ${(criterionSummary(e, c.id) ?? "").replace(/\|/g, "\|")} |`).join("\n") +
+        asked.map((c) => `| ${c.name} | ${scores[c.id] ?? "–"}/10 | ${(criterionSummary(e, c.id) ?? "").replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|")} |`).join("\n") +
         `\n\n${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}` +
         toFix.map((f) => `\n- ${f.score}/10 ${f.title}`).join(""),
     );

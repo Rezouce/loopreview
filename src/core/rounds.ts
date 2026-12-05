@@ -71,10 +71,12 @@ export function openPoints(prev: Evaluation, rulings: Rulings, where: Where): Op
     reason: "finding",
   }));
   // Acceptance scores its items again each round: its own score says whether a point it made still holds.
-  const accepting = acceptancePoints(prev).map((point): OpenPoint => {
+  // A contestation the user accepted closes the point for this round; Acceptance's next score says whether it comes back.
+  const accepting = acceptancePoints(prev).flatMap((point): OpenPoint[] => {
     const r = responses.find((x) => x.finding === point.id);
+    if (r?.contest && rulings.accepted.includes(r.contest)) return [];
     const declined = !!r?.contest && rulings.declined.includes(r.contest);
-    return { point, reason: declined ? "declined" : "finding", objection: r ? objection(judged.get(r.finding) ?? []) : undefined };
+    return [{ point, reason: declined ? "declined" : "finding", objection: r ? objection(judged.get(r.finding) ?? []) : undefined }];
   });
   const answered = responses
     .filter((r) => !ACCEPTANCE_POINT.test(r.finding))

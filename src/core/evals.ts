@@ -522,7 +522,10 @@ ${formatIssues(issues)}`);
         if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new LrError(`The run of ${run.verification} gives a file outside your checkout: ${p}. Save screenshots under .lr-runs/ in it.`);
         const st = statSync(source, { bigint: true });
         if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
-        const name = `${agent}-run-${++n}-${basename(source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "media"}`;
+        // The runs carried from the previous round keep their names in the same folder: a new one takes the next free number.
+        const base = basename(source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "media";
+        let name = `${agent}-run-${++n}-${base}`;
+        while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
         mkdirSync(this.filesDir(id), { recursive: true });
         writeFileSync(join(this.filesDir(id), name), readAttachment({ path: p, source, dev: st.dev, ino: st.ino }));
         return name;

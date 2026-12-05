@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { ManifestResponse } from "../src/core/model.ts";
-import { verdicts } from "../src/core/scores.ts";
+import { reviewPoints, verdicts } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -147,6 +147,8 @@ describe("rounds", () => {
     expect(prompts[0]).toContain("- `verdicts`: one entry per response listed above for your criteria (coverage:request → acceptance, verification:doubles → acceptance).");
     expect(prompts[0]).toContain("The owner agrees with the problem but not with the proposed fix, and fixed it another way:");
     expect(prompts[1]).toContain(`for your criteria (${found} → bugs)`);
+    // A fix Acceptance did not accept stays on the Request tab, not among the Review's points to fix.
+    expect(reviewPoints(evals.get(second.id)).toFix.map((f) => f.id)).toEqual([`${second.id}.a2.1`]);
 
     // A disagreement is not closed: the owner answers it again, and sees what the reviewer answered.
     expect(() => round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "x" }, { finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }])).toThrow(
@@ -174,6 +176,9 @@ describe("rounds", () => {
     );
     expect(fourth.settled).toMatchObject([{ evaluation: third.id, contest: "C3", point: { id: found } }]);
     expect(() => round([], [], ["C9"])).toThrow(/has no contestation C9/);
+    // Accepted by the user, a contestation of Acceptance's point needs no answer in the next round either.
+    const contests = third.responses!.flatMap((r) => (r.contest ? [r.contest] : []));
+    expect(() => round([{ finding: `${third.id}.a2.1`, status: "fixed", text: "x" }], [], contests)).not.toThrow();
   });
 
   it("let the manifest hold as many responses as there are points", async () => {

@@ -190,7 +190,8 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   if (isObj(raw.request)) {
     const rm = r.str(raw.request, "media", "request") || null;
     if (rm && !media.some((x) => x.id === rm)) r.fail("request.media", `no media has the id "${rm}"`);
-    request = { text: r.plain(raw.request, "text", "request", { required: true, max: REQUEST_MAX }), link: r.str(raw.request, "link", "request", { max: 500 }) || null, media: rm };
+    // Quoted as it was asked, like agreed: not checked for plain English.
+    request = { text: r.str(raw.request, "text", "request", { required: true, max: REQUEST_MAX }), link: r.str(raw.request, "link", "request", { max: 500 }) || null, media: rm };
   } else if (raw.request !== undefined && raw.request !== null) r.fail("request", "must be { text, link, media }");
   // A manifest with a task already hears that it is now the request.
   else if (raw.task === undefined) r.fail("request", "is required: { text, link }, the request the change answers, as it was made");

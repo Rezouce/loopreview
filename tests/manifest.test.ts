@@ -90,6 +90,8 @@ describe("validateManifest", () => {
       "deviations[0].why is longer than 160 characters: the page is read at a glance, say it shorter",
     ]);
     expect(issues({ request: { text: "x".repeat(401) } })).toEqual(["request.text is longer than 400 characters"]);
+    // The request is quoted as it was asked: an issue number or a file name is kept.
+    expect(issues({ request: { text: "Fix #42 in src/cache.ts, see P1." } })).toEqual([]);
     expect(issues({ verifications: [{ shows: "It works", how: "x".repeat(601), expect: "Passes" }] })).toEqual(["verifications[0].how is longer than 600 characters"]);
     const m = validateManifest(full).manifest!;
     const text = renderManifest(m, "/f");
