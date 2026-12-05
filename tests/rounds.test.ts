@@ -1,4 +1,6 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
@@ -190,5 +192,41 @@ describe("rounds", () => {
     writeFileSync(`${repo.dir}/m.json`, JSON.stringify({ ...MANIFEST, responses: [...responses, responses[0]] }));
     expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(1);
     expect(out).toContain('"1.a1.1" is answered twice');
+  });
+  it("keep Acceptance's checkout for all the rounds of a branch, with what it installed", () => {
+    repo = featureRepo();
+    repo.write(".gitignore", "deps/\n");
+    repo.commit("Ignore the dependencies");
+    const evals = new Evals(repo.dir);
+    const only = [{ runner: "claude" as const, criteria: ["acceptance"] }];
+    const round = (responses: ManifestResponse[] = [], fresh = false) =>
+      evals.create({ base: "main", head: "feature", agents: only, createdBy: "me", manifest: { ...MANIFEST, responses }, fresh });
+    const first = round();
+    const [r1] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    expect(r1!.checkout.endsWith(`${first.id}-acceptance`)).toBe(true);
+    mkdirSync(join(r1!.checkout, "deps"));
+    writeFileSync(join(r1!.checkout, "deps", "kept.txt"), "installed");
+    mkdirSync(join(r1!.checkout, ".lr-runs"));
+    writeFileSync(join(r1!.checkout, ".lr-runs", "old.png"), "png");
+    evals.submit(first.id, "a1", JSON.stringify(fakeResult(readFileSync(r1!.prompt, "utf8"), ["acceptance"])));
+    evals.sweep();
+    expect(existsSync(r1!.checkout)).toBe(true);
+
+    // The next round, at a new commit: the same checkout moves to it, keeping what git ignores.
+    repo.write("src/a.ts", "export const a = 3;\n");
+    repo.commit("Fix");
+    const second = round([{ finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }]);
+    const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
+    expect(r2).toMatchObject({ checkout: r1!.checkout, reused: true });
+    expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: r2!.checkout, encoding: "utf8" }).trim()).toBe(second.headSha);
+    expect(readFileSync(join(r2!.checkout, "deps", "kept.txt"), "utf8")).toBe("installed");
+    expect(existsSync(join(r2!.checkout, ".lr-runs"))).toBe(false);
+    expect(readFileSync(r2!.prompt, "utf8")).toContain("Your checkout is the previous round's, moved to this commit");
+
+    // A fresh analysis starts new rounds: the old checkout goes.
+    evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
+    round([], true);
+    evals.sweep();
+    expect(existsSync(r1!.checkout)).toBe(false);
   });
 });

@@ -228,7 +228,10 @@ closed.
 
 ## 7. A next round, when the user asks for one
 
-1. **The agents.** Acceptance runs first again, with the same agent (step 3); the detailed
+1. **The agents.** Acceptance runs first again, with the same agent (step 3). When your harness
+   can send a new message to the previous round's Acceptance subagent (Claude Code: `SendMessage`
+   to its id), continue it with its new prompt instead of launching a new one: it knows the branch
+   and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
    id>` ends with the `--agent` specs of the same reviewers. The user may drop or add criteria.

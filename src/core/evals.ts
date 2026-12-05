@@ -89,8 +89,10 @@ function readAttachment(a: Attachment): Buffer {
 /** Where a reviewer works, what it reads and where it writes its result. */
 export interface Reviewer {
   agent: string;
-  /** Its own checkout of the head, removed once it handed in its result. */
+  /** Its own checkout of the head, removed once it handed in its result; Acceptance keeps one for all the rounds of a branch. */
   checkout: string;
+  /** The checkout of an earlier round, moved to this one's commit. */
+  reused?: boolean;
   prompt: string;
   result: string;
 }
@@ -407,12 +409,21 @@ ${formatIssues(issues)}`);
     return this.get(id);
   }
 
-  reviewer = (id: number, agent: string): Reviewer => ({
-    agent,
-    checkout: join(this.worktrees(), `${id}-${agent}`),
+  /** The first evaluation of a branch's rounds: Acceptance keeps one checkout from it on. */
+  private roundsStart(e: Evaluation): number {
+    return this.history(e.head, e.base, e.id + 1)[0]?.id ?? e.id;
+  }
+
+  reviewer = (id: number, agent: string): Reviewer => {
+    const e = this.get(id);
+    const acceptance = e.agents.find((a) => a.id === agent)?.criteria.includes(ACCEPTANCE);
+    return {
+      agent,
+      checkout: join(this.worktrees(), acceptance ? `${this.roundsStart(e)}-acceptance` : `${id}-${agent}`),
     prompt: join(this.evalDir(id), "agents", `${agent}.prompt.md`),
-    result: join(this.evalDir(id), "agents", `${agent}.result.json`),
-  });
+      result: join(this.evalDir(id), "agents", `${agent}.result.json`),
+    };
+  };
 
   /**
    * Gets the reviewers that did not hand in their result ready: a checkout of the head each, and
@@ -435,7 +446,14 @@ ${formatIssues(issues)}`);
             const repo = g.repoIdentity(r.checkout);
             valid = realpathSync(repo.root) === realpathSync(r.checkout) &&
               realpathSync(repo.common) === realpathSync(this.common) &&
-              g.currentBranch(r.checkout) === null && g.revParse(r.checkout, "HEAD") === e.headSha;
+              g.currentBranch(r.checkout) === null;
+            // Acceptance's checkout of an earlier round moves to this one's commit, keeping what it installed.
+            if (valid && g.revParse(r.checkout, "HEAD") !== e.headSha) {
+              if (a.criteria.includes(ACCEPTANCE)) {
+                g.moveWorktree(r.checkout, e.headSha);
+                r.reused = true;
+              } else valid = false;
+            }
           } catch (err) {
             if (!(err instanceof g.GitError)) throw err;
           }
@@ -447,7 +465,7 @@ ${formatIssues(issues)}`);
             throw new LrError(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
           }
         }
-        const prompt = buildPrompt(e, a, files, commits, { filesDir: this.filesDir(id), prior, checkout: r.checkout, resultFile: r.result, submit: submit(a.id) });
+        const prompt = buildPrompt(e, a, files, commits, { filesDir: this.filesDir(id), prior, checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reused: r.reused });
         writeFileSync(r.prompt, prompt);
         return r;
       });
@@ -509,14 +527,22 @@ ${formatIssues(issues)}`);
 
   /**
    * Removes the checkouts of the reviewers that handed in their result, but the one lr runs in
-   * (a reviewer runs lr submit from its checkout: a later owner command removes it).
+   * (a reviewer runs lr submit from its checkout: a later owner command removes it). Acceptance's
+   * lasts while its rounds are the branch's latest.
    */
   sweep(): void {
     if (!existsSync(this.worktrees())) return;
     for (const name of readdirSync(this.worktrees())) {
-      const m = /^(\d+)-(a\d+)$/.exec(name);
       const dir = join(this.worktrees(), name);
-      if (!m || resolve(dir) === resolve(this.root)) continue;
+      if (resolve(dir) === resolve(this.root)) continue;
+      const kept = /^(\d+)-acceptance$/.exec(name);
+      if (kept) {
+        const start = this.find(Number(kept[1]));
+        if (!start || this.history(start.head, start.base, Number.MAX_SAFE_INTEGER)[0]?.id !== start.id) g.removeWorktree(this.root, dir);
+        continue;
+      }
+      const m = /^(\d+)-(a\d+)$/.exec(name);
+      if (!m) continue;
       const a = this.find(Number(m[1]))?.agents.find((x) => x.id === m[2]);
       if (!a || a.status === "done") g.removeWorktree(this.root, dir);
     }
