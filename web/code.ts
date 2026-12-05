@@ -42,13 +42,16 @@ export interface Focus {
   next: string | null;
 }
 
-/** Where a finding sits in the Review tab's lists, among those the Code tab can show. */
+/** Where a finding sits in the Review tab's lists, counted as the Review tab counts them; Previous and Next skip
+ * the points about the whole change, which the Code tab cannot show. */
 export function focusOf(e: Evaluation, id: string): Focus | null {
   const { toFix, minor } = reviewPoints(e);
   for (const [list, label] of [[toFix, "to fix"], [minor, "minor"]] as const) {
-    const ids = list.filter((p) => p.part).map((p) => p.id);
-    const i = ids.indexOf(id);
-    if (i >= 0) return { id, place: `${i + 1} of ${ids.length} ${label}`, prev: ids[i - 1] ?? null, next: ids[i + 1] ?? null };
+    const i = list.findIndex((p) => p.id === id);
+    if (i < 0) continue;
+    const prev = list.slice(0, i).reverse().find((p) => p.part)?.id ?? null;
+    const next = list.slice(i + 1).find((p) => p.part)?.id ?? null;
+    return { id, place: `${i + 1} of ${list.length} ${label}`, prev, next };
   }
   return null;
 }

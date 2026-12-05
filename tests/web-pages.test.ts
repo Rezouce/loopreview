@@ -141,11 +141,12 @@ describe("the Review tab", () => {
     expect(agentsLine({ agents: [one] } as Evaluation)).toBe("1 agent · Claude Code · opus · reasoning low");
   });
 
-  it("moves from one point to the next in the order of the Review tab", () => {
-    const e = evaluation([{ score: 4 }, { score: 2 }, { score: 6, part: null }, { score: 9 }]);
-    expect(focusOf(e, "2.a1.2")).toEqual({ id: "2.a1.2", place: "1 of 2 to fix", prev: null, next: "2.a1.1" });
-    expect(focusOf(e, "2.a1.1")).toMatchObject({ place: "2 of 2 to fix", prev: "2.a1.2", next: null });
-    expect(focusOf(e, "2.a1.4")).toMatchObject({ place: "1 of 1 minor" });
+  it("moves from one point to the next in the order of the Review tab, counted as the Review tab counts them", () => {
+    const e = evaluation([{ score: 4 }, { score: 2 }, { score: 3, part: null }, { score: 6 }, { score: 9 }]);
+    expect(focusOf(e, "2.a1.2")).toEqual({ id: "2.a1.2", place: "1 of 4 to fix", prev: null, next: "2.a1.1" });
+    expect(focusOf(e, "2.a1.1")).toMatchObject({ place: "3 of 4 to fix", prev: "2.a1.2", next: "2.a1.4" });
+    expect(focusOf(e, "2.a1.4")).toMatchObject({ place: "4 of 4 to fix", prev: "2.a1.1", next: null });
+    expect(focusOf(e, "2.a1.5")).toMatchObject({ place: "1 of 1 minor" });
   });
 });
 
