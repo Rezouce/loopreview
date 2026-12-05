@@ -46,12 +46,12 @@ describe("the criteria", () => {
     expect((await lr("criteria", "init")).err).toContain("holds criteria already");
     expect(loadCriteria(repo.dir, home).criteria).toEqual(DEFAULT_CRITERIA);
 
-    // The user keeps two of them and writes their own docs.md, which comes first (no order).
+    // The user keeps two of them and adds their own. A file with no order field has order 0, so it comes before the written ones (1 to 10).
     const mine = join(home, ".loopreview", "criteria");
-    for (const id of ["quality", "architecture", "approach", "regressions", "security", "performance", "ux"]) unlinkSync(join(mine, `${id}.md`));
-    writeFileSync(join(mine, "docs.md"), DOCS);
-    expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["docs", "bugs", "tests"]);
-    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  docs         Documented: Is the change documented where users look? (judges note, file)\n`);
+    for (const id of ["quality", "architecture", "approach", "regressions", "security", "performance", "ux", "docs"]) unlinkSync(join(mine, `${id}.md`));
+    writeFileSync(join(mine, "documented.md"), DOCS);
+    expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["documented", "bugs", "tests"]);
+    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges note, file)\n`);
 
     // The repository's folder wins, whole.
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
@@ -129,6 +129,10 @@ describe("the criteria", () => {
     // A byte order mark and Windows line ends are fine.
     expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["note", "file"]);
     for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
+  });
+
+  it("give the manifest's diagrams to Architecture and Best approach only", () => {
+    expect(DEFAULT_CRITERIA.filter((c) => c.judges.includes("diagram")).map((c) => c.id)).toEqual(["architecture", "approach"]);
   });
 
   it("refuse an empty folder rather than evaluating nothing", () => {
