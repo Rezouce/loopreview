@@ -111,7 +111,7 @@ When you ask for another round:
 
 You may also ask the owner to iterate until a score ("iterate until 9"): it runs the next rounds
 on its own, with the same reviewers, and stops when Acceptance and every criterion reach the
-score with no point to fix left, after 3 rounds, or when a dispute waits for you to settle it.
+score, after 3 rounds, or when a dispute waits for you to settle it.
 
 ## What the owner provides: the manifest
 

@@ -170,9 +170,9 @@ Left out: Tested (the project has no tests), UX and accessibility (nothing peopl
 - Recommend, for the criteria you keep, from what each criterion's question asks and what the
   change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
   `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
-  `security` for anything touching
-  input, auth, files, dependencies or the network; `performance` for code on a hot path or large
-  data; `ux` for anything people see (a screen, a command's output, a message).
+  `security` for anything touching input, auth, files, dependencies or the network;
+  `performance` for code on a hot path or large data; `ux` for anything people see (a screen, a
+  command's output, a message).
 - The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
   only about what their answer leaves unclear.
 
@@ -247,7 +247,7 @@ one after the other, without stopping between them, each with Acceptance and the
 reviewers. Stop at the first of these, show the result (this step), and ask the user what to do
 next:
 
-- Acceptance and every criterion reach the score, and no point to fix is left;
+- Acceptance and every criterion reach the score (the minor findings left do not count);
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
 
