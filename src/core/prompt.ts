@@ -377,7 +377,7 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
   return `a score for each item of the owner's below, through your criteria, with a note of one sentence (required below 10: what keeps it from 10): ${questions.join("; ")}. A false claim scores low. One entry per line:\n\n${assignments.join("\n")}`;
 }
 
-function returnSection(crits: Criterion[], ids: string[], context: string, mine: OwnerResponse[]): string {
+function returnSection(crits: Criterion[], ids: string[], context: string, mine: OwnerResponse[], language: string): string {
   const verdicts = mine.length ? `one entry per response listed above for your criteria (${mine.map((r) => `${r.finding} → ${r.point.criterion}`).join(", ")}).` : "an empty list.";
   return section(
     "What to return",
@@ -387,7 +387,7 @@ function returnSection(crits: Criterion[], ids: string[], context: string, mine:
 - \`context\`: ${context}
 - \`verdicts\`: ${verdicts}
 - \`runs\`, \`requirements\` and \`unconfirmed\`: empty lists.
-Write everything in English, plainly.`,
+Write everything in ${language}, plainly.`,
   );
 }
 
@@ -451,7 +451,7 @@ ${opts.reused ? "Your checkout is the previous round's, moved to this commit: wh
 - \`unconfirmed\`: the ids of the deviations whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
 - \`runs\`: one entry per verification (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
 - \`verdicts\`: ${verdicts}
-Write everything in English, plainly.`,
+Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
     ),
     handInSection([ACCEPTANCE], resultFile, submit),
     section(
@@ -486,7 +486,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     criteriaSection(crits, others),
     scoring(true),
     WRITING,
-    returnSection(crits, ids, contextAsk(m, items, assignments), mine),
+    returnSection(crits, ids, contextAsk(m, items, assignments), mine, m?.language ?? "English"),
     handInSection(agent.criteria, resultFile, submit),
     section(
       "The diff, cut into parts",

@@ -139,6 +139,7 @@ describe("validateManifest", () => {
       responses: [],
       declined: [],
       accepted: [],
+      language: "English",
     });
     expect(upgradeManifest({ task: "Double f." } as unknown as Manifest)!.request.text).toBe("Double f.");
     expect(upgradeManifest(validateManifest(full).manifest)).toEqual(validateManifest(full).manifest);

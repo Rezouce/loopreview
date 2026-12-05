@@ -484,6 +484,8 @@ export interface Manifest {
   declined: string[];
   /** The contestations of the previous round the user accepted: closed, whatever the reviewers said. */
   accepted: string[];
+  /** The language of the user's thread, which the reviewers write in. */
+  language: string;
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */

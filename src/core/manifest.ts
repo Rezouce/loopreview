@@ -164,7 +164,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  const known = new Set(["version", "request", "deviations", "verifications", "media", "diagrams", "notes", "files", "responses", "declined", "accepted"]);
+  const known = new Set(["version", "request", "deviations", "verifications", "media", "diagrams", "notes", "files", "responses", "declined", "accepted", "language"]);
   const moved: Record<string, string> = {
     task: "is now request: { text, link }, the request as it was made (an issue, a ticket, the first prompt), not what the branch does",
     ticket: "is now request.link",
@@ -287,7 +287,8 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const accepted = contests("accepted");
   for (const c of declined.filter((x) => accepted.includes(x))) r.fail("accepted", `${c} is both declined and accepted`);
 
-  const manifest: Manifest = { version: 1, request, deviations, verifications, media, diagrams, notes, files, responses, declined, accepted };
+  const language = r.str(raw, "language", "", { max: 40 }) || "English";
+  const manifest: Manifest = { version: 1, request, deviations, verifications, media, diagrams, notes, files, responses, declined, accepted, language };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
@@ -353,7 +354,7 @@ type LegacyManifest = Partial<Manifest> & {
  */
 export function upgradeManifest(stored: Manifest | null | undefined): Manifest | null {
   if (!stored) return null;
-  if (stored.request) return { ...stored, deviations: (stored.deviations ?? []).map((d) => ({ ...d, agreed: d.agreed ?? null })), verifications: stored.verifications ?? [], accepted: stored.accepted ?? [] };
+  if (stored.request) return { ...stored, deviations: (stored.deviations ?? []).map((d) => ({ ...d, agreed: d.agreed ?? null })), verifications: stored.verifications ?? [], accepted: stored.accepted ?? [], language: stored.language ?? "English" };
   const { task, ticket, proofs, media, diagrams, notes, files, responses, declined } = stored as LegacyManifest;
   const text = typeof task === "string" ? task : task ? [task.goal, ...task.points.map((p) => `- ${p}`)].join("\n") : "";
   return {
@@ -373,5 +374,6 @@ export function upgradeManifest(stored: Manifest | null | undefined): Manifest |
     responses: responses ?? [],
     declined: declined ?? [],
     accepted: [],
+    language: "English",
   };
 }

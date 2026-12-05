@@ -33,6 +33,7 @@ not seen the code and reads the page in a minute:
   prompt, kept short, with its `link` when there is one, and a `media` picture when one came
   with it (a mockup). Not what the branch ended up doing, and not the history of the
   conversation.
+- `language`: the language the user writes in this thread ("French"): the reviewers write in it.
 - `deviations` (required, an empty list when there is none): each place where the change does
   not do what the request asks, or does more. `what` says it in one sentence; `why` gives the
   reason the reviewer will weigh (the request was wrong, a better way, what the user agreed).
@@ -262,4 +263,6 @@ closed.
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
-Create the pull request only when the user asks (or as the project's workflow says).
+Create the pull request only when the user asks (or as the project's workflow says). Its
+description starts from `lr show <latest id> --markdown`: the request, Acceptance's verdict, the
+deviations, the verifications with their runs, the review, and the screenshots to upload.

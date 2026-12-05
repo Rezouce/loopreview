@@ -32,6 +32,14 @@ describe("buildPrompt", () => {
     expect(p).toContain("`fix`: what to do instead, in one sentence");
     // The branch's attributes must not pick a diff program for the reviewer.
     expect(p).toContain(`git diff --no-ext-diff --no-textconv ${"a".repeat(10)} HEAD`);
+    expect(p).toContain("Write everything in English, plainly.");
+  });
+
+  it("has the reviewers write in the language of the user's thread", () => {
+    const manifest = { version: 1, request: { text: "Doubler f.", link: null, media: null }, deviations: [], verifications: [{ id: "v", shows: "f(2) vaut 4", how: "x", expect: "4" }], media: [], diagrams: [], notes: [], files: [], responses: [], declined: [], accepted: [], language: "French" } satisfies Manifest;
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", criteria: DEFAULT_CRITERIA, agents: [], manifest };
+    for (const criteria of [["bugs"], ["acceptance"]] as const)
+      expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: [...criteria] }, files, [])).toContain("Write everything in French, plainly.");
   });
 
   it("fences the owner's text of a closed point, so that it cannot open a section of its own", () => {
