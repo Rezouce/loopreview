@@ -333,11 +333,11 @@ one reads. Keep one pull request when the branch does one small thing.
    tab with the split.
 4. **Check each chunk alone.** In a detached checkout of each branch (`git worktree add --detach
    <dir> <branch>`), run the project's checks (build, types, tests), and what its git hooks
-   would have run (linters, formatters): the chunk's commit skips them. `lr split` never
-   replaces a branch checked out in a worktree, so detach or remove the checkouts before running
-   it again. A chunk that fails alone needs a change from another chunk: share that change,
-   move it, or make the chunk come `after` the other, and run `lr split --plan <file> --force`
-   again.
+   would have run (linters, formatters): the chunk's commit skips them. A chunk that fails
+   alone needs a change from another chunk: share that change, move it, or make the chunk come
+   `after` the other, and run `lr split --plan <file> --force` again. That moves the branches
+   but not the detached checkouts: put each one back on its branch
+   (`git -C <dir> checkout --detach <branch>`) before checking again.
 5. **Open the pull requests**, once every chunk passes: push each branch and open one pull
    request per chunk into the branch `lr split` printed, the independent ones and the first of
    each chain first. Each description says what the chunk does, the deviations from the request
