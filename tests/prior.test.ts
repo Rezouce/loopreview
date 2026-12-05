@@ -7,7 +7,7 @@ import { featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 let repo: Repo;
 afterEach(() => repo?.cleanup());
 
-const agents = [{ runner: "claude" as const, criteria: ["job"] }, { runner: "claude" as const, criteria: ["bugs"] }];
+const agents = [{ runner: "claude" as const, criteria: ["acceptance"] }, { runner: "claude" as const, criteria: ["bugs"] }];
 
 describe("earlier evaluations", () => {
   it("are given to the agents of a later evaluation of the same branch, with where each point was", async () => {
@@ -36,7 +36,7 @@ describe("earlier evaluations", () => {
     expect(prompt).toContain("- bugs 3/10: Summary of bugs.");
     expect(prompt).toContain(`- ${first.id}.a2.1 [bugs 2/10] Wrong factor (src/a.ts:4)\n  Doubles.`);
     expect(prompt).toContain("- [bugs 3/10] src/a.ts:1-5: Note on part 1.");
-    expect(prompt).toContain("- [job 6/10] proof:doubles f(2) is 4: Checked proof doubles.");
+    expect(prompt).toContain("- [acceptance 6/10] verification:doubles f of 2 gives 4: Checked verification doubles.");
     expect(evals.view(second.id).earlier.map((x) => x.id)).toEqual([first.id]);
 
     // The first evaluation of a branch has no history.

@@ -5,11 +5,11 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { EFFORTS, JOB, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
+import { EFFORTS, ACCEPTANCE, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, contextNotes, evalStatus, findings, jobStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
-import { taskItems } from "../core/manifest.ts";
+import { GOOD_SCORE, MAX_SCORE, contextNotes, evalStatus, findings, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
@@ -33,22 +33,23 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
-      its page, an HTML file to open in a browser: the task, the proofs and the manifest. Then run
-      Does the job, which checks that the change gives the result the task asks for (lr brief
-      --job); once the user says it is fine, ask which of the criteria to evaluate and with which
-      agents. It prints the criteria (see lr criteria).
-        --manifest     required: what you provide besides the code, as JSON, with at least one
-                       proof that the change works (see lr help manifest)
+      its page, an HTML file to open in a browser: the request, the deviations and the
+      verifications. Then run Acceptance, which judges the deviations, checks that the
+      verifications cover the request and runs them (lr brief --acceptance); once the user says it
+      is fine, ask which of the criteria to evaluate and with which agents. It prints the criteria
+      (see lr criteria).
+        --manifest     required: the request, the deviations from it and how to verify the
+                       change, as JSON (see lr help manifest)
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
         --fresh        a new round 1, an analysis that does not answer the previous round: only
                        when the user asks for one
 
-  lr brief <id> [--job | --agent SPEC …] [--json]
+  lr brief <id> [--acceptance | --agent SPEC …] [--json]
       Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
       checkout of the head and a prompt each. Launch one new subagent per reviewer, on its model
       and reasoning level, and give it only: Read <its prompt> and do what it says.
-      Does the job runs first, alone (--job, or --agent SPEC=job); the other criteria once it has.
-        --job          Does the job, with the user's default agent (lr config job)
+      Acceptance runs first, alone (--acceptance, or --agent SPEC=acceptance); the other criteria once it has.
+        --acceptance   Acceptance, with the user's default agent (lr config acceptance)
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. codex@high=bugs,security
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
@@ -60,15 +61,15 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
   lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
                               repository's), one Markdown file each, to edit, remove or add to.
                               The base branch's folder wins over yours; with neither, LoopReview's apply.
-  lr config [job SPEC | job --unset]
-                              The user's settings: job is the agent that runs Does the job when the
+  lr config [acceptance SPEC | acceptance --unset]
+                              The user's settings: the agent that runs Acceptance when the
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show <id> [--json]       An evaluation's verdict: Does the job with the points of the task not
-                              met, then the review: the points to fix, worst first, each with its id
-                              and fix, the minor findings, the contestations with the reviewers'
-                              verdicts, and the proofs.
+  lr show <id> [--json]       An evaluation's verdict: Acceptance with the deviations, the coverage
+                              and each verification's run, then the review: the points to fix,
+                              worst first, each with its id and fix, the minor findings, and the
+                              contestations with the reviewers' verdicts.
 
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
@@ -119,7 +120,7 @@ function readText(file: string, what: string): string {
 }
 
 function readManifest(io: Io, path: string | undefined): { manifest: unknown; manifestDir: string } {
-  if (!path) throw new LrError("Pass --manifest: a JSON file with at least one proof that the change works. Run lr help manifest for the format.");
+  if (!path) throw new LrError("Pass --manifest: a JSON file with the request, its deviations and at least one verification. Run lr help manifest for the format.");
   const file = resolve(io.cwd, path);
   const text = readText(file, "the manifest");
   try {
@@ -180,33 +181,36 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
   const notes = contextNotes(e);
-  const job = jobStatus(e);
-  const hasJob = e.criteria.some((c) => c.id === JOB);
-  if (hasJob) {
-    if (job === "none") out(`\nDoes the job: not run yet. Run it first: lr brief ${e.id} --job (or --agent RUNNER[:MODEL][@EFFORT]=job).\n`);
-    else if (job === "running") out("\nDoes the job: at work.\n");
+  const acceptance = acceptanceStatus(e);
+  const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
+  if (hasAcceptance) {
+    if (acceptance === "none") out(`\nAcceptance: not run yet. Run it first: lr brief ${e.id} --acceptance (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
+    else if (acceptance === "running") out("\nAcceptance: at work.\n");
     else {
-      const s = scores[JOB];
-      const summary = criterionSummary(e, JOB);
-      out(`\nDoes the job: ${s ?? "–"}/10${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
-      const items = e.manifest ? taskItems(e.manifest) : [];
-      for (const t of items) {
-        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === JOB);
+      const s = scores[ACCEPTANCE];
+      const summary = criterionSummary(e, ACCEPTANCE);
+      out(`\nAcceptance: ${s ?? "–"}/10${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      const runs = new Map(e.agents.flatMap((a) => a.result?.runs ?? []).map((r) => [r.verification, r] as const));
+      const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
+      for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
+        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
-        out(`${bar(low)}/10  ${t.title}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+        const run = t.item.startsWith("verification:") ? runs.get(t.item.slice("verification:".length)) : undefined;
+        const kind = t.item.startsWith("deviation:") ? "Deviation: " : "";
+        out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
     }
   }
   if (!reviewers(e).length) {
     out(
-      !hasJob || job === "done"
-        ? "\nNo detailed review yet: once the user says Does the job is fine, ask which criteria and agents to run, then lr brief.\n"
-        : "\nNo detailed review yet: it comes after Does the job.\n",
+      !hasAcceptance || acceptance === "done"
+        ? "\nNo detailed review yet: once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
+        : "\nNo detailed review yet: it comes after Acceptance.\n",
     );
   } else {
     const { toFix, minor, contested } = reviewPoints(e);
     out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
-    const asked = e.criteria.filter((c) => c.id !== JOB && reviewers(e).some((a) => a.criteria.includes(c.id)));
+    const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
     out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"}`).join(" · ")}\n`);
     for (const c of asked) {
       const s = scores[c.id];
@@ -239,15 +243,6 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
         out(`  ${r.contest!.padEnd(4)}${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
       }
       out(`The user names those they refuse when asking for the next round; the others are accepted.\n`);
-    }
-  }
-  if (!e.manifest?.proofs.length) out("\nNo verification: nothing shows that the change works.\n");
-  else {
-    out("\nVerification:\n");
-    for (const p of e.manifest.proofs) {
-      const v = notes.get(`proof:${p.id}`) ?? [];
-      const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
-      out(`${bar(low)}/10  ${p.claim}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
     }
   }
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
@@ -308,25 +303,25 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                 : e.fresh
                   ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
-              `\nShow the page to the user, then run Does the job, which checks that the change gives the result the task asks for:\n  lr brief ${e.id} --job                                (the user's default agent: lr config)\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=job   (the agent the user names)\n` +
-              `\nOnce the user says Does the job is fine, ask for each criterion whether to evaluate it and with which agent:\n` +
-              e.criteria.filter((c) => c.id !== JOB).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
+              `\nShow the page to the user, then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  lr brief ${e.id} --acceptance                                (the user's default agent: lr config)\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=acceptance   (the agent the user names)\n` +
+              `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent:\n` +
+              e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
           );
         return 0;
       }
       case "brief": {
-        const { values, positionals } = parseArgs({ args: rest, options: { agent: { type: "string", multiple: true }, job: { type: "boolean" }, json: { type: "boolean" } }, allowPositionals: true });
-        const id = idArg(positionals, "lr brief <id> [--job | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …]");
+        const { values, positionals } = parseArgs({ args: rest, options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, json: { type: "boolean" } }, allowPositionals: true });
+        const id = idArg(positionals, "lr brief <id> [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …]");
         const evals = new Evals(io.cwd);
-        if (values.job && values.agent?.length) throw new LrError("--job runs Does the job alone: give the other criteria in a later lr brief.");
-        if (values.job) {
-          const spec = readConfig(home(io)).job;
+        if (values.acceptance && values.agent?.length) throw new LrError("--acceptance runs Acceptance alone: give the other criteria in a later lr brief.");
+        if (values.acceptance) {
+          const spec = readConfig(home(io)).acceptance;
           if (!spec)
             throw new LrError(
-              `No default agent for Does the job. Ask the user which agent runs it, then lr brief ${id} --agent RUNNER[:MODEL][@EFFORT]=job; to keep it as their default: lr config job RUNNER[:MODEL][@EFFORT].`,
+              `No default agent for Acceptance. Ask the user which agent runs it, then lr brief ${id} --agent RUNNER[:MODEL][@EFFORT]=acceptance; to keep it as their default: lr config acceptance RUNNER[:MODEL][@EFFORT].`,
             );
-          evals.setAgents(id, [parseAgent(`${spec}=${JOB}`)]);
+          evals.setAgents(id, [parseAgent(`${spec}=${ACCEPTANCE}`)]);
         } else if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
         const self = io.self ?? "lr";
         const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`);
@@ -391,19 +386,19 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const { values, positionals } = parseArgs({ args: rest, options: { unset: { type: "boolean" } }, allowPositionals: true });
         const config = readConfig(home(io));
         if (!positionals.length) {
-          io.out(`job  ${config.job ?? "not set: lr brief --job asks for an agent"}  (the agent that runs Does the job)\n`);
+          io.out(`acceptance  ${config.acceptance ?? "not set: lr brief --acceptance asks for an agent"}  (the agent that runs Acceptance)\n`);
           return 0;
         }
-        if (positionals[0] !== "job" || (values.unset ? positionals.length !== 1 : positionals.length !== 2))
-          throw new LrError("Usage: lr config [job RUNNER[:MODEL][@EFFORT] | job --unset]");
-        if (values.unset) delete config.job;
+        if (positionals[0] !== "acceptance" || (values.unset ? positionals.length !== 1 : positionals.length !== 2))
+          throw new LrError("Usage: lr config [acceptance RUNNER[:MODEL][@EFFORT] | acceptance --unset]");
+        if (values.unset) delete config.acceptance;
         else {
           const spec = positionals[1]!;
-          parseAgent(`${spec}=${JOB}`);
-          config.job = spec;
+          parseAgent(`${spec}=${ACCEPTANCE}`);
+          config.acceptance = spec;
         }
         const file = writeConfig(home(io), config);
-        io.out(values.unset ? `Does the job has no default agent any more (${file}).\n` : `Does the job runs with ${config.job} when the user names no agent (${file}).\n`);
+        io.out(values.unset ? `Acceptance has no default agent any more (${file}).\n` : `Acceptance runs with ${config.acceptance} when the user names no agent (${file}).\n`);
         return 0;
       }
       case "page": {

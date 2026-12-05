@@ -51,7 +51,7 @@ describe("code page files", () => {
 describe("page routes", () => {
   it("leaves the tab to the page by default, and opens the Code at a part or a finding", () => {
     expect(parseRoute("")).toEqual({ page: "default" });
-    expect(parseRoute("#what")).toEqual({ page: "what" });
+    expect(parseRoute("#request")).toEqual({ page: "request" });
     expect(parseRoute("#review")).toEqual({ page: "review" });
     expect(parseRoute("#code")).toEqual({ page: "code", part: null, finding: null });
     expect(parseRoute("#code/P12")).toEqual({ page: "code", part: "P12", finding: null });

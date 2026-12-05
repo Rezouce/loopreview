@@ -44,10 +44,10 @@ export function scoreFiles(view: EvaluationView, lens: Lens): Scored[] {
   });
 }
 
-export type Tab = "what" | "review" | "code";
+export type Tab = "request" | "review" | "code";
 
-/** The tab an address without one shows: What it does until the detailed review has started, then the Review. */
-export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "what" : "review");
+/** The tab an address without one shows: the Request until the detailed review has started, then the Review. */
+export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "request" : "review");
 
 /** What the Review tab says next to its name: not run yet, at work, or a dot when points are left to fix. */
 function reviewState(data: PageData): string {
@@ -70,7 +70,7 @@ export function pageHead(data: PageData, tab: Tab): string {
       <div class="hrow wrap"><h1><span class="br">${esc(e.head)}</span> <span class="mut">→</span> <span class="br">${esc(e.base)}</span></h1><span class="sp"></span>
         <span class="mut">${plural(view.commits.length, "commit")} · ${plural(view.files.length, "file")} · <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · ${esc(e.createdBy)}, ${ago(e.createdAt)}</span></div>
       <nav class="tabs" aria-label="Evaluation tabs">
-        ${link("what", "What it does")}${link("review", "Review", reviewState(data))}${link("code", "Code")}
+        ${link("request", "Request")}${link("review", "Review", reviewState(data))}${link("code", "Code")}
       </nav>
     </div>`;
 }

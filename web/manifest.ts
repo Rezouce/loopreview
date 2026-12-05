@@ -1,7 +1,7 @@
-// The manifest on the What it does tab: the owner's proofs, and the rest of what they provided
-// besides the code, each item with the scores the agents gave it.
+// The manifest on the Request tab: what the owner provided besides the code, each item with the
+// scores the agents gave it.
 
-import type { Manifest, ManifestProof, ProofRun } from "../src/core/model.ts";
+import type { Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
 import { ALL_CRITERIA, GOOD_SCORE, partScore, type Lens, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
@@ -49,7 +49,7 @@ export function item(v: ManifestView, key: string, title: string, tags: string, 
 
 export const tag = (label: string, kind = "") => `<span class="tag${kind ? ` ${kind}` : ""}">${esc(label)}</span>`;
 
-function mediaFile(v: ManifestView, name: string, alt: string): string {
+export function mediaFile(v: ManifestView, name: string, alt: string): string {
   const url = esc(v.fileUrl(name));
   // A screenshot too large to inline sits next to the page, in files/: a harness preview that shows the page alone cannot load it, so the page says so.
   const img = url.startsWith("data:")
@@ -65,54 +65,6 @@ export function mediaPair(v: ManifestView, x: Manifest["media"][number]): string
   return `<div class="mpair${x.before && x.after ? " two" : ""}">${x.before ? `<div><div class="mut mlabel">Before</div>${mediaFile(v, x.before, `${x.title}, before`)}</div>` : ""}${x.after ? `<div><div class="mut mlabel">After</div>${mediaFile(v, x.after, `${x.title}, after`)}</div>` : ""}</div>`;
 }
 
-/** A proof as it reads at a glance: the screenshots, the test failing on the base then passing, or the command and its output. */
-function glance(p: ManifestProof, m: Manifest, v: ManifestView): string {
-  if (p.kind === "media") {
-    const x = m.media.find((y) => y.id === p.media);
-    return x ? mediaPair(v, x) : "";
-  }
-  if (p.kind === "test") {
-    const side = (label: string, r: ProofRun | null) =>
-      r
-        ? `<div><div class="lbl ${r.result === "pass" ? "g" : "r"}">${label} · ${r.result === "pass" ? "passes" : "fails"}</div>${r.output ? `<pre>${esc(r.output)}</pre>` : ""}</div>`
-        : `<div><div class="lbl mut">${label} · not run</div></div>`;
-    return `<div class="mono mcmd mut">${esc(p.test.path)} › ${esc(p.test.name)}</div><div class="redgreen">${side("base", p.base)}${side("branch", p.head)}</div>`;
-  }
-  return `<pre class="out">$ ${esc(p.command)}${p.output ? `\n${esc(p.output)}` : ""}</pre>`;
-}
-
-const PROOF_ICON: Record<ManifestProof["kind"], string> = { media: "🖼️", test: "🧪", command: "⌨️" };
-
-/** Whether the proofs are judged: not yet (no review), by agents at work or done, or by nobody. */
-export type ProofState = "waiting" | "judged" | "unjudged";
-
-/**
- * Does the change work: the owner's proofs, each with what the agents whose criteria judge them
- * made of it, then the project checks on one line.
- */
-export function proofsHTML(m: Manifest | null, v: ManifestView, state: ProofState): string {
-  if (!m?.proofs.length)
-    return `<div class="verif none"><span class="sc s skip">!</span><div><b>No proof</b><div class="mut">Nothing shows that the change works: the owner gave no proof.</div></div></div>`;
-  const proofs = m.proofs
-    .map((p) => {
-      const list = v.notes.get(`proof:${p.id}`) ?? [];
-      const status = list.length ? scoreBadge(list) : state === "unjudged" ? `<span class="st claimed">nobody checks it</span>` : `<span class="st claimed">not checked yet</span>`;
-      const look = p.look ? `<div class="look"><span class="lk">Look at</span>${rich(p.look)}</div>` : "";
-      return `<div class="proof"><div class="proof-h">${status}<span class="pk" title="${p.kind}">${PROOF_ICON[p.kind]}</span><b>${rich(p.claim)}</b></div>${look}${glance(p, m, v)}</div>`;
-    })
-    .join("");
-  const checks = m.checks.length
-    ? `<div class="checks">${m.checks
-        .map((c) => {
-          const list = v.notes.get(`check:${c.name}`) ?? [];
-          const tip = [c.command && `$ ${c.command}`, c.output, ...list.filter((n) => n.note).map((n) => (list.length > 1 ? `${critName(n.criterion)}: ${n.note}` : n.note))].filter(Boolean).join("\n");
-          return `<span class="vcheck" title="${esc(tip)}">${c.result === "pass" ? '<span class="ok">✓</span>' : '<span class="minus">✗</span>'} ${esc(c.name)}${c.summary ? ` <span class="mut">${esc(c.summary)}</span>` : ""}${list.length ? ` ${badge(partScore(list, ALL_CRITERIA), "s")}` : ""}</span>`;
-        })
-        .join("")}</div>`
-    : "";
-  return `<div class="proofs">${proofs}${checks}</div>`;
-}
-
 /**
  * The rest of the manifest, folded at the bottom: its other screenshots, diagrams,
  * notes and files. "" when the owner gave none.
@@ -121,8 +73,8 @@ export function ownerExtrasHTML(m: Manifest, v: ManifestView): string {
   const sections: [string, string, number][] = [];
   const add = (title: string, html: string, n: number) => html && sections.push([title, html, n]);
 
-  // The screenshots a proof or the task shows are not shown twice.
-  const media = m.media.filter((x) => x.id !== m.task?.media && !m.proofs.some((p) => p.kind === "media" && p.media === x.id));
+  // The request's picture is not shown twice.
+  const media = m.media.filter((x) => x.id !== m.request.media);
   add(
     "Screenshots and videos",
     media.length

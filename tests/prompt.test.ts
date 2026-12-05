@@ -45,7 +45,7 @@ describe("buildPrompt", () => {
 describe("resultSchema", () => {
   it("is strict: every property required, no extra property", () => {
     const s = resultSchema(["bugs"]) as any;
-    expect(s.required).toEqual(["summary", "parts", "findings", "context", "verdicts"]);
+    expect(s.required).toEqual(["summary", "parts", "findings", "context", "verdicts", "runs"]);
     expect(s.properties.findings.items.required).toContain("line_start");
     expect(s.properties.findings.items.additionalProperties).toBe(false);
     expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);

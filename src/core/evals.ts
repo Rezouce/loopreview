@@ -11,8 +11,8 @@ import * as g from "./git.ts";
 import {
   DEFAULT_CRITERIA,
   EFFORTS,
-  JOB,
-  JOB_CRITERION,
+  ACCEPTANCE,
+  ACCEPTANCE_CRITERION,
   LrError,
   RUNNERS,
   type AgentResult,
@@ -26,8 +26,9 @@ import {
   type Manifest,
   type PriorEvaluation,
   type RunnerId,
+  type VerificationRun,
 } from "./model.ts";
-import { contextItems, formatIssues, manifestPaths, mapPaths, taskText, upgradeManifest, validateManifest } from "./manifest.ts";
+import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
 import { branchName, openPoints, resolveRound, type OpenPoint, type Round } from "./rounds.ts";
 import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
@@ -193,12 +194,12 @@ export class Evals {
     if (!picked) throw new LrError(`${head} and ${base} share no history.`);
     const baseSha = picked.sha;
     if (baseSha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
-    // Does the job comes with every evaluation, before the criteria of the policy.
+    // Acceptance comes with every evaluation, before the criteria of the policy.
     const policy = typeof input.criteria === "function" ? input.criteria(picked.tip) : (input.criteria ?? DEFAULT_CRITERIA);
-    const criteria = [JOB_CRITERION, ...policy.filter((c) => c.id !== JOB)];
+    const criteria = [ACCEPTANCE_CRITERION, ...policy.filter((c) => c.id !== ACCEPTANCE)];
     const agents = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     if (input.manifest === undefined || input.manifest === null)
-      throw new LrError("A manifest is required: at least one proof that the change works (see lr help manifest).");
+      throw new LrError("A manifest is required: the request, its deviations and at least one verification (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const round = this.answer(head, base, manifest.manifest, input.fresh ?? false);
 
@@ -220,7 +221,7 @@ export class Evals {
       head,
       baseSha,
       headSha,
-      intent: input.intent?.trim() || taskText(manifest.manifest.task),
+      intent: input.intent?.trim() || requestText(manifest.manifest.request),
       createdAt: new Date().toISOString(),
       createdBy: input.createdBy,
       agents,
@@ -354,19 +355,19 @@ ${formatIssues(issues)}`);
   }
 
   /**
-   * Adds reviewers to a prepared evaluation, in two waves: Does the job alone first, then, once it
+   * Adds reviewers to a prepared evaluation, in two waves: Acceptance alone first, then, once it
    * has handed in, the reviewers of the other criteria. A wave waits for the one before it, and
    * two lr brief at the same time cannot both add one.
    */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
     const chosen = validateAgents(agents, e.criteria, e.agents.length);
-    const job = chosen.some((a) => a.criteria.includes(JOB));
+    const acceptance = chosen.some((a) => a.criteria.includes(ACCEPTANCE));
     if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
-    if (job && chosen.length > 1) throw new LrError("Does the job runs alone, before the other criteria: brief it on its own.");
-    const hasJob = e.criteria.some((c) => c.id === JOB);
-    if (!job && hasJob && !e.agents.some((a) => a.criteria.includes(JOB)))
-      throw new LrError(`Does the job comes first: run it (lr brief ${id} --job), show the user its verdict, and run the other criteria once they say it is fine.`);
+    if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: brief it on its own.");
+    const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
+    if (!acceptance && hasAcceptance && !e.agents.some((a) => a.criteria.includes(ACCEPTANCE)))
+      throw new LrError(`Acceptance comes first: run it (lr brief ${id} --acceptance), show the user its verdict, and run the other criteria once they say it is fine.`);
     const taken = new Set(e.agents.flatMap((a) => a.criteria));
     const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
     if (again.length) throw new LrError(`Evaluation #${id} already evaluated ${[...new Set(again)].join(", ")}: for another look at a newer commit, run lr prepare again.`);
@@ -442,6 +443,7 @@ ${formatIssues(issues)}`);
     }
     const missing = missingScores(result, ids, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
+    if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {
       writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun, true);
     } catch (err) {
@@ -449,6 +451,35 @@ ${formatIssues(issues)}`);
       throw err;
     }
     return this.get(id);
+  }
+
+  /**
+   * Copies the screenshots Acceptance took while running the verifications into the evaluation,
+   * as it does the manifest's files: the page shows them, and the reviewer's checkout goes away.
+   * Only files of that checkout are taken.
+   */
+  private storeRunMedia(id: number, agent: string, runs: VerificationRun[]): VerificationRun[] {
+    const checkout = this.reviewer(id, agent).checkout;
+    const root = existsSync(checkout) ? realpathSync(checkout) : null;
+    let n = 0;
+    return runs.map((run) => ({
+      ...run,
+      media: run.media.map((p) => {
+        if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.verification} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
+        if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
+        const file = isAbsolute(p) ? resolve(p) : resolve(root, p);
+        if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The run of ${run.verification} gives a file that does not exist: ${p} (looked for ${file}).`);
+        const source = realpathSync(file);
+        const rel = relative(root, source);
+        if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new LrError(`The run of ${run.verification} gives a file outside your checkout: ${p}. Save screenshots under .lr-runs/ in it.`);
+        const st = statSync(source, { bigint: true });
+        if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
+        const name = `${agent}-run-${++n}-${basename(source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "media"}`;
+        mkdirSync(this.filesDir(id), { recursive: true });
+        writeFileSync(join(this.filesDir(id), name), readAttachment({ path: p, source, dev: st.dev, ino: st.ino }));
+        return name;
+      }),
+    }));
   }
 
   /**
@@ -480,7 +511,7 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    if (criteria.includes(JOB) && criteria.length > 1) throw new LrError("Does the job runs alone, before the other criteria: give it an agent of its own.");
+    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: give it an agent of its own.");
     return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
 }

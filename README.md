@@ -8,10 +8,11 @@ scores every part of the code from 0 to 10, and a page colours the diff from red
 green (nothing to say), so you see at a glance where to look. The page is a single HTML file:
 no server runs.
 
-First, always, **Does the job**: an agent checks that the change gives the result the task asks
-for, point by point, and that the owner's proofs and changes say true, whatever the
-implementation. It scores no code and reports nothing on the Review tab: its verdict is on the
-What it does tab. The detailed review waits until you say it is fine.
+First, always, **Acceptance**: an agent judges whether the owner's deviations from the request
+hold, checks that the owner's verifications are enough to show the request is met, and runs
+them, keeping their output and screenshots for the page. It scores no code and reports nothing
+on the Review tab: its verdict is on the Request tab. The detailed review waits until you say it
+is fine.
 
 Then, what the detailed review can evaluate, by default:
 
@@ -27,7 +28,7 @@ Then, what the detailed review can evaluate, by default:
 Pick only the criteria a change needs (a one-line fix rarely needs "Best approach"), and give
 them to as many agents as you like, each with its runner, model and reasoning level: one agent
 per criterion looks deeper, one agent for all costs less. Agents do not only read: they run the
-tests, try edge cases and replay the proofs in their own checkout.
+tests and try edge cases in their own checkout.
 
 ## Your own criteria
 
@@ -48,8 +49,8 @@ The file's name is the criterion's id (`docs.md` is `docs`):
 ---
 name: Documented
 question: Is the change documented where users look?
-# The manifest items it scores: change, risk, proof, check, diagram, note, file.
-judges: proof, note
+# The manifest items it scores: deviation, coverage, verification, diagram, note, file.
+judges: note, file
 order: 8
 ---
 
@@ -58,9 +59,8 @@ Read the README and the help of every command the change touches…
 
 `name` shows on the page, `question` and the text below the front matter tell the agent what to
 look at and how to score; `judges` says which items of the owner's manifest an agent on it
-scores (a criterion that judges `proof` checks the proofs); `order` sorts the criteria (by
-name otherwise). Each evaluation keeps the criteria it was prepared with. Does the job is not one
-of them: `job.md` is refused.
+scores; `order` sorts the criteria (by name otherwise). Each evaluation keeps the criteria it
+was prepared with. Acceptance is not one of them: `acceptance.md` is refused.
 
 Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
 `lr submit` refuses a result that does not. On the page, a score shows the reason on hover. What a reviewer writes is read at first reading: short sentences in plain words, no file
@@ -73,11 +73,11 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
 2. The owner shows you the page (in the harness when it can display HTML, else as a link sent
-   before any question): the task, the proofs and the rest of the manifest.
-3. Does the job runs, with the agent you name, else your default (`lr config job`), else the one
+   before any question): the request, what was done, and the verifications.
+3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
    you choose when the owner asks (and may keep as your default). The owner shows you its verdict
    and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
-4. Once you say Does the job is fine, the owner sends you a numbered list of the criteria, each
+4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria, each
    with a few agents to choose from (Claude Code or Codex, model, reasoning level) and its
    recommendation, and you answer for all of them at once.
 5. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
@@ -103,15 +103,18 @@ When you ask for another round:
 ## What the owner provides: the manifest
 
 Code alone does not show everything there is to judge. Every evaluation needs a manifest from the
-owner: a JSON file with what is not code. It must hold at least one **proof** that shows at a
-glance that the change works: a before/after screenshot, a test red on the base and green on the
-branch, or a command and its output. The proofs, with the project checks on one line, open the
-evaluation under "Verification", each with the verdict of the agent on "Does the job". The rest is
-optional: the task (a goal, a few points, a picture) and its ticket, what the change does (what the
-user sees now and before, the choice made and why, the risk it runs), screenshots and videos,
-diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF). Each proof says
-what works, what to look at in it, and the changes it proves. Every sentence is written for a user
-who has not seen the code: `lr prepare` refuses file names, ids and lists after a colon in them.
+owner: a JSON file with what is not code. It says three things:
+
+- the **request**, as it was made (an issue, a ticket, the first prompt), short, with its link;
+- the **deviations**: where the change does not do what the request asks, and why (an empty list
+  when it does what was asked);
+- the **verifications**, at least one: what each shows, how to run it (a command, a test, steps
+  in the app with a screenshot to take), and what one should see. The owner gives no output:
+  Acceptance runs them and the page shows what it saw.
+
+Diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF) are optional.
+Every sentence is written for a user who has not seen the code: `lr prepare` refuses file names,
+ids and lists after a colon in them.
 
 ```sh
 lr prepare --manifest review/manifest.json   # paths in it are relative to the file
@@ -120,10 +123,8 @@ lr help manifest                             # the format, with an example
 
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
-scores the items of its role only: the task's points, the proofs and the changes go to "Does
-the job" (which replays the proofs when it can), the checks to it, "No regressions" and
-"Tested", the changes and diagrams to "Best approach" and "Code quality", the changes' risks to "No new bugs", "No regressions" and "Security", the
-notes and documents to all.
+scores the items of its role only: the deviations and the verifications go to "Acceptance", the
+diagrams to "Best approach" and "Code quality", the notes and documents to all.
 
 ## Installation
 
@@ -143,11 +144,11 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **What it does**: the task; the verifications, each proof with the verdict of the agents
-  that judge it, and the project checks; what the change does (the owner's `changes`, each
-  marked ⚠ when it runs a risk, and with the state of the proofs attached to it: grey until an
-  agent scores them, then ✓ proved or ✗ proof fails; or the commits), folded; the
-  rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
+- **Request**: the request with its link and Acceptance's verdict; what was done (as requested,
+  or each deviation with why and whether it holds); the verifications, with whether they cover
+  the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
+  failed or not run, its output and screenshots); the rest of the manifest (diagrams, notes,
+  files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
   and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
   its score, criterion and problem that opens the Code where it is; the fixes of the previous
@@ -179,18 +180,18 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
-lr config job claude:opus@medium         # your default agent for Does the job
-lr brief 3 --job                          # run Does the job on #3 with it (or --agent SPEC=job)
+lr config acceptance claude:opus@medium   # your default agent for Acceptance
+lr brief 3 --acceptance                   # run Acceptance on #3 with it (or --agent SPEC=acceptance)
 lr brief 3 --agent claude:opus@high=tests --agent codex@high=bugs,security
                                           # then add #3's reviewers, write their prompts
 lr brief 3                                # get the reviewers still waiting ready again
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result (reviewers run it)
 lr page 3 --open                          # write #3's page again and open it
 lr list                                   # the evaluations of this repository
-lr show 3                                 # Does the job, then the scores and findings of #3, worst first (--json for the data)
+lr show 3                                 # Acceptance, then the scores and findings of #3, worst first (--json for the data)
 ```
 
-`lr show` prints the points to fix with their fix, the minor findings, the contestations, the proofs and the page.
+`lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations and the page.
 
 ## How it works
 
@@ -211,7 +212,9 @@ lr show 3                                 # Does the job, then the scores and fi
 - Agents also receive every earlier evaluation of the same branch against the same base, oldest
   first: the overall scores and summaries, the findings with where they were, the notes on parts
   scored low, and the scores of the manifest's items. They check each point against the code as it
-  is now, and report again only what still holds. When the history passes 40 000 characters, the
+  is now, and report again only what still holds.
+- Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
+  page, which shows them under each verification. When the history passes 40 000 characters, the
   older evaluations lose their details. A detached HEAD has no history.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
@@ -228,7 +231,7 @@ npm run check     # types, tests, build
 - `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
-  `what.ts` (What it does), `review.ts` (Review), `code.ts` (Code), `shell.ts` (what the tabs
+  `request.ts` (Request), `review.ts` (Review), `code.ts` (Code), `shell.ts` (what the tabs
   share), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).

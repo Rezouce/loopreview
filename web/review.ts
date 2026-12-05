@@ -67,7 +67,7 @@ const folded = (title: string, hint: string, n: number, act: string, open: boole
 export function reviewHTML(e: Evaluation, st: ReviewState): string {
   const status = reviewStatus(e);
   if (status === "draft")
-    return `<section class="banner k-info"><span>No review yet. Does the job runs first, on the What it does tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>`;
+    return `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>`;
   const { toFix, minor, contested } = reviewPoints(e);
   const judged = verdicts(e);
   const verdict = `<section class="card"><div class="verdict2">

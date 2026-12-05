@@ -1,15 +1,15 @@
-// Which tab of an evaluation the address shows: What it does (#what), the Review (#review) or the
+// Which tab of an evaluation the address shows: the Request (#request), the Review (#review) or the
 // Code (#code, #code/<part>, #finding/<id>). With no address, the page picks (see main.ts).
 
 export type Route =
   | { page: "default" }
-  | { page: "what" }
+  | { page: "request" }
   | { page: "review" }
   | { page: "code"; part: string | null; finding: string | null };
 
 export function parseRoute(hash: string): Route {
   const [page, arg] = hash.replace(/^#\/?/, "").split("/");
-  if (page === "what" || page === "review") return { page };
+  if (page === "request" || page === "review") return { page };
   if (page === "code") return { page: "code", part: arg || null, finding: null };
   if (page === "finding" && arg) return { page: "code", part: null, finding: decodeURIComponent(arg) };
   return { page: "default" };

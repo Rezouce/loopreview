@@ -57,6 +57,10 @@ export const verdictsAsked = (prompt: string) =>
       return { finding: finding!, criterion: criterion! };
     });
 
+/** The verifications a prompt asks Acceptance to run. */
+export const runsAsked = (prompt: string) =>
+  (/^- `runs`: one entry per verification \((.+?)\):/m.exec(prompt)?.[1] ?? "").split(", ").filter((x) => x && x !== "none");
+
 /** Whether the owner disputes this point, as the prompt shows the response. */
 const disputed = (prompt: string, finding: string) => {
   const at = prompt.indexOf(`\n- ${finding} [`, prompt.indexOf("## The owner's responses"));
@@ -81,6 +85,7 @@ export function fakeResult(
     findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3." }] : [],
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
     verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged point ${finding.split(".").pop()}.` })),
+    runs: runsAsked(prompt).map((verification) => ({ verification, result: "pass", output: `Ran ${verification}.`, media: [] })),
   } satisfies Record<keyof AgentResult, unknown>;
 }
 
@@ -93,5 +98,9 @@ export function review(evals: Evals, id: number, score?: (part: string, criterio
   return { prompts, checkouts: ready.map((r) => r.checkout) };
 }
 
-/** The smallest valid manifest: one proof that the change works. */
-export const MANIFEST = { task: { goal: "Double f." }, proofs: [{ id: "doubles", kind: "command", claim: "f(2) is 4", command: "node -e f(2)", output: "4" }] };
+/** The smallest valid manifest: the request, no deviation, and one verification. */
+export const MANIFEST = {
+  request: { text: "Double f." },
+  deviations: [],
+  verifications: [{ id: "doubles", shows: "f of 2 gives 4", how: "node -e f(2)", expect: "It prints 4" }],
+};

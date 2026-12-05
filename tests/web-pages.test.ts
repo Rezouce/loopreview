@@ -2,12 +2,13 @@ import { ALL_CRITERIA } from "../src/core/scores.ts";
 import { describe, expect, it } from "vitest";
 import { fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts";
 import type { Scored } from "../web/shell.ts";
-import { proofsHTML, type ManifestView } from "../web/manifest.ts";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
-import { changesHTML } from "../web/what.ts";
+import { requestHTML } from "../web/request.ts";
+import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
-import type { Agent, DiffLine, Evaluation, EvaluationView, Finding, Manifest, OwnerResponse, Part } from "../src/core/model.ts";
+import type { Agent, AgentResult, DiffLine, Evaluation, Finding, OwnerResponse, Part } from "../src/core/model.ts";
+import type { PageData } from "../src/core/page.ts";
 import type { FindingRef, Note } from "../src/core/scores.ts";
 
 const add = (n: number, text = `zz${n}`): DiffLine => ({ t: "+", o: null, n, text });
@@ -92,10 +93,10 @@ describe("the Review tab", () => {
     finding: `1.a1.${n}`, status, text: `Answer <${n}>`, point: point(n, `Point ${n}`), reason: "finding", contest,
   });
 
-  it("says no review has run before the agents are chosen, nor while only Does the job has", () => {
+  it("says no review has run before the agents are chosen, nor while only Acceptance has", () => {
     expect(reviewHTML({ id: 1, agents: [] } as unknown as Evaluation, st())).toContain("No review yet");
-    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["job"], status: "done", result: { summary: [{ criterion: "job", score: 7, summary: "Point 2 is not met." }], parts: [], findings: [], context: [] } }] } as never);
-    expect(reviewHTML(job, st())).toContain("Does the job runs first");
+    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 7, summary: "One verification fails." }], parts: [], findings: [], context: [] } }] } as never);
+    expect(reviewHTML(job, st())).toContain("Acceptance runs first");
   });
 
   it("lists every point to fix, the worst first, and folds the minor ones", () => {
@@ -148,68 +149,80 @@ describe("the Review tab", () => {
   });
 });
 
-describe("the What it does tab", () => {
-  const m = { proofs: [{ id: "p", claim: "f(2) is 4", kind: "command", command: "node f.js 2", output: "4" }], checks: [], media: [] } as unknown as Manifest;
-  const view = (notes: [string, Note[]][] = []): ManifestView => ({ notes: new Map(notes), lens: ALL_CRITERIA, open: new Map(), fileUrl: (n) => `files/${n}` });
+describe("the Request tab", () => {
+  const manifest = validateManifest({
+    request: { text: "Let readers <comment>.", link: "https://tracker.example/ABC-1" },
+    deviations: [{ id: "order", what: "Comments are listed oldest first", why: "Product agreed." }],
+    verifications: [
+      { id: "page", shows: "A reader comments under an article", how: "npm run dev\nopen /articles/1", expect: "The comment under the text" },
+      { id: "empty", shows: "An empty comment is refused", how: "npm test", expect: "The test passes" },
+    ],
+  }).manifest!;
+  const page = (result: AgentResult | null, over: object = {}): PageData =>
+    ({
+      project: "p",
+      writtenAt: "",
+      view: {
+        evaluation: {
+          id: 3, base: "main", head: "f", intent: "", createdAt: new Date().toISOString(), createdBy: "me",
+          criteria: [ACCEPTANCE_CRITERION, ...DEFAULT_CRITERIA], manifest,
+          agents: result ? [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result }] : [],
+          ...over,
+        },
+        files: [], commits: [], earlier: [],
+      },
+    }) as unknown as PageData;
+  const judged: AgentResult = {
+    summary: [{ criterion: "acceptance", score: 5, summary: "An empty comment is saved." }],
+    parts: [], findings: [], verdicts: [],
+    context: [
+      { item: "deviation:order", criterion: "acceptance", score: 10, note: "" },
+      { item: "coverage:request", criterion: "acceptance", score: 7, note: "Nothing checks a too long comment. Add a test." },
+      { item: "verification:page", criterion: "acceptance", score: 10, note: "" },
+      { item: "verification:empty", criterion: "acceptance", score: 3, note: "The test fails: an empty comment is saved." },
+    ],
+    runs: [
+      { verification: "page", result: "pass", output: "", media: ["a1-run-1-page.png"] },
+      { verification: "empty", result: "fail", output: "Expected 400, received 201", media: [] },
+    ],
+  };
 
-  it("says when nothing shows that the change works", () => {
-    expect(proofsHTML(null, view(), "waiting")).toContain("No proof");
-    expect(proofsHTML({ ...m, proofs: [] }, view(), "waiting")).toContain("No proof");
+  it("shows the request, what was done and how to verify it, not run before Acceptance", () => {
+    const html = requestHTML(page(null), new Map());
+    expect(html).toContain('<a href="#request" class="on" aria-current="page">Request</a>');
+    expect(html).toContain("Let readers &lt;comment&gt;.");
+    expect(html).toContain('From <a href="https://tracker.example/ABC-1"');
+    expect(html).toContain("Acceptance · not run yet");
+    expect(html).toMatch(/data-item="deviation:order">\s*<summary><b>Comments are listed oldest first<\/b><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
+    expect(html).toContain('<pre class="how">npm run dev\nopen /articles/1</pre>');
+    expect(html).toContain('<span class="lk">Expect</span><span>The comment under the text</span>');
+    expect(html.match(/<span class="st claimed">not run yet<\/span>/g)).toHaveLength(2);
+    expect(html).not.toContain("Cover the request");
+    // With no deviation, the change does what was asked.
+    expect(requestHTML(page(null, { manifest: { ...manifest, deviations: [] } }), new Map())).toContain("Done as requested: the owner reports no deviation.");
+    expect(requestHTML(page(null, { manifest: { ...manifest, verifications: [] } }), new Map())).toContain("No verification");
   });
 
-  it("shows each proof, not checked until a review ran, then with the agents' verdict", () => {
-    const waiting = proofsHTML(m, view(), "waiting");
-    expect(waiting).toContain("$ node f.js 2\n4");
-    expect(waiting).toContain("not checked yet");
-    expect(proofsHTML(m, view(), "unjudged")).toContain("nobody checks it");
-    const checked = proofsHTML(m, view([["proof:p", [{ agent: "a1", criterion: "intent", score: 4, note: "It prints 5." }]]]), "judged");
-    // The reason of a score shows on hover, not under the proof.
-    expect(checked).toContain('title="It prints 5."');
-    expect(checked).not.toContain("mnotes");
-    expect(checked).not.toContain("not checked yet");
-    expect(checked).toMatch(/class="sc[^"]*"[^>]*>4</);
-  });
-
-  it("shows a test failing on the base and passing on the branch side by side", () => {
-    const test = { ...m, proofs: [{ id: "t", claim: "Refused", kind: "test", test: { path: "a.test.ts", name: "refuses" }, base: { result: "fail", output: "expected throw" }, head: { result: "pass", output: "1 passed" } }] } as unknown as Manifest;
-    const html = proofsHTML(test, view(), "waiting");
-    expect(html).toMatch(/lbl r">base · fails<\/div><pre>expected throw<\/pre>.*lbl g">branch · passes<\/div><pre>1 passed<\/pre>/s);
-  });
-
-  it("lists what the change does folded to a sentence, each with what was before, its choice, risk, proofs, files and score, or the commits when the owner said nothing", () => {
-    const v = (changes: unknown[]) =>
-      ({
-        evaluation: { manifest: { changes, proofs: [{ id: "p", claim: "A bad round is refused", proves: ["gate"] }] } },
-        files: [{ path: "src/a.ts", parts: [{ id: "P3" }] }],
-        commits: [{ sha: "abcdef0123", subject: "Add <it>" }],
-      }) as unknown as EvaluationView;
-    const change = { id: "gate", kind: "added", now: "A round with an unanswered point is refused by `lr prepare`", before: "Points could be skipped", why: "", files: ["src/a.ts", "README.md"], options: ["Refuse", "Warn"], choice: "Refuse", risk: { level: "breaking", text: "Old manifests fail" } };
-    const html = changesHTML(v([change]), view());
-    expect(html).toMatch(/<details class="mitem" data-item="change:gate">\s*<summary><span class="ic add" title="added">\+<\/span>.*<b>A round with an unanswered point is refused by <code>lr prepare<\/code><\/b><span class="tag bad" title="Old manifests fail">⚠ breaking<\/span><span class="tag" title="A bad round is refused">proof<\/span><\/summary>/);
-    // Attached by the owner, the proof is a claim until an agent scores it.
-    const proofScored = (score: number) => changesHTML(v([change]), view([["proof:p", [{ agent: "a1", criterion: "intent", score, note: "" }]]]));
-    expect(proofScored(9)).toContain('<span class="tag good" title="A bad round is refused">✓ proved</span>');
-    expect(proofScored(5)).toContain('<span class="tag bad" title="A bad round is refused">✗ proof fails</span>');
-    expect(html).toContain('<span class="lk">Before</span><div>Points could be skipped</div>');
-    expect(html).toContain('<span class="lk">Proved by</span><div>A bad round is refused</div>');
-    expect(html).not.toContain(">Why<");
-    expect(html).toContain('<li class="on">Refuse <span class="mut">(chosen)</span></li><li>Warn</li>');
-    expect(html).toContain('<a href="#code/P3">src/a.ts</a> · <span>README.md</span>');
-    // An agent that scores it low opens it.
-    const judged = changesHTML(v([change]), view([["change:gate", [{ agent: "a1", criterion: "approach", score: 5, note: "Warn is enough." }]]]));
-    expect(judged).toContain('data-item="change:gate" open');
-    expect(judged).toContain('title="Warn is enough."');
-    expect(judged).not.toContain("mnotes");
-    const none = changesHTML(v([]), view());
-    expect(none).toContain("did not say what the change does");
-    expect(none).toContain("abcdef0</span> Add &lt;it&gt;");
+  it("shows what Acceptance saw running each verification, and says what to fix where it is not 10", () => {
+    const html = requestHTML(page(judged), new Map());
+    expect(html).toMatch(/<span class="mut">Acceptance<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">5</);
+    expect(html).toContain('<span class="tag good">✓ passed</span>');
+    expect(html).toContain('<img src="files/a1-run-1-page.png" alt="A reader comments under an article"');
+    expect(html).toContain('<span class="tag bad">✗ failed</span>');
+    expect(html).toContain('<pre class="out">Expected 400, received 201</pre>');
+    // Below 10 the note is read under the verification, and under the heading for the coverage.
+    expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
+    expect(html).toMatch(/Cover the request<\/span><span class="sc[^"]*"[^>]*>7<\/span><\/span><\/div>\s*<div class="vnote">Nothing checks a too long comment\. Add a test\.<\/div>/);
+    expect(html.match(/class="vnote"/g)).toHaveLength(2);
   });
 });
 
 describe("a diagram", () => {
   it("draws every node and edge with its status, and escapes the owner's text", () => {
     const { manifest } = validateManifest({
-      proofs: [{ claim: "a", command: "b" }],
+      request: { text: "Do it." },
+      deviations: [],
+      verifications: [{ shows: "It works", how: "npm test", expect: "Every test passes" }],
       diagrams: [
         {
           id: "flow",

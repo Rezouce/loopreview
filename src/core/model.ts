@@ -17,28 +17,29 @@ export interface Criterion {
   question: string;
   /** What the agent looks at and how it scores. */
   guide: string;
-  /** The kinds of manifest items an agent on this criterion scores (the proofs, the risks…). */
+  /** The kinds of manifest items an agent on this criterion scores (the verifications, the notes…). */
   judges: ContextKind[];
 }
 
-/** Does the job: LoopReview's own check, apart from the criteria, and run before them. */
-export const JOB = "job";
+/** Acceptance: LoopReview's own check, apart from the criteria, and run before them. */
+export const ACCEPTANCE = "acceptance";
 
 /**
- * Does the job checks the result only: that the change does what the task asks and that the
- * owner's proofs and changes say true. It scores no part of the code and reports no finding: its
- * verdict is on the What it does tab, and the other criteria wait for it.
+ * Acceptance checks the result only: whether the owner's deviations from the request hold, whether
+ * the verifications are enough to show the request is met, and whether they pass when it runs them.
+ * It scores no part of the code and reports no finding: its verdict is on the Request tab, and the
+ * other criteria wait for it.
  */
-export const JOB_CRITERION: Criterion = {
-  id: JOB,
-  name: "Does the job",
-  judges: ["task", "proof", "check", "change"],
-  question: "Does the change give the result the task asks for, and do the owner's proofs show it?",
+export const ACCEPTANCE_CRITERION: Criterion = {
+  id: ACCEPTANCE,
+  name: "Acceptance",
+  judges: ["deviation", "coverage", "verification"],
+  question: "Does the change do what the request asks, and do the verifications show it working?",
   guide: `Judge the result, not the code. Other reviewers judge the code's quality, its approach, its bugs, its regressions, its security and its tests: say nothing of these.
-- For each point of the task (task:<n>), find what the change does for it and check that the result is the one asked for. Run it when the harness lets you (the CLI, a script, the page, a test you write in your checkout). A point the change does not meet scores low; one it meets in full scores 10.
-- Replay each proof: run the test on the base and on the branch, run the command, compare the screenshots with the code. A proof that does not show what its claim says, or whose output you cannot get, scores low.
-- For each change the owner lists, check that the code does what its sentence says and that a user who has not seen the code understands it: a sentence the code does not bear out, or that such a user cannot follow, scores low.
-- The overall score says whether the task is done: 9 or 10 when every point is met and proved; lower as soon as one is not.`,
+- Each deviation the owner declares (deviation:<id>): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A deviation that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a deviation too: it lowers the coverage score and the summary.
+- The verifications as a whole (coverage:request): are they enough to show that the change does what the request asks, deviations included? Each thing the request asks for needs a verification that would fail if it did not work. What no verification covers scores low: name the verification to add.
+- Each verification (verification:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it says. It scores low when it fails, when it shows less than it says, or when it cannot be run as written (steps missing, a tool it does not name).
+- The summary says whether the request is met: 9 or 10 when the deviations hold, the verifications cover the request and all pass; lower as soon as one does not.`,
 };
 
 /** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
@@ -46,7 +47,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "quality",
     name: "Code quality",
-    judges: ["change", "diagram", "note", "file"],
+    judges: ["diagram", "note", "file"],
     question: "Is the code understandable, well structured and in line with best practices?",
     guide: `Read the changed code as its next maintainer.
 - Names say what things are; functions do one thing and stay short; comments explain why, not what.
@@ -58,18 +59,17 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "approach",
     name: "Best approach",
-    judges: ["change", "diagram", "note", "file"],
+    judges: ["diagram", "note", "file"],
     question: "Is this the best implementation we could have made?",
     guide: `Ask whether a simpler, more robust or more efficient way reaches the same result.
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job.
 - Look at the data structures, the algorithms and their cost on realistic sizes; the number of moving parts; what the design makes hard later.
-- Judge the choices the owner explains in its changes: is the choice right, and does the reason hold?
 - A part scores low only when a clearly better approach exists: name it, and say what it gains.`,
   },
   {
     id: "bugs",
     name: "No new bugs",
-    judges: ["risk", "note", "file"],
+    judges: ["note", "file"],
     question: "Does the change introduce bugs?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
@@ -80,18 +80,18 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "regressions",
     name: "No regressions",
-    judges: ["check", "risk", "note", "file"],
+    judges: ["note", "file"],
     question: "Does the change break something that used to work?",
     guide: `Look for what worked on the base and may not work any more.
 - Find every caller and user of what changed (search the repository): changed signatures, behaviour, defaults, removed code, data formats, configuration, CLI flags, routes.
 - Run the project's whole test suite and its build; compare with the base when something fails (git stash, or a second worktree of the base).
-- A removal the task asks for is not a regression; an unasked one is.
+- A removal the request asks for is not a regression; an unasked one is.
 - A part scores low when existing behaviour is likely to break.`,
   },
   {
     id: "security",
     name: "Security",
-    judges: ["risk", "note", "file"],
+    judges: ["note", "file"],
     question: "Does the change introduce security holes?",
     guide: `Look at every place where data the code does not control comes in or goes out.
 - Injection (SQL, shell, HTML, paths), missing authorization or validation, secrets in code or logs, unsafe deserialization, SSRF, weak crypto, risky new dependencies, unsafe defaults.
@@ -101,7 +101,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "tests",
     name: "Tested",
-    judges: ["check", "note", "file"],
+    judges: ["note", "file"],
     question: "Is the change covered by meaningful tests?",
     guide: `Check that the tests would catch the change breaking.
 - For each part, find the tests that exercise it (search by name, run the suite with coverage when the project supports it, e.g. vitest --coverage, pytest --cov, go test -cover).
@@ -197,6 +197,8 @@ export interface AgentResult {
   context?: ContextScore[];
   /** Its verdicts on the owner's responses to the earlier findings of its criteria. */
   verdicts?: ResponseVerdict[];
+  /** Acceptance: its run of each verification. */
+  runs?: VerificationRun[];
 }
 
 /** What a reviewer handed in, kept in its own file so that reviewers never write the same file. */
@@ -306,48 +308,41 @@ export interface EvaluationSummary {
 
 // ---- The manifest: what the owner of the branch provides besides the code ----
 
-export type RiskLevel = "risk" | "unsure" | "breaking";
 export type ChangeStatus = "added" | "modified" | "removed" | "unchanged";
 export type DiagramKind = "data" | "flow" | "states";
 export type FlowNodeType = "step" | "decision" | "external" | "human";
 export type FlowEdgeType = "next" | "branch" | "back";
 
-
-/** What could go wrong with a change, said on that change. */
-export interface ManifestRisk {
-  level: RiskLevel;
+/** The request the change answers, as it was made: short, with a link to the issue or ticket when there is one. */
+export interface ManifestRequest {
   text: string;
-}
-
-/** The task at a glance: one sentence, a few points, and a picture when one says it better (a mockup). */
-export interface ManifestTask {
-  goal: string;
-  points: string[];
-  /** A media id. */
+  link: string | null;
+  /** A media id: a mockup that came with the request. */
   media: string | null;
 }
 
-export interface ProofRun {
-  result: "pass" | "fail";
-  output: string;
+/** Where the change departs from the request, and why: Acceptance judges whether it holds. */
+export interface ManifestDeviation {
+  id: string;
+  /** What the change does differently, in one plain sentence. */
+  what: string;
+  why: string;
 }
 
-/**
- * A proof: what works, said as the user would say it (claim), what to look at in it (look), and the
- * changes it shows working.
- */
-export type ManifestProof = { id: string; claim: string; look: string; proves: string[] } & (
-  | { kind: "media"; media: string }
-  | { kind: "test"; test: { path: string; name: string }; base: ProofRun | null; head: ProofRun | null }
-  | { kind: "command"; command: string; output: string }
-);
+/** How to check that the change works: what it shows, the steps to run it, and what one should see. Acceptance runs it. */
+export interface ManifestVerification {
+  id: string;
+  shows: string;
+  how: string;
+  expect: string;
+}
 
-export interface ManifestCheck {
-  name: string;
-  command: string;
-  result: "pass" | "fail";
-  summary: string;
+/** Acceptance's run of a verification: its result, what it printed, and the screenshots it took (stored file names). */
+export interface VerificationRun {
+  verification: string;
+  result: "pass" | "fail" | "not_run";
   output: string;
+  media: string[];
 }
 
 /** A screenshot or a video, before and/or after the change. Paths are stored file names once imported. */
@@ -384,27 +379,6 @@ export interface ManifestDiagram {
   kind: DiagramKind;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
-}
-
-/**
- * One thing the change does, as the owner tells it: a behaviour added, changed or removed, and the
- * choice made for it when there was one to make.
- */
-export interface ManifestChange {
-  id: string;
-  /** What the reader sees now, in one plain sentence. */
-  now: string;
-  /** What they saw before, when it helps to understand the change. */
-  before: string;
-  /** Why it is done this way, when there was a choice. */
-  why: string;
-  kind: "added" | "changed" | "removed";
-  /** The files where it happens, relative to the repository. */
-  files: string[];
-  /** The ways it could have been done, when there was a choice; choice is the one taken. */
-  options: string[];
-  choice: string | null;
-  risk: ManifestRisk | null;
 }
 
 /** Anything else that helps to judge the work: a measure, a constraint, a rollout plan… */
@@ -466,13 +440,11 @@ export interface SettledPoint {
 
 export interface Manifest {
   version: 1;
-  task: ManifestTask | null;
-  ticket: string | null;
-  /** What the change does, one entry per behaviour, with the choice made and the risk run for it. */
-  changes: ManifestChange[];
-  /** At least one: what shows at a glance that the change works. Shown first, judged by "Does the job". */
-  proofs: ManifestProof[];
-  checks: ManifestCheck[];
+  request: ManifestRequest;
+  /** Where the change departs from the request; none when it does what was asked. */
+  deviations: ManifestDeviation[];
+  /** At least one: how to check that the change works. Acceptance runs them. */
+  verifications: ManifestVerification[];
   media: ManifestMedia[];
   diagrams: ManifestDiagram[];
   notes: ManifestNote[];
@@ -484,10 +456,10 @@ export interface Manifest {
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = ["task", "change", "risk", "proof", "check", "diagram", "note", "file"] as const;
+export const CONTEXT_KINDS = ["deviation", "coverage", "verification", "diagram", "note", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
-/** An agent's score of a manifest item: a decision well taken, a proof that shows what it says… */
+/** An agent's score of a manifest item: a deviation that holds, a verification that passes… */
 export interface ContextScore {
   item: string;
   criterion: CriterionId;

@@ -17,33 +17,40 @@ items it judges. One Markdown file each, in `.loopreview/criteria/` (repository 
 default LoopReview's six: code quality, best approach, no new bugs, no regressions, security,
 tested. An evaluation keeps the criteria it was prepared with.
 
-**Does the job**:
-LoopReview's own check, run before the criteria: whether the change gives the result the task
-asks for, point by point, and whether the owner's proofs and changes say true. It does not judge
+**Acceptance**:
+LoopReview's own check, run before the criteria: whether the owner's deviations from the request
+hold, whether the verifications cover the request, and whether they pass when it runs them. It
+keeps what it saw (outputs, screenshots) as the proof that the change works. It does not judge
 the code. The detailed review (the criteria) waits until the user says it is fine.
 _Avoid_: intent criterion
 _Avoid_: axis, dimension, check
 
 **Intent**:
-What the change is supposed to do, written when the evaluation is created: the manifest's task.
-Does the job is judged against it.
+What the change is supposed to do, written when the evaluation is created: the manifest's request.
 
 **Owner**:
 Who wrote the branch, an agent or a person. They may give a manifest with it.
 
 **Manifest**:
-What the owner provides besides the code to judge the work: the task, the changes with their choices and risks, proofs,
-checks, screenshots, diagrams, notes and documents. Agents check it against the code
-and score each of its items.
+What the owner provides besides the code to judge the work: the request, the deviations from it,
+the verifications, and optional screenshots, diagrams, notes and documents. Agents check it
+against the code and score each of its items.
 _Avoid_: brief, description
 
-**Proof**:
-What shows at a glance that the change works: a before/after screenshot, a test red on the base
-and green on the branch, or a command and its output. A manifest holds at least one; the agent on
-"Does the job" checks them.
+**Request**:
+What was asked, as it was asked: an issue, a ticket, the first prompt, with its link. Not what
+the branch ended up doing: that is the request and its deviations.
+_Avoid_: task
+
+**Deviation**:
+A place where the change does not do what the request asks, or does more, declared by the owner
+with why. Acceptance judges whether it holds.
 
 **Verification**:
-The top of an evaluation: the owner's proofs and the project checks, with the agents' verdict.
+How to check that the change works, written by the owner: what it shows, how to run it, what one
+should see. Acceptance runs it; its run (passed, failed or not run, the output and screenshots)
+is the proof. A manifest holds at least one.
+_Avoid_: proof (the run is the proof), check
 
 **Agent** (or reviewer):
 A subagent the owner launches to evaluate the change on one or more criteria, with the model and
@@ -90,5 +97,5 @@ Which scores colour the code: one criterion, or all of them (the lowest).
 
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. It has three tabs:
-**What it does** (the task, the change, and whether it works), **Review** (what this round's
+**Request** (what was asked, what was done, and whether it works), **Review** (what this round's
 reviewers found) and **Code** (the diff coloured by score).
