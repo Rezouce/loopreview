@@ -383,8 +383,7 @@ function printSplit(split: Split, out: (s: string) => void): void {
   );
 }
 
-/** The evaluations of the split head show its split: their pages are written again. */
-function refreshPagesForHead(io: Io, evals: Evals, headSha: string): void {
+function rewritePagesOfHead(io: Io, evals: Evals, headSha: string): void {
   for (const e of evals.list()) if (e.headSha === headSha) page(io, evals, e.id);
 }
 
@@ -407,18 +406,17 @@ function splitLinks(io: Io, evals: Evals, head: string, values: { link?: string[
   if (values.link?.length) {
     split = linkPullRequests(split, values.link);
     saveSplit(evals.common, split);
-    refreshPagesForHead(io, evals, split.headSha);
+    rewritePagesOfHead(io, evals, split.headSha);
     if (!values.markdown) io.out(`Pull requests recorded:\n${split.chunks.map((c) => `  ${c.branch}  ${c.pullRequestUrl ?? "none yet"}\n`).join("")}`);
   }
   if (values.markdown) io.out(splitMarkdown(split, values.chunk));
 }
 
-/** What a plan may never replace: the branch split, its base, and the branches checked out somewhere. */
 function protectedBranches(root: string, base: string, head: string): Protected {
-  const branches = new Set([head, g.localBranchOf(root, base) ?? base]);
+  const splitAndBase = new Set([head, g.localBranchOf(root, base) ?? base]);
   const current = g.currentBranch(root);
-  if (current) branches.add(current);
-  return { branches, checkedOut: g.checkedOutBranches(root) };
+  if (current) splitAndBase.add(current);
+  return { branches: splitAndBase, checkedOut: g.checkedOutBranches(root) };
 }
 
 export async function main(argv: string[], terminal: Io): Promise<number> {
@@ -634,7 +632,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           sourceBranch: head,
           kept: protectedBranches(evals.root, base, head),
         });
-        refreshPagesForHead(io, evals, split.headSha);
+        rewritePagesOfHead(io, evals, split.headSha);
         if (values.json) io.out(JSON.stringify(split, null, 1) + "\n");
         else printSplit(split, io.out);
         return 0;

@@ -352,15 +352,25 @@ describe("the Split tab", () => {
     expect(html).toContain('<span class="tag">no pull request yet</span>');
   });
 
-  it("opens the Split tab when the page itself loads at #split", async () => {
+  it("opens the Split tab when the page loads at #split, and when a click on the tab changes the address", async () => {
     const app = { innerHTML: "", onclick: null, onchange: null };
     const data = { type: "application/json", textContent: JSON.stringify(page(split)) };
+    const listeners = new Map<string, () => void>();
+    const location = { hash: "#split" };
     vi.stubGlobal("document", { title: "", getElementById: (id: string) => (id === "app" ? app : id === "lr-data" ? { getAttribute: () => data.type, textContent: data.textContent } : null) });
-    vi.stubGlobal("window", { addEventListener: () => {}, scrollTo: () => {} });
-    vi.stubGlobal("location", { hash: "#split" });
+    vi.stubGlobal("window", { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), scrollTo: () => {} });
+    vi.stubGlobal("location", location);
     try {
       vi.resetModules();
       await import("../web/main.ts");
+      expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
+      expect(app.innerHTML).toContain("Title of split/three");
+
+      location.hash = "#request";
+      listeners.get("hashchange")!();
+      expect(app.innerHTML).not.toContain("Title of split/three");
+      location.hash = "#split";
+      listeners.get("hashchange")!();
       expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
       expect(app.innerHTML).toContain("Title of split/three");
     } finally {

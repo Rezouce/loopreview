@@ -235,7 +235,7 @@ describe("lr split", () => {
     const [parserHunk, uiHunk] = byFile("src/shared.ts");
     const rest = all.map((c) => c.id).filter((id) => id !== parserHunk && id !== uiHunk);
     await lr("split", "--base", "main", "--plan", writePlan(headSha, [
-      { branch: "split/parser", title: "Add the [parser](https://evil.example) for @team", changes: [parserHunk, ...rest] },
+      { branch: "split/parser", title: "Add the [parser](https://evil.example) for @team, #3, ops@corp.example, www.evil.example and https://bare.example", changes: [parserHunk, ...rest] },
       { branch: "split/ui", title: "Change the UI line", changes: [uiHunk], after: "split/parser" },
     ]));
     const split = readPageData(readFileSync(pageFile, "utf8")).split!;
@@ -259,7 +259,7 @@ describe("lr split", () => {
 
     const md = (await lr("split", "--markdown", "--chunk", "split/ui")).out;
     expect(md).toContain("### Split\n\n`feature` is split into 2 pull requests, each reviewable on its own. One under another comes after it");
-    expect(md).toContain("- [#12](https://github.com/o/r/pull/12) Add the \\[parser\\]\\(https://evil.example\\) for \\@team (`split/parser` → `main`, +");
+    expect(md).toContain("- [#12](https://github.com/o/r/pull/12) Add the \\[parser\\]\\(https\\://evil.example\\) for \\@\u2060team, \\#\u20603, ops\\@\u2060corp.example, www\\.evil.example and https\\://bare.example (`split/parser` → `main`, +");
     expect(md).toContain("  - [#13](https://github.com/o/r/pull/13) Change the UI line (`split/ui` → `split/parser`, +1 −1) **← this pull request**");
   });
 
@@ -350,6 +350,44 @@ describe("lr split", () => {
     expect((await lr("split", "--link", "split/all=https://github.com/o/r/pull/5")).code).toBe(0);
     repo.git("checkout", "-q", "main");
     expect((await lr("split", "--head", "split/all", "--markdown")).out).toContain("[#5](https://github.com/o/r/pull/5) All (`split/all` → `main`");
+
+    // Once the chunk moves on (a fix after review), its name still finds the split.
+    repo.git("checkout", "-q", "split/all");
+    repo.write("later.txt", "a fix\n");
+    repo.commit("Fix after review");
+    expect((await lr("split", "--markdown", "--chunk", "split/all")).out).toContain("All (`split/all` → `main`, +");
+  });
+
+  it("refuses to replace a base whose name holds a slash", async () => {
+    setUp();
+    repo.git("branch", "team/base", "main");
+    const { changes: all, headSha } = await changes();
+    const refused = await lr("split", "--base", "team/base", "--plan", writePlan(headSha, [{ branch: "team/base", title: "All", changes: all.map((c) => c.id) }]), "--force");
+    expect(refused.err).toContain("would replace team/base");
+  });
+
+  it("refuses a body that is not text before making any branch", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", body: 42, changes: all.map((c) => c.id) }]));
+    expect(refused.err).toContain('Chunk a: "body" is not text.');
+    expect(repo.git("branch", "--list", "a")).toBe("");
+  });
+
+  it("names the chunk that needs another chunk's change, such as a file replaced by a folder, and makes no branch", async () => {
+    setUp();
+    repo.git("rm", "-q", "tail.txt");
+    repo.write("tail.txt/inside.txt", "now a folder\n");
+    repo.commit("File to folder");
+    const { changes: all, headSha, byFile } = await changes();
+    const [removal] = byFile("tail.txt");
+    const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "folder", title: "Folder", changes: ["tail.txt/inside.txt"] },
+      { branch: "rest", title: "Rest", changes: all.map((c) => c.id).filter((id) => !byFile("tail.txt/inside.txt").includes(id)) },
+    ]));
+    expect(removal).toBeDefined();
+    expect(refused.err).toContain("The changes of chunk folder do not apply, so no branch was made. It needs a change held by another chunk");
+    expect(repo.git("branch", "--list", "folder", "rest")).toBe("");
   });
 
   it("explains the plan with lr help split", async () => {

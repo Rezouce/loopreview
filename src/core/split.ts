@@ -178,8 +178,7 @@ export interface Protected {
   checkedOut: Set<string>;
 }
 
-/** Git stores `a` and `a/b` as a file and a folder: they cannot both be branches. */
-const clash = (a: string, b: string) => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
+const oneNestsTheOther = (a: string, b: string) => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
 
 function branchProblems(root: string, chunks: PlanChunk[], force: boolean, kept: Protected): string[] {
   const problems: string[] = [];
@@ -188,7 +187,7 @@ function branchProblems(root: string, chunks: PlanChunk[], force: boolean, kept:
   const existing = g.branches(root).map((b) => b.name);
   for (const { branch: name } of chunks) {
     const where = `Chunk ${name}`;
-    const clashing = [...names, ...existing].find((other) => clash(name, other));
+    const clashing = [...names, ...existing].find((other) => oneNestsTheOther(name, other));
     if (seen.has(name)) problems.push(`Two chunks use the branch ${name}.`);
     else if (!g.validBranchName(root, name)) problems.push(`${where}: "${name}" is not a valid branch name.`);
     else if (kept.branches.has(name)) problems.push(`${where} would replace ${name}, the branch split or its base.`);
@@ -250,11 +249,6 @@ function changesAlreadyInAncestors(order: ResolvedChunk[]): string[] {
   return problems;
 }
 
-/**
- * Checks a plan and returns its chunks in creation order: every change in a chunk, valid and free
- * branch names, known dependencies, no cycle. A change may sit in two chunks that do not come one
- * after the other: git merges the same change made twice cleanly.
- */
 export function checkPlan(root: string, all: Changes, plan: unknown, force: boolean, kept: Protected): ResolvedChunk[] {
   const chunks = readPlanChunks(plan, all);
   const { resolved, problems } = resolveChangeRefs(all, chunks);
@@ -285,12 +279,12 @@ class ScratchIndex {
     this.env = { GIT_INDEX_FILE: file };
   }
 
-  treeWithChanges(parentSha: string, all: Changes, changeIds: Set<string>, what: string): string {
+  treeWithChanges(parentSha: string, all: Changes, changeIds: Set<string>, what: string, hint = ""): string {
     g.git(this.root, ["read-tree", parentSha], undefined, this.env);
     try {
       g.gitBytes(this.root, ["apply", "--cached", "--whitespace=nowarn", "-"], { input: Buffer.from(patchOf(all, changeIds), BYTES), env: this.env });
     } catch (e) {
-      throw new LrError(`The changes of ${what} do not apply, so no branch was made: ${(e as Error).message}`);
+      throw new LrError(`The changes of ${what} do not apply, so no branch was made.${hint}\n${(e as Error).message.trim()}`);
     }
     return g.git(this.root, ["write-tree"], undefined, this.env).trim();
   }
@@ -312,7 +306,13 @@ function commitChunks(index: ScratchIndex, all: Changes, order: ResolvedChunk[])
   const shaOf = new Map<string, string>();
   return order.map(({ chunk, changeIds }) => {
     const parentSha = chunk.after ? shaOf.get(chunk.after)! : all.mergeBaseSha;
-    const tree = index.treeWithChanges(parentSha, all, new Set(changeIds), `chunk ${chunk.branch}`);
+    const tree = index.treeWithChanges(
+      parentSha,
+      all,
+      new Set(changeIds),
+      `chunk ${chunk.branch}`,
+      " It needs a change held by another chunk, for example the removal of a file it replaces with a folder: put that change in it too, or make it come after that chunk.",
+    );
     const sha = index.commit(tree, parentSha, chunk.body ? `${chunk.title}\n\n${chunk.body}\n` : `${chunk.title}\n`);
     shaOf.set(chunk.branch, sha);
     const changes = all.changes.filter((c) => changeIds.includes(c.id));
@@ -392,9 +392,9 @@ export function findSplit(common: string, headSha: string, branch: string | null
 export function linkPullRequests(split: Split, links: string[]): Split {
   const urls = new Map<string, string>();
   for (const link of links) {
-    const m = /^([^=]+)=(.*)$/.exec(link.trim());
-    if (!m) throw new LrError(`Invalid --link "${link}": expected BRANCH=URL.`);
-    const [, branch, url] = m as unknown as [string, string, string];
+    const parts = /^(?<branch>[^=]+)=(?<url>.*)$/.exec(link.trim())?.groups;
+    if (!parts) throw new LrError(`Invalid --link "${link}": expected BRANCH=URL.`);
+    const { branch, url } = parts as { branch: string; url: string };
     if (!split.chunks.some((c) => c.branch === branch)) throw new LrError(`No chunk on the branch ${branch}: ${split.chunks.map((c) => c.branch).join(", ")}.`);
     if (!isWebUrl(url)) throw new LrError(`Invalid --link "${link}": the pull request must be an http or https address.`);
     urls.set(branch, url);
@@ -402,8 +402,16 @@ export function linkPullRequests(split: Split, links: string[]): Split {
   return { ...split, chunks: split.chunks.map((c) => (urls.has(c.branch) ? { ...c, pullRequestUrl: urls.get(c.branch)! } : c)) };
 }
 
-/** Text a pull request's description shows as written, on one line: no list, link, mention or emphasis of its own. */
-const escapeMarkdown = (text: string) => oneLine(text).replace(/[\\`*_{}[\]()<>#|~!@]/g, "\\$&");
+/**
+ * Text a pull request's description shows as written, on one line: no list, link, mention or emphasis
+ * of its own. GitHub links `@name`, `#12` and emails despite a backslash: a word joiner after `@` and
+ * `#` stops it. `\:` and `www\.` stop bare addresses from becoming links.
+ */
+const escapeMarkdown = (text: string) =>
+  oneLine(text)
+    .replace(/[\\`*_{}[\]()<>#|~!@:]/g, "\\$&")
+    .replace(/(?<=[@#])/g, "⁠")
+    .replace(/\b(www)\./gi, "$1\\.");
 
 const codeSpan = (text: string) => {
   const fence = "`".repeat(Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
