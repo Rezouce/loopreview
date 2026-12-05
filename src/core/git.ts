@@ -228,7 +228,8 @@ export function moveWorktree(dir: string, sha: string): void {
 
 /**
  * The branches in use in a worktree of the repository, the main one included: checked out, or being
- * rebased or bisected there (git shows such a worktree as detached, but still refuses to move its branch).
+ * rebased or bisected there (git shows such a worktree as detached, but still refuses to move its branch),
+ * or to be moved at the end of a `rebase --update-refs`.
  */
 export function checkedOutBranches(cwd: string): Set<string> {
   const out = git(cwd, ["worktree", "list", "--porcelain"]);
@@ -239,6 +240,10 @@ export function checkedOutBranches(cwd: string): Set<string> {
       const name = readOrNull(join(dir, file))?.trim().replace(/^refs\/heads\//, "");
       // BISECT_START holds a commit id when the bisect started from a detached head.
       if (name && !/^[0-9a-f]{40,64}$/.test(name)) branches.add(name);
+    }
+    // Three lines per branch: its ref, then its old and new commits.
+    for (const line of (readOrNull(join(dir, "rebase-merge/update-refs")) ?? "").split(/\r?\n/)) {
+      if (line.startsWith("refs/heads/")) branches.add(line.slice("refs/heads/".length).trim());
     }
   }
   return branches;
