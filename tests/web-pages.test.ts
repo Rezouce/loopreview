@@ -323,7 +323,7 @@ describe("the Split tab", () => {
     };
     return {
       project: "p", writtenAt: "", split,
-      view: { evaluation, files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 4, deletions: 0, skipped: null, parts: twoParts }], commits: [], earlier: [] },
+      view: { evaluation, files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 4, deletions: 0, skipped: null, parts: twoParts }], commits: [], earlier: [], fixed: [] },
     };
   };
   const split: Split = {
