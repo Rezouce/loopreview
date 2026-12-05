@@ -12,6 +12,7 @@ import {
   type EvaluationSpec,
   type Finding,
   type Manifest,
+  type ManifestVerification,
   type OwnerResponse,
   type ResponseVerdict,
   type SettledPoint,
@@ -74,6 +75,12 @@ export function resultSchema(criteria: CriterionId[]) {
 
 const indent = (text: string, pad = "  ") => text.split("\n").map((l) => pad + l).join("\n");
 const block = (text: string) => (text ? `\n${indent(text.includes("\n") ? "```\n" + text + "\n```" : text)}` : "");
+function verificationFiles(v: ManifestVerification, at: (name: string) => string): string {
+  if (!v.files.length) return "";
+  if (!v.givenPaths) return `\n  Its files: ${v.files.map(at).join(", ")}`;
+  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
+}
+
 /** The manifest as the agents read it: every item with the id they score it by, files as absolute paths. */
 export function renderManifest(m: Manifest, filesDir: string): string {
   const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
@@ -87,7 +94,7 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   );
   section(
     "How to check that the change works (coverage:request is whether they are enough)",
-    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${v.files.length ? `\n  Its files: ${v.files.map(at).join(", ")}` : ""}`),
+    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${verificationFiles(v, at)}`),
   );
   section(
     "Screenshots and videos (open the images to look at them)",
@@ -400,6 +407,8 @@ function handInSection(criteria: CriterionId[], resultFile: string, submit: stri
 ${JSON.stringify(resultSchema(criteria))}
 \`\`\`
 
+In a JSON string, write a backslash as \`\\\\\` (a Windows path \`C:\\Users\` is written \`"C:\\\\Users"\`) and a line break as \`\\n\`.
+
 From your reviewer checkout, run \`${submit}\`. It checks the result: when it says what is missing or wrong, fix the file
 and run it again, until it takes it. Then end with one line saying it is handed in.`,
   );
@@ -501,16 +510,158 @@ const clampScore = (v: unknown): number | null => (typeof v === "number" && Numb
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
 
-/** Finds the JSON object in an agent's last message: the whole text, or a fenced ```json block, or the outermost braces. */
-export function extractJson(text: string): unknown {
-  const tries = [text, /```(?:json)?\s*\n([\s\S]*?)\n```/.exec(text)?.[1], text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)];
-  for (const t of tries) {
-    if (!t?.trim()) continue;
-    try {
-      return JSON.parse(t);
-    } catch {}
+const JSON_ESCAPES = new Set(['"', "\\", "/", "b", "f", "n", "r", "t"]);
+const CONTROL_ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
+const RAW_DRIVE = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)/g;
+const RAW_DRIVE_AND_FOLDER = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)[^\\\s"]+\\(?!\\)/;
+const NOT_IN_A_PATH = /[<>"|?*&;:\t\r\n]/;
+
+function endsInRawPath(stringSoFar: string): boolean {
+  let pathStart = -1;
+  for (const m of stringSoFar.matchAll(RAW_DRIVE)) pathStart = m.index + 3;
+  return pathStart >= 0 && !NOT_IN_A_PATH.test(stringSoFar.slice(pathStart));
+}
+
+/** A relative path (`src\new.ts`) cannot be told from text: its `\n` stays a line break. */
+export function repairJson(text: string): { text: string; origin: number[] } {
+  let out = "";
+  const origin: number[] = [];
+  const push = (s: string, at: number) => {
+    out += s;
+    for (let k = 0; k < s.length; k++) origin.push(at);
+  };
+  let start = -1; // where the current string's content starts, or -1 outside strings
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]!;
+    if (start < 0) {
+      if (c === '"') start = i + 1;
+      push(c, i);
+    } else if (c === "\\") {
+      const next = text[i + 1] ?? "";
+      let valid = JSON_ESCAPES.has(next) || (next === "u" && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6)));
+      if (valid && next !== "\\" && next !== '"') {
+        if (endsInRawPath(text.slice(start, i + 2))) valid = false;
+      }
+      if (valid) {
+        push(c, i);
+        push(next, i + 1);
+        i++;
+      } else push("\\\\", i);
+    } else if (c === '"') {
+      start = -1;
+      push(c, i);
+    } else if (c < " ") push(CONTROL_ESCAPES[c] ?? `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`, i);
+    else push(c, i);
   }
-  throw new Error("The agent's answer holds no JSON.");
+  return { text: out, origin };
+}
+
+class JsonStop extends Error {
+  constructor(
+    message: string,
+    readonly at: number,
+  ) {
+    super(message);
+  }
+}
+
+/** JSON.parse does not always say where the JSON breaks. */
+export function jsonError(text: string): { at: number; message: string } | null {
+  let i = 0;
+  const found = (what: string) => (i < text.length ? `expected ${what}, found ${JSON.stringify(text[i])}` : "the JSON ends too early");
+  const fail = (message: string): never => {
+    throw new JsonStop(message, i);
+  };
+  const ws = () => {
+    while (text[i] === " " || text[i] === "\t" || text[i] === "\n" || text[i] === "\r") i++;
+  };
+  const string = () => {
+    i++;
+    for (;;) {
+      const c = text[i];
+      if (c === undefined) fail("a string is not closed");
+      if (c === '"') return void i++;
+      if (c! < " ") fail("a string holds a raw line break or control character: write it as \\n");
+      if (c !== "\\") {
+        i++;
+        continue;
+      }
+      const next = text[i + 1] ?? "";
+      if (next === "u" ? !/^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6)) : !JSON_ESCAPES.has(next)) fail("invalid escape: write a backslash as \\\\");
+      i += next === "u" ? 6 : 2;
+    }
+  };
+  const value = (): void => {
+    ws();
+    const c = text[i];
+    if (c === "{" || c === "[") {
+      const close = c === "{" ? "}" : "]";
+      i++;
+      ws();
+      if (text[i] === close) return void i++;
+      for (;;) {
+        ws();
+        if (c === "{") {
+          if (text[i] !== '"') fail(found("a property name in double quotes"));
+          string();
+          ws();
+          if (text[i] !== ":") fail(found("':'"));
+          i++;
+        }
+        value();
+        ws();
+        if (text[i] === close) return void i++;
+        if (text[i] !== ",") fail(found(`',' or '${close}'`));
+        i++;
+      }
+    }
+    if (c === '"') return string();
+    const m = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null)/.exec(text.slice(i));
+    if (m) return void (i += m[0].length);
+    fail(found("a value"));
+  };
+  try {
+    value();
+    ws();
+    if (i < text.length) fail(`unexpected ${JSON.stringify(text[i])} after the JSON`);
+    return null;
+  } catch (err) {
+    if (err instanceof JsonStop) return { at: err.at, message: err.message };
+    throw err;
+  }
+}
+
+function lineAndColumn(text: string, index: number): { line: number; column: number; source: string } {
+  const before = text.slice(0, index);
+  const line = before.split("\n").length;
+  const start = before.lastIndexOf("\n") + 1;
+  const end = text.indexOf("\n", start);
+  return { line, column: index - start + 1, source: text.slice(start, end < 0 ? undefined : end).replace(/\r$/, "") };
+}
+
+export function extractJson(text: string): unknown {
+  const fence = /```(?:json)?\s*\n([\s\S]*?)\n```/.exec(text);
+  const open = text.indexOf("{");
+  const tries: { body: string; offset: number; fenced?: boolean }[] = [{ body: text, offset: 0 }];
+  if (fence) tries.push({ body: fence[1]!, offset: fence.index + fence[0].indexOf(fence[1]!), fenced: true });
+  if (open >= 0) tries.push({ body: text.slice(open, text.lastIndexOf("}") + 1), offset: open });
+  for (const { body } of tries) {
+    if (!body.trim()) continue;
+    const repaired = repairJson(body).text;
+    // `D:\repo\tests` is valid JSON too: a carriage return and a tab.
+    for (const candidate of RAW_DRIVE_AND_FOLDER.test(body) ? [repaired, body] : [body, repaired]) {
+      try {
+        return JSON.parse(candidate);
+      } catch {}
+    }
+  }
+  const likeliest = tries.find((t) => t.fenced && t.body.trim()) ?? tries.at(-1)!;
+  const repaired = repairJson(likeliest.body);
+  const error = open < 0 ? null : jsonError(repaired.text);
+  if (!error) throw new Error("The agent's answer holds no JSON.");
+  const { line, column, source } = lineAndColumn(text, likeliest.offset + (repaired.origin[error.at] ?? likeliest.body.length));
+  const shown = source.length > 200 ? source.slice(Math.max(0, column - 100), column + 100) : source;
+  throw new Error(`The JSON breaks at line ${line}, column ${column}: ${error.message}.\n  ${shown}`);
 }
 
 /** The first ten of a list, and how many more. */

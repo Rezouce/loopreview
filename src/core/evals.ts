@@ -250,16 +250,14 @@ export class Evals {
     const prev = this.get(previous);
     if (prev.headSha !== headSha || !prev.manifest) return [];
     const runs = acceptanceRuns(prev);
-    // Unchanged: the same text, and files of the same name and content (stored under a number that differs from round to round).
-    const named = (stored: string) => stored.replace(/^\d+-/, "");
     const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
-    const same = (a: ManifestVerification, b: ManifestVerification) =>
+    const unchanged = (a: ManifestVerification, b: ManifestVerification) =>
       a.shows === b.shows && a.how === b.how && a.expect === b.expect &&
-      a.files.length === b.files.length && a.files.every((f, i) => named(f) === named(b.files[i]!) && content(previous, f) === content(id, b.files[i]!));
+      a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
     return m.verifications.flatMap((v) => {
       const before = prev.manifest!.verifications.find((x) => x.id === v.id);
       const run = runs.get(v.id);
-      if (!before || !same(before, v) || run?.result !== "pass") return [];
+      if (!before || !unchanged(before, v) || run?.result !== "pass") return [];
       for (const name of run.media) {
         mkdirSync(this.filesDir(id), { recursive: true });
         copyFileSync(join(this.filesDir(previous), name), join(this.filesDir(id), name));
@@ -298,15 +296,15 @@ ${formatIssues(issues)}`);
   private storeManifest(id: number, m: Manifest, sources: Map<string, Attachment>): Manifest {
     const dir = this.filesDir(id);
     const names = new Map<string, string>();
-    let n = 0;
+    const taken = new Set<string>();
     for (const [p, file] of sources) {
-      const safe = basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
-      const name = `${++n}-${safe}`;
+      const name = freeNameIgnoringCase(basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file", taken);
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, name), readAttachment(file));
       names.set(p, name);
     }
-    return mapPaths(m, (p) => names.get(p) ?? p);
+    const stored = mapPaths(m, (p) => names.get(p) ?? p);
+    return { ...stored, verifications: stored.verifications.map((v, i) => (v.files.length ? { ...v, givenPaths: m.verifications[i]!.files } : v)) };
   }
 
   filesDir = (id: number) => join(this.evalDir(id), "files");
@@ -575,3 +573,13 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
   });
 }
 
+
+/** `run.sh`, then `run-2.sh`: Windows sees `Run.sh` as the same file. */
+function freeNameIgnoringCase(name: string, taken: Set<string>): string {
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  let free = name;
+  for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${stem}-${n}${ext}`;
+  taken.add(free.toLowerCase());
+  return free;
+}

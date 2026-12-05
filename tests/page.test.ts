@@ -62,11 +62,11 @@ describe("the page of an evaluation", () => {
     const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, media: [{ id: "s", title: "Shot", after: "shot.png" }] } });
     const file = writePage(evals, e.id, { js: "", css: "" });
     expect(file).toBe(evals.pageFile(e.id));
-    expect(existsSync(join(evals.filesDir(e.id), "1-shot.png"))).toBe(true);
+    expect(existsSync(join(evals.filesDir(e.id), "shot.png"))).toBe(true);
     const page = readPageData(readFileSync(file, "utf8"));
-    expect(JSON.stringify(page.view.evaluation.manifest)).toContain('"after":"1-shot.png"');
+    expect(JSON.stringify(page.view.evaluation.manifest)).toContain('"after":"shot.png"');
     // The screenshot is inlined too: a harness preview cannot load files/.
-    expect(page.images).toEqual({ "1-shot.png": `data:image/png;base64,${Buffer.from("png").toString("base64")}` });
+    expect(page.images).toEqual({ "shot.png": `data:image/png;base64,${Buffer.from("png").toString("base64")}` });
   });
 
   it("inlines Acceptance's screenshots first, then the request's, as many as the budget takes, and no video", () => {
@@ -102,7 +102,7 @@ describe("the page of an evaluation", () => {
     const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest });
     const html = readFileSync(writePage(evals, e.id, { js: "", css: "" }), "utf8");
     expect(Buffer.byteLength(html)).toBeLessThan(512 * 1024);
-    expect(Object.keys(readPageData(html).images ?? {})).toEqual(["1-before.png", "2-after.png"]);
+    expect(Object.keys(readPageData(html).images ?? {})).toEqual(["before.png", "after.png"]);
   });
 
   it("republishes when a newer result arrived after it read the evaluation", () => {
