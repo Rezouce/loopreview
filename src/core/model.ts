@@ -352,8 +352,7 @@ export interface ManifestVerification {
   expect: string;
   /** What running it needs (a script, test data): given to Acceptance, not shown as the owner's documents. */
   files: string[];
-  /** Once stored: each file's path as the manifest gave it (and as `how` may name it), in the order of `files`. */
-  sources?: string[];
+  givenPaths?: string[];
 }
 
 /** One thing the request asks, as Acceptance splits it: the verification that shows it, and whether Acceptance saw it working. */

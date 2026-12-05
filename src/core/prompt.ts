@@ -75,14 +75,10 @@ export function resultSchema(criteria: CriterionId[]) {
 
 const indent = (text: string, pad = "  ") => text.split("\n").map((l) => pad + l).join("\n");
 const block = (text: string) => (text ? `\n${indent(text.includes("\n") ? "```\n" + text + "\n```" : text)}` : "");
-/**
- * A verification's files, copied into the evaluation: each with the path the manifest gave, so
- * that a step naming that path is run with the copy.
- */
 function verificationFiles(v: ManifestVerification, at: (name: string) => string): string {
   if (!v.files.length) return "";
-  if (!v.sources) return `\n  Its files: ${v.files.map(at).join(", ")}`;
-  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.sources![i] ?? f} → ${at(f)}`).join("\n")}`;
+  if (!v.givenPaths) return `\n  Its files: ${v.files.map(at).join(", ")}`;
+  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
 }
 
 /** The manifest as the agents read it: every item with the id they score it by, files as absolute paths. */
@@ -516,36 +512,17 @@ const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >
 
 const JSON_ESCAPES = new Set(['"', "\\", "/", "b", "f", "n", "r", "t"]);
 const CONTROL_ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
-/** A drive written with one backslash (`C:\`, not `C:\\`), at the start of a word. */
 const RAW_DRIVE = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)/g;
-/** A drive and a folder each written with one backslash, in one word: `D:\repo\tests`, not `B:\n`. */
-const RAW_PATH = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)[^\\\s"]+\\(?!\\)/;
-/** What no Windows path holds, so ends one: a prompt's `>`, a quote, `&&`, `|`, a tab or a line break… */
-const PATH_END = /[<>"|?*&;:\t\r\n]/;
+const RAW_DRIVE_AND_FOLDER = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)[^\\\s"]+\\(?!\\)/;
+const NOT_IN_A_PATH = /[<>"|?*&;:\t\r\n]/;
 
-/** Whether `before`, a string's text up to a backslash and the character after it, ends inside a raw path. */
-function inRawPath(before: string): boolean {
-  let after = -1;
-  for (const m of before.matchAll(RAW_DRIVE)) after = m.index + 3;
-  return after >= 0 && !PATH_END.test(before.slice(after));
+function endsInRawPath(stringSoFar: string): boolean {
+  let pathStart = -1;
+  for (const m of stringSoFar.matchAll(RAW_DRIVE)) pathStart = m.index + 3;
+  return pathStart >= 0 && !NOT_IN_A_PATH.test(stringSoFar.slice(pathStart));
 }
 
-/**
- * Repairs what agents most often get wrong in a JSON string: a backslash of a Windows path left unescaped
- * (`"C:\Users\me"`), and a raw line break or tab copied from a command's output. The rule, inside strings only:
- *
- * - `\\` and `\"` keep their JSON meaning.
- * - In a path that starts with a drive written with one backslash, like `C:\Program Files\new`, every other
- *   backslash is literal: the agent did not escape that path, so `\n` there is part of a name, not a line break.
- *   The path goes on past spaces, up to a character no Windows path holds: `<>"|?*&;:`, a tab or a line break.
- * - Elsewhere, the other valid escapes (`\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\u` and four hex digits) keep their
- *   meaning, and a backslash before anything else is literal (`src\core` reads `src\core`).
- * - Raw control characters are escaped.
- *
- * A relative path such as `src\new.ts` still reads `\n` as a line break: nothing tells it apart from text, which
- * is why the prompt asks agents to double every backslash. Returns the repaired text and, for each of its
- * characters, its index in `text`.
- */
+/** A relative path (`src\new.ts`) cannot be told from text: its `\n` stays a line break. */
 export function repairJson(text: string): { text: string; origin: number[] } {
   let out = "";
   const origin: number[] = [];
@@ -563,7 +540,7 @@ export function repairJson(text: string): { text: string; origin: number[] } {
       const next = text[i + 1] ?? "";
       let valid = JSON_ESCAPES.has(next) || (next === "u" && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6)));
       if (valid && next !== "\\" && next !== '"') {
-        if (inRawPath(text.slice(start, i + 2))) valid = false;
+        if (endsInRawPath(text.slice(start, i + 2))) valid = false;
       }
       if (valid) {
         push(c, i);
@@ -588,7 +565,7 @@ class JsonStop extends Error {
   }
 }
 
-/** Where `text` stops being valid JSON, and why; null when it is valid. JSON.parse does not always say where. */
+/** JSON.parse does not always say where the JSON breaks. */
 export function jsonError(text: string): { at: number; message: string } | null {
   let i = 0;
   const found = (what: string) => (i < text.length ? `expected ${what}, found ${JSON.stringify(text[i])}` : "the JSON ends too early");
@@ -654,7 +631,6 @@ export function jsonError(text: string): { at: number; message: string } | null 
   }
 }
 
-/** Where `index` falls in `text`, as a 1-based line and column, with that line. */
 function lineAndColumn(text: string, index: number): { line: number; column: number; source: string } {
   const before = text.slice(0, index);
   const line = before.split("\n").length;
@@ -663,38 +639,29 @@ function lineAndColumn(text: string, index: number): { line: number; column: num
   return { line, column: index - start + 1, source: text.slice(start, end < 0 ? undefined : end).replace(/\r$/, "") };
 }
 
-/**
- * Finds the JSON object in an agent's last message: the whole text, or a fenced ```json block, or the outermost braces.
- * Each is read as is, then repaired (see `repairJson`). When none parses, the error says on which line and column of
- * `text` the JSON breaks, and why, so the agent can fix it at once.
- */
 export function extractJson(text: string): unknown {
   const fence = /```(?:json)?\s*\n([\s\S]*?)\n```/.exec(text);
   const open = text.indexOf("{");
   const tries: { body: string; offset: number; fenced?: boolean }[] = [{ body: text, offset: 0 }];
   if (fence) tries.push({ body: fence[1]!, offset: fence.index + fence[0].indexOf(fence[1]!), fenced: true });
   if (open >= 0) tries.push({ body: text.slice(open, text.lastIndexOf("}") + 1), offset: open });
-  let failure: { at: number; message: string; fenced: boolean } | null = null;
-  for (const { body, offset, fenced = false } of tries) {
+  for (const { body } of tries) {
     if (!body.trim()) continue;
-    // A raw path whose backslashes all make valid escapes (`D:\repo\tests`) parses, into a carriage return and a
-    // tab: when the text holds a drive and a folder each written with one backslash, the repaired text is read first.
-    // A drive alone is no proof: valid JSON may hold `Plan B:\n` by chance.
-    const repaired = repairJson(body);
-    for (const candidate of RAW_PATH.test(body) ? [repaired.text, body] : [body, repaired.text]) {
+    const repaired = repairJson(body).text;
+    // `D:\repo\tests` is valid JSON too: a carriage return and a tab.
+    for (const candidate of RAW_DRIVE_AND_FOLDER.test(body) ? [repaired, body] : [body, repaired]) {
       try {
         return JSON.parse(candidate);
       } catch {}
     }
-    // The error to report is the fenced block's, or else the outer braces': the likeliest to be the JSON.
-    if (failure?.fenced) continue;
-    const error = jsonError(repaired.text);
-    if (error) failure = { at: offset + (repaired.origin[error.at] ?? body.length), message: error.message, fenced };
   }
-  if (open < 0 || !failure) throw new Error("The agent's answer holds no JSON.");
-  const { line, column, source } = lineAndColumn(text, failure.at);
+  const likeliest = tries.find((t) => t.fenced && t.body.trim()) ?? tries.at(-1)!;
+  const repaired = repairJson(likeliest.body);
+  const error = open < 0 ? null : jsonError(repaired.text);
+  if (!error) throw new Error("The agent's answer holds no JSON.");
+  const { line, column, source } = lineAndColumn(text, likeliest.offset + (repaired.origin[error.at] ?? likeliest.body.length));
   const shown = source.length > 200 ? source.slice(Math.max(0, column - 100), column + 100) : source;
-  throw new Error(`The JSON breaks at line ${line}, column ${column}: ${failure.message}.\n  ${shown}`);
+  throw new Error(`The JSON breaks at line ${line}, column ${column}: ${error.message}.\n  ${shown}`);
 }
 
 /** The first ten of a list, and how many more. */

@@ -230,7 +230,7 @@ describe("an evaluation with a manifest", () => {
     const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest, manifestDir: repo.dir });
     const v = e.manifest!.verifications[0]!;
     expect(v.files).toEqual(["check-prepare.mjs", "check-prepare-2.mjs", "Check-Prepare-3.mjs"]);
-    expect(v.sources).toEqual(["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"]);
+    expect(v.givenPaths).toEqual(["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"]);
     expect(readFileSync(evals.file(e.id, "check-prepare-2.mjs"), "utf8")).toBe("two");
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     const prompt = readFileSync(r!.prompt, "utf8");
