@@ -321,8 +321,8 @@ details[open] > summary.finding-h::after { content: "▾"; }
 .reqs { list-style: none; margin: 0.6rem 0 0.2rem; padding: 0; display: grid; gap: 0.3rem; }
 .reqs li { display: flex; gap: 0.5rem; align-items: baseline; }
 .reqs .rq { font-weight: 700; width: 1rem; flex: none; }
-.reqs .ok .rq { color: var(--success); }
-.reqs .bad .rq { color: var(--destructive); }
+.reqs .shown .rq { color: var(--success); }
+.reqs .missing .rq { color: var(--destructive); }
 .contest { border-top: 1px solid var(--border); padding: 0.6rem 0; display: grid; gap: 0.35rem; }
 .proof pre.how { margin: 0; font: 0.875rem/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--foreground); min-width: 0; }
 .proof .mmedia img { max-width: 100%; border-radius: 0.5rem; border: 1px solid var(--border); }

@@ -66,7 +66,7 @@ function requirementsHTML(reqs: Requirement[], shows: Map<string, string>): stri
   if (!reqs.length) return "";
   const row = (q: Requirement) => {
     const by = q.verification ? (shows.get(q.verification) ?? q.verification) : "no verification";
-    return `<li class="${q.shown ? "ok" : "bad"}"><span class="rq">${q.shown ? "✓" : "✗"}</span><div>${rich(q.asks)} <span class="mut">· ${rich(by)}</span>${q.shown || !q.note ? "" : `<div class="mut">${rich(q.note)}</div>`}</div></li>`;
+    return `<li class="${q.shown ? "shown" : "missing"}"><span class="rq">${q.shown ? "✓" : "✗"}</span><div>${rich(q.asks)} <span class="mut">· ${rich(by)}</span>${q.shown || !q.note ? "" : `<div class="mut">${rich(q.note)}</div>`}</div></li>`;
   };
   return `<ul class="reqs">${reqs.map(row).join("")}</ul>`;
 }
