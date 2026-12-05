@@ -195,9 +195,9 @@ describe("an evaluation with a manifest", () => {
     for (const p of [acceptance, other]) expect(p).toContain("change nothing outside your checkout, and do not commit or push.");
     expect(acceptance).toContain("node a \"a\" [unchanged, decision]");
     expect(acceptance).toContain(join(evals.filesDir(e.id), "2-spec.txt"));
-    expect(acceptance).toContain("`context`: a score for each of these items of the owner's (deviation:d1, coverage:request, verification:t, verification:v2)");
+    expect(acceptance).toContain("`context`: a score for each item of the owner's below");
     expect(acceptance).toContain("- `runs`: one entry per verification (t, v2):");
-    expect(other).toContain("(diagram:flow, note:n1, file:f1)");
+    for (const item of ["diagram:flow", "note:n1", "file:f1"]) expect(other).toContain(` → ${item}\n`);
     expect(other).toContain("- `runs`, `requirements` and `unconfirmed`: empty lists.");
     const notes = contextNotes(done);
     expect(notes.get("verification:t")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked verification t." }]);

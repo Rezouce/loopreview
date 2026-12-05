@@ -62,7 +62,7 @@ describe("lr", () => {
     expect(jobPrompt).toContain("  - acceptance → coverage:request");
     expect(jobPrompt).toContain("  - acceptance → verification:doubles");
     expect(jobPrompt).toContain("- `runs`: one entry per verification (doubles):");
-    expect(jobPrompt).toContain("`parts` and `findings`: empty lists");
+    expect(jobPrompt).not.toContain("`parts`: one entry");
     expect(jobPrompt).toContain("- `requirements`: the request split into the smallest things one can check");
     expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("still at work");
     expect((await lr("show", "1")).out).toContain("Acceptance: at work.");
