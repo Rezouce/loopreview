@@ -51,11 +51,13 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     judges: ["note", "file"],
     question: "Is each part easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, part by part.
-- Names say what things are; functions do one thing and stay short; comments explain why, not what.
+- Names say what things are; functions do one thing and stay short.
+- A comment is a last resort. For each comment the change adds, look for a way to do without it: a clearer name, a smaller function, a type, a test that shows the case. When one exists, it is a finding that names it, even when neighbouring files comment as much.
+- A comment that says what the code does is a finding: rewrite the code so that it says it itself. Only a reason the code cannot show stays a comment (a constraint, a trade-off, a surprising case), kept short.
 - No duplication of code that already exists in the project (search for it).
 - The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
 - Run the project's linters and type checker when it has them.
-- Do not score a part low for a style nit alone.`,
+- Do not score a part low for a style nit alone; a comment the code could do without is no nit.`,
   },
   {
     id: "architecture",
