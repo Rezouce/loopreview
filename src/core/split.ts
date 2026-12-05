@@ -66,13 +66,13 @@ function fileName(header: string[]): string {
   );
 }
 
-/** The head's lines from the first @@ line of the hunks to the end of the last. */
 function headLineSpan(lines: string[]): Change["headLines"] {
   const headers = lines.map((l) => HUNK_HEADER.exec(l)).filter((m) => m !== null);
   if (!headers.length) return null;
-  const start = +headers[0]![1]!;
+  const firstHeadLine = +headers[0]![1]!;
   const last = headers.at(-1)!;
-  return { start, end: Math.max(start, +last[1]! + (last[2] === undefined ? 1 : +last[2]) - 1) };
+  const lastHeadLine = +last[1]! + (last[2] === undefined ? 1 : +last[2]) - 1;
+  return { start: firstHeadLine, end: Math.max(firstHeadLine, lastHeadLine) };
 }
 
 const countChangedLines = (patchBody: string[]) => ({
@@ -140,9 +140,8 @@ interface ResolvedChunk {
   changeIds: string[];
 }
 
-/** A chunk's branch as the plan was checked: the commit it replaces, or null when it did not exist. */
 export interface CheckedChunk extends ResolvedChunk {
-  replaces: string | null;
+  expectedBranchSha: string | null;
 }
 
 const planProblems = (problems: string[]) => new LrError(`The plan does not hold:\n${problems.map((x) => `  - ${x}`).join("\n")}`);
@@ -156,10 +155,11 @@ function readPlanChunks(plan: unknown, all: Changes): PlanChunk[] {
   if (typeof p.head !== "string" || p.head.length < 7 || !all.headSha.startsWith(p.head))
     throw new LrError(`The plan was written for head ${String(p.head)}, but the branch is at ${all.headSha}: run lr split again and update the plan.`);
   const problems: string[] = [];
-  const chunks = (p.chunks as unknown[]).map((raw, i): PlanChunk | null => {
+  const chunks: PlanChunk[] = [];
+  (p.chunks as unknown[]).forEach((raw, i) => {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       problems.push(`Chunk ${i + 1} is not an object.`);
-      return null;
+      return;
     }
     const c = raw as Record<string, unknown>;
     const branch = typeof c.branch === "string" && c.branch ? c.branch : null;
@@ -173,10 +173,10 @@ function readPlanChunks(plan: unknown, all: Changes): PlanChunk[] {
     if (body === null) problems.push(`${where}: "body" is not text.`);
     if (changes === null) problems.push(`${where} has no "changes", or one that is not text.`);
     if (after === undefined) problems.push(`${where}: "after" is not a branch name.`);
-    return branch === null || title === null || body === null || changes === null || after === undefined ? null : { branch, title, body, changes, after };
+    if (branch !== null && title !== null && body !== null && changes !== null && after !== undefined) chunks.push({ branch, title, body, changes, after });
   });
   if (problems.length) throw planProblems(problems);
-  return chunks as PlanChunk[];
+  return chunks;
 }
 
 /** Branches a plan may never replace, even with --force: the one split, its base, the one you are on. */
@@ -192,14 +192,18 @@ function branchProblems(root: string, chunks: PlanChunk[], current: Map<string, 
   const seen = new Set<string>();
   const names = chunks.map((c) => c.branch);
   const existing = g.branches(root).map((b) => b.name);
+  // On a file system that ignores case (Windows, macOS), Main and main are one file in .git/refs.
+  const keptBranch = new Map([...kept.branches].map((b) => [b.toLowerCase(), b]));
+  const checkedOut = new Map([...kept.checkedOut].map((b) => [b.toLowerCase(), b]));
   for (const { branch: name } of chunks) {
     const where = `Chunk ${name}`;
     const clashing = [...names, ...existing].find((other) => oneNestsTheOther(name, other));
-    const aliasOf = g.validBranchName(root, name) ? g.symbolicTarget(root, `refs/heads/${name}`) : null;
+    const valid = g.validBranchName(root, name);
+    const aliasOf = valid ? g.symbolicTarget(root, `refs/heads/${name}`) : null;
     if (seen.has(name)) problems.push(`Two chunks use the branch ${name}.`);
-    else if (!g.validBranchName(root, name)) problems.push(`${where}: "${name}" is not a valid branch name.`);
-    else if (kept.branches.has(name)) problems.push(`${where} would replace ${name}, the branch split or its base.`);
-    else if (kept.checkedOut.has(name)) problems.push(`${where}: ${name} is checked out in a worktree; switch that worktree to another branch first.`);
+    else if (!valid) problems.push(`${where}: "${name}" is not a valid branch name.`);
+    else if (keptBranch.has(name.toLowerCase())) problems.push(`${where} would replace ${keptBranch.get(name.toLowerCase())}, the branch split or its base.`);
+    else if (checkedOut.has(name.toLowerCase())) problems.push(`${where}: ${name} is checked out in a worktree; switch that worktree to another branch first.`);
     else if (clashing) problems.push(`${where}: git cannot hold both ${name} and ${clashing}; rename one of them.`);
     else if (aliasOf) problems.push(`${where}: ${name} is a symbolic ref to ${aliasOf}; pick another name.`);
     else if (!force && current.get(name)) problems.push(`${where}: the branch already exists (pass --force to replace it).`);
@@ -267,7 +271,7 @@ export function checkPlan(root: string, all: Changes, plan: unknown, force: bool
   const order = sortChunksByDependency(resolved);
   const repeated = changesAlreadyInAncestors(order);
   if (repeated.length) throw planProblems(repeated);
-  return order.map((r) => ({ ...r, replaces: current.get(r.chunk.branch) ?? null }));
+  return order.map((r) => ({ ...r, expectedBranchSha: current.get(r.chunk.branch) ?? null }));
 }
 
 function patchOf(all: Changes, selectedChangeIds: Set<string>): string {
@@ -298,17 +302,17 @@ class ScratchIndex {
   }
 
   treeWithChanges(parentSha: string, all: Changes, changeIds: Set<string>, what: string, advice?: string): string {
-    g.git(this.root, ["read-tree", parentSha], { env: this.env });
+    g.git(this.root, [...g.NO_HOOKS, "read-tree", parentSha], { env: this.env });
     try {
-      g.gitBytes(this.root, ["apply", "--cached", "--whitespace=nowarn", "-"], { input: Buffer.from(patchOf(all, changeIds), BYTES), env: this.env });
+      g.gitBytes(this.root, [...g.NO_HOOKS, "apply", "--cached", "--whitespace=nowarn", "-"], { input: Buffer.from(patchOf(all, changeIds), BYTES), env: this.env });
     } catch (e) {
       throw doesNotApply(what, (e as Error).message, advice);
     }
-    return g.git(this.root, ["write-tree"], { env: this.env }).trim();
+    return g.git(this.root, [...g.NO_HOOKS, "write-tree"], { env: this.env }).trim();
   }
 
   commit(tree: string, parentSha: string, message: string): string {
-    return g.git(this.root, ["commit-tree", tree, "-p", parentSha, "-F", "-"], { input: message, env: this.env }).trim();
+    return g.git(this.root, [...g.NO_HOOKS, "commit-tree", tree, "-p", parentSha, "-F", "-"], { input: message, env: this.env }).trim();
   }
 }
 
@@ -351,11 +355,11 @@ function commitChunks(index: ScratchIndex, all: Changes, order: CheckedChunk[]):
 
 /**
  * One git transaction, with no hook of the repository: every branch moves, or none does. Each one
- * must still be where the plan saw it (absent, or at the commit it replaces), and a symbolic ref
+ * must still be where the plan saw it (absent, or at its expected commit), and a symbolic ref
  * is replaced, never followed to the branch it names.
  */
-export function publishBranches(root: string, chunks: { branch: string; sha: string; replaces: string | null }[]): void {
-  const update = (c: (typeof chunks)[number]) => `update refs/heads/${c.branch} ${c.sha} ${c.replaces ?? "0".repeat(c.sha.length)}`;
+export function publishBranches(root: string, chunks: { branch: string; sha: string; expectedBranchSha: string | null }[]): void {
+  const update = (c: (typeof chunks)[number]) => `update refs/heads/${c.branch} ${c.sha} ${c.expectedBranchSha ?? "0".repeat(c.sha.length)}`;
   const commands = ["start", ...chunks.map(update), "prepare", "commit"];
   try {
     g.git(root, [...g.NO_HOOKS, "update-ref", "--no-deref", "--stdin"], { input: commands.join("\n") + "\n" });
@@ -376,8 +380,8 @@ export function createChunks(root: string, common: string, all: Changes, plan: u
   } finally {
     rmSync(index.file, { force: true });
   }
-  const replaces = new Map(order.map((c) => [c.chunk.branch, c.replaces]));
-  publishBranches(root, chunks.map((c) => ({ branch: c.branch, sha: c.sha, replaces: replaces.get(c.branch)! })));
+  const expected = new Map(order.map((c) => [c.chunk.branch, c.expectedBranchSha]));
+  publishBranches(root, chunks.map((c) => ({ branch: c.branch, sha: c.sha, expectedBranchSha: expected.get(c.branch)! })));
   const split: Split = { sourceBranch: opts.sourceBranch, base: all.base, mergeBaseSha: all.mergeBaseSha, headSha: all.headSha, createdAt: new Date().toISOString(), chunks };
   saveSplit(common, split);
   return split;

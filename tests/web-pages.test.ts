@@ -351,6 +351,13 @@ describe("the Split tab", () => {
     const html = splitHTML(page({ ...split, chunks: [{ ...chunk("split/one", null, [change("C1", "a.ts", 1, 2)]), title: '<img src=x onerror="alert(1)">' }] }));
     expect(html).toContain("<b>&lt;img src=x onerror=&quot;alert(1)&quot;&gt;</b>");
     expect(html).not.toContain("<img");
+
+    const parent = { ...chunk("split/one", null, [change("C1", "a.ts", 1, 2)]), title: "<i>parent</i>" };
+    const child = chunk("split/two", "split/one", [change("C2", "a.ts", 20, 21)], 'https://e.example/a"onmouseover="alert(1)');
+    const chained = splitHTML(page({ ...split, chunks: [parent, child] }));
+    expect(chained).toContain("comes after “&lt;i&gt;parent&lt;/i&gt;”");
+    expect(chained).toContain('href="https://e.example/a&quot;onmouseover=&quot;alert(1)"');
+    expect(chained).not.toContain("<i>");
   });
 
   it("says when a chunk has no pull request yet", () => {
@@ -395,7 +402,6 @@ describe("the Split tab", () => {
       expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
       expect(app.innerHTML).toContain("Title of split/two");
       expect(document.title).toBe("#3 f · split · p · LoopReview");
-      // A page whose head was not split has no Split tab: its address shows the Request.
       showRoute(app, page(null), "#split");
       expect(app.innerHTML).toContain('<a href="#request" class="on"');
     } finally {

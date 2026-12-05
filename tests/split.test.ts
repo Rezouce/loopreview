@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
-import { createChunks, listChanges, publishBranches, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
+import { createChunks, findSplit, listChanges, publishBranches, saveSplit, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -76,7 +76,7 @@ describe("lr split", () => {
     const reason = (file: string) => all.find((c) => c.file === file)!.wholeFileReason;
     expect([reason("src/parser.ts"), reason("old.txt"), reason("logo.bin")]).toEqual(["added", "deleted", "binary"]);
     // A removed SQL comment starts with "---" in the diff, like a file header: it is still a removed line.
-    expect(all.find((c) => c.file === "schema.sql")).toMatchObject({ added: 0, removed: 1 });
+    expect(all.find((c) => c.file === "schema.sql")).toMatchObject({ added: 0, removed: 1, firstChangedLine: "-- a comment to drop" });
     const text = (await lr("split", "--base", "main")).out;
     expect(text).toMatch(/^src\/shared\.ts\n {2}C\d+ +\+1 -1 {2}lines 1-6 {2}parser change$/m);
     expect(text).toContain(`"head": "${headSha.slice(0, 12)}"`);
@@ -306,7 +306,7 @@ describe("lr split", () => {
     setUp();
     repo.git("branch", "s/a", "main");
     const sha = repo.git("rev-parse", "feature").trim();
-    expect(() => publishBranches(repo.dir, [{ branch: "t", sha, replaces: null }, { branch: "s", sha, replaces: null }])).toThrow("Git refused the branches, so none moved");
+    expect(() => publishBranches(repo.dir, [{ branch: "t", sha, expectedBranchSha: null }, { branch: "s", sha, expectedBranchSha: null }])).toThrow("Git refused the branches, so none moved");
     expect(repo.git("branch", "--list", "t", "s")).toBe("");
   });
 
@@ -316,9 +316,9 @@ describe("lr split", () => {
     const mainSha = repo.git("rev-parse", "main").trim();
     repo.git("branch", "late", "main");
     // Created after the check, which saw no branch "late".
-    expect(() => publishBranches(repo.dir, [{ branch: "fresh", sha, replaces: null }, { branch: "late", sha, replaces: null }])).toThrow("Git refused the branches, so none moved");
+    expect(() => publishBranches(repo.dir, [{ branch: "fresh", sha, expectedBranchSha: null }, { branch: "late", sha, expectedBranchSha: null }])).toThrow("Git refused the branches, so none moved");
     // Moved after the check, which saw it at another commit.
-    expect(() => publishBranches(repo.dir, [{ branch: "late", sha, replaces: sha }])).toThrow("Git refused the branches, so none moved");
+    expect(() => publishBranches(repo.dir, [{ branch: "late", sha, expectedBranchSha: sha }])).toThrow("Git refused the branches, so none moved");
     expect(repo.git("rev-parse", "late").trim()).toBe(mainSha);
     expect(repo.git("branch", "--list", "fresh")).toBe("");
   });
@@ -332,9 +332,76 @@ describe("lr split", () => {
     expect(refused.err).toContain("alias is a symbolic ref to refs/heads/main");
 
     const sha = repo.git("rev-parse", "feature").trim();
-    publishBranches(repo.dir, [{ branch: "alias", sha, replaces: mainSha }]);
+    publishBranches(repo.dir, [{ branch: "alias", sha, expectedBranchSha: mainSha }]);
     expect(repo.git("rev-parse", "main").trim()).toBe(mainSha);
     expect(repo.git("rev-parse", "alias").trim()).toBe(sha);
+  });
+
+  it("protects the local branch behind origin/HEAD, and a protected branch written in another case", async () => {
+    setUp();
+    const mainSha = repo.git("rev-parse", "main").trim();
+    repo.git("remote", "add", "origin", repo.dir);
+    repo.git("update-ref", "refs/remotes/origin/main", "main");
+    repo.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    const { changes: all, headSha } = await changes();
+    const ids = all.map((c) => c.id);
+    const viaRemote = await lr("split", "--base", "origin/HEAD", "--plan", writePlan(headSha, [{ branch: "main", title: "All", changes: ids }]), "--force");
+    expect(viaRemote.err).toContain("would replace main, the branch split or its base");
+    const otherCase = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "MAIN", title: "All", changes: ids }]), "--force");
+    expect(otherCase.err).toContain("Chunk MAIN would replace main, the branch split or its base");
+    expect(repo.git("rev-parse", "main").trim()).toBe(mainSha);
+  });
+
+  it("runs no file system monitor of the repository on its own index", async () => {
+    setUp();
+    const monitor = join(home, "monitor.sh");
+    const marker = join(home, "monitor-ran").replace(/\\/g, "/");
+    writeFileSync(monitor, `#!/bin/sh\necho ran >> "${marker}"\n`);
+    chmodSync(monitor, 0o755);
+    repo.git("config", "core.fsmonitor", monitor.replace(/\\/g, "/"));
+    repo.git("status", "--short");
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    const { changes: all, headSha } = await changes();
+    rmSync(marker, { force: true });
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", changes: all.map((c) => c.id) }]))).code).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("refuses a blank title and changes that are not text", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const ids = all.map((c) => c.id);
+    const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "a", title: "   ", changes: ids },
+      { branch: "b", title: "B", changes: [ids[0], 7] },
+    ]));
+    expect(refused.err).toContain('Chunk a has no "title".');
+    expect(refused.err).toContain('Chunk b has no "changes", or one that is not text.');
+    expect(repo.git("branch", "--list", "a", "b")).toBe("");
+  });
+
+  it("finds the latest of two splits that hold the same chunk branch", () => {
+    const common = mkdtempSync(join(tmpdir(), "lr-common-"));
+    try {
+      const made = (headSha: string, createdAt: string): Split => ({
+        sourceBranch: headSha, base: "main", mergeBaseSha: "b", headSha, createdAt,
+        chunks: [{ branch: "x", title: headSha, after: null, pullRequestBase: "main", sha: `${headSha}-x`, changes: [], sharedChangeIds: [], added: 0, removed: 0, pullRequestUrl: null }],
+      });
+      saveSplit(common, made("newer", "2026-02-01T00:00:00.000Z"));
+      saveSplit(common, made("older", "2026-01-01T00:00:00.000Z"));
+      expect(findSplit(common, "elsewhere", "x")?.headSha).toBe("newer");
+    } finally {
+      rmSync(common, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses --chunk for a branch that is no chunk of the split", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", changes: all.map((c) => c.id) }]));
+    expect((await lr("split", "--markdown", "--chunk", "nope")).err).toContain("No chunk on the branch nope: a.");
   });
 
   it("protects the branch an alias names, when the alias is given as the base", async () => {
@@ -415,6 +482,10 @@ describe("lr split", () => {
     const split: Split = { sourceBranch: "f", base: "main", mergeBaseSha: "b", headSha: "h", createdAt: "", chunks: [chunk("x", "javascript:alert(1)"), chunk("y", "https://github.com/o/r/pull/2")] };
     const md = splitMarkdown(split);
     expect(md).toContain("\n- X (`x` → `main`, +1 −0)");
+
+    const odd = splitMarkdown({ ...split, sourceBranch: "a`b", chunks: [{ ...chunk("y", "https://github.com/o/r/pull/2"), sharedChangeIds: ["C1", "C2"] }] });
+    expect(odd).toContain("`` a`b `` is split into 1 pull requests");
+    expect(odd).toContain("+1 −0, shares 2 changes with another pull request)");
     expect(md).not.toContain("javascript:");
     expect(md).toContain("- [#2](https://github.com/o/r/pull/2) Y (`y` → `main`");
   });

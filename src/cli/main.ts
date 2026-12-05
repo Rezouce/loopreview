@@ -415,10 +415,9 @@ function protectedBranches(root: string, base: string, head: string): Protected 
   const splitAndBase = new Set<string>();
   for (const name of [head, base, g.currentBranch(root)]) {
     if (!name) continue;
-    const branch = g.localBranchOf(root, name) ?? name;
-    splitAndBase.add(branch);
-    const aliasOf = g.symbolicTarget(root, `refs/heads/${branch}`);
-    if (aliasOf) splitAndBase.add(g.localBranchOf(root, aliasOf) ?? aliasOf);
+    splitAndBase.add(name);
+    const branch = g.localBranchOf(root, name);
+    if (branch) splitAndBase.add(branch);
   }
   return { branches: splitAndBase, checkedOut: g.checkedOutBranches(root) };
 }

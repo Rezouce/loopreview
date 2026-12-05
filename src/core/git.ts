@@ -41,8 +41,11 @@ export function git(cwd: string, args: string[], options: GitOptions = {}): stri
   return gitBytes(cwd, args, options).toString("utf8");
 }
 
-/** Runs no hook of the repository: LoopReview's own checkouts and commits are not the user's. */
-export const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
+/**
+ * Runs no program of the repository's config, its hooks or its file system monitor: LoopReview's
+ * own checkouts, indexes and commits are not the user's.
+ */
+export const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "-c", "core.fsmonitor=false"];
 
 function tryGit(cwd: string, args: string[]): string | null {
   try {
@@ -125,10 +128,12 @@ export function resolveBase(cwd: string, base: string): string {
 
 /**
  * The local branch a base name stands for: the branch itself, or for a remote-tracking branch
- * (origin/main) the local branch of the same name. Null for a tag or a commit.
+ * (origin/main) the local branch of the same name, once an alias (origin/HEAD) is followed. Null
+ * for a tag or a commit.
  */
 export function localBranchOf(cwd: string, base: string): string | null {
-  const ref = resolveBase(cwd, base);
+  const named = resolveBase(cwd, base);
+  const ref = named.startsWith("refs/") ? (symbolicTarget(cwd, named) ?? named) : named;
   if (ref.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
   if (!ref.startsWith("refs/remotes/")) return null;
   const name = ref.slice("refs/remotes/".length);
