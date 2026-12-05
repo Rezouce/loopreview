@@ -236,15 +236,22 @@ describe("rounds", () => {
     const dir = mkdtempSync(join(tmpdir(), "lr-files-"));
     writeFileSync(join(dir, "run.sh"), "echo 4");
     const only = [{ runner: "claude" as const, criteria: ["acceptance"] }];
-    const verifications = [{ ...MANIFEST.verifications[0]!, files: ["run.sh"] }];
+    let file = "run.sh";
     const answers: ManifestResponse[] = [{ finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }];
     const round = (responses: ManifestResponse[] = []) =>
-      evals.create({ base: "main", head: "feature", agents: only, createdBy: "me", manifest: { ...MANIFEST, verifications, responses }, manifestDir: dir });
+      evals.create({ base: "main", head: "feature", agents: only, createdBy: "me", manifest: { ...MANIFEST, verifications: [{ ...MANIFEST.verifications[0]!, files: [file] }], responses }, manifestDir: dir });
     review(evals, round().id);
     const second = round(answers);
     expect(second.carried).toMatchObject([{ verification: "doubles" }]);
     review(evals, second.id);
-    writeFileSync(join(dir, "run.sh"), "echo 5");
+    // Renamed, with the same content: run again.
+    writeFileSync(join(dir, "run.ps1"), "echo 4");
+    file = "run.ps1";
+    const third = round(answers).id;
+    expect(evals.get(third).carried).toBeUndefined();
+    review(evals, third);
+    // Changed content: run again.
+    writeFileSync(join(dir, "run.ps1"), "echo 5");
     expect(round(answers).carried).toBeUndefined();
     rmSync(dir, { recursive: true, force: true });
   });
