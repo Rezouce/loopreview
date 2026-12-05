@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
@@ -228,5 +229,23 @@ describe("rounds", () => {
     round([], true);
     evals.sweep();
     expect(existsSync(r1!.checkout)).toBe(false);
+  });
+  it("run a verification again when a file it needs changed, even on the same commit", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const dir = mkdtempSync(join(tmpdir(), "lr-files-"));
+    writeFileSync(join(dir, "run.sh"), "echo 4");
+    const only = [{ runner: "claude" as const, criteria: ["acceptance"] }];
+    const verifications = [{ ...MANIFEST.verifications[0]!, files: ["run.sh"] }];
+    const answers: ManifestResponse[] = [{ finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }];
+    const round = (responses: ManifestResponse[] = []) =>
+      evals.create({ base: "main", head: "feature", agents: only, createdBy: "me", manifest: { ...MANIFEST, verifications, responses }, manifestDir: dir });
+    review(evals, round().id);
+    const second = round(answers);
+    expect(second.carried).toMatchObject([{ verification: "doubles" }]);
+    review(evals, second.id);
+    writeFileSync(join(dir, "run.sh"), "echo 5");
+    expect(round(answers).carried).toBeUndefined();
+    rmSync(dir, { recursive: true, force: true });
   });
 });

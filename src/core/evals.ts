@@ -250,7 +250,11 @@ export class Evals {
     const prev = this.get(previous);
     if (prev.headSha !== headSha || !prev.manifest) return [];
     const runs = acceptanceRuns(prev);
-    const same = (a: ManifestVerification, b: ManifestVerification) => a.shows === b.shows && a.how === b.how && a.expect === b.expect;
+    // Unchanged: the same text, and files of the same content (their stored names differ from round to round).
+    const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
+    const same = (a: ManifestVerification, b: ManifestVerification) =>
+      a.shows === b.shows && a.how === b.how && a.expect === b.expect &&
+      a.files.length === b.files.length && a.files.every((f, i) => content(previous, f) === content(id, b.files[i]!));
     return m.verifications.flatMap((v) => {
       const before = prev.manifest!.verifications.find((x) => x.id === v.id);
       const run = runs.get(v.id);
