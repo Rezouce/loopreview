@@ -98,7 +98,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     judges: ["note", "file"],
     question: "Does the change break something that used to work, inside or outside the repository?",
     guide: `Look for what worked on the base and may not work any more, for users inside the repository and outside it.
-- Inside: find every caller of what changed (search the repository): signatures, behaviour, defaults, removed code. Run the whole test suite and the build. When something fails, check out the base in your checkout and run it again, to tell a regression from an old failure; then check out the head again.
+- Inside: find every caller of what changed (search the repository): signatures, behaviour, defaults, removed code. Run the whole test suite and the build. When something fails, check out the base in your checkout, install again when its dependencies differ, build, and run it again, to tell a regression from an old failure. Then do the same to come back to the head.
 - Outside: some users are not in the repository, so a search finds none. A changed thing has such users when it is documented (README, help, changelog), exported by the package's entry point, read from outside (command-line arguments, environment variables, configuration files), written to disk or a database and read back later, or served over the network (routes, messages, webhooks). Changing one is a regression unless the request asks for it or the manifest declares it.
 - Stored data: what the base wrote, the new code must still read. A schema or format change needs a migration: check that it loses no data and, when the project undoes migrations, that it can be undone. When the project runs several versions at once during a deploy, check that the base's code still works on the new schema.
 - A removal the request asks for is not a regression; an unasked one is.
@@ -138,7 +138,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Estimate the sizes it meets in real use, from the manifest's notes, the project's fixtures or its docs. When nothing says, assume ten times the test data.
 - Look for work that grows faster than the input: a loop inside a loop, a query or a file read per item, a whole file or table loaded to use part of it, a cache that never empties.
 - Look at what runs at startup or on each request, and at memory, disk and network use, not only time.
-- When you suspect a slowdown, measure it: time the base and the head on the same input in your checkout. Say what you ran and the numbers.
+- When you suspect a slowdown, measure it: time the base and the head on the same input in your checkout, installing again when the dependencies differ and building each before you time it. Say what you ran and the numbers.
 - A part off any hot path scores 10. A part scores low when a realistic input makes it clearly slower or heavier than it needs to be: say by how much, and the cheaper way.`,
   },
   {
