@@ -409,6 +409,14 @@ describe("the Split tab", () => {
     expect(chained).not.toContain("<i>");
   });
 
+  it("says that each chained chunk follows its own parent when several do", () => {
+    const one = chunk("split/one", null, [change("C1", "a.ts", 1, 2)]);
+    const two = chunk("split/two", "split/one", [change("C2", "a.ts", 20, 21)]);
+    const three = chunk("split/three", "split/two", [change("C3", "a.ts", 40, 41)]);
+    const html = splitHTML(page({ ...split, chunks: [one, two, three] }));
+    expect(html).toContain("2 come after another one: each targets the branch of the one it comes after, and is merged after it.");
+  });
+
   it("says when a chunk has no pull request yet", () => {
     const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }));
     expect(html).toContain('<span class="tag">no pull request yet</span>');

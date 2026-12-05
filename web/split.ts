@@ -64,7 +64,11 @@ export function splitHTML(data: PageData): string {
   const chained = split.chunks.filter((c) => c.after).length;
   return `${pageHead(data, "split")}<main class="page">
     <p class="lead">The branch is split into ${plural(split.chunks.length, "pull request")}, each reviewable on its own. ${
-      chained ? `${chained === 1 ? "One comes" : `${chained} come`} after another: it targets that branch, and is merged after it.` : "Each one can be merged on its own, in any order."
+      chained === 1
+        ? "One comes after another: it targets that branch, and is merged after it."
+        : chained
+          ? `${chained} come after another one: each targets the branch of the one it comes after, and is merged after it.`
+          : "Each one can be merged on its own, in any order."
     }</p>
     ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, files))).join("")}
   </main>`;
