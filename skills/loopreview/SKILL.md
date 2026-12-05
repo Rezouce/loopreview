@@ -201,6 +201,8 @@ handed in, run `lr show`. It prints:
   round 2, with them, your fixes the reviewers did not accept;
 - the minor findings;
 - from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
+- from round 2: the points fixed over the rounds, newest first, with the reviewers' verdicts
+  (`lr show --markdown` lists them too, for the pull request);
 - the page.
 
 A reviewer that stopped without handing in: `lr brief` gets the reviewers still waiting

@@ -213,3 +213,30 @@ export function reviewPoints(e: Evaluation): ReviewPoints {
     contested: openContests(e, false),
   };
 }
+
+/** A point the owner fixed in a round of the branch, and the verdicts of that round's reviewers on the fix. */
+export interface FixedPoint {
+  /** The round it was fixed in: 2 for the first round that answers points. */
+  round: number;
+  evaluation: number;
+  response: OwnerResponse & { status: Exclude<OwnerResponse["status"], "disputed"> };
+  /** Each a "fixed" verdict; none while no reviewer judged it. */
+  confirmed: VerdictRef[];
+}
+
+/**
+ * The points fixed over a branch's rounds (given oldest first), newest round first. A fix a
+ * reviewer judged not fixed is left out: its point stays to fix, or a later round answers it again.
+ */
+export function fixedPoints(rounds: Evaluation[]): FixedPoint[] {
+  return rounds
+    .flatMap((e, i) => {
+      const judged = verdicts(e);
+      return (e.responses ?? []).flatMap((response): FixedPoint[] => {
+        const vs = judged.get(response.finding) ?? [];
+        if (response.status === "disputed" || vs.some((v) => v.verdict === "not_fixed")) return [];
+        return [{ round: i + 1, evaluation: e.id, response: { ...response, status: response.status }, confirmed: vs }];
+      });
+    })
+    .sort((x, y) => y.round - x.round);
+}

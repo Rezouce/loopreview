@@ -1,5 +1,7 @@
 // The data of an evaluation, shared by the CLI, the server and the web UI (no Node imports here).
 
+import type { FixedPoint } from "./scores.ts";
+
 /** An error lr explains to the user: printed as it is, with no stack. */
 export class LrError extends Error {}
 
@@ -360,6 +362,8 @@ export interface EvaluationView {
   commits: { sha: string; subject: string }[];
   /** The earlier evaluations of the same branch, whose analyses this one's agents received. */
   earlier: EvaluationSummary[];
+  /** The points fixed over the rounds that led to this one, newest round first. */
+  fixed: FixedPoint[];
 }
 
 export interface EvaluationSummary {

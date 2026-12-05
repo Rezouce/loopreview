@@ -1,16 +1,17 @@
-// The Review tab: what this round's reviewers found, and nothing of the rounds before, which they
-// read and judged again. The points to fix first, then the contestations, then the minor findings.
-// A point opens the Code tab where it is; one with no place in the code opens here.
+// The Review tab: what this round's reviewers found, and of the rounds before, which they read and
+// judged again, only what the owner fixed. The points to fix first, then the contestations, the
+// minor findings and the fixes. A point opens the Code tab where it is; one with no place in the code opens here.
 
 import { RUNNERS, type Evaluation, type OwnerResponse, type Verdict } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint, type VerdictRef } from "../src/core/scores.ts";
+import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type FixedPoint, type ReviewPoint, type VerdictRef } from "../src/core/scores.ts";
 import { pageHead } from "./shell.ts";
 import { badge, critName, esc, plural, scoreVar } from "./util.ts";
 
 export interface ReviewState {
   minor: boolean;
   contested: boolean;
+  fixed: boolean;
 }
 
 /** The reviewers of the detailed review in a line, identical ones grouped: "7 agents · Claude Code · opus · reasoning low". */
@@ -50,12 +51,20 @@ const VERDICT: Record<Verdict, [string, string]> = {
   disagree: ["reviewer disagrees", "bad"],
 };
 
-function contestRow(r: OwnerResponse, judged: VerdictRef[]): string {
+/** An owner's response to a point, after a pill that says which, with the reviewers' verdicts on it. */
+function responseRow(r: OwnerResponse, judged: VerdictRef[], pill: string, owner: string, id: string): string {
   const tags = judged.map((v) => `<span class="tag ${VERDICT[v.verdict][1]}">${VERDICT[v.verdict][0]}</span>`).join("") || `<span class="tag">not checked</span>`;
   const notes = judged.map((v) => block(VERDICT[v.verdict][0], v.note)).join("");
-  return `<details class="row2d" id="contest-${esc(r.contest!)}" style="${scoreVar(r.point.score)}"><summary class="row2"><span class="pill k-warn">${esc(r.contest!)}</span>${head(r.point, tags)}</summary>
-    <div class="row2b">${block("Where", r.point.where)}${block("Problem", r.point.detail)}${block("The owner", r.text)}${notes}</div></details>`;
+  return `<details class="row2d" id="${esc(id)}" style="${scoreVar(r.point.score)}"><summary class="row2">${pill}${head(r.point, tags)}</summary>
+    <div class="row2b">${block("Where", r.point.where)}${block("Problem", r.point.detail)}${block(owner, r.text)}${notes}</div></details>`;
 }
+
+const contestRow = (r: OwnerResponse, judged: VerdictRef[]) => responseRow(r, judged, `<span class="pill k-warn">${esc(r.contest!)}</span>`, "The owner", `contest-${r.contest}`);
+
+const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "Fixed", other_fix: "Other fix" };
+
+const fixedRow = (f: FixedPoint) =>
+  responseRow(f.response, f.confirmed, `<span class="pill k-ok">round ${f.round}</span>`, HOW_FIXED[f.response.status], `fixed-${f.evaluation}-${f.response.finding}`);
 
 /** A folded section: its title and count, and its rows once the reader shows them. */
 const folded = (title: string, hint: string, n: number, act: string, open: boolean, rows: string, lead = "") =>
@@ -64,16 +73,21 @@ const folded = (title: string, hint: string, n: number, act: string, open: boole
     ${open ? `${lead}<div class="rows2">${rows}</div>` : ""}
   </section>`;
 
-export function reviewHTML(e: Evaluation, st: ReviewState): string {
+/** The points fixed over the rounds, folded: none on a first round. */
+const fixedSection = (fixed: FixedPoint[], st: ReviewState) =>
+  fixed.length ? folded("Fixed", "over the rounds, newest first", fixed.length, "fixed", st.fixed, fixed.map(fixedRow).join("")) : "";
+
+export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[] = []): string {
   const status = reviewStatus(e);
   if (status === "draft")
-    return `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>`;
+    return `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>${fixedSection(fixed, st)}`;
   const { toFix, minor, contested } = reviewPoints(e);
   const judged = verdicts(e);
   const verdict = `<section class="card"><div class="verdict2">
       <span><span class="n r">${toFix.length}</span>to fix</span>
       <span class="mut"><span class="n m">${minor.length}</span>minor</span>
       ${contested.length ? `<span class="mut"><span class="n m">${contested.length}</span>contested</span>` : ""}
+      ${fixed.length ? `<span class="mut"><span class="n m">${fixed.length}</span>fixed</span>` : ""}
       <span class="sp"></span><span class="mut hint">${esc(agentsLine(e))}</span></div></section>`;
   const fix = `<section class="card">
       <div class="hrow"><h2>To fix</h2><span class="mut">score ${GOOD_SCORE - 1} or less</span></div>
@@ -83,7 +97,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
           : `<p class="mut">${status === "running" ? "The agents are still at work." : "Nothing to fix."}</p>`
       }
     </section>`;
-  // This round's contestations wait for the user's decision. The points closed in earlier rounds are not shown: the reviewers get them in their prompt.
+  // This round's contestations wait for the user's decision. The disputes closed in earlier rounds are not shown: the reviewers get them in their prompt.
   const contest = contested.length
     ? folded(
         "Contested",
@@ -96,16 +110,16 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
       )
     : "";
   const minors = minor.length ? folded("Minor", `score ${GOOD_SCORE} or more`, minor.length, "minor", st.minor, minor.map(pointRow).join("")) : "";
-  return `${verdict}${fix}${contest}${minors}`;
+  return `${verdict}${fix}${contest}${minors}${fixedSection(fixed, st)}`;
 }
 
 export function renderReview(app: HTMLElement, data: PageData) {
   const e = data.view.evaluation;
-  const st: ReviewState = { minor: false, contested: reviewPoints(e).contested.length > 0 };
+  const st: ReviewState = { minor: false, contested: reviewPoints(e).contested.length > 0, fixed: false };
   document.title = `#${e.id} ${e.head} · Review · ${data.project} · LoopReview`;
   const draw = () => {
     const y = window.scrollY;
-    app.innerHTML = `${pageHead(data, "review")}<main class="page">${reviewHTML(e, st)}</main>`;
+    app.innerHTML = `${pageHead(data, "review")}<main class="page">${reviewHTML(e, st, data.view.fixed)}</main>`;
     window.scrollTo(0, y);
   };
   app.onclick = (ev) => {

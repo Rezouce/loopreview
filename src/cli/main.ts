@@ -9,7 +9,7 @@ import { branchName } from "../core/rounds.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef, type FixedPoint } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
@@ -182,11 +182,21 @@ export function agentsLine(e: Evaluation): string {
   return `${e.agents.length} ${e.agents.length === 1 ? "agent" : "agents"} (${[...groups].map(([how, n]) => (n > 1 ? `${how} ×${n}` : how)).join("; ")})${waiting ? `, ${waiting} still at work` : ""}`;
 }
 
+const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "fixed as proposed", other_fix: "fixed another way" };
+
+/** A fixed point in a line: "round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a1)". */
+function fixedLine(e: Evaluation, f: FixedPoint): string {
+  const p = f.response.point;
+  const verdict = f.confirmed.length ? `fix confirmed (${f.confirmed.map((v) => v.agent).join(", ")})` : "not checked";
+  return `round ${f.round} [${e.criteria.find((c) => c.id === p.criterion)?.name ?? p.criterion}] ${p.title}: ${HOW_FIXED[f.response.status]}, ${verdict}`;
+}
+
 /**
  * The evaluation as a pull request description: the request, Acceptance's verdict, the
- * deviations, the verifications with their runs, the detailed review, and the screenshots to upload.
+ * deviations, the verifications with their runs, the detailed review, what the rounds fixed, and
+ * the screenshots to upload.
  */
-export function markdownSummary(e: Evaluation, fileOf: (name: string) => string): string {
+export function markdownSummary(e: Evaluation, fixed: FixedPoint[], fileOf: (name: string) => string): string {
   const m = e.manifest;
   const scores = overall(e);
   const notes = contextNotes(e);
@@ -233,12 +243,14 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
         toFix.map((f) => `\n- ${f.score}/10 ${f.title}`).join(""),
     );
   }
+  if (fixed.length)
+    out.push(`### Fixed over the rounds\n\n${fixed.map((f) => `- ${f.response.point.score}/10 ${fixedLine(e, f)}\n  ${f.response.text.replace(/\s*\n\s*/g, " ")}`).join("\n")}`);
   const shots = (m?.verifications ?? []).flatMap((v) => (runs.get(v.id)?.media ?? []).map((name) => `- ${v.shows}: ${fileOf(name)}`));
   if (shots.length) out.push(`### Screenshots\n\n${shots.join("\n")}`);
   return out.join("\n\n") + "\n";
 }
 
-function printEval(e: Evaluation, again: string, pagePath: string, out: (s: string) => void) {
+function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
   const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
@@ -319,6 +331,10 @@ function printEval(e: Evaluation, again: string, pagePath: string, out: (s: stri
       out(`\nContested by the owner, with the reviewers' verdicts:\n`);
       contestLines(contested);
     }
+  }
+  if (fixed.length) {
+    out("\nFixed over the rounds, newest first:\n");
+    for (const f of fixed) out(`${bar(f.response.point.score)}/10  ${f.response.finding} ${fixedLine(e, f)}\n        ${f.response.text}\n`);
   }
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
@@ -573,9 +589,10 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const e = evals.get(id);
         const path = page(io, evals, id);
         // The findings with their ids, which a next round's responses name.
-        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e) }, null, 1) + "\n");
-        else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
-        else printEval(e, again, path, io.out);
+        const fixed = evals.fixed(e);
+        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e), fixed }, null, 1) + "\n");
+        else if (values.markdown) io.out(markdownSummary(e, fixed, (name) => evals.file(id, name)));
+        else printEval(e, fixed, again, path, io.out);
         return 0;
       }
       default:
