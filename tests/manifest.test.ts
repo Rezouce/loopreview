@@ -265,16 +265,21 @@ describe("an evaluation with a manifest", () => {
     expect(readFileSync(carried, "utf8")).toBe("carried");
   });
 
-  it("takes a run whose output holds a Windows path with its backslashes not escaped", () => {
+  it.each([
+    [String.raw`PS C:\Users\me\new> npm test\n3 passed`, "PS C:\\Users\\me\\new> npm test\n3 passed"],
+    // Only valid escapes: JSON alone would read a carriage return and a tab.
+    [String.raw`cd D:\repo\tests`, "cd D:\\repo\\tests"],
+    // A space in the path: `\n` after it is still a folder name.
+    [String.raw`C:\Program Files\nodejs\node.exe`, "C:\\Program Files\\nodejs\\node.exe"],
+  ])("takes a run whose output holds a Windows path with its backslashes not escaped: %s", (written, read) => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
     const text = JSON.stringify({ ...result, runs: [{ verification: "v1", result: "pass", output: "@OUTPUT@", media: [] }] }, null, 2);
-    const broken = text.replace('"@OUTPUT@"', String.raw`"PS C:\Users\me\new> npm test\n3 passed"`);
-    const done = evals.submit(e.id, "a1", broken);
-    expect(done.agents[0]!.result!.runs![0]!.output).toBe("PS C:\\Users\\me\\new> npm test\n3 passed");
+    const done = evals.submit(e.id, "a1", text.replace('"@OUTPUT@"', `"${written}"`));
+    expect(done.agents[0]!.result!.runs![0]!.output).toBe(read);
   });
 
   it("says on which line the result's JSON breaks", () => {

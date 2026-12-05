@@ -85,6 +85,17 @@ describe("extractJson", () => {
     expect(extractJson(raw)).toEqual({ a: "cd C:\\new\\tmp\\bin\\file\\users\\u1234 && echo ok\ndone", b: "(D:\\repo)" });
   });
 
+  it("keeps a raw Windows path whose backslashes all make valid escapes, which JSON would read as control characters", () => {
+    const raw = String.raw`{"a":"cd D:\repo\tests","b":"C:\temp\build","c":"C:\\Users\\me\nnext"}`;
+    expect(extractJson(raw)).toEqual({ a: "cd D:\\repo\\tests", b: "C:\\temp\\build", c: "C:\\Users\\me\nnext" });
+  });
+
+  it("follows a raw Windows path past its spaces, up to a character no path holds", () => {
+    const raw = String.raw`{"a":"C:\Program Files\nodejs\node.exe -v\nv22","b":"PS C:\My Docs> npm test\n3 passed"}`;
+    // The whole first output is one path to the shell: `\n` before v22 cannot be told from a folder name.
+    expect(extractJson(raw)).toEqual({ a: "C:\\Program Files\\nodejs\\node.exe -v\\nv22", b: "PS C:\\My Docs> npm test\n3 passed" });
+  });
+
   it("escapes raw line breaks and tabs inside strings, not between them", () => {
     expect(extractJson('{\n  "output": "line 1\nline 2\tend"\n}')).toEqual({ output: "line 1\nline 2\tend" });
   });

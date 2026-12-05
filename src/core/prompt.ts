@@ -517,16 +517,25 @@ const int = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >
 const JSON_ESCAPES = new Set(['"', "\\", "/", "b", "f", "n", "r", "t"]);
 const CONTROL_ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
 /** A drive written with one backslash (`C:\`, not `C:\\`), at the start of a word. */
-const RAW_DRIVE = /(?:^|[^A-Za-z0-9])[A-Za-z]:\\(?!\\)/;
+const RAW_DRIVE = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)/g;
+/** What no Windows path holds, so ends one: a prompt's `>`, a quote, `&&`, `|`, a tab or a line break… */
+const PATH_END = /[<>"|?*&;:\t\r\n]/;
+
+/** Whether `before`, a string's text up to a backslash and the character after it, ends inside a raw path. */
+function inRawPath(before: string): boolean {
+  let after = -1;
+  for (const m of before.matchAll(RAW_DRIVE)) after = m.index + 3;
+  return after >= 0 && !PATH_END.test(before.slice(after));
+}
 
 /**
  * Repairs what agents most often get wrong in a JSON string: a backslash of a Windows path left unescaped
  * (`"C:\Users\me"`), and a raw line break or tab copied from a command's output. The rule, inside strings only:
  *
  * - `\\` and `\"` keep their JSON meaning.
- * - In a word (a run of characters without spaces) that holds a drive written with one backslash, like
- *   `C:\Users\me\new`, every other backslash is literal: the agent did not escape that path, so `\n` there is
- *   part of a name, not a line break.
+ * - In a path that starts with a drive written with one backslash, like `C:\Program Files\new`, every other
+ *   backslash is literal: the agent did not escape that path, so `\n` there is part of a name, not a line break.
+ *   The path goes on past spaces, up to a character no Windows path holds: `<>"|?*&;:`, a tab or a line break.
  * - Elsewhere, the other valid escapes (`\/`, `\b`, `\f`, `\n`, `\r`, `\t`, `\u` and four hex digits) keep their
  *   meaning, and a backslash before anything else is literal (`src\core` reads `src\core`).
  * - Raw control characters are escaped.
@@ -552,8 +561,7 @@ export function repairJson(text: string): { text: string; origin: number[] } {
       const next = text[i + 1] ?? "";
       let valid = JSON_ESCAPES.has(next) || (next === "u" && /^[0-9a-fA-F]{4}$/.test(text.slice(i + 2, i + 6)));
       if (valid && next !== "\\" && next !== '"') {
-        const word = /\S*$/.exec(text.slice(start, i))![0];
-        if (RAW_DRIVE.test(word + text.slice(i, i + 2))) valid = false;
+        if (inRawPath(text.slice(start, i + 2))) valid = false;
       }
       if (valid) {
         push(c, i);
@@ -667,13 +675,15 @@ export function extractJson(text: string): unknown {
   let failure: { at: number; message: string; fenced: boolean } | null = null;
   for (const { body, offset, fenced = false } of tries) {
     if (!body.trim()) continue;
-    try {
-      return JSON.parse(body);
-    } catch {}
+    // A raw path whose backslashes all make valid escapes (`D:\repo\tests`) parses, into a carriage return and a
+    // tab: when the text holds a drive written with one backslash, the repaired text is read first.
     const repaired = repairJson(body);
-    try {
-      return JSON.parse(repaired.text);
-    } catch {}
+    const rawDrive = new RegExp(RAW_DRIVE.source).test(body);
+    for (const candidate of rawDrive ? [repaired.text, body] : [body, repaired.text]) {
+      try {
+        return JSON.parse(candidate);
+      } catch {}
+    }
     // The error to report is the fenced block's, or else the outer braces': the likeliest to be the JSON.
     if (failure?.fenced) continue;
     const error = jsonError(repaired.text);

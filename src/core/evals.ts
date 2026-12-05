@@ -254,7 +254,7 @@ export class Evals {
     const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
     const same = (a: ManifestVerification, b: ManifestVerification) =>
       a.shows === b.shows && a.how === b.how && a.expect === b.expect &&
-      a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] &&content(previous, f) === content(id, b.files[i]!));
+      a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
     return m.verifications.flatMap((v) => {
       const before = prev.manifest!.verifications.find((x) => x.id === v.id);
       const run = runs.get(v.id);
