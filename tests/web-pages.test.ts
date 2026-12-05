@@ -218,7 +218,7 @@ describe("the Request tab", () => {
     ],
   };
 
-  it("shows the request, what was done and how to verify it, not run before Acceptance", () => {
+  it("shows the request, its deviations and how to verify it, not run before Acceptance", () => {
     const html = requestHTML(page(null), new Map());
     expect(html).toContain('<a href="#request" class="on" aria-current="page">Request</a>');
     expect(html).toContain("Let readers &lt;comment&gt;.");
