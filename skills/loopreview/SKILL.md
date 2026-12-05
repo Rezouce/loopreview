@@ -148,7 +148,7 @@ you leave out, each with its reason. Then end your turn and wait for the answer.
 1. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
 2. No new bugs (bugs): Opus high, Sol high, not evaluated (recommended: Opus high)
 3. …
-Left out: Tested (the project has no tests), User experience (nothing people see changes). Name one to add it.
+Left out: Tested (the project has no tests), UX and accessibility (nothing people see changes). Name one to add it.
 ```
 
 - The criteria are those `lr prepare` printed under "ask for each criterion", and only those:
@@ -156,8 +156,8 @@ Left out: Tested (the project has no tests), User experience (nothing people see
   LoopReview's own.
 - Before the list, look at the project and the change, and leave out each criterion that cannot
   find anything there: Tested when the project has no tests (no test files, no test command, no
-  test step in its CI), Documented when it has no documentation the change could touch,
-  User experience when the change touches nothing people see, Performance when no code runs on a
+  test step in its CI), Docs in sync when it has no documentation the change could touch,
+  UX and accessibility when the change touches nothing people see, Performance when no code runs on a
   hot path or large data. Give the reason in the user's words, from what you found. When you are
   not sure, keep the criterion in the list. A criterion left out is not evaluated unless the user
   names it.
