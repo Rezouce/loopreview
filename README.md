@@ -76,19 +76,21 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 1. The owner of the branch (an agent with the `loopreview` skill, or you) commits, writes the
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
-2. The owner shows you the page (in the harness when it can display HTML, else as a link sent
-   before any question): the request, what was done, and the verifications.
+2. The owner sends you the page's link, with a short summary, before any question: the page
+   holds the request, the deviations from it, and the verifications.
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
-   you choose when the owner asks (and may keep as your default). The owner shows you its verdict
+   you choose when the owner asks (and may keep as your default). The owner sends you its verdict
    and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
-4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria, each
-   with a few agents to choose from (Claude Code or Codex, model, reasoning level) and its
-   recommendation, and you answer for all of them at once.
-5. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
+4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria that fit
+   the project and the change, each with a few agents to choose from (Claude Code or Codex, model,
+   reasoning level) and its recommendation, and you answer for all of them at once. The criteria
+   that find nothing to judge (Tested in a project without tests) come on one line after, each
+   with its reason: name one to add it.
+5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
-   owner then shows you the finished page, and stops: round 1 is an analysis, which also suits a
-   branch you are not responsible for.
+   owner then sends you the finished page's link with a summary, and stops: round 1 is an
+   analysis, which also suits a branch you are not responsible for.
 
 When you ask for another round:
 
@@ -106,6 +108,10 @@ When you ask for another round:
    the dispute or not) and the code again. The page shows each point with the owner's response
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
    Acceptance does not run again a verification that passed and did not change.
+
+You may also ask the owner to iterate until a score ("iterate until 9"): it runs the next rounds
+on its own, with the same reviewers, and stops when Acceptance and every criterion reach the
+score, after 3 rounds, or when a dispute waits for you to settle it.
 
 ## Split: one branch, several pull requests
 
@@ -153,7 +159,7 @@ owner: a JSON file with what is not code. It says three things:
   in the app with a screenshot to take), and what one should see. The owner gives no output:
   Acceptance runs them and the page shows what it saw.
 
-The `language` the user writes in (English by default) is the one the reviewers write in. Diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF) are optional.
+The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF) are optional.
 Every sentence is written for a user who has not seen the code: `lr prepare` refuses file names,
 ids and lists after a colon in them.
 
@@ -185,9 +191,9 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **Request**: the request with its link and Acceptance's verdict; what was done (as requested,
-  or each deviation with why and whether it holds); the verifications, with whether they cover
-  the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
+- **Request**: the request with its link and Acceptance's verdict; the deviations (none, done as
+  requested, or each deviation with why and whether it holds); the verifications, with whether
+  they cover the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
   failed or not run, its output and screenshots); the owner's contestations of Acceptance's
   points; the rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
@@ -224,22 +230,29 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
 lr config acceptance claude:opus@medium   # your default agent for Acceptance
-lr brief 3 --acceptance                   # run Acceptance on #3 with it (or --agent SPEC=acceptance)
-lr brief 3 --agent claude:opus@high=tests --agent codex@high=bugs,security
-                                          # then add #3's reviewers, write their prompts
-lr brief 3                                # get the reviewers still waiting ready again
-lr submit 3 a1 [result.json]              # hand in reviewer a1's result (reviewers run it)
-lr page 3 --open                          # write #3's page again and open it
+lr brief --acceptance                     # run Acceptance with it (or --agent SPEC=acceptance)
+lr brief --agent claude:opus@high=tests --agent codex@high=bugs,security
+                                          # then add the reviewers, write their prompts
+lr brief                                  # get the reviewers still waiting ready again
+lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)
+lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository
-lr show 3                                 # Acceptance, then the scores and findings of #3, worst first (--json for the data)
-lr show 3 --markdown                      # the same as a pull request description
+lr show                                   # Acceptance, then the scores and findings, worst first (--json for the data)
+lr show --markdown                        # a pull request description, without the evaluation
+lr show 3                                 # an earlier evaluation of this branch
 lr split                                  # the branch's changes, numbered, to group into chunks
 lr split --plan plan.json                 # one branch per chunk of the plan (lr help split)
 lr split --link split/a=URL --markdown --chunk split/a
                                           # record a pull request; the split for its description
 ```
 
-`lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations and the page.
+Without an id, `lr brief`, `submit`, `page` and `show` take the latest evaluation of the current
+branch, and say which. Evaluations are shared by every worktree of the repository, so from a branch
+they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
+prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
+takes any id.
+
+`lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations, the points fixed over the rounds with the reviewers' verdicts, and the page. `lr show --markdown` prints what a pull request's reader needs: the request with its link, the deviations and why, each verification with its result, and the screenshots to upload; nothing about the evaluation (no score, finding, fixed point or evaluation number).
 
 ## How it works
 

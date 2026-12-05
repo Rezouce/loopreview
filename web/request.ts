@@ -1,6 +1,7 @@
 // The Request tab: the request as it was made, where the change departs from it, and the
 // verifications with what Acceptance saw running each one. A reader knows at a glance what was
-// asked, what was done and whether it works. It is the first tab until the detailed review has run.
+// asked, where the change departs from it and whether it works. It is the first tab until the
+// detailed review has run.
 
 import type { ManifestVerification, VerificationRun } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
@@ -32,8 +33,8 @@ function requestCard(data: PageData, v: ManifestView): string {
     ${text ? `<p class="lead">${rich(text).replace(/\n/g, "<br>")}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}</section>`;
 }
 
-/** What was done: as asked, or each deviation with why, scored by Acceptance on whether it holds. */
-function doneCard(data: PageData, v: ManifestView): string {
+/** Deviations: none (done as asked), or each one with why, scored by Acceptance on whether it holds. */
+function deviationsCard(data: PageData, v: ManifestView): string {
   const m = data.view.evaluation.manifest;
   if (!m) return "";
   // A deviation that rests on an agreement Acceptance could not check waits for the user: it is not scored.
@@ -46,7 +47,7 @@ function doneCard(data: PageData, v: ManifestView): string {
         )
         .join("")
     : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no deviation.</p>`;
-  return `<section class="card"><div class="sect">What was done</div>${body}</section>`;
+  return `<section class="card"><div class="sect">Deviations</div>${body}</section>`;
 }
 
 /** Below 10, Acceptance's note says what to fix: it is read on the page, not on hover. */
@@ -116,7 +117,7 @@ export function requestHTML(data: PageData, open: Map<string, boolean>): string 
   const v: ManifestView = { notes: contextNotes(e), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
   return `${pageHead(data, "request")}<main class="page">
     ${requestCard(data, v)}
-    ${doneCard(data, v)}
+    ${deviationsCard(data, v)}
     ${verificationsCard(data, v)}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}

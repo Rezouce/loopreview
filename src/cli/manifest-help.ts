@@ -103,8 +103,8 @@ Who judges what: the deviations and the verifications go to "Acceptance"; diagra
 "Architecture" and "Best approach"; notes and files to every agent.
 
 Fields:
-  language        the language the user writes in (French, English…): the reviewers write in
-                  it; English when left out
+  language        the language the user writes in (French, English…): the manifest's sentences
+                  are written in it, and the reviewers write in it; English when left out
   request         text (required, the request as it was made, ${REQUEST_MAX} characters at most), link
                   (where it was made), media (the id of a picture that came with it, a mockup)
   deviations[]    required, empty when the change does what was asked: what (required, one
