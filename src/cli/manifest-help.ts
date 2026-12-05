@@ -114,7 +114,8 @@ Fields:
   verifications[] at least one, the fewest that show the request is met: shows (required, what
                   of the request it shows works, one sentence), how (required, the steps or
                   the command, ${HOW_MAX} characters at most), expect (required, what one
-                  should see), id
+                  should see), id, files (what running it needs: a script, test data; given
+                  to Acceptance, not shown as documents)
   media[]      id, title, caption, before and/or after: png, jpg, gif, webp, mp4, webm
   diagrams[]   title and nodes (required), id, description, kind: data | flow | states
                  nodes[]  id (required), label, note,

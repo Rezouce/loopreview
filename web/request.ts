@@ -70,6 +70,7 @@ function verificationHTML(x: ManifestVerification, v: ManifestView, run: Verific
     ${lowNote(v, `verification:${x.id}`)}
     <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>
     <div class="look"><span class="lk">Expect</span><span>${rich(x.expect)}</span></div>
+    ${x.files.length ? `<div class="look"><span class="lk">Files</span><span>${x.files.map((f) => `<a href="${esc(v.fileUrl(f))}" download>${esc(f)}</a>`).join(" ")}</span></div>` : ""}
     ${evidence}</div>`;
 }
 

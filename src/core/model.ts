@@ -350,6 +350,8 @@ export interface ManifestVerification {
   shows: string;
   how: string;
   expect: string;
+  /** What running it needs (a script, test data): given to Acceptance, not shown as the owner's documents. */
+  files: string[];
 }
 
 /** One thing the request asks, as Acceptance splits it: the verification that shows it, and whether Acceptance saw it working. */

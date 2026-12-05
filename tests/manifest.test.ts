@@ -13,7 +13,7 @@ const full = {
   request: { text: "Double f, and keep negative numbers negative.", link: "https://tracker.example/ABC-1", media: "shot" },
   deviations: [{ what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero." }],
   verifications: [
-    { id: "t", shows: "f doubles", how: "npx vitest run a.test.ts -t doubles", expect: "The test passes; it fails on the base branch" },
+    { id: "t", shows: "f doubles", how: "npx vitest run a.test.ts -t doubles", expect: "The test passes; it fails on the base branch", files: ["run.sh"] },
     { shows: "The screen shows the doubled values", how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6" },
   ],
   media: [{ id: "shot", title: "Screen", after: "shot.png" }],
@@ -30,7 +30,7 @@ describe("validateManifest", () => {
     expect(issues).toEqual([]);
     expect(m!.request).toEqual({ text: "Double f, and keep negative numbers negative.", link: "https://tracker.example/ABC-1", media: "shot" });
     expect(m!.deviations).toEqual([{ id: "d1", what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero.", agreed: null }]);
-    expect(m!.verifications[1]).toEqual({ id: "v2", shows: "The screen shows the doubled values", how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6" });
+    expect(m!.verifications[1]).toEqual({ id: "v2", shows: "The screen shows the doubled values", how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6", files: [] });
     expect(m!.diagrams[0]!.nodes[0]).toMatchObject({ id: "a", label: "a", status: "unchanged", type: "decision", initial: false });
     expect(m!.files[0]).toMatchObject({ id: "f1", title: "spec.txt" });
     expect(contextItems(m!).map((x) => x.item)).toEqual(["deviation:d1", "coverage:request", "verification:t", "verification:v2", "diagram:flow", "note:n1", "file:f1"]);
@@ -129,8 +129,8 @@ describe("validateManifest", () => {
       request: { text: "Double f.\n- Fast", link: "ABC-1", media: "m" },
       deviations: [],
       verifications: [
-        { id: "p1", shows: "Runs", how: "x", expect: "" },
-        { id: "p2", shows: "Passes", how: "a.test.ts › doubles", expect: "Green" },
+        { id: "p1", shows: "Runs", how: "x", expect: "", files: [] },
+        { id: "p2", shows: "Passes", how: "a.test.ts › doubles", expect: "Green", files: [] },
       ],
       media: [{ id: "m", title: "", caption: "", before: null, after: "1-a.png" }],
       diagrams: [],
@@ -174,11 +174,14 @@ describe("an evaluation with a manifest", () => {
     repo = featureRepo();
     repo.write("shot.png", "png");
     repo.write("spec.txt", "The spec.");
+    repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
     expect(e.intent).toBe("Double f, and keep negative numbers negative. (https://tracker.example/ABC-1)");
     expect(e.manifest!.media[0]!.after).toBe("1-shot.png");
     expect(e.manifest!.files[0]!.path).toBe("2-spec.txt");
+    // A verification's own files are stored too, and given to Acceptance with the verification.
+    expect(e.manifest!.verifications[0]!.files).toEqual(["3-run.sh"]);
     expect(readFileSync(evals.file(e.id, "2-spec.txt"), "utf8")).toBe("The spec.");
     expect(() => evals.file(e.id, "../spec.json")).toThrow(/not found/);
 
@@ -196,6 +199,7 @@ describe("an evaluation with a manifest", () => {
     for (const p of [acceptance, other]) expect(p).toContain("change nothing outside your checkout, and do not commit or push.");
     expect(acceptance).toContain("node a \"a\" [unchanged, decision]");
     expect(acceptance).toContain(join(evals.filesDir(e.id), "2-spec.txt"));
+    expect(acceptance).toContain(`Its files: ${join(evals.filesDir(e.id), "3-run.sh")}`);
     expect(acceptance).toContain("`context`: a score for each item of the owner's below");
     expect(acceptance).toContain("- `runs`: one entry per verification (t, v2):");
     for (const item of ["diagram:flow", "note:n1", "file:f1"]) expect(other).toContain(` → ${item}\n`);
@@ -237,6 +241,7 @@ describe("an evaluation with a manifest", () => {
     repo = featureRepo();
     repo.write("shot.png", "png");
     repo.write("spec.txt", "The spec.");
+    repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);

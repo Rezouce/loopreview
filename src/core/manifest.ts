@@ -217,6 +217,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       shows: r.plain(o, "shows", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       how: r.str(o, "how", path, { required: true, max: HOW_MAX }),
       expect: r.plain(o, "expect", path, { required: true, max: LINE_MAX, files: false }),
+      files: r.strings(o, "files", path),
     };
   });
   if (!verifications.length && !r.issues.some((i) => i.path === "verifications")) r.fail("verifications", VERIFICATIONS_REQUIRED);
@@ -327,7 +328,7 @@ export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: 
 
 /** The local files a manifest points at (media and documents), to copy in with it. */
 export function manifestPaths(m: Manifest): string[] {
-  return [...m.media.flatMap((x) => [x.before, x.after].filter((p): p is string => !!p)), ...m.files.map((f) => f.path)];
+  return [...m.media.flatMap((x) => [x.before, x.after].filter((p): p is string => !!p)), ...m.files.map((f) => f.path), ...m.verifications.flatMap((v) => v.files)];
 }
 
 /** The manifest with each local path replaced (by the stored file's name). */
@@ -336,6 +337,7 @@ export function mapPaths(m: Manifest, to: (path: string) => string): Manifest {
     ...m,
     media: m.media.map((x) => ({ ...x, before: x.before && to(x.before), after: x.after && to(x.after) })),
     files: m.files.map((f) => ({ ...f, path: to(f.path) })),
+    verifications: m.verifications.map((v) => ({ ...v, files: v.files.map(to) })),
   };
 }
 
@@ -354,7 +356,7 @@ type LegacyManifest = Partial<Manifest> & {
  */
 export function upgradeManifest(stored: Manifest | null | undefined): Manifest | null {
   if (!stored) return null;
-  if (stored.request) return { ...stored, deviations: (stored.deviations ?? []).map((d) => ({ ...d, agreed: d.agreed ?? null })), verifications: stored.verifications ?? [], accepted: stored.accepted ?? [], language: stored.language ?? "English" };
+  if (stored.request) return { ...stored, deviations: (stored.deviations ?? []).map((d) => ({ ...d, agreed: d.agreed ?? null })), verifications: (stored.verifications ?? []).map((v) => ({ ...v, files: v.files ?? [] })), accepted: stored.accepted ?? [], language: stored.language ?? "English" };
   const { task, ticket, proofs, media, diagrams, notes, files, responses, declined } = stored as LegacyManifest;
   const text = typeof task === "string" ? task : task ? [task.goal, ...task.points.map((p) => `- ${p}`)].join("\n") : "";
   return {
@@ -366,6 +368,7 @@ export function upgradeManifest(stored: Manifest | null | undefined): Manifest |
       shows: p.claim ?? p.title ?? "",
       how: p.kind === "command" ? (p.command ?? "") : p.kind === "test" && p.test ? `${p.test.path} › ${p.test.name}` : "",
       expect: p.look ?? "",
+      files: [],
     })),
     media: media ?? [],
     diagrams: diagrams ?? [],

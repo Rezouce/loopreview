@@ -43,7 +43,7 @@ not seen the code and reads the page in a minute:
 - `verifications` (required): the fewest that show the change does what the request asks,
   deviations included. Each says what it shows (`shows`), how to run it without guessing
   (`how`: a command, a test that fails on the base, steps in the app with the screenshot to
-  take, with no Playwright version) and what one should see (`expect`). Acceptance runs them: give no output. Before
+  take, with no Playwright version) and what one should see (`expect`), with the `files` running it needs (a script, test data). Acceptance runs them: give no output. Before
   preparing, split the request into the things one can check, and give each one a verification
   that shows it: Acceptance does the same split, and scores a thing left without one low.
 - `diagrams` for a change of more than a few files: a data model, a flow with its error paths, or

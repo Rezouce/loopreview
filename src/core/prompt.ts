@@ -87,7 +87,7 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   );
   section(
     "How to check that the change works (coverage:request is whether they are enough)",
-    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}`),
+    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${v.files.length ? `\n  Its files: ${v.files.map(at).join(", ")}` : ""}`),
   );
   section(
     "Screenshots and videos (open the images to look at them)",
