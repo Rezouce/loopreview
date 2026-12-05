@@ -50,8 +50,8 @@ describe("rounds", () => {
 
     let out = "";
     await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
-    expect(out).toContain(`C1  ${found} [No new bugs] Wrong factor: agree (a1)`);
-    expect(out).toContain("Agreed: closed. Disagreed: the owner answers again next round. The user may settle one in that request: refused or accepted.");
+    // The reviewer agreed: the contestation is closed, and the report does not show it.
+    expect(out).not.toContain("Contested by the owner");
     expect(out).toContain(`/10  ${second.id}.a1.1 [No new bugs] Wrong factor`);
     expect(out).toContain("The same reviewers, for a next round: --agent claude=bugs");
 

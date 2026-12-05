@@ -5,7 +5,7 @@
 import type { ManifestVerification, VerificationRun } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
-import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, overall, partScore, verdicts } from "../src/core/scores.ts";
+import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, esc } from "./util.ts";
@@ -95,7 +95,7 @@ const VERDICT: Record<string, string> = { fixed: "fix accepted", not_fixed: "not
 /** The owner's contestations of Acceptance's points: the owner's reason and Acceptance's answer. Agreed ones are closed; the others go on. */
 function contestedCard(data: PageData): string {
   const e = data.view.evaluation;
-  const list = (e.responses ?? []).filter((r) => r.contest && r.point.criterion === ACCEPTANCE);
+  const list = openContests(e, true);
   if (!list.length) return "";
   const judged = verdicts(e);
   const row = (r: (typeof list)[number]) => {
@@ -106,7 +106,7 @@ function contestedCard(data: PageData): string {
       <div class="crow"><span class="lk">The owner</span><div>${rich(r.text)}</div></div>${answer}</div>`;
   };
   return `<section class="card"><div class="sect">Contested by the owner</div>${list.map(row).join("")}
-    <p class="mut hint">Agreed: closed. Disagreed: the owner answers again in the next round. You can settle one when you ask for it: refuse it (the owner fixes it) or accept it.</p></section>`;
+    <p class="mut hint">Acceptance did not agree: the owner answers again in the next round, unless you settle it when you ask for it: refuse it (the owner fixes it) or accept it.</p></section>`;
 }
 
 export function requestHTML(data: PageData, open: Map<string, boolean>): string {

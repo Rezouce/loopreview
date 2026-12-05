@@ -8,7 +8,7 @@ import { readConfig, writeConfig } from "../core/config.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
@@ -244,7 +244,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
       const v = judged.get(r.finding) ?? [];
       out(`  ${r.contest!.padEnd(4)}${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
     }
-    out("Agreed: closed. Disagreed: the owner answers again next round. The user may settle one in that request: refused or accepted.\n");
+    out("Not agreed: the owner answers again next round, unless the user settles it in that request: refused or accepted.\n");
   };
   const acceptance = acceptanceStatus(e);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
@@ -269,7 +269,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
         }
         out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
-      const answered = (e.responses ?? []).filter((r) => r.contest && r.point.criterion === ACCEPTANCE);
+      const answered = openContests(e, true);
       if (answered.length) {
         out("Contested by the owner, with Acceptance's verdicts:\n");
         contestLines(answered);

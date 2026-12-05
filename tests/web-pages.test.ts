@@ -129,7 +129,7 @@ describe("the Review tab", () => {
     expect(html).toMatch(/Point 2.*fix not accepted.*>Still<\/span><div>Still doubles\.<\/div>/s);
     expect(html).toContain("<span class=\"n r\">1</span>to fix");
     expect(html).toMatch(/id="contest-C1".*Point 3.*reviewer disagrees.*Answer &lt;3&gt;/s);
-    expect(html).toContain("You can settle one when you ask for it (C1): refuse it (the owner fixes it) or accept it.");
+    expect(html).toContain("The reviewers did not agree: the owner answers again in the next round, unless you settle one when you ask for it (C1): refuse it (the owner fixes it) or accept it.");
     expect(html).not.toContain("Old point");
     expect(reviewHTML(e, st())).not.toContain("Point 3");
   });

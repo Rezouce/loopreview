@@ -177,11 +177,21 @@ export interface ReviewPoint extends FindingRef {
   notFixed?: { where: string; note: string };
 }
 
+/** The contestations still open: those the reviewers did not all accept (agree, or fixed). A closed one is not shown to the user. */
+export function openContests(e: Evaluation, acceptance: boolean): OwnerResponse[] {
+  const judged = verdicts(e);
+  return (e.responses ?? []).filter((r) => {
+    if (!r.contest || (r.point.criterion === ACCEPTANCE) !== acceptance) return false;
+    const vs = judged.get(r.finding) ?? [];
+    return !vs.length || vs.some((v) => v.verdict === "disagree" || v.verdict === "not_fixed");
+  });
+}
+
 /** What the Review page and lr show list: this round's points to fix, its minor findings, and the contestations. */
 export interface ReviewPoints {
   toFix: ReviewPoint[];
   minor: FindingRef[];
-  /** The owner's disputes of this round (C1, C2…), for the user to accept or refuse. */
+  /** The owner's disputes of this round (C1, C2…) still open, for the user to accept or refuse. */
   contested: OwnerResponse[];
 }
 
@@ -198,6 +208,6 @@ export function reviewPoints(e: Evaluation): ReviewPoints {
   return {
     toFix: [...all.filter((f) => f.score < GOOD_SCORE), ...notFixed].sort((x, y) => x.score - y.score),
     minor: all.filter((f) => f.score >= GOOD_SCORE),
-    contested: (e.responses ?? []).filter((r) => r.contest && r.point.criterion !== ACCEPTANCE),
+    contested: openContests(e, false),
   };
 }
