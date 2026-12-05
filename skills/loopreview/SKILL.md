@@ -284,16 +284,20 @@ one reads. Keep one pull request when the branch does one small thing.
    independent chunks; never chain them only to order them. Every change goes in a chunk. A
    change may go in two independent chunks when that makes each easier to read than chaining
    them: git merges the same change twice cleanly. Never in a chunk and one it comes after.
+   `lr split` cannot cut a hunk: when one hunk holds the work of two chunks, give it to both
+   when each still builds and reads well with the other's lines, else to one chunk with the
+   other coming `after` it, and tell the user which hunk forced it.
 2. **Show the plan to the user and wait.** One line per chunk: its title, its size, its base
    (the base branch, or the chunk it comes after), and what it holds in plain words; say which
    changes two chunks share. The user may move changes, merge chunks or keep one pull request.
 3. **Make the branches.** Write the plan (`lr help split` for the format) outside the repository,
    with the `head` `lr split` printed, then run `lr split --plan <file>`. It makes one branch
    per chunk with one commit each, and leaves the user's branch as it is. It refuses a plan that
-   leaves a change out, and makes no branch then. The evaluation page of this head gets a Pull
-   requests tab with the split.
+   leaves a change out, and makes no branch then. The evaluation page of this head gets a Split
+   tab with the split.
 4. **Check each chunk alone.** In a checkout of each branch, run the project's checks (build,
-   types, tests). A chunk that fails alone needs a change from another chunk: share that change,
+   types, tests), and what its git hooks would have run (linters, formatters): the chunk's
+   commit skips them. A chunk that fails alone needs a change from another chunk: share that change,
    move it, or make the chunk come `after` the other, and run `lr split --plan <file> --force`
    again.
 5. **Open the pull requests**, once every chunk passes: push each branch and open one pull
