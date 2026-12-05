@@ -52,6 +52,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Is each part easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, part by part.
 - Names say what things are; functions do one thing and stay short; comments explain why, not what.
+- No duplication of code that already exists in the project (search for it).
 - The change follows the conventions of the project (read neighbouring files) and the best practices of its language and framework.
 - Run the project's linters and type checker when it has them.
 - Do not score a part low for a style nit alone.`,
