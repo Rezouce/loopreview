@@ -435,7 +435,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
     ),
     section(
       "How to run the verifications",
-      `Run each one in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. For a browser step, use the browser skill or tools you have; install no browser when you have one, and ignore a Playwright version a verification names. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the verification passed or failed.
+      `Run each one in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. Run the ones that do not depend on each other at the same time, in one command. For a browser step, use the browser skill or tools you have; install no browser when you have one, and ignore a Playwright version a verification names. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the verification passed or failed.
 
 Follow the steps as written. When they leave something out, do what a reader would guess, then lower the verification's score and say what is missing. When you cannot run a verification at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
     ),
