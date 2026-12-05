@@ -101,5 +101,5 @@ Which scores colour the code: one criterion, or all of them (the lowest).
 
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. It has three tabs:
-**Request** (what was asked, what was done, and whether it works), **Review** (what this round's
-reviewers found) and **Code** (the diff coloured by score).
+**Request** (what was asked, where the change departs from it, and whether it works), **Review**
+(what this round's reviewers found) and **Code** (the diff coloured by score).

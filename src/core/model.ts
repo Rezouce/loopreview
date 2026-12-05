@@ -90,7 +90,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Does the new code misbehave for some input or failure?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
-- Text that a program or an agent carries out (a prompt, a skill, a guide, a configuration) is code: follow what it makes its reader do where it runs, and look for where that goes wrong.
+- Text that a program or an agent carries out (a prompt, a skill, a guide, a configuration) is code: follow what it makes its reader do where it runs, and look for where that goes wrong. Follow it into the code of the tool it drives, even outside the diff: the commands it has its reader run, and what they do with what it hands them.
 - Check conditions and boundaries (off-by-one, inclusive/exclusive), async ordering and races, types and units.
 - Follow each error path: when a call fails, the code reports it, frees what it opened, leaves no half-written state, and exits with the right code.
 - When you suspect a bug, prove it: write a quick test or script in your checkout and run it. Say what you ran and what it printed.
@@ -362,6 +362,8 @@ export interface EvaluationView {
   commits: { sha: string; subject: string }[];
   /** The earlier evaluations of the same branch, whose analyses this one's agents received. */
   earlier: EvaluationSummary[];
+  /** The points fixed over the rounds that led to this one, newest round first. */
+  fixed: FixedPoint[];
 }
 
 export interface EvaluationSummary {
@@ -546,7 +548,7 @@ export interface Manifest {
   declined: string[];
   /** The contestations of the previous round the user accepted: closed, whatever the reviewers said. */
   accepted: string[];
-  /** The language of the user's thread, which the reviewers write in. */
+  /** The language of the user's thread, which the manifest and the reviewers write in. */
   language: string;
 }
 
@@ -574,4 +576,22 @@ export interface PriorEvaluation {
   partNotes: { criterion: CriterionId; score: number; note: string; where: string }[];
   /** The agents' scores of the manifest's items. */
   items: { item: string; title: string; criterion: CriterionId; score: number; note: string }[];
+}
+
+export interface VerdictRef {
+  agent: string;
+  verdict: Verdict;
+  note: string;
+}
+
+/** A point the owner fixed in a round of the branch, and the verdicts of that round's reviewers on the fix. */
+export interface FixedPoint {
+  /** The round it was fixed in: 2 for the first round that answers points. */
+  round: number;
+  evaluation: number;
+  response: OwnerResponse & { status: Exclude<OwnerResponse["status"], "disputed"> };
+  /** None while no reviewer judged it. */
+  verdicts: VerdictRef[];
+  /** The user accepted its contestation, whatever the reviewers said. */
+  acceptedByUser: boolean;
 }

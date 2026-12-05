@@ -30,7 +30,8 @@ describe("lr install-skills", () => {
     home = mkdtempSync(join(tmpdir(), "lr-skills-"));
     const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
     expect(skill).toContain("lr prepare --manifest");
-    expect(skill).toContain("lr brief <id> --agent");
+    expect(skill).toContain("lr brief --agent");
+    expect(skill).not.toMatch(/lr (brief|show|page) <id>/);
     // Every command the skill names is one lr has.
     const named = new Set([...skill.matchAll(/lr ([a-z-]+)/g)].map((m) => m[1]!));
     for (const cmd of named) expect(USAGE, cmd).toContain(`lr ${cmd}`);
