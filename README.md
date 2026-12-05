@@ -135,9 +135,11 @@ request, the branch it targets, its changes (linked to the Code) and the worst s
 it holds, each under the one it comes after.
 
 `lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
-after it, or makes chunks depend on each other in a circle, and makes no branch then. It also
-checks that all the changes together give back the branch, to the byte. `lr help split` gives the
-plan's format.
+after it, or makes chunks depend on each other in a circle, and makes no branch then. It never
+replaces the branch split, its base or a branch checked out in a worktree, and moves all the
+branches at once or none. It also checks that all the changes together give back the branch, to
+the byte. `--link` and `--markdown` work on the split branch or on one of its chunks. `lr help
+split` gives the plan's format.
 
 ## What the owner provides: the manifest
 
@@ -193,8 +195,6 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   its score, criterion and problem that opens the Code where it is; the fixes of the previous
   round the reviewers did not accept; the contestations (C1, C2…) of this round; the minor
   findings, folded. The page opens on this tab once a review has run.
-- **Split**, once the head is split: each chunk with its pull request, its target, its
-  changes and the worst score of its code, each under the one it comes after.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score,
   with its scores per criterion; changed lines take the colour of their part, or of a finding that
   points at them, and the finding shows under its line, folded to its title. A point opened from
@@ -202,6 +202,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
   unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden (a line says how
   many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
+- **Split**, once the head is split: each chunk with its pull request, its target, its
+  changes and the worst score of its code, each under the one it comes after.
 
 ## For agents
 

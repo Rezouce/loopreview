@@ -2,7 +2,8 @@ import type { FileDiff, Hunk } from "./model.ts";
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
 
-function unquote(p: string): string {
+/** A path as git prints it: unquoted, its escapes and octal UTF-8 bytes decoded. */
+export function unquote(p: string): string {
   p = p.replace(/\t$/, "");
   if (!p.startsWith('"')) return p;
   const inner = p.slice(1, -1);
@@ -22,7 +23,7 @@ function unquote(p: string): string {
   return Buffer.from(bytes).toString("utf8");
 }
 
-const stripPrefix = (p: string) => unquote(p).replace(/^[ab]\//, "");
+export const stripPrefix = (p: string) => unquote(p).replace(/^[ab]\//, "");
 
 function pathsFromHeader(rest: string): [string, string] {
   if (rest.startsWith('"')) {

@@ -1,42 +1,49 @@
-// The Split tab, once the branch is split (lr split --plan): each chunk with its branch,
-// the branch its pull request targets, its changes, and the worst score of the code it holds. A
-// chunk that comes after another sits under it. The tab shows only on a page whose head was split.
+// The Split tab: shown only on a page whose head was split (lr split --plan).
 
+import { chunksInReviewOrder, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ALL_CRITERIA } from "../src/core/scores.ts";
-import { chunkTree, prNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
 import { pageHead, scoreFiles, type Scored } from "./shell.ts";
 import { badge, esc, plural } from "./util.ts";
 
-/** The parts of the evaluation a change covers: same file, a changed line in its lines. */
-function partsOf(change: Change, files: Scored[]): Scored["parts"] {
+type ScoredPart = Scored["parts"][number];
+
+/** A whole-file change covers every part of its file; a hunk, the parts with a head line in its span. */
+function reviewPartsOverlappingChange(change: Change, files: Scored[]): ScoredPart[] {
   const file = files.find((f) => f.file.path === change.file);
   if (!file) return [];
-  if (!change.lines) return file.parts;
-  const { start, end } = change.lines;
+  if (!change.headLines) return file.parts;
+  const { start, end } = change.headLines;
   return file.parts.filter(({ part }) => part.lines.some((l) => l.n !== null && l.n >= start && l.n <= end));
 }
 
-const where = (c: Change) => (c.whole ? `whole file, ${c.whole}` : c.lines ? `lines ${c.lines.start}–${c.lines.end}` : "");
+const where = (c: Change) => (c.wholeFileReason ? `whole file, ${c.wholeFileReason}` : c.headLines ? `lines ${c.headLines.start}–${c.headLines.end}` : "");
+
+const SHARED_TAG = ` <span class="tag warn" title="Another pull request of the split holds this change too: merged together, git takes it once.">shared</span>`;
+
+function changeRow(change: Change, parts: ScoredPart[], shared: boolean): string {
+  const file = parts[0] ? `<a class="mono" href="#code/${esc(parts[0].part.id)}">${esc(change.file)}</a>` : `<span class="mono">${esc(change.file)}</span>`;
+  const size = `<span class="plus">+${change.added}</span> <span class="minus">−${change.removed}</span>`;
+  return `<div class="crow"><span class="lk mono">${esc(change.id)}</span><div>${file} <span class="mut">${esc(where(change))} · ${size}</span>${shared ? SHARED_TAG : ""}</div></div>`;
+}
+
+/** Plain text unless the address is http or https: a link on the page must not run anything. */
+function pullRequestLink(url: string | null): string {
+  if (!url) return `<span class="tag">no pull request yet</span>`;
+  if (!isWebUrl(url)) return `<span class="mono">${esc(url)}</span>`;
+  const num = pullRequestNumber(url);
+  return `<a href="${esc(url)}" target="_blank" rel="noopener">${num ? `#${esc(num)}` : "pull request"}</a>`;
+}
 
 function chunkCard(split: Split, c: SplitChunk, depth: number, files: Scored[]): string {
-  const parts = c.changes.flatMap((x) => partsOf(x, files));
-  const scores = parts.map((p) => p.score).filter((s): s is number => s !== null);
-  const score = scores.length ? Math.min(...scores) : null;
+  const partsByChange = c.changes.map((change) => ({ change, parts: reviewPartsOverlappingChange(change, files) }));
+  const scores = partsByChange.flatMap(({ parts }) => parts.map((p) => p.score)).filter((s): s is number => s !== null);
+  const worst = scores.length ? Math.min(...scores) : null;
   const after = c.after ? split.chunks.find((x) => x.branch === c.after) : undefined;
-  const num = c.pr ? prNumber(c.pr) : null;
-  const pr = c.pr ? `<a href="${esc(c.pr)}" target="_blank" rel="noopener">${num ? `#${esc(num)}` : "pull request"}</a>` : `<span class="tag">no pull request yet</span>`;
-  const rows = c.changes
-    .map((x) => {
-      const first = partsOf(x, files)[0];
-      const name = first ? `<a class="mono" href="#code/${esc(first.part.id)}">${esc(x.file)}</a>` : `<span class="mono">${esc(x.file)}</span>`;
-      return `<div class="crow"><span class="lk mono">${esc(x.id)}</span><div>${name} <span class="mut">${esc(where(x))} · <span class="plus">+${x.added}</span> <span class="minus">−${x.removed}</span></span>${c.shared.includes(x.id) ? ` <span class="tag warn" title="Another pull request of the split holds this change too: merged together, git takes it once.">shared</span>` : ""}</div></div>`;
-    })
-    .join("");
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
-    <div class="hrow wrap">${badge(score, "", score === null ? "Not scored: no evaluated code in it" : "The worst score of the code it holds")}<b>${esc(c.title)}</b><span class="sp"></span>${pr}</div>
-    <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.target)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
-    <div class="chunk-changes">${rows}</div></section>`;
+    <div class="hrow wrap">${badge(worst, "", worst === null ? "Not scored: no evaluated code in it" : "The worst score of the code it holds")}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestLink(c.pullRequestUrl)}</div>
+    <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
+    <div class="chunk-changes">${partsByChange.map(({ change, parts }) => changeRow(change, parts, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
 
 export function splitHTML(data: PageData): string {
@@ -47,7 +54,7 @@ export function splitHTML(data: PageData): string {
     <p class="lead">The branch is split into ${plural(split.chunks.length, "pull request")}, each reviewable on its own. ${
       chained ? `${chained === 1 ? "One comes" : `${chained} come`} after another: it targets that branch, and is merged after it.` : "Each one can be merged on its own, in any order."
     }</p>
-    ${chunkTree(split).map(({ chunk, depth }) => chunkCard(split, chunk, depth, files)).join("")}
+    ${chunksInReviewOrder(split).map(({ chunk, depth }) => chunkCard(split, chunk, depth, files)).join("")}
   </main>`;
 }
 

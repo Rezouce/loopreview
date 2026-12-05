@@ -6,6 +6,8 @@ import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
 import { requestHTML } from "../web/request.ts";
 import { splitHTML } from "../web/split.ts";
+import { parseRoute, showRoute } from "../web/route.ts";
+import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, DiffLine, Evaluation, Finding, OwnerResponse, Part } from "../src/core/model.ts";
@@ -272,43 +274,86 @@ describe("a diagram", () => {
 });
 
 describe("the Split tab", () => {
-  const change = (id: string, file: string, start: number, end: number) => ({ id, file, lines: { start, end }, added: 1, removed: 0, whole: null, sample: "" });
-  const chunk = (branch: string, after: string | null, changes: ReturnType<typeof change>[], pr: string | null = null, shared: string[] = []) =>
-    ({ branch, title: `Title of ${branch}`, after, target: after ?? "main", sha: "s", changes, shared, added: changes.length, removed: 0, pr });
-  const part: Part = { id: "P1", path: "a.ts", lines: [add(1), add(2)] };
-  const page = (split: unknown): PageData =>
-    ({
-      project: "p",
-      writtenAt: "",
-      split,
-      view: {
-        evaluation: { id: 3, base: "main", head: "f", headSha: "h", intent: "", createdAt: new Date().toISOString(), createdBy: "me", criteria: DEFAULT_CRITERIA, manifest: null, agents: [] },
-        files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 2, deletions: 0, skipped: null, parts: [part] }],
-        commits: [],
-        earlier: [],
-      },
-    }) as unknown as PageData;
-  const split = {
-    source: "f", base: "main", from: "b", head: "h", createdAt: "",
+  const change = (id: string, file: string, start: number, end: number): Change => ({
+    id, file, headLines: { start, end }, added: 1, removed: 0, wholeFileReason: null, firstChangedLine: "",
+  });
+  const chunk = (branch: string, after: string | null, changes: Change[], pullRequestUrl: string | null = null, sharedChangeIds: string[] = []): SplitChunk => ({
+    branch, title: `Title of ${branch}`, after, pullRequestBase: after ?? "main", sha: "s", changes, sharedChangeIds, added: changes.length, removed: 0, pullRequestUrl,
+  });
+  const twoParts: Part[] = [
+    { id: "P1", path: "a.ts", lines: [add(1), add(2)] },
+    { id: "P2", path: "a.ts", lines: [add(20), add(21)] },
+  ];
+  const scoredBy = (scores: Record<string, number>): AgentResult => ({
+    summary: [], findings: [],
+    parts: Object.entries(scores).map(([part, score]) => ({ part, scores: [{ criterion: "bugs", score, note: score < 10 ? "A problem." : "" }] })),
+  });
+  const page = (split: Split | null, result: AgentResult | null = null): PageData => {
+    const evaluation: Evaluation = {
+      id: 3, base: "main", head: "f", baseSha: "b", headSha: "h", intent: "", createdAt: new Date().toISOString(), createdBy: "me",
+      criteria: DEFAULT_CRITERIA, manifest: null,
+      agents: result ? [{ id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", submittedAt: null, result }] : [],
+    };
+    return {
+      project: "p", writtenAt: "", split,
+      view: { evaluation, files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 4, deletions: 0, skipped: null, parts: twoParts }], commits: [], earlier: [] },
+    };
+  };
+  const split: Split = {
+    sourceBranch: "f", base: "main", mergeBaseSha: "b", headSha: "h", createdAt: "",
     chunks: [
-      chunk("split/one", null, [change("C1", "a.ts", 1, 2)], "https://github.com/o/r/pull/7", ["C1"]),
-      chunk("split/two", "split/one", [change("C2", "b.ts", 5, 9)]),
+      chunk("split/one", null, [change("C1", "a.ts", 1, 2), change("C2", "a.ts", 20, 21)], "https://github.com/o/r/pull/7", ["C1"]),
+      chunk("split/two", "split/one", [change("C3", "b.ts", 5, 9)], "https://gitlab.example/o/r/-/merge_requests/8"),
+      chunk("split/three", null, [change("C4", "c.ts", 1, 1)], "javascript:alert(1)"),
     ],
   };
 
   it("shows only once the head is split", () => {
     expect(requestHTML(page(null), new Map())).not.toContain("#split");
-    expect(requestHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">2</span></a>');
+    expect(requestHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">3</span></a>');
   });
 
   it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {
     const html = splitHTML(page(split));
-    expect(html).toContain("The branch is split into 2 pull requests, each reviewable on its own. One comes after another");
+    expect(html).toContain("The branch is split into 3 pull requests, each reviewable on its own. One comes after another");
     expect(html).toContain('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noopener">#7</a>');
+    expect(html).toContain('<a href="https://gitlab.example/o/r/-/merge_requests/8" target="_blank" rel="noopener">#8</a>');
     expect(html).toContain('style="margin-left:1.5rem"');
     expect(html).toContain("comes after “Title of split/one”");
     expect(html).toContain('<a class="mono" href="#code/P1">a.ts</a>');
     expect(html).toContain(">shared</span>");
-    expect(html).toContain('<span class="tag">no pull request yet</span>');
+  });
+
+  it("shows a pull request address that is not http or https as text, never as a link", () => {
+    const html = splitHTML(page(split));
+    expect(html).not.toContain('href="javascript:');
+    expect(html).toContain('<span class="mono">javascript:alert(1)</span>');
+  });
+
+  it("scores a chunk with the worst score of the parts its changes cover", () => {
+    const html = splitHTML(page(split, scoredBy({ P1: 9, P2: 4 })));
+    const card = html.slice(html.indexOf("Title of split/one") - 300, html.indexOf("Title of split/one"));
+    expect(card).toMatch(/class="sc +tip"[^>]*>4</);
+  });
+
+  it("opens from its address, with its cards and the page's title", () => {
+    const app = { innerHTML: "", onclick: null, onchange: null } as unknown as HTMLElement;
+    const globals = globalThis as unknown as { document?: unknown; window?: unknown };
+    const saved = { document: globals.document, window: globals.window };
+    globals.document = { title: "" };
+    globals.window = { scrollTo: () => {} };
+    try {
+      expect(parseRoute("#split")).toEqual({ page: "split" });
+      showRoute(app, page(split), "#split");
+      expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
+      expect(app.innerHTML).toContain("Title of split/two");
+      expect((globals.document as { title: string }).title).toBe("#3 f · split · p · LoopReview");
+      // A page whose head was not split has no Split tab: its address shows the Request.
+      showRoute(app, page(null), "#split");
+      expect(app.innerHTML).toContain('<a href="#request" class="on"');
+    } finally {
+      globals.document = saved.document;
+      globals.window = saved.window;
+    }
   });
 });

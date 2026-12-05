@@ -22,7 +22,6 @@ export interface PageData {
   project: string;
   view: EvaluationView;
   writtenAt: string;
-  /** The split of the evaluated head into pull requests, once made (lr split --plan). */
   split?: Split | null;
   /** Screenshots of the manifest as data URLs, by stored name: a harness preview cannot load files/. */
   images?: Record<string, string>;

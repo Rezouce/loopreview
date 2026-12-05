@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
+import { createChunks, listChanges, type Change, type Split } from "../src/core/split.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -20,22 +21,18 @@ async function lr(...argv: string[]) {
   return { code, out, err };
 }
 
-const lines = (n: number, tag: string) => Array.from({ length: n }, (_, i) => `${tag} ${i + 1}`).join("\n") + "\n";
+const numberedLines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join("\n") + "\n";
 
-/**
- * A branch with two unrelated changes in one file (far apart: two hunks), a new file, a deleted
- * file, a binary file, a file without a final new line and a non-UTF-8 file.
- */
-function mixedRepo(): Repo {
+function branchWithEveryKindOfChange(): Repo {
   const r = makeRepo();
-  r.write("src/shared.ts", lines(40, "line"));
+  r.write("src/shared.ts", numberedLines(40));
   r.write("old.txt", "going away\n");
-  r.write("latin.txt", "café\n");
   writeFileSync(join(r.dir, "latin.txt"), Buffer.from("caf\xe9\n", "latin1"));
   r.write("tail.txt", "no end");
+  r.write("schema.sql", "select 1;\n-- a comment to drop\nselect 2;\n");
   r.commit("Base");
   r.git("checkout", "-q", "-b", "feature");
-  const shared = lines(40, "line").split("\n");
+  const shared = numberedLines(40).split("\n");
   shared[2] = "parser change";
   shared[35] = "ui change";
   r.write("src/shared.ts", shared.join("\n"));
@@ -44,55 +41,80 @@ function mixedRepo(): Repo {
   writeFileSync(join(r.dir, "logo.bin"), Buffer.from([0, 1, 2, 255, 0, 3]));
   writeFileSync(join(r.dir, "latin.txt"), Buffer.from("caf\xe9 cr\xe8me\n", "latin1"));
   r.write("tail.txt", "still no end");
+  r.write("schema.sql", "select 1;\nselect 2;\n");
   r.commit("Parser and UI");
   return r;
 }
 
 const setUp = () => {
-  repo = mixedRepo();
+  repo = branchWithEveryKindOfChange();
   home = mkdtempSync(join(tmpdir(), "lr-home-"));
 };
 
-const plan = (head: string, chunks: unknown[]) => {
+const writePlan = (head: string, chunks: unknown[]) => {
   const file = join(home, "plan.json");
   writeFileSync(file, JSON.stringify({ head, chunks }));
   return file;
 };
 
+async function changes(): Promise<{ changes: Change[]; headSha: string; byFile: (file: string) => string[] }> {
+  const listed = JSON.parse((await lr("split", "--base", "main", "--json")).out) as { changes: Change[]; headSha: string };
+  return { ...listed, byFile: (file) => listed.changes.filter((c) => c.file === file).map((c) => c.id) };
+}
+
+const treeOf = (ref: string) => repo.git("rev-parse", `${ref}^{tree}`).trim();
+
 describe("lr split", () => {
   it("lists the branch's changes, a hunk each, or a whole file when it cannot be cut", async () => {
     setUp();
-    const listed = await lr("split", "--base", "main", "--json");
-    expect(listed.code).toBe(0);
-    const { changes, head } = JSON.parse(listed.out);
-    expect(head).toBe(repo.git("rev-parse", "HEAD").trim());
-    const shared = changes.filter((c: { file: string }) => c.file === "src/shared.ts");
-    expect(shared.map((c: { lines: unknown }) => c.lines)).toEqual([
+    const { changes: all, headSha } = await changes();
+    expect(headSha).toBe(repo.git("rev-parse", "HEAD").trim());
+    expect(all.filter((c) => c.file === "src/shared.ts").map((c) => c.headLines)).toEqual([
       { start: 1, end: 6 },
       { start: 33, end: 39 },
     ]);
-    expect(changes.find((c: { file: string }) => c.file === "src/parser.ts").whole).toBe("added");
-    expect(changes.find((c: { file: string }) => c.file === "old.txt").whole).toBe("deleted");
-    expect(changes.find((c: { file: string }) => c.file === "logo.bin").whole).toBe("binary");
+    const reason = (file: string) => all.find((c) => c.file === file)!.wholeFileReason;
+    expect([reason("src/parser.ts"), reason("old.txt"), reason("logo.bin")]).toEqual(["added", "deleted", "binary"]);
+    // A removed SQL comment starts with "---" in the diff, like a file header: it is still a removed line.
+    expect(all.find((c) => c.file === "schema.sql")).toMatchObject({ added: 0, removed: 1 });
     const text = (await lr("split", "--base", "main")).out;
     expect(text).toMatch(/^src\/shared\.ts\n {2}C\d+ +\+1 -1 {2}lines 1-6 {2}parser change$/m);
-    expect(text).toContain(`"head": "${head.slice(0, 12)}"`);
+    expect(text).toContain(`"head": "${headSha.slice(0, 12)}"`);
+  });
+
+  it("names a renamed file the way git quotes it, decoded", async () => {
+    repo = makeRepo();
+    home = mkdtempSync(join(tmpdir(), "lr-home-"));
+    repo.write("plain.txt", "same content\n");
+    repo.commit("Base");
+    repo.git("checkout", "-q", "-b", "feature");
+    // A double quote makes git quote the path; Windows cannot hold one in a file name, so the index makes it.
+    const blob = repo.git("rev-parse", "HEAD:plain.txt").trim();
+    repo.git("rm", "-q", "--cached", "plain.txt");
+    repo.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", `100644,${blob},say "hi".txt`);
+    repo.git("commit", "-q", "-m", "Rename");
+    const { changes: all } = await changes();
+    expect(all.map((c) => [c.file, c.wholeFileReason])).toEqual([['say "hi".txt', "renamed"]]);
   });
 
   it("makes one branch per chunk, independent or after another, and leaves the branch as it is", async () => {
     setUp();
-    const { changes, head } = JSON.parse((await lr("split", "--base", "main", "--json")).out);
-    const [parserHunk, uiHunk] = changes.filter((c: { file: string }) => c.file === "src/shared.ts").map((c: { id: string }) => c.id);
-    const file = plan(head.slice(0, 10), [
+    const { headSha, byFile } = await changes();
+    const [parserHunk, uiHunk] = byFile("src/shared.ts");
+    const plan = writePlan(headSha.slice(0, 10), [
       { branch: "split/ui", title: "Change the UI line", changes: [uiHunk, "logo.bin"], after: "split/parser" },
       { branch: "split/parser", title: "Add the parser", body: "With its shared line.", changes: [parserHunk, "src/parser.ts"] },
-      { branch: "split/cleanup", title: "Clean up", changes: ["old.txt", "latin.txt", "tail.txt"] },
+      { branch: "split/cleanup", title: "Clean up", changes: ["old.txt", "latin.txt", "tail.txt", "schema.sql"] },
     ]);
-    const made = await lr("split", "--base", "main", "--plan", file);
+    const made = await lr("split", "--base", "main", "--plan", plan, "--json");
     expect(made.err).toBe("");
-    expect(made.out).toContain("3 branches made, your branch left as it is");
-    expect(made.out).toContain("split/ui  +1 -1  → pull request into split/parser");
-    expect(made.out).toContain("split/parser  +2 -1  → pull request into main");
+    const split = JSON.parse(made.out) as Split;
+    expect(split.chunks.map((c) => [c.branch, c.pullRequestBase, c.sha === repo.git("rev-parse", c.branch).trim()])).toEqual([
+      ["split/parser", "main", true],
+      ["split/cleanup", "main", true],
+      ["split/ui", "split/parser", true],
+    ]);
+    expect(split).toMatchObject({ sourceBranch: "feature", headSha });
 
     const base = repo.git("rev-parse", "main").trim();
     expect(repo.git("rev-parse", "split/parser~1").trim()).toBe(base);
@@ -102,76 +124,106 @@ describe("lr split", () => {
     expect(repo.git("diff", "--name-only", "main", "split/parser").split("\n").filter(Boolean)).toEqual(["src/parser.ts", "src/shared.ts"]);
     expect(repo.git("show", "split/parser:src/shared.ts")).toContain("parser change");
     expect(repo.git("show", "split/parser:src/shared.ts")).not.toContain("ui change");
-    // The cleanup keeps the bytes of a non-UTF-8 file and a file without a final new line.
-    expect(repo.git("diff", "feature", "split/cleanup", "--", "latin.txt", "tail.txt", "old.txt")).toBe("");
+    const bytesKeptAsIs = ["latin.txt", "tail.txt", "old.txt", "schema.sql"];
+    expect(repo.git("diff", "feature", "split/cleanup", "--", ...bytesKeptAsIs)).toBe("");
 
-    // Merged together, the chunks are the branch.
-    repo.git("checkout", "-q", "-b", "together", "split/ui");
+    repo.git("checkout", "-q", "-b", "all-chunks-merged", "split/ui");
     repo.git("merge", "-q", "--no-edit", "split/cleanup");
-    expect(repo.git("rev-parse", "HEAD^{tree}").trim()).toBe(repo.git("rev-parse", "feature^{tree}").trim());
-    expect(repo.git("rev-parse", "feature").trim()).toBe(head);
-  });
-
-  it("refuses a plan that leaves a change out, repeats one in a chunk that comes after, loops or is for another head, and makes no branch", async () => {
-    setUp();
-    const { changes, head } = JSON.parse((await lr("split", "--base", "main", "--json")).out);
-    const ids = changes.map((c: { id: string }) => c.id);
-    const refused = await lr(
-      "split",
-      "--base",
-      "main",
-      "--plan",
-      plan(head, [
-        { branch: "a", title: "A", changes: [ids[0], ids[1]], after: "b" },
-        { branch: "b", title: "B", changes: [ids[1], "nowhere.ts"], after: "a" },
-      ]),
-    );
-    expect(refused.code).toBe(1);
-    expect(refused.err).toContain('"nowhere.ts" is neither a change id nor a changed file.');
-    expect(refused.err).toMatch(/In no chunk: C3 \(/);
-    expect(repo.git("branch", "--list", "a", "b")).toBe("");
-
-    const loop = await lr("split", "--base", "main", "--plan", plan(head, [
-      { branch: "a", title: "A", changes: ids.slice(0, 2), after: "b" },
-      { branch: "b", title: "B", changes: ids.slice(2), after: "a" },
-    ]));
-    expect(loop.err).toContain("in a circle: a, b");
-
-    const again = await lr("split", "--base", "main", "--plan", plan(head, [
-      { branch: "a", title: "A", changes: ids.slice(0, 2) },
-      { branch: "b", title: "B", changes: ids.slice(1), after: "a" },
-    ]));
-    expect(again.err).toContain(`${ids[1]} is in b and in a, which it comes after: keep it in a only.`);
-    expect(repo.git("branch", "--list", "a", "b")).toBe("");
-
-    expect((await lr("split", "--base", "main", "--plan", plan("0123456789", [{ branch: "a", title: "A", changes: ids }]))).err).toContain("run lr split again");
-    expect((await lr("split", "--base", "main", "--plan", plan(head, [{ branch: "feature", title: "A", changes: ids }]))).err).toContain("already exists");
-
-    // An existing branch is replaced only with --force.
-    repo.git("branch", "a", "main");
-    const all = plan(head, [{ branch: "a", title: "All", changes: ids }]);
-    expect((await lr("split", "--base", "main", "--plan", all)).err).toContain("already exists (pass --force");
-    expect((await lr("split", "--base", "main", "--plan", all, "--force")).code).toBe(0);
-    expect(repo.git("rev-parse", "a^{tree}").trim()).toBe(repo.git("rev-parse", "feature^{tree}").trim());
+    expect(treeOf("HEAD")).toBe(treeOf("feature"));
+    expect(repo.git("rev-parse", "feature").trim()).toBe(headSha);
   });
 
   it("puts a change in two independent chunks, which merge together without conflict", async () => {
     setUp();
-    const { changes, head } = JSON.parse((await lr("split", "--base", "main", "--json")).out);
-    const [parserHunk, uiHunk] = changes.filter((c: { file: string }) => c.file === "src/shared.ts").map((c: { id: string }) => c.id);
-    const rest = changes.map((c: { id: string }) => c.id).filter((id: string) => id !== parserHunk && id !== uiHunk);
-    const made = await lr("split", "--base", "main", "--plan", plan(head, [
+    const { changes: all, headSha, byFile } = await changes();
+    const [parserHunk, uiHunk] = byFile("src/shared.ts");
+    const rest = all.map((c) => c.id).filter((id) => id !== parserHunk && id !== uiHunk);
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [
       { branch: "one", title: "One", changes: [parserHunk, ...rest] },
       { branch: "two", title: "Two", changes: [parserHunk, uiHunk] },
     ]));
     expect(made.err).toBe("");
     expect(made.out).toContain(`In several chunks: ${parserHunk}.`);
-    repo.git("checkout", "-q", "-b", "together", "one");
+    repo.git("checkout", "-q", "-b", "all-chunks-merged", "one");
     repo.git("merge", "-q", "--no-edit", "two");
-    expect(repo.git("rev-parse", "HEAD^{tree}").trim()).toBe(repo.git("rev-parse", "feature^{tree}").trim());
+    expect(treeOf("HEAD")).toBe(treeOf("feature"));
   });
 
-  it("keeps the split for the evaluation's page and for the pull requests' descriptions", async () => {
+  it("refuses a plan that leaves a change out, names an unknown file, loops or is for another head, and makes no branch", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const ids = all.map((c) => c.id);
+    const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "a", title: "A", changes: [ids[0], ids[1]] },
+      { branch: "b", title: "B", changes: [ids[1], "nowhere.ts"] },
+    ]));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('"nowhere.ts" is neither a change id nor a changed file.');
+    expect(refused.err).toMatch(/In no chunk: C3 \(/);
+
+    const loop = await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "a", title: "A", changes: ids.slice(0, 2), after: "b" },
+      { branch: "b", title: "B", changes: ids.slice(2), after: "a" },
+    ]));
+    expect(loop.err).toContain("in a circle: a, b");
+
+    expect((await lr("split", "--base", "main", "--plan", writePlan("0123456789", [{ branch: "a", title: "A", changes: ids }]))).err).toContain("run lr split again");
+    const nullChunk = await lr("split", "--base", "main", "--plan", writePlan(headSha, [null, { branch: "a", title: "A", changes: ids }]));
+    expect(nullChunk.err).toContain("Chunk 1 is not an object.");
+    expect(repo.git("branch", "--list", "a", "b")).toBe("");
+  });
+
+  it("refuses a change repeated in any chunk it comes after, however far up", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const ids = all.map((c) => c.id);
+    const repeated = await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "a", title: "A", changes: ids.slice(0, 2) },
+      { branch: "b", title: "B", changes: [ids[2]], after: "a" },
+      { branch: "c", title: "C", changes: [ids[0], ...ids.slice(3)], after: "b" },
+    ]));
+    expect(repeated.err).toContain(`${ids[0]} is in c and in a, which it comes after: keep it in a only.`);
+    expect(repo.git("branch", "--list", "a", "b", "c")).toBe("");
+  });
+
+  it("replaces an existing chunk branch only with --force, and never the branch split, its base or a checked-out branch", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const ids = all.map((c) => c.id);
+    const one = (branch: string) => writePlan(headSha, [{ branch, title: "All", changes: ids }]);
+    repo.git("branch", "a", "main");
+    expect((await lr("split", "--base", "main", "--plan", one("a"))).err).toContain("already exists (pass --force");
+    expect((await lr("split", "--base", "main", "--plan", one("a"), "--force")).code).toBe(0);
+    expect(treeOf("a")).toBe(treeOf("feature"));
+
+    repo.git("checkout", "-q", "main");
+    expect((await lr("split", "--base", "main", "--head", "feature", "--plan", one("feature"), "--force")).err).toContain("would replace feature, the branch split or its base");
+    expect((await lr("split", "--base", "main", "--head", "feature", "--plan", one("main"), "--force")).err).toContain("would replace main");
+    expect(repo.git("rev-parse", "feature").trim()).toBe(headSha);
+
+    const elsewhere = mkdtempSync(join(tmpdir(), "lr-wt-"));
+    rmSync(elsewhere, { recursive: true });
+    repo.git("worktree", "add", "-q", elsewhere, "a");
+    const before = repo.git("rev-parse", "a").trim();
+    const busy = await lr("split", "--base", "main", "--head", "feature", "--plan", one("a"), "--force");
+    expect(busy.err).toContain("a is checked out in a worktree");
+    expect(repo.git("rev-parse", "a").trim()).toBe(before);
+    repo.git("worktree", "remove", "--force", elsewhere);
+  });
+
+  it("makes no branch when the changes do not give the head back", () => {
+    setUp();
+    const all = listChanges(repo.dir, "main", "feature");
+    const missingAFile = { ...all, sections: all.sections.slice(1) };
+    const common = repo.git("rev-parse", "--path-format=absolute", "--git-common-dir").trim();
+    const plan = { head: all.headSha, chunks: [{ branch: "a", title: "A", changes: all.changes.map((c) => c.id) }] };
+    expect(() => createChunks(repo.dir, common, missingAFile, plan, { sourceBranch: "feature", kept: { branches: new Set(), checkedOut: new Set() } })).toThrow(
+      "do not give the head back",
+    );
+    expect(repo.git("branch", "--list", "a")).toBe("");
+  });
+
+  it("keeps the split for the evaluation's page and for the pull requests' descriptions, from a chunk's branch too", async () => {
     setUp();
     writeFileSync(join(home, "manifest.json"), JSON.stringify({ request: { text: "Parser and UI." }, deviations: [], verifications: [{ id: "t", shows: "The parser parses", how: "npm test", expect: "It passes" }] }));
     expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
@@ -179,27 +231,49 @@ describe("lr split", () => {
     expect(readPageData(readFileSync(pageFile, "utf8")).split).toBeNull();
     expect((await lr("split", "--markdown")).err).toContain("was not split at its current commit");
 
-    const { changes, head } = JSON.parse((await lr("split", "--base", "main", "--json")).out);
-    const [parserHunk, uiHunk] = changes.filter((c: { file: string }) => c.file === "src/shared.ts").map((c: { id: string }) => c.id);
-    const rest = changes.map((c: { id: string }) => c.id).filter((id: string) => id !== parserHunk && id !== uiHunk);
-    await lr("split", "--base", "main", "--plan", plan(head, [
-      { branch: "split/parser", title: "Add the parser", changes: [parserHunk, ...rest] },
+    const { changes: all, headSha, byFile } = await changes();
+    const [parserHunk, uiHunk] = byFile("src/shared.ts");
+    const rest = all.map((c) => c.id).filter((id) => id !== parserHunk && id !== uiHunk);
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "split/parser", title: "Add the [parser](https://evil.example) for @team", changes: [parserHunk, ...rest] },
       { branch: "split/ui", title: "Change the UI line", changes: [uiHunk], after: "split/parser" },
     ]));
     const split = readPageData(readFileSync(pageFile, "utf8")).split!;
-    expect(split.chunks.map((c) => [c.branch, c.target, c.pr])).toEqual([
+    expect(split.chunks.map((c) => [c.branch, c.pullRequestBase, c.pullRequestUrl])).toEqual([
       ["split/parser", "main", null],
       ["split/ui", "split/parser", null],
     ]);
 
-    expect((await lr("split", "--link", "nope=https://x")).err).toContain("No chunk on the branch nope");
+    // The owner checks each chunk on its branch, then records the pull requests from there.
+    repo.git("checkout", "-q", "split/ui");
+    expect((await lr("split", "--link", "nope=https://x.example")).err).toContain("No chunk on the branch nope");
     const linked = await lr("split", "--link", "split/parser=https://github.com/o/r/pull/12", "--link", "split/ui=https://github.com/o/r/pull/13");
     expect(linked.out).toContain("split/ui  https://github.com/o/r/pull/13");
-    expect(readPageData(readFileSync(pageFile, "utf8")).split!.chunks[1]!.pr).toBe("https://github.com/o/r/pull/13");
+    expect(readPageData(readFileSync(pageFile, "utf8")).split!.chunks[1]!.pullRequestUrl).toBe("https://github.com/o/r/pull/13");
+
+    for (const bad of ["split/ui=", "split/ui=javascript:alert(1)", "split/ui=file:///etc/passwd"]) {
+      const refused = await lr("split", "--link", "split/parser=https://github.com/o/r/pull/99", "--link", bad);
+      expect(refused.err).toContain("must be an http or https address");
+    }
+    expect(readPageData(readFileSync(pageFile, "utf8")).split!.chunks.map((c) => c.pullRequestUrl)).toEqual(["https://github.com/o/r/pull/12", "https://github.com/o/r/pull/13"]);
 
     const md = (await lr("split", "--markdown", "--chunk", "split/ui")).out;
     expect(md).toContain("### Split\n\n`feature` is split into 2 pull requests, each reviewable on its own. One under another comes after it");
-    expect(md).toContain("- [#12](https://github.com/o/r/pull/12) Add the parser (`split/parser` → `main`, +");
+    expect(md).toContain("- [#12](https://github.com/o/r/pull/12) Add the \\[parser\\]\\(https://evil.example\\) for \\@team (`split/parser` → `main`, +");
     expect(md).toContain("  - [#13](https://github.com/o/r/pull/13) Change the UI line (`split/ui` → `split/parser`, +1 −1) **← this pull request**");
+  });
+
+  it("says independent chunks merge in any order", async () => {
+    setUp();
+    const { headSha, byFile, changes: all } = await changes();
+    const [parserHunk] = byFile("src/shared.ts");
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [
+      { branch: "x", title: "X", changes: [parserHunk] },
+      { branch: "y", title: "Y", changes: all.map((c) => c.id).filter((id) => id !== parserHunk) },
+    ]));
+    const md = (await lr("split", "--markdown")).out;
+    expect(md).toContain("Each one can be merged on its own, in any order.");
+    expect(md).toContain("\n- X (`x` → `main`");
+    expect(md).toContain("\n- Y (`y` → `main`");
   });
 });

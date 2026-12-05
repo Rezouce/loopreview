@@ -14,11 +14,18 @@ export class GitError extends Error {
 
 const ENV = { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_OPTIONAL_LOCKS: "0" };
 
-export function git(cwd: string, args: string[], input?: string): string {
+export interface GitOptions {
+  input?: string | Buffer;
+  /** Added to the environment, such as GIT_INDEX_FILE for a temporary index. */
+  env?: Record<string, string>;
+}
+
+/** Git's output as bytes, for a diff that must be written back exactly, whatever its files' encoding. */
+export function gitBytes(cwd: string, args: string[], options: GitOptions = {}): Buffer {
   const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
     cwd,
-    input,
-    env: ENV,
+    input: options.input,
+    env: options.env ? { ...ENV, ...options.env } : ENV,
     maxBuffer: 512 * 1024 * 1024,
     windowsHide: true,
   });
@@ -27,8 +34,15 @@ export function git(cwd: string, args: string[], input?: string): string {
     const stderr = r.stderr.toString("utf8").trim();
     throw new GitError(`git ${args.join(" ")}: ${stderr || `code ${r.status}`}`, r.status, stderr);
   }
-  return r.stdout.toString("utf8");
+  return r.stdout;
 }
+
+export function git(cwd: string, args: string[], input?: string, env?: Record<string, string>): string {
+  return gitBytes(cwd, args, { input, env }).toString("utf8");
+}
+
+/** Runs no hook of the repository: LoopReview's own checkouts and commits are not the user's. */
+export const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
 
 function tryGit(cwd: string, args: string[]): string | null {
   try {
@@ -170,14 +184,24 @@ export function addWorktree(cwd: string, dir: string, sha: string): void {
   // A folder left behind by a crash, which git no longer knows: git worktree add refuses it.
   rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
   // Creating a review checkout must not invoke the repository's checkout hook.
-  git(cwd, ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "worktree", "add", "--detach", "--force", dir, sha]);
+  git(cwd, [...NO_HOOKS, "worktree", "add", "--detach", "--force", dir, sha]);
 }
 
 /** Moves a review checkout to another commit, detached: what git ignores (dependencies, builds) stays, the rest goes. */
 export function moveWorktree(dir: string, sha: string): void {
-  const noHooks = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
-  git(dir, [...noHooks, "checkout", "--detach", "--force", sha]);
+  git(dir, [...NO_HOOKS, "checkout", "--detach", "--force", sha]);
   git(dir, ["clean", "-fdq"]);
+}
+
+/** The branches checked out in a worktree of the repository, the main one included. */
+export function checkedOutBranches(cwd: string): Set<string> {
+  const out = git(cwd, ["worktree", "list", "--porcelain"]);
+  return new Set(out.split(/\r?\n/).filter((l) => l.startsWith("branch refs/heads/")).map((l) => l.slice("branch refs/heads/".length).trim()));
+}
+
+export function validBranchName(cwd: string, name: string): boolean {
+  if (name.startsWith("-")) return false;
+  return tryGit(cwd, ["check-ref-format", "--branch", name]) !== null;
 }
 
 export function removeWorktree(cwd: string, dir: string): void {

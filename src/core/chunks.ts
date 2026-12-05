@@ -1,61 +1,62 @@
-// A split of a branch into chunks, as the page and the pull requests show it (lr split makes it).
-// No Node here: the page's script reads it too.
+// No Node here: the page's script reads a split too.
 
-/** One change the plan places in a chunk: a hunk, or a whole file when it cannot be cut. */
+/** A hunk of the branch's diff, or a whole file when git cannot cut it. */
 export interface Change {
   id: string;
   file: string;
-  /** Lines of the head it covers (none for a deleted or binary file). */
-  lines: { start: number; end: number } | null;
+  /** None for a deleted or binary file. */
+  headLines: { start: number; end: number } | null;
   added: number;
   removed: number;
-  /** Why the whole file is one change, when it is. */
-  whole: "added" | "deleted" | "renamed" | "binary" | "mode" | null;
-  /** Its first changed line, to recognise it. */
-  sample: string;
+  wholeFileReason: "added" | "deleted" | "renamed" | "binary" | "mode" | null;
+  firstChangedLine: string;
 }
 
-/** A chunk once made: its branch, what its pull request targets, and its changes. */
 export interface SplitChunk {
   branch: string;
   title: string;
-  /** The chunk it comes after, or null when it stands on the base alone. */
   after: string | null;
-  /** The branch its pull request targets: the base, or the chunk it comes after. */
-  target: string;
+  /** The base branch, or the branch of the chunk it comes after. */
+  pullRequestBase: string;
   sha: string;
   changes: Change[];
-  /** Its changes that other chunks hold too. */
-  shared: string[];
+  sharedChangeIds: string[];
   added: number;
   removed: number;
-  /** Its pull request, once opened (lr split --link). */
-  pr: string | null;
+  pullRequestUrl: string | null;
 }
 
-/** A split of a branch, kept by the head it was made from: the page and the pull requests show it. */
+/** Kept by the head commit it was made from. */
 export interface Split {
-  /** The branch that was split. */
-  source: string;
+  sourceBranch: string;
   base: string;
-  from: string;
-  head: string;
+  mergeBaseSha: string;
+  headSha: string;
   createdAt: string;
   chunks: SplitChunk[];
 }
 
-/** The chunks in the order to read and merge them: each followed by those that come after it. */
-export function chunkTree(split: Split): { chunk: SplitChunk; depth: number }[] {
-  const out: { chunk: SplitChunk; depth: number }[] = [];
-  const walk = (parent: string | null, depth: number) => {
-    for (const c of split.chunks.filter((x) => x.after === parent)) {
-      out.push({ chunk: c, depth });
-      walk(c.branch, depth + 1);
+/** Each chunk followed by those that come after it, with its depth in that tree. */
+export function chunksInReviewOrder(split: Split): { chunk: SplitChunk; depth: number }[] {
+  const ordered: { chunk: SplitChunk; depth: number }[] = [];
+  const addChildrenOf = (parent: string | null, depth: number) => {
+    for (const chunk of split.chunks.filter((x) => x.after === parent)) {
+      ordered.push({ chunk, depth });
+      addChildrenOf(chunk.branch, depth + 1);
     }
   };
-  walk(null, 0);
-  return out;
+  addChildrenOf(null, 0);
+  return ordered;
 }
 
-/** A pull request's number from its link (…/pull/12 → 12), or null. */
-export const prNumber = (url: string) => /\/(?:pull|merge_requests)\/(\d+)/.exec(url)?.[1] ?? null;
+export const pullRequestNumber = (url: string) => /\/(?:pull|merge_requests)\/(\d+)/.exec(url)?.[1] ?? null;
+
+/** Only http and https: a link the page and the descriptions show must not run anything. */
+export function isWebUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname !== "";
+  } catch {
+    return false;
+  }
+}
