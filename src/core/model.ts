@@ -38,7 +38,7 @@ export const ACCEPTANCE_CRITERION: Criterion = {
   guide: `Judge the result, not the code. Other reviewers judge the code's quality, its approach, its bugs, its regressions, its security and its tests: say nothing of these.
 - Each deviation the owner declares (deviation:<id>): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A deviation that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a deviation too: it lowers the coverage score and the summary.
 - The verifications as a whole (coverage:request): are they the fewest that show the change does what the request asks, deviations included? Each thing the request asks for needs a verification that would fail if it did not work. What no verification covers scores low: name the verification to add.
-- Each verification (verification:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it says. It scores low when it fails, when it shows less than it says, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows nothing the request asks, or what another verification already shows: the project's checks (the whole test suite, the build, the linter, the type check) prove nothing about the request. Say to remove it.
+- Each verification (verification:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it says. It scores low when it fails, when it shows less than it says, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows nothing the request asks, or what another verification already shows: say to remove it.
 - The summary says whether the request is met: 9 or 10 when the deviations hold, the verifications cover the request and all pass; lower as soon as one does not.`,
 };
 
@@ -64,6 +64,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     guide: `Ask whether a simpler, more robust or more efficient way reaches the same result.
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job.
 - Look at the data structures, the algorithms and their cost on realistic sizes; the number of moving parts; what the design makes hard later.
+- Could less reach the same result: fewer lines, fewer parts, something removed rather than added? This holds for code and for text alike (docs, prompts, skills).
 - A part scores low only when a clearly better approach exists: name it, and say what it gains.`,
   },
   {

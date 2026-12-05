@@ -23,8 +23,7 @@ It goes in rounds:
 
 ## 1. Commit, then write the manifest
 
-`lr` evaluates the commits of the branch, not your working tree: commit everything first. Run
-the project's checks (typecheck, build, tests) and fix what you know is broken.
+`lr` evaluates the commits of the branch, not your working tree: commit everything first.
 
 Write the manifest, a JSON file kept outside the repository (so you don't commit it). Run
 `lr help manifest` for the format and a full example. It says three things, for a user who has
@@ -38,19 +37,10 @@ not seen the code and reads the page in a minute:
   not do what the request asks, or does more. `what` says it in one sentence; `why` gives the
   reason the reviewer will weigh (the request was wrong, a better way, what the user agreed).
   Declare every one: Acceptance finds the undeclared ones and scores them low.
-- `verifications` (required, at least one): how to check that the change works. Each says
-  what it shows (`shows`), how to run it (`how`: a command, a test, or steps in the app with
-  the screenshot to take, enough to run without guessing), and what one should see (`expect`).
-  Acceptance runs them in its own checkout and records what it saw: give no output yourself.
-  They are minimal and sufficient: the fewest that cover everything the request asks,
-  deviations included. Each shows something the request asks, and no two show the same thing:
-  - a UI change: start the app, drive it with a browser tool (Playwright), screenshot the screen;
-  - a bug fix: the test that fails on the base and passes on the branch, and how to run it;
-  - otherwise: a command and what it prints.
-
-  The project's checks (typecheck, build, the whole test suite) are not verifications: they
-  prove nothing about the request. LoopReview asks for nothing else; a reviewer whose criteria
-  cover them says so in its review.
+- `verifications` (required): the fewest that show the change does what the request asks,
+  deviations included. Each says what it shows (`shows`), how to run it without guessing
+  (`how`: a command, a test that fails on the base, steps in the app with the screenshot to
+  take) and what one should see (`expect`). Acceptance runs them: give no output.
 - `diagrams` for a change of more than a few files: a data model, a flow with its error paths, or
   states.
 - `notes` and `files`: anything else that helps to judge (a measure, a constraint, a spec, a log).
