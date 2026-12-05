@@ -37,7 +37,7 @@ the base.
 
 lr split --plan refuses a plan that leaves a change out, repeats one in a chunk that comes after
 it, names a branch that exists (--force replaces it) or makes chunks depend on each other in a
-circle. It never replaces the branch split, its base or a branch checked out in a worktree. It
+circle. It never replaces the branch split, its base or a branch in use in a worktree. It
 checks that all the changes together give the head back, and moves every branch at once, or none
 when a chunk fails. It keeps the split: the evaluation pages of this head show it in a Split tab.
 
