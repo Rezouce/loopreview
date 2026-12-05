@@ -265,7 +265,8 @@ closed.
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
    id>` ends with the `--agent` specs of the same reviewers. Leave out, with its reason, a
-   criterion the fixes left with nothing to find (step 4). The user may drop or add criteria.
+   criterion the fixes left with nothing to find (step 4), unless one of your responses is on
+   one of its points: only its reviewer judges them. The user may drop or add criteria.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
