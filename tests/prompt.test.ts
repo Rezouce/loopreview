@@ -127,19 +127,20 @@ describe("a part that only removes lines", () => {
 });
 
 describe("missingScores", () => {
-  it("refuses what a reviewer writes that is too long, has a long sentence, or names a file, an id or a number", () => {
+  it("refuses a finding with no fix, and what a reviewer writes that is too long, has a long sentence, or names a file, an id or a number", () => {
     const finding = { part: "P1", criterion: "bugs", score: 5, lineStart: 1, lineEnd: 1, title: "Double counted total", detail: "The total adds the tax twice.", fix: "Add it once." };
     const ok = { summary: [{ criterion: "bugs", score: 5, summary: "One total is wrong." }], parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 5, note: "Adds the tax twice." }] }], findings: [finding], context: [], verdicts: [] };
     expect(missingScores(ok, ["P1"], ["bugs"])).toEqual([]);
     const bad = {
       ...ok,
       parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 5, note: "Same as 3.a1.2." }] }],
-      findings: [{ ...finding, title: "Total wrong in src/a.ts", fix: "x".repeat(201), detail: "Fix it in src/a.ts. " + "word ".repeat(26) + "end." }],
+      findings: [{ ...finding, title: "Total wrong in src/a.ts", fix: "x".repeat(201), detail: "Fix it in src/a.ts. " + "word ".repeat(26) + "end." }, { ...finding, title: "No test", fix: " " }],
     };
     expect(missingScores(bad, ["P1"], ["bugs"])).toEqual([
       "the bugs finding \"Total wrong in src/a.ts\" names a file: say what the reader sees, and list the files in files",
       "the fix of the bugs finding \"Total wrong in src/a.ts\" is longer than 200 characters",
       "the detail of the bugs finding \"Total wrong in src/a.ts\" has a sentence of more than 25 words (\"word word word word word word …\"): split it",
+      "the bugs finding \"No test\" has no fix: say in one sentence what to do",
       "the bugs note of P1 names a finding, a part or an item by its id: say what it is",
     ]);
   });

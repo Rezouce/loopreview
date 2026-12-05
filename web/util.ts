@@ -1,5 +1,5 @@
 import type { Criterion } from "../src/core/model.ts";
-import { MAX_SCORE, scoreHue, scoreLabel } from "../src/core/scores.ts";
+import { scoreHue } from "../src/core/scores.ts";
 
 /** The names of the page's criteria: a page shows one evaluation, whose criteria are set once as it loads. */
 const names = new Map<string, string>();
@@ -29,10 +29,9 @@ export function duration(from: string | null, to: string | null): string {
 /** The CSS variable that colours an element by score; grey when not scored. */
 export const scoreVar = (score: number | null) => (score === null ? "--h:0;--sat:0%" : `--h:${Math.round(scoreHue(score))}`);
 
-/** A score badge, coloured from red (0) to green (10). */
-/** A score in its colour; `tip`, shown on hover, says why (the default names the score's level). */
+/** A score in its colour; `tip`, shown on hover, says why. Without one, hovering shows nothing: the score is already in sight. */
 export const badge = (score: number | null, extra = "", tip?: string) =>
-  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score)}" title="${esc(tip ?? (score === null ? "Not scored yet" : `${score}/${MAX_SCORE}: ${scoreLabel(score)}`))}">${score === null ? "–" : score}</span>`;
+  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score)}"${tip || score === null ? ` title="${esc(tip ?? "Not scored yet")}"` : ""}>${score === null ? "–" : score}</span>`;
 
 export function topbar(crumbs: string[]): string {
   return `<header class="top"><a class="brand" href="#/"><span class="logo"></span>LoopReview</a>${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</header>`;

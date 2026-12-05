@@ -379,7 +379,7 @@ function returnSection(crits: Criterion[], ids: string[], context: string, mine:
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: below 10, what keeps it from 10; at 10, that there is nothing to say. Not what you read or ran.
 - \`parts\`: one entry for EVERY part below (${ids.length} parts: ${ids.join(", ") || "none"}), with a score for each of your criteria. \`note\` says in one sentence what keeps the score from 10 (required below 10); leave it empty for a 10.
-- \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"); \`detail\`: what goes wrong and in which case, in two or three sentences; \`fix\`: what to do instead, in one sentence. A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
+- \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"); \`detail\`: what goes wrong and in which case, in two or three sentences; \`fix\`: what to do instead, in one sentence; every finding has one. A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdicts}
 Write everything in English, plainly.`,
@@ -542,6 +542,7 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
     for (const f of r.findings.filter((x) => x.criterion === c)) {
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
       if (why) out.push(`the ${c} finding "${f.title}" ${why}`);
+      if (!(f.fix ?? "").trim()) out.push(`the ${c} finding "${f.title}" has no fix: say in one sentence what to do`);
       const fix = unplain(f.fix ?? "", FIX_MAX);
       if (fix) out.push(`the fix of the ${c} finding "${f.title}" ${fix}`);
       const detail = unplain(f.detail, FINDING_DETAIL_MAX);
