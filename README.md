@@ -76,10 +76,10 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 1. The owner of the branch (an agent with the `loopreview` skill, or you) commits, writes the
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
-2. The owner shows you the page (in the harness when it can display HTML, else as a link sent
-   before any question): the request, what was done, and the verifications.
+2. The owner sends you the page's link, with a short summary, before any question: the page
+   holds the request, what was done, and the verifications.
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
-   you choose when the owner asks (and may keep as your default). The owner shows you its verdict
+   you choose when the owner asks (and may keep as your default). The owner sends you its verdict
    and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
 4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria, each
    with a few agents to choose from (Claude Code or Codex, model, reasoning level) and its
@@ -87,8 +87,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 5. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
-   owner then shows you the finished page, and stops: round 1 is an analysis, which also suits a
-   branch you are not responsible for.
+   owner then sends you the finished page's link with a summary, and stops: round 1 is an
+   analysis, which also suits a branch you are not responsible for.
 
 When you ask for another round:
 

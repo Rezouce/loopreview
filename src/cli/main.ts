@@ -373,7 +373,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                 : e.fresh
                   ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
-              `\nShow the page to the user, then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  lr brief ${e.id} --acceptance                                (the user's default agent: lr config)\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=acceptance   (the agent the user names)\n` +
+              `\nSend the user the page's link with a short summary (do not display the page inline), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  lr brief ${e.id} --acceptance                                (the user's default agent: lr config)\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=acceptance   (the agent the user names)\n` +
               `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent:\n` +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
@@ -414,7 +414,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
               ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss points, and reaching a good score may take more rounds.\n`
               : "") +
             `\nGive each one only its line "Read … and do what it says.": the prompt holds the rest. Each hands in its result with lr submit.\n` +
-            `When they all have, show the user the page: ${path}\n      ${fileLink(path)}\n`,
+            `When they all have, send the user the page's link with a short summary:${path}\n      ${fileLink(path)}\n`,
         );
         return 0;
       }

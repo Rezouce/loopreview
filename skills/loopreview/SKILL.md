@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and show the user its page, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -69,7 +69,7 @@ Write only what is true: the agents check every item against the code, and a fal
 low. Paths in the manifest are relative to the manifest file, and may only point inside the
 repository or the manifest's folder.
 
-## 2. Prepare the evaluation and show its page
+## 2. Prepare the evaluation and send its page's link
 
 ```sh
 lr prepare --manifest <file> [--base B] [--head H]
@@ -82,11 +82,11 @@ Use a narrower range, such as the latest commit or the changes since the last ro
 when the user explicitly requests that scope.
 
 `lr prepare` checks the manifest and writes the evaluation page. The output gives the page's
-path and its `file:///` link. Show the user the
-page before you ask anything: if your harness can display an HTML file (an HTML preview, a
-browser pane), display it; otherwise send the link in its own message first (`lr page <id>
---open` opens it in their browser). Never put the link inside a question: a question dialog may
-hide the rest of the conversation. The page opens on its Request tab: the request, what was
+path and its `file:///` link. Before you ask anything, send the user that link, clickable, in
+its own message, with a short summary of the step. Do not display the page in your harness (an
+HTML preview): its navigation does not work there. `lr page <id> --open` opens it in their
+browser. Never put the link inside a question: a question dialog may hide the rest of the
+conversation. The page opens on its Request tab: the request, what was
 done (as asked, or your deviations), and your verifications, the rest of your manifest folded
 below.
 
@@ -113,7 +113,7 @@ lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user n
 Acceptance runs the verifications: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
-Launch it as step 5 says, then show the page again (step 2) and write, in the user's language:
+Launch it as step 5 says, then send the page's link again (step 2) and write, in the user's language:
 
 ```
 #12 Acceptance: 7/10. The request is not met: one verification fails.
@@ -204,7 +204,7 @@ ready again; launch them again.
 
 ## 6. Show the result of the detailed review, and stop
 
-Show the user the page again (step 2): it opens on its Review tab. Then write, in the user's
+Send the user the page's link again (step 2): it opens on its Review tab. Then write, in the user's
 language and in this shape, nothing more:
 
 ```
@@ -261,7 +261,7 @@ closed.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Show the page, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
+6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
