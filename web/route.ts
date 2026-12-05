@@ -1,5 +1,3 @@
-// Which tab of an evaluation the address shows, and showing it.
-
 import type { PageData } from "../src/core/page.ts";
 import { renderCode } from "./code.ts";
 import { renderRequest } from "./request.ts";

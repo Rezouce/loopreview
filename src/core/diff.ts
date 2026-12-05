@@ -25,7 +25,7 @@ export function unquote(p: string): string {
 
 export const stripPrefix = (p: string) => unquote(p).replace(/^[ab]\//, "");
 
-function pathsFromHeader(rest: string): [string, string] {
+export function pathsFromHeader(rest: string): [string, string] {
   if (rest.startsWith('"')) {
     const m = /^("(?:[^"\\]|\\.)*") ("(?:[^"\\]|\\.)*"|\S.*)$/.exec(rest);
     if (m) return [stripPrefix(m[1]!), stripPrefix(m[2]!)];

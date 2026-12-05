@@ -1,5 +1,5 @@
 import { ALL_CRITERIA } from "../src/core/scores.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts";
 import type { Scored } from "../web/shell.ts";
 import { diagramSVG } from "../web/diagram.ts";
@@ -334,6 +334,38 @@ describe("the Split tab", () => {
     const html = splitHTML(page(split, scoredBy({ P1: 9, P2: 4 })));
     const card = html.slice(html.indexOf("Title of split/one") - 300, html.indexOf("Title of split/one"));
     expect(card).toMatch(/class="sc +tip"[^>]*>4</);
+  });
+
+  it("leaves out of a chunk's score the parts of the same file it does not hold, and gives a whole-file change all of them", () => {
+    const cardOf = (html: string, title: string) => html.slice(html.indexOf(title) - 300, html.indexOf(title));
+    const hunkOnly: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] };
+    expect(cardOf(splitHTML(page(hunkOnly, scoredBy({ P1: 9, P2: 3 }))), "Title of split/one")).toMatch(/class="sc +tip"[^>]*>9</);
+    const wholeFile: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "mode" };
+    const whole: Split = { ...split, chunks: [chunk("split/one", null, [wholeFile])] };
+    const html = splitHTML(page(whole, scoredBy({ P1: 9, P2: 3 })));
+    expect(cardOf(html, "Title of split/one")).toMatch(/class="sc +tip"[^>]*>3</);
+    expect(html).toContain("whole file, mode");
+  });
+
+  it("says when a chunk has no pull request yet", () => {
+    const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }));
+    expect(html).toContain('<span class="tag">no pull request yet</span>');
+  });
+
+  it("opens the Split tab when the page itself loads at #split", async () => {
+    const app = { innerHTML: "", onclick: null, onchange: null };
+    const data = { type: "application/json", textContent: JSON.stringify(page(split)) };
+    vi.stubGlobal("document", { title: "", getElementById: (id: string) => (id === "app" ? app : id === "lr-data" ? { getAttribute: () => data.type, textContent: data.textContent } : null) });
+    vi.stubGlobal("window", { addEventListener: () => {}, scrollTo: () => {} });
+    vi.stubGlobal("location", { hash: "#split" });
+    try {
+      vi.resetModules();
+      await import("../web/main.ts");
+      expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
+      expect(app.innerHTML).toContain("Title of split/three");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("opens from its address, with its cards and the page's title", () => {

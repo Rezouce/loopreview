@@ -85,7 +85,7 @@ accept, and each contestation the user refused (see lr help manifest: responses,
       Makes one branch per chunk of the plan, from the merge base, or from the branch of the chunk
       it comes after. The current branch stays as it is. --force replaces branches that exist.
       The evaluation pages of this head show the split. lr help split gives the plan's format.
-  lr split --link BRANCH=URL …
+  lr split --link BRANCH=URL [--link BRANCH=URL …]
       Records the pull request of each chunk (http or https).
   lr split --markdown [--chunk BRANCH]
       Prints the split as a section of a pull request's description, the pull request of --chunk
@@ -360,7 +360,10 @@ function printChanges(all: Changes, out: (s: string) => void): void {
   out(`${all.changes.length} changes against ${all.base} (+${added} -${removed}), head ${all.headSha}:\n`);
   let file = "";
   for (const c of all.changes) {
-    if (c.file !== file) out(`${(file = c.file)}\n`);
+    if (c.file !== file) {
+      file = c.file;
+      out(`${file}\n`);
+    }
     const where = c.wholeFileReason ? `whole file (${c.wholeFileReason})` : c.headLines ? `lines ${c.headLines.start}-${c.headLines.end}` : "";
     out(`  ${c.id.padEnd(5)} +${c.added} -${c.removed}  ${where}${c.firstChangedLine ? `  ${c.firstChangedLine}` : ""}\n`);
   }
@@ -376,7 +379,7 @@ function printSplit(split: Split, out: (s: string) => void): void {
         .join("") +
       (shared.length ? `\nIn several chunks: ${shared.join(", ")}. Merged together, git takes the same change once.\n` : "") +
       `\nCheck that each one builds and passes its tests on its own, then push them and open one pull request each, into the branch shown.` +
-      `\nRecord them with lr split --link BRANCH=URL …, then put lr split --markdown --chunk BRANCH in each description.\n`,
+      `\nRecord them with lr split --link BRANCH=URL [--link BRANCH=URL …], then put lr split --markdown --chunk BRANCH in each description.\n`,
   );
 }
 
@@ -398,7 +401,8 @@ function readPlan(io: Io, path: string): unknown {
 function splitLinks(io: Io, evals: Evals, head: string, values: { link?: string[]; markdown?: boolean; chunk?: string }): void {
   const headSha = g.revParse(evals.root, head);
   if (!headSha) throw new LrError(`Unknown head: ${head}.`);
-  let split = findSplit(evals.common, headSha, g.currentBranch(evals.root));
+  const branch = g.revParse(evals.root, `refs/heads/${head}`) ? head : g.currentBranch(evals.root);
+  let split = findSplit(evals.common, headSha, branch);
   if (!split) throw new LrError(`${head} was not split at its current commit, and is no chunk of a split: run lr split --plan FILE on the branch to split.`);
   if (values.link?.length) {
     split = linkPullRequests(split, values.link);
@@ -411,7 +415,7 @@ function splitLinks(io: Io, evals: Evals, head: string, values: { link?: string[
 
 /** What a plan may never replace: the branch split, its base, and the branches checked out somewhere. */
 function protectedBranches(root: string, base: string, head: string): Protected {
-  const branches = new Set([head, base, base.replace(/^refs\/heads\//, ""), base.replace(/^(refs\/remotes\/)?[^/]+\//, "")]);
+  const branches = new Set([head, g.localBranchOf(root, base) ?? base]);
   const current = g.currentBranch(root);
   if (current) branches.add(current);
   return { branches, checkedOut: g.checkedOutBranches(root) };

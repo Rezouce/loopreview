@@ -1,10 +1,8 @@
-// Split: cuts a branch's changes into chunks, each on its own branch, so that each becomes a
-// pull request reviewable (and mergeable) on its own. The branch itself is left as it is.
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { chunksInReviewOrder, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "./chunks.ts";
-import { stripPrefix, unquote } from "./diff.ts";
+import { pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
 import { LrError } from "./model.ts";
@@ -18,8 +16,7 @@ const decode = (raw: string) => Buffer.from(raw, BYTES).toString("utf8");
 
 interface Hunk {
   change: Change;
-  /** Its @@ line and body, or the body of a file git cannot cut. */
-  lines: string[];
+  patchLines: string[];
 }
 
 interface FileSection {
@@ -61,11 +58,11 @@ function wholeFileReason(header: string[], hasHunks: boolean): Change["wholeFile
 
 function fileName(header: string[]): string {
   const path = (line: string | undefined, prefix: string) => (line && line !== `${prefix}/dev/null` ? stripPrefix(decode(line.slice(prefix.length))) : null);
+  const renamedTo = header.find((l) => l.startsWith("rename to "));
   return (
     path(header.find((l) => l.startsWith("+++ ")), "+++ ") ??
     path(header.find((l) => l.startsWith("--- ")), "--- ") ??
-    (unquote(decode(header.find((l) => l.startsWith("rename to "))?.slice("rename to ".length) ?? "")) ||
-      decode(header[0]!).replace(/^diff --git "?a\/(.+?)"? "?b\/.*$/, "$1"))
+    (renamedTo ? unquote(decode(renamedTo.slice("rename to ".length))) : pathsFromHeader(decode(header[0]!.slice("diff --git ".length)))[1])
   );
 }
 
@@ -84,7 +81,7 @@ const countChangedLines = (lines: string[]) => ({
   removed: lines.filter((l) => l.startsWith("-")).length,
 });
 
-function firstChangedLine(lines: string[]): string {
+function firstAddedElseRemovedLine(lines: string[]): string {
   const notBlank = (sign: string) => lines.find((l) => l.startsWith(sign) && l.slice(1).trim());
   return decode((notBlank("+") ?? notBlank("-"))?.slice(1) ?? "").trim().slice(0, 70);
 }
@@ -99,24 +96,27 @@ export function listChanges(root: string, base: string, head: string): Changes {
     .gitBytes(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--binary", "--find-renames", "-U3", mergeBaseSha, headSha])
     .toString(BYTES);
   let n = 0;
-  const change = (file: string, lines: string[], reason: Change["wholeFileReason"]): Change => ({
-    id: `C${++n}`,
-    file,
-    headLines: reason === "deleted" || reason === "binary" ? null : headLineSpan(lines),
-    ...countChangedLines(lines),
-    wholeFileReason: reason,
-    firstChangedLine: firstChangedLine(lines),
+  const hunk = (file: string, patchLines: string[], reason: Change["wholeFileReason"]): Hunk => ({
+    patchLines,
+    change: {
+      id: `C${++n}`,
+      file,
+      headLines: reason === "deleted" || reason === "binary" ? null : headLineSpan(patchLines),
+      ...countChangedLines(patchLines),
+      wholeFileReason: reason,
+      firstChangedLine: firstAddedElseRemovedLine(patchLines),
+    },
   });
   const sections = parsePatchSections(raw).map(({ header, body }): FileSection => {
     const file = fileName(header);
     const reason = wholeFileReason(header, body.length > 0);
-    if (reason) return { header, hunks: [{ change: change(file, body, reason), lines: body }] };
-    const hunks: string[][] = [];
+    if (reason) return { header, hunks: [hunk(file, body, reason)] };
+    const cut: string[][] = [];
     for (const l of body) {
-      if (l.startsWith("@@")) hunks.push([l]);
-      else hunks.at(-1)!.push(l);
+      if (l.startsWith("@@")) cut.push([l]);
+      else cut.at(-1)!.push(l);
     }
-    return { header, hunks: hunks.map((lines) => ({ change: change(file, lines, null), lines })) };
+    return { header, hunks: cut.map((lines) => hunk(file, lines, null)) };
   });
   return { base, mergeBaseSha, headSha, changes: sections.flatMap((s) => s.hunks.map((h) => h.change)), sections };
 }
@@ -127,9 +127,9 @@ export type ChangeRef = string;
 export interface PlanChunk {
   branch: string;
   title: string;
-  body?: string;
+  body: string;
   changes: ChangeRef[];
-  after?: string | null;
+  after: string | null;
 }
 
 interface ResolvedChunk {
@@ -139,14 +139,37 @@ interface ResolvedChunk {
 
 const planProblems = (problems: string[]) => new LrError(`The plan does not hold:\n${problems.map((x) => `  - ${x}`).join("\n")}`);
 
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** The plan's chunks, once every field has the type the rest relies on. */
 function readPlanChunks(plan: unknown, all: Changes): PlanChunk[] {
   const p = plan as { head?: unknown; chunks?: unknown } | null;
   if (!p || typeof p !== "object" || !Array.isArray(p.chunks) || !p.chunks.length) throw new LrError('The plan needs "head" and a non-empty "chunks" list (lr help split).');
   if (typeof p.head !== "string" || p.head.length < 7 || !all.headSha.startsWith(p.head))
     throw new LrError(`The plan was written for head ${String(p.head)}, but the branch is at ${all.headSha}: run lr split again and update the plan.`);
-  const notObjects = p.chunks.flatMap((c, i) => (c && typeof c === "object" && !Array.isArray(c) ? [] : [`Chunk ${i + 1} is not an object.`]));
-  if (notObjects.length) throw planProblems(notObjects);
-  return p.chunks as PlanChunk[];
+  const problems: string[] = [];
+  const chunks = (p.chunks as unknown[]).map((raw, i): PlanChunk => {
+    const c = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null) as Record<string, unknown> | null;
+    if (!c) {
+      problems.push(`Chunk ${i + 1} is not an object.`);
+      return { branch: "", title: "", body: "", changes: [], after: null };
+    }
+    const where = typeof c.branch === "string" && c.branch ? `Chunk ${c.branch}` : `Chunk ${i + 1}`;
+    if (typeof c.branch !== "string" || !c.branch) problems.push(`${where} has no "branch".`);
+    if (typeof c.title !== "string" || !c.title.trim()) problems.push(`${where} has no "title".`);
+    if (c.body != null && typeof c.body !== "string") problems.push(`${where}: "body" is not text.`);
+    if (!Array.isArray(c.changes) || !c.changes.length || c.changes.some((x) => typeof x !== "string")) problems.push(`${where} has no "changes", or one that is not text.`);
+    if (c.after != null && typeof c.after !== "string") problems.push(`${where}: "after" is not a branch name.`);
+    return {
+      branch: typeof c.branch === "string" ? c.branch : "",
+      title: typeof c.title === "string" ? oneLine(c.title) : "",
+      body: typeof c.body === "string" ? c.body.trim() : "",
+      changes: Array.isArray(c.changes) ? c.changes.filter((x): x is string => typeof x === "string") : [],
+      after: typeof c.after === "string" ? c.after : null,
+    };
+  });
+  if (problems.length) throw planProblems(problems);
+  return chunks;
 }
 
 /** Branches a plan may never replace, even with --force: the one split, its base, the one you are on. */
@@ -155,23 +178,26 @@ export interface Protected {
   checkedOut: Set<string>;
 }
 
+/** Git stores `a` and `a/b` as a file and a folder: they cannot both be branches. */
+const clash = (a: string, b: string) => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
+
 function branchProblems(root: string, chunks: PlanChunk[], force: boolean, kept: Protected): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
-  for (const [i, c] of chunks.entries()) {
-    const name = typeof c.branch === "string" ? c.branch : "";
-    const where = name ? `Chunk ${name}` : `Chunk ${i + 1}`;
-    if (!name) problems.push(`${where} has no "branch".`);
-    else if (seen.has(name)) problems.push(`Two chunks use the branch ${name}.`);
+  const names = chunks.map((c) => c.branch);
+  const existing = g.branches(root).map((b) => b.name);
+  for (const { branch: name } of chunks) {
+    const where = `Chunk ${name}`;
+    const clashing = [...names, ...existing].find((other) => clash(name, other));
+    if (seen.has(name)) problems.push(`Two chunks use the branch ${name}.`);
     else if (!g.validBranchName(root, name)) problems.push(`${where}: "${name}" is not a valid branch name.`);
     else if (kept.branches.has(name)) problems.push(`${where} would replace ${name}, the branch split or its base.`);
     else if (kept.checkedOut.has(name)) problems.push(`${where}: ${name} is checked out in a worktree; switch that worktree to another branch first.`);
+    else if (clashing) problems.push(`${where}: git cannot hold both ${name} and ${clashing}; rename one of them.`);
     else if (!force && g.revParse(root, `refs/heads/${name}`)) problems.push(`${where}: the branch already exists (pass --force to replace it).`);
     seen.add(name);
-    if (typeof c.title !== "string" || !c.title.trim()) problems.push(`${where} has no "title".`);
-    if (c.after != null && typeof c.after !== "string") problems.push(`${where}: "after" is not a branch name.`);
   }
-  for (const c of chunks) if (typeof c.after === "string" && !seen.has(c.after)) problems.push(`Chunk ${c.branch} comes after ${c.after}, which is no chunk of the plan.`);
+  for (const c of chunks) if (c.after !== null && !seen.has(c.after)) problems.push(`Chunk ${c.branch} comes after ${c.after}, which is no chunk of the plan.`);
   return problems;
 }
 
@@ -180,9 +206,8 @@ function resolveChangeRefs(all: Changes, chunks: PlanChunk[]): { resolved: Resol
   const known = new Set(all.changes.map((c) => c.id));
   const placed = new Set<string>();
   const resolved = chunks.map((chunk) => {
-    if (!Array.isArray(chunk.changes) || !chunk.changes.length) problems.push(`Chunk ${chunk.branch} has no "changes".`);
     const changeIds: string[] = [];
-    for (const ref of Array.isArray(chunk.changes) ? chunk.changes : []) {
+    for (const ref of chunk.changes) {
       const matched = known.has(ref) ? [ref] : all.changes.filter((x) => x.file === ref).map((x) => x.id);
       if (!matched.length) problems.push(`Chunk ${chunk.branch}: "${ref}" is neither a change id nor a changed file.`);
       for (const id of matched) if (!changeIds.includes(id)) changeIds.push(id);
@@ -200,7 +225,7 @@ function sortChunksByDependency(resolved: ResolvedChunk[]): ResolvedChunk[] {
   const done = new Set<string>();
   let rest = resolved;
   while (rest.length) {
-    const ready = rest.filter(({ chunk }) => chunk.after == null || done.has(chunk.after));
+    const ready = rest.filter(({ chunk }) => chunk.after === null || done.has(chunk.after));
     if (!ready.length) throw new LrError(`The chunks depend on each other in a circle: ${rest.map(({ chunk }) => chunk.branch).join(", ")}.`);
     for (const r of ready) {
       order.push(r);
@@ -216,7 +241,7 @@ function changesAlreadyInAncestors(order: ResolvedChunk[]): string[] {
   const byBranch = new Map(order.map((r) => [r.chunk.branch, r]));
   const problems: string[] = [];
   for (const { chunk, changeIds } of order) {
-    for (let up = chunk.after; up != null; up = byBranch.get(up)!.chunk.after ?? null) {
+    for (let up = chunk.after; up !== null; up = byBranch.get(up)!.chunk.after) {
       const ancestor = up;
       const again = changeIds.filter((id) => byBranch.get(ancestor)!.changeIds.includes(id));
       if (again.length) problems.push(`${again.join(", ")} ${again.length > 1 ? "are" : "is"} in ${chunk.branch} and in ${ancestor}, which it comes after: keep ${again.length > 1 ? "them" : "it"} in ${ancestor} only.`);
@@ -245,7 +270,7 @@ function patchOf(all: Changes, selectedChangeIds: Set<string>): string {
   const lines: string[] = [];
   for (const section of all.sections) {
     const picked = section.hunks.filter((h) => selectedChangeIds.has(h.change.id));
-    if (picked.length) lines.push(...section.header, ...picked.flatMap((h) => h.lines));
+    if (picked.length) lines.push(...section.header, ...picked.flatMap((h) => h.patchLines));
   }
   return lines.length ? lines.join("\n") + "\n" : "";
 }
@@ -260,13 +285,12 @@ class ScratchIndex {
     this.env = { GIT_INDEX_FILE: file };
   }
 
-  /** The tree of `parentSha` with the changes applied. */
-  treeWith(parentSha: string, all: Changes, changeIds: Set<string>, what: string): string {
+  treeWithChanges(parentSha: string, all: Changes, changeIds: Set<string>, what: string): string {
     g.git(this.root, ["read-tree", parentSha], undefined, this.env);
     try {
       g.gitBytes(this.root, ["apply", "--cached", "--whitespace=nowarn", "-"], { input: Buffer.from(patchOf(all, changeIds), BYTES), env: this.env });
     } catch (e) {
-      throw new LrError(`The changes of ${what} do not apply: ${(e as Error).message}`);
+      throw new LrError(`The changes of ${what} do not apply, so no branch was made: ${(e as Error).message}`);
     }
     return g.git(this.root, ["write-tree"], undefined, this.env).trim();
   }
@@ -277,7 +301,7 @@ class ScratchIndex {
 }
 
 function verifyChangesGiveHead(index: ScratchIndex, root: string, all: Changes): void {
-  const tree = index.treeWith(all.mergeBaseSha, all, new Set(all.changes.map((c) => c.id)), "the whole branch");
+  const tree = index.treeWithChanges(all.mergeBaseSha, all, new Set(all.changes.map((c) => c.id)), "the whole branch");
   if (tree !== g.git(root, ["rev-parse", `${all.headSha}^{tree}`]).trim())
     throw new LrError("The changes together do not give the head back, so no branch was made. Report this to LoopReview.");
 }
@@ -288,15 +312,14 @@ function commitChunks(index: ScratchIndex, all: Changes, order: ResolvedChunk[])
   const shaOf = new Map<string, string>();
   return order.map(({ chunk, changeIds }) => {
     const parentSha = chunk.after ? shaOf.get(chunk.after)! : all.mergeBaseSha;
-    const tree = index.treeWith(parentSha, all, new Set(changeIds), `chunk ${chunk.branch}`);
-    const title = chunk.title.trim();
-    const sha = index.commit(tree, parentSha, chunk.body?.trim() ? `${title}\n\n${chunk.body.trim()}\n` : `${title}\n`);
+    const tree = index.treeWithChanges(parentSha, all, new Set(changeIds), `chunk ${chunk.branch}`);
+    const sha = index.commit(tree, parentSha, chunk.body ? `${chunk.title}\n\n${chunk.body}\n` : `${chunk.title}\n`);
     shaOf.set(chunk.branch, sha);
     const changes = all.changes.filter((c) => changeIds.includes(c.id));
     return {
       branch: chunk.branch,
-      title,
-      after: chunk.after ?? null,
+      title: chunk.title,
+      after: chunk.after,
       pullRequestBase: chunk.after ?? all.base,
       sha,
       changes,
@@ -308,10 +331,14 @@ function commitChunks(index: ScratchIndex, all: Changes, order: ResolvedChunk[])
   });
 }
 
-/** One git transaction: every branch moves, or none does. */
-function publishBranches(root: string, chunks: SplitChunk[]): void {
+/** One git transaction, with no hook of the repository: every branch moves, or none does. */
+export function publishBranches(root: string, chunks: Pick<SplitChunk, "branch" | "sha">[]): void {
   const commands = ["start", ...chunks.map((c) => `update refs/heads/${c.branch} ${c.sha}`), "prepare", "commit"];
-  g.git(root, ["update-ref", "--stdin"], commands.join("\n") + "\n");
+  try {
+    g.git(root, [...g.NO_HOOKS, "update-ref", "--stdin"], commands.join("\n") + "\n");
+  } catch (e) {
+    throw new LrError(`Git refused the branches, so none moved: ${(e as Error).message}`);
+  }
 }
 
 /**
@@ -343,23 +370,25 @@ export function saveSplit(common: string, split: Split): void {
   writeJson(join(splitsDir(common), `${split.headSha}.json`), split);
 }
 
-export function loadSplit(common: string, headSha: string): Split | null {
-  const file = join(splitsDir(common), `${headSha}.json`);
-  return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Split) : null;
-}
+const readSplitFile = (file: string) => (existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Split) : null);
 
-/** The split made from this head, or, on a chunk's branch, the latest split that made it. */
+export const loadSplit = (common: string, headSha: string) => readSplitFile(join(splitsDir(common), `${headSha}.json`));
+
+/**
+ * The split made from this head; else the latest split with a chunk at this commit or on this
+ * branch, so that a chunk's checkout, detached or not, finds it.
+ */
 export function findSplit(common: string, headSha: string, branch: string | null): Split | null {
   const own = loadSplit(common, headSha);
-  if (own || !branch || !existsSync(splitsDir(common))) return own;
+  if (own || !existsSync(splitsDir(common))) return own;
   const holding = readdirSync(splitsDir(common))
     .filter((f) => f.endsWith(".json"))
-    .map((f) => JSON.parse(readFileSync(join(splitsDir(common), f), "utf8")) as Split)
-    .filter((s) => s.chunks.some((c) => c.branch === branch));
+    .map((f) => readSplitFile(join(splitsDir(common), f))!)
+    .filter((s) => s.chunks.some((c) => c.sha === headSha || (branch !== null && c.branch === branch)));
   return holding.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
-/** Records each chunk's pull request from BRANCH=URL; every link is checked before any is kept. */
+/** Every link is checked before any is kept. */
 export function linkPullRequests(split: Split, links: string[]): Split {
   const urls = new Map<string, string>();
   for (const link of links) {
@@ -373,17 +402,16 @@ export function linkPullRequests(split: Split, links: string[]): Split {
   return { ...split, chunks: split.chunks.map((c) => (urls.has(c.branch) ? { ...c, pullRequestUrl: urls.get(c.branch)! } : c)) };
 }
 
-/** Text a pull request's description shows as written: no link, mention or emphasis of its own. */
-const escapeMarkdown = (text: string) => text.replace(/[\\`*_{}[\]()<>#|~!@]/g, "\\$&");
+/** Text a pull request's description shows as written, on one line: no list, link, mention or emphasis of its own. */
+const escapeMarkdown = (text: string) => oneLine(text).replace(/[\\`*_{}[\]()<>#|~!@]/g, "\\$&");
 
 const codeSpan = (text: string) => {
   const fence = "`".repeat(Math.max(0, ...[...text.matchAll(/`+/g)].map((m) => m[0].length)) + 1);
   return fence.length > 1 ? `${fence} ${text} ${fence}` : `\`${text}\``;
 };
 
-const linkTarget = (url: string) => url.replace(/[()<>\s]/g, (c) => encodeURIComponent(c));
+const linkTarget = (url: string) => url.replace(/[()<>\s]/g, (c) => ({ "(": "%28", ")": "%29" })[c] ?? encodeURIComponent(c));
 
-/** The whole split for a pull request's description, each under the one it comes after, the current one marked. */
 export function splitMarkdown(split: Split, currentBranch?: string): string {
   if (currentBranch && !split.chunks.some((c) => c.branch === currentBranch))
     throw new LrError(`No chunk on the branch ${currentBranch}: ${split.chunks.map((c) => c.branch).join(", ")}.`);

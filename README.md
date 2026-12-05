@@ -126,7 +126,7 @@ owner looks for the best compromise between their number, their size and how eas
    stays as it is.
 4. The owner runs the project's checks on each branch alone, moves or shares the changes a chunk
    misses, then pushes the branches and opens one pull request per chunk.
-5. `lr split --link BRANCH=URL …` records the pull requests, and `lr split --markdown --chunk
+5. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
    BRANCH` prints the split for each description: every pull request, each under the one it
    comes after, this one marked.
 

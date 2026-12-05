@@ -123,6 +123,19 @@ export function resolveBase(cwd: string, base: string): string {
   return [`refs/heads/${base}`, `refs/remotes/${base}`].find((ref) => revParse(cwd, ref)) ?? base;
 }
 
+/**
+ * The local branch a base name stands for: the branch itself, or for a remote-tracking branch
+ * (origin/main) the local branch of the same name. Null for a tag or a commit.
+ */
+export function localBranchOf(cwd: string, base: string): string | null {
+  const ref = resolveBase(cwd, base);
+  if (ref.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
+  if (!ref.startsWith("refs/remotes/")) return null;
+  const name = ref.slice("refs/remotes/".length);
+  const remote = (tryGit(cwd, ["remote"]) ?? "").split(/\r?\n/).find((r) => r && name.startsWith(`${r}/`));
+  return remote ? name.slice(remote.length + 1) : null;
+}
+
 export function currentBranch(cwd: string): string | null {
   const out = tryGit(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]);
   return out ? out.trim() : null;

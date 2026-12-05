@@ -307,7 +307,7 @@ one reads. Keep one pull request when the branch does one small thing.
    each chain first. Each description says what the chunk does, the deviations from the request
    that concern it, and how it was verified (the verifications and their runs that concern it,
    from `lr show <latest id> --markdown`).
-6. **Link them together.** Record every pull request with `lr split --link BRANCH=URL …`, then
+6. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
    add `lr split --markdown --chunk <branch>` at the end of each description: the whole split,
    each pull request under the one it comes after, with this one marked. The page shows the
    links too.

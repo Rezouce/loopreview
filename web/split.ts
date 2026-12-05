@@ -1,5 +1,3 @@
-// The Split tab: shown only on a page whose head was split (lr split --plan).
-
 import { chunksInReviewOrder, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ALL_CRITERIA } from "../src/core/scores.ts";

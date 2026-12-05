@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
-import { createChunks, listChanges, type Change, type Split } from "../src/core/split.ts";
+import { createChunks, listChanges, publishBranches, type Change, type Split } from "../src/core/split.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -275,5 +275,87 @@ describe("lr split", () => {
     expect(md).toContain("Each one can be merged on its own, in any order.");
     expect(md).toContain("\n- X (`x` → `main`");
     expect(md).toContain("\n- Y (`y` → `main`");
+
+    await lr("split", "--link", "x=https://example.com/a_(b)");
+    expect((await lr("split", "--markdown")).out).toContain("- [pull request](https://example.com/a_%28b%29) X (`x` → `main`");
+  });
+
+  it("refuses a plan with a doubled branch, an unknown after, a short head, a branch git cannot hold, or no JSON", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const ids = all.map((c) => c.id);
+    const refusal = async (head: string, chunks: unknown[]) => (await lr("split", "--base", "main", "--plan", writePlan(head, chunks))).err;
+    expect(await refusal(headSha, [
+      { branch: "a", title: "A", changes: ids.slice(0, 2) },
+      { branch: "a", title: "A again", changes: ids.slice(2) },
+    ])).toContain("Two chunks use the branch a.");
+    expect(await refusal(headSha, [{ branch: "a", title: "A", changes: ids, after: "ghost" }])).toContain("Chunk a comes after ghost, which is no chunk of the plan.");
+    expect(await refusal(headSha.slice(0, 6), [{ branch: "a", title: "A", changes: ids }])).toContain("run lr split again");
+    repo.git("branch", "s/a", "main");
+    expect(await refusal(headSha, [{ branch: "s", title: "S", changes: ids }])).toContain("git cannot hold both s and s/a");
+    expect(await refusal(headSha, [
+      { branch: "t", title: "T", changes: ids.slice(0, 2) },
+      { branch: "t/u", title: "U", changes: ids.slice(2) },
+    ])).toContain("git cannot hold both");
+    writeFileSync(join(home, "broken.json"), '{ "head": ');
+    expect((await lr("split", "--base", "main", "--plan", join(home, "broken.json"))).err).toContain("The plan is not valid JSON");
+    expect(repo.git("branch", "--list", "a", "s", "t", "t/u")).toBe("");
+  });
+
+  it("moves no branch when git refuses one of them", () => {
+    setUp();
+    repo.git("branch", "s/a", "main");
+    const sha = repo.git("rev-parse", "feature").trim();
+    expect(() => publishBranches(repo.dir, [{ branch: "t", sha }, { branch: "s", sha }])).toThrow("Git refused the branches, so none moved");
+    expect(repo.git("branch", "--list", "t", "s")).toBe("");
+  });
+
+  it("runs no hook of the repository when it moves the branches", async () => {
+    setUp();
+    const hook = join(repo.dir, ".git", "hooks", "reference-transaction");
+    writeFileSync(hook, '#!/bin/sh\necho ran >> "$(git rev-parse --git-dir)/hook-ran"\n');
+    chmodSync(hook, 0o755);
+    const marker = join(repo.dir, ".git", "hook-ran");
+    repo.git("branch", "hook-check", "main");
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    const { changes: all, headSha } = await changes();
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", changes: all.map((c) => c.id) }]))).code).toBe(0);
+    expect(repo.git("branch", "--list", "a")).not.toBe("");
+    expect(existsSync(marker)).toBe(false);
+  });
+
+  it("keeps a title on one line, and a file whose mode and text both change in one piece", async () => {
+    setUp();
+    repo.write("schema.sql", "select 1;\nselect 3;\n");
+    repo.git("add", "-A");
+    repo.git("update-index", "--chmod=+x", "schema.sql");
+    repo.git("commit", "-q", "-m", "Mode and text");
+    const { changes: all, headSha, byFile } = await changes();
+    expect(byFile("schema.sql")).toHaveLength(1);
+    expect(all.find((c) => c.file === "schema.sql")!.wholeFileReason).toBe("mode");
+
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "First line\n- second line", changes: all.map((c) => c.id) }]));
+    expect(made.code).toBe(0);
+    expect(repo.git("log", "-1", "--format=%s", "a").trim()).toBe("First line - second line");
+    expect(treeOf("a")).toBe(treeOf("feature"));
+  });
+
+  it("finds the split from a detached checkout of a chunk, or from the branch named with --head", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    repo.git("checkout", "-q", "--detach", "split/all");
+    expect((await lr("split", "--link", "split/all=https://github.com/o/r/pull/5")).code).toBe(0);
+    repo.git("checkout", "-q", "main");
+    expect((await lr("split", "--head", "split/all", "--markdown")).out).toContain("[#5](https://github.com/o/r/pull/5) All (`split/all` → `main`");
+  });
+
+  it("explains the plan with lr help split", async () => {
+    setUp();
+    const help = await lr("help", "split");
+    expect(help.code).toBe(0);
+    expect(help.out).toContain("The split plan: how a branch's changes become several pull requests.");
   });
 });
