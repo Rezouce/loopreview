@@ -42,11 +42,19 @@ function doneCard(data: PageData, v: ManifestView): string {
   const body = m.deviations.length
     ? m.deviations
         .map((d) =>
-          item(v, `deviation:${d.id}`, d.what, toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "", `${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`),
+          item(v, `deviation:${d.id}`, d.what, toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "", `${lowNote(v, `deviation:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`),
         )
         .join("")
     : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no deviation.</p>`;
   return `<section class="card"><div class="sect">What was done</div>${body}</section>`;
+}
+
+/** Below 10, Acceptance's note says what to fix: it is read on the page, not on hover. */
+function lowNote(v: ManifestView, key: string): string {
+  const notes = v.notes.get(key) ?? [];
+  const score = partScore(notes, ALL_CRITERIA);
+  const why = score !== null && score < MAX_SCORE ? notes.map((n) => n.note).filter(Boolean) : [];
+  return why.length ? `<div class="vnote">${why.map(rich).join("<br>")}</div>` : "";
 }
 
 const RUN: Record<VerificationRun["result"], [string, string]> = { pass: ["good", "✓ passed"], fail: ["bad", "✗ failed"], not_run: ["warn", "not run"] };
@@ -54,15 +62,12 @@ const RUN: Record<VerificationRun["result"], [string, string]> = { pass: ["good"
 /** One verification: what it shows, how to run it and what to expect; then what Acceptance saw running it. */
 function verificationHTML(x: ManifestVerification, v: ManifestView, run: VerificationRun | undefined, waiting: string): string {
   const notes = v.notes.get(`verification:${x.id}`) ?? [];
-  const score = partScore(notes, ALL_CRITERIA);
   const status = run ? `<span class="tag ${RUN[run.result][0]}">${RUN[run.result][1]}</span>` : `<span class="st claimed">${waiting}</span>`;
-  // Below 10, Acceptance's note says what to fix: it is read here, not on hover.
-  const why = score !== null && score < MAX_SCORE ? notes.map((n) => n.note).filter(Boolean) : [];
   const evidence = run
     ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, x.shows)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}`
     : "";
   return `<div class="proof"><div class="proof-h">${scoreBadge(notes)}${status}<b>${rich(x.shows)}</b></div>
-    ${why.length ? `<div class="vnote">${why.map(rich).join("<br>")}</div>` : ""}
+    ${lowNote(v, `verification:${x.id}`)}
     <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>
     <div class="look"><span class="lk">Expect</span><span>${rich(x.expect)}</span></div>
     ${evidence}</div>`;

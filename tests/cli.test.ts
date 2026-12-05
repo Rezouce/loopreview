@@ -71,8 +71,8 @@ describe("lr", () => {
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
     expect(judged).toContain("Acceptance: 10/10\n");
-    expect(judged).toContain("  6/10  The verifications cover the request\n        Checked coverage request.\n");
-    expect(judged).toContain("  6/10  f of 2 gives 4 (passed)\n        Checked verification doubles.\n");
+    expect(judged).toContain("  6/10  The verifications cover the request [coverage:request]\n        Checked coverage request.\n");
+    expect(judged).toContain("  6/10  f of 2 gives 4 (passed) [verification:doubles]\n        Checked verification doubles.\n");
     expect(judged).toContain("No detailed review yet: once the user says Acceptance is fine");
     expect((await lr("config", "acceptance", "--unset")).out).toContain("no default agent any more");
 
@@ -170,7 +170,7 @@ describe("lr", () => {
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("- note:speed: No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("  6/10  f of 2 gives 4 (passed)");
+    expect(r.out).toContain("  6/10  f of 2 gives 4 (passed) [verification:v1]");
     expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 

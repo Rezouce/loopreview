@@ -210,7 +210,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
           out(`   ?    Deviation: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
           continue;
         }
-        out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+        out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
       const answered = (e.responses ?? []).filter((r) => r.contest && r.point.criterion === ACCEPTANCE);
       if (answered.length) {

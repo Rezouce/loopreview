@@ -224,6 +224,9 @@ describe("the Request tab", () => {
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
     expect(html).toMatch(/Cover the request<\/span><span class="sc[^"]*"[^>]*>7<\/span><\/span><\/div>\s*<div class="vnote">Nothing checks a too long comment\. Add a test\.<\/div>/);
     expect(html.match(/class="vnote"/g)).toHaveLength(2);
+    // And under a deviation that does not hold.
+    const weak = { ...judged, context: judged.context!.map((c) => (c.item === "deviation:order" ? { ...c, score: 6, note: "Nothing shows product agreed. Link the ticket." } : c)) };
+    expect(requestHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
     // The list Acceptance split the request into is its working: the page shows only its note.
     expect(html).not.toContain("A too long comment is refused");
   });
