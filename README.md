@@ -201,8 +201,8 @@ lr show 3                                 # Acceptance, then the scores and find
   scores. In the prompt, long runs of removed lines show their ends only.
 - Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
   head, which `lr brief` makes and the next `lr` command after its result removes. Checkouts share
-  Git and evaluation data. Run branch code only in an isolated harness with no access to shared
-  data, developer credentials or the network. The owner can collect the review JSON and submit it
+  Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
+  need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly. The reviewer
   gets the intent, the commits, the manifest with the paths of its files, its
   criteria with what to do for each, and every part with its line numbers. It writes its result

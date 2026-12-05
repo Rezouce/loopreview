@@ -186,7 +186,8 @@ describe("an evaluation with a manifest", () => {
     expect(acceptance).toContain("## How to run the verifications");
     expect(acceptance).toContain("Running the owner's verifications is your job");
     expect(other).not.toContain("Running the owner's verifications is your job");
-    expect(other).toContain("Use the project's tools only when the harness runs branch code in a sandbox");
+    expect(other).toContain("You may run the branch's code in your checkout");
+    for (const p of [acceptance, other]) expect(p).toContain("change nothing outside your checkout, and do not commit or push.");
     expect(acceptance).toContain("node a \"a\" [unchanged, decision]");
     expect(acceptance).toContain(join(evals.filesDir(e.id), "2-spec.txt"));
     expect(acceptance).toContain("`context`: a score for each of these items of the owner's (deviation:d1, coverage:request, verification:t, verification:v2)");

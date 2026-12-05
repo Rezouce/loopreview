@@ -16,8 +16,8 @@ It says three things, for a user who has not seen the code and reads the page in
    (a command, a test, steps in the app with a screenshot to take) and what one should see.
    Acceptance runs them and records what it saw, screenshots included: give no output yourself.
    They are minimal and sufficient: the fewest that show the request is met, deviations
-   included. Each shows something the request asks; the project's checks (the test suite, the
-   build, the linter) are not verifications, the other reviewers run them.
+   included. Each shows something the request asks: the project's checks (the test suite, the
+   build, the linter) are not verifications.
 
 Each sentence says what this user sees or can do, in their words: no file names, ids, evaluation
 numbers or internal names (put a command or a field in backticks), and no heading followed by a
