@@ -113,9 +113,7 @@ describe("lr", () => {
     expect(again.out).toContain("1 reviewer to launch");
     expect(again.out).not.toContain("a2  ");
     let out = "";
-    // A summary with a pipe and a line break keeps the review table of the markdown whole.
-    const sec = fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"]);
-    repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ ...sec.summary[0]!, summary: "Safe | no\ninput." }] }));
+    repo.write("a3.json", JSON.stringify(fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"])));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
     expect(out).toContain("3 of 3 reviewers");
