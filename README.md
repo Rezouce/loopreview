@@ -84,7 +84,7 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria, each
    with a few agents to choose from (Claude Code or Codex, model, reasoning level) and its
    recommendation, and you answer for all of them at once.
-5. `lr brief <id> --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
+5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
    owner then sends you the finished page's link with a summary, and stops: round 1 is an
@@ -188,16 +188,23 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
 lr config acceptance claude:opus@medium   # your default agent for Acceptance
-lr brief 3 --acceptance                   # run Acceptance on #3 with it (or --agent SPEC=acceptance)
-lr brief 3 --agent claude:opus@high=tests --agent codex@high=bugs,security
-                                          # then add #3's reviewers, write their prompts
-lr brief 3                                # get the reviewers still waiting ready again
-lr submit 3 a1 [result.json]              # hand in reviewer a1's result (reviewers run it)
-lr page 3 --open                          # write #3's page again and open it
+lr brief --acceptance                     # run Acceptance with it (or --agent SPEC=acceptance)
+lr brief --agent claude:opus@high=tests --agent codex@high=bugs,security
+                                          # then add the reviewers, write their prompts
+lr brief                                  # get the reviewers still waiting ready again
+lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)
+lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository
-lr show 3                                 # Acceptance, then the scores and findings of #3, worst first (--json for the data)
-lr show 3 --markdown                      # the same as a pull request description
+lr show                                   # Acceptance, then the scores and findings, worst first (--json for the data)
+lr show --markdown                        # the same as a pull request description
+lr show 3                                 # an earlier evaluation of this branch
 ```
+
+Without an id, `lr brief`, `submit`, `page` and `show` take the latest evaluation of the current
+branch, and say which. Evaluations are shared by every worktree of the repository, so from a branch
+they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
+prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
+takes any id.
 
 `lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations and the page.
 

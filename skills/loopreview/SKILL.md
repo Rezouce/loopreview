@@ -75,6 +75,10 @@ repository or the manifest's folder.
 lr prepare --manifest <file> [--base B] [--head H]
 ```
 
+Name no evaluation id in the commands that follow: `lr brief`, `lr show` and `lr page` take the
+latest evaluation of the current branch. Other sessions may prepare evaluations at the same time,
+so the next number is not yours to guess.
+
 Every evaluation covers the branch's full diff from its merge base with the target branch
 through its current head. On follow-up rounds, keep the same target branch and evaluate the
 updated head. Use the repository's default branch when the user has not specified a target.
@@ -84,7 +88,7 @@ when the user explicitly requests that scope.
 `lr prepare` checks the manifest and writes the evaluation page. The output gives the page's
 path and its `file:///` link. Before you ask anything, send the user that link, clickable, in
 its own message, with a short summary of the step. Do not display the page in your harness (an
-HTML preview): its navigation does not work there. `lr page <id> --open` opens it in their
+HTML preview): its navigation does not work there. `lr page --open` opens it in their
 browser. Never put the link inside a question: a question dialog may hide the rest of the
 conversation. The page opens on its Request tab: the request, what was
 done (as asked, or your deviations), and your verifications, the rest of your manifest folded
@@ -106,8 +110,8 @@ the code: no part of it, no finding on the Review tab. Its verdict is on the Req
    They may change it later the same way (`lr config acceptance --unset` removes it).
 
 ```sh
-lr brief <id> --acceptance                                # the user's default
-lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
+lr brief --acceptance                                # the user's default
+lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
 ```
 
 Acceptance runs the verifications: launch it in a harness where it can install, build, start the
@@ -123,7 +127,7 @@ Say when it is fine for the detailed review, or ask me to iterate.
 ```
 
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
-  10 (`lr show <id>` prints them).
+  10 (`lr show` prints them).
 - Then stop. Do not fix anything, and do not offer the detailed review until the user says
   Acceptance is fine.
 - **When the user asks to iterate** until a score ("iterate until 9"): fix what Acceptance
@@ -163,7 +167,7 @@ Each criterion the user picks gets its own agent, one `--agent` per criterion. R
 several criteria only when the user asks for it (it costs less, and looks less deep).
 
 ```sh
-lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
+lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
 `lr brief` refuses the criteria while Acceptance has not handed in its result.
@@ -188,7 +192,7 @@ Every reviewer may run the branch's code in its checkout when its criteria need 
 credentials or services it does not need, changing nothing outside its checkout. Collect the reviewer's JSON and
 submit it from the owner workspace if the reviewer's harness cannot write the result directly.
 Submission checks the result and rewrites the page. When they have all
-handed in, run `lr show <id>`. It prints:
+handed in, run `lr show`. It prints:
 
 - Acceptance: its score, then each deviation, the coverage and each verification with its run,
   and what keeps those below 10 from 10;
@@ -199,7 +203,7 @@ handed in, run `lr show <id>`. It prints:
 - from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
 - the page.
 
-A reviewer that stopped without handing in: `lr brief <id>` gets the reviewers still waiting
+A reviewer that stopped without handing in: `lr brief` gets the reviewers still waiting
 ready again; launch them again.
 
 ## 6. Show the result of the detailed review, and stop
@@ -266,5 +270,5 @@ closed.
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
 Create the pull request only when the user asks (or as the project's workflow says). Its
-description starts from `lr show <latest id> --markdown`: the request, Acceptance's verdict, the
+description starts from `lr show --markdown`: the request, Acceptance's verdict, the
 deviations, the verifications with their runs, the review, and the screenshots to upload.

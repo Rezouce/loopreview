@@ -5,6 +5,7 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
+import { branchName } from "../core/rounds.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
@@ -44,7 +45,7 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
         --fresh        a new round 1, an analysis that does not answer the previous round: only
                        when the user asks for one
 
-  lr brief <id> [--acceptance | --agent SPEC …] [--json]
+  lr brief [<id>] [--acceptance | --agent SPEC …] [--json]
       Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
       checkout of the head and a prompt each. Launch one new subagent per reviewer, on its model
       and reasoning level, and give it only: Read <its prompt> and do what it says.
@@ -53,9 +54,13 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. codex@high=bugs,security
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
-  lr submit <id> <agent> [FILE] [--repo DIR]
+  lr submit [<id>] <agent> [FILE] [--repo DIR]
       Hands in a reviewer's result (by default the file its prompt names), checks it and rewrites
       the page. The reviewers run it, with --repo: a folder of the repository evaluated.
+
+  Without <id>, lr brief, submit, page and show take the latest evaluation of the current branch.
+  From a branch, they refuse the id of another branch's evaluation, unless --other-branch is given
+  (an evaluation prepared with lr prepare --head from this checkout). A detached HEAD takes any id.
 
   lr criteria [--base B | --worktree-criteria] [--json]  The available criteria and their source.
   lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
@@ -64,9 +69,9 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
   lr config [acceptance SPEC | acceptance --unset]
                               The user's settings: the agent that runs Acceptance when the
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
-  lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
+  lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show <id> [--json|--markdown]  An evaluation's verdict: Acceptance with the deviations, the coverage
+  lr show [<id>] [--json|--markdown]  An evaluation's verdict: Acceptance with the deviations, the coverage
                               and each verification's run, then the review: the points to fix,
                               worst first, each with its id and fix, the minor findings, and the
                               contestations with the reviewers' verdicts.
@@ -233,7 +238,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
   return out.join("\n\n") + "\n";
 }
 
-function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
+function printEval(e: Evaluation, again: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
   const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
@@ -249,7 +254,7 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const acceptance = acceptanceStatus(e);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
   if (hasAcceptance) {
-    if (acceptance === "none") out(`\nAcceptance: not run yet. Run it first: lr brief ${e.id} --acceptance (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
+    if (acceptance === "none") out(`\nAcceptance: not run yet. Run it first: ${lrLine("brief", again, "--acceptance")} (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
     else if (acceptance === "running") out("\nAcceptance: at work.\n");
     else {
       const s = scores[ACCEPTANCE];
@@ -326,10 +331,53 @@ function notEmbedded(pagePath: string): string[] {
   return media.flatMap((x) => [x.before, x.after]).filter((n): n is string => !!n && IMAGE_EXT.includes(extOf(n)) && !data.images?.[n]);
 }
 
-function idArg(positionals: string[], usage: string): number {
-  const id = Number(String(positionals[0] ?? "").replace(/^#/, ""));
+const isId = (arg: string | undefined) => arg !== undefined && /^#?\d+$/.test(arg);
+
+function idArg(arg: string, usage: string): number {
+  const id = Number(arg.replace(/^#/, ""));
   if (!Number.isInteger(id) || id < 1) throw new LrError(`Usage: ${usage}`);
   return id;
+}
+
+const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => branchName(e.head) === branch) ?? null;
+
+/** The arguments that name an evaluation again from this checkout: none for the branch's latest. */
+function naming(evals: Evals, e: Evaluation, branch: string | null): string {
+  if (branch && latestOf(evals, branch)?.id === e.id) return "";
+  return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
+}
+
+const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
+
+interface Target {
+  id: number;
+  again: string;
+}
+
+/**
+ * The evaluation a command acts on: the id given, or the latest evaluation of the current branch.
+ * Several sessions share a repository's evaluations, so from a branch an id of another branch's
+ * evaluation is refused unless the owner says it is meant (--other-branch).
+ */
+function target(io: Io, evals: Evals, arg: string | undefined, otherBranch: boolean | undefined, usage: string, say: (s: string) => void): Target {
+  const branch = g.currentBranch(io.cwd);
+  if (arg === undefined) {
+    if (!branch) throw new LrError(`No current branch (detached HEAD): name the evaluation. Usage: ${usage}`);
+    const latest = latestOf(evals, branch);
+    if (!latest) throw new LrError(`No evaluation of branch ${branch}: run lr prepare, or name the evaluation. Usage: ${usage}`);
+    say(`Evaluation #${latest.id}: the latest of branch ${branch}.\n`);
+    return { id: latest.id, again: "" };
+  }
+  const e = evals.get(idArg(arg, usage));
+  if (branch && branchName(e.head) !== branch && !otherBranch) {
+    const own = latestOf(evals, branch);
+    throw new LrError(
+      `Evaluation #${e.id} is of branch ${e.head}, and this checkout is on ${branch}` +
+        (own ? `, whose latest evaluation is #${own.id}: run the command without an id to use it.` : `, which has no evaluation.`) +
+        ` To use #${e.id} anyway (a branch prepared from this checkout with lr prepare --head), add --other-branch.`,
+    );
+  }
+  return { id: e.id, again: naming(evals, e, branch) };
 }
 
 /**
@@ -358,6 +406,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const evals = new Evals(io.cwd);
         evals.sweep();
         const e = prepare(io, evals, values);
+        const again = naming(evals, e, g.currentBranch(io.cwd));
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
         if (heavy.length)
@@ -373,23 +422,29 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                 : e.fresh
                   ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
-              `\nSend the user the page's link with a short summary (do not display the page inline), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  lr brief ${e.id} --acceptance                                (the user's default agent: lr config)\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=acceptance   (the agent the user names)\n` +
+              `\nSend the user the page's link with a short summary (do not display the page inline), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
               `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent:\n` +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
-              `then: lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
+              `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
           );
         return 0;
       }
       case "brief": {
-        const { values, positionals } = parseArgs({ args: rest, options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, json: { type: "boolean" } }, allowPositionals: true });
-        const id = idArg(positionals, "lr brief <id> [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …]");
-        const evals = new Evals(io.cwd);
+        const { values, positionals } = parseArgs({
+          args: rest,
+          options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
+          allowPositionals: true,
+        });
+        const usage = "lr brief [<id>] [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--other-branch]";
+        if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
         if (values.acceptance && values.agent?.length) throw new LrError("--acceptance runs Acceptance alone: give the other criteria in a later lr brief.");
+        const evals = new Evals(io.cwd);
+        const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json ? io.err : io.out);
         if (values.acceptance) {
           const spec = readConfig(home(io)).acceptance;
           if (!spec)
             throw new LrError(
-              `No default agent for Acceptance. Ask the user which agent runs it, then lr brief ${id} --agent RUNNER[:MODEL][@EFFORT]=acceptance; to keep it as their default: lr config acceptance RUNNER[:MODEL][@EFFORT].`,
+              `No default agent for Acceptance. Ask the user which agent runs it, then ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}; to keep it as their default: lr config acceptance RUNNER[:MODEL][@EFFORT].`,
             );
           evals.setAgents(id, [parseAgent(`${spec}=${ACCEPTANCE}`)]);
         } else if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
@@ -403,7 +458,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           return 0;
         }
         if (!rows.length) {
-          io.out(`Every reviewer of evaluation #${id} handed in its result: lr show ${id}.\n`);
+          io.out(`Every reviewer of evaluation #${id} handed in its result: ${lrLine("show", again)}.\n`);
           return 0;
         }
         const weak = rows.filter(weakAgent);
@@ -419,17 +474,18 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         return 0;
       }
       case "submit": {
-        const { values, positionals } = parseArgs({ args: rest, options: { repo: { type: "string" } }, allowPositionals: true });
-        const id = idArg(positionals, "lr submit <id> <agent> [FILE] [--repo DIR]");
-        const agent = positionals[1];
-        if (!agent || !/^a\d+$/.test(agent)) throw new LrError("Usage: lr submit <id> <agent> [FILE] [--repo DIR]");
+        const { values, positionals } = parseArgs({ args: rest, options: { repo: { type: "string" }, "other-branch": { type: "boolean" } }, allowPositionals: true });
+        const usage = "lr submit [<id>] <agent> [FILE] [--repo DIR] [--other-branch]";
+        const [idText, agent, resultPath] = isId(positionals[0]) ? positionals : [undefined, ...positionals];
+        if (!agent || !/^a\d+$/.test(agent)) throw new LrError(`Usage: ${usage}`);
         const evals = new Evals(values.repo ? resolve(io.cwd, values.repo) : io.cwd);
-        const file = positionals[2] ? resolve(io.cwd, positionals[2]) : evals.reviewer(id, agent).result;
+        const { id, again } = target(io, evals, idText, values["other-branch"], usage, io.out);
+        const file = resultPath ? resolve(io.cwd, resultPath) : evals.reviewer(id, agent).result;
         const e = evals.submit(id, agent, readText(file, "the result"));
         try {
           page(io, evals, id);
         } catch (err) {
-          io.err(`Result saved, but the page could not be refreshed: ${(err as Error).message}\nRun lr page ${id} to refresh it.\n`);
+          io.err(`Result saved, but the page could not be refreshed: ${(err as Error).message}\nRun ${lrLine("page", again)} to refresh it.\n`);
         }
         const done = e.agents.filter((a) => a.status === "done").length;
         io.out(`Result of ${agent} handed in: ${done} of ${e.agents.length} reviewers of evaluation #${id} done.\n`);
@@ -476,10 +532,11 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         return 0;
       }
       case "page": {
-        const { values, positionals } = parseArgs({ args: rest, options: { open: { type: "boolean" } }, allowPositionals: true });
-        const id = idArg(positionals, "lr page <id> [--open]");
+        const { values, positionals } = parseArgs({ args: rest, options: { open: { type: "boolean" }, "other-branch": { type: "boolean" } }, allowPositionals: true });
+        const usage = "lr page [<id>] [--open] [--other-branch]";
+        if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
         const evals = new Evals(io.cwd);
-        evals.get(id);
+        const { id } = target(io, evals, positionals[0], values["other-branch"], usage, io.err);
         const path = page(io, evals, id);
         io.out(`${path}\n${fileLink(path)}\n`);
         if (values.open) io.open?.(path);
@@ -507,16 +564,18 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         return 0;
       }
       case "show": {
-        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" }, markdown: { type: "boolean" } }, allowPositionals: true });
-        const id = idArg(positionals, "lr show <id>");
+        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" }, markdown: { type: "boolean" }, "other-branch": { type: "boolean" } }, allowPositionals: true });
+        const usage = "lr show [<id>] [--json|--markdown] [--other-branch]";
+        if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
         const evals = new Evals(io.cwd);
+        const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json || values.markdown ? io.err : io.out);
         evals.sweep();
         const e = evals.get(id);
         const path = page(io, evals, id);
         // The findings with their ids, which a next round's responses name.
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e) }, null, 1) + "\n");
         else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
-        else printEval(e, path, io.out);
+        else printEval(e, again, path, io.out);
         return 0;
       }
       default:
