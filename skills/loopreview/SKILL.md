@@ -42,11 +42,15 @@ not seen the code and reads the page in a minute:
   what it shows (`shows`), how to run it (`how`: a command, a test, or steps in the app with
   the screenshot to take, enough to run without guessing), and what one should see (`expect`).
   Acceptance runs them in its own checkout and records what it saw: give no output yourself.
-  Together they must cover everything the request asks, deviations included:
+  They are minimal and sufficient: the fewest that cover everything the request asks,
+  deviations included. Each shows something the request asks, and no two show the same thing:
   - a UI change: start the app, drive it with a browser tool (Playwright), screenshot the screen;
   - a bug fix: the test that fails on the base and passes on the branch, and how to run it;
-  - otherwise: a command and what it prints;
-  - the project's checks (typecheck, build, tests) as one more verification.
+  - otherwise: a command and what it prints.
+
+  The project's checks (typecheck, build, the whole test suite) are not verifications: they
+  prove nothing about the request, and the other reviewers run them. Run them yourself before
+  preparing.
 - `diagrams` for a change of more than a few files: a data model, a flow with its error paths, or
   states.
 - `notes` and `files`: anything else that helps to judge (a measure, a constraint, a spec, a log).

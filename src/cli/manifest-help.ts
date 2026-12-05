@@ -15,7 +15,9 @@ It says three things, for a user who has not seen the code and reads the page in
 3. The verifications: how to check that the change works. Each says what it shows, how to run it
    (a command, a test, steps in the app with a screenshot to take) and what one should see.
    Acceptance runs them and records what it saw, screenshots included: give no output yourself.
-   Together they must show that the request is met, deviations included.
+   They are minimal and sufficient: the fewest that show the request is met, deviations
+   included. Each shows something the request asks; the project's checks (the test suite, the
+   build, the linter) are not verifications, the other reviewers run them.
 
 Each sentence says what this user sees or can do, in their words: no file names, ids, evaluation
 numbers or internal names (put a command or a field in backticks), and no heading followed by a
@@ -40,9 +42,7 @@ evaluation. Items without an id get one (d1, v1…).
       "expect": "The two comments under the text, oldest first" },
     { "id": "empty", "shows": "An empty or too long comment is refused",
       "how": "npx vitest run tests/comments.test.ts -t refuses",
-      "expect": "Both tests pass; they fail on the base branch" },
-    { "id": "suite", "shows": "Nothing else broke",
-      "how": "npm test", "expect": "Every test passes" }
+      "expect": "Both tests pass; they fail on the base branch" }
   ],
   "media": [
     { "id": "mockup", "after": "shots/mockup.png" }
@@ -99,9 +99,10 @@ Fields:
                   (where it was made), media (the id of a picture that came with it, a mockup)
   deviations[]    required, empty when the change does what was asked: what (required, one
                   sentence), why (required), id
-  verifications[] at least one: shows (required, what it shows works, one sentence), how
-                  (required, the steps or the command, ${HOW_MAX} characters at most), expect
-                  (required, what one should see), id
+  verifications[] at least one, the fewest that show the request is met: shows (required, what
+                  of the request it shows works, one sentence), how (required, the steps or
+                  the command, ${HOW_MAX} characters at most), expect (required, what one
+                  should see), id
   media[]      id, title, caption, before and/or after: png, jpg, gif, webp, mp4, webm
   diagrams[]   title and nodes (required), id, description, kind: data | flow | states
                  nodes[]  id (required), label, note,

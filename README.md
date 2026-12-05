@@ -9,7 +9,7 @@ green (nothing to say), so you see at a glance where to look. The page is a sing
 no server runs.
 
 First, always, **Acceptance**: an agent judges whether the owner's deviations from the request
-hold, checks that the owner's verifications are enough to show the request is met, and runs
+hold, checks that the owner's verifications are the fewest that show the request is met, and runs
 them, keeping their output and screenshots for the page. It scores no code and reports nothing
 on the Review tab: its verdict is on the Request tab. The detailed review waits until you say it
 is fine.
