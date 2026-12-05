@@ -88,6 +88,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Does the new code misbehave for some input or failure?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
+- Text that a program or an agent carries out (a prompt, a skill, a guide, a configuration) is code: follow what it makes its reader do where it runs, and look for where that goes wrong.
 - Check conditions and boundaries (off-by-one, inclusive/exclusive), async ordering and races, types and units.
 - Follow each error path: when a call fails, the code reports it, frees what it opened, leaves no half-written state, and exits with the right code.
 - When you suspect a bug, prove it: write a quick test or script in your checkout and run it. Say what you ran and what it printed.
