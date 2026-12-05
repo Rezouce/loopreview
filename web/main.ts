@@ -1,6 +1,3 @@
-// The page of an evaluation, opened from the disk: it reads the evaluation embedded in it and
-// shows the tab its address names (see route.ts).
-
 import type { PageData } from "../src/core/page.ts";
 import { decodePageData } from "./data.ts";
 import { showRoute } from "./route.ts";

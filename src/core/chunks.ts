@@ -36,8 +36,7 @@ export interface Split {
   chunks: SplitChunk[];
 }
 
-/** Each chunk followed by those that come after it, with its depth in that tree. */
-export function chunksInReviewOrder(split: Split): { chunk: SplitChunk; depth: number }[] {
+export function chunksDepthFirst(split: Split): { chunk: SplitChunk; depth: number }[] {
   const ordered: { chunk: SplitChunk; depth: number }[] = [];
   const addChildrenOf = (parent: string | null, depth: number) => {
     for (const chunk of split.chunks.filter((x) => x.after === parent)) {

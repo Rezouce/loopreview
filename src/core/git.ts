@@ -136,6 +136,10 @@ export function localBranchOf(cwd: string, base: string): string | null {
   return remote ? name.slice(remote.length + 1) : null;
 }
 
+export function symbolicTarget(cwd: string, ref: string): string | null {
+  return tryGit(cwd, ["symbolic-ref", "-q", ref])?.trim() || null;
+}
+
 export function currentBranch(cwd: string): string | null {
   const out = tryGit(cwd, ["symbolic-ref", "--short", "-q", "HEAD"]);
   return out ? out.trim() : null;

@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { chunksInReviewOrder, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "./chunks.ts";
+import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "./chunks.ts";
 import { pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
 import { LrError } from "./model.ts";
 
-export { chunksInReviewOrder, type Change, type Split, type SplitChunk };
+export { chunksDepthFirst, type Change, type Split, type SplitChunk };
 
 // The diff is held as a latin1 string, one character per byte, so that a patch written back is
 // byte for byte the diff whatever the files' encoding. Text shown to people is decoded as UTF-8.
@@ -75,15 +75,34 @@ function headLineSpan(lines: string[]): Change["headLines"] {
   return { start, end: Math.max(start, +last[1]! + (last[2] === undefined ? 1 : +last[2]) - 1) };
 }
 
-/** The file headers come before the body, so every body line starting with + or - is a changed line. */
-const countChangedLines = (lines: string[]) => ({
-  added: lines.filter((l) => l.startsWith("+")).length,
-  removed: lines.filter((l) => l.startsWith("-")).length,
+const countChangedLines = (patchBody: string[]) => ({
+  added: patchBody.filter((l) => l.startsWith("+")).length,
+  removed: patchBody.filter((l) => l.startsWith("-")).length,
 });
 
 function firstAddedElseRemovedLine(lines: string[]): string {
   const notBlank = (sign: string) => lines.find((l) => l.startsWith(sign) && l.slice(1).trim());
   return decode((notBlank("+") ?? notBlank("-"))?.slice(1) ?? "").trim().slice(0, 70);
+}
+
+function cutAtHunkHeaders(patchBody: string[]): string[][] {
+  const pieces: string[][] = [];
+  for (const l of patchBody) {
+    if (l.startsWith("@@")) pieces.push([l]);
+    else pieces.at(-1)!.push(l);
+  }
+  return pieces;
+}
+
+function describeChange(id: string, file: string, patchLines: string[], reason: Change["wholeFileReason"]): Change {
+  return {
+    id,
+    file,
+    headLines: reason === "deleted" || reason === "binary" ? null : headLineSpan(patchLines),
+    ...countChangedLines(patchLines),
+    wholeFileReason: reason,
+    firstChangedLine: firstAddedElseRemovedLine(patchLines),
+  };
 }
 
 /** The changes of head against its merge base with base, numbered C1, C2… in the diff's order. */
@@ -93,30 +112,14 @@ export function listChanges(root: string, base: string, head: string): Changes {
   const mergeBaseSha = g.pickBase(root, g.resolveBase(root, base), headSha)?.sha;
   if (!mergeBaseSha) throw new LrError(`${head} has no common history with ${base}.`);
   const raw = g
-    .gitBytes(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--binary", "--find-renames", "-U3", mergeBaseSha, headSha])
+    .gitBytes(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--binary", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U3", mergeBaseSha, headSha])
     .toString(BYTES);
   let n = 0;
-  const hunk = (file: string, patchLines: string[], reason: Change["wholeFileReason"]): Hunk => ({
-    patchLines,
-    change: {
-      id: `C${++n}`,
-      file,
-      headLines: reason === "deleted" || reason === "binary" ? null : headLineSpan(patchLines),
-      ...countChangedLines(patchLines),
-      wholeFileReason: reason,
-      firstChangedLine: firstAddedElseRemovedLine(patchLines),
-    },
-  });
   const sections = parsePatchSections(raw).map(({ header, body }): FileSection => {
     const file = fileName(header);
     const reason = wholeFileReason(header, body.length > 0);
-    if (reason) return { header, hunks: [hunk(file, body, reason)] };
-    const cut: string[][] = [];
-    for (const l of body) {
-      if (l.startsWith("@@")) cut.push([l]);
-      else cut.at(-1)!.push(l);
-    }
-    return { header, hunks: cut.map((lines) => hunk(file, lines, null)) };
+    const pieces = reason ? [body] : cutAtHunkHeaders(body);
+    return { header, hunks: pieces.map((patchLines) => ({ patchLines, change: describeChange(`C${++n}`, file, patchLines, reason) })) };
   });
   return { base, mergeBaseSha, headSha, changes: sections.flatMap((s) => s.hunks.map((h) => h.change)), sections };
 }
@@ -135,6 +138,11 @@ export interface PlanChunk {
 interface ResolvedChunk {
   chunk: PlanChunk;
   changeIds: string[];
+}
+
+/** A chunk's branch as the plan was checked: the commit it replaces, or null when it did not exist. */
+export interface CheckedChunk extends ResolvedChunk {
+  replaces: string | null;
 }
 
 const planProblems = (problems: string[]) => new LrError(`The plan does not hold:\n${problems.map((x) => `  - ${x}`).join("\n")}`);
@@ -180,7 +188,7 @@ export interface Protected {
 
 const oneNestsTheOther = (a: string, b: string) => a !== b && (a.startsWith(`${b}/`) || b.startsWith(`${a}/`));
 
-function branchProblems(root: string, chunks: PlanChunk[], force: boolean, kept: Protected): string[] {
+function branchProblems(root: string, chunks: PlanChunk[], current: Map<string, string | null>, force: boolean, kept: Protected): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
   const names = chunks.map((c) => c.branch);
@@ -193,7 +201,8 @@ function branchProblems(root: string, chunks: PlanChunk[], force: boolean, kept:
     else if (kept.branches.has(name)) problems.push(`${where} would replace ${name}, the branch split or its base.`);
     else if (kept.checkedOut.has(name)) problems.push(`${where}: ${name} is checked out in a worktree; switch that worktree to another branch first.`);
     else if (clashing) problems.push(`${where}: git cannot hold both ${name} and ${clashing}; rename one of them.`);
-    else if (!force && g.revParse(root, `refs/heads/${name}`)) problems.push(`${where}: the branch already exists (pass --force to replace it).`);
+    else if (g.symbolicTarget(root, `refs/heads/${name}`)) problems.push(`${where}: ${name} is a symbolic ref to ${g.symbolicTarget(root, `refs/heads/${name}`)}; pick another name.`);
+    else if (!force && current.get(name)) problems.push(`${where}: the branch already exists (pass --force to replace it).`);
     seen.add(name);
   }
   for (const c of chunks) if (c.after !== null && !seen.has(c.after)) problems.push(`Chunk ${c.branch} comes after ${c.after}, which is no chunk of the plan.`);
@@ -249,15 +258,16 @@ function changesAlreadyInAncestors(order: ResolvedChunk[]): string[] {
   return problems;
 }
 
-export function checkPlan(root: string, all: Changes, plan: unknown, force: boolean, kept: Protected): ResolvedChunk[] {
+export function checkPlan(root: string, all: Changes, plan: unknown, force: boolean, kept: Protected): CheckedChunk[] {
   const chunks = readPlanChunks(plan, all);
+  const current = new Map(chunks.map((c) => [c.branch, g.revParse(root, `refs/heads/${c.branch}`)]));
   const { resolved, problems } = resolveChangeRefs(all, chunks);
-  problems.unshift(...branchProblems(root, chunks, force, kept));
+  problems.unshift(...branchProblems(root, chunks, current, force, kept));
   if (problems.length) throw planProblems(problems);
   const order = sortChunksByDependency(resolved);
   const repeated = changesAlreadyInAncestors(order);
   if (repeated.length) throw planProblems(repeated);
-  return order;
+  return order.map((r) => ({ ...r, replaces: current.get(r.chunk.branch) ?? null }));
 }
 
 function patchOf(all: Changes, selectedChangeIds: Set<string>): string {
@@ -269,6 +279,14 @@ function patchOf(all: Changes, selectedChangeIds: Set<string>): string {
   return lines.length ? lines.join("\n") + "\n" : "";
 }
 
+function doesNotApply(what: string, gitMessage: string, advice?: string): LrError {
+  const sentences = [`The changes of ${what} do not apply, so no branch was made.`, advice].filter(Boolean).join(" ");
+  return new LrError(`${sentences}\n${gitMessage.trim()}`);
+}
+
+const NEEDS_ANOTHER_CHUNK =
+  "It needs a change held by another chunk, for example the removal of a file it replaces with a folder: put that change in it too, or make it come after that chunk.";
+
 /** Git commands on a temporary index of its own: no checkout, no hook, and splits can run side by side. */
 class ScratchIndex {
   private readonly env: Record<string, string>;
@@ -279,12 +297,12 @@ class ScratchIndex {
     this.env = { GIT_INDEX_FILE: file };
   }
 
-  treeWithChanges(parentSha: string, all: Changes, changeIds: Set<string>, what: string, hint = ""): string {
+  treeWithChanges(parentSha: string, all: Changes, changeIds: Set<string>, what: string, advice?: string): string {
     g.git(this.root, ["read-tree", parentSha], undefined, this.env);
     try {
       g.gitBytes(this.root, ["apply", "--cached", "--whitespace=nowarn", "-"], { input: Buffer.from(patchOf(all, changeIds), BYTES), env: this.env });
     } catch (e) {
-      throw new LrError(`The changes of ${what} do not apply, so no branch was made.${hint}\n${(e as Error).message.trim()}`);
+      throw doesNotApply(what, (e as Error).message, advice);
     }
     return g.git(this.root, ["write-tree"], undefined, this.env).trim();
   }
@@ -300,7 +318,7 @@ function verifyChangesGiveHead(index: ScratchIndex, root: string, all: Changes):
     throw new LrError("The changes together do not give the head back, so no branch was made. Report this to LoopReview.");
 }
 
-function commitChunks(index: ScratchIndex, all: Changes, order: ResolvedChunk[]): SplitChunk[] {
+function commitChunks(index: ScratchIndex, all: Changes, order: CheckedChunk[]): SplitChunk[] {
   const timesPlaced = new Map<string, number>();
   for (const { changeIds } of order) for (const id of changeIds) timesPlaced.set(id, (timesPlaced.get(id) ?? 0) + 1);
   const shaOf = new Map<string, string>();
@@ -311,7 +329,7 @@ function commitChunks(index: ScratchIndex, all: Changes, order: ResolvedChunk[])
       all,
       new Set(changeIds),
       `chunk ${chunk.branch}`,
-      " It needs a change held by another chunk, for example the removal of a file it replaces with a folder: put that change in it too, or make it come after that chunk.",
+      NEEDS_ANOTHER_CHUNK,
     );
     const sha = index.commit(tree, parentSha, chunk.body ? `${chunk.title}\n\n${chunk.body}\n` : `${chunk.title}\n`);
     shaOf.set(chunk.branch, sha);
@@ -331,20 +349,21 @@ function commitChunks(index: ScratchIndex, all: Changes, order: ResolvedChunk[])
   });
 }
 
-/** One git transaction, with no hook of the repository: every branch moves, or none does. */
-export function publishBranches(root: string, chunks: Pick<SplitChunk, "branch" | "sha">[]): void {
-  const commands = ["start", ...chunks.map((c) => `update refs/heads/${c.branch} ${c.sha}`), "prepare", "commit"];
+/**
+ * One git transaction, with no hook of the repository: every branch moves, or none does. Each one
+ * must still be where the plan saw it (absent, or at the commit it replaces), and a symbolic ref
+ * is replaced, never followed to the branch it names.
+ */
+export function publishBranches(root: string, chunks: { branch: string; sha: string; replaces: string | null }[]): void {
+  const update = (c: (typeof chunks)[number]) => `update refs/heads/${c.branch} ${c.sha} ${c.replaces ?? "0".repeat(c.sha.length)}`;
+  const commands = ["start", ...chunks.map(update), "prepare", "commit"];
   try {
-    g.git(root, [...g.NO_HOOKS, "update-ref", "--stdin"], commands.join("\n") + "\n");
+    g.git(root, [...g.NO_HOOKS, "update-ref", "--no-deref", "--stdin"], commands.join("\n") + "\n");
   } catch (e) {
     throw new LrError(`Git refused the branches, so none moved: ${(e as Error).message}`);
   }
 }
 
-/**
- * Makes one branch per chunk: from the merge base, or from the branch of the chunk it comes after,
- * with one commit holding its changes; then keeps the split for the page and the pull requests.
- */
 export function createChunks(root: string, common: string, all: Changes, plan: unknown, opts: { force?: boolean; sourceBranch: string; kept: Protected }): Split {
   const order = checkPlan(root, all, plan, opts.force ?? false, opts.kept);
   const dir = join(common, "loopreview", "split");
@@ -357,7 +376,8 @@ export function createChunks(root: string, common: string, all: Changes, plan: u
   } finally {
     rmSync(index.file, { force: true });
   }
-  publishBranches(root, chunks);
+  const replaces = new Map(order.map((c) => [c.chunk.branch, c.replaces]));
+  publishBranches(root, chunks.map((c) => ({ branch: c.branch, sha: c.sha, replaces: replaces.get(c.branch)! })));
   const split: Split = { sourceBranch: opts.sourceBranch, base: all.base, mergeBaseSha: all.mergeBaseSha, headSha: all.headSha, createdAt: new Date().toISOString(), chunks };
   saveSplit(common, split);
   return split;
@@ -402,6 +422,8 @@ export function linkPullRequests(split: Split, links: string[]): Split {
   return { ...split, chunks: split.chunks.map((c) => (urls.has(c.branch) ? { ...c, pullRequestUrl: urls.get(c.branch)! } : c)) };
 }
 
+const WORD_JOINER = "\u2060";
+
 /**
  * Text a pull request's description shows as written, on one line: no list, link, mention or emphasis
  * of its own. GitHub links `@name`, `#12` and emails despite a backslash: a word joiner after `@` and
@@ -410,7 +432,7 @@ export function linkPullRequests(split: Split, links: string[]): Split {
 const escapeMarkdown = (text: string) =>
   oneLine(text)
     .replace(/[\\`*_{}[\]()<>#|~!@:]/g, "\\$&")
-    .replace(/(?<=[@#])/g, "⁠")
+    .replace(/(?<=[@#])/g, WORD_JOINER)
     .replace(/\b(www)\./gi, "$1\\.");
 
 const codeSpan = (text: string) => {
@@ -424,7 +446,7 @@ export function splitMarkdown(split: Split, currentBranch?: string): string {
   if (currentBranch && !split.chunks.some((c) => c.branch === currentBranch))
     throw new LrError(`No chunk on the branch ${currentBranch}: ${split.chunks.map((c) => c.branch).join(", ")}.`);
   const chained = split.chunks.some((c) => c.after);
-  const rows = chunksInReviewOrder(split).map(({ chunk: c, depth }) => {
+  const rows = chunksDepthFirst(split).map(({ chunk: c, depth }) => {
     const url = c.pullRequestUrl && isWebUrl(c.pullRequestUrl) ? c.pullRequestUrl : null;
     const num = url ? pullRequestNumber(url) : null;
     const title = escapeMarkdown(c.title);

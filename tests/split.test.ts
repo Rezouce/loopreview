@@ -1,10 +1,10 @@
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
-import { createChunks, listChanges, publishBranches, type Change, type Split } from "../src/core/split.ts";
+import { createChunks, listChanges, publishBranches, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -306,8 +306,100 @@ describe("lr split", () => {
     setUp();
     repo.git("branch", "s/a", "main");
     const sha = repo.git("rev-parse", "feature").trim();
-    expect(() => publishBranches(repo.dir, [{ branch: "t", sha }, { branch: "s", sha }])).toThrow("Git refused the branches, so none moved");
+    expect(() => publishBranches(repo.dir, [{ branch: "t", sha, replaces: null }, { branch: "s", sha, replaces: null }])).toThrow("Git refused the branches, so none moved");
     expect(repo.git("branch", "--list", "t", "s")).toBe("");
+  });
+
+  it("moves no branch that changed since the plan was checked", () => {
+    setUp();
+    const sha = repo.git("rev-parse", "feature").trim();
+    const mainSha = repo.git("rev-parse", "main").trim();
+    repo.git("branch", "late", "main");
+    // Created after the check, which saw no branch "late".
+    expect(() => publishBranches(repo.dir, [{ branch: "fresh", sha, replaces: null }, { branch: "late", sha, replaces: null }])).toThrow("Git refused the branches, so none moved");
+    // Moved after the check, which saw it at another commit.
+    expect(() => publishBranches(repo.dir, [{ branch: "late", sha, replaces: sha }])).toThrow("Git refused the branches, so none moved");
+    expect(repo.git("rev-parse", "late").trim()).toBe(mainSha);
+    expect(repo.git("branch", "--list", "fresh")).toBe("");
+  });
+
+  it("never moves the branch a symbolic ref names", async () => {
+    setUp();
+    const mainSha = repo.git("rev-parse", "main").trim();
+    repo.git("symbolic-ref", "refs/heads/alias", "refs/heads/main");
+    const { changes: all, headSha } = await changes();
+    const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "alias", title: "All", changes: all.map((c) => c.id) }]), "--force");
+    expect(refused.err).toContain("alias is a symbolic ref to refs/heads/main");
+
+    const sha = repo.git("rev-parse", "feature").trim();
+    publishBranches(repo.dir, [{ branch: "alias", sha, replaces: mainSha }]);
+    expect(repo.git("rev-parse", "main").trim()).toBe(mainSha);
+    expect(repo.git("rev-parse", "alias").trim()).toBe(sha);
+  });
+
+  it("protects the branch split when --head names it by its full ref, from a detached checkout", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    repo.git("checkout", "-q", "--detach", "feature");
+    const refused = await lr("split", "--base", "main", "--head", "refs/heads/feature", "--plan", writePlan(headSha, [{ branch: "feature", title: "All", changes: all.map((c) => c.id) }]), "--force");
+    expect(refused.err).toContain("would replace feature, the branch split or its base");
+    expect(repo.git("rev-parse", "feature").trim()).toBe(headSha);
+  });
+
+  it("splits the same way whatever the user's diff settings", async () => {
+    setUp();
+    repo.git("config", "diff.noprefix", "true");
+    repo.git("config", "diff.mnemonicPrefix", "true");
+    const { changes: all, headSha } = await changes();
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "All", changes: all.map((c) => c.id) }]))).code).toBe(0);
+    expect(treeOf("a")).toBe(treeOf("feature"));
+  });
+
+  it("refuses a branch name git does not allow, and leaves no index behind", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const ids = all.map((c) => c.id);
+    const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "bad..name", title: "Bad", changes: ids }]));
+    expect(refused.err).toContain('"bad..name" is not a valid branch name.');
+    expect(repo.git("for-each-ref", "refs/heads/")).not.toContain("bad");
+
+    const indexes = join(repo.dir, ".git", "loopreview", "split");
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", changes: ids }]))).code).toBe(0);
+    expect(readdirSync(indexes)).toEqual([]);
+    const all2 = listChanges(repo.dir, "main", "feature");
+    const common = repo.git("rev-parse", "--path-format=absolute", "--git-common-dir").trim();
+    const missingAFile = { ...all2, sections: all2.sections.slice(1) };
+    expect(() => createChunks(repo.dir, common, missingAFile, { head: all2.headSha, chunks: [{ branch: "b", title: "B", changes: ids }] }, { sourceBranch: "feature", kept: { branches: new Set(), checkedOut: new Set() } })).toThrow();
+    expect(readdirSync(indexes)).toEqual([]);
+  });
+
+  it("rewrites only the pages of the head it splits", async () => {
+    setUp();
+    const manifest = join(home, "manifest.json");
+    writeFileSync(manifest, JSON.stringify({ request: { text: "Other." }, deviations: [], verifications: [{ id: "t", shows: "It works", how: "npm test", expect: "It passes" }] }));
+    repo.git("checkout", "-q", "-b", "other", "main");
+    repo.write("other.txt", "other\n");
+    repo.commit("Other work");
+    expect((await lr("prepare", "--base", "main", "--manifest", manifest)).code).toBe(0);
+    const otherPage = (await lr("page", "1")).out.split("\n")[0]!;
+    const before = readFileSync(otherPage, "utf8");
+
+    repo.git("checkout", "-q", "feature");
+    const { changes: all, headSha } = await changes();
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "All", changes: all.map((c) => c.id) }]));
+    await lr("split", "--link", "a=https://github.com/o/r/pull/1");
+    expect(readFileSync(otherPage, "utf8")).toBe(before);
+  });
+
+  it("writes an address that is not http or https as text in the description, never as a link", () => {
+    const chunk = (branch: string, pullRequestUrl: string) => ({
+      branch, title: branch.toUpperCase(), after: null, pullRequestBase: "main", sha: "s", changes: [], sharedChangeIds: [], added: 1, removed: 0, pullRequestUrl,
+    });
+    const split: Split = { sourceBranch: "f", base: "main", mergeBaseSha: "b", headSha: "h", createdAt: "", chunks: [chunk("x", "javascript:alert(1)"), chunk("y", "https://github.com/o/r/pull/2")] };
+    const md = splitMarkdown(split);
+    expect(md).toContain("\n- X (`x` → `main`, +1 −0)");
+    expect(md).not.toContain("javascript:");
+    expect(md).toContain("- [#2](https://github.com/o/r/pull/2) Y (`y` → `main`");
   });
 
   it("runs no hook of the repository when it moves the branches", async () => {

@@ -1,4 +1,4 @@
-import { chunksInReviewOrder, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
+import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ALL_CRITERIA } from "../src/core/scores.ts";
 import { pageHead, scoreFiles, type Scored } from "./shell.ts";
@@ -25,8 +25,7 @@ function changeRow(change: Change, parts: ScoredPart[], shared: boolean): string
   return `<div class="crow"><span class="lk mono">${esc(change.id)}</span><div>${file} <span class="mut">${esc(where(change))} · ${size}</span>${shared ? SHARED_TAG : ""}</div></div>`;
 }
 
-/** Plain text unless the address is http or https: a link on the page must not run anything. */
-function pullRequestLink(url: string | null): string {
+function pullRequestAddressHTML(url: string | null): string {
   if (!url) return `<span class="tag">no pull request yet</span>`;
   if (!isWebUrl(url)) return `<span class="mono">${esc(url)}</span>`;
   const num = pullRequestNumber(url);
@@ -39,7 +38,7 @@ function chunkCard(split: Split, c: SplitChunk, depth: number, files: Scored[]):
   const worst = scores.length ? Math.min(...scores) : null;
   const after = c.after ? split.chunks.find((x) => x.branch === c.after) : undefined;
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
-    <div class="hrow wrap">${badge(worst, "", worst === null ? "Not scored: no evaluated code in it" : "The worst score of the code it holds")}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestLink(c.pullRequestUrl)}</div>
+    <div class="hrow wrap">${badge(worst, "", worst === null ? "Not scored: no evaluated code in it" : "The worst score of the code it holds")}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
     <div class="chunk-changes">${partsByChange.map(({ change, parts }) => changeRow(change, parts, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
@@ -52,7 +51,7 @@ export function splitHTML(data: PageData): string {
     <p class="lead">The branch is split into ${plural(split.chunks.length, "pull request")}, each reviewable on its own. ${
       chained ? `${chained === 1 ? "One comes" : `${chained} come`} after another: it targets that branch, and is merged after it.` : "Each one can be merged on its own, in any order."
     }</p>
-    ${chunksInReviewOrder(split).map(({ chunk, depth }) => chunkCard(split, chunk, depth, files)).join("")}
+    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(split, chunk, depth, files)).join("")}
   </main>`;
 }
 

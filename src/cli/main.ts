@@ -11,7 +11,7 @@ import { IMAGE_EXT, extOf } from "../core/manifest.ts";
 import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
-import { chunksInReviewOrder, createChunks, findSplit, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
+import { chunksDepthFirst, createChunks, findSplit, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
@@ -374,7 +374,7 @@ function printSplit(split: Split, out: (s: string) => void): void {
   const shared = [...new Set(split.chunks.flatMap((c) => c.sharedChangeIds))];
   out(
     `${split.chunks.length} branches made, your branch left as it is:\n` +
-      chunksInReviewOrder(split)
+      chunksDepthFirst(split)
         .map(({ chunk: c, depth }) => `${"  ".repeat(depth + 1)}${c.branch}  +${c.added} -${c.removed}  → pull request into ${c.pullRequestBase}\n${"  ".repeat(depth + 1)}    ${c.title}\n`)
         .join("") +
       (shared.length ? `\nIn several chunks: ${shared.join(", ")}. Merged together, git takes the same change once.\n` : "") +
@@ -396,8 +396,7 @@ function readPlan(io: Io, path: string): unknown {
   }
 }
 
-/** lr split --link and --markdown: on the split branch or on one of its chunks. */
-function splitLinks(io: Io, evals: Evals, head: string, values: { link?: string[]; markdown?: boolean; chunk?: string }): void {
+function recordLinksAndPrintMarkdown(io: Io, evals: Evals, head: string, values: { link?: string[]; markdown?: boolean; chunk?: string }): void {
   const headSha = g.revParse(evals.root, head);
   if (!headSha) throw new LrError(`Unknown head: ${head}.`);
   const branch = g.revParse(evals.root, `refs/heads/${head}`) ? head : g.currentBranch(evals.root);
@@ -413,7 +412,7 @@ function splitLinks(io: Io, evals: Evals, head: string, values: { link?: string[
 }
 
 function protectedBranches(root: string, base: string, head: string): Protected {
-  const splitAndBase = new Set([head, g.localBranchOf(root, base) ?? base]);
+  const splitAndBase = new Set([g.localBranchOf(root, head) ?? head, g.localBranchOf(root, base) ?? base]);
   const current = g.currentBranch(root);
   if (current) splitAndBase.add(current);
   return { branches: splitAndBase, checkedOut: g.checkedOutBranches(root) };
@@ -616,7 +615,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const evals = new Evals(io.cwd);
         const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
         if (values.link?.length || values.markdown) {
-          splitLinks(io, evals, head, values);
+          recordLinksAndPrintMarkdown(io, evals, head, values);
           return 0;
         }
         const base = values.base ?? g.defaultBase(evals.root);
