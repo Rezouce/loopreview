@@ -1,9 +1,9 @@
 // The rounds of a branch's review: what a round leaves open, and how the owner's manifest answers
 // it. Pure: Evals finds the previous round and stores what this resolves.
 
-import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, type Evaluation, type EvaluationSpec, type FindingSnapshot, type Manifest, type OwnerResponse, type SettledPoint } from "./model.ts";
+import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
-import { acceptanceAgents, findings, verdicts, type VerdictRef } from "./scores.ts";
+import { acceptanceAgents, findings, verdicts } from "./scores.ts";
 
 /** Where a finding points in its evaluation's code: "path:12-14", "path" or "whole change". */
 export type Where = (part: string | null, start?: number | null, end?: number | null) => string;
@@ -146,4 +146,24 @@ ${issues.map((i) => `- ${i}`).join("\n")}`);
     return { ...r, point, reason, ...(objection ? { objection } : {}), contest: r.status === "fixed" ? null : `C${++n}` };
   });
   return { previous: prev.id, responses, settled: settledAfter(prev, m) };
+}
+
+const NO_RULINGS: Rulings = { declined: [], accepted: [] };
+
+/**
+ * The points fixed over a branch's rounds (given oldest first), newest round first: each fix that
+ * closed its point, by the reviewers' verdicts and the user's rulings in the round after it.
+ */
+export function fixedPoints(rounds: Evaluation[]): FixedPoint[] {
+  return rounds
+    .flatMap((e, i) => {
+      const judged = verdicts(e);
+      const rulings = rounds[i + 1]?.manifest ?? NO_RULINGS;
+      return (e.responses ?? []).flatMap((response): FixedPoint[] => {
+        const vs = judged.get(response.finding) ?? [];
+        if (response.status === "disputed" || stillOpen(response, vs, rulings)) return [];
+        return [{ round: i + 1, evaluation: e.id, response: { ...response, status: response.status }, verdicts: vs }];
+      });
+    })
+    .sort((x, y) => y.round - x.round);
 }

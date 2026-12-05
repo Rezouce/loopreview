@@ -7,9 +7,9 @@ import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
 import { requestHTML } from "../web/request.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
-import type { Agent, AgentResult, DiffLine, Evaluation, Finding, OwnerResponse, Part } from "../src/core/model.ts";
+import type { Agent, AgentResult, DiffLine, Evaluation, Finding, FixedPoint, OwnerResponse, Part, VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import type { FindingRef, FixedPoint, Note, VerdictRef } from "../src/core/scores.ts";
+import type { FindingRef, Note } from "../src/core/scores.ts";
 
 const add = (n: number, text = `zz${n}`): DiffLine => ({ t: "+", o: null, n, text });
 
@@ -135,7 +135,7 @@ describe("the Review tab", () => {
   });
 
   it("lists the points fixed over the rounds, folded, newest first, with how and the reviewers' verdicts", () => {
-    const fixedOne = (round: number, r: OwnerResponse, confirmed: VerdictRef[]): FixedPoint => ({ round, evaluation: round, response: r as FixedPoint["response"], confirmed });
+    const fixedOne = (round: number, r: OwnerResponse, verdicts: VerdictRef[]): FixedPoint => ({ round, evaluation: round, response: r as FixedPoint["response"], verdicts });
     const acceptance: OwnerResponse = { ...response(4, "fixed", null), finding: "coverage:request", point: { ...point(4, "The verifications cover the request"), id: "coverage:request", criterion: "acceptance", score: 6 } };
     const fixed = [
       fixedOne(3, response(1, "other_fix", "C1"), []),

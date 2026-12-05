@@ -23,6 +23,7 @@ import {
   type Evaluation,
   type EvaluationSpec,
   type EvaluationView,
+  type FixedPoint,
   type Manifest,
   type ManifestVerification,
   type PriorEvaluation,
@@ -31,8 +32,8 @@ import {
 } from "./model.ts";
 import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
-import { branchName, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
-import { acceptanceRuns, contextNotes, findings as allFindings, fixedPoints, GOOD_SCORE, partNotes, summarize, type FixedPoint } from "./scores.ts";
+import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
+import { acceptanceRuns, contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
 export interface NewAgent {

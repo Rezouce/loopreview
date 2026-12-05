@@ -293,4 +293,22 @@ describe("the evaluation a command acts on", () => {
     expect(await main(["show"], { ...io, cwd: r.checkout })).toBe(1);
     expect(out).toContain("No current branch (detached HEAD): name the evaluation.");
   });
+
+  it("hands in with no id on the current branch, and with --repo from a checkout on any branch", async () => {
+    const evals = await twoBranches();
+    expect((await lr("brief", "--agent", "claude=acceptance")).code).toBe(0);
+    expect((await lr("brief", "2", "--other-branch", "--agent", "claude=acceptance")).code).toBe(0);
+    for (const id of [1, 2]) {
+      const r = evals.reviewer(id, "a1");
+      writeFileSync(r.result, JSON.stringify(fakeResult(readFileSync(r.prompt, "utf8"), ["acceptance"])));
+    }
+
+    const own = await lr("submit", "a1");
+    expect(own.out).toContain("Evaluation #1: the latest of branch feature.\n");
+    expect(own.out).toContain("1 of 1 reviewers of evaluation #1 done");
+
+    const elsewhere = await lr("submit", "2", "a1", "--repo", repo.dir);
+    expect(elsewhere.code).toBe(0);
+    expect(elsewhere.out).toContain("1 of 1 reviewers of evaluation #2 done");
+  });
 });

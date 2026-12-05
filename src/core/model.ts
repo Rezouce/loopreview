@@ -1,6 +1,5 @@
 // The data of an evaluation, shared by the CLI, the server and the web UI (no Node imports here).
 
-import type { FixedPoint } from "./scores.ts";
 
 /** An error lr explains to the user: printed as it is, with no stack. */
 export class LrError extends Error {}
@@ -575,4 +574,20 @@ export interface PriorEvaluation {
   partNotes: { criterion: CriterionId; score: number; note: string; where: string }[];
   /** The agents' scores of the manifest's items. */
   items: { item: string; title: string; criterion: CriterionId; score: number; note: string }[];
+}
+
+export interface VerdictRef {
+  agent: string;
+  verdict: Verdict;
+  note: string;
+}
+
+/** A point the owner fixed in a round of the branch, and the verdicts of that round's reviewers on the fix. */
+export interface FixedPoint {
+  /** The round it was fixed in: 2 for the first round that answers points. */
+  round: number;
+  evaluation: number;
+  response: OwnerResponse & { status: Exclude<OwnerResponse["status"], "disputed"> };
+  /** None while no reviewer judged it. A "not_fixed" one stays when the user accepted the fix over it. */
+  verdicts: VerdictRef[];
 }

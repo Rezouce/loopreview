@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
-import type { ManifestResponse } from "../src/core/model.ts";
+import type { Evaluation, ManifestResponse } from "../src/core/model.ts";
+import { fixedPoints } from "../src/core/rounds.ts";
 import { reviewPoints, verdicts } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
 
@@ -213,7 +214,7 @@ describe("rounds", () => {
     expect(await show(first.id)).not.toContain("Fixed over the rounds");
     // The latest round lists the fixes of both rounds, but the one its reviewer did not accept.
     const fixed = evals.view(third.id).fixed;
-    expect(fixed.map((f) => [f.round, f.response.finding, f.response.status, f.confirmed.map((v) => v.verdict)])).toEqual([
+    expect(fixed.map((f) => [f.round, f.response.finding, f.response.status, f.verdicts.map((v) => v.verdict)])).toEqual([
       [3, `${second.id}.a2.1`, "fixed", ["fixed"]],
       [3, "coverage:request", "fixed", ["fixed"]],
       [3, "verification:doubles", "fixed", ["fixed"]],
@@ -314,5 +315,24 @@ describe("rounds", () => {
     writeFileSync(join(dir, "run.ps1"), "echo 5");
     expect(round(answers).carried).toBeUndefined();
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("the points fixed over the rounds", () => {
+  const point = (id: string) => ({ id, evaluation: 1, criterion: "bugs" as const, score: 5, title: id, detail: "", where: "whole change" });
+  const otherFix = (id: string, contest: string) => ({ finding: id, status: "other_fix" as const, text: "Done another way.", point: point(id), contest, reason: "finding" as const });
+  const judged = (verdict: "fixed" | "not_fixed", ...ids: string[]) =>
+    [{ id: "a1", status: "done", criteria: ["bugs"], result: { verdicts: ids.map((finding) => ({ finding, criterion: "bugs", verdict, note: "" })) } }];
+  const round = (id: number, responses: unknown[], agents: unknown[], rulings = { declined: [] as string[], accepted: [] as string[] }) =>
+    ({ id, responses, agents, manifest: rulings }) as unknown as Evaluation;
+
+  it("follow the user's rulings on another fix: a refused one is left out, an accepted one is kept over the reviewers", () => {
+    const rounds = [
+      round(1, [], []),
+      round(2, [otherFix("1.a1.1", "C1"), otherFix("1.a1.2", "C2")], judged("fixed", "1.a1.1").concat(judged("not_fixed", "1.a1.2"))),
+      round(3, [], [], { declined: ["C1"], accepted: ["C2"] }),
+    ];
+    expect(fixedPoints(rounds).map((f) => [f.response.finding, f.verdicts.map((v) => v.verdict)])).toEqual([["1.a1.2", ["not_fixed"]]]);
+    expect(fixedPoints(rounds.slice(0, 2)).map((f) => f.response.finding)).toEqual(["1.a1.1"]);
   });
 });

@@ -2,9 +2,9 @@
 // judged again, only what the owner fixed. The points to fix first, then the contestations, the
 // minor findings and the fixes. A point opens the Code tab where it is; one with no place in the code opens here.
 
-import { RUNNERS, type Evaluation, type OwnerResponse, type Verdict } from "../src/core/model.ts";
+import { RUNNERS, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type FixedPoint, type ReviewPoint, type VerdictRef } from "../src/core/scores.ts";
+import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
 import { pageHead } from "./shell.ts";
 import { badge, critName, esc, plural, scoreVar } from "./util.ts";
 
@@ -64,7 +64,7 @@ const contestRow = (r: OwnerResponse, judged: VerdictRef[]) => responseRow(r, ju
 const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "Fixed", other_fix: "Other fix" };
 
 const fixedRow = (f: FixedPoint) =>
-  responseRow(f.response, f.confirmed, `<span class="pill k-ok">round ${f.round}</span>`, HOW_FIXED[f.response.status], `fixed-${f.evaluation}-${f.response.finding}`);
+  responseRow(f.response, f.verdicts, `<span class="pill k-ok">round ${f.round}</span>`, HOW_FIXED[f.response.status], `fixed-${f.evaluation}-${f.response.finding}`);
 
 /** A folded section: its title and count, and its rows once the reader shows them. */
 const folded = (title: string, hint: string, n: number, act: string, open: boolean, rows: string, lead = "") =>

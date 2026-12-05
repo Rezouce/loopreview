@@ -6,10 +6,10 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { branchName } from "../core/rounds.ts";
-import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
+import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef, type FixedPoint } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
@@ -187,7 +187,8 @@ const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "fi
 /** A fixed point in a line: "round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a1)". */
 function fixedLine(e: Evaluation, f: FixedPoint): string {
   const p = f.response.point;
-  const verdict = f.confirmed.length ? `fix confirmed (${f.confirmed.map((v) => v.agent).join(", ")})` : "not checked";
+  const confirmed = f.verdicts.filter((v) => v.verdict === "fixed").map((v) => v.agent);
+  const verdict = f.verdicts.length > confirmed.length ? "accepted by the user" : confirmed.length ? `fix confirmed (${confirmed.join(", ")})` : "not checked";
   return `round ${f.round} [${e.criteria.find((c) => c.id === p.criterion)?.name ?? p.criterion}] ${p.title}: ${HOW_FIXED[f.response.status]}, ${verdict}`;
 }
 
@@ -485,7 +486,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
               ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss points, and reaching a good score may take more rounds.\n`
               : "") +
             `\nGive each one only its line "Read … and do what it says.": the prompt holds the rest. Each hands in its result with lr submit.\n` +
-            `When they all have, send the user the page's link with a short summary:${path}\n      ${fileLink(path)}\n`,
+            `When they all have, send the user the page's link with a short summary: ${path}\n      ${fileLink(path)}\n`,
         );
         return 0;
       }
@@ -495,7 +496,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const [idText, agent, resultPath] = isId(positionals[0]) ? positionals : [undefined, ...positionals];
         if (!agent || !/^a\d+$/.test(agent)) throw new LrError(`Usage: ${usage}`);
         const evals = new Evals(values.repo ? resolve(io.cwd, values.repo) : io.cwd);
-        const { id, again } = target(io, evals, idText, values["other-branch"], usage, io.out);
+        const { id, again } = target(io, evals, idText, values["other-branch"] || values.repo !== undefined, usage, io.out);
         const file = resultPath ? resolve(io.cwd, resultPath) : evals.reviewer(id, agent).result;
         const e = evals.submit(id, agent, readText(file, "the result"));
         try {

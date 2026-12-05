@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict, type VerificationRun } from "./model.ts";
+import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
 /** At or above it, a part reads as fine, and a finding is minor. */
@@ -56,12 +56,6 @@ export function findings(e: Evaluation): FindingRef[] {
     .filter(done)
     .flatMap((a) => a.result!.findings.flatMap((f, i) => (a.criteria.includes(f.criterion) ? [{ ...f, agent: a.id, id: findingId(e.id, a.id, i) }] : [])))
     .sort((x, y) => x.score - y.score);
-}
-
-export interface VerdictRef {
-  agent: string;
-  verdict: Verdict;
-  note: string;
 }
 
 /** The reviewers' verdicts on each of the owner's responses, by finding id. */
@@ -214,29 +208,3 @@ export function reviewPoints(e: Evaluation): ReviewPoints {
   };
 }
 
-/** A point the owner fixed in a round of the branch, and the verdicts of that round's reviewers on the fix. */
-export interface FixedPoint {
-  /** The round it was fixed in: 2 for the first round that answers points. */
-  round: number;
-  evaluation: number;
-  response: OwnerResponse & { status: Exclude<OwnerResponse["status"], "disputed"> };
-  /** Each a "fixed" verdict; none while no reviewer judged it. */
-  confirmed: VerdictRef[];
-}
-
-/**
- * The points fixed over a branch's rounds (given oldest first), newest round first. A fix a
- * reviewer judged not fixed is left out: its point stays to fix, or a later round answers it again.
- */
-export function fixedPoints(rounds: Evaluation[]): FixedPoint[] {
-  return rounds
-    .flatMap((e, i) => {
-      const judged = verdicts(e);
-      return (e.responses ?? []).flatMap((response): FixedPoint[] => {
-        const vs = judged.get(response.finding) ?? [];
-        if (response.status === "disputed" || vs.some((v) => v.verdict === "not_fixed")) return [];
-        return [{ round: i + 1, evaluation: e.id, response: { ...response, status: response.status }, confirmed: vs }];
-      });
-    })
-    .sort((x, y) => y.round - x.round);
-}
