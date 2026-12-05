@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and show the user its page, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -69,11 +69,15 @@ Write only what is true: the agents check every item against the code, and a fal
 low. Paths in the manifest are relative to the manifest file, and may only point inside the
 repository or the manifest's folder.
 
-## 2. Prepare the evaluation and show its page
+## 2. Prepare the evaluation and send its page's link
 
 ```sh
 lr prepare --manifest <file> [--base B] [--head H]
 ```
+
+Name no evaluation id in the commands that follow: `lr brief`, `lr show` and `lr page` take the
+latest evaluation of the current branch. Other sessions may prepare evaluations at the same time,
+so the next number is not yours to guess.
 
 Every evaluation covers the branch's full diff from its merge base with the target branch
 through its current head. On follow-up rounds, keep the same target branch and evaluate the
@@ -82,11 +86,11 @@ Use a narrower range, such as the latest commit or the changes since the last ro
 when the user explicitly requests that scope.
 
 `lr prepare` checks the manifest and writes the evaluation page. The output gives the page's
-path and its `file:///` link. Show the user the
-page before you ask anything: if your harness can display an HTML file (an HTML preview, a
-browser pane), display it; otherwise send the link in its own message first (`lr page <id>
---open` opens it in their browser). Never put the link inside a question: a question dialog may
-hide the rest of the conversation. The page opens on its Request tab: the request, what was
+path and its `file:///` link. Before you ask anything, send the user that link, clickable, in
+its own message, with a short summary of the step. Do not display the page in your harness (an
+HTML preview): its navigation does not work there. `lr page --open` opens it in their
+browser. Never put the link inside a question: a question dialog may hide the rest of the
+conversation. The page opens on its Request tab: the request, what was
 done (as asked, or your deviations), and your verifications, the rest of your manifest folded
 below.
 
@@ -106,14 +110,14 @@ the code: no part of it, no finding on the Review tab. Its verdict is on the Req
    They may change it later the same way (`lr config acceptance --unset` removes it).
 
 ```sh
-lr brief <id> --acceptance                                # the user's default
-lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
+lr brief --acceptance                                # the user's default
+lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
 ```
 
 Acceptance runs the verifications: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
-Launch it as step 5 says, then show the page again (step 2) and write, in the user's language:
+Launch it as step 5 says, then send the page's link again (step 2) and write, in the user's language:
 
 ```
 #12 Acceptance: 7/10. The request is not met: one verification fails.
@@ -123,7 +127,7 @@ Say when it is fine for the detailed review, or ask me to iterate.
 ```
 
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
-  10 (`lr show <id>` prints them).
+  10 (`lr show` prints them).
 - Then stop. Do not fix anything, and do not offer the detailed review until the user says
   Acceptance is fine.
 - **When the user asks to iterate** until a score ("iterate until 9"): fix what Acceptance
@@ -163,7 +167,7 @@ Each criterion the user picks gets its own agent, one `--agent` per criterion. R
 several criteria only when the user asks for it (it costs less, and looks less deep).
 
 ```sh
-lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
+lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
 `lr brief` refuses the criteria while Acceptance has not handed in its result.
@@ -188,7 +192,7 @@ Every reviewer may run the branch's code in its checkout when its criteria need 
 credentials or services it does not need, changing nothing outside its checkout. Collect the reviewer's JSON and
 submit it from the owner workspace if the reviewer's harness cannot write the result directly.
 Submission checks the result and rewrites the page. When they have all
-handed in, run `lr show <id>`. It prints:
+handed in, run `lr show`. It prints:
 
 - Acceptance: its score, then each deviation, the coverage and each verification with its run,
   and what keeps those below 10 from 10;
@@ -197,14 +201,16 @@ handed in, run `lr show <id>`. It prints:
   round 2, with them, your fixes the reviewers did not accept;
 - the minor findings;
 - from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
+- from round 2: the points fixed over the rounds, newest first, with the reviewers' verdicts
+  (`lr show --markdown` lists them too, for the pull request);
 - the page.
 
-A reviewer that stopped without handing in: `lr brief <id>` gets the reviewers still waiting
+A reviewer that stopped without handing in: `lr brief` gets the reviewers still waiting
 ready again; launch them again.
 
 ## 6. Show the result of the detailed review, and stop
 
-Show the user the page again (step 2): it opens on its Review tab. Then write, in the user's
+Send the user the page's link again (step 2): it opens on its Review tab. Then write, in the user's
 language and in this shape, nothing more:
 
 ```
@@ -261,10 +267,10 @@ closed.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Show the page, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
+6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
 Create the pull request only when the user asks (or as the project's workflow says). Its
-description starts from `lr show <latest id> --markdown`: the request, Acceptance's verdict, the
+description starts from `lr show --markdown`: the request, Acceptance's verdict, the
 deviations, the verifications with their runs, the review, and the screenshots to upload.

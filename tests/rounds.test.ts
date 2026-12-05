@@ -5,7 +5,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
-import type { ManifestResponse } from "../src/core/model.ts";
+import { readPageData } from "../src/core/page.ts";
+import type { Evaluation, ManifestResponse } from "../src/core/model.ts";
+import { fixedPoints } from "../src/core/rounds.ts";
 import { reviewPoints, verdicts } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
 
@@ -181,6 +183,60 @@ describe("rounds", () => {
     expect(() => round([{ finding: `${third.id}.a2.1`, status: "fixed", text: "x" }], [], contests)).not.toThrow();
   });
 
+  it("list every fix of the rounds before, newest first, with the reviewers' verdicts, on the page and in lr show", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const both = [{ runner: "claude" as const, criteria: ["acceptance"] }, ...agents];
+    const round = (responses: ManifestResponse[]) => evals.create({ base: "main", head: "feature", agents: both, createdBy: "me", manifest: { ...MANIFEST, responses } });
+    const show = async (id: number, ...flags: string[]) => {
+      let out = "";
+      await main(["show", String(id), ...flags], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+      return out;
+    };
+    const first = round([]);
+    review(evals, first.id);
+    const found = `${first.id}.a2.1`;
+    const second = round([
+      { finding: found, status: "fixed", text: "Commit abc1234: f triples; a test checks f(2)." },
+      { finding: "coverage:request", status: "fixed", text: "A test covers the request." },
+      { finding: "verification:doubles", status: "other_fix", text: "Ran it on 3 instead: 2 hides the bug." },
+    ]);
+    review(evals, second.id, undefined, (f) => (f === "verification:doubles" ? "not_fixed" : "fixed"));
+    const third = round([
+      { finding: `${second.id}.a2.1`, status: "fixed", text: "Commit def5678." },
+      { finding: "coverage:request", status: "fixed", text: "Another test." },
+      { finding: "verification:doubles", status: "fixed", text: "Ran on 3." },
+    ]);
+    review(evals, third.id);
+
+    // A round 1 answers nothing: nothing fixed yet.
+    expect(evals.view(first.id).fixed).toEqual([]);
+    expect(await show(first.id)).not.toContain("Fixed over the rounds");
+    // The latest round lists the fixes of both rounds, but the one its reviewer did not accept.
+    const fixed = evals.view(third.id).fixed;
+    expect(fixed.map((f) => [f.round, f.response.finding, f.response.status, f.verdicts.map((v) => v.verdict)])).toEqual([
+      [3, `${second.id}.a2.1`, "fixed", ["fixed"]],
+      [3, "coverage:request", "fixed", ["fixed"]],
+      [3, "verification:doubles", "fixed", ["fixed"]],
+      [2, found, "fixed", ["fixed"]],
+      [2, "coverage:request", "fixed", ["fixed"]],
+    ]);
+    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", where: "src/a.ts:4" });
+
+    const out = await show(third.id);
+    expect(out).toContain("\nFixed over the rounds, newest first:\n");
+    expect(out).toContain(`  2/10  ${found} round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a2)\n        Commit abc1234: f triples; a test checks f(2).\n`);
+    expect(out).toContain("  6/10  coverage:request round 3 [Acceptance] The verifications cover the request: fixed as proposed, fix confirmed (a1)\n");
+    const page = readPageData(readFileSync(evals.pageFile(third.id), "utf8"));
+    expect(page.view.fixed).toHaveLength(5);
+
+    const md = await show(third.id, "--markdown");
+    expect(md).toContain(`### Fixed over the rounds\n\n- 2/10 round 3 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a2)\n  Commit def5678.\n`);
+    expect(md).toContain(`- 2/10 round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a2)\n  Commit abc1234: f triples; a test checks f(2).`);
+    expect(md).not.toContain("Ran it on 3 instead");
+    expect(await show(first.id, "--markdown")).not.toContain("Fixed over the rounds");
+  });
+
   it("let the manifest hold as many responses as there are points", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
@@ -259,5 +315,24 @@ describe("rounds", () => {
     writeFileSync(join(dir, "run.ps1"), "echo 5");
     expect(round(answers).carried).toBeUndefined();
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("the points fixed over the rounds", () => {
+  const point = (id: string) => ({ id, evaluation: 1, criterion: "bugs" as const, score: 5, title: id, detail: "", where: "whole change" });
+  const otherFix = (id: string, contest: string) => ({ finding: id, status: "other_fix" as const, text: "Done another way.", point: point(id), contest, reason: "finding" as const });
+  const judged = (verdict: "fixed" | "not_fixed", ...ids: string[]) =>
+    [{ id: "a1", status: "done", criteria: ["bugs"], result: { verdicts: ids.map((finding) => ({ finding, criterion: "bugs", verdict, note: "" })) } }];
+  const round = (id: number, responses: unknown[], agents: unknown[], rulings = { declined: [] as string[], accepted: [] as string[] }) =>
+    ({ id, responses, agents, manifest: rulings }) as unknown as Evaluation;
+
+  it("follow the user's rulings on another fix: a refused one is left out, an accepted one is kept over the reviewers", () => {
+    const rounds = [
+      round(1, [], []),
+      round(2, [otherFix("1.a1.1", "C1"), otherFix("1.a1.2", "C2")], judged("fixed", "1.a1.1").concat(judged("not_fixed", "1.a1.2"))),
+      round(3, [], [], { declined: ["C1"], accepted: ["C2"] }),
+    ];
+    expect(fixedPoints(rounds).map((f) => [f.response.finding, f.verdicts.map((v) => v.verdict), f.acceptedByUser])).toEqual([["1.a1.2", ["not_fixed"], true]]);
+    expect(fixedPoints(rounds.slice(0, 2)).map((f) => f.response.finding)).toEqual(["1.a1.1"]);
   });
 });

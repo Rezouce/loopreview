@@ -23,6 +23,7 @@ import {
   type Evaluation,
   type EvaluationSpec,
   type EvaluationView,
+  type FixedPoint,
   type Manifest,
   type ManifestVerification,
   type PriorEvaluation,
@@ -31,7 +32,7 @@ import {
 } from "./model.ts";
 import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
-import { branchName, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
+import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
 import { acceptanceRuns, contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
@@ -171,7 +172,18 @@ export class Evals {
 
   view(id: number): EvaluationView {
     const evaluation = this.get(id);
-    return { evaluation, ...this.diffOf(evaluation), earlier: this.earlier(evaluation).map(summarize) };
+    return { evaluation, ...this.diffOf(evaluation), earlier: this.earlier(evaluation).map(summarize), fixed: this.fixed(evaluation) };
+  }
+
+  /** The points fixed over the rounds that led to an evaluation, itself included (see scores.ts). */
+  fixed(e: Evaluation): FixedPoint[] {
+    const rounds = [e];
+    for (let prev = e.previous; prev != null; prev = rounds[0]!.previous) {
+      const p = this.find(prev);
+      if (!p) break;
+      rounds.unshift(p);
+    }
+    return fixedPoints(rounds);
   }
 
   /** The diff cut into parts, as the agents saw it: stored at creation, so their scores keep pointing at the same parts. */

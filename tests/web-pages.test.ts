@@ -7,7 +7,7 @@ import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
 import { requestHTML } from "../web/request.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
-import type { Agent, AgentResult, DiffLine, Evaluation, Finding, OwnerResponse, Part } from "../src/core/model.ts";
+import type { Agent, AgentResult, DiffLine, Evaluation, Finding, FixedPoint, OwnerResponse, Part, VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import type { FindingRef, Note } from "../src/core/scores.ts";
 
@@ -87,7 +87,7 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}, v
   }) as unknown as Evaluation;
 
 describe("the Review tab", () => {
-  const st = (over: Partial<ReviewState> = {}): ReviewState => ({ minor: false, contested: false, ...over });
+  const st = (over: Partial<ReviewState> = {}): ReviewState => ({ minor: false, contested: false, fixed: false, ...over });
   const point = (n: number, title: string) => ({ id: `1.a1.${n}`, evaluation: 1, criterion: "bugs", score: 3, title, detail: "Its detail.", where: "a.ts:2" });
   const response = (n: number, status: OwnerResponse["status"], contest: string | null): OwnerResponse => ({
     finding: `1.a1.${n}`, status, text: `Answer <${n}>`, point: point(n, `Point ${n}`), reason: "finding", contest,
@@ -132,6 +132,32 @@ describe("the Review tab", () => {
     expect(html).toContain("The reviewers did not agree: the owner answers again in the next round, unless you settle one when you ask for it (C1): refuse it (the owner fixes it) or accept it.");
     expect(html).not.toContain("Old point");
     expect(reviewHTML(e, st())).not.toContain("Point 3");
+  });
+
+  it("lists the points fixed over the rounds, folded, newest first, with how and the reviewers' verdicts", () => {
+    const fixedOne = (round: number, r: OwnerResponse, verdicts: VerdictRef[], acceptedByUser = false): FixedPoint => ({ round, evaluation: round, response: r as FixedPoint["response"], verdicts, acceptedByUser });
+    const acceptance: OwnerResponse = { ...response(4, "fixed", null), finding: "coverage:request", point: { ...point(4, "The verifications cover the request"), id: "coverage:request", criterion: "acceptance", score: 6 } };
+    const fixed = [
+      fixedOne(3, response(1, "other_fix", "C1"), []),
+      fixedOne(2, response(2, "fixed", null), [{ agent: "a1", verdict: "fixed", note: "Checked f(2)." }]),
+      fixedOne(2, acceptance, [{ agent: "a2", verdict: "fixed", note: "" }]),
+    ];
+    const e = evaluation([]);
+    // A first round has fixed nothing.
+    expect(reviewHTML(e, st())).not.toContain(">Fixed<");
+    const html = reviewHTML(e, st(), fixed);
+    expect(html).toContain('<span class="n m">3</span>fixed');
+    expect(html).toMatch(/<h2 class="mut">Fixed<\/h2><span class="mut">over the rounds, newest first · 3<\/span>/);
+    expect(html).not.toContain("Point 2");
+    const open = reviewHTML(e, st({ fixed: true }), fixed);
+    expect(open.indexOf("Point 1")).toBeLessThan(open.indexOf("Point 2"));
+    expect(open).toMatch(/round 3<\/span>.*Point 1.*not checked.*>Where<\/span><div>a\.ts:2<\/div>.*>Problem<\/span><div>Its detail\.<\/div>.*>Other fix<\/span><div>Answer &lt;1&gt;<\/div>/s);
+    expect(open).toMatch(/round 2<\/span>.*Point 2.*fix confirmed.*>Fixed<\/span><div>Answer &lt;2&gt;<\/div>.*>fix confirmed<\/span><div>Checked f\(2\)\.<\/div>/s);
+    expect(open).toMatch(/round 2<\/span>.*The verifications cover the request.*fix confirmed/s);
+    const accepted = reviewHTML(e, st({ fixed: true }), [fixedOne(2, response(1, "other_fix", "C1"), [{ agent: "a1", verdict: "not_fixed", note: "" }], true)]);
+    expect(accepted).toMatch(/Point 1.*accepted by the user<\/span><span class="tag bad">not fixed/s);
+    // The fixes show before the review has run too.
+    expect(reviewHTML({ id: 1, agents: [] } as unknown as Evaluation, st(), fixed)).toContain(">Fixed<");
   });
 
   it("groups identical reviewers in one line", () => {

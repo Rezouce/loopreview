@@ -362,6 +362,8 @@ export interface EvaluationView {
   commits: { sha: string; subject: string }[];
   /** The earlier evaluations of the same branch, whose analyses this one's agents received. */
   earlier: EvaluationSummary[];
+  /** The points fixed over the rounds that led to this one, newest round first. */
+  fixed: FixedPoint[];
 }
 
 export interface EvaluationSummary {
@@ -574,4 +576,22 @@ export interface PriorEvaluation {
   partNotes: { criterion: CriterionId; score: number; note: string; where: string }[];
   /** The agents' scores of the manifest's items. */
   items: { item: string; title: string; criterion: CriterionId; score: number; note: string }[];
+}
+
+export interface VerdictRef {
+  agent: string;
+  verdict: Verdict;
+  note: string;
+}
+
+/** A point the owner fixed in a round of the branch, and the verdicts of that round's reviewers on the fix. */
+export interface FixedPoint {
+  /** The round it was fixed in: 2 for the first round that answers points. */
+  round: number;
+  evaluation: number;
+  response: OwnerResponse & { status: Exclude<OwnerResponse["status"], "disputed"> };
+  /** None while no reviewer judged it. */
+  verdicts: VerdictRef[];
+  /** The user accepted its contestation, whatever the reviewers said. */
+  acceptedByUser: boolean;
 }
