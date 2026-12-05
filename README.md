@@ -109,6 +109,10 @@ When you ask for another round:
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
    Acceptance does not run again a verification that passed and did not change.
 
+You may also ask the owner to iterate until a score ("iterate until 9"): it runs the next rounds
+on its own, with the same reviewers, and stops when Acceptance and every criterion reach the
+score with no point to fix left, after 3 rounds, or when a dispute waits for you to settle it.
+
 ## What the owner provides: the manifest
 
 Code alone does not show everything there is to judge. Every evaluation needs a manifest from the

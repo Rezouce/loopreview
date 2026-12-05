@@ -19,7 +19,9 @@ It goes in rounds:
   not responsible for. Stop after each result.
 - **A next round only when the user asks for one** (step 7): you answer every point the previous
   round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
-  reviewers judge the answers and the code again. Then you show the result and stop again.
+  reviewers judge the answers and the code again. Then you show the result and stop again,
+  unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
+  (step 6).
 
 ## 1. Commit, then write the manifest
 
@@ -157,16 +159,18 @@ Left out: Tested (the project has no tests), UX and accessibility (nothing peopl
 - Before the list, look at the project and the change, and leave out each criterion that cannot
   find anything there: Tested when the project has no tests (no test files, no test command, no
   test step in its CI), Docs in sync when it has no documentation the change could touch,
-  UX and accessibility when the change touches nothing people see, Performance when no code runs on a
-  hot path or large data. Give the reason in the user's words, from what you found. When you are
-  not sure, keep the criterion in the list. A criterion left out is not evaluated unless the user
-  names it.
+  UX and accessibility when the change touches nothing people see, Performance when no code runs
+  on a hot path or large data. Give the reason in the user's words, from what you found. The size
+  of the change shapes your recommendation, never whether a criterion is left out: a small change
+  still has code to judge. When you are not sure, keep the criterion in the list. A criterion left
+  out is not evaluated unless the user names it.
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
   medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
   Offer the few that fit; the user may answer anything else.
 - Recommend, for the criteria you keep, from what each criterion's question asks and what the
-  change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor
-  adds `quality`, `architecture`, `approach` and `docs`; `security` for anything touching
+  change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
+  `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
+  `security` for anything touching
   input, auth, files, dependencies or the network; `performance` for code on a hot path or large
   data; `ux` for anything people see (a screen, a command's output, a message).
 - The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
@@ -229,7 +233,7 @@ To fix:
 - 9.a6.2 A short Git ref can change which criteria apply
 - 9.a1.1 lr show --json has no finding ids
 Contested: C1 (reviewer agrees), C2 (reviewer disagrees).
-Ask for another round when you want; you may settle a contestation in it: refuse it or accept it.
+Ask for another round when you want, or to iterate until a score; you may settle a contestation in it: refuse it or accept it.
 ```
 
 - The points to fix: the five worst at most, by id and title; the page has the others.
@@ -237,6 +241,15 @@ Ask for another round when you want; you may settle a contestation in it: refuse
   is closed; one they disagree with goes on to the next round, unless the user settles it.
 
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
+
+**When the user asks to iterate** until a score ("iterate until 9"): run next rounds (step 7)
+one after the other, without stopping between them, each with Acceptance and the same
+reviewers. Stop at the first of these, show the result (this step), and ask the user what to do
+next:
+
+- Acceptance and every criterion reach the score, and no point to fix is left;
+- 3 rounds are done;
+- a contestation the reviewers disagree with waits for the user to settle it.
 
 When the user asks for a new analysis that does not answer the previous round (a fresh start),
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
