@@ -1,6 +1,5 @@
 // The data of an evaluation, shared by the CLI, the server and the web UI (no Node imports here).
 
-
 /** An error lr explains to the user: printed as it is, with no stack. */
 export class LrError extends Error {}
 
@@ -588,6 +587,8 @@ export interface FixedPoint {
   round: number;
   evaluation: number;
   response: OwnerResponse & { status: Exclude<OwnerResponse["status"], "disputed"> };
-  /** None while no reviewer judged it. A "not_fixed" one stays when the user accepted the fix over it. */
+  /** None while no reviewer judged it. */
   verdicts: VerdictRef[];
+  /** The user accepted its contestation, whatever the reviewers said. */
+  acceptedByUser: boolean;
 }

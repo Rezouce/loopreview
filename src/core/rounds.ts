@@ -162,7 +162,7 @@ export function fixedPoints(rounds: Evaluation[]): FixedPoint[] {
       return (e.responses ?? []).flatMap((response): FixedPoint[] => {
         const vs = judged.get(response.finding) ?? [];
         if (response.status === "disputed" || stillOpen(response, vs, rulings)) return [];
-        return [{ round: i + 1, evaluation: e.id, response: { ...response, status: response.status }, verdicts: vs }];
+        return [{ round: i + 1, evaluation: e.id, response: { ...response, status: response.status }, verdicts: vs, acceptedByUser: !!response.contest && rulings.accepted.includes(response.contest) }];
       });
     })
     .sort((x, y) => y.round - x.round);

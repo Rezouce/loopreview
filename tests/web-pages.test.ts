@@ -135,7 +135,7 @@ describe("the Review tab", () => {
   });
 
   it("lists the points fixed over the rounds, folded, newest first, with how and the reviewers' verdicts", () => {
-    const fixedOne = (round: number, r: OwnerResponse, verdicts: VerdictRef[]): FixedPoint => ({ round, evaluation: round, response: r as FixedPoint["response"], verdicts });
+    const fixedOne = (round: number, r: OwnerResponse, verdicts: VerdictRef[], acceptedByUser = false): FixedPoint => ({ round, evaluation: round, response: r as FixedPoint["response"], verdicts, acceptedByUser });
     const acceptance: OwnerResponse = { ...response(4, "fixed", null), finding: "coverage:request", point: { ...point(4, "The verifications cover the request"), id: "coverage:request", criterion: "acceptance", score: 6 } };
     const fixed = [
       fixedOne(3, response(1, "other_fix", "C1"), []),
@@ -154,6 +154,8 @@ describe("the Review tab", () => {
     expect(open).toMatch(/round 3<\/span>.*Point 1.*not checked.*>Where<\/span><div>a\.ts:2<\/div>.*>Problem<\/span><div>Its detail\.<\/div>.*>Other fix<\/span><div>Answer &lt;1&gt;<\/div>/s);
     expect(open).toMatch(/round 2<\/span>.*Point 2.*fix confirmed.*>Fixed<\/span><div>Answer &lt;2&gt;<\/div>.*>fix confirmed<\/span><div>Checked f\(2\)\.<\/div>/s);
     expect(open).toMatch(/round 2<\/span>.*The verifications cover the request.*fix confirmed/s);
+    const accepted = reviewHTML(e, st({ fixed: true }), [fixedOne(2, response(1, "other_fix", "C1"), [{ agent: "a1", verdict: "not_fixed", note: "" }], true)]);
+    expect(accepted).toMatch(/Point 1.*accepted by the user<\/span><span class="tag bad">not fixed/s);
     // The fixes show before the review has run too.
     expect(reviewHTML({ id: 1, agents: [] } as unknown as Evaluation, st(), fixed)).toContain(">Fixed<");
   });

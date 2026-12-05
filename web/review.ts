@@ -52,8 +52,8 @@ const VERDICT: Record<Verdict, [string, string]> = {
 };
 
 /** An owner's response to a point, after a pill that says which, with the reviewers' verdicts on it. */
-function responseRow(r: OwnerResponse, judged: VerdictRef[], pill: string, owner: string, id: string): string {
-  const tags = judged.map((v) => `<span class="tag ${VERDICT[v.verdict][1]}">${VERDICT[v.verdict][0]}</span>`).join("") || `<span class="tag">not checked</span>`;
+function responseRow(r: OwnerResponse, judged: VerdictRef[], pill: string, owner: string, id: string, ruling = ""): string {
+  const tags = ruling + judged.map((v) => `<span class="tag ${VERDICT[v.verdict][1]}">${VERDICT[v.verdict][0]}</span>`).join("") || `<span class="tag">not checked</span>`;
   const notes = judged.map((v) => block(VERDICT[v.verdict][0], v.note)).join("");
   return `<details class="row2d" id="${esc(id)}" style="${scoreVar(r.point.score)}"><summary class="row2">${pill}${head(r.point, tags)}</summary>
     <div class="row2b">${block("Where", r.point.where)}${block("Problem", r.point.detail)}${block(owner, r.text)}${notes}</div></details>`;
@@ -64,7 +64,7 @@ const contestRow = (r: OwnerResponse, judged: VerdictRef[]) => responseRow(r, ju
 const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "Fixed", other_fix: "Other fix" };
 
 const fixedRow = (f: FixedPoint) =>
-  responseRow(f.response, f.verdicts, `<span class="pill k-ok">round ${f.round}</span>`, HOW_FIXED[f.response.status], `fixed-${f.evaluation}-${f.response.finding}`);
+  responseRow(f.response, f.verdicts, `<span class="pill k-ok">round ${f.round}</span>`, HOW_FIXED[f.response.status], `fixed-${f.evaluation}-${f.response.finding}`, f.acceptedByUser ? `<span class="tag ok">accepted by the user</span>` : "");
 
 /** A folded section: its title and count, and its rows once the reader shows them. */
 const folded = (title: string, hint: string, n: number, act: string, open: boolean, rows: string, lead = "") =>

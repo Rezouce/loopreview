@@ -182,14 +182,16 @@ export function agentsLine(e: Evaluation): string {
   return `${e.agents.length} ${e.agents.length === 1 ? "agent" : "agents"} (${[...groups].map(([how, n]) => (n > 1 ? `${how} ×${n}` : how)).join("; ")})${waiting ? `, ${waiting} still at work` : ""}`;
 }
 
+const criterionName = (e: Evaluation, c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
+
 const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "fixed as proposed", other_fix: "fixed another way" };
 
 /** A fixed point in a line: "round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a1)". */
 function fixedLine(e: Evaluation, f: FixedPoint): string {
   const p = f.response.point;
   const confirmed = f.verdicts.filter((v) => v.verdict === "fixed").map((v) => v.agent);
-  const verdict = f.verdicts.length > confirmed.length ? "accepted by the user" : confirmed.length ? `fix confirmed (${confirmed.join(", ")})` : "not checked";
-  return `round ${f.round} [${e.criteria.find((c) => c.id === p.criterion)?.name ?? p.criterion}] ${p.title}: ${HOW_FIXED[f.response.status]}, ${verdict}`;
+  const verdict = f.acceptedByUser ? "accepted by the user" : confirmed.length ? `fix confirmed (${confirmed.join(", ")})` : "not checked";
+  return `round ${f.round} [${criterionName(e, p.criterion)}] ${p.title}: ${HOW_FIXED[f.response.status]}, ${verdict}`;
 }
 
 /**
@@ -253,7 +255,7 @@ export function markdownSummary(e: Evaluation, fixed: FixedPoint[], fileOf: (nam
 
 function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
-  const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
+  const name = (c: CriterionId) => criterionName(e, c);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
   const notes = contextNotes(e);
   const judged = verdicts(e);

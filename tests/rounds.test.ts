@@ -332,7 +332,7 @@ describe("the points fixed over the rounds", () => {
       round(2, [otherFix("1.a1.1", "C1"), otherFix("1.a1.2", "C2")], judged("fixed", "1.a1.1").concat(judged("not_fixed", "1.a1.2"))),
       round(3, [], [], { declined: ["C1"], accepted: ["C2"] }),
     ];
-    expect(fixedPoints(rounds).map((f) => [f.response.finding, f.verdicts.map((v) => v.verdict)])).toEqual([["1.a1.2", ["not_fixed"]]]);
+    expect(fixedPoints(rounds).map((f) => [f.response.finding, f.verdicts.map((v) => v.verdict), f.acceptedByUser])).toEqual([["1.a1.2", ["not_fixed"], true]]);
     expect(fixedPoints(rounds.slice(0, 2)).map((f) => f.response.finding)).toEqual(["1.a1.1"]);
   });
 });
