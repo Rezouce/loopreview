@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { contextItems, upgradeManifest, validateManifest } from "../src/core/manifest.ts";
@@ -233,10 +233,15 @@ describe("an evaluation with a manifest", () => {
     expect(() => evals.submit(e.id, "a1", run([".lr-runs/list.txt"]))).toThrow(/media that is no image or video/);
     expect(() => evals.submit(e.id, "a1", run([".lr-runs/none.png"]))).toThrow(/gives a file that does not exist/);
     expect(() => evals.submit(e.id, "a1", run([join(repo.dir, "outside.png")]))).toThrow(/gives a file outside your checkout/);
+    // A screenshot carried from the previous round keeps its name: the new one takes the next free number.
+    const carried = join(evals.filesDir(e.id), "a1-run-1-list.png");
+    mkdirSync(dirname(carried), { recursive: true });
+    writeFileSync(carried, "carried");
     const done = evals.submit(e.id, "a1", run([".lr-runs/list.png"]));
     const stored = done.agents[0]!.result!.runs![0]!.media;
-    expect(stored).toEqual(["a1-run-1-list.png"]);
+    expect(stored).toEqual(["a1-run-2-list.png"]);
     expect(readFileSync(evals.file(e.id, stored[0]!), "utf8")).toBe("png");
+    expect(readFileSync(carried, "utf8")).toBe("carried");
   });
 
   it("refuses a result that scores an item twice, leaves a low score unexplained, or writes what the page reader cannot follow", () => {
