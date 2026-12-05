@@ -134,6 +134,15 @@ describe("lr", () => {
     expect((await lr("show", "9")).code).toBe(1);
   });
 
+  it("warns the user of a reviewer on a small model or a low reasoning level", async () => {
+    setUp();
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    await lr("prepare", "--manifest", "manifest.json");
+    const brief = await lr("brief", "1", "--agent", "claude:haiku@low=acceptance");
+    expect(brief.code).toBe(0);
+    expect(brief.out).toContain("Warning, tell the user: a1 (claude, haiku, reasoning low) runs on a small model or a low reasoning level.");
+  });
+
   it("prints no control character it was given, so that a reviewer's text cannot rewrite the terminal", async () => {
     expect(printable("a\u001b[2Jb\u0007\tc\r\n\u009b")).toBe("a[2Jb\tc\n");
     let err = "";
