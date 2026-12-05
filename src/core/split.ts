@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "./chunks.ts";
-import { pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
+import { hunkCoordinates, pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
 import { LrError } from "./model.ts";
@@ -31,8 +31,6 @@ export interface Changes {
   changes: Change[];
   sections: FileSection[];
 }
-
-const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/;
 
 function parsePatchSections(raw: string): { header: string[]; body: string[] }[] {
   return raw
@@ -67,11 +65,11 @@ function fileName(header: string[]): string {
 }
 
 function headLineSpan(lines: string[]): Change["headLines"] {
-  const headers = lines.map((l) => HUNK_HEADER.exec(l)).filter((m) => m !== null);
+  const headers = lines.map(hunkCoordinates).filter((h) => h !== null);
   if (!headers.length) return null;
-  const firstHeadLine = +headers[0]![1]!;
+  const firstHeadLine = headers[0]!.newStart;
   const last = headers.at(-1)!;
-  const lastHeadLine = +last[1]! + (last[2] === undefined ? 1 : +last[2]) - 1;
+  const lastHeadLine = last.newStart + last.newCount - 1;
   return { start: firstHeadLine, end: Math.max(firstHeadLine, lastHeadLine) };
 }
 
@@ -112,7 +110,7 @@ export function listChanges(root: string, base: string, head: string): Changes {
   const mergeBaseSha = g.pickBase(root, g.resolveBase(root, base), headSha)?.sha;
   if (!mergeBaseSha) throw new LrError(`${head} has no common history with ${base}.`);
   const raw = g
-    .gitBytes(root, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--binary", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U3", mergeBaseSha, headSha])
+    .gitBytes(root, ["diff", ...g.DIFF_OPTIONS, "--binary", "--src-prefix=a/", "--dst-prefix=b/", mergeBaseSha, headSha])
     .toString(BYTES);
   let n = 0;
   const sections = parsePatchSections(raw).map(({ header, body }): FileSection => {
@@ -422,7 +420,7 @@ function checkedLinks(split: Split, links: string[]): Map<string, string> {
     if (!parts) throw new LrError(`Invalid --link "${link}": expected BRANCH=URL.`);
     const { branch, url } = parts as { branch: string; url: string };
     if (!split.chunks.some((c) => c.branch === branch)) throw new LrError(`No chunk on the branch ${branch}: ${split.chunks.map((c) => c.branch).join(", ")}.`);
-    if (!isWebUrl(url)) throw new LrError(`Invalid --link "${link}": the pull request must be an http or https address.`);
+    if (!isWebUrl(url)) throw new LrError(`Invalid --link for ${branch}: the pull request must be an http or https address, with no user name or password in it.`);
     urls.set(branch, url);
   }
   return urls;

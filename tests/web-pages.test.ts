@@ -315,6 +315,7 @@ describe("the Split tab", () => {
 
   it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {
     const html = splitHTML(page(split));
+    expect(html).toContain('<span class="mono">split/one</span> → <span class="mono">main</span> · <span class="plus">+2</span> <span class="minus">−0</span>');
     expect(html).toContain("The branch is split into 3 pull requests, each reviewable on its own. One comes after another");
     expect(html).toContain('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noopener">#7</a>');
     expect(html).toContain('<a href="https://gitlab.example/o/r/-/merge_requests/8" target="_blank" rel="noopener">#8</a>');

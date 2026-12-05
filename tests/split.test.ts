@@ -251,9 +251,10 @@ describe("lr split", () => {
     expect(linked.out).toContain("split/ui  https://github.com/o/r/pull/13");
     expect(readPageData(readFileSync(pageFile, "utf8")).split!.chunks[1]!.pullRequestUrl).toBe("https://github.com/o/r/pull/13");
 
-    for (const bad of ["split/ui=", "split/ui=javascript:alert(1)", "split/ui=file:///etc/passwd"]) {
+    for (const bad of ["split/ui=", "split/ui=javascript:alert(1)", "split/ui=file:///etc/passwd", "split/ui=https://me:s3cret@github.com/o/r/pull/13"]) {
       const refused = await lr("split", "--link", "split/parser=https://github.com/o/r/pull/99", "--link", bad);
-      expect(refused.err).toContain("must be an http or https address");
+      expect(refused.err).toContain("must be an http or https address, with no user name or password in it");
+      expect(refused.err).not.toContain("s3cret");
     }
     expect(readPageData(readFileSync(pageFile, "utf8")).split!.chunks.map((c) => c.pullRequestUrl)).toEqual(["https://github.com/o/r/pull/12", "https://github.com/o/r/pull/13"]);
 
@@ -350,6 +351,48 @@ describe("lr split", () => {
     const otherCase = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "MAIN", title: "All", changes: ids }]), "--force");
     expect(otherCase.err).toContain("Chunk MAIN would replace main, the branch split or its base");
     expect(repo.git("rev-parse", "main").trim()).toBe(mainSha);
+  });
+
+  it("protects the base named by an abbreviated ref", async () => {
+    setUp();
+    const mainSha = repo.git("rev-parse", "main").trim();
+    const { changes: all, headSha } = await changes();
+    const refused = await lr("split", "--base", "heads/main", "--plan", writePlan(headSha, [{ branch: "main", title: "All", changes: all.map((c) => c.id) }]), "--force");
+    expect(refused.err).toContain("would replace main, the branch split or its base");
+    expect(repo.git("rev-parse", "main").trim()).toBe(mainSha);
+  });
+
+  it("starts the chunks from the merge base when the base has moved on", async () => {
+    setUp();
+    const mergeBase = repo.git("merge-base", "main", "feature").trim();
+    repo.git("checkout", "-q", "main");
+    repo.write("later-on-main.txt", "main moved on\n");
+    repo.commit("Main moves on");
+    repo.git("checkout", "-q", "feature");
+    const { changes: all, headSha } = await changes();
+    expect(all.some((c) => c.file === "later-on-main.txt")).toBe(false);
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "All", changes: all.map((c) => c.id) }]))).code).toBe(0);
+    expect(repo.git("rev-parse", "a^").trim()).toBe(mergeBase);
+    expect(treeOf("a")).toBe(treeOf("feature"));
+  });
+
+  it("runs none of the user's diff programs or text conversions", async () => {
+    setUp();
+    const program = join(home, "diff-program.sh");
+    const marker = join(home, "diff-ran").replace(/\\/g, "/");
+    writeFileSync(program, `#!/bin/sh\necho ran >> "${marker}"\ncat "$1"\n`);
+    chmodSync(program, 0o755);
+    repo.git("config", "diff.external", program.replace(/\\/g, "/"));
+    repo.git("config", "diff.shout.textconv", program.replace(/\\/g, "/"));
+    writeFileSync(join(repo.dir, ".git", "info", "attributes"), "*.ts diff=shout\n");
+    repo.git("diff", "main", "feature", "--", "src/shared.ts");
+    expect(existsSync(marker)).toBe(true);
+    rmSync(marker);
+
+    const { changes: all, headSha } = await changes();
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "All", changes: all.map((c) => c.id) }]))).code).toBe(0);
+    expect(existsSync(marker)).toBe(false);
+    expect(treeOf("a")).toBe(treeOf("feature"));
   });
 
   it("runs no file system monitor of the repository on its own index", async () => {

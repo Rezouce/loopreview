@@ -50,11 +50,11 @@ export function chunksDepthFirst(split: Split): { chunk: SplitChunk; depth: numb
 
 export const pullRequestNumber = (url: string) => /\/(?:pull|merge_requests)\/(\d+)/.exec(url)?.[1] ?? null;
 
-/** Only http and https: a link the page and the descriptions show must not run anything. */
+/** Only http and https, with no user name or password: a link the page and the descriptions show must not run anything nor give a secret away. */
 export function isWebUrl(url: string): boolean {
   try {
     const parsed = new URL(url);
-    return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname !== "";
+    return (parsed.protocol === "https:" || parsed.protocol === "http:") && parsed.hostname !== "" && !parsed.username && !parsed.password;
   } catch {
     return false;
   }

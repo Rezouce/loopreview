@@ -41,10 +41,7 @@ export function git(cwd: string, args: string[], options: GitOptions = {}): stri
   return gitBytes(cwd, args, options).toString("utf8");
 }
 
-/**
- * Runs no program of the repository's config, its hooks or its file system monitor: LoopReview's
- * own checkouts, indexes and commits are not the user's.
- */
+/** Runs neither the repository's hooks nor its file system monitor: LoopReview's own checkouts, indexes and commits are not the user's. */
 export const NO_HOOKS = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "-c", "core.fsmonitor=false"];
 
 function tryGit(cwd: string, args: string[]): string | null {
@@ -132,7 +129,7 @@ export function resolveBase(cwd: string, base: string): string {
  * for a tag or a commit.
  */
 export function localBranchOf(cwd: string, base: string): string | null {
-  const named = resolveBase(cwd, base);
+  const named = tryGit(cwd, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", base])?.trim() || resolveBase(cwd, base);
   const ref = named.startsWith("refs/") ? (symbolicTarget(cwd, named) ?? named) : named;
   if (ref.startsWith("refs/heads/")) return ref.slice("refs/heads/".length);
   if (!ref.startsWith("refs/remotes/")) return null;
@@ -181,8 +178,11 @@ export function userName(cwd: string): string {
   return tryGit(cwd, ["config", "user.name"])?.trim() || userInfo().username;
 }
 
+/** The diff as git writes it by default, whatever the user's diff programs and text conversions. */
+export const DIFF_OPTIONS = ["--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--find-renames", "-U3"];
+
 export function diff(cwd: string, from: string, to: string): string {
-  return git(cwd, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--full-index", "--find-renames", "-U3", from, to]);
+  return git(cwd, ["diff", ...DIFF_OPTIONS, from, to]);
 }
 
 export function commitsBetween(cwd: string, from: string, to: string): { sha: string; subject: string }[] {

@@ -2,6 +2,20 @@ import type { FileDiff, Hunk } from "./model.ts";
 
 const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$/;
 
+export interface HunkCoordinates {
+  oldStart: number;
+  oldCount: number;
+  newStart: number;
+  newCount: number;
+  header: string;
+}
+
+export function hunkCoordinates(line: string): HunkCoordinates | null {
+  const m = line.startsWith("@@") ? HUNK.exec(line) : null;
+  if (!m) return null;
+  return { oldStart: +m[1]!, oldCount: m[2] === undefined ? 1 : +m[2], newStart: +m[3]!, newCount: m[4] === undefined ? 1 : +m[4], header: m[5] ?? "" };
+}
+
 /** A path as git prints it: unquoted, its escapes and octal UTF-8 bytes decoded. */
 export function unquote(p: string): string {
   p = p.replace(/\t$/, "");
@@ -54,16 +68,9 @@ export function parseDiff(text: string): FileDiff[] {
       continue;
     }
     if (!f) continue;
-    const hm = L.startsWith("@@") ? HUNK.exec(L) : null;
-    if (hm) {
-      h = {
-        oldStart: +hm[1]!,
-        oldCount: hm[2] === undefined ? 1 : +hm[2],
-        newStart: +hm[3]!,
-        newCount: hm[4] === undefined ? 1 : +hm[4],
-        header: hm[5] ?? "",
-        lines: [],
-      };
+    const hc = hunkCoordinates(L);
+    if (hc) {
+      h = { ...hc, lines: [] };
       f.hunks.push(h);
       o = h.oldStart;
       n = h.newStart;
