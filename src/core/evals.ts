@@ -99,7 +99,8 @@ export interface Reviewer {
 
 const WAITING: AgentRun = { status: "waiting", submittedAt: null, result: null };
 
-function writeJson(file: string, data: unknown, exclusive = false) {
+/** Writes JSON atomically: readers never see half a file, and two writers never share a temporary file. */
+export function writeJson(file: string, data: unknown, exclusive = false) {
   const tmp = `${file}.${randomUUID()}.tmp`;
   writeFileSync(tmp, JSON.stringify(data, null, 1));
   if (exclusive) {
