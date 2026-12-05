@@ -33,7 +33,9 @@ not seen the code and reads the page in a minute:
   prompt, kept short, with its `link` when there is one, and a `media` picture when one came
   with it (a mockup). Not what the branch ended up doing, and not the history of the
   conversation.
-- `language`: the language the user writes in this thread ("French"): the reviewers write in it.
+- `language`: the language the user writes in this thread ("French"). Write the manifest's
+  sentences in it (deviations, verifications, notes, responses), and the reviewers write in it too.
+  The commands, code and file names in `how` stay as they are.
 - `deviations` (required, an empty list when there is none): each place where the change does
   not do what the request asks, or does more. `what` says it in one sentence; `why` gives the
   reason the reviewer will weigh (the request was wrong, a better way, what the user agreed).
