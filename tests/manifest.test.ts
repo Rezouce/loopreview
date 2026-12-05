@@ -180,11 +180,11 @@ describe("an evaluation with a manifest", () => {
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
     expect(e.intent).toBe("Double f, and keep negative numbers negative. (https://tracker.example/ABC-1)");
-    expect(e.manifest!.media[0]!.after).toBe("1-shot.png");
-    expect(e.manifest!.files[0]!.path).toBe("2-spec.txt");
+    expect(e.manifest!.media[0]!.after).toBe("shot.png");
+    expect(e.manifest!.files[0]!.path).toBe("spec.txt");
     // A verification's own files are stored too, and given to Acceptance with the verification.
-    expect(e.manifest!.verifications[0]!.files).toEqual(["3-run.sh"]);
-    expect(readFileSync(evals.file(e.id, "2-spec.txt"), "utf8")).toBe("The spec.");
+    expect(e.manifest!.verifications[0]!.files).toEqual(["run.sh"]);
+    expect(readFileSync(evals.file(e.id, "spec.txt"), "utf8")).toBe("The spec.");
     expect(() => evals.file(e.id, "../spec.json")).toThrow(/not found/);
 
     const { prompts, checkouts } = review(evals, e.id);
@@ -192,7 +192,7 @@ describe("an evaluation with a manifest", () => {
     const acceptance = prompts[0]!;
     const other = prompts[1]!;
     expect(checkouts[0]).not.toBe(checkouts[1]);
-    expect(acceptance).toContain(join(evals.filesDir(e.id), "1-shot.png"));
+    expect(acceptance).toContain(join(evals.filesDir(e.id), "shot.png"));
     expect(acceptance).toContain("## What the owner provides besides the code");
     expect(acceptance).toContain("## How to run the verifications");
     expect(acceptance).toContain("Running the owner's verifications is your job");
@@ -200,8 +200,8 @@ describe("an evaluation with a manifest", () => {
     expect(other).toContain("You may run the branch's code in your checkout");
     for (const p of [acceptance, other]) expect(p).toContain("change nothing outside your checkout, and do not commit or push.");
     expect(acceptance).toContain("node a \"a\" [unchanged, decision]");
-    expect(acceptance).toContain(join(evals.filesDir(e.id), "2-spec.txt"));
-    expect(acceptance).toContain(`Its files: ${join(evals.filesDir(e.id), "3-run.sh")}`);
+    expect(acceptance).toContain(join(evals.filesDir(e.id), "spec.txt"));
+    expect(acceptance).toContain(`Its files (where How names the path on the left, use the copy on the right):\n  - run.sh → ${join(evals.filesDir(e.id), "run.sh")}`);
     expect(acceptance).toContain("`context`: a score for each item of the owner's below");
     expect(acceptance).toContain("- `runs`: one entry per verification (t, v2):");
     for (const item of ["diagram:flow", "note:n1", "file:f1"]) expect(other).toContain(` → ${item}\n`);
@@ -215,6 +215,27 @@ describe("an evaluation with a manifest", () => {
       { verification: "v2", result: "pass", output: "Ran v2.", media: [] },
     ]);
     expect(done.agents[1]!.result!.runs).toEqual([]);
+  });
+
+  it("keeps the names of the files it copies, numbers only a name already taken, and tells Acceptance which copy each given path is", () => {
+    repo = featureRepo();
+    repo.write("checks/check-prepare.mjs", "one");
+    repo.write("other/check-prepare.mjs", "two");
+    repo.write("more/Check-Prepare.mjs", "three");
+    const evals = new Evals(repo.dir);
+    const manifest = {
+      ...ONE,
+      verifications: [{ shows: "It prepares", how: "node checks/check-prepare.mjs && node other/check-prepare.mjs", expect: "Both print ok", files: ["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"] }],
+    };
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest, manifestDir: repo.dir });
+    const v = e.manifest!.verifications[0]!;
+    expect(v.files).toEqual(["check-prepare.mjs", "check-prepare-2.mjs", "Check-Prepare-3.mjs"]);
+    expect(v.sources).toEqual(["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"]);
+    expect(readFileSync(evals.file(e.id, "check-prepare-2.mjs"), "utf8")).toBe("two");
+    const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
+    const prompt = readFileSync(r!.prompt, "utf8");
+    expect(prompt).toContain(`  - checks/check-prepare.mjs → ${join(evals.filesDir(e.id), "check-prepare.mjs")}`);
+    expect(prompt).toContain(`  - other/check-prepare.mjs → ${join(evals.filesDir(e.id), "check-prepare-2.mjs")}`);
   });
 
   it("takes the screenshots Acceptance took in its checkout, and only those", () => {

@@ -12,6 +12,7 @@ import {
   type EvaluationSpec,
   type Finding,
   type Manifest,
+  type ManifestVerification,
   type OwnerResponse,
   type ResponseVerdict,
   type SettledPoint,
@@ -74,6 +75,16 @@ export function resultSchema(criteria: CriterionId[]) {
 
 const indent = (text: string, pad = "  ") => text.split("\n").map((l) => pad + l).join("\n");
 const block = (text: string) => (text ? `\n${indent(text.includes("\n") ? "```\n" + text + "\n```" : text)}` : "");
+/**
+ * A verification's files, copied into the evaluation: each with the path the manifest gave, so
+ * that a step naming that path is run with the copy.
+ */
+function verificationFiles(v: ManifestVerification, at: (name: string) => string): string {
+  if (!v.files.length) return "";
+  if (!v.sources) return `\n  Its files: ${v.files.map(at).join(", ")}`;
+  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.sources![i] ?? f} → ${at(f)}`).join("\n")}`;
+}
+
 /** The manifest as the agents read it: every item with the id they score it by, files as absolute paths. */
 export function renderManifest(m: Manifest, filesDir: string): string {
   const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
@@ -87,7 +98,7 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   );
   section(
     "How to check that the change works (coverage:request is whether they are enough)",
-    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${v.files.length ? `\n  Its files: ${v.files.map(at).join(", ")}` : ""}`),
+    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${verificationFiles(v, at)}`),
   );
   section(
     "Screenshots and videos (open the images to look at them)",

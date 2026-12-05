@@ -250,12 +250,11 @@ export class Evals {
     const prev = this.get(previous);
     if (prev.headSha !== headSha || !prev.manifest) return [];
     const runs = acceptanceRuns(prev);
-    // Unchanged: the same text, and files of the same name and content (stored under a number that differs from round to round).
-    const named = (stored: string) => stored.replace(/^\d+-/, "");
+    // Unchanged: the same text, and files of the same name and content.
     const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
     const same = (a: ManifestVerification, b: ManifestVerification) =>
       a.shows === b.shows && a.how === b.how && a.expect === b.expect &&
-      a.files.length === b.files.length && a.files.every((f, i) => named(f) === named(b.files[i]!) && content(previous, f) === content(id, b.files[i]!));
+      a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] &&content(previous, f) === content(id, b.files[i]!));
     return m.verifications.flatMap((v) => {
       const before = prev.manifest!.verifications.find((x) => x.id === v.id);
       const run = runs.get(v.id);
@@ -298,15 +297,23 @@ ${formatIssues(issues)}`);
   private storeManifest(id: number, m: Manifest, sources: Map<string, Attachment>): Manifest {
     const dir = this.filesDir(id);
     const names = new Map<string, string>();
-    let n = 0;
+    // Each file keeps its own name, so that a verification's steps that name it still point at it;
+    // only a name already taken (case aside, as on Windows) gets a number: run.sh, run-2.sh.
+    const taken = new Set<string>();
     for (const [p, file] of sources) {
       const safe = basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
-      const name = `${++n}-${safe}`;
+      const dot = safe.lastIndexOf(".");
+      const [stem, ext] = dot > 0 ? [safe.slice(0, dot), safe.slice(dot)] : [safe, ""];
+      let name = safe;
+      for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${stem}-${n}${ext}`;
+      taken.add(name.toLowerCase());
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, name), readAttachment(file));
       names.set(p, name);
     }
-    return mapPaths(m, (p) => names.get(p) ?? p);
+    const stored = mapPaths(m, (p) => names.get(p) ?? p);
+    // Acceptance reads the steps as the owner wrote them: it is told which copy each path they name is.
+    return { ...stored, verifications: stored.verifications.map((v, i) => (v.files.length ? { ...v, sources: m.verifications[i]!.files } : v)) };
   }
 
   filesDir = (id: number) => join(this.evalDir(id), "files");
