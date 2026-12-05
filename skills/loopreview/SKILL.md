@@ -201,8 +201,7 @@ handed in, run `lr show`. It prints:
   round 2, with them, your fixes the reviewers did not accept;
 - the minor findings;
 - from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
-- from round 2: the points fixed over the rounds, newest first, with the reviewers' verdicts
-  (`lr show --markdown` lists them too, for the pull request);
+- from round 2: the points fixed over the rounds, newest first, with the reviewers' verdicts;
 - the page.
 
 A reviewer that stopped without handing in: `lr brief` gets the reviewers still waiting
@@ -272,5 +271,7 @@ closed.
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
 Create the pull request only when the user asks (or as the project's workflow says). Its
-description starts from `lr show --markdown`: the request, Acceptance's verdict, the
-deviations, the verifications with their runs, the review, and the screenshots to upload.
+description starts from `lr show --markdown`: the request with its link, the deviations and
+why, each verification with its result, and the screenshots to upload. Add what changed. Add no
+section about the evaluation (scores, findings, fixes over the rounds, evaluation numbers,
+reviewers): it helped decide to open the pull request, and tells its reader nothing.

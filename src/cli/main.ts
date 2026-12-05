@@ -75,7 +75,8 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
                               and each verification's run, then the review: the points to fix,
                               worst first, each with its id and fix, the minor findings, and the
                               contestations with the reviewers' verdicts.
-                              --markdown: as a pull request description, with the screenshots' paths.
+                              --markdown: a pull request's description, without the evaluation: the
+                              request, the deviations, the verifications and the screenshots' paths.
 
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
@@ -195,60 +196,25 @@ function fixedLine(e: Evaluation, f: FixedPoint): string {
 }
 
 /**
- * The evaluation as a pull request description: the request, Acceptance's verdict, the
- * deviations, the verifications with their runs, the detailed review, what the rounds fixed, and
- * the screenshots to upload.
+ * A pull request's description, for its reader: the request, the deviations, the verifications
+ * with their runs and the screenshots to upload. Nothing about the evaluation itself.
  */
-export function markdownSummary(e: Evaluation, fixed: FixedPoint[], fileOf: (name: string) => string): string {
+export function markdownSummary(e: Evaluation, fileOf: (name: string) => string): string {
   const m = e.manifest;
-  const scores = overall(e);
-  const notes = contextNotes(e);
-  const low = (item: string) => {
-    const v = (notes.get(item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
-    const s = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
-    return s !== undefined && s < MAX_SCORE ? ` (Acceptance ${s}/10: ${v.map((n) => n.note).filter(Boolean).join(" ")})` : "";
-  };
-  const out: string[] = [];
-  if (m) {
-    out.push(m.request.text.split("\n").map((l) => `> ${l}`).join("\n") + (m.request.link ? `\n>\n> ${m.request.link}` : ""));
-  }
-  const acc = scores[ACCEPTANCE];
-  if (acc !== undefined) out.push(`**Acceptance: ${acc}/10.** ${criterionSummary(e, ACCEPTANCE) ?? ""}`.trim());
-  if (m?.deviations.length) {
-    const toConfirm = unconfirmed(e);
+  if (!m) return "";
+  const out = [m.request.text.split("\n").map((l) => `> ${l}`).join("\n") + (m.request.link ? `\n>\n> ${m.request.link}` : "")];
+  if (m.deviations.length) {
     out.push(
       "### Where the change departs from the request\n\n" +
-        m.deviations
-          .map((d) => {
-            const lines = [`- **${d.what}**: ${d.why}${toConfirm.has(d.id) ? " (to confirm: no evidence that the requester agreed)" : low(`deviation:${d.id}`)}`];
-            if (d.agreed) lines.push(`  Agreed: ${d.agreed}`);
-            return lines.join("\n");
-          })
-          .join("\n"),
+        m.deviations.map((d) => `- **${d.what}**: ${d.why}${d.agreed ? `\n  Agreed: ${d.agreed}` : ""}`).join("\n"),
     );
   }
   const runs = acceptanceRuns(e);
   const mark = { pass: "✅", fail: "❌", not_run: "⏸️" } as const;
-  if (m?.verifications.length) {
-    out.push(
-      "### Verifications\n\n" +
-        m.verifications.map((v) => `- ${runs.get(v.id) ? mark[runs.get(v.id)!.result] : "⏳"} ${v.shows}${low(`verification:${v.id}`)}`).join("\n") +
-        (low("coverage:request") ? `\n\nCoverage${low("coverage:request")}` : ""),
-    );
+  if (m.verifications.length) {
+    out.push("### Verifications\n\n" + m.verifications.map((v) => `- ${runs.get(v.id) ? mark[runs.get(v.id)!.result] : "⏳"} ${v.shows}`).join("\n"));
   }
-  const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.status === "done" && a.criteria.includes(c.id)));
-  if (asked.length) {
-    const { toFix, minor, contested } = reviewPoints(e);
-    out.push(
-      "### Review\n\n| Criterion | Score | Summary |\n| --- | --- | --- |\n" +
-        asked.map((c) => `| ${c.name} | ${scores[c.id] ?? "–"}/10 | ${(criterionSummary(e, c.id) ?? "").replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|")} |`).join("\n") +
-        `\n\n${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}` +
-        toFix.map((f) => `\n- ${f.score}/10 ${f.title}`).join(""),
-    );
-  }
-  if (fixed.length)
-    out.push(`### Fixed over the rounds\n\n${fixed.map((f) => `- ${f.response.point.score}/10 ${fixedLine(e, f)}\n  ${f.response.text.replace(/\s*\n\s*/g, " ")}`).join("\n")}`);
-  const shots = (m?.verifications ?? []).flatMap((v) => (runs.get(v.id)?.media ?? []).map((name) => `- ${v.shows}: ${fileOf(name)}`));
+  const shots = m.verifications.flatMap((v) => (runs.get(v.id)?.media ?? []).map((name) => `- ${v.shows}: ${fileOf(name)}`));
   if (shots.length) out.push(`### Screenshots\n\n${shots.join("\n")}`);
   return out.join("\n\n") + "\n";
 }
@@ -594,7 +560,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         // The findings with their ids, which a next round's responses name.
         const fixed = evals.fixed(e);
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e), fixed }, null, 1) + "\n");
-        else if (values.markdown) io.out(markdownSummary(e, fixed, (name) => evals.file(id, name)));
+        else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
         else printEval(e, fixed, again, path, io.out);
         return 0;
       }

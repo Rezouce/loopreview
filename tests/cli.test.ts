@@ -133,13 +133,8 @@ describe("lr", () => {
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ acceptance: 10, bugs: 3, security: 10 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
-    // As a pull request description: the request, Acceptance, the verifications and the review.
     const md = (await lr("show", "1", "--markdown")).out;
-    expect(md).toContain("> Double f.\n\n**Acceptance: 10/10.** Summary of acceptance.\n");
-    expect(md).toContain("### Verifications\n\n- ✅ f of 2 gives 4 (Acceptance 6/10: Checked verification doubles.)\n\nCoverage (Acceptance 6/10: Checked coverage request.)");
-    expect(md).toContain("| No new bugs | 3/10 | Summary of bugs. |");
-    expect(md).toContain(" | 10/10 | Safe \\| no input. |");
-    expect(md).toContain("1 to fix · 0 minor\n- 2/10 Wrong factor");
+    expect(md).toBe("> Double f.\n\n### Verifications\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
   });
 
