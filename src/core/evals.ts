@@ -3,7 +3,7 @@
 // at the same time never write the same file.
 
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
@@ -24,6 +24,7 @@ import {
   type EvaluationSpec,
   type EvaluationView,
   type Manifest,
+  type ManifestVerification,
   type PriorEvaluation,
   type RunnerId,
   type VerificationRun,
@@ -31,7 +32,7 @@ import {
 import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
 import { branchName, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
-import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
+import { acceptanceRuns, contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
 export interface NewAgent {
@@ -230,10 +231,34 @@ export class Evals {
       ...round,
       ...(input.fresh ? { fresh: true } : {}),
     };
+    const carried = input.fresh ? [] : this.carryRuns(id, headSha, spec.manifest!, round.previous ?? null);
+    if (carried.length) spec.carried = carried;
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
     writeJson(join(this.evalDir(id), "spec.json"), spec);
     return this.get(id);
+  }
+
+  /**
+   * The verifications Acceptance need not run again: those that passed in the previous round, on
+   * this same commit, and that the owner did not change since. Their screenshots come along.
+   */
+  private carryRuns(id: number, headSha: string, m: Manifest, previous: number | null): VerificationRun[] {
+    if (previous === null) return [];
+    const prev = this.get(previous);
+    if (prev.headSha !== headSha || !prev.manifest) return [];
+    const runs = acceptanceRuns(prev);
+    const same = (a: ManifestVerification, b: ManifestVerification) => a.shows === b.shows && a.how === b.how && a.expect === b.expect;
+    return m.verifications.flatMap((v) => {
+      const before = prev.manifest!.verifications.find((x) => x.id === v.id);
+      const run = runs.get(v.id);
+      if (!before || !same(before, v) || run?.result !== "pass") return [];
+      for (const name of run.media) {
+        mkdirSync(this.filesDir(id), { recursive: true });
+        copyFileSync(join(this.filesDir(previous), name), join(this.filesDir(id), name));
+      }
+      return [run];
+    });
   }
 
   private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
@@ -441,7 +466,7 @@ ${formatIssues(issues)}`);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const missing = missingScores(result, ids, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
+    const missing = missingScores(result, ids, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification));
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {

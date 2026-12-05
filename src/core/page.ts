@@ -13,6 +13,7 @@ import { extOf, IMAGE_EXT } from "./manifest.ts";
 import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
+import { acceptanceRuns } from "./scores.ts";
 
 /** What the page script reads from the page. */
 export interface PageData {
@@ -135,7 +136,7 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
     const data: PageData = { project, view, writtenAt: new Date().toISOString() };
     const withoutImages = pageHTML(data, assets);
     const budget = Math.max(0, PREVIEW_BUDGET - Buffer.byteLength(withoutImages));
-    const runs = view.evaluation.agents.flatMap((a) => a.result?.runs?.flatMap((r) => r.media) ?? []);
+    const runs = [...acceptanceRuns(view.evaluation).values()].flatMap((r) => r.media);
     const images = inlineImages(view.evaluation.manifest, evals.filesDir(id), budget, runs);
     const names = Object.keys(images);
     let html = names.length ? pageHTML({ ...data, images }, assets) : withoutImages;

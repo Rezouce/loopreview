@@ -86,7 +86,8 @@ export function fakeResult(
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
     verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged point ${finding.split(/[.:]/).pop()}.` })),
     runs: runsAsked(prompt).map((verification) => ({ verification, result: "pass", output: `Ran ${verification}.`, media: [] })),
-    requirements: runsAsked(prompt).map((verification) => ({ asks: `It does what ${verification} shows`, verification, shown: true, note: "" })),
+    requirements: [...prompt.matchAll(/^  - acceptance → verification:(.+)$/gm)].map(([, verification]) => ({ asks: `It does what ${verification} shows`, verification, shown: true, note: "" })),
+    unconfirmed: [],
   } satisfies Record<keyof AgentResult, unknown>;
 }
 

@@ -100,7 +100,8 @@ When you ask for another round:
    point has no response.
 4. The reviewers judge each response of their criteria (the fix holds or not; they agree with
    the dispute or not) and the code again. The page shows each point with the owner's response
-   and their verdict, and numbers the disputes C1, C2… for you to settle in your next request.
+   and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
+   Acceptance does not run again a verification that passed and did not change.
 
 ## What the owner provides: the manifest
 

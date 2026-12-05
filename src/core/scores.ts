@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict } from "./model.ts";
+import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
 /** At or above it, a part reads as fine, and a finding is minor. */
@@ -72,6 +72,13 @@ const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null
 
 /** Acceptance's agents, and the reviewers of the other criteria (the detailed review). */
 export const acceptanceAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(ACCEPTANCE));
+
+/** Acceptance's run of each verification: its own, or the one carried from the previous round on the same commit. */
+export const acceptanceRuns = (e: Evaluation): Map<string, VerificationRun> =>
+  new Map([...(e.carried ?? []), ...acceptanceAgents(e).flatMap((a) => a.result?.runs ?? [])].map((r) => [r.verification, r] as const));
+
+/** The deviations Acceptance left to the user: their reason rests on an agreement it could not check. */
+export const unconfirmed = (e: Evaluation): Set<string> => new Set(acceptanceAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
 export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(ACCEPTANCE));
 
 /** Where Acceptance is: not run, at work, or done. */

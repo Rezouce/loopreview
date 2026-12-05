@@ -5,8 +5,8 @@
 import type { ManifestVerification, VerificationRun } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
-import { acceptanceStatus, ALL_CRITERIA, contextNotes, MAX_SCORE, overall, partScore, verdicts } from "../src/core/scores.ts";
-import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, type ManifestView } from "./manifest.ts";
+import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, overall, partScore, verdicts } from "../src/core/scores.ts";
+import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, esc } from "./util.ts";
 
@@ -36,8 +36,15 @@ function requestCard(data: PageData, v: ManifestView): string {
 function doneCard(data: PageData, v: ManifestView): string {
   const m = data.view.evaluation.manifest;
   if (!m) return "";
+  // A deviation that rests on an agreement Acceptance could not check waits for the user: it is not scored.
+  const toConfirm = unconfirmed(data.view.evaluation);
+  const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${rich(text)}</div></div>`;
   const body = m.deviations.length
-    ? m.deviations.map((d) => item(v, `deviation:${d.id}`, d.what, "", `<div class="crow"><span class="lk">Why</span><div>${rich(d.why)}</div></div>`)).join("")
+    ? m.deviations
+        .map((d) =>
+          item(v, `deviation:${d.id}`, d.what, toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "", `${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`),
+        )
+        .join("")
     : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no deviation.</p>`;
   return `<section class="card"><div class="sect">What was done</div>${body}</section>`;
 }
@@ -67,7 +74,7 @@ function verificationsCard(data: PageData, v: ManifestView): string {
   const m = e.manifest;
   if (!m?.verifications.length)
     return `<section class="card"><div class="sect">Verifications</div><div class="verif none"><span class="sc s skip">!</span><div><b>No verification</b><div class="mut">Nothing says how to check that the change works.</div></div></div></section>`;
-  const runs = new Map(e.agents.flatMap((a) => (a.criteria.includes(ACCEPTANCE) ? (a.result?.runs ?? []) : [])).map((r) => [r.verification, r] as const));
+  const runs = acceptanceRuns(e);
   const status = acceptanceStatus(e);
   const waiting = status === "none" ? "not run yet" : status === "running" ? "running" : "not run";
   const coverage = v.notes.get("coverage:request") ?? [];

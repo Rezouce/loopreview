@@ -29,7 +29,7 @@ describe("validateManifest", () => {
     const { manifest: m, issues } = validateManifest(full);
     expect(issues).toEqual([]);
     expect(m!.request).toEqual({ text: "Double f, and keep negative numbers negative.", link: "https://tracker.example/ABC-1", media: "shot" });
-    expect(m!.deviations).toEqual([{ id: "d1", what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero." }]);
+    expect(m!.deviations).toEqual([{ id: "d1", what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero.", agreed: null }]);
     expect(m!.verifications[1]).toEqual({ id: "v2", shows: "The screen shows the doubled values", how: "npm run dev, open /, screenshot the list", expect: "The list reads 2, 4, 6" });
     expect(m!.diagrams[0]!.nodes[0]).toMatchObject({ id: "a", label: "a", status: "unchanged", type: "decision", initial: false });
     expect(m!.files[0]).toMatchObject({ id: "f1", title: "spec.txt" });
@@ -198,7 +198,7 @@ describe("an evaluation with a manifest", () => {
     expect(acceptance).toContain("`context`: a score for each of these items of the owner's (deviation:d1, coverage:request, verification:t, verification:v2)");
     expect(acceptance).toContain("- `runs`: one entry per verification (t, v2):");
     expect(other).toContain("(diagram:flow, note:n1, file:f1)");
-    expect(other).toContain("- `runs` and `requirements`: empty lists.");
+    expect(other).toContain("- `runs`, `requirements` and `unconfirmed`: empty lists.");
     const notes = contextNotes(done);
     expect(notes.get("verification:t")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked verification t." }]);
     expect(notes.get("coverage:request")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked coverage request." }]);

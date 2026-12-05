@@ -204,6 +204,11 @@ describe("the Request tab", () => {
     expect(html).not.toContain("Cover the request");
     // With no deviation, the change does what was asked.
     expect(requestHTML(page(null, { manifest: { ...manifest, deviations: [] } }), new Map())).toContain("Done as requested: the owner reports no deviation.");
+    // A deviation with the requester's agreement shows it; one Acceptance could not check waits for the user.
+    const agreed = { ...manifest, deviations: [{ ...manifest.deviations[0]!, agreed: "Fine by me, on the ticket" }] };
+    expect(requestHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
+    const left = requestHTML(page({ summary: [{ criterion: "acceptance", score: 10, summary: "" }], parts: [], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
+    expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">to confirm by you</span>');
     expect(requestHTML(page(null, { manifest: { ...manifest, verifications: [] } }), new Map())).toContain("No verification");
   });
 

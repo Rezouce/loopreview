@@ -32,7 +32,8 @@ evaluation. Items without an id get one (d1, v1…).
   },
   "deviations": [
     { "id": "order", "what": "Comments are listed oldest first, not newest first",
-      "why": "Newest first breaks the reading order of a discussion; product agreed on 3 May." }
+      "why": "Newest first breaks the reading order of a discussion; product agreed.",
+      "agreed": "https://tracker.example/ABC-12#comment-4" }
   ],
   "verifications": [
     { "id": "page", "shows": "A signed-in reader comments under an article",
@@ -91,7 +92,8 @@ refuses it otherwise):
                fixed another way) | disputed (the problem does not hold); text (required): the
                commit and how you verified it, why the proposed fix is wrong, or the reason and
                the evidence. A dispute the reviewers disagreed with is answered again: reply to
-               their reason, or fix it.
+               their reason, or fix it. other_fix and disputed are contestations (C1, C2…):
+               they close when the reviewers agree.
   declined[]   the contestations of the previous round (C1, C2… on its page) the user refused
                when asking for this round: their points must be fixed.
   accepted[]   the contestations the user accepted: closed, whatever the reviewers said. The
@@ -104,7 +106,9 @@ Fields:
   request         text (required, the request as it was made, ${REQUEST_MAX} characters at most), link
                   (where it was made), media (the id of a picture that came with it, a mockup)
   deviations[]    required, empty when the change does what was asked: what (required, one
-                  sentence), why (required), id
+                  sentence), why (required), agreed (where the requester agreed: a link or
+                  their words; a reason that rests on their agreement needs it, or the user is
+                  asked to confirm the deviation), id
   verifications[] at least one, the fewest that show the request is met: shows (required, what
                   of the request it shows works, one sentence), how (required, the steps or
                   the command, ${HOW_MAX} characters at most), expect (required, what one

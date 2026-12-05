@@ -152,7 +152,14 @@ describe("rounds", () => {
     const third = round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "x" }, ...answers("The request says double.")]);
     expect(third.responses!.find((r) => r.finding === found)).toMatchObject({ reason: "disagreed", objection: "Judged point 1.", contest: "C3" });
     expect(third.settled).toEqual([]);
-    const [, r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
+    // On the same commit, the verification that passed and did not change is not run again.
+    expect(third.carried).toMatchObject([{ verification: "doubles", result: "pass" }]);
+    const [a3, r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
+    const acceptance3 = readFileSync(a3!.prompt, "utf8");
+    expect(acceptance3).toContain(
+      "## Verifications already run on this commit\n\nThey passed in the previous round, on this same commit, and have not changed since. Do not run them again: score them from this run.\n\n- verification:doubles: passed\n  Output: Ran doubles.",
+    );
+    expect(acceptance3).toContain("- `runs`: one entry per verification (none):");
     expect(readFileSync(r3!.prompt, "utf8")).toContain("Open because: the owner disputed it, and the reviewers did not agree.\n  What the reviewers answered last:\n  Judged point 1.");
 
     // The user settles it: accepted, it is closed for good, whatever the reviewers said.

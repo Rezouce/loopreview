@@ -45,7 +45,7 @@ describe("buildPrompt", () => {
 describe("resultSchema", () => {
   it("is strict: every property required, no extra property", () => {
     const s = resultSchema(["bugs"]) as any;
-    expect(s.required).toEqual(["summary", "parts", "findings", "context", "verdicts", "runs", "requirements"]);
+    expect(s.required).toEqual(["summary", "parts", "findings", "context", "verdicts", "runs", "requirements", "unconfirmed"]);
     expect(s.properties.findings.items.required).toContain("line_start");
     expect(s.properties.findings.items.additionalProperties).toBe(false);
     expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);
@@ -174,6 +174,46 @@ describe("missingScores", () => {
     const raw = { ...result([{ ...gap, verification: "verification:v" }]) };
     expect(parseResult(raw, [], ["acceptance"], m, []).requirements).toEqual([gap]);
     expect(parseResult({ ...raw, summary: [{ criterion: "bugs", score: 9, summary: "x" }] }, [], ["bugs"], m, []).requirements).toEqual([]);
+  });
+
+  it("leaves to the user a deviation that rests on an agreement with no evidence, and scores one with evidence", () => {
+    const m = {
+      request: { text: "Sort.", link: null, media: null },
+      deviations: [
+        { id: "asked", what: "Oldest first", why: "The user asked for it.", agreed: null },
+        { id: "quoted", what: "No paging", why: "The user agreed.", agreed: "Fine without paging, on the ticket" },
+      ],
+      verifications: [{ id: "v", shows: "Sorted", how: "npm test", expect: "Passes" }],
+      media: [],
+      diagrams: [],
+      notes: [],
+      files: [],
+    } as unknown as Manifest;
+    const raw = {
+      summary: [{ criterion: "acceptance", score: 10, summary: "" }],
+      parts: [],
+      findings: [],
+      context: [
+        { item: "deviation:asked", criterion: "acceptance", score: 10, note: "" },
+        { item: "deviation:quoted", criterion: "acceptance", score: 10, note: "" },
+        { item: "coverage:request", criterion: "acceptance", score: 10, note: "" },
+        { item: "verification:v", criterion: "acceptance", score: 10, note: "" },
+      ],
+      verdicts: [],
+      runs: [{ verification: "v", result: "pass", output: "Passed.", media: [] }],
+      requirements: [{ asks: "The list is sorted", verification: "v", shown: true, note: "" }],
+      unconfirmed: ["deviation:asked", "nope"],
+    };
+    const r = parseResult(raw, [], ["acceptance"], m, []);
+    // Its score is dropped: the page shows it to confirm.
+    expect(r.unconfirmed).toEqual(["asked"]);
+    expect(r.context!.map((c) => c.item)).not.toContain("deviation:asked");
+    expect(missingScores(r, [], ["acceptance"], m)).toEqual([]);
+    // A deviation that gives its evidence is Acceptance's to judge.
+    expect(missingScores({ ...r, unconfirmed: ["asked", "quoted"] }, [], ["acceptance"], m)).toEqual(["the deviations quoted give where the requester agreed: score them, low when the evidence does not say so"]);
+    // A verification carried from the previous round needs no run.
+    expect(missingScores({ ...r, runs: [] }, [], ["acceptance"], m, [], [], ["v"])).toEqual([]);
+    expect(missingScores({ ...r, runs: [] }, [], ["acceptance"], m)).toEqual(["no run for the verifications v"]);
   });
 
   it("tells a small model or a low reasoning level, which lr brief warns the user of", () => {

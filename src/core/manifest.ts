@@ -33,6 +33,8 @@ export const SENTENCE_MAX = 100;
 export const LINE_MAX = 160;
 /** The request, as it was made: a few sentences; a longer one links to where it was made. */
 export const REQUEST_MAX = 400;
+/** Where the requester agreed to a deviation: a link, or their words. */
+export const AGREED_MAX = 600;
 /** A verification's steps: enough to run it without guessing. */
 export const HOW_MAX = 600;
 export const LIST_MAX = 30;
@@ -201,6 +203,8 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       id: r.id(o, path, "d", i),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
+      // The requester's words or a link, quoted as they are: not checked for plain English.
+      agreed: r.str(o, "agreed", path, { max: AGREED_MAX }) || null,
     };
   });
 
@@ -349,7 +353,7 @@ type LegacyManifest = Partial<Manifest> & {
  */
 export function upgradeManifest(stored: Manifest | null | undefined): Manifest | null {
   if (!stored) return null;
-  if (stored.request) return { ...stored, deviations: stored.deviations ?? [], verifications: stored.verifications ?? [], accepted: stored.accepted ?? [] };
+  if (stored.request) return { ...stored, deviations: (stored.deviations ?? []).map((d) => ({ ...d, agreed: d.agreed ?? null })), verifications: stored.verifications ?? [], accepted: stored.accepted ?? [] };
   const { task, ticket, proofs, media, diagrams, notes, files, responses, declined } = stored as LegacyManifest;
   const text = typeof task === "string" ? task : task ? [task.goal, ...task.points.map((p) => `- ${p}`)].join("\n") : "";
   return {

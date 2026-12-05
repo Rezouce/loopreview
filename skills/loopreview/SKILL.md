@@ -36,7 +36,9 @@ not seen the code and reads the page in a minute:
 - `deviations` (required, an empty list when there is none): each place where the change does
   not do what the request asks, or does more. `what` says it in one sentence; `why` gives the
   reason the reviewer will weigh (the request was wrong, a better way, what the user agreed).
-  Declare every one: Acceptance finds the undeclared ones and scores them low.
+  When the reason is that the user agreed, give where in `agreed` (a link, their words):
+  without it, Acceptance leaves the deviation for the user to confirm. Declare every one:
+  Acceptance finds the undeclared ones and scores them low.
 - `verifications` (required): the fewest that show the change does what the request asks,
   deviations included. Each says what it shows (`shows`), how to run it without guessing
   (`how`: a command, a test that fails on the base, steps in the app with the screenshot to

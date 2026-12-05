@@ -44,7 +44,8 @@ _Avoid_: task
 
 **Deviation**:
 A place where the change does not do what the request asks, or does more, declared by the owner
-with why. Acceptance judges whether it holds.
+with why. Acceptance judges whether it holds. When the reason is the requester's agreement,
+Acceptance needs its evidence (a link, their words); without it, the user confirms it.
 
 **Verification**:
 How to check that the change works, written by the owner: what it shows, how to run it, what one

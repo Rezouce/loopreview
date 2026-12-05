@@ -8,7 +8,7 @@ import { readConfig, writeConfig } from "../core/config.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, contextNotes, evalStatus, findings, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
@@ -198,13 +198,18 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
       const s = scores[ACCEPTANCE];
       const summary = criterionSummary(e, ACCEPTANCE);
       out(`\nAcceptance: ${s ?? "–"}/10${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
-      const runs = new Map(e.agents.flatMap((a) => a.result?.runs ?? []).map((r) => [r.verification, r] as const));
+      const runs = acceptanceRuns(e);
+      const toConfirm = unconfirmed(e);
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
       for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
         const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
         const run = t.item.startsWith("verification:") ? runs.get(t.item.slice("verification:".length)) : undefined;
         const kind = t.item.startsWith("deviation:") ? "Deviation: " : "";
+        if (t.item.startsWith("deviation:") && toConfirm.has(t.item.slice("deviation:".length))) {
+          out(`   ?    Deviation: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
+          continue;
+        }
         out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
       const answered = (e.responses ?? []).filter((r) => r.contest && r.point.criterion === ACCEPTANCE);

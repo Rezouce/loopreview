@@ -65,6 +65,7 @@ export function resultSchema(criteria: CriterionId[]) {
       type: "array",
       items: obj({ asks: { type: "string" }, verification: { type: ["string", "null"] }, shown: { type: "boolean" }, note: { type: "string" } }),
     },
+    unconfirmed: { type: "array", items: { type: "string" } },
   });
 }
 
@@ -78,7 +79,7 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   out.push(`### The request\n\n${m.request.text}${m.request.link ? `\n\nWhere it was made: ${m.request.link}` : ""}${m.request.media ? `\n\nIt came with the media "${m.request.media}" below.` : ""}`);
   out.push(
     m.deviations.length
-      ? `### Where the change departs from the request, as the owner says\n\n${m.deviations.map((d) => `- deviation:${d.id}: ${d.what}\n  Why: ${d.why}`).join("\n")}`
+      ? `### Where the change departs from the request, as the owner says\n\n${m.deviations.map((d) => `- deviation:${d.id}: ${d.what}\n  Why: ${d.why}${d.agreed ? `\n  Where the requester agreed: ${d.agreed}` : ""}`).join("\n")}`
       : "### Where the change departs from the request\n\nNowhere, the owner says: it does what the request asks.",
   );
   section(
@@ -381,7 +382,7 @@ function returnSection(crits: Criterion[], ids: string[], context: string, mine:
 - \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"); \`detail\`: what goes wrong and in which case, in two or three sentences; \`fix\`: what to do instead, in one sentence; every finding has one. A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdicts}
-- \`runs\` and \`requirements\`: empty lists.
+- \`runs\`, \`requirements\` and \`unconfirmed\`: empty lists.
 Write everything in English, plainly.`,
   );
 }
@@ -409,9 +410,12 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
   const m = spec.manifest ?? null;
   const acceptance = spec.criteria.find((c) => c.id === ACCEPTANCE) ?? ACCEPTANCE_CRITERION;
   const items = m ? contextItems(m, { criteria: [ACCEPTANCE], defs: spec.criteria }).map((x) => x.item) : [];
-  const ids = m?.verifications.map((v) => v.id) ?? [];
+  const carried = spec.carried ?? [];
+  const ids = (m?.verifications.map((v) => v.id) ?? []).filter((id) => !carried.some((c) => c.verification === id));
   const responses = spec.responses ?? [];
   const mine = responses.filter((r) => r.point.criterion === ACCEPTANCE);
+  const at = (name: string) => (filesDir ? `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}` : name);
+  const ran = carried.map((c) => `- verification:${c.verification}: passed${c.output ? `\n  Output: ${c.output}` : ""}${c.media.length ? `\n  Screenshots: ${c.media.map(at).join(", ")}` : ""}`);
   const verdicts = mine.length ? `one entry per response listed above for your criteria (${mine.map((r) => `${r.finding} → ${ACCEPTANCE}`).join(", ")}).` : "an empty list.";
   return [
     introSection(spec, checkout, true),
@@ -421,6 +425,12 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
     settledSection((spec.settled ?? []).filter((s) => s.point.criterion === ACCEPTANCE)),
     section("Commits", commits.map((c) => `- ${c.sha.slice(0, 10)} ${c.subject}`).join("\n") || "(none)"),
     section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
+    section(
+      "Verifications already run on this commit",
+      ran.length
+        ? `They passed in the previous round, on this same commit, and have not changed since. Do not run them again: score them from this run.\n\n${ran.join("\n")}`
+        : "",
+    ),
     section(
       "How to run the verifications",
       `Run each one in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the verification passed or failed.
@@ -434,6 +444,7 @@ Follow the steps as written. When they leave something out, do what a reader wou
       `- \`summary\`: one entry, criterion ${ACCEPTANCE}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a deviation that does not hold, a verification missing or failing). Not what you read or ran.
 - \`requirements\`: the request split into the smallest things one can check, one entry each, before you score the coverage: \`asks\`: one plain sentence; \`verification\`: the id of the verification that shows it, or null when none does; \`shown\`: true only when you saw it working while running that verification; \`note\`: when not shown, what was missing (empty otherwise). The coverage scores 10 only when every entry is shown.
 - \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${ACCEPTANCE} → ${item}`))}
+- \`unconfirmed\`: the ids of the deviations whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
 - \`runs\`: one entry per verification (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
 - \`verdicts\`: ${verdicts}
 - \`parts\` and \`findings\`: empty lists. You judge the result, not the code: other reviewers score the code.
@@ -517,7 +528,7 @@ function unplain(text: string, max: number): string {
   return unclearIn(text, false);
 }
 
-export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = []): string[] {
+export function missingScores(r: AgentResult, partIds: string[], criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = [], carried: string[] = []): string[] {
   const scored = new Map<string, Map<CriterionId, number>>();
   for (const part of r.parts) {
     const counts = scored.get(part.part) ?? new Map<CriterionId, number>();
@@ -569,13 +580,16 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
     const duplicates = partIds.filter((id) => (scored.get(id)?.get(c) ?? 0) > 1);
     if (duplicates.length) out.push(`duplicate ${c} scores for ${list(duplicates)}`);
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
-    const unjudged = judges.filter(({ item }) => !context.has(`${item}\0${c}`));
+    const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `deviation:${id}`));
+    const unjudged = judges.filter(({ item }) => !context.has(`${item}\0${c}`) && !leftToUser.has(item));
     if (unjudged.length) out.push(`no ${c} score for manifest items ${list(unjudged.map(({ item }) => item))}`);
     const twice = judges.filter(({ item }) => context.get(`${item}\0${c}`)! > 1);
     if (twice.length) out.push(`duplicate ${c} scores for manifest items ${list(twice.map(({ item }) => item))}`);
     if (c === ACCEPTANCE && manifest) {
       const ran = counts((r.runs ?? []).map((x) => x.verification));
-      const left = manifest.verifications.filter((v) => !ran.has(v.id)).map((v) => v.id);
+      const left = manifest.verifications.filter((v) => !ran.has(v.id) && !carried.includes(v.id)).map((v) => v.id);
+      const proven = (r.unconfirmed ?? []).filter((id) => manifest.deviations.find((d) => d.id === id)?.agreed);
+      if (proven.length) out.push(`the deviations ${list(proven)} give where the requester agreed: score them, low when the evidence does not say so`);
       if (left.length) out.push(`no run for the verifications ${list(left)}`);
       const twice = manifest.verifications.filter((v) => ran.get(v.id)! > 1).map((v) => v.id);
       if (twice.length) out.push(`several runs for the verifications ${list(twice)}`);
@@ -680,6 +694,15 @@ export function parseResult(raw: unknown, partIds: string[], criteria: Criterion
         return str(x.asks) ? [{ asks: str(x.asks), verification: v || null, shown: x.shown === true, note: str(x.note) }] : [];
       })
     : [];
+  // The deviations Acceptance leaves to the user: those of the manifest only, by their id.
+  const deviationIds = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.deviations.map((d) => d.id) ?? []) : []);
+  const unconfirmed = [
+    ...new Set(
+      (Array.isArray(r.unconfirmed) ? r.unconfirmed : [])
+        .map((x) => str(x).replace(/^deviation:/, ""))
+        .filter((x) => deviationIds.has(x)),
+    ),
+  ];
   if (!summary.length && !parts.length) throw new Error("The agent's answer has no score.");
-  return { summary, parts, findings, context, verdicts, runs, requirements };
+  return { summary, parts, findings, context: context.filter((c) => !unconfirmed.some((id) => c.item === `deviation:${id}`)), verdicts, runs, requirements, unconfirmed };
 }

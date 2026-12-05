@@ -36,7 +36,7 @@ export const ACCEPTANCE_CRITERION: Criterion = {
   judges: ["deviation", "coverage", "verification"],
   question: "Does the change do what the request asks, and do the verifications show it working?",
   guide: `Judge the result, not the code. Other reviewers judge the code's quality, its approach, its bugs, its regressions, its security and its tests: say nothing of these.
-- Each deviation the owner declares (deviation:<id>): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A deviation that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a deviation too: it lowers the coverage score and the summary.
+- Each deviation the owner declares (deviation:<id>): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A reason that rests on the requester's agreement ("the user asked for it") holds only with its evidence in \`agreed\` (a link, their words): check that the evidence says so. Without it, list the deviation in \`unconfirmed\` and do not score it: the user confirms it. A deviation that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a deviation too: it lowers the coverage score and the summary.
 - The verifications as a whole (coverage:request): first split the request into the smallest things one can check ("the list is sorted worst first", "a point shows its fix"), one entry each in \`requirements\`, with the verification that shows it and whether you saw it working. Then score: 10 only when you saw every one working; what no verification shows scores low: name the verification to add. Are the verifications also the fewest that do it?
 - Each verification (verification:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it says. It scores low when it fails, when it shows less than it says, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows nothing the request asks, or what another verification already shows: say to remove it.
 - The summary says whether the request is met: 9 or 10 when the deviations hold, the verifications cover the request and all pass; lower as soon as one does not.`,
@@ -207,6 +207,8 @@ export interface AgentResult {
   runs?: VerificationRun[];
   /** Acceptance: what the request asks, split, and what it saw of each. */
   requirements?: Requirement[];
+  /** Acceptance: the deviations whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
+  unconfirmed?: string[];
 }
 
 /** What a reviewer handed in, kept in its own file so that reviewers never write the same file. */
@@ -238,6 +240,8 @@ export interface EvaluationSpec {
   settled?: SettledPoint[];
   /** A fresh analysis: a new round 1 that answers no earlier round, and leaves them behind. */
   fresh?: boolean;
+  /** Acceptance's passing runs of the previous round, on this same commit, of verifications unchanged since: not run again. */
+  carried?: VerificationRun[];
 }
 
 export type Agent = AgentSpec & AgentRun;
@@ -335,6 +339,8 @@ export interface ManifestDeviation {
   /** What the change does differently, in one plain sentence. */
   what: string;
   why: string;
+  /** Where the requester agreed to it: a link, or their words. A reason that rests on their agreement needs it. */
+  agreed: string | null;
 }
 
 /** How to check that the change works: what it shows, the steps to run it, and what one should see. Acceptance runs it. */
