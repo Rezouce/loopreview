@@ -81,9 +81,11 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
    you choose when the owner asks (and may keep as your default). The owner sends you its verdict
    and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
-4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria, each
-   with a few agents to choose from (Claude Code or Codex, model, reasoning level) and its
-   recommendation, and you answer for all of them at once.
+4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria that fit
+   the project and the change, each with a few agents to choose from (Claude Code or Codex, model,
+   reasoning level) and its recommendation, and you answer for all of them at once. The criteria
+   that find nothing to judge (Tested in a project without tests) come on one line after, each
+   with its reason: name one to add it.
 5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
@@ -106,6 +108,10 @@ When you ask for another round:
    the dispute or not) and the code again. The page shows each point with the owner's response
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
    Acceptance does not run again a verification that passed and did not change.
+
+You may also ask the owner to iterate until a score ("iterate until 9"): it runs the next rounds
+on its own, with the same reviewers, and stops when Acceptance and every criterion reach the
+score, after 3 rounds, or when a dispute waits for you to settle it.
 
 ## What the owner provides: the manifest
 

@@ -19,7 +19,9 @@ It goes in rounds:
   not responsible for. Stop after each result.
 - **A next round only when the user asks for one** (step 7): you answer every point the previous
   round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
-  reviewers judge the answers and the code again. Then you show the result and stop again.
+  reviewers judge the answers and the code again. Then you show the result and stop again,
+  unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
+  (step 6).
 
 ## 1. Commit, then write the manifest
 
@@ -142,26 +144,41 @@ Say when it is fine for the detailed review, or ask me to iterate.
 
 Only once the user says Acceptance is fine. Never choose the agents yourself, unless the user
 already told you which. Ask in one plain message, not with a question tool: a numbered list, one
-line per criterion, with its choices and your recommendation, so that the user answers every
-criterion at once. Then end your turn and wait for the answer.
+line per criterion that fits this project and this change, with its choices and your
+recommendation, so that the user answers every criterion at once. Then one line for the criteria
+you leave out, each with its reason. Then end your turn and wait for the answer.
 
 ```
 1. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
 2. No new bugs (bugs): Opus high, Sol high, not evaluated (recommended: Opus high)
 3. …
+Left out: Tested (the project has no tests), UX and accessibility (nothing people see changes). Name one to add it.
 ```
 
-- One line for each criterion `lr prepare` printed under "ask for each criterion", and only those:
+- The criteria are those `lr prepare` printed under "ask for each criterion", and only those:
   they come from the user's criteria files (`lr criteria` lists them again), so they may not be
   LoopReview's own.
+- Before the list, look at the project and the change, and leave out each criterion that cannot
+  find anything there: Tested when the project has no tests (no test files, no test command, no
+  test step in its CI), Docs in sync when it has no documentation the change could touch,
+  UX and accessibility when the change touches nothing people see, Performance when no code runs
+  on a hot path or large data. Give the reason in the user's words, from what you found. The size
+  of the change shapes your recommendation, never whether a criterion is left out: a small change
+  still has code to judge. When you are not sure, keep the criterion in the list. A criterion left
+  out is not evaluated unless the user names it.
+- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), never leave
+  them out, and always recommend an agent for them at a high reasoning level, never "not evaluated": every change, a skill's or a
+  prompt's text included, can misbehave or break something, and finding it takes tracing what the
+  change sets off. The user may still answer "not evaluated".
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
   medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
   Offer the few that fit; the user may answer anything else.
-- Recommend from what each criterion's question asks and what the change is. With LoopReview's
-  criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor
-  adds `quality`, `architecture`, `approach` and `docs`; `security` for anything touching
-  input, auth, files, dependencies or the network; `performance` for code on a hot path or large
-  data; `ux` for anything people see (a screen, a command's output, a message).
+- Recommend, for the criteria you keep, from what each criterion's question asks and what the
+  change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
+  `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
+  `security` for anything touching input, auth, files, dependencies or the network;
+  `performance` for code on a hot path or large data; `ux` for anything people see (a screen, a
+  command's output, a message).
 - The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
   only about what their answer leaves unclear.
 
@@ -222,7 +239,7 @@ To fix:
 - 9.a6.2 A short Git ref can change which criteria apply
 - 9.a1.1 lr show --json has no finding ids
 Contested: C1 (reviewer agrees), C2 (reviewer disagrees).
-Ask for another round when you want; you may settle a contestation in it: refuse it or accept it.
+Ask for another round when you want, or to iterate until a score; you may settle a contestation in it: refuse it or accept it.
 ```
 
 - The points to fix: the five worst at most, by id and title; the page has the others.
@@ -230,6 +247,16 @@ Ask for another round when you want; you may settle a contestation in it: refuse
   is closed; one they disagree with goes on to the next round, unless the user settles it.
 
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
+
+**When the user asks to iterate** until a score ("iterate until 9"): run next rounds (step 7)
+one after the other, without stopping between them, each with Acceptance and the same
+reviewers, minus the criteria step 7 leaves out: name those in the result, each with its reason.
+Stop at the first of these, show the result (this step), and ask the user what to do
+next:
+
+- Acceptance and every criterion reach the score (the minor findings left do not count);
+- 3 rounds are done;
+- a contestation the reviewers disagree with waits for the user to settle it.
 
 When the user asks for a new analysis that does not answer the previous round (a fresh start),
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
@@ -244,7 +271,9 @@ closed.
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
-   id>` ends with the `--agent` specs of the same reviewers. The user may drop or add criteria.
+   id>` ends with the `--agent` specs of the same reviewers. Leave out, with its reason, a
+   criterion the fixes left with nothing to find (step 4), unless one of your responses is on
+   one of its points: only its reviewer judges them. The user may drop or add criteria.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
