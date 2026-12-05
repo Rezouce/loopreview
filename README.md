@@ -77,7 +77,7 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
 2. The owner sends you the page's link, with a short summary, before any question: the page
-   holds the request, what was done, and the verifications.
+   holds the request, the deviations from it, and the verifications.
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
    you choose when the owner asks (and may keep as your default). The owner sends you its verdict
    and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
@@ -151,9 +151,9 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **Request**: the request with its link and Acceptance's verdict; what was done (as requested,
-  or each deviation with why and whether it holds); the verifications, with whether they cover
-  the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
+- **Request**: the request with its link and Acceptance's verdict; the deviations (none, done as
+  requested, or each deviation with why and whether it holds); the verifications, with whether
+  they cover the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
   failed or not run, its output and screenshots); the owner's contestations of Acceptance's
   points; the rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read

@@ -218,12 +218,13 @@ describe("the Request tab", () => {
     ],
   };
 
-  it("shows the request, what was done and how to verify it, not run before Acceptance", () => {
+  it("shows the request, its deviations and how to verify it, not run before Acceptance", () => {
     const html = requestHTML(page(null), new Map());
     expect(html).toContain('<a href="#request" class="on" aria-current="page">Request</a>');
     expect(html).toContain("Let readers &lt;comment&gt;.");
     expect(html).toContain('From <a href="https://tracker.example/ABC-1"');
     expect(html).toContain("Acceptance · not run yet");
+    expect(html).toContain('<div class="sect">Deviations</div>');
     expect(html).toMatch(/data-item="deviation:order">\s*<summary><b>Comments are listed oldest first<\/b><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
     expect(html).toContain('<pre class="how">npm run dev\nopen /articles/1</pre>');
     expect(html).toContain('<span class="lk">Expect</span><span>The comment under the text</span>');
