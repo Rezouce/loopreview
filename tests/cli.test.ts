@@ -56,12 +56,14 @@ describe("lr", () => {
     expect((await lr("config")).out).toContain("acceptance  claude:opus@medium");
     const job = await lr("brief", "1", "--acceptance");
     expect(job.out).toContain("a1  claude, opus, reasoning medium: acceptance");
+    expect(job.out).not.toContain("Warning");
     const jobPrompt = readFileSync(/Read (.+?) and do what it says\./.exec(job.out)![1]!, "utf8");
     expect(jobPrompt).toContain("## Your check: Acceptance");
     expect(jobPrompt).toContain("  - acceptance → coverage:request");
     expect(jobPrompt).toContain("  - acceptance → verification:doubles");
     expect(jobPrompt).toContain("- `runs`: one entry per verification (doubles):");
-    expect(jobPrompt).toContain("`parts`, `findings` and `verdicts`: empty lists");
+    expect(jobPrompt).toContain("`parts` and `findings`: empty lists");
+    expect(jobPrompt).toContain("- `requirements`: the request split into the smallest things one can check");
     expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("still at work");
     expect((await lr("show", "1")).out).toContain("Acceptance: at work.");
     const jobFile = /JSON object to (.+?), following/.exec(jobPrompt)![1]!;
@@ -79,6 +81,7 @@ describe("lr", () => {
     expect(brief.out).toContain("2 reviewers to launch");
     expect(brief.out).toContain("a2  claude, opus, reasoning max: bugs");
     expect(brief.out).toContain("a3  codex, default model, default reasoning: security");
+    expect(brief.out).not.toContain("Warning");
     expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("still at work");
     const prompts = [...brief.out.matchAll(/Read (.+?) and do what it says\.\n/g)].map((m) => m[1]!);
     expect(prompts).toHaveLength(2);

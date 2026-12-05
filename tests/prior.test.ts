@@ -26,7 +26,19 @@ describe("earlier evaluations", () => {
     repo.git("checkout", "-q", "feature");
     repo.write("src/a.ts", "export const a = 2;\n\nexport function f(x: number) {\n  return x + x;\n}\n");
     repo.commit("Fix");
-    const second = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses: [{ finding: `${first.id}.a2.1`, status: "fixed", text: "f adds x to itself now." }] } });
+    const second = evals.create({
+      base: "main",
+      head: "feature",
+      agents,
+      createdBy: "me",
+      manifest: {
+        ...MANIFEST,
+        responses: [
+          { finding: `${first.id}.a2.1`, status: "fixed", text: "f adds x to itself now." },
+          { finding: ["coverage:request", "verification:doubles"], status: "disputed", text: "The test shows it." },
+        ],
+      },
+    });
     const { prompts } = review(evals, second.id);
     const prompt = prompts[1]!;
 

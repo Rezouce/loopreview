@@ -92,7 +92,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState): string {
         "contested",
         st.contested,
         contested.map((r) => contestRow(r, judged.get(r.finding) ?? [])).join(""),
-        `<p class="mut hint">When you ask for the next round, name the contestations you refuse (${contested.map((r) => r.contest).join(", ")}): the owner will have to fix them. Those you do not name are accepted.</p>`,
+        `<p class="mut hint">Agreed: closed. Disagreed: the owner answers again in the next round. You can settle one when you ask for it (${contested.map((r) => r.contest).join(", ")}): refuse it (the owner fixes it) or accept it.</p>`,
       )
     : "";
   const minors = minor.length ? folded("Minor", `score ${GOOD_SCORE} or more`, minor.length, "minor", st.minor, minor.map(pointRow).join("")) : "";

@@ -189,7 +189,7 @@ handed in, run `lr show <id>`. It prints:
 - the points to fix, worst first, each with its id (`4.a2.3`), its place and the fix; from
   round 2, with them, your fixes the reviewers did not accept;
 - the minor findings;
-- from round 2: the contestations (C1, C2…) with the reviewers' verdicts;
+- from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
 - the page.
 
 A reviewer that stopped without handing in: `lr brief <id>` gets the reviewers still waiting
@@ -208,12 +208,12 @@ To fix:
 - 9.a6.2 A short Git ref can change which criteria apply
 - 9.a1.1 lr show --json has no finding ids
 Contested: C1 (reviewer agrees), C2 (reviewer disagrees).
-Ask for another round when you want; name the contestations you refuse in it.
+Ask for another round when you want; you may settle a contestation in it: refuse it or accept it.
 ```
 
 - The points to fix: the five worst at most, by id and title; the page has the others.
-- The contestations line only from round 2, when there are some: those the user does not name
-  are accepted, and closed for good.
+- The contestations line only from round 2, when there are some. One the reviewers agree with
+  is closed; one they disagree with goes on to the next round, unless the user settles it.
 
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 
@@ -228,21 +228,25 @@ closed.
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
    id>` ends with the `--agent` specs of the same reviewers. The user may drop or add criteria.
-2. **The contestations the user refuses** are those they named in their request (C1, C2… of the
-   previous round's page). Do not ask about the others: unnamed means accepted.
+2. **The contestations the user settles** are those they named in their request (C1, C2… of the
+   previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
+   ask about the others.
 3. **Every point the previous round left gets an answer**, whatever its score:
    - each of its findings (`lr show <previous id>` lists them all with their ids, and `--json`
      adds their details under `findings`);
-   - each fix its reviewers judged `not_fixed`;
+   - each Acceptance item below 10, by its item (`coverage:request`);
+   - each fix its reviewers judged `not_fixed`, and each dispute they disagreed with;
    - each contestation the user refused: it must be fixed now, not disputed again.
 
-   For each, decide whether it holds. If it does, fix it, commit, and verify the fix (run the
-   test, the command). If it does not, change nothing and write why, with the evidence: the user
-   will settle it. Fix only what the point is about.
+   For each, decide whether it holds. If it does, fix it as proposed (`fixed`), or another way
+   when the proposed fix is wrong (`other_fix`, saying why); commit, and verify the fix. If the
+   problem does not hold, change nothing and dispute it (`disputed`) with the evidence. When
+   the reviewers disagreed with a dispute, answer their reason, or fix it. Fix only what the
+   point is about.
 4. **Update the manifest**: one entry in `responses` per point (`finding`: its id, or the list
-   of the ids that report one problem; `status`:
-   `fixed` or `disputed`; `text`: the commit and how you verified it, or the reason and the
-   evidence), and the refused contestations in `declined`. Add the verifications and the
+   of the ids that report one problem; `status`: `fixed`, `other_fix` or `disputed`;
+   `text`: the commit and how you verified it, or the reason and the evidence), and the
+   contestations the user settled in `declined` and `accepted`. Add the verifications and the
    deviations the fixes call for. `lr help manifest` has the format.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a

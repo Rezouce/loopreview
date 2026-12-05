@@ -21,7 +21,7 @@ import type {
   ManifestResponse,
   ManifestVerification,
 } from "./model.ts";
-import { FINDING_ID } from "./model.ts";
+import { ACCEPTANCE_POINT, FINDING_ID } from "./model.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
@@ -162,7 +162,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  const known = new Set(["version", "request", "deviations", "verifications", "media", "diagrams", "notes", "files", "responses", "declined"]);
+  const known = new Set(["version", "request", "deviations", "verifications", "media", "diagrams", "notes", "files", "responses", "declined", "accepted"]);
   const moved: Record<string, string> = {
     task: "is now request: { text, link }, the request as it was made (an issue, a ticket, the first prompt), not what the branch does",
     ticket: "is now request.link",
@@ -262,10 +262,10 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).flatMap((o, i) => {
     const path = `responses[${i}]`;
     const ids = Array.isArray(o.finding) ? o.finding : [o.finding];
-    if (!ids.length || ids.some((id) => typeof id !== "string" || !FINDING_ID.test(id)))
-      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, or a list of them");
-    const status = r.oneOf(o, "status", path, ["fixed", "disputed"] as const, null);
-    if (!status) r.fail(`${path}.status`, "is required: fixed or disputed");
+    if (!ids.length || ids.some((id) => typeof id !== "string" || !(FINDING_ID.test(id) || ACCEPTANCE_POINT.test(id))))
+      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:request, or a list of them");
+    const status = r.oneOf(o, "status", path, ["fixed", "other_fix", "disputed"] as const, null);
+    if (!status) r.fail(`${path}.status`, "is required: fixed, other_fix or disputed");
     const text = r.str(o, "text", path, { required: true });
     return ids.filter((id): id is string => typeof id === "string").map((finding) => {
       if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
@@ -273,11 +273,17 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       return { finding, status: status ?? "fixed", text };
     });
   });
-  const declined = r.strings(raw, "declined", "");
-  for (const c of declined) if (!/^C\d+$/.test(c)) r.fail("declined", `"${c}" is not a contestation number, such as C2`);
-  if (new Set(declined).size !== declined.length) r.fail("declined", "lists a contestation twice");
+  const contests = (key: "declined" | "accepted") => {
+    const list = r.strings(raw, key, "");
+    for (const c of list) if (!/^C\d+$/.test(c)) r.fail(key, `"${c}" is not a contestation number, such as C2`);
+    if (new Set(list).size !== list.length) r.fail(key, "lists a contestation twice");
+    return list;
+  };
+  const declined = contests("declined");
+  const accepted = contests("accepted");
+  for (const c of declined.filter((x) => accepted.includes(x))) r.fail("accepted", `${c} is both declined and accepted`);
 
-  const manifest: Manifest = { version: 1, request, deviations, verifications, media, diagrams, notes, files, responses, declined };
+  const manifest: Manifest = { version: 1, request, deviations, verifications, media, diagrams, notes, files, responses, declined, accepted };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
@@ -343,7 +349,7 @@ type LegacyManifest = Partial<Manifest> & {
  */
 export function upgradeManifest(stored: Manifest | null | undefined): Manifest | null {
   if (!stored) return null;
-  if (stored.request) return { ...stored, deviations: stored.deviations ?? [], verifications: stored.verifications ?? [] };
+  if (stored.request) return { ...stored, deviations: stored.deviations ?? [], verifications: stored.verifications ?? [], accepted: stored.accepted ?? [] };
   const { task, ticket, proofs, media, diagrams, notes, files, responses, declined } = stored as LegacyManifest;
   const text = typeof task === "string" ? task : task ? [task.goal, ...task.points.map((p) => `- ${p}`)].join("\n") : "";
   return {
@@ -362,5 +368,6 @@ export function upgradeManifest(stored: Manifest | null | undefined): Manifest |
     files: files ?? [],
     responses: responses ?? [],
     declined: declined ?? [],
+    accepted: [],
   };
 }

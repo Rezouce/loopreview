@@ -88,12 +88,14 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 When you ask for another round:
 
-1. You choose the reviewers again (the previous ones are proposed), and name the contestations of
-   the previous round you refuse (C1, C2… on its page). Those you do not name are accepted.
+1. You choose the reviewers again (the previous ones are proposed). You may settle a
+   contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
 2. The owner answers every point the previous round left, whatever its score: each finding (by
-   its id, such as `4.a2.3`), each fix the reviewers did not accept, each contestation you
-   refused. It fixes the point, or disputes it with a reason; a refused contestation must be
-   fixed.
+   its id, such as `4.a2.3`), each Acceptance item below 10, each fix the reviewers did not
+   accept, each dispute they disagreed with, each contestation you refused. It fixes the point
+   (as proposed, or another way when the proposed fix is wrong), or disputes it with a reason;
+   a refused contestation must be fixed. A dispute goes on from round to round until the
+   reviewers agree or you settle it.
 3. It writes one response per point in the manifest. `lr prepare` refuses the round while a
    point has no response.
 4. The reviewers judge each response of their criteria (the fix holds or not; they agree with
@@ -146,14 +148,15 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
 - **Request**: the request with its link and Acceptance's verdict; what was done (as requested,
   or each deviation with why and whether it holds); the verifications, with whether they cover
-  the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
-  failed or not run, its output and screenshots); the rest of the manifest (diagrams, notes,
-  files), folded. The page opens on this tab until a review has run.
+  the request (each thing it asks, and whether Acceptance saw it working), and each one's steps,
+  what to expect, and what Acceptance saw running it (passed, failed or not run, its output and
+  screenshots); the owner's contestations of Acceptance's points; the rest of the manifest
+  (diagrams, notes, files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
   and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
   its score, criterion and problem that opens the Code where it is; the fixes of the previous
-  round the reviewers did not accept; the contestations (C1, C2… of this round, and those closed
-  earlier); the minor findings, folded. The page opens on this tab once a review has run.
+  round the reviewers did not accept; the contestations (C1, C2…) of this round; the minor
+  findings, folded. The page opens on this tab once a review has run.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score,
   with its scores per criterion; changed lines take the colour of their part, or of a finding that
   points at them, and the finding shows under its line, folded to its title. A point opened from

@@ -37,7 +37,7 @@ export const ACCEPTANCE_CRITERION: Criterion = {
   question: "Does the change do what the request asks, and do the verifications show it working?",
   guide: `Judge the result, not the code. Other reviewers judge the code's quality, its approach, its bugs, its regressions, its security and its tests: say nothing of these.
 - Each deviation the owner declares (deviation:<id>): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A deviation that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a deviation too: it lowers the coverage score and the summary.
-- The verifications as a whole (coverage:request): are they the fewest that show the change does what the request asks, deviations included? Each thing the request asks for needs a verification that would fail if it did not work. What no verification covers scores low: name the verification to add.
+- The verifications as a whole (coverage:request): first split the request into the smallest things one can check ("the list is sorted worst first", "a point shows its fix"), one entry each in \`requirements\`, with the verification that shows it and whether you saw it working. Then score: 10 only when you saw every one working; what no verification shows scores low: name the verification to add. Are the verifications also the fewest that do it?
 - Each verification (verification:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it says. It scores low when it fails, when it shows less than it says, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows nothing the request asks, or what another verification already shows: say to remove it.
 - The summary says whether the request is met: 9 or 10 when the deviations hold, the verifications cover the request and all pass; lower as soon as one does not.`,
 };
@@ -125,6 +125,9 @@ export const EFFORTS: Record<RunnerId, string[]> = {
   codex: ["minimal", "low", "medium", "high", "xhigh"],
 };
 
+/** A small model or a low reasoning level: such a reviewer tends to miss points, one round after another. */
+export const weakAgent = (a: Pick<AgentSpec, "model" | "effort">) => /haiku|mini|nano|flash|small/i.test(a.model ?? "") || a.effort === "minimal" || a.effort === "low";
+
 /** A reviewer of an evaluation, as the user chose it: the owner launches it as a subagent. */
 export interface AgentSpec {
   id: string;
@@ -172,14 +175,16 @@ export interface Finding {
  * from 1 (e.g. 4.a2.3).
  */
 export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
-export const findingId = (evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
+/** A point Acceptance leaves is one of its items scored below 10, named by the item (coverage:request). */
+export const ACCEPTANCE_POINT = /^(deviation|coverage|verification):[\w.-]+$/;
+export const findingId =(evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
 
 /**
- * A reviewer's verdict on an owner's response: on a fix, whether it holds (fixed / not_fixed); on
- * a dispute, whether the reviewer agrees with the owner (agree / disagree). The user settles the
- * disputes.
+ * A reviewer's verdict on an owner's response: on a fix, made as proposed or another way, whether
+ * the problem is gone (fixed / not_fixed); on a dispute of the problem, whether the reviewer agrees
+ * (agree / disagree). A disagreement goes on to the next round, until they agree or the user settles it.
  */
-export const VERDICTS = { fixed: ["fixed", "not_fixed"], disputed: ["agree", "disagree"] } as const;
+export const VERDICTS = { fixed: ["fixed", "not_fixed"], other_fix: ["fixed", "not_fixed"], disputed: ["agree", "disagree"] } as const;
 export type Verdict = (typeof VERDICTS)[ResponseStatus][number];
 
 export interface ResponseVerdict {
@@ -200,6 +205,8 @@ export interface AgentResult {
   verdicts?: ResponseVerdict[];
   /** Acceptance: its run of each verification. */
   runs?: VerificationRun[];
+  /** Acceptance: what the request asks, split, and what it saw of each. */
+  requirements?: Requirement[];
 }
 
 /** What a reviewer handed in, kept in its own file so that reviewers never write the same file. */
@@ -338,6 +345,16 @@ export interface ManifestVerification {
   expect: string;
 }
 
+/** One thing the request asks, as Acceptance splits it: the verification that shows it, and whether Acceptance saw it working. */
+export interface Requirement {
+  asks: string;
+  /** The verification's id, or null when none shows it. */
+  verification: string | null;
+  shown: boolean;
+  /** When not shown: what was missing. */
+  note: string;
+}
+
 /** Acceptance's run of a verification: its result, what it printed, and the screenshots it took (stored file names). */
 export interface VerificationRun {
   verification: string;
@@ -397,14 +414,17 @@ export interface ManifestFile {
   path: string;
 }
 
-/** How the owner answers a point of the previous round: fixed it, or disputes it. */
-export type ResponseStatus = "fixed" | "disputed";
+/**
+ * How the owner answers a point of the previous round: fixed it as proposed, fixed it another way
+ * because the proposed fix is wrong (other_fix), or disputes the problem itself.
+ */
+export type ResponseStatus = "fixed" | "other_fix" | "disputed";
 
 export interface ManifestResponse {
   /** The point's finding id (4.a2.3). */
   finding: string;
   status: ResponseStatus;
-  /** Fixed: the commit and how the fix was verified. Disputed: the reason, with the evidence. */
+  /** Fixed: the commit and how the fix was verified. Other fix: that, and why the proposed fix is wrong. Disputed: the reason, with the evidence. */
   text: string;
 }
 
@@ -423,13 +443,15 @@ export interface FindingSnapshot {
 /** An owner's response, as its evaluation stores it: with the point it answers. */
 export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
-  /** "C1", "C2"… for a dispute: the user refuses one by its number when asking for the next round. */
+  /** "C1", "C2"… for a dispute or another fix: the user may settle one by its number when asking for the next round. */
   contest: string | null;
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, or a contestation the user refused. */
-  reason: "finding" | "not_fixed" | "declined";
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, or a contestation the user refused. */
+  reason: "finding" | "not_fixed" | "disagreed" | "declined";
+  /** What the reviewers answered to the owner's previous response, when they did not accept it. */
+  objection?: string;
 }
 
-/** A contestation the user did not refuse when asking for the next round: the point is closed. */
+/** A contestation the reviewers agreed with, or the user accepted: the point is closed. */
 export interface SettledPoint {
   /** The evaluation whose page numbered it, and its number there. */
   evaluation: number;
@@ -452,8 +474,10 @@ export interface Manifest {
   files: ManifestFile[];
   /** From the second round on: one response per point the previous round left open. */
   responses: ManifestResponse[];
-  /** The contestations of the previous round ("C2") the user refused; the others are accepted. */
+  /** The contestations of the previous round ("C2") the user refused: the owner fixes them. */
   declined: string[];
+  /** The contestations of the previous round the user accepted: closed, whatever the reviewers said. */
+  accepted: string[];
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */

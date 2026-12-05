@@ -5,10 +5,10 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { EFFORTS, ACCEPTANCE, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
+import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, contextNotes, evalStatus, findings, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, contextNotes, evalStatus, findings, acceptanceAgents, acceptanceStatus, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
@@ -181,6 +181,14 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
   const notes = contextNotes(e);
+  const judged = verdicts(e);
+  const contestLines = (list: OwnerResponse[]) => {
+    for (const r of list) {
+      const v = judged.get(r.finding) ?? [];
+      out(`  ${r.contest!.padEnd(4)}${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
+    }
+    out("Agreed: closed. Disagreed: the owner answers again next round. The user may settle one in that request: refused or accepted.\n");
+  };
   const acceptance = acceptanceStatus(e);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
   if (hasAcceptance) {
@@ -198,6 +206,14 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
         const run = t.item.startsWith("verification:") ? runs.get(t.item.slice("verification:".length)) : undefined;
         const kind = t.item.startsWith("deviation:") ? "Deviation: " : "";
         out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+        if (t.item === "coverage:request")
+          for (const q of acceptanceAgents(e).flatMap((a) => a.result?.requirements ?? []))
+            out(`        ${q.shown ? "✓" : "✗"} ${q.asks}${q.verification ? ` (${q.verification})` : " (no verification)"}${q.shown ? "" : `: ${q.note}`}\n`);
+      }
+      const answered = (e.responses ?? []).filter((r) => r.contest && r.point.criterion === ACCEPTANCE);
+      if (answered.length) {
+        out("Contested by the owner, with Acceptance's verdicts:\n");
+        contestLines(answered);
       }
     }
   }
@@ -236,13 +252,8 @@ function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
       for (const f of minor) out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where(f)})\n`);
     }
     if (contested.length) {
-      const judged = verdicts(e);
       out(`\nContested by the owner, with the reviewers' verdicts:\n`);
-      for (const r of contested) {
-        const v = judged.get(r.finding) ?? [];
-        out(`  ${r.contest!.padEnd(4)}${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
-      }
-      out(`The user names those they refuse when asking for the next round; the others are accepted.\n`);
+      contestLines(contested);
     }
   }
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
@@ -299,7 +310,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           io.out(
             `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
               (e.previous
-                ? `\nIt answers evaluation #${e.previous}: ${e.responses!.filter((r) => r.status === "fixed").length} fixed, ${e.responses!.filter((r) => r.status === "disputed").length} disputed.\n`
+                ? `\nIt answers evaluation #${e.previous}: ${e.responses!.filter((r) => r.status !== "disputed").length} fixed, ${e.responses!.filter((r) => r.status === "disputed").length} disputed.\n`
                 : e.fresh
                   ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
@@ -336,9 +347,13 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           io.out(`Every reviewer of evaluation #${id} handed in its result: lr show ${id}.\n`);
           return 0;
         }
+        const weak = rows.filter(weakAgent);
         io.out(
           `Evaluation #${id}: ${rows.length} reviewer${rows.length > 1 ? "s" : ""} to launch, all at once, each as a new subagent (not a fork of you), on its model and reasoning level:\n\n` +
             rows.map((r) => `  ${r.agent}  ${agentHow(r)}: ${r.criteria.join(", ")}\n      Read ${r.prompt} and do what it says.\n`).join("") +
+            (weak.length
+              ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss points, and reaching a good score may take more rounds.\n`
+              : "") +
             `\nGive each one only its line "Read … and do what it says.": the prompt holds the rest. Each hands in its result with lr submit.\n` +
             `When they all have, show the user the page: ${path}\n      ${fileLink(path)}\n`,
         );

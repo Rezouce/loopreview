@@ -138,6 +138,7 @@ describe("validateManifest", () => {
       files: [],
       responses: [],
       declined: [],
+      accepted: [],
     });
     expect(upgradeManifest({ task: "Double f." } as unknown as Manifest)!.request.text).toBe("Double f.");
     expect(upgradeManifest(validateManifest(full).manifest)).toEqual(validateManifest(full).manifest);
@@ -154,9 +155,13 @@ describe("validateManifest", () => {
     const issues = (responses: unknown) => validateManifest({ ...ONE, responses }).issues.map((i) => `${i.path} ${i.message}`);
     expect(issues([{ finding: ["1.a1.1", "1.a1.2"], status: "fixed", text: "x" }, { finding: "1.a1.2", status: "fixed", text: "y" }])).toEqual(['responses[1].finding "1.a1.2" is answered twice']);
     expect(issues([{ finding: [], status: "fixed", text: "x" }, { finding: ["1.a1.1", "x"], status: "fixed", text: "x" }])).toEqual([
-      "responses[0].finding must be a finding id, such as 4.a2.3, or a list of them",
-      "responses[1].finding must be a finding id, such as 4.a2.3, or a list of them",
+      "responses[0].finding must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:request, or a list of them",
+      "responses[1].finding must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:request, or a list of them",
     ]);
+    // An Acceptance item is a point too; other_fix says the problem holds but the proposed fix does not.
+    expect(validateManifest({ ...ONE, responses: [{ finding: "coverage:request", status: "other_fix", text: "A test shows it." }], declined: ["C1"], accepted: ["C2"] }).issues).toEqual([]);
+    expect(issues([{ finding: "note:n1", status: "fixed", text: "x" }])).toHaveLength(1);
+    expect(validateManifest({ ...ONE, declined: ["C1"], accepted: ["C1"] }).issues.map((i) => i.message)).toEqual(["C1 is both declined and accepted"]);
   });
 });
 
@@ -193,7 +198,7 @@ describe("an evaluation with a manifest", () => {
     expect(acceptance).toContain("`context`: a score for each of these items of the owner's (deviation:d1, coverage:request, verification:t, verification:v2)");
     expect(acceptance).toContain("- `runs`: one entry per verification (t, v2):");
     expect(other).toContain("(diagram:flow, note:n1, file:f1)");
-    expect(other).toContain("- `runs`: an empty list.");
+    expect(other).toContain("- `runs` and `requirements`: empty lists.");
     const notes = contextNotes(done);
     expect(notes.get("verification:t")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked verification t." }]);
     expect(notes.get("coverage:request")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked coverage request." }]);

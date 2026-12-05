@@ -75,19 +75,27 @@ refuses it otherwise):
     { "finding": ["4.a1.2", "4.a3.1"], "status": "fixed",
       "text": "Both report the same missing check, fixed in 5d6e7f8; tests/cache.test.ts covers it." },
     { "finding": "4.a1.1", "status": "disputed",
-      "text": "The cache is per request, so it cannot go stale: see src/cache.ts:12." }
+      "text": "The cache is per request, so it cannot go stale: see src/cache.ts:12." },
+    { "finding": "coverage:request", "status": "other_fix",
+      "text": "A test, not a screenshot, shows the empty comment refused: the page cannot show it." }
   ],
-  "declined": ["C2"]
+  "declined": ["C2"],
+  "accepted": ["C3"]
 
   responses[]  one per point the previous round left open, no more: each of its findings (their
-               ids are on its page and in lr show), each fix its reviewers judged not_fixed, and
-               each contestation the user refused. finding (required): an id, or a list of the
-               ids that report one problem (it answers each); status: fixed | disputed;
-               text (required): fixed, the commit and how you verified it; disputed, the reason
-               and the evidence.
+               ids are on its page and in lr show), each Acceptance item below 10 (by its item,
+               such as coverage:request), each fix its reviewers judged not_fixed, each dispute
+               they disagreed with, and each contestation the user refused. finding (required):
+               an id, or a list of the ids that report one problem (it answers each); status:
+               fixed (as proposed) | other_fix (the problem holds, the proposed fix does not:
+               fixed another way) | disputed (the problem does not hold); text (required): the
+               commit and how you verified it, why the proposed fix is wrong, or the reason and
+               the evidence. A dispute the reviewers disagreed with is answered again: reply to
+               their reason, or fix it.
   declined[]   the contestations of the previous round (C1, C2… on its page) the user refused
-               when asking for this round; their points must be fixed. The others are accepted,
-               and closed for good.
+               when asking for this round: their points must be fixed.
+  accepted[]   the contestations the user accepted: closed, whatever the reviewers said. The
+               others close when the reviewers agree, and go on to the next round otherwise.
 
 Who judges what: the deviations and the verifications go to "Acceptance"; diagrams to "Best
 approach" and "Code quality"; notes and files to every agent.

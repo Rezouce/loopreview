@@ -129,7 +129,7 @@ describe("the Review tab", () => {
     expect(html).toMatch(/Point 2.*fix not accepted.*>Still<\/span><div>Still doubles\.<\/div>/s);
     expect(html).toContain("<span class=\"n r\">1</span>to fix");
     expect(html).toMatch(/id="contest-C1".*Point 3.*reviewer disagrees.*Answer &lt;3&gt;/s);
-    expect(html).toContain("name the contestations you refuse (C1)");
+    expect(html).toContain("You can settle one when you ask for it (C1): refuse it (the owner fixes it) or accept it.");
     expect(html).not.toContain("Old point");
     expect(reviewHTML(e, st())).not.toContain("Point 3");
   });
@@ -185,6 +185,10 @@ describe("the Request tab", () => {
       { verification: "page", result: "pass", output: "", media: ["a1-run-1-page.png"] },
       { verification: "empty", result: "fail", output: "Expected 400, received 201", media: [] },
     ],
+    requirements: [
+      { asks: "A reader comments under an article", verification: "page", shown: true, note: "" },
+      { asks: "A too long comment is refused", verification: null, shown: false, note: "Nothing tries one." },
+    ],
   };
 
   it("shows the request, what was done and how to verify it, not run before Acceptance", () => {
@@ -214,6 +218,9 @@ describe("the Request tab", () => {
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
     expect(html).toMatch(/Cover the request<\/span><span class="sc[^"]*"[^>]*>7<\/span><\/span><\/div>\s*<div class="vnote">Nothing checks a too long comment\. Add a test\.<\/div>/);
     expect(html.match(/class="vnote"/g)).toHaveLength(2);
+    // What the request asks, as Acceptance split it: what it saw working, and what it did not.
+    expect(html).toContain('<li class="ok"><span class="rq">✓</span><div>A reader comments under an article <span class="mut">· A reader comments under an article</span></div></li>');
+    expect(html).toContain('<li class="bad"><span class="rq">✗</span><div>A too long comment is refused <span class="mut">· no verification</span><div class="mut">Nothing tries one.</div></div></li>');
   });
 });
 

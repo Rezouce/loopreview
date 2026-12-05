@@ -38,7 +38,7 @@ describe("rounds", () => {
     const prompt = readFileSync(r!.prompt, "utf8");
     expect(prompt).toContain("## The owner's responses to the points of the previous round");
     expect(prompt).toContain(`Judge the response on your criteria (${found}), one verdict each`);
-    expect(prompt).toContain("The owner disputes it:");
+    expect(prompt).toContain("The owner disputes the problem:");
     const result = fakeResult(prompt, ["bugs"]);
     expect(() => evals.submit(second.id, "a1", JSON.stringify({ ...result, verdicts: [] }))).toThrow(/no verdict on the owner's responses 1\.a1\.1/);
     const twice = [...result.verdicts, { ...result.verdicts[0]!, verdict: "disagree" }];
@@ -49,7 +49,7 @@ describe("rounds", () => {
     let out = "";
     await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
     expect(out).toContain(`C1  ${found} [No new bugs] Wrong factor: agree (a1)`);
-    expect(out).toContain("The user names those they refuse when asking for the next round; the others are accepted.");
+    expect(out).toContain("Agreed: closed. Disagreed: the owner answers again next round. The user may settle one in that request: refused or accepted.");
     expect(out).toContain(`/10  ${second.id}.a1.1 [No new bugs] Wrong factor`);
     expect(out).toContain("The same reviewers, for a next round: --agent claude=bugs");
 
@@ -72,7 +72,7 @@ describe("rounds", () => {
     const fourthFinding = `${third.id}.a1.1`;
     expect(() => round([{ finding: fourthFinding, status: "fixed", text: "x" }])).toThrow(/no response to 1\.a1\.1 .*: the reviewers judged its fix insufficient/);
 
-    // A contestation the user does not refuse is closed: the later reviewers are told not to raise it again.
+    // A contestation the reviewers agree with is closed: the later reviewers are told not to raise it again.
     const fourth = round([{ finding: fourthFinding, status: "disputed", text: "By design." }, { finding: found, status: "fixed", text: "Really fixed now." }]);
     review(evals, fourth.id);
     const fifth = round([{ finding: `${fourth.id}.a1.1`, status: "fixed", text: "Done." }]);
@@ -82,7 +82,7 @@ describe("rounds", () => {
     expect(fresh).toMatchObject({ previous: null, responses: [], settled: [] });
     expect(fifth.settled).toMatchObject([{ evaluation: fourth.id, contest: "C1", point: { id: fourthFinding }, text: "By design." }]);
     const [r5] = evals.brief(fifth.id, (a) => `lr submit ${fifth.id} ${a}`);
-    expect(readFileSync(r5!.prompt, "utf8")).toContain(`## Points the user closed\n\nThe owner disputed these points, and the user accepted the dispute: do not report them again.\n\n- ${fourthFinding} [bugs] Wrong factor`);
+    expect(readFileSync(r5!.prompt, "utf8")).toContain(`## Points the user closed\n\nThe owner disputed these points, and the reviewers or the user accepted the dispute: do not report them again, and do not lower a score for them.\n\n- ${fourthFinding} [bugs] Wrong factor`);
   });
 
   it("find the previous round however the base is spelled, skip an abandoned one, and start again after a fresh analysis", () => {
@@ -117,6 +117,53 @@ describe("rounds", () => {
     const next = round("main", [{ finding: `${fresh.id}.a1.1`, status: "fixed", text: "Fixed." }]);
     expect(next.previous).toBe(fresh.id);
     expect(evals.prior(next).map((p) => p.id)).toEqual([fresh.id]);
+  });
+
+  it("let a dispute go on until the reviewers agree or the user settles it, Acceptance's points included", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const both = [{ runner: "claude" as const, criteria: ["acceptance"] }, ...agents];
+    const round = (responses: ManifestResponse[], declined: string[] = [], accepted: string[] = []) =>
+      evals.create({ base: "main", head: "feature", agents: both, createdBy: "me", manifest: { ...MANIFEST, responses, declined, accepted } });
+    const first = round([]);
+    review(evals, first.id);
+    const found = `${first.id}.a2.1`;
+
+    // Acceptance's items below 10 are points to answer, by their item.
+    expect(() => round([{ finding: found, status: "fixed", text: "x" }])).toThrow(/no response to coverage:request \[acceptance 6\/10\] The verifications cover the request \(the request\)/);
+    const answers = (text: string): ManifestResponse[] => [
+      { finding: found, status: "disputed", text },
+      { finding: "coverage:request", status: "other_fix", text: "A test shows it, not a page." },
+      { finding: "verification:doubles", status: "disputed", text: "It shows the request." },
+    ];
+    const second = round(answers("Doubling is the task."));
+    expect(second.responses!.map((r) => [r.finding, r.contest])).toEqual([[found, "C1"], ["coverage:request", "C2"], ["verification:doubles", "C3"]]);
+
+    // Acceptance judges the answers to its points, the reviewer those to its own; both disagree.
+    const { prompts } = review(evals, second.id, undefined, (_, d) => (d ? "disagree" : "not_fixed"));
+    expect(prompts[0]).toContain("- `verdicts`: one entry per response listed above for your criteria (coverage:request → acceptance, verification:doubles → acceptance).");
+    expect(prompts[0]).toContain("The owner agrees with the problem but not with the proposed fix, and fixed it another way:");
+    expect(prompts[1]).toContain(`for your criteria (${found} → bugs)`);
+
+    // A disagreement is not closed: the owner answers it again, and sees what the reviewer answered.
+    expect(() => round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "x" }, { finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }])).toThrow(
+      /no response to 1\.a2\.1 .*: the reviewers did not agree with your dispute, answer their reason or fix it/,
+    );
+    const third = round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "x" }, ...answers("The request says double.")]);
+    expect(third.responses!.find((r) => r.finding === found)).toMatchObject({ reason: "disagreed", objection: "Judged point 1.", contest: "C3" });
+    expect(third.settled).toEqual([]);
+    const [, r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
+    expect(readFileSync(r3!.prompt, "utf8")).toContain("Open because: the owner disputed it, and the reviewers did not agree.\n  What the reviewers answered last:\n  Judged point 1.");
+
+    // The user settles it: accepted, it is closed for good, whatever the reviewers said.
+    review(evals, third.id, undefined, (_, d) => (d ? "disagree" : "fixed"));
+    const fourth = round(
+      [{ finding: `${third.id}.a2.1`, status: "fixed", text: "x" }, { finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }],
+      [],
+      ["C3"],
+    );
+    expect(fourth.settled).toMatchObject([{ evaluation: third.id, contest: "C3", point: { id: found } }]);
+    expect(() => round([], [], ["C9"])).toThrow(/has no contestation C9/);
   });
 
   it("let the manifest hold as many responses as there are points", async () => {

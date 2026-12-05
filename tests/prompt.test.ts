@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPrompt, extractJson, missingScores, parseResult, renderDiff, renderSettled, resultSchema } from "../src/core/prompt.ts";
-import { DEFAULT_CRITERIA, type EvalFile } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, weakAgent, type EvalFile, type Manifest, type Requirement } from "../src/core/model.ts";
 
 const files: EvalFile[] = [
   {
@@ -45,7 +45,7 @@ describe("buildPrompt", () => {
 describe("resultSchema", () => {
   it("is strict: every property required, no extra property", () => {
     const s = resultSchema(["bugs"]) as any;
-    expect(s.required).toEqual(["summary", "parts", "findings", "context", "verdicts", "runs"]);
+    expect(s.required).toEqual(["summary", "parts", "findings", "context", "verdicts", "runs", "requirements"]);
     expect(s.properties.findings.items.required).toContain("line_start");
     expect(s.properties.findings.items.additionalProperties).toBe(false);
     expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);
@@ -143,5 +143,40 @@ describe("missingScores", () => {
       "the bugs finding \"No test\" has no fix: say in one sentence what to do",
       "the bugs note of P1 names a finding, a part or an item by its id: say what it is",
     ]);
+  });
+
+  it("makes Acceptance split the request into what it asks, and refuses a full coverage score with a gap", () => {
+    const m = { request: { text: "Sort and fix.", link: null, media: null }, deviations: [], verifications: [{ id: "v", shows: "Sorted", how: "npm test", expect: "Passes" }], media: [], diagrams: [], notes: [], files: [] } as unknown as Manifest;
+    const run = { verification: "v", result: "pass" as const, output: "Passed.", media: [] };
+    const result = (requirements: Requirement[], coverage = 6) => ({
+      summary: [{ criterion: "acceptance", score: 6, summary: "A point shows no fix." }],
+      parts: [],
+      findings: [],
+      context: [
+        { item: "coverage:request", criterion: "acceptance", score: coverage, note: coverage < 10 ? "Nothing shows the fix." : "" },
+        { item: "verification:v", criterion: "acceptance", score: 10, note: "" },
+      ],
+      verdicts: [],
+      runs: [run],
+      requirements,
+    });
+    const shown = { asks: "The points are sorted worst first", verification: "v", shown: true, note: "" };
+    const gap = { asks: "A point shows its fix", verification: "v", shown: false, note: "The point opened has no fix." };
+    expect(missingScores(result([shown, gap]), [], ["acceptance"], m)).toEqual([]);
+    expect(missingScores(result([]), [], ["acceptance"], m)).toEqual(["no requirements: split the request into the things one can check, and say which verification shows each"]);
+    expect(missingScores(result([shown, { ...gap, note: "" }, { ...shown, verification: "w" }, { ...shown, verification: null }]), [], ["acceptance"], m)).toEqual([
+      'the requirement "A point shows its fix" is not shown and does not say what was missing',
+      `the requirement "The points are sorted worst first" names no verification of the owner's (w): give its id, or null`,
+      'the requirement "The points are sorted worst first" is shown by no verification: it cannot be shown',
+    ]);
+    expect(missingScores(result([shown, gap], 10), [], ["acceptance"], m)).toEqual(["coverage:request scores 10 while 1 requirement is not shown"]);
+    // Only Acceptance's are kept, with the verification's id as the owner gave it.
+    const raw = { ...result([{ ...gap, verification: "verification:v" }]) };
+    expect(parseResult(raw, [], ["acceptance"], m, []).requirements).toEqual([gap]);
+    expect(parseResult({ ...raw, summary: [{ criterion: "bugs", score: 9, summary: "x" }] }, [], ["bugs"], m, []).requirements).toEqual([]);
+  });
+
+  it("tells a small model or a low reasoning level, which lr brief warns the user of", () => {
+    expect([{ model: "haiku" }, { model: "gpt-5-mini" }, { model: "opus", effort: "low" }, { model: "opus", effort: "medium" }, { model: null }].map(weakAgent)).toEqual([true, true, true, false, false]);
   });
 });

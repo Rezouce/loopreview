@@ -83,13 +83,16 @@ the user, answers every point the previous one left before the reviewers run aga
 
 **Response**:
 The owner's answer to a point the previous round left: `fixed` (with the commit and how it was
-verified) or `disputed` (with the reason). A reviewer of the point's criterion gives it a
-verdict: fixed or not_fixed, agree or disagree.
+verified), `other_fix` (the problem holds but the proposed fix does not: fixed another way) or
+`disputed` (the problem does not hold, with the reason). A point is a finding or an Acceptance
+item below 10. A reviewer of the point's criterion gives it a verdict: fixed or not_fixed, agree
+or disagree.
 
 **Contestation**:
-A disputed response, numbered on its evaluation's page (C1, C2…). The user refuses one by naming
-it when asking for the next round, and the owner must then fix the point; one not named is
-accepted, and the point is closed for good.
+A response that disputes the problem or the proposed fix, numbered on its evaluation's page (C1,
+C2…). The reviewers agree, and it is closed for good; or they disagree, and the owner answers
+again in the next round, until they agree. The user may settle one when asking for the next
+round: refused, the owner fixes the point; accepted, it is closed.
 _Avoid_: objection, appeal
 
 **Lens**:

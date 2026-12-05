@@ -21,6 +21,7 @@ import {
   type Part,
   type PriorEvaluation,
   type VerificationRun,
+  type Requirement,
 } from "./model.ts";
 import { partRange } from "./parts.ts";
 import { MAX_SCORE } from "./scores.ts";
@@ -59,6 +60,10 @@ export function resultSchema(criteria: CriterionId[]) {
     runs: {
       type: "array",
       items: obj({ verification: { type: "string" }, result: { type: "string", enum: RUN_RESULTS }, output: { type: "string" }, media: { type: "array", items: { type: "string" } } }),
+    },
+    requirements: {
+      type: "array",
+      items: obj({ asks: { type: "string" }, verification: { type: ["string", "null"] }, shown: { type: "boolean" }, note: { type: "string" } }),
     },
   });
 }
@@ -181,9 +186,16 @@ export function renderPrior(prior: PriorEvaluation[]): string {
 }
 
 const WHY_OPEN: Record<OwnerResponse["reason"], string> = {
-  finding: "a finding of the previous round",
+  finding: "a point of the previous round",
   not_fixed: "its fix was judged insufficient in the previous round",
+  disagreed: "the owner disputed it, and the reviewers did not agree",
   declined: "the owner disputed it, and the user refused the contestation: it had to be fixed",
+};
+
+const OWNER: Record<OwnerResponse["status"], string> = {
+  fixed: "fixed it",
+  other_fix: "agrees with the problem but not with the proposed fix, and fixed it another way",
+  disputed: "disputes the problem",
 };
 
 /** The owner's responses to the points the previous round left, as the reviewers judge them. */
@@ -195,7 +207,8 @@ export function renderResponses(responses: OwnerResponse[]): string {
         `- ${p.id} [${p.criterion} ${p.score}/10, evaluation #${p.evaluation}] ${p.title} (${p.where})`,
         ...(p.detail ? [`  The point: ${cut(p.detail, DETAIL_MAX)}`] : []),
         `  Open because: ${WHY_OPEN[r.reason]}.`,
-        `  The owner ${r.status === "fixed" ? "fixed it" : "disputes it"}:${block(r.text)}`,
+        ...(r.objection ? [`  What the reviewers answered last:${block(cut(r.objection, DETAIL_MAX))}`] : []),
+        `  The owner ${OWNER[r.status]}:${block(r.text)}`,
       ].join("\n");
     })
     .join("\n");
@@ -278,14 +291,14 @@ function responsesSection(responses: OwnerResponse[], mine: OwnerResponse[]): st
   if (!responses.length) return "";
   const ask = mine.length
     ? `Judge the ${mine.length === 1 ? "response" : `${mine.length} responses`} on your criteria (${mine.map((r) => r.finding).join(", ")}), one verdict each in \`verdicts\`:
-- a fix: \`fixed\` when the code as it is now fixes the point, \`not_fixed\` otherwise (the note says what still fails);
-- a dispute: \`agree\` when the owner's reason holds, \`disagree\` otherwise (the note says why). The user settles the disputes: give them what they need to decide.
-Check fixes in the code and with the tests, not on the owner's word.`
+- a fix, as proposed or another way: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails). For another way, weigh the owner's reason against the proposed fix.
+- a dispute of the problem: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: the owner reads it and answers again in the next round, until you agree or the user settles it. Agree when the owner is right, even against your own earlier point.
+Check fixes in the code and with the tests, not on the owner's word. A point you agree with no longer counts against any score.`
     : "None of them is on your criteria: leave `verdicts` empty.";
   return section(
     "The owner's responses to the points of the previous round",
     `The owner answered each point the previous round left open: fixed (with the commit and how it was
-verified) or disputed (with the reason). ${ask}
+verified), fixed another way (and why the proposed fix is wrong), or disputed (with the reason). ${ask}
 
 ${renderResponses(responses)}`,
   );
@@ -295,7 +308,7 @@ function settledSection(settled: SettledPoint[]): string {
   if (!settled.length) return "";
   return section(
     "Points the user closed",
-    `The owner disputed these points, and the user accepted the dispute: do not report them again.
+    `The owner disputed these points, and the reviewers or the user accepted the dispute: do not report them again, and do not lower a score for them.
 
 ${renderSettled(settled)}`,
   );
@@ -315,6 +328,8 @@ const TITLE_WORDS = 8;
 /** A finding's fix and detail, read beside the code on the Code tab. */
 export const FIX_MAX = 200;
 export const FINDING_DETAIL_MAX = 300;
+/** One thing the request asks, as Acceptance splits it: a line of the page. */
+export const ASKS_MAX = 120;
 /** The longest sentence a reviewer may write: a longer one is read twice. */
 export const SENTENCE_WORDS = 25;
 
@@ -366,7 +381,7 @@ function returnSection(crits: Criterion[], ids: string[], context: string, mine:
 - \`findings\`: each concrete problem, one entry each: the part it is in, the criterion, a score (how bad it is, same scale), \`line_start\`/\`line_end\` (the line numbers of the new version, or of the old version for a part that only removes lines; null when the whole part is concerned), \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"); \`detail\`: what goes wrong and in which case, in two or three sentences; \`fix\`: what to do instead, in one sentence; every finding has one. A problem that no part shows (a missing test, a missing case, a file that should have changed) has \`part\`: null.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdicts}
-- \`runs\`: an empty list.
+- \`runs\` and \`requirements\`: empty lists.
 Write everything in English, plainly.`,
   );
 }
@@ -395,10 +410,15 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
   const acceptance = spec.criteria.find((c) => c.id === ACCEPTANCE) ?? ACCEPTANCE_CRITERION;
   const items = m ? contextItems(m, { criteria: [ACCEPTANCE], defs: spec.criteria }).map((x) => x.item) : [];
   const ids = m?.verifications.map((v) => v.id) ?? [];
+  const responses = spec.responses ?? [];
+  const mine = responses.filter((r) => r.point.criterion === ACCEPTANCE);
+  const verdicts = mine.length ? `one entry per response listed above for your criteria (${mine.map((r) => `${r.finding} → ${ACCEPTANCE}`).join(", ")}).` : "an empty list.";
   return [
     introSection(spec, checkout, true),
     manifestSection(m, filesDir),
     priorSection(prior),
+    responsesSection(mine, mine),
+    settledSection((spec.settled ?? []).filter((s) => s.point.criterion === ACCEPTANCE)),
     section("Commits", commits.map((c) => `- ${c.sha.slice(0, 10)} ${c.subject}`).join("\n") || "(none)"),
     section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
     section(
@@ -412,9 +432,11 @@ Follow the steps as written. When they leave something out, do what a reader wou
     section(
       "What to return",
       `- \`summary\`: one entry, criterion ${ACCEPTANCE}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a deviation that does not hold, a verification missing or failing). Not what you read or ran.
+- \`requirements\`: the request split into the smallest things one can check, one entry each, before you score the coverage: \`asks\`: one plain sentence; \`verification\`: the id of the verification that shows it, or null when none does; \`shown\`: true only when you saw it working while running that verification; \`note\`: when not shown, what was missing (empty otherwise). The coverage scores 10 only when every entry is shown.
 - \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${ACCEPTANCE} → ${item}`))}
 - \`runs\`: one entry per verification (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
-- \`parts\`, \`findings\` and \`verdicts\`: empty lists. You judge the result, not the code: other reviewers score the code.
+- \`verdicts\`: ${verdicts}
+- \`parts\` and \`findings\`: empty lists. You judge the result, not the code: other reviewers score the code.
 Write everything in English, plainly.`,
     ),
     handInSection([ACCEPTANCE], resultFile, submit),
@@ -563,6 +585,21 @@ export function missingScores(r: AgentResult, partIds: string[], criteria: Crite
         const odd = x.media.filter((p) => !MEDIA_EXT.includes(extOf(p)));
         if (odd.length) out.push(`the run of ${x.verification} gives media that is no image or video (${odd.join(", ")}): ${MEDIA_EXT.join(", ")}`);
       }
+      const reqs = r.requirements ?? [];
+      if (!reqs.length) out.push("no requirements: split the request into the things one can check, and say which verification shows each");
+      const known = new Set(manifest.verifications.map((v) => v.id));
+      for (const q of reqs) {
+        const why = unplain(q.asks, ASKS_MAX);
+        if (why) out.push(`the requirement "${q.asks}" ${why}`);
+        if (q.verification && !known.has(q.verification)) out.push(`the requirement "${q.asks}" names no verification of the owner's (${q.verification}): give its id, or null`);
+        if (q.shown && !q.verification) out.push(`the requirement "${q.asks}" is shown by no verification: it cannot be shown`);
+        if (!q.shown && !q.note) out.push(`the requirement "${q.asks}" is not shown and does not say what was missing`);
+        const note = unplain(q.note, NOTE_MAX);
+        if (note) out.push(`the note on the requirement "${q.asks}" ${note}`);
+      }
+      const gaps = reqs.filter((q) => !q.shown).length;
+      if (gaps && (r.context ?? []).some((x) => x.item === "coverage:request" && x.score >= MAX_SCORE))
+        out.push(`coverage:request scores 10 while ${gaps} requirement${gaps === 1 ? " is" : "s are"} not shown`);
     }
     const mine = responses.filter((x) => x.point.criterion === c);
     const unanswered = mine.filter((x) => !verdicts.has(x.finding));
@@ -636,6 +673,13 @@ export function parseResult(raw: unknown, partIds: string[], criteria: Criterion
     const media = Array.isArray(x.media) ? x.media.filter((p): p is string => typeof p === "string" && !!p.trim()).map((p) => p.trim()) : [];
     return [{ verification, result, output: str(x.output), media }];
   });
+  // What the request asks, as Acceptance split it; a verification it names must exist.
+  const requirements: Requirement[] = criteria.includes(ACCEPTANCE)
+    ? arr(r.requirements).flatMap((x) => {
+        const v = str(x.verification).replace(/^verification:/, "");
+        return str(x.asks) ? [{ asks: str(x.asks), verification: v || null, shown: x.shown === true, note: str(x.note) }] : [];
+      })
+    : [];
   if (!summary.length && !parts.length) throw new Error("The agent's answer has no score.");
-  return { summary, parts, findings, context, verdicts, runs };
+  return { summary, parts, findings, context, verdicts, runs, requirements };
 }

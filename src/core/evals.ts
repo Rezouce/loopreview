@@ -30,7 +30,7 @@ import {
 } from "./model.ts";
 import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
-import { branchName, openPoints, resolveRound, type OpenPoint, type Round } from "./rounds.ts";
+import { branchName, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
 import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
@@ -306,8 +306,8 @@ ${formatIssues(issues)}`);
   }
 
   /** The points a round leaves to the next one (see rounds.ts). */
-  openPoints(prev: Evaluation, declined: string[] = []): OpenPoint[] {
-    return openPoints(prev, declined, this.whereIn(prev));
+  openPoints(prev: Evaluation, rulings: Rulings = { declined: [], accepted: [] }): OpenPoint[] {
+    return openPoints(prev, rulings, this.whereIn(prev));
   }
 
   /**

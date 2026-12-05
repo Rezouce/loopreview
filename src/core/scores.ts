@@ -191,6 +191,6 @@ export function reviewPoints(e: Evaluation): ReviewPoints {
   return {
     toFix: [...all.filter((f) => f.score < GOOD_SCORE), ...notFixed].sort((x, y) => x.score - y.score),
     minor: all.filter((f) => f.score >= GOOD_SCORE),
-    contested: (e.responses ?? []).filter((r) => r.contest),
+    contested: (e.responses ?? []).filter((r) => r.contest && r.point.criterion !== ACCEPTANCE),
   };
 }
