@@ -90,6 +90,11 @@ describe("extractJson", () => {
     expect(extractJson(raw)).toEqual({ a: "cd D:\\repo\\tests", b: "C:\\temp\\build", c: "C:\\Users\\me\nnext" });
   });
 
+  it("keeps the escapes of valid JSON that holds a letter, a colon and an escape, with no path after it", () => {
+    const raw = String.raw`{"a":"Plan B:\nnext line\nthird","b":"Option a:\ttab"}`;
+    expect(extractJson(raw)).toEqual({ a: "Plan B:\nnext line\nthird", b: "Option a:\ttab" });
+  });
+
   it("follows a raw Windows path past its spaces, up to a character no path holds", () => {
     const raw = String.raw`{"a":"C:\Program Files\nodejs\node.exe -v\nv22","b":"PS C:\My Docs> npm test\n3 passed"}`;
     // The whole first output is one path to the shell: `\n` before v22 cannot be told from a folder name.

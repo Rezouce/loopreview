@@ -518,6 +518,8 @@ const JSON_ESCAPES = new Set(['"', "\\", "/", "b", "f", "n", "r", "t"]);
 const CONTROL_ESCAPES: Record<string, string> = { "\n": "\\n", "\r": "\\r", "\t": "\\t", "\b": "\\b", "\f": "\\f" };
 /** A drive written with one backslash (`C:\`, not `C:\\`), at the start of a word. */
 const RAW_DRIVE = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)/g;
+/** A drive and a folder each written with one backslash, in one word: `D:\repo\tests`, not `B:\n`. */
+const RAW_PATH = /(?<![A-Za-z0-9])[A-Za-z]:\\(?!\\)[^\\\s"]+\\(?!\\)/;
 /** What no Windows path holds, so ends one: a prompt's `>`, a quote, `&&`, `|`, a tab or a line break… */
 const PATH_END = /[<>"|?*&;:\t\r\n]/;
 
@@ -676,10 +678,10 @@ export function extractJson(text: string): unknown {
   for (const { body, offset, fenced = false } of tries) {
     if (!body.trim()) continue;
     // A raw path whose backslashes all make valid escapes (`D:\repo\tests`) parses, into a carriage return and a
-    // tab: when the text holds a drive written with one backslash, the repaired text is read first.
+    // tab: when the text holds a drive and a folder each written with one backslash, the repaired text is read first.
+    // A drive alone is no proof: valid JSON may hold `Plan B:\n` by chance.
     const repaired = repairJson(body);
-    const rawDrive = new RegExp(RAW_DRIVE.source).test(body);
-    for (const candidate of rawDrive ? [repaired.text, body] : [body, repaired.text]) {
+    for (const candidate of RAW_PATH.test(body) ? [repaired.text, body] : [body, repaired.text]) {
       try {
         return JSON.parse(candidate);
       } catch {}
