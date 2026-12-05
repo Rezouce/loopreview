@@ -164,8 +164,8 @@ Left out: Tested (the project has no tests), UX and accessibility (nothing peopl
   of the change shapes your recommendation, never whether a criterion is left out: a small change
   still has code to judge. When you are not sure, keep the criterion in the list. A criterion left
   out is not evaluated unless the user names it.
-- Never leave out No new bugs (`bugs`) or No regressions (`regressions`), and always recommend an
-  agent for them at a high reasoning level, never "not evaluated": every change, a skill's or a
+- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), never leave
+  them out, and always recommend an agent for them at a high reasoning level, never "not evaluated": every change, a skill's or a
   prompt's text included, can misbehave or break something, and finding it takes tracing what the
   change sets off. The user may still answer "not evaluated".
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
@@ -248,7 +248,8 @@ Then stop. Do not fix anything, and do not start another round, until the user a
 
 **When the user asks to iterate** until a score ("iterate until 9"): run next rounds (step 7)
 one after the other, without stopping between them, each with Acceptance and the same
-reviewers. Stop at the first of these, show the result (this step), and ask the user what to do
+reviewers, minus the criteria step 7 leaves out: name those in the result, each with its reason.
+Stop at the first of these, show the result (this step), and ask the user what to do
 next:
 
 - Acceptance and every criterion reach the score (the minor findings left do not count);
