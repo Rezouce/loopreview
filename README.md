@@ -196,7 +196,7 @@ lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (
 lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository
 lr show                                   # Acceptance, then the scores and findings, worst first (--json for the data)
-lr show --markdown                        # the same as a pull request description
+lr show --markdown                        # a pull request description, without the evaluation
 lr show 3                                 # an earlier evaluation of this branch
 ```
 
@@ -206,7 +206,7 @@ they refuse the id of another branch's evaluation; `--other-branch` allows it, f
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations, the points fixed over the rounds with the reviewers' verdicts, and the page.
+`lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations, the points fixed over the rounds with the reviewers' verdicts, and the page. `lr show --markdown` prints what a pull request's reader needs: the request with its link, the deviations and why, each verification with its result, and the screenshots to upload; nothing about the evaluation (no score, finding, fixed point or evaluation number).
 
 ## How it works
 

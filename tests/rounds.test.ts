@@ -8,7 +8,7 @@ import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
 import type { Evaluation, ManifestResponse } from "../src/core/model.ts";
 import { fixedPoints } from "../src/core/rounds.ts";
-import { reviewPoints, verdicts } from "../src/core/scores.ts";
+import { acceptanceRuns, reviewPoints, verdicts } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -229,12 +229,45 @@ describe("rounds", () => {
     expect(out).toContain("  6/10  coverage:request round 3 [Acceptance] The verifications cover the request: fixed as proposed, fix confirmed (a1)\n");
     const page = readPageData(readFileSync(evals.pageFile(third.id), "utf8"));
     expect(page.view.fixed).toHaveLength(5);
+  });
 
-    const md = await show(third.id, "--markdown");
-    expect(md).toContain(`### Fixed over the rounds\n\n- 2/10 round 3 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a2)\n  Commit def5678.\n`);
-    expect(md).toContain(`- 2/10 round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a2)\n  Commit abc1234: f triples; a test checks f(2).`);
-    expect(md).not.toContain("Ran it on 3 instead");
-    expect(await show(first.id, "--markdown")).not.toContain("Fixed over the rounds");
+  it("print as a pull request description what its reader needs, and nothing about the evaluation", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const both = [{ runner: "claude" as const, criteria: ["acceptance"] }, ...agents];
+    const manifest = {
+      ...MANIFEST,
+      request: { text: "Double f.\nKeep it fast.", link: "https://tracker.example/ABC-1" },
+      deviations: [{ what: "Zero stays zero", why: "Callers pass zero.", agreed: "The requester, on the ticket." }],
+    };
+    const first = evals.create({ base: "main", head: "feature", agents: both, createdBy: "me", manifest });
+    for (const r of evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`)) {
+      const criteria = evals.get(first.id).agents.find((a) => a.id === r.agent)!.criteria;
+      const result = fakeResult(readFileSync(r.prompt, "utf8"), criteria);
+      mkdirSync(join(r.checkout, ".lr-runs"), { recursive: true });
+      writeFileSync(join(r.checkout, ".lr-runs", "f.png"), "png");
+      evals.submit(first.id, r.agent, JSON.stringify({ ...result, runs: result.runs.map((run) => ({ ...run, media: [".lr-runs/f.png"] })) }));
+    }
+    const second = evals.create({
+      base: "main", head: "feature", agents: both, createdBy: "me",
+      manifest: { ...manifest, responses: [
+        { finding: `${first.id}.a2.1`, status: "fixed", text: "Commit abc1234." },
+        { finding: "coverage:request", status: "fixed", text: "A test covers the request." },
+        { finding: "verification:doubles", status: "fixed", text: "Ran it." },
+        { finding: "deviation:d1", status: "fixed", text: "Asked the requester." },
+      ] },
+    });
+    review(evals, second.id);
+    expect(evals.view(second.id).fixed).not.toEqual([]);
+
+    let md = "";
+    await main(["show", String(second.id), "--markdown"], { cwd: repo.dir, env: {}, out: (s) => (md += s), err: () => {}, assets: { js: "", css: "" } });
+    expect(md).toBe(
+      "> Double f.\n> Keep it fast.\n>\n> https://tracker.example/ABC-1\n\n" +
+        "### Where the change departs from the request\n\n- **Zero stays zero**: Callers pass zero.\n  Agreed: The requester, on the ticket.\n\n" +
+        "### Verifications\n\n- ✅ f of 2 gives 4\n\n" +
+        `### Screenshots\n\n- f of 2 gives 4: ${evals.file(second.id, acceptanceRuns(evals.get(second.id)).get("doubles")!.media[0]!)}\n`,
+    );
   });
 
   it("let the manifest hold as many responses as there are points", async () => {

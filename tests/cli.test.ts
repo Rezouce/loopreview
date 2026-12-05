@@ -113,9 +113,7 @@ describe("lr", () => {
     expect(again.out).toContain("1 reviewer to launch");
     expect(again.out).not.toContain("a2  ");
     let out = "";
-    // A summary with a pipe and a line break keeps the review table of the markdown whole.
-    const sec = fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"]);
-    repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ ...sec.summary[0]!, summary: "Safe | no\ninput." }] }));
+    repo.write("a3.json", JSON.stringify(fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"])));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
     expect(out).toContain("3 of 3 reviewers");
@@ -133,13 +131,8 @@ describe("lr", () => {
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ acceptance: 10, bugs: 3, security: 10 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
-    // As a pull request description: the request, Acceptance, the verifications and the review.
     const md = (await lr("show", "1", "--markdown")).out;
-    expect(md).toContain("> Double f.\n\n**Acceptance: 10/10.** Summary of acceptance.\n");
-    expect(md).toContain("### Verifications\n\n- ✅ f of 2 gives 4 (Acceptance 6/10: Checked verification doubles.)\n\nCoverage (Acceptance 6/10: Checked coverage request.)");
-    expect(md).toContain("| No new bugs | 3/10 | Summary of bugs. |");
-    expect(md).toContain(" | 10/10 | Safe \\| no input. |");
-    expect(md).toContain("1 to fix · 0 minor\n- 2/10 Wrong factor");
+    expect(md).toBe("> Double f.\n\n### Verifications\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
   });
 
