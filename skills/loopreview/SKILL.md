@@ -164,6 +164,9 @@ Left out: Tested (the project has no tests), UX and accessibility (nothing peopl
   of the change shapes your recommendation, never whether a criterion is left out: a small change
   still has code to judge. When you are not sure, keep the criterion in the list. A criterion left
   out is not evaluated unless the user names it.
+- Never leave out No new bugs (`bugs`) or No regressions (`regressions`), and always recommend an
+  agent for them, never "not evaluated": every change, a skill's or a prompt's text included, can
+  misbehave or break something. The user may still answer "not evaluated".
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
   medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
   Offer the few that fit; the user may answer anything else.
