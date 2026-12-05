@@ -99,8 +99,8 @@ refuses it otherwise):
   accepted[]   the contestations the user accepted: closed, whatever the reviewers said. The
                others close when the reviewers agree, and go on to the next round otherwise.
 
-Who judges what: the deviations and the verifications go to "Acceptance"; diagrams to "Best
-approach" and "Code quality"; notes and files to every agent.
+Who judges what: the deviations and the verifications go to "Acceptance"; diagrams to
+"Architecture" and "Best approach"; notes and files to every agent.
 
 Fields:
   language        the language the user writes in (French, English…): the reviewers write in

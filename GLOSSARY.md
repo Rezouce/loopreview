@@ -14,8 +14,8 @@ _Avoid_: review, analysis
 **Criterion**:
 One thing an evaluation checks, with a question for the agent, how to score it and the manifest
 items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
-default LoopReview's six: code quality, best approach, no new bugs, no regressions, security,
-tested. An evaluation keeps the criteria it was prepared with.
+default LoopReview's ten: code quality, architecture, best approach, no new bugs, no regressions,
+tested, security, performance, UX and accessibility, docs in sync. An evaluation keeps the criteria it was prepared with.
 
 **Acceptance**:
 LoopReview's own check, run before the criteria: whether the owner's deviations from the request

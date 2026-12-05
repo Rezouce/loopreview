@@ -16,14 +16,18 @@ is fine.
 
 Then, what the detailed review can evaluate, by default:
 
-| Criterion      | The question the agent answers                                              |
-| -------------- | --------------------------------------------------------------------------- |
-| Code quality   | Is the code understandable, well structured and in line with best practices? |
-| Best approach  | Is this the best implementation we could have made?                         |
-| No new bugs    | Does the change introduce bugs?                                             |
-| No regressions | Does the change break something that used to work?                          |
-| Security       | Does the change introduce security holes?                                   |
-| Tested         | Is the change covered by meaningful tests?                                  |
+| Criterion            | The question the agent answers                                                          |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| Code quality         | Is each part easy to read and in line with the project's conventions?                    |
+| Architecture         | Does the code sit in the right place, with dependencies in the right direction?         |
+| Best approach        | Could a simpler way reach the same result?                                              |
+| No new bugs          | Does the new code misbehave for some input or failure?                                  |
+| No regressions       | Does the change break something that used to work, inside or outside the repository?   |
+| Tested               | Would a test fail if someone broke this change?                                         |
+| Security             | Does the change open a security, privacy or supply-chain risk?                          |
+| Performance          | Does the change stay fast and light at realistic sizes?                                 |
+| UX and accessibility | Can every user understand and use what the change shows them, errors included?          |
+| Docs in sync         | Do the docs still describe what the code does?                                          |
 
 Pick only the criteria a change needs (a one-line fix rarely needs "Best approach"), and give
 them to as many agents as you like, each with its runner, model and reasoning level: one agent
@@ -37,9 +41,9 @@ are 5 criteria. LoopReview takes the first folder that exists:
 
 1. `.loopreview/criteria/` committed on the evaluation's base branch, for the whole team;
 2. `~/.loopreview/criteria/`, yours, for all your projects;
-3. else its own six, above.
+3. else its own ten, above.
 
-`lr criteria init` writes the six into `~/.loopreview/criteria/` (`--local`: into the
+`lr criteria init` writes the ten into `~/.loopreview/criteria/` (`--local`: into the
 repository) to start from: edit them, remove those you do not want (no `tests.md` if you never
 write tests), add your own. `lr criteria` lists the criteria in use and where they come from.
 Use `lr prepare --worktree-criteria` when you want to try policy changes from a trusted local checkout.
@@ -127,7 +131,7 @@ lr help manifest                             # the format, with an example
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
 scores the items of its role only: the deviations and the verifications go to "Acceptance", the
-diagrams to "Best approach" and "Code quality", the notes and documents to all.
+diagrams to "Architecture" and "Best approach", the notes and documents to all.
 
 ## Installation
 

@@ -42,13 +42,13 @@ describe("the criteria", () => {
     repo = featureRepo();
     home = mkdtempSync(join(tmpdir(), "lr-home-"));
     const init = await lr("criteria", "init");
-    expect(init.out).toContain(`6 criteria written in ${join(home, ".loopreview", "criteria")}`);
+    expect(init.out).toContain(`10 criteria written in ${join(home, ".loopreview", "criteria")}`);
     expect((await lr("criteria", "init")).err).toContain("holds criteria already");
     expect(loadCriteria(repo.dir, home).criteria).toEqual(DEFAULT_CRITERIA);
 
-    // The user keeps two of them, in their own order, and adds one.
+    // The user keeps two of them and writes their own docs.md, which comes first (no order).
     const mine = join(home, ".loopreview", "criteria");
-    for (const id of ["quality", "approach", "regressions", "security"]) unlinkSync(join(mine, `${id}.md`));
+    for (const id of ["quality", "architecture", "approach", "regressions", "security", "performance", "ux"]) unlinkSync(join(mine, `${id}.md`));
     writeFileSync(join(mine, "docs.md"), DOCS);
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["docs", "bugs", "tests"]);
     expect((await lr("criteria")).out).toContain(`From ${mine}:\n  docs         Documented: Is the change documented where users look? (judges note, file)\n`);
