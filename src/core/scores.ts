@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict, type VerificationRun } from "./model.ts";
+import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
 /** At or above it, a part reads as fine, and a finding is minor. */
@@ -56,12 +56,6 @@ export function findings(e: Evaluation): FindingRef[] {
     .filter(done)
     .flatMap((a) => a.result!.findings.flatMap((f, i) => (a.criteria.includes(f.criterion) ? [{ ...f, agent: a.id, id: findingId(e.id, a.id, i) }] : [])))
     .sort((x, y) => x.score - y.score);
-}
-
-export interface VerdictRef {
-  agent: string;
-  verdict: Verdict;
-  note: string;
 }
 
 /** The reviewers' verdicts on each of the owner's responses, by finding id. */
@@ -213,3 +207,4 @@ export function reviewPoints(e: Evaluation): ReviewPoints {
     contested: openContests(e, false),
   };
 }
+

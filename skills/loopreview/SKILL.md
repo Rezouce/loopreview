@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and show the user its page, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -19,7 +19,9 @@ It goes in rounds:
   not responsible for. Stop after each result.
 - **A next round only when the user asks for one** (step 7): you answer every point the previous
   round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
-  reviewers judge the answers and the code again. Then you show the result and stop again.
+  reviewers judge the answers and the code again. Then you show the result and stop again,
+  unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
+  (step 6).
 
 ## 1. Commit, then write the manifest
 
@@ -33,7 +35,9 @@ not seen the code and reads the page in a minute:
   prompt, kept short, with its `link` when there is one, and a `media` picture when one came
   with it (a mockup). Not what the branch ended up doing, and not the history of the
   conversation.
-- `language`: the language the user writes in this thread ("French"): the reviewers write in it.
+- `language`: the language the user writes in this thread ("French"). Write every sentence of
+  the manifest in it, titles, captions and diagram labels included; the reviewers write in it too.
+  The commands, code and file names in `how` stay as they are.
 - `deviations` (required, an empty list when there is none): each place where the change does
   not do what the request asks, or does more. `what` says it in one sentence; `why` gives the
   reason the reviewer will weigh (the request was wrong, a better way, what the user agreed).
@@ -69,11 +73,15 @@ Write only what is true: the agents check every item against the code, and a fal
 low. Paths in the manifest are relative to the manifest file, and may only point inside the
 repository or the manifest's folder.
 
-## 2. Prepare the evaluation and show its page
+## 2. Prepare the evaluation and send its page's link
 
 ```sh
 lr prepare --manifest <file> [--base B] [--head H]
 ```
+
+Name no evaluation id in the commands that follow: `lr brief`, `lr show` and `lr page` take the
+latest evaluation of the current branch. Other sessions may prepare evaluations at the same time,
+so the next number is not yours to guess.
 
 Every evaluation covers the branch's full diff from its merge base with the target branch
 through its current head. On follow-up rounds, keep the same target branch and evaluate the
@@ -82,11 +90,11 @@ Use a narrower range, such as the latest commit or the changes since the last ro
 when the user explicitly requests that scope.
 
 `lr prepare` checks the manifest and writes the evaluation page. The output gives the page's
-path and its `file:///` link. Show the user the
-page before you ask anything: if your harness can display an HTML file (an HTML preview, a
-browser pane), display it; otherwise send the link in its own message first (`lr page <id>
---open` opens it in their browser). Never put the link inside a question: a question dialog may
-hide the rest of the conversation. The page opens on its Request tab: the request, what was
+path and its `file:///` link. Before you ask anything, send the user that link, clickable, in
+its own message, with a short summary of the step. Do not display the page in your harness (an
+HTML preview): its navigation does not work there. `lr page --open` opens it in their
+browser. Never put the link inside a question: a question dialog may hide the rest of the
+conversation. The page opens on its Request tab: the request, what was
 done (as asked, or your deviations), and your verifications, the rest of your manifest folded
 below.
 
@@ -106,14 +114,14 @@ the code: no part of it, no finding on the Review tab. Its verdict is on the Req
    They may change it later the same way (`lr config acceptance --unset` removes it).
 
 ```sh
-lr brief <id> --acceptance                                # the user's default
-lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
+lr brief --acceptance                                # the user's default
+lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
 ```
 
 Acceptance runs the verifications: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
-Launch it as step 5 says, then show the page again (step 2) and write, in the user's language:
+Launch it as step 5 says, then send the page's link again (step 2) and write, in the user's language:
 
 ```
 #12 Acceptance: 7/10. The request is not met: one verification fails.
@@ -123,7 +131,7 @@ Say when it is fine for the detailed review, or ask me to iterate.
 ```
 
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
-  10 (`lr show <id>` prints them).
+  10 (`lr show` prints them).
 - Then stop. Do not fix anything, and do not offer the detailed review until the user says
   Acceptance is fine.
 - **When the user asks to iterate** until a score ("iterate until 9"): fix what Acceptance
@@ -136,26 +144,41 @@ Say when it is fine for the detailed review, or ask me to iterate.
 
 Only once the user says Acceptance is fine. Never choose the agents yourself, unless the user
 already told you which. Ask in one plain message, not with a question tool: a numbered list, one
-line per criterion, with its choices and your recommendation, so that the user answers every
-criterion at once. Then end your turn and wait for the answer.
+line per criterion that fits this project and this change, with its choices and your
+recommendation, so that the user answers every criterion at once. Then one line for the criteria
+you leave out, each with its reason. Then end your turn and wait for the answer.
 
 ```
 1. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
 2. No new bugs (bugs): Opus high, Sol high, not evaluated (recommended: Opus high)
 3. …
+Left out: Tested (the project has no tests), UX and accessibility (nothing people see changes). Name one to add it.
 ```
 
-- One line for each criterion `lr prepare` printed under "ask for each criterion", and only those:
+- The criteria are those `lr prepare` printed under "ask for each criterion", and only those:
   they come from the user's criteria files (`lr criteria` lists them again), so they may not be
   LoopReview's own.
+- Before the list, look at the project and the change, and leave out each criterion that cannot
+  find anything there: Tested when the project has no tests (no test files, no test command, no
+  test step in its CI), Docs in sync when it has no documentation the change could touch,
+  UX and accessibility when the change touches nothing people see, Performance when no code runs
+  on a hot path or large data. Give the reason in the user's words, from what you found. The size
+  of the change shapes your recommendation, never whether a criterion is left out: a small change
+  still has code to judge. When you are not sure, keep the criterion in the list. A criterion left
+  out is not evaluated unless the user names it.
+- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), never leave
+  them out, and always recommend an agent for them at a high reasoning level, never "not evaluated": every change, a skill's or a
+  prompt's text included, can misbehave or break something, and finding it takes tracing what the
+  change sets off. The user may still answer "not evaluated".
 - The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
   medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
   Offer the few that fit; the user may answer anything else.
-- Recommend from what each criterion's question asks and what the change is. With LoopReview's
-  criteria: a small bug fix needs `bugs`, `regressions` and `tests`; a feature or a refactor
-  adds `quality`, `architecture`, `approach` and `docs`; `security` for anything touching
-  input, auth, files, dependencies or the network; `performance` for code on a hot path or large
-  data; `ux` for anything people see (a screen, a command's output, a message).
+- Recommend, for the criteria you keep, from what each criterion's question asks and what the
+  change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
+  `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
+  `security` for anything touching input, auth, files, dependencies or the network;
+  `performance` for code on a hot path or large data; `ux` for anything people see (a screen, a
+  command's output, a message).
 - The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
   only about what their answer leaves unclear.
 
@@ -163,7 +186,7 @@ Each criterion the user picks gets its own agent, one `--agent` per criterion. R
 several criteria only when the user asks for it (it costs less, and looks less deep).
 
 ```sh
-lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
+lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
 `lr brief` refuses the criteria while Acceptance has not handed in its result.
@@ -188,7 +211,7 @@ Every reviewer may run the branch's code in its checkout when its criteria need 
 credentials or services it does not need, changing nothing outside its checkout. Collect the reviewer's JSON and
 submit it from the owner workspace if the reviewer's harness cannot write the result directly.
 Submission checks the result and rewrites the page. When they have all
-handed in, run `lr show <id>`. It prints:
+handed in, run `lr show`. It prints:
 
 - Acceptance: its score, then each deviation, the coverage and each verification with its run,
   and what keeps those below 10 from 10;
@@ -197,14 +220,15 @@ handed in, run `lr show <id>`. It prints:
   round 2, with them, your fixes the reviewers did not accept;
 - the minor findings;
 - from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
+- from round 2: the points fixed over the rounds, newest first, with the reviewers' verdicts;
 - the page.
 
-A reviewer that stopped without handing in: `lr brief <id>` gets the reviewers still waiting
+A reviewer that stopped without handing in: `lr brief` gets the reviewers still waiting
 ready again; launch them again.
 
 ## 6. Show the result of the detailed review, and stop
 
-Show the user the page again (step 2): it opens on its Review tab. Then write, in the user's
+Send the user the page's link again (step 2): it opens on its Review tab. Then write, in the user's
 language and in this shape, nothing more:
 
 ```
@@ -215,7 +239,7 @@ To fix:
 - 9.a6.2 A short Git ref can change which criteria apply
 - 9.a1.1 lr show --json has no finding ids
 Contested: C1 (reviewer agrees), C2 (reviewer disagrees).
-Ask for another round when you want; you may settle a contestation in it: refuse it or accept it.
+Ask for another round when you want, or to iterate until a score; you may settle a contestation in it: refuse it or accept it.
 ```
 
 - The points to fix: the five worst at most, by id and title; the page has the others.
@@ -223,6 +247,16 @@ Ask for another round when you want; you may settle a contestation in it: refuse
   is closed; one they disagree with goes on to the next round, unless the user settles it.
 
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
+
+**When the user asks to iterate** until a score ("iterate until 9"): run next rounds (step 7)
+one after the other, without stopping between them, each with Acceptance and the same
+reviewers, minus the criteria step 7 leaves out: name those in the result, each with its reason.
+Stop at the first of these, show the result (this step), and ask the user what to do
+next:
+
+- Acceptance and every criterion reach the score (the minor findings left do not count);
+- 3 rounds are done;
+- a contestation the reviewers disagree with waits for the user to settle it.
 
 When the user asks for a new analysis that does not answer the previous round (a fresh start),
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
@@ -237,7 +271,9 @@ closed.
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
-   id>` ends with the `--agent` specs of the same reviewers. The user may drop or add criteria.
+   id>` ends with the `--agent` specs of the same reviewers. Leave out, with its reason, a
+   criterion the fixes left with nothing to find (step 4), unless one of your responses is on
+   one of its points: only its reviewer judges them. The user may drop or add criteria.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
@@ -261,10 +297,12 @@ closed.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Show the page, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
+6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
 Create the pull request only when the user asks (or as the project's workflow says). Its
-description starts from `lr show <latest id> --markdown`: the request, Acceptance's verdict, the
-deviations, the verifications with their runs, the review, and the screenshots to upload.
+description starts from `lr show --markdown`: the request with its link, the deviations and
+why, each verification with its result, and the screenshots to upload. Add what changed. Add no
+section about the evaluation (scores, findings, fixes over the rounds, evaluation numbers,
+reviewers): it helped decide to open the pull request, and tells its reader nothing.
