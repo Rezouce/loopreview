@@ -37,8 +37,8 @@ export function gitBytes(cwd: string, args: string[], options: GitOptions = {}):
   return r.stdout;
 }
 
-export function git(cwd: string, args: string[], input?: string, env?: Record<string, string>): string {
-  return gitBytes(cwd, args, { input, env }).toString("utf8");
+export function git(cwd: string, args: string[], options: GitOptions = {}): string {
+  return gitBytes(cwd, args, options).toString("utf8");
 }
 
 /** Runs no hook of the repository: LoopReview's own checkouts and commits are not the user's. */

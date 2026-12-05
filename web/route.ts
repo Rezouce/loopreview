@@ -20,7 +20,6 @@ export function parseRoute(hash: string): Route {
   return { page: "default" };
 }
 
-/** Renders the tab the address names; a page whose head was not split has no Split tab. */
 export function showRoute(app: HTMLElement, data: PageData, hash: string): void {
   app.onclick = app.onchange = null;
   const r = parseRoute(hash);

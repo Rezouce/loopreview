@@ -6,13 +6,12 @@ import { badge, esc, plural } from "./util.ts";
 
 type ScoredPart = Scored["parts"][number];
 
-/** A whole-file change covers every part of its file; a hunk, the parts with a head line in its span. */
 function reviewPartsOverlappingChange(change: Change, files: Scored[]): ScoredPart[] {
   const file = files.find((f) => f.file.path === change.file);
-  if (!file) return [];
-  if (!change.headLines) return file.parts;
-  const { start, end } = change.headLines;
-  return file.parts.filter(({ part }) => part.lines.some((l) => l.n !== null && l.n >= start && l.n <= end));
+  const span = change.headLines;
+  if (!file || !span) return file?.parts ?? [];
+  const inSpan = (n: number | null) => n !== null && n >= span.start && n <= span.end;
+  return file.parts.filter(({ part }) => part.lines.some((l) => inSpan(l.n)));
 }
 
 const where = (c: Change) => (c.wholeFileReason ? `whole file, ${c.wholeFileReason}` : c.headLines ? `lines ${c.headLines.start}–${c.headLines.end}` : "");
@@ -32,11 +31,27 @@ function pullRequestAddressHTML(url: string | null): string {
   return `<a href="${esc(url)}" target="_blank" rel="noopener">${num ? `#${esc(num)}` : "pull request"}</a>`;
 }
 
-function chunkCard(split: Split, c: SplitChunk, depth: number, files: Scored[]): string {
-  const partsByChange = c.changes.map((change) => ({ change, parts: reviewPartsOverlappingChange(change, files) }));
+interface ChunkView {
+  chunk: SplitChunk;
+  depth: number;
+  partsByChange: { change: Change; parts: ScoredPart[] }[];
+  worst: number | null;
+  after: SplitChunk | undefined;
+}
+
+function chunkView(split: Split, chunk: SplitChunk, depth: number, files: Scored[]): ChunkView {
+  const partsByChange = chunk.changes.map((change) => ({ change, parts: reviewPartsOverlappingChange(change, files) }));
   const scores = partsByChange.flatMap(({ parts }) => parts.map((p) => p.score)).filter((s): s is number => s !== null);
-  const worst = scores.length ? Math.min(...scores) : null;
-  const after = c.after ? split.chunks.find((x) => x.branch === c.after) : undefined;
+  return {
+    chunk,
+    depth,
+    partsByChange,
+    worst: scores.length ? Math.min(...scores) : null,
+    after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined,
+  };
+}
+
+function chunkCard({ chunk: c, depth, partsByChange, worst, after }: ChunkView): string {
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
     <div class="hrow wrap">${badge(worst, "", worst === null ? "Not scored: no evaluated code in it" : "The worst score of the code it holds")}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
@@ -51,7 +66,7 @@ export function splitHTML(data: PageData): string {
     <p class="lead">The branch is split into ${plural(split.chunks.length, "pull request")}, each reviewable on its own. ${
       chained ? `${chained === 1 ? "One comes" : `${chained} come`} after another: it targets that branch, and is merged after it.` : "Each one can be merged on its own, in any order."
     }</p>
-    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(split, chunk, depth, files)).join("")}
+    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, files))).join("")}
   </main>`;
 }
 

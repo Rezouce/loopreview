@@ -347,6 +347,12 @@ describe("the Split tab", () => {
     expect(html).toContain("whole file, mode");
   });
 
+  it("shows a title as text, never as HTML", () => {
+    const html = splitHTML(page({ ...split, chunks: [{ ...chunk("split/one", null, [change("C1", "a.ts", 1, 2)]), title: '<img src=x onerror="alert(1)">' }] }));
+    expect(html).toContain("<b>&lt;img src=x onerror=&quot;alert(1)&quot;&gt;</b>");
+    expect(html).not.toContain("<img");
+  });
+
   it("says when a chunk has no pull request yet", () => {
     const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }));
     expect(html).toContain('<span class="tag">no pull request yet</span>');
@@ -380,22 +386,20 @@ describe("the Split tab", () => {
 
   it("opens from its address, with its cards and the page's title", () => {
     const app = { innerHTML: "", onclick: null, onchange: null } as unknown as HTMLElement;
-    const globals = globalThis as unknown as { document?: unknown; window?: unknown };
-    const saved = { document: globals.document, window: globals.window };
-    globals.document = { title: "" };
-    globals.window = { scrollTo: () => {} };
+    const document = { title: "" };
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("window", { scrollTo: () => {} });
     try {
       expect(parseRoute("#split")).toEqual({ page: "split" });
       showRoute(app, page(split), "#split");
       expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
       expect(app.innerHTML).toContain("Title of split/two");
-      expect((globals.document as { title: string }).title).toBe("#3 f · split · p · LoopReview");
+      expect(document.title).toBe("#3 f · split · p · LoopReview");
       // A page whose head was not split has no Split tab: its address shows the Request.
       showRoute(app, page(null), "#split");
       expect(app.innerHTML).toContain('<a href="#request" class="on"');
     } finally {
-      globals.document = saved.document;
-      globals.window = saved.window;
+      vi.unstubAllGlobals();
     }
   });
 });

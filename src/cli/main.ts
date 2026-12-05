@@ -412,9 +412,14 @@ function recordLinksAndPrintMarkdown(io: Io, evals: Evals, head: string, values:
 }
 
 function protectedBranches(root: string, base: string, head: string): Protected {
-  const splitAndBase = new Set([g.localBranchOf(root, head) ?? head, g.localBranchOf(root, base) ?? base]);
-  const current = g.currentBranch(root);
-  if (current) splitAndBase.add(current);
+  const splitAndBase = new Set<string>();
+  for (const name of [head, base, g.currentBranch(root)]) {
+    if (!name) continue;
+    const branch = g.localBranchOf(root, name) ?? name;
+    splitAndBase.add(branch);
+    const aliasOf = g.symbolicTarget(root, `refs/heads/${branch}`);
+    if (aliasOf) splitAndBase.add(g.localBranchOf(root, aliasOf) ?? aliasOf);
+  }
   return { branches: splitAndBase, checkedOut: g.checkedOutBranches(root) };
 }
 

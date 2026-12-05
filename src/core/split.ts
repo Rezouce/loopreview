@@ -156,28 +156,27 @@ function readPlanChunks(plan: unknown, all: Changes): PlanChunk[] {
   if (typeof p.head !== "string" || p.head.length < 7 || !all.headSha.startsWith(p.head))
     throw new LrError(`The plan was written for head ${String(p.head)}, but the branch is at ${all.headSha}: run lr split again and update the plan.`);
   const problems: string[] = [];
-  const chunks = (p.chunks as unknown[]).map((raw, i): PlanChunk => {
-    const c = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null) as Record<string, unknown> | null;
-    if (!c) {
+  const chunks = (p.chunks as unknown[]).map((raw, i): PlanChunk | null => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       problems.push(`Chunk ${i + 1} is not an object.`);
-      return { branch: "", title: "", body: "", changes: [], after: null };
+      return null;
     }
-    const where = typeof c.branch === "string" && c.branch ? `Chunk ${c.branch}` : `Chunk ${i + 1}`;
-    if (typeof c.branch !== "string" || !c.branch) problems.push(`${where} has no "branch".`);
-    if (typeof c.title !== "string" || !c.title.trim()) problems.push(`${where} has no "title".`);
-    if (c.body != null && typeof c.body !== "string") problems.push(`${where}: "body" is not text.`);
-    if (!Array.isArray(c.changes) || !c.changes.length || c.changes.some((x) => typeof x !== "string")) problems.push(`${where} has no "changes", or one that is not text.`);
-    if (c.after != null && typeof c.after !== "string") problems.push(`${where}: "after" is not a branch name.`);
-    return {
-      branch: typeof c.branch === "string" ? c.branch : "",
-      title: typeof c.title === "string" ? oneLine(c.title) : "",
-      body: typeof c.body === "string" ? c.body.trim() : "",
-      changes: Array.isArray(c.changes) ? c.changes.filter((x): x is string => typeof x === "string") : [],
-      after: typeof c.after === "string" ? c.after : null,
-    };
+    const c = raw as Record<string, unknown>;
+    const branch = typeof c.branch === "string" && c.branch ? c.branch : null;
+    const title = typeof c.title === "string" && c.title.trim() ? oneLine(c.title) : null;
+    const body = c.body == null ? "" : typeof c.body === "string" ? c.body.trim() : null;
+    const changes = Array.isArray(c.changes) && c.changes.length && c.changes.every((x) => typeof x === "string") ? (c.changes as string[]) : null;
+    const after = c.after == null ? null : typeof c.after === "string" ? c.after : undefined;
+    const where = branch ? `Chunk ${branch}` : `Chunk ${i + 1}`;
+    if (branch === null) problems.push(`${where} has no "branch".`);
+    if (title === null) problems.push(`${where} has no "title".`);
+    if (body === null) problems.push(`${where}: "body" is not text.`);
+    if (changes === null) problems.push(`${where} has no "changes", or one that is not text.`);
+    if (after === undefined) problems.push(`${where}: "after" is not a branch name.`);
+    return branch === null || title === null || body === null || changes === null || after === undefined ? null : { branch, title, body, changes, after };
   });
   if (problems.length) throw planProblems(problems);
-  return chunks;
+  return chunks as PlanChunk[];
 }
 
 /** Branches a plan may never replace, even with --force: the one split, its base, the one you are on. */
@@ -196,12 +195,13 @@ function branchProblems(root: string, chunks: PlanChunk[], current: Map<string, 
   for (const { branch: name } of chunks) {
     const where = `Chunk ${name}`;
     const clashing = [...names, ...existing].find((other) => oneNestsTheOther(name, other));
+    const aliasOf = g.validBranchName(root, name) ? g.symbolicTarget(root, `refs/heads/${name}`) : null;
     if (seen.has(name)) problems.push(`Two chunks use the branch ${name}.`);
     else if (!g.validBranchName(root, name)) problems.push(`${where}: "${name}" is not a valid branch name.`);
     else if (kept.branches.has(name)) problems.push(`${where} would replace ${name}, the branch split or its base.`);
     else if (kept.checkedOut.has(name)) problems.push(`${where}: ${name} is checked out in a worktree; switch that worktree to another branch first.`);
     else if (clashing) problems.push(`${where}: git cannot hold both ${name} and ${clashing}; rename one of them.`);
-    else if (g.symbolicTarget(root, `refs/heads/${name}`)) problems.push(`${where}: ${name} is a symbolic ref to ${g.symbolicTarget(root, `refs/heads/${name}`)}; pick another name.`);
+    else if (aliasOf) problems.push(`${where}: ${name} is a symbolic ref to ${aliasOf}; pick another name.`);
     else if (!force && current.get(name)) problems.push(`${where}: the branch already exists (pass --force to replace it).`);
     seen.add(name);
   }
@@ -298,17 +298,17 @@ class ScratchIndex {
   }
 
   treeWithChanges(parentSha: string, all: Changes, changeIds: Set<string>, what: string, advice?: string): string {
-    g.git(this.root, ["read-tree", parentSha], undefined, this.env);
+    g.git(this.root, ["read-tree", parentSha], { env: this.env });
     try {
       g.gitBytes(this.root, ["apply", "--cached", "--whitespace=nowarn", "-"], { input: Buffer.from(patchOf(all, changeIds), BYTES), env: this.env });
     } catch (e) {
       throw doesNotApply(what, (e as Error).message, advice);
     }
-    return g.git(this.root, ["write-tree"], undefined, this.env).trim();
+    return g.git(this.root, ["write-tree"], { env: this.env }).trim();
   }
 
   commit(tree: string, parentSha: string, message: string): string {
-    return g.git(this.root, ["commit-tree", tree, "-p", parentSha, "-F", "-"], message, this.env).trim();
+    return g.git(this.root, ["commit-tree", tree, "-p", parentSha, "-F", "-"], { input: message, env: this.env }).trim();
   }
 }
 
@@ -358,7 +358,7 @@ export function publishBranches(root: string, chunks: { branch: string; sha: str
   const update = (c: (typeof chunks)[number]) => `update refs/heads/${c.branch} ${c.sha} ${c.replaces ?? "0".repeat(c.sha.length)}`;
   const commands = ["start", ...chunks.map(update), "prepare", "commit"];
   try {
-    g.git(root, [...g.NO_HOOKS, "update-ref", "--no-deref", "--stdin"], commands.join("\n") + "\n");
+    g.git(root, [...g.NO_HOOKS, "update-ref", "--no-deref", "--stdin"], { input: commands.join("\n") + "\n" });
   } catch (e) {
     throw new LrError(`Git refused the branches, so none moved: ${(e as Error).message}`);
   }
@@ -394,22 +394,24 @@ const readSplitFile = (file: string) => (existsSync(file) ? (JSON.parse(readFile
 
 export const loadSplit = (common: string, headSha: string) => readSplitFile(join(splitsDir(common), `${headSha}.json`));
 
-/**
- * The split made from this head; else the latest split with a chunk at this commit or on this
- * branch, so that a chunk's checkout, detached or not, finds it.
- */
-export function findSplit(common: string, headSha: string, branch: string | null): Split | null {
-  const own = loadSplit(common, headSha);
-  if (own || !existsSync(splitsDir(common))) return own;
+export const findSplit = (common: string, headSha: string, branch: string | null): Split | null =>
+  loadSplit(common, headSha) ?? latestSplitWithChunkAt(common, headSha, branch);
+
+function latestSplitWithChunkAt(common: string, sha: string, branch: string | null): Split | null {
+  if (!existsSync(splitsDir(common))) return null;
   const holding = readdirSync(splitsDir(common))
     .filter((f) => f.endsWith(".json"))
     .map((f) => readSplitFile(join(splitsDir(common), f))!)
-    .filter((s) => s.chunks.some((c) => c.sha === headSha || (branch !== null && c.branch === branch)));
+    .filter((s) => s.chunks.some((c) => c.sha === sha || (branch !== null && c.branch === branch)));
   return holding.sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null;
 }
 
-/** Every link is checked before any is kept. */
 export function linkPullRequests(split: Split, links: string[]): Split {
+  const urls = checkedLinks(split, links);
+  return { ...split, chunks: split.chunks.map((c) => (urls.has(c.branch) ? { ...c, pullRequestUrl: urls.get(c.branch)! } : c)) };
+}
+
+function checkedLinks(split: Split, links: string[]): Map<string, string> {
   const urls = new Map<string, string>();
   for (const link of links) {
     const parts = /^(?<branch>[^=]+)=(?<url>.*)$/.exec(link.trim())?.groups;
@@ -419,7 +421,7 @@ export function linkPullRequests(split: Split, links: string[]): Split {
     if (!isWebUrl(url)) throw new LrError(`Invalid --link "${link}": the pull request must be an http or https address.`);
     urls.set(branch, url);
   }
-  return { ...split, chunks: split.chunks.map((c) => (urls.has(c.branch) ? { ...c, pullRequestUrl: urls.get(c.branch)! } : c)) };
+  return urls;
 }
 
 const WORD_JOINER = "\u2060";

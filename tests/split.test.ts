@@ -337,6 +337,23 @@ describe("lr split", () => {
     expect(repo.git("rev-parse", "alias").trim()).toBe(sha);
   });
 
+  it("protects the branch an alias names, when the alias is given as the base", async () => {
+    setUp();
+    const mainSha = repo.git("rev-parse", "main").trim();
+    repo.git("symbolic-ref", "refs/heads/trunk", "refs/heads/main");
+    const { changes: all, headSha } = await changes();
+    const refused = await lr("split", "--base", "trunk", "--plan", writePlan(headSha, [{ branch: "main", title: "All", changes: all.map((c) => c.id) }]), "--force");
+    expect(refused.err).toContain("would replace main, the branch split or its base");
+    expect(repo.git("rev-parse", "main").trim()).toBe(mainSha);
+  });
+
+  it("splits against the default branch when no base is given", async () => {
+    setUp();
+    const listed = JSON.parse((await lr("split", "--json")).out) as { base: string; changes: Change[] };
+    expect(listed.base).toBe("main");
+    expect(listed.changes.map((c) => c.id)).toEqual((await changes()).changes.map((c) => c.id));
+  });
+
   it("protects the branch split when --head names it by its full ref, from a detached checkout", async () => {
     setUp();
     const { changes: all, headSha } = await changes();
@@ -361,7 +378,7 @@ describe("lr split", () => {
     const ids = all.map((c) => c.id);
     const refused = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "bad..name", title: "Bad", changes: ids }]));
     expect(refused.err).toContain('"bad..name" is not a valid branch name.');
-    expect(repo.git("for-each-ref", "refs/heads/")).not.toContain("bad");
+    expect(repo.git("for-each-ref", "--format=%(refname:short)", "refs/heads/").split("\n").filter(Boolean).sort()).toEqual(["feature", "main"]);
 
     const indexes = join(repo.dir, ".git", "loopreview", "split");
     expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "a", title: "A", changes: ids }]))).code).toBe(0);
