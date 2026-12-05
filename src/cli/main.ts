@@ -312,7 +312,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           io.out(
             `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
               (e.previous
-                ? `\nIt answers evaluation #${e.previous}: ${e.responses!.filter((r) => r.status !== "disputed").length} fixed, ${e.responses!.filter((r) => r.status === "disputed").length} disputed.\n`
+                ? `\nIt answers evaluation #${e.previous}.\n`
                 : e.fresh
                   ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +

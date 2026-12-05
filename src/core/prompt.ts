@@ -237,8 +237,9 @@ function introSection(spec: EvaluationSpec, checkout: string, runs = false): str
   const base = spec.baseSha.slice(0, 10);
   return `You evaluate a code change for a code review, and score it.
 
-Your own checkout of the head of the change is ${checkout}: run every command there (cd into it
-first) and read its files. The change goes from
+Your own checkout of the head of the change is ${checkout}: run every command there (start each
+command with a cd into it: your shell may not keep the folder from one command to the next) and
+read its files. The change goes from
 ${spec.base} (${base}) to ${spec.head} (${spec.headSha.slice(0, 10)}). Use git
 (\`git diff --no-ext-diff --no-textconv ${base} HEAD\`, \`git log\`, \`git show --no-ext-diff --no-textconv\`) and read any file you need: the callers of
 changed code, the tests, the conventions of the project. Keep \`--no-ext-diff --no-textconv\` on

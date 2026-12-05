@@ -185,7 +185,7 @@ describe("rounds", () => {
     repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
     let out = "";
     const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
-    expect(out).toContain("It answers evaluation #1: 35 fixed, 0 disputed.");
+    expect(out).toContain("It answers evaluation #1.");
     expect(code).toBe(0);
     writeFileSync(`${repo.dir}/m.json`, JSON.stringify({ ...MANIFEST, responses: [...responses, responses[0]] }));
     expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(1);
