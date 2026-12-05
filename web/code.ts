@@ -1,12 +1,14 @@
-// The Code page of an evaluation: the diff as in a pull request, each part on a background coloured
-// by its score, findings under the lines they point at. Nothing is folded unless asked; deleted and
-// generated files are hidden by default, and any file can be hidden from the list.
+// The Code tab of an evaluation: the diff as in a pull request, each part on a background coloured
+// by its score, findings under the lines they point at, folded to their title. The finding the
+// reader opened from the Review tab shows its problem and fix, with the way to the next one.
+// Nothing is folded unless asked; deleted and generated files are hidden by default, and any file
+// can be hidden from the list.
 
-import type { DiffLine } from "../src/core/model.ts";
+import type { DiffLine, Evaluation } from "../src/core/model.ts";
 import { partRange } from "../src/core/parts.ts";
-import { ALL_CRITERIA, MAX_SCORE, findingEndsOn, findings, lensCriteria, lineScore, partScore, type FindingRef, type Lens } from "../src/core/scores.ts";
+import { ALL_CRITERIA, MAX_SCORE, findingCovers, findingEndsOn, findings, lensCriteria, lineScore, partScore, reviewPoints, type FindingRef, type Lens } from "../src/core/scores.ts";
 import type { PageData } from "../src/core/page.ts";
-import { findingBox, pageHead, scoreFiles, store, type Scored } from "./evaluation.ts";
+import { pageHead, scoreFiles, store, type Scored } from "./shell.ts";
 import { badge, critName, esc, hl, plural, scoreVar } from "./util.ts";
 
 /** Files hidden until the reader shows them: they add nothing to judge. */
@@ -31,13 +33,50 @@ export function visibleFiles(files: Scored[], o: CodeOptions): Scored[] {
   });
 }
 
-function line(l: DiffLine, path: string, score: number | null): string {
-  const cls = l.t === "+" ? "add" : l.t === "-" ? "del" : "ctx";
+/** The finding the reader opened, and the way to the one before and after it in its list on the Review tab. */
+export interface Focus {
+  id: string;
+  /** "3 of 21 to fix". */
+  place: string;
+  prev: string | null;
+  next: string | null;
+}
+
+/** Where a finding sits in the Review tab's lists, counted as the Review tab counts them; Previous and Next skip
+ * the points about the whole change, which the Code tab cannot show. */
+export function focusOf(e: Evaluation, id: string): Focus | null {
+  const { toFix, minor } = reviewPoints(e);
+  for (const [list, label] of [[toFix, "to fix"], [minor, "minor"]] as const) {
+    const i = list.findIndex((p) => p.id === id);
+    if (i < 0) continue;
+    const prev = list.slice(0, i).reverse().find((p) => p.part)?.id ?? null;
+    const next = list.slice(i + 1).find((p) => p.part)?.id ?? null;
+    return { id, place: `${i + 1} of ${list.length} ${label}`, prev, next };
+  }
+  return null;
+}
+
+const block = (label: string, body: string | undefined) => (body ? `<div class="blk"><span class="k">${label}</span><div>${esc(body)}</div></div>` : "");
+
+/** A finding under its line: folded to its title, or open with its problem and fix when the reader opened it. */
+export function findingBox(f: FindingRef, focus: Focus | null = null): string {
+  const on = focus?.id === f.id;
+  const lines = f.lineStart ? `line${f.lineEnd && f.lineEnd !== f.lineStart ? `s ${f.lineStart}–${f.lineEnd}` : ` ${f.lineStart}`}` : "";
+  const nav = focus && on
+    ? `<div class="navf mut"><span>${esc(focus.place)}</span><span class="sp"></span>${focus.prev ? `<a class="btn sm ghost" href="#finding/${esc(focus.prev)}">‹ Previous</a>` : ""}${focus.next ? `<a class="btn sm" href="#finding/${esc(focus.next)}">Next ›</a>` : `<a class="btn sm" href="#review">Back to the review</a>`}</div>`
+    : "";
+  return `<details class="finding${on ? " focus" : ""}" id="f-${esc(f.id)}" style="${scoreVar(f.score)}"${on ? " open" : ""}>
+    <summary class="finding-h">${badge(f.score, "s")}<span class="chip">${esc(critName(f.criterion))}</span><b>${esc(f.title)}</b>${lines ? `<span class="mut">${lines}</span>` : ""}</summary>
+    <div class="finding-d">${block("Problem", f.detail)}${block("Fix", f.fix)}${nav}</div></details>`;
+}
+
+function line(l: DiffLine, path: string, score: number | null, hit = false): string {
+  const cls = `${l.t === "+" ? "add" : l.t === "-" ? "del" : "ctx"}${hit ? " hit" : ""}`;
   const tint = l.t === " " ? "" : ` style="${scoreVar(score)}"`;
   return `<div class="ln ${cls}${l.t !== " " && score !== null ? " scored" : ""}"${tint}><span class="no">${l.o ?? ""}</span><span class="no">${l.n ?? ""}</span><span class="sg">${l.t === " " ? "" : l.t}</span><span class="tx">${hl(l.text, path, null) || " "}</span></div>`;
 }
 
-export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria: string[], open: Set<string>): string {
+export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria: string[], open: Set<string>, focus: Focus | null = null): string {
   const head = `<div class="file-h"><span class="file-badge">${f.file.skipped ? "" : badge(f.score)}</span><b class="mono path">${esc(f.file.path)}</b>
     ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span>
     <button class="btn sm ghost" data-act="hide-file" data-path="${esc(f.file.path)}" title="Hide this file">Hide</button></div>`;
@@ -59,10 +98,11 @@ export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria:
       const placed = new Set<FindingRef>();
       const rows = part.lines
         .map((l) => {
-          const html = line(l, part.path, lineScore(score, part, l, pFindings, o.lens));
+          const hit = !!focus && pFindings.some((x) => x.id === focus.id && findingCovers(x, part, l));
+          const html = line(l, part.path, lineScore(score, part, l, pFindings, o.lens), hit);
           const end = pFindings.filter((x) => !placed.has(x) && findingEndsOn(x, part, l));
           end.forEach((x) => placed.add(x));
-          return html + end.map((x) => `<div class="inline-f">${findingBox(x)}</div>`).join("");
+          return html + end.map((x) => `<div class="inline-f">${findingBox(x, focus)}</div>`).join("");
         })
         .join("");
       const rest = pFindings.filter((x) => !placed.has(x));
@@ -71,7 +111,7 @@ export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria:
         <div class="part-h">${badge(score, "s")}<span class="mono">${esc(where)}</span>${chips}
           ${open.has(part.id) && o.fold ? `<span class="sp"></span><button class="btn sm ghost" data-act="fold" data-part="${part.id}">Fold</button>` : ""}</div>
         <div class="code"><div class="rows">${rows}</div></div>
-        ${rest.length ? `<div class="part-f">${rest.map((x) => findingBox(x)).join("")}</div>` : ""}
+        ${rest.length ? `<div class="part-f">${rest.map((x) => findingBox(x, focus)).join("")}</div>` : ""}
         ${noteList.length ? `<div class="notes">${noteList.map((n) => `<div class="note">${badge(n.score, "s")}<span class="chip">${esc(critName(n.criterion))}</span>${esc(n.note)}</div>`).join("")}</div>` : ""}
       </div>`;
     })
@@ -89,7 +129,7 @@ function anchor(): { id: string; top: number } | null {
   return el ? { id: el.id, top: el.getBoundingClientRect().top } : null;
 }
 
-export function renderCode(app: HTMLElement, data: PageData, target: string | null) {
+export function renderCode(app: HTMLElement, data: PageData, target: string | null, finding: string | null = null) {
   const o: CodeOptions = {
     lens: store.get("criterionLens", ALL_CRITERIA) as Lens,
     fold: store.get("fold", "0") === "1",
@@ -100,6 +140,11 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
   };
   const open = new Set<string>();
   const view = data.view;
+  const opened = finding ? findings(view.evaluation).find((x) => x.id === finding && x.part) : undefined;
+  const focus = opened ? focusOf(view.evaluation, opened.id) ?? { id: opened.id, place: "", prev: null, next: null } : null;
+  // The finding the reader opened shows whatever the lens.
+  if (opened && o.lens !== ALL_CRITERIA && o.lens !== opened.criterion) o.lens = ALL_CRITERIA;
+  if (opened) target = opened.part;
   document.title = `#${view.evaluation.id} ${view.evaluation.head} · Code · ${data.project} · LoopReview`;
 
   const draw = (keep = true) => {
@@ -146,7 +191,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
           <div class="nav-l">${nav}</div></details>
         <div class="files">
           ${hiddenDefault ? `<div class="hidden-note mut">${plural(hiddenDefault, "deleted or generated file")} hidden. <button class="linkbtn" data-act="show-skipped">Show them</button></div>` : ""}
-          ${visible.map((f) => fileHTML(f, all, o, criteria, open)).join("") || `<div class="empty">No file to show.</div>`}
+          ${visible.map((f) => fileHTML(f, all, o, criteria, open, focus)).join("") || `<div class="empty">No file to show.</div>`}
         </div>
       </div>
     </main>`;
@@ -155,10 +200,11 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
     else if (keep) window.scrollTo(0, y);
   };
 
-  const goto = (el: Element | null) => {
+  /** Brings an element under the toolbar; `above` keeps that much of what precedes it in sight (the lines a finding is about). */
+  const goto = (el: Element | null, above = 0) => {
     if (!el) return;
     el.scrollIntoView({ block: "start" });
-    window.scrollBy(0, -((document.querySelector(".toolbar")?.getBoundingClientRect().bottom ?? 0) + 8));
+    window.scrollBy(0, -((document.querySelector(".toolbar")?.getBoundingClientRect().bottom ?? 0) + 8 + above));
     el.classList.add("flash");
     setTimeout(() => el.classList.remove("flash"), 1400);
   };
@@ -220,7 +266,8 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
 
   if (target) reveal(target);
   draw(false);
-  if (target) goto(document.getElementById(`part-${target}`));
+  if (focus) goto(document.getElementById(`f-${focus.id}`), 160);
+  else if (target) goto(document.getElementById(`part-${target}`));
   else window.scrollTo(0, 0);
 
 }

@@ -17,27 +17,38 @@ export interface Criterion {
   question: string;
   /** What the agent looks at and how it scores. */
   guide: string;
-  /** The kinds of manifest items an agent on this criterion scores (the proofs, the risks…). */
+  /** The kinds of manifest items an agent on this criterion scores (the verifications, the notes…). */
   judges: ContextKind[];
 }
+
+/** Acceptance: LoopReview's own check, apart from the criteria, and run before them. */
+export const ACCEPTANCE = "acceptance";
+
+/**
+ * Acceptance checks the result only: whether the owner's deviations from the request hold, whether
+ * the verifications are the fewest that show the request is met, and whether they pass when it runs them.
+ * It scores no part of the code and reports no finding: its verdict is on the Request tab, and the
+ * other criteria wait for it.
+ */
+export const ACCEPTANCE_CRITERION: Criterion = {
+  id: ACCEPTANCE,
+  name: "Acceptance",
+  judges: ["deviation", "coverage", "verification"],
+  question: "Does the change do what the request asks, and do the verifications show it working?",
+  guide: `Judge the result, not the code. Other reviewers judge the code's quality, its approach, its bugs, its regressions, its security and its tests: say nothing of these.
+Check only what the branch can show in your checkout: its code, and what it does when run. The rest of the manifest is context that helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not score it or ask for proof of it.
+- Each deviation the owner declares (deviation:<id>): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A reason that rests on the requester's agreement ("the user asked for it") holds only with its evidence in \`agreed\` (a link, their words): check that the evidence says so. Without it, list the deviation in \`unconfirmed\` and do not score it: the user confirms it. When the evidence does not say so, score it low and say what is missing. A deviation that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a deviation too: it lowers the coverage score and the summary.
+- The verifications as a whole (coverage:request): first split the request into the smallest things one can check ("the list is sorted worst first", "a point shows its fix"), in \`requirements\`. Then score: 10 only when you saw every one working; what no verification shows scores low: name the verification to add. Are the verifications also the fewest that do it?
+- Each verification (verification:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it says. It scores low when it fails, when it shows less than it says, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows nothing the request asks, or what another verification already shows: say to remove it.
+- The summary says whether the request is met: 9 or 10 when the deviations hold, the verifications cover the request and all pass; lower as soon as one does not.`,
+};
 
 /** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
 export const DEFAULT_CRITERIA: Criterion[] = [
   {
-    id: "intent",
-    name: "Does the job",
-    judges: ["proof", "check", "note", "file"],
-    question: "Does the code do what it is supposed to do?",
-    guide: `Compare the change with the stated intent (feature, bug fix…) and the owner's proofs.
-- List what the intent asks for, and find where the change does each thing. A requirement with no code is a finding with part null.
-- Replay the proofs: run the test on the branch (and on the base when it claims to fail there), run the command, compare the screenshots with the code.
-- Try the main path and its edge cases for real when the project lets you (a script, the CLI, a test you write in your checkout).
-- A part that does not serve the intent, serves it wrongly, or slipped in unrelated, scores low.`,
-  },
-  {
     id: "quality",
     name: "Code quality",
-    judges: ["decision", "diagram", "note", "file"],
+    judges: ["diagram", "note", "file"],
     question: "Is the code understandable, well structured and in line with best practices?",
     guide: `Read the changed code as its next maintainer.
 - Names say what things are; functions do one thing and stay short; comments explain why, not what.
@@ -49,18 +60,18 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "approach",
     name: "Best approach",
-    judges: ["decision", "diagram", "note", "file"],
+    judges: ["diagram", "note", "file"],
     question: "Is this the best implementation we could have made?",
     guide: `Ask whether a simpler, more robust or more efficient way reaches the same result.
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job.
 - Look at the data structures, the algorithms and their cost on realistic sizes; the number of moving parts; what the design makes hard later.
-- Judge the owner's decisions: is the choice right, and does the reason hold?
+- Could less reach the same result: fewer lines, fewer parts, something removed rather than added? This holds for code and for text alike (docs, prompts, skills).
 - A part scores low only when a clearly better approach exists: name it, and say what it gains.`,
   },
   {
     id: "bugs",
     name: "No new bugs",
-    judges: ["risk", "note", "file"],
+    judges: ["note", "file"],
     question: "Does the change introduce bugs?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
@@ -71,18 +82,18 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "regressions",
     name: "No regressions",
-    judges: ["check", "risk", "note", "file"],
+    judges: ["note", "file"],
     question: "Does the change break something that used to work?",
     guide: `Look for what worked on the base and may not work any more.
 - Find every caller and user of what changed (search the repository): changed signatures, behaviour, defaults, removed code, data formats, configuration, CLI flags, routes.
 - Run the project's whole test suite and its build; compare with the base when something fails (git stash, or a second worktree of the base).
-- A removal the task asks for is not a regression; an unasked one is.
+- A removal the request asks for is not a regression; an unasked one is.
 - A part scores low when existing behaviour is likely to break.`,
   },
   {
     id: "security",
     name: "Security",
-    judges: ["risk", "note", "file"],
+    judges: ["note", "file"],
     question: "Does the change introduce security holes?",
     guide: `Look at every place where data the code does not control comes in or goes out.
 - Injection (SQL, shell, HTML, paths), missing authorization or validation, secrets in code or logs, unsafe deserialization, SSRF, weak crypto, risky new dependencies, unsafe defaults.
@@ -92,7 +103,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "tests",
     name: "Tested",
-    judges: ["check", "note", "file"],
+    judges: ["note", "file"],
     question: "Is the change covered by meaningful tests?",
     guide: `Check that the tests would catch the change breaking.
 - For each part, find the tests that exercise it (search by name, run the suite with coverage when the project supports it, e.g. vitest --coverage, pytest --cov, go test -cover).
@@ -114,6 +125,9 @@ export const EFFORTS: Record<RunnerId, string[]> = {
   claude: ["low", "medium", "high", "xhigh", "max"],
   codex: ["minimal", "low", "medium", "high", "xhigh"],
 };
+
+/** A small model or a low reasoning level: such a reviewer tends to miss points, one round after another. */
+export const weakAgent = (a: Pick<AgentSpec, "model" | "effort">) => /haiku|mini|nano|flash|small/i.test(a.model ?? "") || a.effort === "minimal" || a.effort === "low";
 
 /** A reviewer of an evaluation, as the user chose it: the owner launches it as a subagent. */
 export interface AgentSpec {
@@ -149,8 +163,12 @@ export interface Finding {
   /** Lines of the new version (or of the old one for a part that only removes lines) it points at. */
   lineStart: number | null;
   lineEnd: number | null;
+  /** A short title: the problem in a few words. */
   title: string;
+  /** What goes wrong, in which case. */
   detail: string;
+  /** What to do instead, in a sentence or two ("" in results of before it was asked). */
+  fix: string;
 }
 
 /**
@@ -158,14 +176,16 @@ export interface Finding {
  * from 1 (e.g. 4.a2.3).
  */
 export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
-export const findingId = (evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
+/** A point Acceptance leaves is one of its items scored below 10, named by the item (coverage:request). */
+export const ACCEPTANCE_POINT = /^(deviation|coverage|verification):[\w.-]+$/;
+export const findingId =(evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
 
 /**
- * A reviewer's verdict on an owner's response: on a fix, whether it holds (fixed / not_fixed); on
- * a dispute, whether the reviewer agrees with the owner (agree / disagree). The user settles the
- * disputes.
+ * A reviewer's verdict on an owner's response: on a fix, made as proposed or another way, whether
+ * the problem is gone (fixed / not_fixed); on a dispute of the problem, whether the reviewer agrees
+ * (agree / disagree). A disagreement goes on to the next round, until they agree or the user settles it.
  */
-export const VERDICTS = { fixed: ["fixed", "not_fixed"], disputed: ["agree", "disagree"] } as const;
+export const VERDICTS = { fixed: ["fixed", "not_fixed"], other_fix: ["fixed", "not_fixed"], disputed: ["agree", "disagree"] } as const;
 export type Verdict = (typeof VERDICTS)[ResponseStatus][number];
 
 export interface ResponseVerdict {
@@ -184,6 +204,12 @@ export interface AgentResult {
   context?: ContextScore[];
   /** Its verdicts on the owner's responses to the earlier findings of its criteria. */
   verdicts?: ResponseVerdict[];
+  /** Acceptance: its run of each verification. */
+  runs?: VerificationRun[];
+  /** Acceptance: what the request asks, split, and what it saw of each. */
+  requirements?: Requirement[];
+  /** Acceptance: the deviations whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
+  unconfirmed?: string[];
 }
 
 /** What a reviewer handed in, kept in its own file so that reviewers never write the same file. */
@@ -215,6 +241,8 @@ export interface EvaluationSpec {
   settled?: SettledPoint[];
   /** A fresh analysis: a new round 1 that answers no earlier round, and leaves them behind. */
   fresh?: boolean;
+  /** Acceptance's passing runs of the previous round, on this same commit, of verifications unchanged since: not run again. */
+  carried?: VerificationRun[];
 }
 
 export type Agent = AgentSpec & AgentRun;
@@ -293,44 +321,55 @@ export interface EvaluationSummary {
 
 // ---- The manifest: what the owner of the branch provides besides the code ----
 
-export type RiskLevel = "risk" | "unsure" | "breaking";
 export type ChangeStatus = "added" | "modified" | "removed" | "unchanged";
 export type DiagramKind = "data" | "flow" | "states";
 export type FlowNodeType = "step" | "decision" | "external" | "human";
 export type FlowEdgeType = "next" | "branch" | "back";
 
-export interface ManifestDecision {
-  id: string;
-  title: string;
+/** The request the change answers, as it was made: short, with a link to the issue or ticket when there is one. */
+export interface ManifestRequest {
   text: string;
-  options: string[];
-  choice: string | null;
+  link: string | null;
+  /** A media id: a mockup that came with the request. */
+  media: string | null;
 }
 
-export interface ManifestRisk {
+/** Where the change departs from the request, and why: Acceptance judges whether it holds. */
+export interface ManifestDeviation {
   id: string;
-  title: string;
-  text: string;
-  level: RiskLevel;
+  /** What the change does differently, in one plain sentence. */
+  what: string;
+  why: string;
+  /** Where the requester agreed to it: a link, or their words. A reason that rests on their agreement needs it. */
+  agreed: string | null;
 }
 
-export interface ProofRun {
-  result: "pass" | "fail";
-  output: string;
+/** How to check that the change works: what it shows, the steps to run it, and what one should see. Acceptance runs it. */
+export interface ManifestVerification {
+  id: string;
+  shows: string;
+  how: string;
+  expect: string;
+  /** What running it needs (a script, test data): given to Acceptance, not shown as the owner's documents. */
+  files: string[];
 }
 
-export type ManifestProof = { id: string; title: string } & (
-  | { kind: "media"; media: string }
-  | { kind: "test"; test: { path: string; name: string }; base: ProofRun | null; head: ProofRun | null }
-  | { kind: "command"; command: string; output: string }
-);
+/** One thing the request asks, as Acceptance splits it: the verification that shows it, and whether Acceptance saw it working. */
+export interface Requirement {
+  asks: string;
+  /** The verification's id, or null when none shows it. */
+  verification: string | null;
+  shown: boolean;
+  /** When not shown: what was missing. */
+  note: string;
+}
 
-export interface ManifestCheck {
-  name: string;
-  command: string;
-  result: "pass" | "fail";
-  summary: string;
+/** Acceptance's run of a verification: its result, what it printed, and the screenshots it took (stored file names). */
+export interface VerificationRun {
+  verification: string;
+  result: "pass" | "fail" | "not_run";
   output: string;
+  media: string[];
 }
 
 /** A screenshot or a video, before and/or after the change. Paths are stored file names once imported. */
@@ -384,14 +423,17 @@ export interface ManifestFile {
   path: string;
 }
 
-/** How the owner answers a point of the previous round: fixed it, or disputes it. */
-export type ResponseStatus = "fixed" | "disputed";
+/**
+ * How the owner answers a point of the previous round: fixed it as proposed, fixed it another way
+ * because the proposed fix is wrong (other_fix), or disputes the problem itself.
+ */
+export type ResponseStatus = "fixed" | "other_fix" | "disputed";
 
 export interface ManifestResponse {
   /** The point's finding id (4.a2.3). */
   finding: string;
   status: ResponseStatus;
-  /** Fixed: the commit and how the fix was verified. Disputed: the reason, with the evidence. */
+  /** Fixed: the commit and how the fix was verified. Other fix: that, and why the proposed fix is wrong. Disputed: the reason, with the evidence. */
   text: string;
 }
 
@@ -410,13 +452,15 @@ export interface FindingSnapshot {
 /** An owner's response, as its evaluation stores it: with the point it answers. */
 export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
-  /** "C1", "C2"… for a dispute: the user refuses one by its number when asking for the next round. */
+  /** "C1", "C2"… for a dispute or another fix: the user may settle one by its number when asking for the next round. */
   contest: string | null;
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, or a contestation the user refused. */
-  reason: "finding" | "not_fixed" | "declined";
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, or a contestation the user refused. */
+  reason: "finding" | "not_fixed" | "disagreed" | "declined";
+  /** What the reviewers answered to the owner's previous response, when they did not accept it. */
+  objection?: string;
 }
 
-/** A contestation the user did not refuse when asking for the next round: the point is closed. */
+/** A contestation the reviewers agreed with, or the user accepted: the point is closed. */
 export interface SettledPoint {
   /** The evaluation whose page numbered it, and its number there. */
   evaluation: number;
@@ -428,28 +472,30 @@ export interface SettledPoint {
 
 export interface Manifest {
   version: 1;
-  task: string;
-  ticket: string | null;
-  decisions: ManifestDecision[];
-  risks: ManifestRisk[];
-  /** At least one: what shows at a glance that the change works. Shown first, judged by "Does the job". */
-  proofs: ManifestProof[];
-  checks: ManifestCheck[];
+  request: ManifestRequest;
+  /** Where the change departs from the request; none when it does what was asked. */
+  deviations: ManifestDeviation[];
+  /** At least one: how to check that the change works. Acceptance runs them. */
+  verifications: ManifestVerification[];
   media: ManifestMedia[];
   diagrams: ManifestDiagram[];
   notes: ManifestNote[];
   files: ManifestFile[];
   /** From the second round on: one response per point the previous round left open. */
   responses: ManifestResponse[];
-  /** The contestations of the previous round ("C2") the user refused; the others are accepted. */
+  /** The contestations of the previous round ("C2") the user refused: the owner fixes them. */
   declined: string[];
+  /** The contestations of the previous round the user accepted: closed, whatever the reviewers said. */
+  accepted: string[];
+  /** The language of the user's thread, which the reviewers write in. */
+  language: string;
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = ["decision", "risk", "proof", "check", "diagram", "note", "file"] as const;
+export const CONTEXT_KINDS = ["deviation", "coverage", "verification", "diagram", "note", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
-/** An agent's score of a manifest item: a decision well taken, a proof that shows what it says… */
+/** An agent's score of a manifest item: a deviation that holds, a verification that passes… */
 export interface ContextScore {
   item: string;
   criterion: CriterionId;

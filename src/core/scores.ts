@@ -1,11 +1,13 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { partRange } from "./parts.ts";
-import { findingId, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type Part, type Verdict } from "./model.ts";
+import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type Verdict, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
-/** At or above it, a part reads as fine. */
+/** At or above it, a part reads as fine, and a finding is minor. */
 export const GOOD_SCORE = 8;
+/** At or below it, a point to fix shows on the Review page without asking for all of them. */
+export const URGENT_SCORE = 6;
 
 /** The aggregate lens uses an ID that cannot be a criterion filename. */
 export const ALL_CRITERIA = "*";
@@ -68,9 +70,32 @@ export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
 
 const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);
 
-/** The criteria the lens looks at, among those the evaluation asked for. */
+/** Acceptance's agents, and the reviewers of the other criteria (the detailed review). */
+export const acceptanceAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(ACCEPTANCE));
+
+/** Acceptance's run of each verification: its own, or the one carried from the previous round on the same commit. */
+export const acceptanceRuns = (e: Evaluation): Map<string, VerificationRun> =>
+  new Map([...(e.carried ?? []), ...acceptanceAgents(e).flatMap((a) => a.result?.runs ?? [])].map((r) => [r.verification, r] as const));
+
+/** The deviations Acceptance left to the user: their reason rests on an agreement it could not check. */
+export const unconfirmed = (e: Evaluation): Set<string> => new Set(acceptanceAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
+export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(ACCEPTANCE));
+
+/** Where Acceptance is: not run, at work, or done. */
+export function acceptanceStatus(e: Evaluation): "none" | "running" | "done" {
+  const a = acceptanceAgents(e);
+  return !a.length ? "none" : a.every((x) => x.status === "done") ? "done" : "running";
+}
+
+/** Where the detailed review is: not asked yet (draft), at work, or done. */
+export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {
+  const a = reviewers(e);
+  return !a.length ? "draft" : a.every((x) => x.status === "done") ? "done" : "running";
+}
+
+/** The criteria the lens looks at, among those the detailed review asked for (Acceptance scores no code). */
 export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
-  const asked = [...new Set(e.agents.flatMap((a) => a.criteria))];
+  const asked = [...new Set(reviewers(e).flatMap((a) => a.criteria))];
   return lens === ALL_CRITERIA ? asked : asked.filter((c) => c === lens);
 }
 
@@ -145,3 +170,46 @@ export function scoreHue(score: number): number {
 
 export const scoreLabel = (score: number | null) =>
   score === null ? "not scored" : score >= 9 ? "good" : score >= GOOD_SCORE ? "fine" : score >= 5 ? "to look at" : score >= 3 ? "problem" : "serious problem";
+
+/** A point to fix: a finding of this round, or a fix of the previous round its reviewers did not accept. */
+export interface ReviewPoint extends FindingRef {
+  /** Set for a fix not accepted: where the point was, in the code of its round, and what still fails. */
+  notFixed?: { where: string; note: string };
+}
+
+/** The contestations still open: those the reviewers did not all accept (agree, or fixed). A closed one is not shown to the user. */
+export function openContests(e: Evaluation, acceptance: boolean): OwnerResponse[] {
+  const judged = verdicts(e);
+  return (e.responses ?? []).filter((r) => {
+    if (!r.contest || (r.point.criterion === ACCEPTANCE) !== acceptance) return false;
+    const vs = judged.get(r.finding) ?? [];
+    return !vs.length || vs.some((v) => v.verdict === "disagree" || v.verdict === "not_fixed");
+  });
+}
+
+/** What the Review page and lr show list: this round's points to fix, its minor findings, and the contestations. */
+export interface ReviewPoints {
+  toFix: ReviewPoint[];
+  minor: FindingRef[];
+  /** The owner's disputes of this round (C1, C2…) still open, for the user to accept or refuse. */
+  contested: OwnerResponse[];
+}
+
+export function reviewPoints(e: Evaluation): ReviewPoints {
+  const all = findings(e);
+  const judged = verdicts(e);
+  // Acceptance's points are on the Request tab: the Review lists only the criteria's.
+  const notFixed: ReviewPoint[] = (e.responses ?? []).flatMap((r) => {
+    if (r.point.criterion === ACCEPTANCE) return [];
+    const v = (judged.get(r.finding) ?? []).filter((x) => x.verdict === "not_fixed");
+    if (!v.length) return [];
+    const p = r.point;
+    const note = v.map((x) => x.note).filter(Boolean).join(" ");
+    return [{ agent: v[0]!.agent, id: r.finding, part: null, criterion: p.criterion, score: p.score, lineStart: null, lineEnd: null, title: p.title, detail: p.detail, fix: "", notFixed: { where: p.where, note } }];
+  });
+  return {
+    toFix: [...all.filter((f) => f.score < GOOD_SCORE), ...notFixed].sort((x, y) => x.score - y.score),
+    minor: all.filter((f) => f.score >= GOOD_SCORE),
+    contested: openContests(e, false),
+  };
+}

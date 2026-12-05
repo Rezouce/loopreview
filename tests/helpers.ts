@@ -57,10 +57,14 @@ export const verdictsAsked = (prompt: string) =>
       return { finding: finding!, criterion: criterion! };
     });
 
+/** The verifications a prompt asks Acceptance to run. */
+export const runsAsked = (prompt: string) =>
+  (/^- `runs`: one entry per verification \((.+?)\):/m.exec(prompt)?.[1] ?? "").split(", ").filter((x) => x && x !== "none");
+
 /** Whether the owner disputes this point, as the prompt shows the response. */
 const disputed = (prompt: string, finding: string) => {
   const at = prompt.indexOf(`\n- ${finding} [`, prompt.indexOf("## The owner's responses"));
-  return prompt.slice(at, prompt.indexOf("\n- ", at + 3)).includes("The owner disputes it");
+  return prompt.slice(at, prompt.indexOf("\n- ", at + 3)).includes("The owner disputes the problem");
 };
 
 /** A fake reviewer's answer: a score per part and criterion, from the part ids found in its prompt. */
@@ -77,21 +81,28 @@ export function fakeResult(
   const parts = [...new Set([...prompt.matchAll(/^### (P\d+) ·/gm)].map((m) => m[1]!))];
   return {
     summary: criteria.map((c) => ({ criterion: c, score: Math.min(10, ...parts.map((p) => score(p, c))), summary: `Summary of ${c}.` })),
-    parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on ${p}.` : "" })) })),
-    findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles." }] : [],
-    context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item}.` })),
-    verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged ${finding}.` })),
+    parts: parts.map((p) => ({ part: p, scores: criteria.map((c) => ({ criterion: c, score: score(p, c), note: score(p, c) < 10 ? `Note on part ${p.slice(1)}.` : "" })) })),
+    findings: criteria.includes("bugs") ? [{ part: "P1", criterion: "bugs", score: 2, line_start: 4, line_end: 4, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3." }] : [],
+    context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
+    verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged point ${finding.split(/[.:]/).pop()}.` })),
+    runs: runsAsked(prompt).map((verification) => ({ verification, result: "pass", output: `Ran ${verification}.`, media: [] })),
+    requirements: [...prompt.matchAll(/^  - acceptance → verification:(.+)$/gm)].map(([, verification]) => ({ asks: `It does what ${verification} shows`, verification, shown: true, note: "" })),
+    unconfirmed: [],
   } satisfies Record<keyof AgentResult, unknown>;
 }
 
 /** Briefs the reviewers of an evaluation and hands in a fake result for each, as subagents would. */
-export function review(evals: Evals, id: number, score?: (part: string, criterion: string) => number): { prompts: string[]; checkouts: string[] } {
+export function review(evals: Evals, id: number, score?: (part: string, criterion: string) => number, verdict?: FakeVerdict): { prompts: string[]; checkouts: string[] } {
   const ready = evals.brief(id, (a) => `lr submit ${id} ${a}`);
   const e = evals.get(id);
   const prompts = ready.map((r) => readFileSync(r.prompt, "utf8"));
-  ready.forEach((r, i) => evals.submit(id, r.agent, JSON.stringify(fakeResult(prompts[i]!, e.agents.find((a) => a.id === r.agent)!.criteria, score))));
+  ready.forEach((r, i) => evals.submit(id, r.agent, JSON.stringify(fakeResult(prompts[i]!, e.agents.find((a) => a.id === r.agent)!.criteria, score, verdict))));
   return { prompts, checkouts: ready.map((r) => r.checkout) };
 }
 
-/** The smallest valid manifest: one proof that the change works. */
-export const MANIFEST = { task: "Double f.", proofs: [{ id: "doubles", kind: "command", title: "f(2) is 4", command: "node -e f(2)", output: "4" }] };
+/** The smallest valid manifest: the request, no deviation, and one verification. */
+export const MANIFEST = {
+  request: { text: "Double f." },
+  deviations: [],
+  verifications: [{ id: "doubles", shows: "f of 2 gives 4", how: "node -e f(2)", expect: "It prints 4" }],
+};

@@ -4,10 +4,12 @@ import { parseArgs } from "node:util";
 import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "../core/criteria.ts";
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
-import { contextItems } from "../core/manifest.ts";
-import { EFFORTS, LrError, RUNNERS, type CriterionId, type Evaluation, type RunnerId } from "../core/model.ts";
-import { fileLink, writePage, type PageAssets } from "../core/page.ts";
-import { contextNotes, evalStatus, findings, overall, scoreLabel, summarize, verdicts } from "../core/scores.ts";
+import { readConfig, writeConfig } from "../core/config.ts";
+import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type OwnerResponse, type RunnerId } from "../core/model.ts";
+import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
+import { IMAGE_EXT, extOf } from "../core/manifest.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
@@ -31,20 +33,23 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
-      its page, an HTML file to open in a browser: the task, the proofs and the manifest. Then ask
-      the user which of its criteria to evaluate and with which agents, and get them ready with
-      lr brief. It prints the criteria (see lr criteria).
-        --manifest     required: what you provide besides the code, as JSON, with at least one
-                       proof that the change works (see lr help manifest)
+      its page, an HTML file to open in a browser: the request, the deviations and the
+      verifications. Then run Acceptance, which judges the deviations, checks that the
+      verifications cover the request and runs them (lr brief --acceptance); once the user says it
+      is fine, ask which of the criteria to evaluate and with which agents. It prints the criteria
+      (see lr criteria).
+        --manifest     required: the request, the deviations from it and how to verify the
+                       change, as JSON (see lr help manifest)
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
         --fresh        a new round 1, an analysis that does not answer the previous round: only
                        when the user asks for one
 
-  lr brief <id> [--agent SPEC …] [--json]
-      Sets the reviewers of an evaluation (the first time), and gets ready those that did not hand
-      in their result: a checkout of the head and a prompt each. Launch one new subagent per
-      reviewer, on its model and reasoning level, and give it only: Read <its prompt> and do what
-      it says.
+  lr brief <id> [--acceptance | --agent SPEC …] [--json]
+      Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
+      checkout of the head and a prompt each. Launch one new subagent per reviewer, on its model
+      and reasoning level, and give it only: Read <its prompt> and do what it says.
+      Acceptance runs first, alone (--acceptance, or --agent SPEC=acceptance); the other criteria once it has.
+        --acceptance   Acceptance, with the user's default agent (lr config acceptance)
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. codex@high=bugs,security
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
@@ -56,10 +61,16 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
   lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
                               repository's), one Markdown file each, to edit, remove or add to.
                               The base branch's folder wins over yours; with neither, LoopReview's apply.
+  lr config [acceptance SPEC | acceptance --unset]
+                              The user's settings: the agent that runs Acceptance when the
+                              user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page <id> [--open]       Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show <id> [--json]       Scores and findings of an evaluation, worst first, each finding with its id,
-                              the owner's responses with the reviewers' verdicts, and the contestations.
+  lr show <id> [--json|--markdown]  An evaluation's verdict: Acceptance with the deviations, the coverage
+                              and each verification's run, then the review: the points to fix,
+                              worst first, each with its id and fix, the minor findings, and the
+                              contestations with the reviewers' verdicts.
+                              --markdown: as a pull request description, with the screenshots' paths.
 
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
@@ -70,8 +81,7 @@ accept, and each contestation the user refused (see lr help manifest: responses,
       Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…). --local installs in this
       project, --dir in one folder.
   lr version
-  lr help manifest            The format of the manifest.
-`;
+  lr help manifest            The format of the manifest.\n`;
 
 const CHANGE_OPTIONS = {
   base: { type: "string" },
@@ -111,7 +121,7 @@ function readText(file: string, what: string): string {
 }
 
 function readManifest(io: Io, path: string | undefined): { manifest: unknown; manifestDir: string } {
-  if (!path) throw new LrError("Pass --manifest: a JSON file with at least one proof that the change works. Run lr help manifest for the format.");
+  if (!path) throw new LrError("Pass --manifest: a JSON file with the request, its deviations and at least one verification. Run lr help manifest for the format.");
   const file = resolve(io.cwd, path);
   const text = readText(file, "the manifest");
   try {
@@ -159,55 +169,161 @@ export function criterionSummary(e: Evaluation, c: CriterionId): string | undefi
   return all.sort((a, b) => a.score - b.score)[0]?.summary;
 }
 
+/** The reviewers in one line: identical ones grouped ("claude, opus, reasoning low ×7"). */
+export function agentsLine(e: Evaluation): string {
+  const groups = new Map<string, number>();
+  for (const a of e.agents) groups.set(agentHow(a), (groups.get(agentHow(a)) ?? 0) + 1);
+  const waiting = e.agents.filter((a) => a.status !== "done").length;
+  return `${e.agents.length} ${e.agents.length === 1 ? "agent" : "agents"} (${[...groups].map(([how, n]) => (n > 1 ? `${how} ×${n}` : how)).join("; ")})${waiting ? `, ${waiting} still at work` : ""}`;
+}
+
+/**
+ * The evaluation as a pull request description: the request, Acceptance's verdict, the
+ * deviations, the verifications with their runs, the detailed review, and the screenshots to upload.
+ */
+export function markdownSummary(e: Evaluation, fileOf: (name: string) => string): string {
+  const m = e.manifest;
+  const scores = overall(e);
+  const notes = contextNotes(e);
+  const low = (item: string) => {
+    const v = (notes.get(item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
+    const s = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
+    return s !== undefined && s < MAX_SCORE ? ` (Acceptance ${s}/10: ${v.map((n) => n.note).filter(Boolean).join(" ")})` : "";
+  };
+  const out: string[] = [];
+  if (m) {
+    out.push(m.request.text.split("\n").map((l) => `> ${l}`).join("\n") + (m.request.link ? `\n>\n> ${m.request.link}` : ""));
+  }
+  const acc = scores[ACCEPTANCE];
+  if (acc !== undefined) out.push(`**Acceptance: ${acc}/10.** ${criterionSummary(e, ACCEPTANCE) ?? ""}`.trim());
+  if (m?.deviations.length) {
+    const toConfirm = unconfirmed(e);
+    out.push(
+      "### Where the change departs from the request\n\n" +
+        m.deviations
+          .map((d) => {
+            const lines = [`- **${d.what}**: ${d.why}${toConfirm.has(d.id) ? " (to confirm: no evidence that the requester agreed)" : low(`deviation:${d.id}`)}`];
+            if (d.agreed) lines.push(`  Agreed: ${d.agreed}`);
+            return lines.join("\n");
+          })
+          .join("\n"),
+    );
+  }
+  const runs = acceptanceRuns(e);
+  const mark = { pass: "✅", fail: "❌", not_run: "⏸️" } as const;
+  if (m?.verifications.length) {
+    out.push(
+      "### Verifications\n\n" +
+        m.verifications.map((v) => `- ${runs.get(v.id) ? mark[runs.get(v.id)!.result] : "⏳"} ${v.shows}${low(`verification:${v.id}`)}`).join("\n") +
+        (low("coverage:request") ? `\n\nCoverage${low("coverage:request")}` : ""),
+    );
+  }
+  const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.status === "done" && a.criteria.includes(c.id)));
+  if (asked.length) {
+    const { toFix, minor, contested } = reviewPoints(e);
+    out.push(
+      "### Review\n\n| Criterion | Score | Summary |\n| --- | --- | --- |\n" +
+        asked.map((c) => `| ${c.name} | ${scores[c.id] ?? "–"}/10 | ${(criterionSummary(e, c.id) ?? "").replace(/\s*\n\s*/g, " ").replace(/\|/g, "\\|")} |`).join("\n") +
+        `\n\n${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}` +
+        toFix.map((f) => `\n- ${f.score}/10 ${f.title}`).join(""),
+    );
+  }
+  const shots = (m?.verifications ?? []).flatMap((v) => (runs.get(v.id)?.media ?? []).map((name) => `- ${v.shows}: ${fileOf(name)}`));
+  if (shots.length) out.push(`### Screenshots\n\n${shots.join("\n")}`);
+  return out.join("\n\n") + "\n";
+}
+
 function printEval(e: Evaluation, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
   const name = (c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
-  out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})\n`);
-  for (const a of e.agents) out(`  agent ${a.id} (${agentHow(a)}; ${a.criteria.join(", ")}): ${a.status}\n`);
-  out("\n");
-  for (const c of e.criteria) {
-    if (!e.agents.some((a) => a.criteria.includes(c.id))) continue;
-    const s = scores[c.id];
-    const summary = criterionSummary(e, c.id);
-    out(`${bar(s)}/10  ${c.name}${s === undefined ? "" : ` (${scoreLabel(s)})`}\n`);
-    if (summary) out(`        ${summary}\n`);
-  }
-  const responses = e.responses ?? [];
-  if (responses.length) {
-    const judged = verdicts(e);
-    out(`\nThe owner's responses to evaluation #${e.previous}, with the reviewers' verdicts:\n`);
-    for (const r of responses) {
-      const v = judged.get(r.finding) ?? [];
-      out(`  ${(r.contest ?? "").padEnd(4)}${r.status.padEnd(9)} ${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
-    }
-    const contests = responses.filter((r) => r.contest);
-    if (contests.length)
-      out(`Contestations: ${contests.map((r) => r.contest).join(", ")}. When asking for the next round, the user names those they refuse; the others are accepted.\n`);
-  }
-  const found = findings(e);
-  if (found.length) {
-    out("\nFindings, worst first (a next round answers each one):\n");
-    for (const f of found) {
-      const where = f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
-      out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where})\n`);
-    }
-  }
+  out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
   const notes = contextNotes(e);
-  if (!e.manifest?.proofs.length) out("\nNo verification: nothing shows that the change works.\n");
-  else {
-    out("\nVerification:\n");
-    for (const p of e.manifest.proofs) {
-      const v = notes.get(`proof:${p.id}`) ?? [];
-      out(`${bar(v.length ? Math.min(...v.map((n) => n.score)) : undefined)}/10  ${p.title}\n`);
+  const judged = verdicts(e);
+  const contestLines = (list: OwnerResponse[]) => {
+    for (const r of list) {
+      const v = judged.get(r.finding) ?? [];
+      out(`  ${r.contest!.padEnd(4)}${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
+    }
+    out("Not agreed: the owner answers again next round, unless the user settles it in that request: refused or accepted.\n");
+  };
+  const acceptance = acceptanceStatus(e);
+  const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
+  if (hasAcceptance) {
+    if (acceptance === "none") out(`\nAcceptance: not run yet. Run it first: lr brief ${e.id} --acceptance (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
+    else if (acceptance === "running") out("\nAcceptance: at work.\n");
+    else {
+      const s = scores[ACCEPTANCE];
+      const summary = criterionSummary(e, ACCEPTANCE);
+      out(`\nAcceptance: ${s ?? "–"}/10${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      const runs = acceptanceRuns(e);
+      const toConfirm = unconfirmed(e);
+      const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
+      for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
+        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
+        const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
+        const run = t.item.startsWith("verification:") ? runs.get(t.item.slice("verification:".length)) : undefined;
+        const kind = t.item.startsWith("deviation:") ? "Deviation: " : "";
+        if (t.item.startsWith("deviation:") && toConfirm.has(t.item.slice("deviation:".length))) {
+          out(`   ?    Deviation: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
+          continue;
+        }
+        out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+      }
+      const answered = openContests(e, true);
+      if (answered.length) {
+        out("Contested by the owner, with Acceptance's verdicts:\n");
+        contestLines(answered);
+      }
     }
   }
-  const weak = e.manifest ? contextItems(e.manifest).flatMap((x) => (notes.get(x.item) ?? []).filter((n) => n.score < 8).map((n) => ({ ...x, ...n }))) : [];
-  if (weak.length) {
-    out("\nWhat the owner provided, judged weak:\n");
-    for (const w of weak.sort((a, b) => a.score - b.score)) out(`${bar(w.score)}/10  [${name(w.criterion)}] ${w.item} ${w.title}${w.note ? `: ${w.note}` : ""}\n`);
+  if (!reviewers(e).length) {
+    out(
+      !hasAcceptance || acceptance === "done"
+        ? "\nNo detailed review yet: once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
+        : "\nNo detailed review yet: it comes after Acceptance.\n",
+    );
+  } else {
+    const { toFix, minor, contested } = reviewPoints(e);
+    out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
+    const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
+    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"}`).join(" · ")}\n`);
+    for (const c of asked) {
+      const s = scores[c.id];
+      const summary = criterionSummary(e, c.id);
+      if (s !== undefined && s < GOOD_SCORE && summary) out(`  ${c.id} ${s}: ${summary}\n`);
+    }
+    const where = (f: FindingRef) =>
+      f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
+    if (toFix.length) {
+      out("\nTo fix, worst first (a next round answers each one):\n");
+      for (const f of toFix) {
+        if (f.notFixed) {
+          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${f.notFixed.where}): fix not accepted\n`);
+          if (f.notFixed.note) out(`        ${f.notFixed.note}\n`);
+        } else {
+          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where(f)})\n`);
+          if (f.fix) out(`        → ${f.fix}\n`);
+        }
+      }
+    }
+    if (minor.length) {
+      out("\nMinor (a next round answers them too):\n");
+      for (const f of minor) out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where(f)})\n`);
+    }
+    if (contested.length) {
+      out(`\nContested by the owner, with the reviewers' verdicts:\n`);
+      contestLines(contested);
+    }
   }
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
+}
+
+/** The manifest's screenshots the page links to instead of holding them: a preview of the page alone cannot show them. */
+function notEmbedded(pagePath: string): string[] {
+  const data = readPageData(readFileSync(pagePath, "utf8"));
+  const media = data.view.evaluation.manifest?.media ?? [];
+  return media.flatMap((x) => [x.before, x.after]).filter((n): n is string => !!n && IMAGE_EXT.includes(extOf(n)) && !data.images?.[n]);
 }
 
 function idArg(positionals: string[], usage: string): number {
@@ -243,26 +359,40 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const path = page(io, evals, e.id);
+        const heavy = notEmbedded(path);
+        if (heavy.length)
+          io.err(
+            `Too large to embed in the page: ${heavy.join(", ")}. A harness preview shows the page alone and cannot load them: crop each screenshot to what it proves, and keep it small.` + String.fromCharCode(10),
+          );
         if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path), criteria: e.criteria.map(({ id, name, question }) => ({ id, name, question })) }) + "\n");
         else
           io.out(
             `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
               (e.previous
-                ? `\nIt answers evaluation #${e.previous}: ${e.responses!.filter((r) => r.status === "fixed").length} fixed, ${e.responses!.filter((r) => r.status === "disputed").length} disputed.\n`
+                ? `\nIt answers evaluation #${e.previous}.\n`
                 : e.fresh
                   ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
-              `\nIts criteria:\n` +
-              e.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
-              `\nShow the page to the user, ask for each criterion whether to evaluate it and with which agent, then:\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
+              `\nShow the page to the user, then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  lr brief ${e.id} --acceptance                                (the user's default agent: lr config)\n  lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=acceptance   (the agent the user names)\n` +
+              `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent:\n` +
+              e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
+              `then: lr brief ${e.id} --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …\n`,
           );
         return 0;
       }
       case "brief": {
-        const { values, positionals } = parseArgs({ args: rest, options: { agent: { type: "string", multiple: true }, json: { type: "boolean" } }, allowPositionals: true });
-        const id = idArg(positionals, "lr brief <id> --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …");
+        const { values, positionals } = parseArgs({ args: rest, options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, json: { type: "boolean" } }, allowPositionals: true });
+        const id = idArg(positionals, "lr brief <id> [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …]");
         const evals = new Evals(io.cwd);
-        if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
+        if (values.acceptance && values.agent?.length) throw new LrError("--acceptance runs Acceptance alone: give the other criteria in a later lr brief.");
+        if (values.acceptance) {
+          const spec = readConfig(home(io)).acceptance;
+          if (!spec)
+            throw new LrError(
+              `No default agent for Acceptance. Ask the user which agent runs it, then lr brief ${id} --agent RUNNER[:MODEL][@EFFORT]=acceptance; to keep it as their default: lr config acceptance RUNNER[:MODEL][@EFFORT].`,
+            );
+          evals.setAgents(id, [parseAgent(`${spec}=${ACCEPTANCE}`)]);
+        } else if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
         const self = io.self ?? "lr";
         const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`);
         const e = evals.get(id);
@@ -276,9 +406,13 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           io.out(`Every reviewer of evaluation #${id} handed in its result: lr show ${id}.\n`);
           return 0;
         }
+        const weak = rows.filter(weakAgent);
         io.out(
           `Evaluation #${id}: ${rows.length} reviewer${rows.length > 1 ? "s" : ""} to launch, all at once, each as a new subagent (not a fork of you), on its model and reasoning level:\n\n` +
             rows.map((r) => `  ${r.agent}  ${agentHow(r)}: ${r.criteria.join(", ")}\n      Read ${r.prompt} and do what it says.\n`).join("") +
+            (weak.length
+              ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss points, and reaching a good score may take more rounds.\n`
+              : "") +
             `\nGive each one only its line "Read … and do what it says.": the prompt holds the rest. Each hands in its result with lr submit.\n` +
             `When they all have, show the user the page: ${path}\n      ${fileLink(path)}\n`,
         );
@@ -322,6 +456,25 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           );
         return 0;
       }
+      case "config": {
+        const { values, positionals } = parseArgs({ args: rest, options: { unset: { type: "boolean" } }, allowPositionals: true });
+        const config = readConfig(home(io));
+        if (!positionals.length) {
+          io.out(`acceptance  ${config.acceptance ?? "not set: lr brief --acceptance asks for an agent"}  (the agent that runs Acceptance)\n`);
+          return 0;
+        }
+        if (positionals[0] !== "acceptance" || (values.unset ? positionals.length !== 1 : positionals.length !== 2))
+          throw new LrError("Usage: lr config [acceptance RUNNER[:MODEL][@EFFORT] | acceptance --unset]");
+        if (values.unset) delete config.acceptance;
+        else {
+          const spec = positionals[1]!;
+          parseAgent(`${spec}=${ACCEPTANCE}`);
+          config.acceptance = spec;
+        }
+        const file = writeConfig(home(io), config);
+        io.out(values.unset ? `Acceptance has no default agent any more (${file}).\n` : `Acceptance runs with ${config.acceptance} when the user names no agent (${file}).\n`);
+        return 0;
+      }
       case "page": {
         const { values, positionals } = parseArgs({ args: rest, options: { open: { type: "boolean" } }, allowPositionals: true });
         const id = idArg(positionals, "lr page <id> [--open]");
@@ -354,7 +507,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         return 0;
       }
       case "show": {
-        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" } }, allowPositionals: true });
+        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" }, markdown: { type: "boolean" } }, allowPositionals: true });
         const id = idArg(positionals, "lr show <id>");
         const evals = new Evals(io.cwd);
         evals.sweep();
@@ -362,6 +515,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const path = page(io, evals, id);
         // The findings with their ids, which a next round's responses name.
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e) }, null, 1) + "\n");
+        else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
         else printEval(e, path, io.out);
         return 0;
       }

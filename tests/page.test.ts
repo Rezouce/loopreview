@@ -69,33 +69,34 @@ describe("the page of an evaluation", () => {
     expect(page.images).toEqual({ "1-shot.png": `data:image/png;base64,${Buffer.from("png").toString("base64")}` });
   });
 
-  it("inlines the proofs' screenshots first, as many as the budget takes, and no video", () => {
+  it("inlines Acceptance's screenshots first, then the request's, as many as the budget takes, and no video", () => {
     const dir = mkdtempSync(join(tmpdir(), "lr-files-"));
-    for (const [name, size] of [["a.png", 30], ["b.jpg", 30], ["c.mp4", 3], ["d.webp", 600]] as const) writeFileSync(join(dir, name), "x".repeat(size));
+    for (const [name, size] of [["a.png", 30], ["b.jpg", 30], ["c.mp4", 3], ["d.webp", 600], ["r.png", 30]] as const) writeFileSync(join(dir, name), "x".repeat(size));
     const m = {
       ...MANIFEST,
+      request: { text: "Double f.", link: null, media: "shown" },
       media: [
         { id: "other", title: "Other", caption: "", before: "a.png", after: null },
         { id: "shown", title: "Shown", caption: "", before: "b.jpg", after: "c.mp4" },
         { id: "big", title: "Big", caption: "", before: null, after: "d.webp" },
       ],
-      proofs: [{ id: "p", title: "Shown", kind: "media", media: "shown" }],
     } as never;
-    // 30 bytes are 40 in base64, plus the data URL's head: room for one screenshot only, the proof's.
-    expect(Object.keys(inlineImages(m, dir, 100))).toEqual(["b.jpg"]);
+    // 30 bytes are 40 in base64, plus the data URL's head: room for one screenshot only, Acceptance's.
+    expect(Object.keys(inlineImages(m, dir, 100, ["r.png"]))).toEqual(["r.png"]);
+    expect(Object.keys(inlineImages(m, dir, 150, ["r.png"]))).toEqual(["r.png", "b.jpg"]);
     expect(Object.keys(inlineImages(m, dir, 200))).toEqual(["b.jpg", "a.png"]);
     expect(inlineImages(m, dir, 200)["b.jpg"]).toMatch(/^data:image\/jpeg;base64,/);
     expect(inlineImages(null, dir)).toEqual({});
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("fits two proof images that exceed the old fixed budget", () => {
+  it("fits the request's two images that exceed the old fixed budget", () => {
     repo = featureRepo();
     for (const name of ["before.png", "after.png"]) writeFileSync(join(repo.dir, name), randomBytes(130 * 1024));
     const evals = new Evals(repo.dir);
     const manifest = {
       ...MANIFEST,
-      proofs: [{ id: "p", title: "Before and after", kind: "media", media: "s" }],
+      request: { text: "Double f.", media: "s" },
       media: [{ id: "s", title: "Shot", before: "before.png", after: "after.png" }],
     };
     const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest });

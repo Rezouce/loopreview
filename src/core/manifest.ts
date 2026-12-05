@@ -12,22 +12,31 @@ import type {
   FlowEdgeType,
   FlowNodeType,
   Manifest,
-  ManifestCheck,
-  ManifestDecision,
+  ManifestDeviation,
   ManifestDiagram,
   ManifestFile,
   ManifestMedia,
   ManifestNote,
-  ManifestProof,
+  ManifestRequest,
   ManifestResponse,
-  ManifestRisk,
-  ProofRun,
-  RiskLevel,
+  ManifestVerification,
 } from "./model.ts";
-import { FINDING_ID } from "./model.ts";
+import { ACCEPTANCE_POINT, FINDING_ID } from "./model.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
+/** What the page shows at a glance stays short: a title in a few words, a text in a sentence or two. */
+export const TITLE_MAX = 80;
+export const SHORT_MAX = 300;
+/** The sentences the user reads first: a deviation, what a verification shows. */
+export const SENTENCE_MAX = 100;
+export const LINE_MAX = 160;
+/** The request, as it was made: a few sentences; a longer one links to where it was made. */
+export const REQUEST_MAX = 400;
+/** Where the requester agreed to a deviation: a link, or their words. */
+export const AGREED_MAX = 600;
+/** A verification's steps: enough to run it without guessing. */
+export const HOW_MAX = 600;
 export const LIST_MAX = 30;
 export const MEDIA_EXT = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"];
 export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp"];
@@ -58,8 +67,18 @@ class Reader {
       return "";
     }
     const max = opts.max ?? TEXT_MAX;
-    if (v.length > max) this.fail(`${path}.${key}`, `is longer than ${max} characters`);
+    if (v.length > max) this.fail(`${path}.${key}`, `is longer than ${max} characters${max <= SHORT_MAX ? ": the page is read at a glance, say it shorter" : ""}`);
     return v.trim();
+  }
+  /**
+   * A sentence the user reads without the code: checked for what such a reader cannot follow.
+   * `sentence`: one statement, not a heading followed by a list.
+   */
+  plain(o: Obj, key: string, path: string, opts: { required?: boolean; max: number; sentence?: boolean; files?: boolean }): string {
+    const v = this.str(o, key, path, opts);
+    const unclear = unclearIn(v, !!opts.sentence, opts.files ?? true);
+    if (unclear) this.fail(`${path}.${key}`, `${unclear}. Write it for a user who has not seen the code`);
+    return v;
   }
   oneOf<T extends string>(o: Obj, key: string, path: string, allowed: readonly T[], fallback: T | null): T | null {
     const v = o[key];
@@ -114,6 +133,21 @@ class Reader {
   }
 }
 
+/**
+ * Why a sentence would lose a reader who has not seen the code, or "". Text in backticks (a
+ * command, a field) is left alone. `files`: false where the reader sees the code beside it.
+ */
+export function unclearIn(text: string, sentence: boolean, files = true): string {
+  const t = text.replace(/`[^`]*`/g, "x");
+  if (/(^|\s)#\d+\b/.test(t)) return "names a number, such as #12, that the reader cannot open: say what it is";
+  if (/\b\d+\.a\d+\.\d+\b/.test(t) || /\bP\d+\b/.test(t) || /\b(deviation|coverage|verification|media|diagram|note|file):[\w.-]+/.test(t))
+    return "names a finding, a part or an item by its id: say what it is";
+  if (files && /\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
+    return "names a file: say what the reader sees, and list the files in files";
+  if (sentence && /:\s/.test(t)) return "is a heading followed by a list: write one sentence that says what the reader sees";
+  return "";
+}
+
 /** The first sentence of a text, as its title when it has none. */
 export function firstSentence(text: string, max = 120): string {
   const s = /^(.+?[.!?])(\s|$)/.exec(text.trim())?.[1] ?? text.trim().split("\n")[0] ?? "";
@@ -121,42 +155,27 @@ export function firstSentence(text: string, max = 120): string {
 }
 
 const STATUS: ChangeStatus[] = ["added", "modified", "removed", "unchanged"];
-const RISK_LEVELS: RiskLevel[] = ["risk", "unsure", "breaking"];
 const DIAGRAM_KINDS: DiagramKind[] = ["data", "flow", "states"];
 const FLOW_NODES: FlowNodeType[] = ["step", "decision", "external", "human"];
 const FLOW_EDGES: FlowEdgeType[] = ["next", "branch", "back"];
-
-function run(r: Reader, o: Obj, key: string, path: string): ProofRun | null {
-  const v = o[key];
-  if (v === undefined || v === null) return null;
-  if (!isObj(v)) {
-    r.fail(`${path}.${key}`, "must be an object");
-    return null;
-  }
-  return { result: r.oneOf(v, "result", `${path}.${key}`, ["pass", "fail"], "pass")!, output: r.str(v, "output", `${path}.${key}`, { max: OUTPUT_MAX }) };
-}
 
 /** Checks a manifest written by hand or by an agent; returns it normalised, or the list of what is wrong. */
 export function validateManifest(raw: unknown): { manifest: Manifest | null; issues: ManifestIssue[] } {
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  const known = new Set(["version", "task", "verification", "components", "ticket", "decisions", "risks", "proofs", "checks", "media", "diagrams", "notes", "files", "responses", "declined"]);
-  for (const k of Object.keys(raw)) if (!known.has(k)) r.fail(k, `unknown field (known: ${[...known].join(", ")})`);
+  const known = new Set(["version", "request", "deviations", "verifications", "media", "diagrams", "notes", "files", "responses", "declined", "accepted", "language"]);
+  const moved: Record<string, string> = {
+    task: "is now request: { text, link }, the request as it was made (an issue, a ticket, the first prompt), not what the branch does",
+    ticket: "is now request.link",
+    changes: "were removed: say where the change departs from the request in deviations, with why",
+    proofs: "are now verifications: how to check that the change works, which Acceptance runs",
+    checks: "are now verifications: give the command in how",
+  };
+  for (const k of Object.keys(raw))
+    if (moved[k]) r.fail(k, moved[k]);
+    else if (!known.has(k)) r.fail(k, `unknown field (known: ${[...known].join(", ")})`);
 
-  const decisions: ManifestDecision[] = r.list(raw, "decisions").map((o, i) => {
-    const path = `decisions[${i}]`;
-    const text = r.str(o, "text", path, { required: true });
-    const options = r.strings(o, "options", path);
-    const choice = r.str(o, "choice", path) || null;
-    if (choice && options.length && !options.includes(choice)) r.fail(`${path}.choice`, "must be one of the options");
-    return { id: r.id(o, path, "d", i), title: r.str(o, "title", path, { max: 200 }) || firstSentence(text), text, options, choice };
-  });
-  const risks: ManifestRisk[] = r.list(raw, "risks").map((o, i) => {
-    const path = `risks[${i}]`;
-    const text = r.str(o, "text", path, { required: true });
-    return { id: r.id(o, path, "r", i), title: r.str(o, "title", path, { max: 200 }) || firstSentence(text), text, level: r.oneOf(o, "level", path, RISK_LEVELS, "risk")! };
-  });
   const media: ManifestMedia[] = r.list(raw, "media").map((o, i) => {
     const path = `media[${i}]`;
     const before = r.str(o, "before", path) || null;
@@ -164,36 +183,45 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     if (!before && !after) r.fail(path, "needs before and/or after");
     for (const [k, v] of [["before", before], ["after", after]] as const)
       if (v && !MEDIA_EXT.includes(extOf(v))) r.fail(`${path}.${k}`, `must be one of: ${MEDIA_EXT.join(", ")}`);
-    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { required: true, max: 200 }), caption: r.str(o, "caption", path), before, after };
+    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
   });
-  const proof = (o: Obj, path: string, id: string): ManifestProof => {
-    const base = { id, title: r.str(o, "title", path, { required: true, max: 200 }) };
-    const kind = r.oneOf(o, "kind", path, ["media", "test", "command"] as const, "command")!;
-    if (kind === "media") {
-      const m = r.str(o, "media", path, { required: true });
-      if (m && !media.some((x) => x.id === m)) r.fail(`${path}.media`, `no media has the id "${m}"`);
-      return { ...base, kind, media: m };
-    }
-    if (kind === "test") {
-      const t = o.test;
-      const test = isObj(t) ? { path: r.str(t, "path", `${path}.test`, { required: true }), name: r.str(t, "name", `${path}.test`, { required: true }) } : { path: "", name: "" };
-      if (!isObj(t)) r.fail(`${path}.test`, "is required: { path, name }");
-      return { ...base, kind, test, base: run(r, o, "base", path), head: run(r, o, "head", path) };
-    }
-    return { ...base, kind, command: r.str(o, "command", path, { required: true }), output: r.str(o, "output", path, { max: OUTPUT_MAX }) };
-  };
-  if (raw.verification !== undefined) r.fail("verification", "is now the proofs list: move it to proofs");
-  if (raw.components !== undefined) r.fail("components", "components were removed: say what the design is in decisions and diagrams");
-  const proofs: ManifestProof[] = r.list(raw, "proofs").map((o, i) => proof(o, `proofs[${i}]`, r.id(o, `proofs[${i}]`, "p", i)));
-  if (!proofs.length && !r.issues.some((i) => i.path === "proofs")) r.fail("proofs", PROOFS_REQUIRED);
-  const names = new Set<string>();
-  const checks: ManifestCheck[] = r.list(raw, "checks").map((o, i) => {
-    const path = `checks[${i}]`;
-    const name = r.str(o, "name", path, { required: true, max: 100 });
-    if (names.has(name)) r.fail(`${path}.name`, `"${name}" is used twice`);
-    names.add(name);
-    return { name, command: r.str(o, "command", path), result: r.oneOf(o, "result", path, ["pass", "fail"], "pass")!, summary: r.str(o, "summary", path, { max: 200 }), output: r.str(o, "output", path, { max: OUTPUT_MAX }) };
+  // The request as it was made: what the change answers, whatever the branch ended up doing.
+  let request: ManifestRequest = { text: "", link: null, media: null };
+  if (isObj(raw.request)) {
+    const rm = r.str(raw.request, "media", "request") || null;
+    if (rm && !media.some((x) => x.id === rm)) r.fail("request.media", `no media has the id "${rm}"`);
+    // Quoted as it was asked, like agreed: not checked for plain English.
+    request = { text: r.str(raw.request, "text", "request", { required: true, max: REQUEST_MAX }), link: r.str(raw.request, "link", "request", { max: 500 }) || null, media: rm };
+  } else if (raw.request !== undefined && raw.request !== null) r.fail("request", "must be { text, link, media }");
+  // A manifest with a task already hears that it is now the request.
+  else if (raw.task === undefined) r.fail("request", "is required: { text, link }, the request the change answers, as it was made");
+
+  // Stated even when empty: the owner says the change does what was asked, or where it does not.
+  if (raw.deviations === undefined) r.fail("deviations", "is required: an empty list when the change does what the request asks, or each place it does not, with why");
+  const deviations: ManifestDeviation[] = r.list(raw, "deviations").map((o, i) => {
+    const path = `deviations[${i}]`;
+    return {
+      id: r.id(o, path, "d", i),
+      what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
+      why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
+      // The requester's words or a link, quoted as they are: not checked for plain English.
+      agreed: r.str(o, "agreed", path, { max: AGREED_MAX }) || null,
+    };
   });
+
+  // How to check that it works: Acceptance runs each one, the owner gives no output.
+  const verifications: ManifestVerification[] = r.list(raw, "verifications").map((o, i) => {
+    const path = `verifications[${i}]`;
+    for (const k of ["output", "result", "media"]) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: Acceptance runs the verification and records what it shows");
+    return {
+      id: r.id(o, path, "v", i),
+      shows: r.plain(o, "shows", path, { required: true, max: SENTENCE_MAX, sentence: true }),
+      how: r.str(o, "how", path, { required: true, max: HOW_MAX }),
+      expect: r.plain(o, "expect", path, { required: true, max: LINE_MAX, files: false }),
+      files: r.strings(o, "files", path),
+    };
+  });
+  if (!verifications.length && !r.issues.some((i) => i.path === "verifications")) r.fail("verifications", VERIFICATIONS_REQUIRED);
   const diagrams: ManifestDiagram[] = r.list(raw, "diagrams").map((o, i) => {
     const path = `diagrams[${i}]`;
     const kind = r.oneOf(o, "kind", path, DIAGRAM_KINDS, "data")!;
@@ -221,17 +249,17 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       for (const [k, v] of [["from", from], ["to", to]] as const) if (v && !ids.has(v)) r.fail(`${ep}.${k}`, `no node has the id "${v}"`);
       return { from, to, label: r.str(e, "label", ep, { max: 60 }), status: r.oneOf(e, "status", ep, STATUS, "unchanged")!, type: kind === "flow" ? r.oneOf(e, "type", ep, FLOW_EDGES, "next") : null };
     });
-    return { id: r.id(o, path, "g", i), title: r.str(o, "title", path, { required: true, max: 200 }), description: r.str(o, "description", path), kind, nodes, edges };
+    return { id: r.id(o, path, "g", i), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), description: r.str(o, "description", path), kind, nodes, edges };
   });
   const notes: ManifestNote[] = r.list(raw, "notes").map((o, i) => {
     const path = `notes[${i}]`;
     const text = r.str(o, "text", path, { required: true });
-    return { id: r.id(o, path, "n", i), title: r.str(o, "title", path, { max: 200 }) || firstSentence(text), text };
+    return { id: r.id(o, path, "n", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || firstSentence(text, TITLE_MAX), text };
   });
   const files: ManifestFile[] = r.list(raw, "files").map((o, i) => {
     const path = `files[${i}]`;
     const p = r.str(o, "path", path, { required: true });
-    return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: 200 }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path), path: p };
+    return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
   });
 
   // As many responses as the previous round left points: no limit. One response may answer
@@ -240,10 +268,10 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).flatMap((o, i) => {
     const path = `responses[${i}]`;
     const ids = Array.isArray(o.finding) ? o.finding : [o.finding];
-    if (!ids.length || ids.some((id) => typeof id !== "string" || !FINDING_ID.test(id)))
-      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, or a list of them");
-    const status = r.oneOf(o, "status", path, ["fixed", "disputed"] as const, null);
-    if (!status) r.fail(`${path}.status`, "is required: fixed or disputed");
+    if (!ids.length || ids.some((id) => typeof id !== "string" || !(FINDING_ID.test(id) || ACCEPTANCE_POINT.test(id))))
+      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:request, or a list of them");
+    const status = r.oneOf(o, "status", path, ["fixed", "other_fix", "disputed"] as const, null);
+    if (!status) r.fail(`${path}.status`, "is required: fixed, other_fix or disputed");
     const text = r.str(o, "text", path, { required: true });
     return ids.filter((id): id is string => typeof id === "string").map((finding) => {
       if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
@@ -251,23 +279,28 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       return { finding, status: status ?? "fixed", text };
     });
   });
-  const declined = r.strings(raw, "declined", "");
-  for (const c of declined) if (!/^C\d+$/.test(c)) r.fail("declined", `"${c}" is not a contestation number, such as C2`);
-  if (new Set(declined).size !== declined.length) r.fail("declined", "lists a contestation twice");
+  const contests = (key: "declined" | "accepted") => {
+    const list = r.strings(raw, key, "");
+    for (const c of list) if (!/^C\d+$/.test(c)) r.fail(key, `"${c}" is not a contestation number, such as C2`);
+    if (new Set(list).size !== list.length) r.fail(key, "lists a contestation twice");
+    return list;
+  };
+  const declined = contests("declined");
+  const accepted = contests("accepted");
+  for (const c of declined.filter((x) => accepted.includes(x))) r.fail("accepted", `${c} is both declined and accepted`);
 
-  const task = r.str(raw, "task", "", { max: 8000 });
-  const ticket = r.str(raw, "ticket", "", { max: 500 }) || null;
-  const manifest: Manifest = { version: 1, task, ticket, decisions, risks, proofs, checks, media, diagrams, notes, files, responses, declined };
+  const language = r.str(raw, "language", "", { max: 40 }) || "English";
+  const manifest: Manifest = { version: 1, request, deviations, verifications, media, diagrams, notes, files, responses, declined, accepted, language };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
 
-export const PROOFS_REQUIRED =
-  "needs at least one proof that shows at a glance that the change works (a before/after screenshot, a test red on the base and green on the branch, or a command and its output)";
+export const VERIFICATIONS_REQUIRED =
+  "needs at least one verification: what it shows, how to run it (a command, a test, steps in the app with a screenshot), and what one should see";
 
 export const itemKind = (item: string) => item.split(":")[0] as ContextKind;
 
-/** Which of an agent's criteria judge this item: those whose file lists its kind (judges: proof, risk…). */
+/** Which of an agent's criteria judge this item: those whose file lists its kind (judges: note, file…). */
 export function judgingCriteria(item: string, criteria: CriterionId[], defs: Criterion[]): CriterionId[] {
   const kind = itemKind(item);
   return criteria.filter((c) => defs.find((d) => d.id === c)?.judges.includes(kind));
@@ -275,13 +308,17 @@ export function judgingCriteria(item: string, criteria: CriterionId[], defs: Cri
 
 export const formatIssues = (issues: ManifestIssue[]) => issues.map((i) => `  - ${i.path || "(root)"}: ${i.message}`).join("\n");
 
+/** What Acceptance scores: each deviation, whether the verifications cover the request, and each verification. */
+export const acceptanceItems = (m: Manifest) => [
+  ...m.deviations.map((d) => ({ item: `deviation:${d.id}`, title: d.what })),
+  { item: "coverage:request", title: "The verifications cover the request" },
+  ...m.verifications.map((v) => ({ item: `verification:${v.id}`, title: v.shows })),
+];
+
 /** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
 export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
   const all = [
-    ...m.proofs.map((p) => ({ item: `proof:${p.id}`, title: p.title })),
-    ...m.checks.map((c) => ({ item: `check:${c.name}`, title: c.name })),
-    ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.title })),
-    ...m.risks.map((x) => ({ item: `risk:${x.id}`, title: x.title })),
+    ...acceptanceItems(m),
     ...m.diagrams.map((d) => ({ item: `diagram:${d.id}`, title: d.title })),
     ...m.notes.map((n) => ({ item: `note:${n.id}`, title: n.title })),
     ...m.files.map((f) => ({ item: `file:${f.id}`, title: f.title })),
@@ -292,7 +329,7 @@ export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: 
 
 /** The local files a manifest points at (media and documents), to copy in with it. */
 export function manifestPaths(m: Manifest): string[] {
-  return [...m.media.flatMap((x) => [x.before, x.after].filter((p): p is string => !!p)), ...m.files.map((f) => f.path)];
+  return [...m.media.flatMap((x) => [x.before, x.after].filter((p): p is string => !!p)), ...m.files.map((f) => f.path), ...m.verifications.flatMap((v) => v.files)];
 }
 
 /** The manifest with each local path replaced (by the stored file's name). */
@@ -301,5 +338,46 @@ export function mapPaths(m: Manifest, to: (path: string) => string): Manifest {
     ...m,
     media: m.media.map((x) => ({ ...x, before: x.before && to(x.before), after: x.after && to(x.after) })),
     files: m.files.map((f) => ({ ...f, path: to(f.path) })),
+    verifications: m.verifications.map((v) => ({ ...v, files: v.files.map(to) })),
+  };
+}
+
+/** The request as one text: what the reviewers read as the intent. */
+export const requestText = (r: ManifestRequest) => [r.text, r.link ? `(${r.link})` : ""].filter(Boolean).join(" ");
+
+type LegacyManifest = Partial<Manifest> & {
+  task?: string | { goal: string; points: string[]; media?: string | null } | null;
+  ticket?: string | null;
+  proofs?: { id: string; claim?: string; title?: string; look?: string; kind: string; command?: string; test?: { path: string; name: string } }[];
+};
+
+/**
+ * A manifest as an evaluation stored it, in today's shape: older ones had a task, changes, proofs
+ * and checks. The task becomes the request and the proofs the verifications; the rest is dropped.
+ */
+export function upgradeManifest(stored: Manifest | null | undefined): Manifest | null {
+  if (!stored) return null;
+  if (stored.request) return { ...stored, deviations: (stored.deviations ?? []).map((d) => ({ ...d, agreed: d.agreed ?? null })), verifications: (stored.verifications ?? []).map((v) => ({ ...v, files: v.files ?? [] })), accepted: stored.accepted ?? [], language: stored.language ?? "English" };
+  const { task, ticket, proofs, media, diagrams, notes, files, responses, declined } = stored as LegacyManifest;
+  const text = typeof task === "string" ? task : task ? [task.goal, ...task.points.map((p) => `- ${p}`)].join("\n") : "";
+  return {
+    version: 1,
+    request: { text, link: ticket ?? null, media: typeof task === "object" && task ? (task.media ?? null) : null },
+    deviations: [],
+    verifications: (proofs ?? []).map((p) => ({
+      id: p.id,
+      shows: p.claim ?? p.title ?? "",
+      how: p.kind === "command" ? (p.command ?? "") : p.kind === "test" && p.test ? `${p.test.path} › ${p.test.name}` : "",
+      expect: p.look ?? "",
+      files: [],
+    })),
+    media: media ?? [],
+    diagrams: diagrams ?? [],
+    notes: notes ?? [],
+    files: files ?? [],
+    responses: responses ?? [],
+    declined: declined ?? [],
+    accepted: [],
+    language: "English",
   };
 }

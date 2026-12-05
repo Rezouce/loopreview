@@ -13,6 +13,7 @@ import { extOf, IMAGE_EXT } from "./manifest.ts";
 import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
+import { acceptanceRuns } from "./scores.ts";
 
 /** What the page script reads from the page. */
 export interface PageData {
@@ -30,16 +31,16 @@ const PREVIEW_BUDGET = 512 * 1024;
 const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 
 /**
- * The manifest's screenshots as data URLs, the proofs' first, as many as the budget takes; the
- * others stay links to files/.
+ * The screenshots as data URLs, as many as the budget takes: those Acceptance took running the
+ * verifications (`runs`) first, then the request's, then the manifest's others. The rest stay links
+ * to files/.
  */
-export function inlineImages(m: Manifest | null | undefined, dir: string, budget = IMAGE_BUDGET): Record<string, string> {
+export function inlineImages(m: Manifest | null | undefined, dir: string, budget = IMAGE_BUDGET, runs: string[] = []): Record<string, string> {
   const res: Record<string, string> = {};
-  if (!m) return res;
-  const proofMedia = new Set(m.proofs.flatMap((p) => (p.kind === "media" ? [p.media] : [])));
-  const media = [...m.media.filter((x) => proofMedia.has(x.id)), ...m.media.filter((x) => !proofMedia.has(x.id))];
+  if (!m && !runs.length) return res;
+  const media = m ? [...m.media.filter((x) => x.id === m.request.media), ...m.media.filter((x) => x.id !== m.request.media)] : [];
   let left = budget;
-  for (const name of media.flatMap((x) => [x.before, x.after])) {
+  for (const name of [...runs, ...media.flatMap((x) => [x.before, x.after])]) {
     if (!name || name in res || !IMAGE_EXT.includes(extOf(name))) continue;
     const file = join(dir, name);
     if (!existsSync(file)) continue;
@@ -135,7 +136,8 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
     const data: PageData = { project, view, writtenAt: new Date().toISOString() };
     const withoutImages = pageHTML(data, assets);
     const budget = Math.max(0, PREVIEW_BUDGET - Buffer.byteLength(withoutImages));
-    const images = inlineImages(view.evaluation.manifest, evals.filesDir(id), budget);
+    const runs = [...acceptanceRuns(view.evaluation).values()].flatMap((r) => r.media);
+    const images = inlineImages(view.evaluation.manifest, evals.filesDir(id), budget, runs);
     const names = Object.keys(images);
     let html = names.length ? pageHTML({ ...data, images }, assets) : withoutImages;
     // Gzip barely shrinks an image, so each weighs about its data URL in the page: drop the last

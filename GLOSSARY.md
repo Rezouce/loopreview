@@ -14,30 +14,44 @@ _Avoid_: review, analysis
 **Criterion**:
 One thing an evaluation checks, with a question for the agent, how to score it and the manifest
 items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
-default LoopReview's seven: does the job, code quality, best approach, no new bugs, no
-regressions, security, tested. An evaluation keeps the criteria it was prepared with.
+default LoopReview's six: code quality, best approach, no new bugs, no regressions, security,
+tested. An evaluation keeps the criteria it was prepared with.
+
+**Acceptance**:
+LoopReview's own check, run before the criteria: whether the owner's deviations from the request
+hold, whether the verifications cover the request, and whether they pass when it runs them. It
+keeps what it saw (outputs, screenshots) as the proof that the change works. It does not judge
+the code. The detailed review (the criteria) waits until the user says it is fine.
+_Avoid_: intent criterion
 _Avoid_: axis, dimension, check
 
 **Intent**:
-What the change is supposed to do, written when the evaluation is created. The "Does the job"
-criterion is judged against it.
+What the change is supposed to do, written when the evaluation is created: the manifest's request.
 
 **Owner**:
 Who wrote the branch, an agent or a person. They may give a manifest with it.
 
 **Manifest**:
-What the owner provides besides the code to judge the work: the task, decisions, risks, proofs,
-checks, screenshots, diagrams, notes and documents. Agents check it against the code
-and score each of its items.
+What the owner provides besides the code to judge the work: the request, the deviations from it,
+the verifications, and optional screenshots, diagrams, notes and documents. Agents check it
+against the code and score each of its items.
 _Avoid_: brief, description
 
-**Proof**:
-What shows at a glance that the change works: a before/after screenshot, a test red on the base
-and green on the branch, or a command and its output. A manifest holds at least one; the agent on
-"Does the job" checks them.
+**Request**:
+What was asked, as it was asked: an issue, a ticket, the first prompt, with its link. Not what
+the branch ended up doing: that is the request and its deviations.
+_Avoid_: task
+
+**Deviation**:
+A place where the change does not do what the request asks, or does more, declared by the owner
+with why. Acceptance judges whether it holds. When the reason is the requester's agreement,
+Acceptance needs its evidence (a link, their words); without it, the user confirms it.
 
 **Verification**:
-The top of an evaluation: the owner's proofs and the project checks, with the agents' verdict.
+How to check that the change works, written by the owner: what it shows, how to run it, what one
+should see. Acceptance runs it; its run (passed, failed or not run, the output and screenshots)
+is the proof. A manifest holds at least one.
+_Avoid_: proof (the run is the proof), check
 
 **Agent** (or reviewer):
 A subagent the owner launches to evaluate the change on one or more criteria, with the model and
@@ -58,7 +72,8 @@ A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one p
 criterion, and one overall per criterion. Where several scores meet, the lowest counts.
 
 **Finding**:
-A concrete problem an agent reports, with its criterion, a score, a title and its detail. Its id
+A concrete problem an agent reports, with its criterion, a score, a short title, its detail and
+the fix. Scored 7 or less, it is a point to fix; 8 or more, it is minor. Its id
 is `<evaluation>.<agent>.<n>` (`4.a2.3`). It
 points at lines of a part, at a whole part, or at the whole change (a missing test).
 _Avoid_: issue, comment, remark
@@ -69,18 +84,22 @@ the user, answers every point the previous one left before the reviewers run aga
 
 **Response**:
 The owner's answer to a point the previous round left: `fixed` (with the commit and how it was
-verified) or `disputed` (with the reason). A reviewer of the point's criterion gives it a
-verdict: fixed or not_fixed, agree or disagree.
+verified), `other_fix` (the problem holds but the proposed fix does not: fixed another way) or
+`disputed` (the problem does not hold, with the reason). A point is a finding or an Acceptance
+item below 10. A reviewer of the point's criterion gives it a verdict: fixed or not_fixed, agree
+or disagree.
 
 **Contestation**:
-A disputed response, numbered on its evaluation's page (C1, C2…). The user refuses one by naming
-it when asking for the next round, and the owner must then fix the point; one not named is
-accepted, and the point is closed for good.
+A response that disputes the problem or the proposed fix, numbered on its evaluation's page (C1,
+C2…). The reviewers agree, and it is closed for good; or they disagree, and the owner answers
+again in the next round, until they agree. The user may settle one when asking for the next
+round: refused, the owner fixes the point; accepted, it is closed.
 _Avoid_: objection, appeal
 
 **Lens**:
 Which scores colour the code: one criterion, or all of them (the lowest).
 
 **Page**:
-The HTML file of an evaluation, opened from the disk, with no server. It has two views:
-**Summary** (what was asked and found) and **Code** (the diff coloured by score).
+The HTML file of an evaluation, opened from the disk, with no server. It has three tabs:
+**Request** (what was asked, what was done, and whether it works), **Review** (what this round's
+reviewers found) and **Code** (the diff coloured by score).

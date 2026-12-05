@@ -173,6 +173,13 @@ export function addWorktree(cwd: string, dir: string, sha: string): void {
   git(cwd, ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`, "worktree", "add", "--detach", "--force", dir, sha]);
 }
 
+/** Moves a review checkout to another commit, detached: what git ignores (dependencies, builds) stays, the rest goes. */
+export function moveWorktree(dir: string, sha: string): void {
+  const noHooks = ["-c", `core.hooksPath=${process.platform === "win32" ? "NUL" : "/dev/null"}`];
+  git(dir, [...noHooks, "checkout", "--detach", "--force", sha]);
+  git(dir, ["clean", "-fdq"]);
+}
+
 export function removeWorktree(cwd: string, dir: string): void {
   tryGit(cwd, ["worktree", "remove", "--force", dir]);
   tryGit(cwd, ["worktree", "prune"]);

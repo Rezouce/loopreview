@@ -7,7 +7,7 @@ import { featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 let repo: Repo;
 afterEach(() => repo?.cleanup());
 
-const agents = [{ runner: "claude" as const, criteria: ["intent" as const, "bugs" as const] }];
+const agents = [{ runner: "claude" as const, criteria: ["acceptance"] }, { runner: "claude" as const, criteria: ["bugs"] }];
 
 describe("earlier evaluations", () => {
   it("are given to the agents of a later evaluation of the same branch, with where each point was", async () => {
@@ -26,21 +26,33 @@ describe("earlier evaluations", () => {
     repo.git("checkout", "-q", "feature");
     repo.write("src/a.ts", "export const a = 2;\n\nexport function f(x: number) {\n  return x + x;\n}\n");
     repo.commit("Fix");
-    const second = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses: [{ finding: `${first.id}.a1.1`, status: "fixed", text: "f adds x to itself now." }] } });
+    const second = evals.create({
+      base: "main",
+      head: "feature",
+      agents,
+      createdBy: "me",
+      manifest: {
+        ...MANIFEST,
+        responses: [
+          { finding: `${first.id}.a2.1`, status: "fixed", text: "f adds x to itself now." },
+          { finding: ["coverage:request", "verification:doubles"], status: "disputed", text: "The test shows it." },
+        ],
+      },
+    });
     const { prompts } = review(evals, second.id);
-    const prompt = prompts[0]!;
+    const prompt = prompts[1]!;
 
     expect(prompt).toContain("## What earlier evaluations of this branch found");
     expect(prompt).toContain(`### Evaluation #${first.id}, at ${first.headSha.slice(0, 10)}`);
     expect(prompt).not.toContain(`### Evaluation #${other.id}`);
     expect(prompt).toContain("- bugs 3/10: Summary of bugs.");
-    expect(prompt).toContain(`- ${first.id}.a1.1 [bugs 2/10] Wrong factor (src/a.ts:4)\n  Doubles.`);
-    expect(prompt).toContain("- [bugs 3/10] src/a.ts:1-5: Note on P1.");
-    expect(prompt).toContain("- [intent 6/10] proof:doubles f(2) is 4: Checked proof:doubles.");
+    expect(prompt).toContain(`- ${first.id}.a2.1 [bugs 2/10] Wrong factor (src/a.ts:4)\n  Doubles.`);
+    expect(prompt).toContain("- [bugs 3/10] src/a.ts:1-5: Note on part 1.");
+    expect(prompt).toContain("- [acceptance 6/10] verification:doubles f of 2 gives 4: Checked verification doubles.");
     expect(evals.view(second.id).earlier.map((x) => x.id)).toEqual([first.id]);
 
     // The first evaluation of a branch has no history.
-    expect(prompts.length).toBe(1);
+    expect(prompts.length).toBe(2);
     expect(evals.view(first.id).earlier).toEqual([]);
   });
 

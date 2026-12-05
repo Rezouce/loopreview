@@ -2,7 +2,7 @@ import { ALL_CRITERIA } from "../src/core/scores.ts";
 import { describe, expect, it, vi } from "vitest";
 import { parseRoute } from "../web/route.ts";
 import { hiddenByDefault, renderCode, visibleFiles, type CodeOptions } from "../web/code.ts";
-import type { Scored } from "../web/evaluation.ts";
+import type { Scored } from "../web/shell.ts";
 
 
 describe("code page files", () => {
@@ -49,9 +49,12 @@ describe("code page files", () => {
 });
 
 describe("page routes", () => {
-  it("shows the Summary by default and the Code with an optional part", () => {
-    expect(parseRoute("")).toEqual({ page: "summary" });
-    expect(parseRoute("#code")).toEqual({ page: "code", part: null });
-    expect(parseRoute("#code/P12")).toEqual({ page: "code", part: "P12" });
+  it("leaves the tab to the page by default, and opens the Code at a part or a finding", () => {
+    expect(parseRoute("")).toEqual({ page: "default" });
+    expect(parseRoute("#request")).toEqual({ page: "request" });
+    expect(parseRoute("#review")).toEqual({ page: "review" });
+    expect(parseRoute("#code")).toEqual({ page: "code", part: null, finding: null });
+    expect(parseRoute("#code/P12")).toEqual({ page: "code", part: "P12", finding: null });
+    expect(parseRoute("#finding/4.a2.3")).toEqual({ page: "code", part: null, finding: "4.a2.3" });
   });
 });

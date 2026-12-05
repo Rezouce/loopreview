@@ -3,7 +3,7 @@
 // at the same time never write the same file.
 
 import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
@@ -11,6 +11,8 @@ import * as g from "./git.ts";
 import {
   DEFAULT_CRITERIA,
   EFFORTS,
+  ACCEPTANCE,
+  ACCEPTANCE_CRITERION,
   LrError,
   RUNNERS,
   type AgentResult,
@@ -22,13 +24,15 @@ import {
   type EvaluationSpec,
   type EvaluationView,
   type Manifest,
+  type ManifestVerification,
   type PriorEvaluation,
   type RunnerId,
+  type VerificationRun,
 } from "./model.ts";
-import { contextItems, formatIssues, manifestPaths, mapPaths, validateManifest } from "./manifest.ts";
+import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
-import { branchName, openPoints, resolveRound, type OpenPoint, type Round } from "./rounds.ts";
-import { contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
+import { branchName, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
+import { acceptanceRuns, contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
 export interface NewAgent {
@@ -85,8 +89,10 @@ function readAttachment(a: Attachment): Buffer {
 /** Where a reviewer works, what it reads and where it writes its result. */
 export interface Reviewer {
   agent: string;
-  /** Its own checkout of the head, removed once it handed in its result. */
+  /** Its own checkout of the head, removed once it handed in its result; Acceptance keeps one for all the rounds of a branch. */
   checkout: string;
+  /** The checkout of an earlier round, moved to this one's commit. */
+  reused?: boolean;
   prompt: string;
   result: string;
 }
@@ -150,7 +156,7 @@ export class Evals {
   find(id: number): Evaluation | null {
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"));
     if (!spec) return null;
-    return { ...spec, criteria: spec.criteria ?? DEFAULT_CRITERIA, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
+    return { ...spec, manifest: upgradeManifest(spec.manifest), criteria: spec.criteria ?? DEFAULT_CRITERIA, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
   }
 
   get(id: number): Evaluation {
@@ -191,10 +197,12 @@ export class Evals {
     if (!picked) throw new LrError(`${head} and ${base} share no history.`);
     const baseSha = picked.sha;
     if (baseSha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
-    const criteria = typeof input.criteria === "function" ? input.criteria(picked.tip) : (input.criteria ?? DEFAULT_CRITERIA);
+    // Acceptance comes with every evaluation, before the criteria of the policy.
+    const policy = typeof input.criteria === "function" ? input.criteria(picked.tip) : (input.criteria ?? DEFAULT_CRITERIA);
+    const criteria = [ACCEPTANCE_CRITERION, ...policy.filter((c) => c.id !== ACCEPTANCE)];
     const agents = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     if (input.manifest === undefined || input.manifest === null)
-      throw new LrError("A manifest is required: at least one proof that the change works (see lr help manifest).");
+      throw new LrError("A manifest is required: the request, its deviations and at least one verification (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const round = this.answer(head, base, manifest.manifest, input.fresh ?? false);
 
@@ -216,7 +224,7 @@ export class Evals {
       head,
       baseSha,
       headSha,
-      intent: input.intent?.trim() || manifest.manifest.task || "",
+      intent: input.intent?.trim() || requestText(manifest.manifest.request),
       createdAt: new Date().toISOString(),
       createdBy: input.createdBy,
       agents,
@@ -225,10 +233,39 @@ export class Evals {
       ...round,
       ...(input.fresh ? { fresh: true } : {}),
     };
+    const carried = input.fresh ? [] : this.carryRuns(id, headSha, spec.manifest!, round.previous ?? null);
+    if (carried.length) spec.carried = carried;
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
     writeJson(join(this.evalDir(id), "spec.json"), spec);
     return this.get(id);
+  }
+
+  /**
+   * The verifications Acceptance need not run again: those that passed in the previous round, on
+   * this same commit, and that the owner did not change since. Their screenshots come along.
+   */
+  private carryRuns(id: number, headSha: string, m: Manifest, previous: number | null): VerificationRun[] {
+    if (previous === null) return [];
+    const prev = this.get(previous);
+    if (prev.headSha !== headSha || !prev.manifest) return [];
+    const runs = acceptanceRuns(prev);
+    // Unchanged: the same text, and files of the same name and content (stored under a number that differs from round to round).
+    const named = (stored: string) => stored.replace(/^\d+-/, "");
+    const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
+    const same = (a: ManifestVerification, b: ManifestVerification) =>
+      a.shows === b.shows && a.how === b.how && a.expect === b.expect &&
+      a.files.length === b.files.length && a.files.every((f, i) => named(f) === named(b.files[i]!) && content(previous, f) === content(id, b.files[i]!));
+    return m.verifications.flatMap((v) => {
+      const before = prev.manifest!.verifications.find((x) => x.id === v.id);
+      const run = runs.get(v.id);
+      if (!before || !same(before, v) || run?.result !== "pass") return [];
+      for (const name of run.media) {
+        mkdirSync(this.filesDir(id), { recursive: true });
+        copyFileSync(join(this.filesDir(previous), name), join(this.filesDir(id), name));
+      }
+      return [run];
+    });
   }
 
   private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
@@ -301,8 +338,8 @@ ${formatIssues(issues)}`);
   }
 
   /** The points a round leaves to the next one (see rounds.ts). */
-  openPoints(prev: Evaluation, declined: string[] = []): OpenPoint[] {
-    return openPoints(prev, declined, this.whereIn(prev));
+  openPoints(prev: Evaluation, rulings: Rulings = { declined: [], accepted: [] }): OpenPoint[] {
+    return openPoints(prev, rulings, this.whereIn(prev));
   }
 
   /**
@@ -349,28 +386,49 @@ ${formatIssues(issues)}`);
     });
   }
 
-  /** Sets the reviewers of a prepared evaluation, once: a second lr brief, even at the same time, is refused. */
+  /**
+   * Adds reviewers to a prepared evaluation, in two waves: Acceptance alone first, then, once it
+   * has handed in, the reviewers of the other criteria. A wave waits for the one before it, and
+   * two lr brief at the same time cannot both add one.
+   */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
-    const chosen = validateAgents(agents, e.criteria);
-    if (e.agents.length) throw new LrError(`Evaluation #${id} already has its agents.`);
+    const chosen = validateAgents(agents, e.criteria, e.agents.length);
+    const acceptance = chosen.some((a) => a.criteria.includes(ACCEPTANCE));
+    if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
+    if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: brief it on its own.");
+    const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
+    if (!acceptance && hasAcceptance && !e.agents.some((a) => a.criteria.includes(ACCEPTANCE)))
+      throw new LrError(`Acceptance comes first: run it (lr brief ${id} --acceptance), show the user its verdict, and run the other criteria once they say it is fine.`);
+    const taken = new Set(e.agents.flatMap((a) => a.criteria));
+    const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
+    if (again.length) throw new LrError(`Evaluation #${id} already evaluated ${[...new Set(again)].join(", ")}: for another look at a newer commit, run lr prepare again.`);
     try {
-      writeJson(join(this.evalDir(id), "agents", "chosen.json"), chosen, true);
+      writeJson(join(this.evalDir(id), "agents", `wave-${e.agents.length}.json`), chosen, true);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} already has its agents.`);
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} got its reviewers from another lr brief meanwhile: run lr brief ${id} to see them.`);
       throw err;
     }
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"))!;
-    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: chosen });
+    writeJson(join(this.evalDir(id), "spec.json"), { ...spec, agents: [...spec.agents, ...chosen] });
     return this.get(id);
   }
 
-  reviewer = (id: number, agent: string): Reviewer => ({
-    agent,
-    checkout: join(this.worktrees(), `${id}-${agent}`),
+  /** The first evaluation of a branch's rounds: Acceptance keeps one checkout from it on. */
+  private roundsStart(e: Evaluation): number {
+    return this.history(e.head, e.base, e.id + 1)[0]?.id ?? e.id;
+  }
+
+  reviewer = (id: number, agent: string): Reviewer => {
+    const e = this.get(id);
+    const acceptance = e.agents.find((a) => a.id === agent)?.criteria.includes(ACCEPTANCE);
+    return {
+      agent,
+      checkout: join(this.worktrees(), acceptance ? `${this.roundsStart(e)}-acceptance` : `${id}-${agent}`),
     prompt: join(this.evalDir(id), "agents", `${agent}.prompt.md`),
-    result: join(this.evalDir(id), "agents", `${agent}.result.json`),
-  });
+      result: join(this.evalDir(id), "agents", `${agent}.result.json`),
+    };
+  };
 
   /**
    * Gets the reviewers that did not hand in their result ready: a checkout of the head each, and
@@ -393,7 +451,14 @@ ${formatIssues(issues)}`);
             const repo = g.repoIdentity(r.checkout);
             valid = realpathSync(repo.root) === realpathSync(r.checkout) &&
               realpathSync(repo.common) === realpathSync(this.common) &&
-              g.currentBranch(r.checkout) === null && g.revParse(r.checkout, "HEAD") === e.headSha;
+              g.currentBranch(r.checkout) === null;
+            // Acceptance's checkout of an earlier round moves to this one's commit, keeping what it installed.
+            if (valid && g.revParse(r.checkout, "HEAD") !== e.headSha) {
+              if (a.criteria.includes(ACCEPTANCE)) {
+                g.moveWorktree(r.checkout, e.headSha);
+                r.reused = true;
+              } else valid = false;
+            }
           } catch (err) {
             if (!(err instanceof g.GitError)) throw err;
           }
@@ -405,7 +470,7 @@ ${formatIssues(issues)}`);
             throw new LrError(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
           }
         }
-        const prompt = buildPrompt(e, a, files, commits, { filesDir: this.filesDir(id), prior, checkout: r.checkout, resultFile: r.result, submit: submit(a.id) });
+        const prompt = buildPrompt(e, a, files, commits, { filesDir: this.filesDir(id), prior, checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reused: r.reused });
         writeFileSync(r.prompt, prompt);
         return r;
       });
@@ -424,8 +489,9 @@ ${formatIssues(issues)}`);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const missing = missingScores(result, ids, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
+    const missing = missingScores(result, ids, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification));
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
+    if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {
       writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun, true);
     } catch (err) {
@@ -436,22 +502,63 @@ ${formatIssues(issues)}`);
   }
 
   /**
+   * Copies the screenshots Acceptance took while running the verifications into the evaluation,
+   * as it does the manifest's files: the page shows them, and the reviewer's checkout goes away.
+   * Only files of that checkout are taken.
+   */
+  private storeRunMedia(id: number, agent: string, runs: VerificationRun[]): VerificationRun[] {
+    const checkout = this.reviewer(id, agent).checkout;
+    const root = existsSync(checkout) ? realpathSync(checkout) : null;
+    let n = 0;
+    return runs.map((run) => ({
+      ...run,
+      media: run.media.map((p) => {
+        if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.verification} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
+        if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
+        const file = isAbsolute(p) ? resolve(p) : resolve(root, p);
+        if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The run of ${run.verification} gives a file that does not exist: ${p} (looked for ${file}).`);
+        const source = realpathSync(file);
+        const rel = relative(root, source);
+        if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new LrError(`The run of ${run.verification} gives a file outside your checkout: ${p}. Save screenshots under .lr-runs/ in it.`);
+        const st = statSync(source, { bigint: true });
+        if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
+        // The runs carried from the previous round keep their names in the same folder: a new one takes the next free number.
+        const base = basename(source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "media";
+        let name = `${agent}-run-${++n}-${base}`;
+        while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
+        mkdirSync(this.filesDir(id), { recursive: true });
+        writeFileSync(join(this.filesDir(id), name), readAttachment({ path: p, source, dev: st.dev, ino: st.ino }));
+        return name;
+      }),
+    }));
+  }
+
+  /**
    * Removes the checkouts of the reviewers that handed in their result, but the one lr runs in
-   * (a reviewer runs lr submit from its checkout: a later owner command removes it).
+   * (a reviewer runs lr submit from its checkout: a later owner command removes it). Acceptance's
+   * lasts while its rounds are the branch's latest.
    */
   sweep(): void {
     if (!existsSync(this.worktrees())) return;
     for (const name of readdirSync(this.worktrees())) {
-      const m = /^(\d+)-(a\d+)$/.exec(name);
       const dir = join(this.worktrees(), name);
-      if (!m || resolve(dir) === resolve(this.root)) continue;
+      if (resolve(dir) === resolve(this.root)) continue;
+      const kept = /^(\d+)-acceptance$/.exec(name);
+      if (kept) {
+        const start = this.find(Number(kept[1]));
+        if (!start || this.history(start.head, start.base, Number.MAX_SAFE_INTEGER)[0]?.id !== start.id) g.removeWorktree(this.root, dir);
+        continue;
+      }
+      const m = /^(\d+)-(a\d+)$/.exec(name);
+      if (!m) continue;
       const a = this.find(Number(m[1]))?.agents.find((x) => x.id === m[2]);
       if (!a || a.status === "done") g.removeWorktree(this.root, dir);
     }
   }
 }
 
-export function validateAgents(agents: NewAgent[], defs: Criterion[]): AgentSpec[] {
+/** Checks the reviewers chosen; their ids follow those of the `from` reviewers the evaluation has already. */
+export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0): AgentSpec[] {
   const ids = defs.map((d) => d.id);
   if (!Array.isArray(agents) || !agents.length) throw new LrError("Add at least one agent.");
   return agents.map((a, i) => {
@@ -463,7 +570,8 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[]): AgentSpec
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    return { id: `a${i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
+    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: give it an agent of its own.");
+    return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
 }
 

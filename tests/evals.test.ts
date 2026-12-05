@@ -44,16 +44,26 @@ describe("Evals.create", () => {
 });
 
 describe("a prepared evaluation", () => {
-  it("waits for its reviewers, takes them once, then briefs them", () => {
+  it("runs Acceptance first, alone, then the reviewers of the other criteria, each once", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
     expect(e.agents).toEqual([]);
+    expect(e.criteria[0]!.id).toBe("acceptance");
     expect(() => evals.brief(e.id, () => "lr submit")).toThrow(/no agent yet/);
-    evals.setAgents(e.id, [{ runner: "claude", model: "opus", effort: "high", criteria: ["bugs"] }]);
-    expect(() => evals.setAgents(e.id, agents)).toThrow(/already has its agents/);
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/Acceptance comes first/);
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["acceptance"] }, { runner: "claude", criteria: ["bugs"] }])).toThrow(/runs alone/);
+    evals.setAgents(e.id, [{ runner: "claude", model: "opus", effort: "high", criteria: ["acceptance"] }]);
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/still at work/);
+    const { prompts } = review(evals, e.id);
+    expect(prompts[0]).toContain("## Your check: Acceptance");
+    // Acceptance scores no code and reports no finding.
+    expect(evals.get(e.id).agents[0]).toMatchObject({ status: "done", model: "opus", effort: "high", result: { parts: [{ scores: [] }, { scores: [] }], findings: [] } });
+    evals.setAgents(e.id, agents);
+    expect(evals.get(e.id).agents.map((a) => [a.id, a.criteria])).toEqual([["a1", ["acceptance"]], ["a2", ["bugs"]], ["a3", ["quality", "security"]]]);
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/still at work/);
     review(evals, e.id);
-    expect(evals.get(e.id).agents[0]).toMatchObject({ status: "done", model: "opus", effort: "high" });
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/already evaluated bugs/);
   });
 });
 

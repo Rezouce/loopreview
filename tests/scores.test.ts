@@ -23,7 +23,7 @@ describe("scores", () => {
       result: {
         summary: [{ criterion: "bugs", score: 6, summary: "" }, { criterion: "quality", score: 1, summary: "not asked" }],
         parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 7, note: "n" }, { criterion: "security", score: 9, note: "" }] }],
-        findings: [{ part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "t", detail: "" }],
+        findings: [{ part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "t", detail: "", fix: "" }],
       },
     }),
     agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 8, note: "" }] }], findings: [] } }),

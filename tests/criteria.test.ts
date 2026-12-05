@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { loadCriteria, parseCriterion, renderCriterion } from "../src/core/criteria.ts";
+import { ACCEPTANCE_CRITERION } from "../src/core/model.ts";
 import { DEFAULT_CRITERIA } from "../src/core/model.ts";
-import { featureRepo, MANIFEST, type Repo } from "./helpers.ts";
+import { fakeResult, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 let home: string;
@@ -24,7 +25,7 @@ async function lr(...argv: string[]) {
 const DOCS = `---
 name: Documented
 question: Is the change documented where users look?
-judges: proof, note
+judges: note, file
 ---
 
 Read the README and the help of every command the change touches.
@@ -41,16 +42,16 @@ describe("the criteria", () => {
     repo = featureRepo();
     home = mkdtempSync(join(tmpdir(), "lr-home-"));
     const init = await lr("criteria", "init");
-    expect(init.out).toContain(`7 criteria written in ${join(home, ".loopreview", "criteria")}`);
+    expect(init.out).toContain(`6 criteria written in ${join(home, ".loopreview", "criteria")}`);
     expect((await lr("criteria", "init")).err).toContain("holds criteria already");
     expect(loadCriteria(repo.dir, home).criteria).toEqual(DEFAULT_CRITERIA);
 
     // The user keeps two of them, in their own order, and adds one.
     const mine = join(home, ".loopreview", "criteria");
-    for (const id of ["intent", "quality", "approach", "regressions", "security"]) unlinkSync(join(mine, `${id}.md`));
+    for (const id of ["quality", "approach", "regressions", "security"]) unlinkSync(join(mine, `${id}.md`));
     writeFileSync(join(mine, "docs.md"), DOCS);
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["docs", "bugs", "tests"]);
-    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  docs         Documented: Is the change documented where users look? (judges proof, note)\n`);
+    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  docs         Documented: Is the change documented where users look? (judges note, file)\n`);
 
     // The repository's folder wins, whole.
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
@@ -66,18 +67,22 @@ describe("the criteria", () => {
     writeFileSync(join(dir, "docs.md"), DOCS);
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     const prepared = await lr("prepare", "--manifest", "manifest.json");
-    expect(prepared.out).toContain("Its criteria:\n  docs         Documented: Is the change documented where users look?\n\n");
-    expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("Unknown criterion: bugs. This evaluation's criteria: docs.");
+    expect(prepared.out).toContain("ask for each criterion whether to evaluate it and with which agent:\n  docs         Documented: Is the change documented where users look?\nthen:");
+    expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("Unknown criterion: bugs. This evaluation's criteria: acceptance, docs.");
+    // Acceptance first, then the policy's criteria.
+    const job = await lr("brief", "1", "--agent", "claude=acceptance");
+    const jobPrompt = readFileSync(/Read (.+?) and do what it says/.exec(job.out)![1]!, "utf8");
+    writeFileSync(/JSON object to (.+?), following/.exec(jobPrompt)![1]!, JSON.stringify(fakeResult(jobPrompt, ["acceptance"])));
+    expect((await lr("submit", "1", "a1")).code).toBe(0);
     const brief = await lr("brief", "1", "--agent", "claude=docs");
     const prompt = readFileSync(/Read (.+?) and do what it says/.exec(brief.out)![1]!, "utf8");
     expect(prompt).toContain("### docs: Is the change documented where users look?\nRead the README");
-    // It judges the proofs, so its reviewer checks them.
-    expect(prompt).toContain("Checking the proofs is your job");
-    expect(prompt).toContain("(proof:doubles)");
+    // Its reviewer reads the request it judges the change against.
+    expect(prompt).toContain("### The request\n\nDouble f.");
 
     // A later change of the files leaves the evaluation as it was prepared.
     writeFileSync(join(dir, "docs.md"), DOCS.replace("Documented", "Docs"));
-    expect(JSON.parse((await lr("show", "1", "--json")).out).criteria[0].name).toBe("Documented");
+    expect(JSON.parse((await lr("show", "1", "--json")).out).criteria[1].name).toBe("Documented");
   });
 
   it("reads shared policy from the base unless the owner explicitly picks the working tree", async () => {
@@ -118,11 +123,11 @@ describe("the criteria", () => {
     expect(bad("Bugs", DOCS)).toThrow(/file name is its id/);
     expect(bad("docs", "No front matter")).toThrow(/front matter/);
     expect(bad("docs", DOCS.replace("name: Documented\n", ""))).toThrow(/needs a name/);
-    expect(bad("docs", DOCS.replace("judges: proof, note", "judges: proof, vibes"))).toThrow(/judges "vibes", which is no kind of manifest item/);
+    expect(bad("docs", DOCS.replace("judges: note, file", "judges: note, vibes"))).toThrow(/judges "vibes", which is no kind of manifest item/);
     expect(bad("docs", DOCS.replace("judges:", "weight: 2\njudges:"))).toThrow(/unknown field "weight"/);
     expect(bad("docs", DOCS.replace(/---\n\n[\s\S]*$/, "---\n"))).toThrow(/what the agent does/);
     // A byte order mark and Windows line ends are fine.
-    expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["proof", "note"]);
+    expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["note", "file"]);
     for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
   });
 
@@ -131,5 +136,9 @@ describe("the criteria", () => {
     home = mkdtempSync(join(tmpdir(), "lr-home-"));
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
     expect(() => loadCriteria(repo.dir, home)).toThrow(/holds no criterion/);
+  });
+
+  it("leave acceptance to Acceptance, LoopReview's own check", () => {
+    expect(() => parseCriterion("acceptance", renderCriterion(ACCEPTANCE_CRITERION))).toThrow(/acceptance is LoopReview's own check/);
   });
 });
