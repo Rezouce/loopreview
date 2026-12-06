@@ -360,7 +360,7 @@ export interface EvaluationView {
   evaluation: Evaluation;
   files: EvalFile[];
   commits: { sha: string; subject: string }[];
-  /** The earlier evaluations of the same branch, whose analyses this one's agents received. */
+  /** The earlier evaluations of the same branch, whose results this one's agents received. */
   earlier: EvaluationSummary[];
   /** The points fixed over the rounds that led to this one, newest round first. */
   fixed: FixedPoint[];

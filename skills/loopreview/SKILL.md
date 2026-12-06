@@ -16,16 +16,16 @@ It goes in rounds:
 
 - **Acceptance first, until it scores 10** (steps 1 to 3): manifest, Acceptance, and as many
   rounds as it takes you to bring it to 10, on your own. You stop sooner when 3 rounds in a
-  row bring no progress, or when a point needs the user's decision (step 3). When the user asks for an
-  **analysis** rather than a review ("analyse ma branche"), Acceptance runs once and you fix
-  nothing: the branch may not be theirs.
+  row bring no progress, or when a point needs the user's decision (step 3). When the user asks
+  for an **analysis** rather than a review ("analyse ma branche"), Acceptance runs once and you
+  fix nothing: the branch may not be theirs.
 - **Then the detailed review** (steps 4 to 6), once the user says Acceptance is fine. You fix
   nothing in it: stop after its result.
 - **A next round of the detailed review only when the user asks for one** (step 7): you answer
   every point the previous round left (fix it, or dispute it with a reason), record each answer in
   the manifest, and the reviewers judge the answers and the code again. Then you show the
-  result and stop again, unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
-  (step 6).
+  result and stop again, unless the user asked you to iterate until a score: then you run
+  rounds on your own, 3 at most (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
   pull requests, each mergeable on its own, after the user approves the split.
 

@@ -114,8 +114,9 @@ When you ask for another round:
    Acceptance does not run again a verification that passed and did not change.
 
 After the detailed review, you may also ask the owner to iterate until a score ("iterate until
-9"): it runs the next rounds on its own, with Acceptance and the same reviewers, and stops when Acceptance and every criterion reach the
-score, after 3 rounds, or when a dispute waits for you to settle it.
+9"): it runs the next rounds on its own, with Acceptance and the same reviewers, and stops when
+Acceptance and every criterion reach the score, after 3 rounds, or when a dispute waits for you
+to settle it.
 
 ## Split: one branch, several pull requests
 
