@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance and iterate on it alone until it scores 10 (stopping when 3 rounds in a row bring no progress, or for a point the user must decide; once only, fixing nothing, when the user asks for an analysis), then ask which criteria and agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round of the detailed review only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche") or an analysis ("analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, its deviations, how to verify it), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks: answer every point, record the responses in the manifest, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -137,7 +137,8 @@ and run Acceptance again. After each round, write the user one line, not a quest
 **An analysis does not iterate.** When the user asks for an analysis ("analysis", "analyse",
 "analyse ma branche") rather than a review, run Acceptance once, fix nothing and commit nothing,
 and show its result as below: the user may be reading a branch they are not responsible for. A
-next round runs only when they ask for one (step 7).
+next round runs only when they ask for one (step 7). When they then ask you to fix the points,
+the analysis becomes a review: iterate as above, unless they ask for a single round.
 
 Stop at the first of these:
 
@@ -148,7 +149,9 @@ Stop at the first of these:
   changing part of what was asked, choosing between two readings of the request, deleting or
   migrating data, breaking a behaviour or an interface others rely on, a security trade-off.
   Stop before fixing it, even in round 1. An item you can fix or dispute alone never stops the
-  rounds, however low its score.
+  rounds, however low its score;
+- Acceptance disagrees with one of your disputes: only the user can settle it (step 7). Answer
+  its reason with a fix in the next round, or stop and let the user settle it.
 
 Then send the page's link again (step 2) and write, in the user's language:
 
@@ -160,10 +163,12 @@ Say when it is fine for the detailed review, or tell me what to do with these po
 ```
 
 - The first line: the score, and why you stopped (10, no progress in 3 rounds, the
-  decision the user must make, or an analysis). For a decision, say what it is, its
+  decision the user must make, a dispute to settle, or an analysis). For a decision, say what it is, its
   consequences, and what you recommend.
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
   10 (`lr show` prints them).
+- A `Contested:` line, as in step 6, when Acceptance disagrees with a dispute: the user may
+  refuse it or accept it.
 - Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
   answer the decision or ask for more rounds, iterate again the same way: the count of rounds
   without progress starts over.
