@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance and iterate on it alone until it scores 10 (stopping after 3 rounds at the same score, or for a point the user must decide), then ask which criteria and agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round of the detailed review only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -14,9 +14,12 @@ you launch them and show the result.
 
 It goes in rounds:
 
-- **Round 1 is an analysis** (steps 1 to 6): manifest, Acceptance, then, when the user says it
-  is fine, the detailed review. You fix nothing: the user may want a review of a branch they are
-  not responsible for. Stop after each result.
+- **Acceptance first, until it scores 10** (steps 1 to 3): manifest, Acceptance, and as many
+  rounds as it takes you to bring it to 10, on your own. You stop sooner when its score stays the
+  same 3 rounds in a row, or when a point needs the user's decision (step 3).
+- **Then the detailed review is an analysis** (steps 4 to 6), once the user says Acceptance is
+  fine. You fix nothing: the user may want a review of a branch they are not responsible for.
+  Stop after its result.
 - **A next round only when the user asks for one** (step 7): you answer every point the previous
   round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
   reviewers judge the answers and the code again. Then you show the result and stop again,
@@ -123,24 +126,40 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
 Acceptance runs the verifications: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
-Launch it as step 5 says, then send the page's link again (step 2) and write, in the user's language:
+Launch it as step 5 says. **Acceptance iterates on its own until it scores 10**, without waiting
+for the user: while it scores below 10, run a next round (step 7) with Acceptance alone and the
+same agent. Answer each item below 10: fix it in the code or in the manifest (a missing
+verification, an undeclared deviation), or dispute it with the evidence; commit, `lr prepare`,
+and run Acceptance again. After each round, write the user one line, not a question:
+`#13 Acceptance: 8/10, fixing: the empty-comment check has no verification`.
+
+Stop at the first of these:
+
+- Acceptance scores 10;
+- it gave the same score 3 rounds in a row (7, 7, 7): the rounds no longer move it;
+- an item is one the user must decide, because of what fixing it would cause: dropping or
+  changing part of what was asked, choosing between two readings of the request, deleting or
+  migrating data, breaking a behaviour or an interface others rely on, a security trade-off.
+  Stop before fixing it, even in round 1. An item you can fix or dispute alone never stops the
+  rounds, however low its score.
+
+Then send the page's link again (step 2) and write, in the user's language:
 
 ```
-#12 Acceptance: 7/10. The request is not met: one verification fails.
+#14 Acceptance: 8/10 after 3 rounds at 8. The request is not met: one verification fails.
 - 5/10 Verification "The Review lists the worst point first": failed, the order is by file
 - 6/10 Cover the request: nothing checks that an empty comment is refused
-Say when it is fine for the detailed review, or ask me to iterate.
+Say when it is fine for the detailed review, or tell me what to do with these points.
 ```
 
+- The first line: the score, and why you stopped (10, the same score 3 rounds in a row, or the
+  decision the user must make). For a decision, say what it is, its consequences, and what you
+  recommend.
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
   10 (`lr show` prints them).
-- Then stop. Do not fix anything, and do not offer the detailed review until the user says
-  Acceptance is fine.
-- **When the user asks to iterate** until a score ("iterate until 9"): fix what Acceptance
-  reports, in the code or in the manifest (a missing verification, an undeclared deviation),
-  commit, `lr prepare` (a next round: step 7 says how), and run Acceptance again with the same
-  agent. Stop when the score is reached or after 3 rounds, whichever
-  comes first, show the result, and ask the user what to do next.
+- Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
+  answer the decision or ask for more rounds, iterate again the same way: the count of rounds
+  at the same score starts over.
 
 ## 4. Ask the user which agents run the detailed review
 

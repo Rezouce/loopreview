@@ -79,8 +79,10 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 2. The owner sends you the page's link, with a short summary, before any question: the page
    holds the request, the deviations from it, and the verifications.
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
-   you choose when the owner asks (and may keep as your default). The owner sends you its verdict
-   and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
+   you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
+   fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
+   verdict and asks you what to do, when the score stays the same 3 rounds in a row, or when a
+   point needs your decision because of what fixing it would cause.
 4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria that fit
    the project and the change, each with a few agents to choose from (Claude Code or Codex, model,
    reasoning level) and its recommendation, and you answer for all of them at once. The criteria
