@@ -375,7 +375,9 @@ one reads. Keep one pull request when the branch does one small thing.
       - `git fetch`, then bring each local branch of the chain, the parent's included, up to
         its remote (`git merge --ff-only origin/<branch>` on it): a commit pushed only to
         GitHub, such as an applied suggestion, would otherwise be lost. When one has diverged,
-        stop and ask the user.
+        stop and ask the user. When the parent's remote branch is already gone (deleted on
+        merge), use its pull request's last commit (`gh pr view <n> --json headRefOid`) in place
+        of `<parent's branch>` below.
       - Note the commit of each branch, then rebase the rest of the chain at once from its last
         branch: `git rebase --update-refs --onto origin/<base> <parent's branch> <last
         branch>`. Rebasing one child at a time replays the parent's commits from the third pull
