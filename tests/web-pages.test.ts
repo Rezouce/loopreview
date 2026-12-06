@@ -321,14 +321,17 @@ describe("the link from a criterion to its evidence", () => {
   };
 
   it("scrolls to the evidence it names, gives it the focus without scrolling twice, and flashes it", () => {
-    const target = { scrollIntoView: vi.fn(), focus: vi.fn(), tabIndex: 0, classList: { add: vi.fn(), remove: vi.fn() } };
+    const target = { scrollIntoView: vi.fn(), focus: vi.fn(), tabIndex: 0, offsetWidth: 0, classList: { add: vi.fn(), remove: vi.fn() }, addEventListener: vi.fn() };
     vi.stubGlobal("document", { getElementById: (id: string) => (id === "evidence-page" ? target : null) });
     try {
       expect(click("evidence-page").preventDefault).toHaveBeenCalled();
       expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "start" });
       expect(target.tabIndex).toBe(-1);
       expect(target.focus).toHaveBeenCalledWith({ preventScroll: true });
+      // Taken off then put back: a second jump before the flash ends starts it again, and its end takes it off.
+      expect(target.classList.remove).toHaveBeenCalledWith("flash");
       expect(target.classList.add).toHaveBeenCalledWith("flash");
+      expect(target.addEventListener).toHaveBeenCalledWith("animationend", expect.any(Function), { once: true });
       // A click elsewhere is left alone; a link to evidence the page lacks does nothing.
       expect(click(null).preventDefault).not.toHaveBeenCalled();
       expect(() => click("evidence-gone")).not.toThrow();

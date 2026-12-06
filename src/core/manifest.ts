@@ -138,13 +138,15 @@ class Reader {
   /** The ids the owner wrote in each list read, by its path: a default id takes none of them. */
   private written = new Map<string, Set<string>>();
   /**
-   * The item's id, or `<prefix><n>` when it has none. A default id skips the ids written anywhere
-   * in its list, those given so far, and `others` (another list's ids the same field names).
+   * The id of item `i` of `list` (read with `list`), or `<prefix><n>` when it has none. A default id
+   * takes no id written anywhere in that list, none given so far, and none in `others`: the ids of
+   * the other list that shares its names (evidence names criteria and invariants alike).
    */
-  id(o: Obj, path: string, prefix: string, i: number, others: ReadonlySet<string> = new Set()): string {
+  id(o: Obj, list: string, i: number, prefix: string, others: ReadonlySet<string> = new Set()): string {
+    const path = `${list}[${i}]`;
     const seen = this.ids.get(prefix) ?? new Set<string>();
     this.ids.set(prefix, seen);
-    const written = this.written.get(path.replace(/\[\d+\]$/, "")) ?? new Set<string>();
+    const written = this.written.get(list) ?? new Set<string>();
     const raw = o.id;
     let n = i + 1;
     while ([written, seen, others].some((s) => s.has(`${prefix}${n}`))) n++;
@@ -213,7 +215,7 @@ function readCriteria(r: Reader, raw: Obj): ManifestCriterion[] {
   const criteria = r.list(raw, "acceptance_criteria").map((o, i) => {
     const path = `acceptance_criteria[${i}]`;
     r.known(o, path, ["id", "what"]);
-    return { id: r.id(o, path, "c", i, invariantIds), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
+    return { id: r.id(o, "acceptance_criteria", i, "c", invariantIds), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
   });
   if (!criteria.length && !r.issues.some((i) => i.path === "acceptance_criteria"))
     r.fail("acceptance_criteria", "needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done");
@@ -227,7 +229,7 @@ function readInvariants(r: Reader, raw: Obj, criteria: ManifestCriterion[]): Man
     const path = `invariants[${i}]`;
     r.known(o, path, ["id", "what", "why"]);
     return {
-      id: r.id(o, path, "i", i, criterionIds),
+      id: r.id(o, "invariants", i, "i", criterionIds),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { max: LINE_MAX }) || null,
     };
@@ -243,7 +245,7 @@ function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
     const path = `decisions[${i}]`;
     r.known(o, path, ["id", "what", "why", "agreed", "departs"]);
     return {
-      id: r.id(o, path, "d", i),
+      id: r.id(o, "decisions", i, "d"),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
       // The requester's words or a link, quoted as they are: not checked for plain English.
@@ -267,7 +269,7 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
     if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");
     for (const id of proves) if (!provable.has(id)) r.fail(`${path}.proves`, `no acceptance criterion or invariant has the id "${id}"`);
     return {
-      id: r.id(o, path, "e", i),
+      id: r.id(o, "evidence", i, "e"),
       proves,
       how: r.str(o, "how", path, { required: true, max: HOW_MAX }),
       expect: r.plain(o, "expect", path, { required: true, max: LINE_MAX, files: false }),
@@ -298,7 +300,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     if (!before && !after) r.fail(path, "needs before and/or after");
     for (const [k, v] of [["before", before], ["after", after]] as const)
       if (v && !MEDIA_EXT.includes(extOf(v))) r.fail(`${path}.${k}`, `must be one of: ${MEDIA_EXT.join(", ")}`);
-    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
+    return { id: r.id(o, "media", i, "m"), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
   });
   const intent = readIntent(r, raw, media);
   const acceptanceCriteria = readCriteria(r, raw);
@@ -332,12 +334,12 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       for (const [k, v] of [["from", from], ["to", to]] as const) if (v && !ids.has(v)) r.fail(`${ep}.${k}`, `no node has the id "${v}"`);
       return { from, to, label: r.str(e, "label", ep, { max: 60 }), status: r.oneOf(e, "status", ep, STATUS, "unchanged")!, type: kind === "flow" ? r.oneOf(e, "type", ep, FLOW_EDGES, "next") : null };
     });
-    return { id: r.id(o, path, "g", i), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), description: r.str(o, "description", path), kind, nodes, edges };
+    return { id: r.id(o, "diagrams", i, "g"), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), description: r.str(o, "description", path), kind, nodes, edges };
   });
   const files: ManifestFile[] = r.list(raw, "files").map((o, i) => {
     const path = `files[${i}]`;
     const p = r.str(o, "path", path, { required: true });
-    return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
+    return { id: r.id(o, "files", i, "f"), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
   });
 
   // As many responses as the previous round left points: no limit. One response may answer

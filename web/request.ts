@@ -8,7 +8,7 @@ import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
-import { badge, esc } from "./util.ts";
+import { badge, esc, flash } from "./util.ts";
 
 /** Acceptance's verdict: not run, at work, or its score with its reason on hover. */
 function verdict(data: PageData): string {
@@ -167,6 +167,5 @@ export function followEvidenceLink(ev: MouseEvent): void {
   target.tabIndex = -1;
   target.focus({ preventScroll: true });
   // Near the end of the page the scroll stops short: the flash shows which item was reached.
-  target.classList.add("flash");
-  setTimeout(() => target.classList.remove("flash"), 1400);
+  flash(target);
 }

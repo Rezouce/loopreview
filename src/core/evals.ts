@@ -264,9 +264,12 @@ export class Evals {
     if (prev.headSha !== headSha || !prev.manifest) return [];
     const runs = acceptanceRuns(prev);
     const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
-    const unchanged = (a: ManifestEvidence, b: ManifestEvidence) =>
-      a.proves.join(" ") === b.proves.join(" ") && provedTexts(prev.manifest!, a).join("\n") === provedTexts(m, b).join("\n") && a.how === b.how && a.expect === b.expect &&
-      a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
+    const unchanged = (a: ManifestEvidence, b: ManifestEvidence) => {
+      const sameClaims = a.proves.join(" ") === b.proves.join(" ") && provedTexts(prev.manifest!, a).join("\n") === provedTexts(m, b).join("\n");
+      const sameSteps = a.how === b.how && a.expect === b.expect;
+      const sameFiles = a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
+      return sameClaims && sameSteps && sameFiles;
+    };
     return m.evidence.flatMap((x) => {
       const before = prev.manifest!.evidence.find((b) => b.id === x.id);
       const run = runs.get(x.id);
