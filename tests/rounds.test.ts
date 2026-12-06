@@ -410,12 +410,12 @@ describe("rounds", () => {
     const only = [{ runner: "claude" as const, criteria: ["acceptance"] }];
     const items = ["coverage:intent", "acceptance_criterion:doubles", "acceptance_criterion:eight", "evidence:doubles", "evidence:eight"];
     const answers: ManifestResponse[] = items.map((finding) => ({ finding, status: "fixed", text: "x" }));
-    const round = (proves: string[], responses: ManifestResponse[] = []) =>
+    const round = (proves: string[], responses: ManifestResponse[] = [], doubles = "f of 2 gives 4") =>
       evals.create({
         base: "main", head: "feature", agents: only, createdBy: "me",
         manifest: {
           ...MANIFEST,
-          acceptance_criteria: [...MANIFEST.acceptance_criteria, { id: "eight", what: "f of 4 gives 8" }],
+          acceptance_criteria: [{ id: "doubles", what: doubles }, { id: "eight", what: "f of 4 gives 8" }],
           evidence: [{ ...MANIFEST.evidence[0]!, proves }, { id: "eight", proves: ["eight"], how: "node -e f(4)", expect: "It prints 8" }],
           responses,
         },
@@ -426,15 +426,7 @@ describe("rounds", () => {
     expect(second.carried).toMatchObject([{ evidence: "eight" }]);
     review(evals, second.id);
     // Same evidence, but the criterion it proves now says something else: its run shows the old claim, so it runs again.
-    const reworded = evals.create({
-      base: "main", head: "feature", agents: only, createdBy: "me",
-      manifest: {
-        ...MANIFEST,
-        acceptance_criteria: [{ id: "doubles", what: "f of 2 gives 4 and f of 3 gives 6" }, { id: "eight", what: "f of 4 gives 8" }],
-        evidence: [{ ...MANIFEST.evidence[0]!, proves: ["doubles", "eight"] }, { id: "eight", proves: ["eight"], how: "node -e f(4)", expect: "It prints 8" }],
-        responses: answers,
-      },
-    });
+    const reworded = round(["doubles", "eight"], answers, "f of 2 gives 4 and f of 3 gives 6");
     expect(reworded.carried).toMatchObject([{ evidence: "eight" }]);
   });
 });

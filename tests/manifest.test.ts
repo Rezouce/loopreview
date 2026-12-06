@@ -155,6 +155,22 @@ describe("validateManifest", () => {
     expect(later.issues).toEqual([]);
     expect(later.manifest!.acceptance_criteria.map((x) => x.id)).toEqual(["c2", "c1", "c4"]);
     expect(later.manifest!.invariants.map((x) => x.id)).toEqual(["i2", "i1", "c3"]);
+    // Every other list too.
+    const others = validateManifest({
+      ...ONE,
+      decisions: [{ what: "It rounds down", why: "Asked." }, { id: "d1", what: "It stays one line", why: "Short." }],
+      evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes" }, { id: "e1", proves: ["c1"], how: "npm run e2e", expect: "The page shows it" }],
+      media: [{ after: "a.png" }, { id: "m1", after: "b.png" }],
+      diagrams: [{ title: "Flow", nodes: [{ id: "a" }] }, { id: "g1", title: "Data", nodes: [{ id: "b" }] }],
+      files: [{ path: "spec.pdf" }, { id: "f1", path: "log.txt" }],
+    }).manifest!;
+    expect([others.decisions, others.evidence, others.media, others.diagrams, others.files].map((l) => l.map((x) => x.id))).toEqual([
+      ["d2", "d1"],
+      ["e2", "e1"],
+      ["m2", "m1"],
+      ["g2", "g1"],
+      ["f2", "f1"],
+    ]);
   });
 
   it("holds a criterion by its evidence: failed once one failed, passed once one passed, else not run, else waiting", () => {

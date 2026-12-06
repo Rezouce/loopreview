@@ -4,7 +4,7 @@ import { fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts"
 import type { Scored } from "../web/shell.ts";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
-import { followEvidenceLink, requestHTML } from "../web/request.ts";
+import { followEvidenceLink, renderRequest, requestHTML } from "../web/request.ts";
 import { splitHTML } from "../web/split.ts";
 import { parseRoute, showRoute } from "../web/route.ts";
 import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
@@ -299,6 +299,18 @@ describe("the Request tab", () => {
     const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 4, note: "A signed-out reader gets a login page." } : c)) };
     expect(requestHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
   });
+
+  it("follows a criterion's link to its evidence on a click", () => {
+    const app = { innerHTML: "", onclick: null as unknown };
+    vi.stubGlobal("document", { title: "" });
+    vi.stubGlobal("window", { scrollTo: () => {} });
+    try {
+      renderRequest(app as unknown as HTMLElement, page(null));
+      expect(app.onclick).toBe(followEvidenceLink);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("the link from a criterion to its evidence", () => {
@@ -308,14 +320,15 @@ describe("the link from a criterion to its evidence", () => {
     return ev;
   };
 
-  it("scrolls to the evidence it names and gives it the focus, without scrolling twice", () => {
-    const target = { scrollIntoView: vi.fn(), focus: vi.fn(), tabIndex: 0 };
+  it("scrolls to the evidence it names, gives it the focus without scrolling twice, and flashes it", () => {
+    const target = { scrollIntoView: vi.fn(), focus: vi.fn(), tabIndex: 0, classList: { add: vi.fn(), remove: vi.fn() } };
     vi.stubGlobal("document", { getElementById: (id: string) => (id === "evidence-page" ? target : null) });
     try {
       expect(click("evidence-page").preventDefault).toHaveBeenCalled();
       expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "start" });
       expect(target.tabIndex).toBe(-1);
       expect(target.focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(target.classList.add).toHaveBeenCalledWith("flash");
       // A click elsewhere is left alone; a link to evidence the page lacks does nothing.
       expect(click(null).preventDefault).not.toHaveBeenCalled();
       expect(() => click("evidence-gone")).not.toThrow();

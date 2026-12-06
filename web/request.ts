@@ -166,4 +166,7 @@ export function followEvidenceLink(ev: MouseEvent): void {
   target.scrollIntoView({ block: "start" });
   target.tabIndex = -1;
   target.focus({ preventScroll: true });
+  // Near the end of the page the scroll stops short: the flash shows which item was reached.
+  target.classList.add("flash");
+  setTimeout(() => target.classList.remove("flash"), 1400);
 }

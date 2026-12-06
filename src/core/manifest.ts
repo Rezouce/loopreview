@@ -116,11 +116,13 @@ class Reader {
       return [];
     }
     if (v.length > max) this.fail(path, `has more than ${max} items`);
-    return v.slice(0, max).flatMap((x, i) => {
+    const items = v.slice(0, max).flatMap((x, i) => {
       if (isObj(x)) return [x];
       this.fail(`${path}[${i}]`, "must be an object");
       return [];
     });
+    this.written.set(path, writtenIds(items));
+    return items;
   }
   strings(o: Obj, key: string, path: string): string[] {
     const v = o[key];
@@ -133,13 +135,19 @@ class Reader {
   }
   /** The ids given so far, by list (each list has its own prefix). */
   private ids = new Map<string, Set<string>>();
-  /** The item's id, or `<prefix><n>` when it has none, skipping the ids in `taken` (those the owner wrote) and those given so far; ids are unique within their list. */
-  id(o: Obj, path: string, prefix: string, i: number, taken: ReadonlySet<string> = new Set()): string {
+  /** The ids the owner wrote in each list read, by its path: a default id takes none of them. */
+  private written = new Map<string, Set<string>>();
+  /**
+   * The item's id, or `<prefix><n>` when it has none. A default id skips the ids written anywhere
+   * in its list, those given so far, and `others` (another list's ids the same field names).
+   */
+  id(o: Obj, path: string, prefix: string, i: number, others: ReadonlySet<string> = new Set()): string {
     const seen = this.ids.get(prefix) ?? new Set<string>();
     this.ids.set(prefix, seen);
+    const written = this.written.get(path.replace(/\[\d+\]$/, "")) ?? new Set<string>();
     const raw = o.id;
     let n = i + 1;
-    while (taken.has(`${prefix}${n}`) || seen.has(`${prefix}${n}`)) n++;
+    while ([written, seen, others].some((s) => s.has(`${prefix}${n}`))) n++;
     let id = typeof raw === "string" && raw.trim() ? raw.trim() : `${prefix}${n}`;
     if (raw !== undefined && (typeof raw !== "string" || !/^[\w.-]+$/.test(id))) this.fail(`${path}.id`, "must be letters, digits, '-', '_' or '.'");
     if (seen.has(id)) this.fail(`${path}.id`, `"${id}" is used twice`);
@@ -171,9 +179,9 @@ const DIAGRAM_KINDS: DiagramKind[] = ["data", "flow", "states"];
 const FLOW_NODES: FlowNodeType[] = ["step", "decision", "external", "human"];
 const FLOW_EDGES: FlowEdgeType[] = ["next", "branch", "back"];
 
-/** The ids the owner wrote in a list, read before any default id is given so that none takes one of them. */
-function writtenIds(...lists: unknown[]): Set<string> {
-  return new Set(lists.flatMap((l) => (Array.isArray(l) ? l : [])).flatMap((o) => (isObj(o) && typeof o.id === "string" && o.id.trim() ? [o.id.trim()] : [])));
+/** The ids the owner wrote in a list. */
+function writtenIds(list: unknown): Set<string> {
+  return new Set((Array.isArray(list) ? list : []).flatMap((o) => (isObj(o) && typeof o.id === "string" && o.id.trim() ? [o.id.trim()] : [])));
 }
 
 const INTENT_FIELDS = ["request", "link", "media", "why", "context"];
@@ -200,12 +208,12 @@ function readIntent(r: Reader, raw: Obj, media: ManifestMedia[]): ManifestIntent
 }
 
 function readCriteria(r: Reader, raw: Obj): ManifestCriterion[] {
-  // Evidence names criteria and invariants alike: a default id skips the ids written in both lists.
-  const taken = writtenIds(raw.acceptance_criteria, raw.invariants);
+  // Evidence names criteria and invariants alike: a criterion's default id skips the invariants' ids too.
+  const invariantIds = writtenIds(raw.invariants);
   const criteria = r.list(raw, "acceptance_criteria").map((o, i) => {
     const path = `acceptance_criteria[${i}]`;
     r.known(o, path, ["id", "what"]);
-    return { id: r.id(o, path, "c", i, taken), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
+    return { id: r.id(o, path, "c", i, invariantIds), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
   });
   if (!criteria.length && !r.issues.some((i) => i.path === "acceptance_criteria"))
     r.fail("acceptance_criteria", "needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done");
@@ -215,12 +223,11 @@ function readCriteria(r: Reader, raw: Obj): ManifestCriterion[] {
 /** What must keep working. Evidence names criteria and invariants alike, so their ids must differ. */
 function readInvariants(r: Reader, raw: Obj, criteria: ManifestCriterion[]): ManifestInvariant[] {
   const criterionIds = new Set(criteria.map((c) => c.id));
-  const taken = new Set([...criterionIds, ...writtenIds(raw.invariants)]);
   const invariants = r.requiredList(raw, "invariants", "each behaviour the change must not break, or an empty list when there is none").map((o, i) => {
     const path = `invariants[${i}]`;
     r.known(o, path, ["id", "what", "why"]);
     return {
-      id: r.id(o, path, "i", i, taken),
+      id: r.id(o, path, "i", i, criterionIds),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { max: LINE_MAX }) || null,
     };
@@ -236,7 +243,7 @@ function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
     const path = `decisions[${i}]`;
     r.known(o, path, ["id", "what", "why", "agreed", "departs"]);
     return {
-      id: r.id(o, path, "d", i, writtenIds(raw.decisions)),
+      id: r.id(o, path, "d", i),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
       // The requester's words or a link, quoted as they are: not checked for plain English.
@@ -260,7 +267,7 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
     if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");
     for (const id of proves) if (!provable.has(id)) r.fail(`${path}.proves`, `no acceptance criterion or invariant has the id "${id}"`);
     return {
-      id: r.id(o, path, "e", i, writtenIds(raw.evidence)),
+      id: r.id(o, path, "e", i),
       proves,
       how: r.str(o, "how", path, { required: true, max: HOW_MAX }),
       expect: r.plain(o, "expect", path, { required: true, max: LINE_MAX, files: false }),
@@ -291,7 +298,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     if (!before && !after) r.fail(path, "needs before and/or after");
     for (const [k, v] of [["before", before], ["after", after]] as const)
       if (v && !MEDIA_EXT.includes(extOf(v))) r.fail(`${path}.${k}`, `must be one of: ${MEDIA_EXT.join(", ")}`);
-    return { id: r.id(o, path, "m", i, writtenIds(raw.media)), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
+    return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
   });
   const intent = readIntent(r, raw, media);
   const acceptanceCriteria = readCriteria(r, raw);
@@ -325,12 +332,12 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       for (const [k, v] of [["from", from], ["to", to]] as const) if (v && !ids.has(v)) r.fail(`${ep}.${k}`, `no node has the id "${v}"`);
       return { from, to, label: r.str(e, "label", ep, { max: 60 }), status: r.oneOf(e, "status", ep, STATUS, "unchanged")!, type: kind === "flow" ? r.oneOf(e, "type", ep, FLOW_EDGES, "next") : null };
     });
-    return { id: r.id(o, path, "g", i, writtenIds(raw.diagrams)), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), description: r.str(o, "description", path), kind, nodes, edges };
+    return { id: r.id(o, path, "g", i), title: r.str(o, "title", path, { required: true, max: TITLE_MAX }), description: r.str(o, "description", path), kind, nodes, edges };
   });
   const files: ManifestFile[] = r.list(raw, "files").map((o, i) => {
     const path = `files[${i}]`;
     const p = r.str(o, "path", path, { required: true });
-    return { id: r.id(o, path, "f", i, writtenIds(raw.files)), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
+    return { id: r.id(o, path, "f", i), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
   });
 
   // As many responses as the previous round left points: no limit. One response may answer
