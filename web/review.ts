@@ -1,6 +1,6 @@
 import { RUNNERS, type EvalFile, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
+import { minimumOf, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
 import { placeText, pointWhere, shownInCode } from "../src/core/places.ts";
 import { pageHead } from "./shell.ts";
 import { REFUSED_TAG, badge, block, critName, esc, plural, refusedHTML, scoreVar } from "./util.ts";
@@ -50,19 +50,19 @@ const VERDICT: Record<Verdict, [string, string]> = {
 };
 
 /** An owner's response to a point, after a pill that says which, with the reviewers' verdicts on it. */
-function responseRow(r: OwnerResponse, judged: VerdictRef[], pill: string, owner: string, id: string, ruling = ""): string {
+function responseRow(r: OwnerResponse, judged: VerdictRef[], pill: string, owner: string, id: string, minimum: number, ruling = ""): string {
   const tags = ruling + judged.map((v) => `<span class="tag ${VERDICT[v.verdict][1]}">${VERDICT[v.verdict][0]}</span>`).join("") || `<span class="tag">not checked</span>`;
   const notes = judged.map((v) => block(VERDICT[v.verdict][0], v.note)).join("");
-  return `<details class="row2d" id="${esc(id)}" style="${scoreVar(r.point.score)}"><summary class="row2">${pill}${head(r.point, tags)}</summary>
+  return `<details class="row2d" id="${esc(id)}" style="${scoreVar(r.point.score, minimum)}"><summary class="row2">${pill}${head({ ...r.point, minimum }, tags)}</summary>
     <div class="row2b">${block("Where", pointWhere(r.point))}${block("Problem", r.point.detail)}${block(owner, r.text)}${notes}</div></details>`;
 }
 
-const contestRow = (r: OwnerResponse, judged: VerdictRef[]) => responseRow(r, judged, `<span class="pill k-warn">${esc(r.contest!)}</span>`, "The owner", `contest-${r.contest}`);
+const contestRow = (r: OwnerResponse, judged: VerdictRef[], minimum: number) => responseRow(r, judged, `<span class="pill k-warn">${esc(r.contest!)}</span>`, "The owner", `contest-${r.contest}`, minimum);
 
 const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "Fixed", other_fix: "Other fix" };
 
-const fixedRow = (f: FixedPoint) =>
-  responseRow(f.response, f.verdicts, `<span class="pill k-ok">round ${f.round}</span>`, HOW_FIXED[f.response.status], `fixed-${f.evaluation}-${f.response.finding}`, f.acceptedByUser ? `<span class="tag ok">accepted by the user</span>` : "");
+const fixedRow = (f: FixedPoint, minimum: number) =>
+  responseRow(f.response, f.verdicts, `<span class="pill k-ok">round ${f.round}</span>`, HOW_FIXED[f.response.status], `fixed-${f.evaluation}-${f.response.finding}`, minimum, f.acceptedByUser ? `<span class="tag ok">accepted by the user</span>` : "");
 
 /** A folded section: its title and count, and its rows once the reader shows them. */
 const folded = (title: string, hint: string, n: number, act: string, open: boolean, rows: string, lead = "") =>
@@ -72,13 +72,17 @@ const folded = (title: string, hint: string, n: number, act: string, open: boole
   </section>`;
 
 /** The points fixed over the rounds, folded: none on a first round. */
-const fixedSection = (fixed: FixedPoint[], st: ReviewState) =>
-  fixed.length ? folded("Fixed", "over the rounds, newest first", fixed.length, "fixed", st.fixed, fixed.map(fixedRow).join("")) : "";
+const fixedSection = (e: Evaluation, fixed: FixedPoint[], st: ReviewState) =>
+  fixed.length ? folded("Fixed", "over the rounds, newest first", fixed.length, "fixed", st.fixed, fixed.map((f) => fixedRow(f, minimumOf(e, f.response.point.criterion))).join("")) : "";
+
+/** Each reviewed criterion's minimum, as the To fix heading names them: "Security 10 · Code quality 7". */
+const minimumsLine = (e: Evaluation) =>
+  e.criteria.filter((c) => reviewers(e).some((a) => a.criteria.includes(c.id))).map((c) => `${critName(c.id)} ${c.minimum}`).join(" · ");
 
 export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[], files: EvalFile[]): string {
   const status = reviewStatus(e);
   if (status === "draft")
-    return `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>${fixedSection(fixed, st)}`;
+    return `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>${fixedSection(e, fixed, st)}`;
   const { toFix, minor, contested } = reviewPoints(e);
   const judged = verdicts(e);
   const verdict = `<section class="card"><div class="verdict2">
@@ -88,7 +92,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[], 
       ${fixed.length ? `<span class="mut"><span class="n m">${fixed.length}</span>fixed</span>` : ""}
       <span class="sp"></span><span class="mut hint">${esc(agentsLine(e))}</span></div></section>`;
   const fix = `<section class="card">
-      <div class="hrow"><h2>To fix</h2><span class="mut">below their criterion's minimum</span></div>
+      <div class="hrow wrap"><h2>To fix</h2><span class="mut">below their criterion's minimum: ${esc(minimumsLine(e))}</span></div>
       ${
         toFix.length
           ? `<div class="rows2">${toFix.map((p) => pointRow(p, files)).join("")}</div>`
@@ -103,12 +107,12 @@ export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[], 
         contested.length,
         "contested",
         st.contested,
-        contested.map((r) => contestRow(r, judged.get(r.finding) ?? [])).join(""),
+        contested.map((r) => contestRow(r, judged.get(r.finding) ?? [], minimumOf(e, r.point.criterion))).join(""),
         `<p class="mut hint">The reviewers did not agree: the owner answers again in the next round, unless you settle one when you ask for it (${contested.map((r) => r.contest).join(", ")}): refuse it (the owner fixes it) or accept it.</p>`,
       )
     : "";
   const minors = minor.length ? folded("Minor", "at or above their criterion's minimum, optional to fix", minor.length, "minor", st.minor, minor.map((p) => pointRow(p, files)).join("")) : "";
-  return `${verdict}${fix}${contest}${minors}${fixedSection(fixed, st)}`;
+  return `${verdict}${fix}${contest}${minors}${fixedSection(e, fixed, st)}`;
 }
 
 export function renderReview(app: HTMLElement, data: PageData) {

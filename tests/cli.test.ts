@@ -132,7 +132,7 @@ describe("lr", () => {
     const shown = await lr("show", "1");
     expect(shown.out).toContain("Evaluation #1: feature → main (done) · 3 agents (claude, opus, reasoning medium; claude, opus, reasoning max; codex, default model, default reasoning)");
     expect(shown.out).toContain("Review: 2 to fix · 1 minor\n");
-    expect(shown.out).toContain("bugs 2 · security 9\n  bugs 2: Summary of bugs.\n  security 9: One hole.\n");
+    expect(shown.out).toContain("bugs 2 (minimum 8) · security 9 (minimum 10)\n  bugs 2: Summary of bugs.\n  security 9: One hole.\n");
     // A minor point shows no fix: fixing it is optional.
     expect(shown.out).toContain("Name to sharpen (src/a.ts:4)\n");
     expect(shown.out).not.toContain("→ Rename it.");

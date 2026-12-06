@@ -289,7 +289,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
     const { toFix, minor, contested } = reviewPoints(e);
     out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
     const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
-    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"}`).join(" · ")}\n`);
+    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
     for (const c of asked) {
       const s = scores[c.id];
       const summary = criterionSummary(e, c.id);
