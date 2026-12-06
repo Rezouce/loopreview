@@ -330,7 +330,8 @@ the result of step 6 between rounds: only the one-line progress, until the loop 
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
 6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result
-   (step 6), unless the round is part of Acceptance's loop (above).
+   (step 6). In Acceptance's loop, run Acceptance alone and send neither the link nor the
+   result (above).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 

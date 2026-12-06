@@ -119,7 +119,7 @@ export function settledAfter(prev: Evaluation, rulings: Rulings): SettledPoint[]
 }
 
 /**
- * Resolves the round the manifest opens: a first round, a fresh analysis (which answers nothing,
+ * Resolves the round the manifest opens: a first round, a fresh start (which answers nothing,
  * and keeps the points closed), or a round that answers every point the previous one left.
  */
 export function resolveRound(prev: Evaluation | null, m: Manifest, where: Where, fresh: boolean): Round {
