@@ -6,7 +6,7 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { branchName } from "../core/rounds.ts";
-import { placeText } from "../core/parts.ts";
+import { placeText } from "../core/places.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
@@ -283,7 +283,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       out("\nTo fix, worst first (a next round answers each one):\n");
       for (const f of toFix) {
         if (f.notFixed) {
-          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${f.notFixed.where}): fix not accepted\n`);
+          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (was at ${f.notFixed.where}${f.path ? `, still at ${placeText(f)}` : ""}): fix not accepted\n`);
           if (f.notFixed.note) out(`        ${f.notFixed.note}\n`);
         } else {
           out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${placeText(f)})\n`);

@@ -5,11 +5,11 @@
 // can be hidden from the list.
 
 import type { DiffLine, EvalFile, Evaluation, EvaluationView } from "../src/core/model.ts";
-import { fileOf, partRange } from "../src/core/parts.ts";
-import { ALL_CRITERIA, MAX_SCORE, codePoints, findingCovers, findingEndsOn, lensCriteria, lineScore, partBackground, partScore, reviewPoints, shownInCode, type Lens, type ReviewPoint } from "../src/core/scores.ts";
+import { partRange } from "../src/core/parts.ts";
+import { ALL_CRITERIA, MAX_SCORE, codePoints, findingCovers, findingEndsOn, lensCriteria, lineScore, partBackground, partScore, pointFile, reviewPoints, shownInCode, type Lens, type ReviewPoint } from "../src/core/scores.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead, scoreFiles, store, type Scored } from "./shell.ts";
-import { badge, critName, esc, hl, plural, scoreVar } from "./util.ts";
+import { REFUSED_TAG, badge, critName, esc, hl, plural, refusedFields, scoreVar } from "./util.ts";
 
 /** Files hidden until the reader shows them: they add nothing to judge. */
 export const hiddenByDefault = (f: Scored["file"]) => f.skipped === "deleted" || f.skipped === "generated" || f.skipped === "binary";
@@ -67,8 +67,8 @@ export function findingBox(f: ReviewPoint, focus: Focus | null = null): string {
     ? `<div class="navf mut"><span>${esc(focus.place)}</span><span class="sp"></span>${focus.prev ? `<a class="btn sm ghost" href="#finding/${esc(focus.prev)}">‹ Previous</a>` : ""}${focus.next ? `<a class="btn sm" href="#finding/${esc(focus.next)}">Next ›</a>` : `<a class="btn sm" href="#review">Back to the review</a>`}</div>`
     : "";
   return `<details class="finding${on ? " focus" : ""}" id="f-${esc(f.id)}" style="${scoreVar(f.score)}"${on ? " open" : ""}>
-    <summary class="finding-h">${badge(f.score, "s")}<span class="chip">${esc(critName(f.criterion))}</span><b>${esc(f.title)}</b>${f.notFixed ? `<span class="tag bad">fix not accepted</span>` : ""}${lines ? `<span class="mut">${lines}</span>` : ""}</summary>
-    <div class="finding-d">${f.notFixed ? `${block("Was at", f.notFixed.where)}${block("Problem", f.detail)}${block("Still", f.notFixed.note)}` : `${block("Problem", f.detail)}${block("Fix", f.fix)}`}${nav}</div></details>`;
+    <summary class="finding-h">${badge(f.score, "s")}<span class="chip">${esc(critName(f.criterion))}</span><b>${esc(f.title)}</b>${f.notFixed ? REFUSED_TAG : ""}${lines ? `<span class="mut">${lines}</span>` : ""}</summary>
+    <div class="finding-d">${f.notFixed ? refusedFields({ ...f, notFixed: f.notFixed }).map(([k, v]) => block(k, v)).join("") : `${block("Problem", f.detail)}${block("Fix", f.fix)}`}${nav}</div></details>`;
 }
 
 function line(l: DiffLine, path: string, score: number | null, hit = false): string {
@@ -77,13 +77,19 @@ function line(l: DiffLine, path: string, score: number | null, hit = false): str
   return `<div class="ln ${cls}${l.t !== " " && score !== null ? " scored" : ""}"${tint}><span class="no">${l.o ?? ""}</span><span class="no">${l.n ?? ""}</span><span class="sg">${l.t === " " ? "" : l.t}</span><span class="tx">${hl(l.text, path, null) || " "}</span></div>`;
 }
 
+/** Whether a file shows its score: a skipped file only when a point on it lowers it. */
+export const showsScore = (f: Scored) => !f.file.skipped || (f.score !== null && f.score < MAX_SCORE);
+
 export function fileHTML(f: Scored, all: ReviewPoint[], o: CodeOptions, criteria: string[], open: Set<string>, focus: Focus | null = null): string {
-  const head = `<div class="file-h"><span class="file-badge">${f.file.skipped ? "" : badge(f.score)}</span><b class="mono path">${esc(f.file.path)}</b>
+  const head = `<div class="file-h"><span class="file-badge">${showsScore(f) ? badge(f.score) : ""}</span><b class="mono path">${esc(f.file.path)}</b>
     ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span>
     <button class="btn sm ghost" data-act="hide-file" data-path="${esc(f.file.path)}" title="Hide this file">Hide</button></div>`;
-  const fileFindings = f.points.length ? `<div class="part-f file-f">${f.points.map((x) => findingBox(x, focus)).join("")}</div>` : "";
+  // A skipped file shows no lines: the points in its parts go to its top too.
+  const inSkippedParts = f.file.skipped ? all.filter((x) => f.file.parts.some((p) => p.id === x.part) && (o.lens === ALL_CRITERIA || x.criterion === o.lens)) : [];
+  const atTop = [...f.points, ...inSkippedParts];
+  const fileFindings = atTop.length ? `<div class="part-f file-f">${atTop.map((x) => findingBox(x, focus)).join("")}</div>` : "";
   if (f.file.skipped)
-    return `<div class="file" id="file-${f.index}">${head}${fileFindings}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : f.file.skipped === "deleted" ? `Deleted file, ${f.file.deletions} lines` : "Generated file"}: not scored.</div></div>`;
+    return `<div class="file" id="file-${f.index}">${head}${fileFindings}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : f.file.skipped === "deleted" ? `Deleted file, ${f.file.deletions} lines` : "Generated file"}: ${showsScore(f) ? "scored only by the points on it." : "not scored."}</div></div>`;
   const parts = f.parts
     .map(({ part, score, scores }) => {
       const r = partRange(part);
@@ -98,7 +104,7 @@ export function fileHTML(f: Scored, all: ReviewPoint[], o: CodeOptions, criteria
         })
         .join("");
       const placed = new Set<ReviewPoint>();
-      const background = partBackground(score, pFindings);
+      const background = partBackground(score, part, pFindings);
       const rows = part.lines
         .map((l) => {
           const hit = !!focus && pFindings.some((x) => x.id === focus.id && findingCovers(x, part, l));
@@ -130,13 +136,11 @@ function anchor(): { id: string; top: number } | null {
   return el ? { id: el.id, top: el.getBoundingClientRect().top } : null;
 }
 
-/** The point the reader opened from the Review tab, where it sits in its list, and the file to show for it, hidden or not. */
-export function openFinding(view: EvaluationView, finding: string | null): { opened?: ReviewPoint; focus: Focus | null; reveal: string | null } {
+export function openFinding(view: EvaluationView, finding: string | null): { opened?: ReviewPoint; focus: Focus | null; revealPath: string | null } {
   const opened = finding ? codePoints(view.evaluation).find((x) => x.id === finding && shownInCode(x, view.files)) : undefined;
-  if (!opened) return { focus: null, reveal: null };
+  if (!opened) return { focus: null, revealPath: null };
   const focus = focusOf(view.evaluation, opened.id, view.files) ?? { id: opened.id, place: "", prev: null, next: null };
-  const file = opened.part ? view.files.find((f) => f.parts.some((p) => p.id === opened.part)) : fileOf(view.files, opened);
-  return { opened, focus, reveal: file?.path ?? null };
+  return { opened, focus, revealPath: pointFile(view.files, opened)?.path ?? null };
 }
 
 export function renderCode(app: HTMLElement, data: PageData, target: string | null, finding: string | null = null) {
@@ -150,11 +154,11 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
   };
   const open = new Set<string>();
   const view = data.view;
-  const { opened, focus, reveal: revealed } = openFinding(view, finding);
+  const { opened, focus, revealPath } = openFinding(view, finding);
   // The finding the reader opened shows whatever the lens.
   if (opened && o.lens !== ALL_CRITERIA && o.lens !== opened.criterion) o.lens = ALL_CRITERIA;
   if (opened) target = opened.part;
-  if (revealed) o.shown.set(revealed, true);
+  if (revealPath) o.shown.set(revealPath, true);
   document.title = `#${view.evaluation.id} ${view.evaluation.head} · Code · ${data.project} · LoopReview`;
 
   const draw = (keep = true) => {
@@ -184,7 +188,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
       .map(
         (f) => `<label class="nav-f${shownSet.has(f.index) ? "" : " off"}">
           <input type="checkbox" data-act="show-file" data-path="${esc(f.file.path)}"${shownSet.has(f.index) ? " checked" : ""} aria-label="Show ${esc(f.file.path)}">
-          ${f.file.skipped ? `<span class="sc s skip">·</span>` : badge(f.score, "s")}
+          ${showsScore(f) ? badge(f.score, "s") : `<span class="sc s skip">·</span>`}
           <a href="#" class="nav-p" data-act="goto-file" data-file="${f.index}" title="${esc(f.file.path)}">${esc(f.file.path)}</a></label>`,
       )
       .join("");

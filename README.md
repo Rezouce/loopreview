@@ -230,7 +230,7 @@ takes any id.
   Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
-- A reviewer's prompt is short. It holds the whole manifest (what the Request tab shows), its
+- A reviewer's prompt is short. It holds the owner's whole manifest (without Acceptance's verdict and runs), its
   criteria with what to do for each, and the list of changed files: no diff (it reads it with git
   in its checkout).
 - From the second round, a reviewer gets the open points of its own criteria, with the owner's

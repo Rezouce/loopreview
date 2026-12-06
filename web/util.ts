@@ -97,3 +97,11 @@ export const showInvisible = (html: string) =>
     return `<span class="inv" title="Invisible character U+${code}">U+${code}</span>`;
   });
 
+
+/** A fix the reviewers did not accept: its tag, and its fields, label first. */
+export const REFUSED_TAG = `<span class="tag bad">fix not accepted</span>`;
+export const refusedFields = (p: { detail: string; notFixed: { where: string; note: string } }): [string, string][] => [
+  ["Was at", p.notFixed.where],
+  ["Problem", p.detail],
+  ["Still", p.notFixed.note],
+];

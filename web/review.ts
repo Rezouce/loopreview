@@ -3,9 +3,9 @@
 import { RUNNERS, type EvalFile, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, shownInCode, verdicts, type ReviewPoint } from "../src/core/scores.ts";
-import { placeText } from "../src/core/parts.ts";
+import { placeText } from "../src/core/places.ts";
 import { pageHead } from "./shell.ts";
-import { badge, critName, esc, plural, scoreVar } from "./util.ts";
+import { REFUSED_TAG, badge, critName, esc, plural, refusedFields, scoreVar } from "./util.ts";
 
 export interface ReviewState {
   minor: boolean;
@@ -36,8 +36,8 @@ export function pointRow(p: ReviewPoint, files: EvalFile[] = []): string {
   const style = `style="${scoreVar(p.score)}"`;
   const inCode = shownInCode(p, files);
   if (p.notFixed)
-    return `<details class="row2d" ${style}><summary class="row2">${head(p, `<span class="tag bad">fix not accepted</span>`)}</summary>
-      <div class="row2b">${block("Was at", p.notFixed.where)}${block("Problem", p.detail)}${block("Still", p.notFixed.note)}${
+    return `<details class="row2d" ${style}><summary class="row2">${head(p, REFUSED_TAG)}</summary>
+      <div class="row2b">${refusedFields({ ...p, notFixed: p.notFixed }).map(([k, v]) => block(k, v)).join("")}${
         inCode ? `<a class="btn sm" href="#finding/${esc(p.id)}">Show where it still is</a>` : p.path ? block("Still at", placeText(p)) : ""
       }</div></details>`;
   if (!inCode)

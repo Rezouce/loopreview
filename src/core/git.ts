@@ -75,9 +75,14 @@ export function commonDir(cwd: string): string {
 
 /** Whether a commit holds a file or a submodule at this path, from the root of the repository. */
 export function hasFileAt(cwd: string, sha: string, path: string): boolean {
-  // ls-tree reads the entry without the object: a submodule's commit is not in this repository.
-  const type = tryGit(cwd, ["ls-tree", sha, "--", path])?.split(/\s/)[1];
-  return type === "blob" || type === "commit";
+  // ls-tree reads the entry without the object: a submodule's commit is not in this repository. It
+  // also resolves "x/../a" and lists a folder's content, so the entry must name this very path.
+  const entries = (tryGit(cwd, ["ls-tree", "-z", sha, "--", path]) ?? "").split("\0");
+  return entries.some((entry) => {
+    const [meta, name] = entry.split("\t");
+    const type = meta?.split(" ")[1];
+    return name === path && (type === "blob" || type === "commit");
+  });
 }
 
 export function revParse(cwd: string, ref: string): string | null {

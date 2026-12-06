@@ -1,6 +1,6 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { fileOf, lineNumberIn } from "./parts.ts";
+import { fileOf, lineNumberIn } from "./places.ts";
 import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type EvalFile, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
@@ -14,7 +14,6 @@ export const URGENT_SCORE = 6;
 export const ALL_CRITERIA = "*";
 export type Lens = CriterionId | typeof ALL_CRITERIA;
 
-/** One reviewer's score on one of its criteria. */
 export interface CriterionScore {
   agent: string;
   criterion: CriterionId;
@@ -121,33 +120,43 @@ export function partScore(scores: CriterionScore[] | undefined, lens: Lens): num
   return lowest((scores ?? []).filter((n) => inLens(n, lens)).map((n) => n.score));
 }
 
-/** The number of this line of the part in the version a finding's lines count in; null when the finding names no line of the part. */
-function findingLine(f: Finding, part: Part, line: DiffLine): number | null {
-  return f.part === part.id && f.lineStart !== null && f.version ? lineNumberIn(line, f.version) : null;
+/** This line of the part, numbered in the version a finding's lines count in, with the finding's range; null when it names no line of the part. */
+function findingLine(f: Finding, part: Part, line: DiffLine): { at: number; start: number; end: number } | null {
+  if (f.part !== part.id || f.lineStart === null || !f.version) return null;
+  const at = lineNumberIn(line, f.version);
+  return at === null ? null : { at, start: f.lineStart, end: f.lineEnd ?? f.lineStart };
 }
 
 /** Whether a finding points at this line of the part. */
 export function findingCovers(f: Finding, part: Part, line: DiffLine): boolean {
-  const at = findingLine(f, part, line);
-  return at !== null && at >= f.lineStart! && at <= (f.lineEnd ?? f.lineStart!);
+  const l = findingLine(f, part, line);
+  return !!l && l.at >= l.start && l.at <= l.end;
 }
 
 /** Whether this line is the last one a finding points at: the Code page shows the finding under it. */
 export function findingEndsOn(f: Finding, part: Part, line: DiffLine): boolean {
-  const at = findingLine(f, part, line);
-  return at !== null && at === (f.lineEnd ?? f.lineStart);
+  const l = findingLine(f, part, line);
+  return !!l && l.at === l.end;
 }
 
-/** Whether the Code tab shows a point: in a part, or at the top of a file of the diff. */
 export const shownInCode = (p: Finding, files: EvalFile[]) => !!p.part || !!fileOf(files, p);
 
-/** The points on a file outside its parts, under the lens: the Code tab shows them at the top of the file. */
-export const filePoints = <P extends Finding>(points: P[], file: EvalFile, lens: Lens): P[] => points.filter((p) => !p.part && !!fileOf([file], p) && inLens(p, lens));
+/** The file of the diff that shows a point: the one holding its part, else the one it names. */
+export const pointFile = (files: EvalFile[], p: Finding): EvalFile | undefined =>
+  p.part ? files.find((f) => f.parts.some((x) => x.id === p.part)) : fileOf(files, p);
 
-/** The score of a part's changed lines before the findings that point at some of them: its worst point on no line, else 10. */
-export function partBackground(scored: number | null, points: FindingRef[]): number | null {
+/** A point on a file outside its parts has no line to sit under: the Code tab shows it at the top of the file. */
+export const filePoints = <P extends Finding>(points: P[], file: EvalFile, files: EvalFile[], lens: Lens): P[] =>
+  points.filter((p) => !p.part && fileOf(files, p) === file && inLens(p, lens));
+
+/** The refusal that says where a problem still is: the first not-fixed verdict that gives a place. */
+export const refusalPlace = (vs: VerdictRef[]) => vs.find((v) => v.verdict === "not_fixed" && v.place);
+
+/** The score of a part's changed lines before the points on some of them: the worst point of the part on none of its changed lines, else 10. */
+export function partBackground(scored: number | null, part: Part, points: FindingRef[]): number | null {
   if (scored === null) return null;
-  return lowest([MAX_SCORE, ...points.filter((p) => p.lineStart === null).map((p) => p.score)]);
+  const onNoChangedLine = points.filter((p) => !part.lines.some((l) => l.t !== " " && findingCovers(p, part, l)));
+  return lowest([MAX_SCORE, ...onNoChangedLine.map((p) => p.score)]);
 }
 
 /** A line's score: its part's, lowered by the findings that point at it. */
@@ -231,7 +240,7 @@ export function notFixedPoints(e: Evaluation): ReviewPoint[] {
     if (!v.length) return [];
     const p = r.point;
     const note = v.map((x) => x.note).filter(Boolean).join(" ");
-    const placed = v.find((x) => x.place);
+    const placed = refusalPlace(v);
     const place = placed?.place ?? { path: null, lineStart: null, lineEnd: null, version: null, part: null };
     return [{ agent: (placed ?? v[0]!).agent, id: r.finding, ...place, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: "", notFixed: { where: p.where, note } }];
   });

@@ -76,7 +76,11 @@ export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerd
     summary: criteria.map((c) => ({ criterion: c, score: c === "bugs" ? 2 : 10, summary: c === "bugs" ? `Summary of ${c}.` : "" })),
     findings: criteria.includes("bugs") ? [{ file: "src/a.ts", line_start: 4, line_end: 4, version: "head", criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3." }] : [],
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
-    verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged point ${finding.split(/[.:]/).pop()}.` })),
+    verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => {
+      const v = verdict(finding, disputed(prompt, finding));
+      const stillAt = v === "not_fixed" && criterion !== "acceptance" ? { file: "src/a.ts", line_start: 4, line_end: 4, version: "head" } : {};
+      return { finding, criterion, verdict: v, note: `Judged point ${finding.split(/[.:]/).pop()}.`, ...stillAt };
+    }),
     runs: runsAsked(prompt).map((verification) => ({ verification, result: "pass", output: `Ran ${verification}.`, media: [] })),
     requirements: [...prompt.matchAll(/^  - acceptance → verification:(.+)$/gm)].map(([, verification]) => ({ asks: `It does what ${verification} shows`, verification, shown: true, note: "" })),
     unconfirmed: [],

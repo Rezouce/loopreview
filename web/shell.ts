@@ -42,7 +42,7 @@ export function scoreFiles(view: EvaluationView, lens: Lens): Scored[] {
       const scores = byPart.get(part.id) ?? [];
       return { part, scores, score: partScore(scores, lens) };
     });
-    const points = filePoints(all, file, lens);
+    const points = filePoints(all, file, view.files, lens);
     const scores = [...parts.map((p) => p.score), ...points.map((p) => p.score)].filter((s): s is number => s !== null);
     return { file, index, parts, points, score: scores.length ? Math.min(...scores) : null };
   });

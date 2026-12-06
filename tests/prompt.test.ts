@@ -45,10 +45,10 @@ describe("buildPrompt", () => {
       expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: [...criteria] }, files)).toContain("Write everything in French, plainly.");
   });
 
-  it("gives every reviewer the request's mockup, the intent given to lr prepare, and the closed points of its own criteria only", () => {
+  it("gives every reviewer the request's mockup, the manifest's notes, the intent given to lr prepare, and the closed points of its own criteria only", () => {
     const manifest = {
       version: 1, request: { text: "Add a button.", link: null, media: "mock" }, deviations: [], verifications: [{ id: "v", shows: "It shows", how: "x", expect: "y", files: [] }],
-      media: [{ id: "mock", title: "Mockup", caption: "", before: null, after: "mock.png" }], diagrams: [], notes: [], files: [], responses: [], declined: [], accepted: [], language: "English",
+      media: [{ id: "mock", title: "Mockup", caption: "", before: null, after: "mock.png" }], diagrams: [], notes: [{ id: "n1", title: "Where it shows", text: "Only on the settings page." }], files: [], responses: [], declined: [], accepted: [], language: "English",
     } satisfies Manifest;
     const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 3, title: "Closed for good", detail: "", where: "src/a.ts:3" };
     const spec = {
@@ -59,6 +59,7 @@ describe("buildPrompt", () => {
     for (const criteria of [["bugs"], ["security"], ["acceptance"]]) {
       expect(prompt(criteria)).toContain('It came with the media "mock" below.');
       expect(prompt(criteria)).toContain("After: /f/mock.png");
+      expect(prompt(criteria)).toContain("- note:n1: Where it shows");
       expect(prompt(criteria)).toContain("## What the change is supposed to do\n\nAlso keep the old link.");
       expect(prompt(criteria, { intent: "Add a button." })).not.toContain("## What the change is supposed to do");
     }

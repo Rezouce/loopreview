@@ -3,8 +3,8 @@
 
 import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type Place, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
-import { placeText, whereAt } from "./parts.ts";
-import { acceptanceAgents, findings, verdicts } from "./scores.ts";
+import { placeText } from "./places.ts";
+import { acceptanceAgents, findings, refusalPlace, verdicts } from "./scores.ts";
 
 export interface OpenPoint {
   point: FindingSnapshot;
@@ -84,12 +84,15 @@ export function openPoints(prev: Evaluation, rulings: Rulings): OpenPoint[] {
       const reason = stillOpen(r, vs, rulings);
       if (!reason) return [];
       // A fix not accepted is where its reviewer says the problem still is.
-      const still = reason === "not_fixed" ? vs.find((v) => v.verdict === "not_fixed" && v.place)?.place : undefined;
+      const still = reason === "not_fixed" ? refusalPlace(vs)?.place : undefined;
       const point = still ? { ...r.point, commit: undefined, ...located(still) } : r.point;
       return [{ point, reason, objection: objection(vs.filter((v) => v.verdict !== "fixed" && v.verdict !== "agree")) }];
     });
   return [...found, ...accepting, ...answered];
 }
+
+/** Where a point of an earlier round is, with the commit its lines count in. */
+export const whereAt = (p: FindingSnapshot) => (p.commit ? `${p.where} at ${p.commit.slice(0, 10)}` : p.where);
 
 const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${whereAt(p)})`;
 

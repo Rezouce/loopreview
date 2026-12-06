@@ -495,15 +495,19 @@ ${formatIssues(issues)}`);
     const known = new Map<string, boolean>();
     const holds = (sha: string, path: string) => {
       const key = `${sha}:${path}`;
-      if (!known.has(key)) known.set(key, g.hasFileAt(this.root, sha, path));
-      return known.get(key)!;
+      const cached = known.get(key);
+      if (cached !== undefined) return cached;
+      const held = g.hasFileAt(this.root, sha, path);
+      known.set(key, held);
+      return held;
     };
     return places.flatMap(({ place, what }) => {
-      if (!place.path) return [];
+      const path = place.path;
+      if (!path) return [];
       const shas = place.version === "base" ? [e.baseSha] : place.version === "head" ? [e.headSha] : [e.headSha, e.baseSha];
-      if (shas.some((sha) => holds(sha, place.path!))) return [];
+      if (shas.some((sha) => holds(sha, path))) return [];
       const where = place.version ? `the ${place.version}` : "the base or the head";
-      return [`${what} names ${JSON.stringify(place.path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
+      return [`${what} names ${JSON.stringify(path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
     });
   }
 
