@@ -4,7 +4,8 @@
 import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
-import { acceptanceRuns, acceptanceStatus, evidenceFor, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
+import { evidenceFor, provables } from "../src/core/manifest.ts";
+import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, esc } from "./util.ts";
@@ -59,10 +60,12 @@ const runTag = (run: EvidenceRun | undefined, s: RunState) => (run ? `<span clas
 const runHTML = (v: ManifestView, run: EvidenceRun | undefined, alt: string) =>
   run ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, alt)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}` : "";
 
+const evidenceAnchor = (id: string) => `evidence-${id}`;
+
 /** The evidence that proves a criterion or an invariant, each with its run's result: its output and screenshots show once, under Evidence. */
 function provedBy(m: Manifest, id: string, s: RunState): string {
   return `<div class="proofs">${evidenceFor(m, id)
-    .map((x) => `<div class="proof"><div class="proof-h">${runTag(s.runs.get(x.id), s)}<span class="mut">Evidence</span><b>${rich(x.expect)}</b></div></div>`)
+    .map((x) => `<div class="proof"><div class="proof-h">${runTag(s.runs.get(x.id), s)}<span class="mut">Evidence</span><a href="#request" data-goto="${esc(evidenceAnchor(x.id))}"><b>${rich(x.expect)}</b></a></div></div>`)
     .join("")}</div>`;
 }
 
@@ -87,7 +90,7 @@ function decisionsCard(data: PageData, m: Manifest, v: ManifestView): string {
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
-          const tags = (d.departs ? tag("departs from the request", "warn") : "") + (d.departs && toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "");
+          const tags = (d.departs ? tag("departs from the intent", "warn") : "") + (d.departs && toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "");
           return item(v, `decision:${d.id}`, d.what, tags, `${lowNote(v, `decision:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`);
         })
         .join("")
@@ -99,8 +102,8 @@ function decisionsCard(data: PageData, m: Manifest, v: ManifestView): string {
 function evidenceHTML(m: Manifest, x: ManifestEvidence, v: ManifestView, s: RunState): string {
   const notes = v.notes.get(`evidence:${x.id}`) ?? [];
   const run = s.runs.get(x.id);
-  const proves = x.proves.map((id) => m.acceptance_criteria.find((c) => c.id === id)?.what ?? m.invariants.find((i) => i.id === id)?.what ?? id);
-  return `<div class="proof"><div class="proof-h">${scoreBadge(notes)}${runTag(run, s)}<b>${rich(x.expect)}</b></div>
+  const proves = x.proves.map((id) => provables(m).find((p) => p.id === id)?.what ?? id);
+  return `<div class="proof" id="${esc(evidenceAnchor(x.id))}"><div class="proof-h">${scoreBadge(notes)}${runTag(run, s)}<b>${rich(x.expect)}</b></div>
     ${lowNote(v, `evidence:${x.id}`)}
     <div class="look"><span class="lk">Proves</span><span>${proves.map(rich).join("<br>")}</span></div>
     <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>
@@ -149,5 +152,12 @@ export function renderRequest(app: HTMLElement, data: PageData) {
   const e = data.view.evaluation;
   document.title = `#${e.id} ${e.head} · ${data.project} · LoopReview`;
   app.innerHTML = requestHTML(data, new Map());
+  // An evidence line under a criterion leads to that evidence's output, below, without leaving the tab.
+  app.onclick = (ev) => {
+    const link = (ev.target as Element).closest<HTMLElement>("[data-goto]");
+    if (!link) return;
+    ev.preventDefault();
+    document.getElementById(link.dataset.goto!)?.scrollIntoView({ block: "start" });
+  };
   window.scrollTo(0, 0);
 }

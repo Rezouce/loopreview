@@ -244,7 +244,9 @@ export interface Finding extends Place {
  */
 export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
 /** A point Acceptance leaves is one of its items scored below 10, named by the item (coverage:intent). */
-export const ACCEPTANCE_POINT = /^(decision|coverage|acceptance_criterion|invariant|evidence):[\w.-]+$/;
+/** The kinds of manifest item Acceptance scores. */
+export const ACCEPTANCE_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
+export const ACCEPTANCE_POINT = new RegExp(`^(${ACCEPTANCE_KINDS.join("|")}):[\\w.-]+$`);
 export const findingId =(evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
 
 /**
@@ -408,7 +410,7 @@ export interface ManifestIntent {
 }
 
 /** One checkable thing the user sees or can do once the change is done. */
-export interface AcceptanceCriterion {
+export interface ManifestCriterion {
   id: string;
   what: string;
 }
@@ -549,7 +551,7 @@ export interface Manifest {
   version: 1;
   intent: ManifestIntent;
   /** At least one: how we will know the change is done. */
-  acceptance_criteria: AcceptanceCriterion[];
+  acceptance_criteria: ManifestCriterion[];
   /** What the change must not break; none when nothing must keep working. */
   invariants: ManifestInvariant[];
   /** The choices and trade-offs that shaped the change, those that depart from the intent included. */
@@ -570,7 +572,7 @@ export interface Manifest {
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence", "diagram", "file"] as const;
+export const CONTEXT_KINDS = [...ACCEPTANCE_KINDS, "diagram", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
 /** An agent's score of a manifest item: a decision that holds, evidence that passes… */

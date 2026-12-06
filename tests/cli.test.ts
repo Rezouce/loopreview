@@ -153,10 +153,12 @@ describe("lr", () => {
       }),
     );
     expect((await lr("prepare", "--manifest", "manifest.json")).code).toBe(0);
+    // Before Acceptance has run anything, each item waits.
+    expect((await lr("show", "1", "--markdown")).out).toContain("### Acceptance criteria\n\n- ⏳ f of 2 gives 4\n\n### Invariants\n\n- ⏳ f of 3 still gives 6\n");
     const prompt = readFileSync(/Read (.+?) and do what it says\./.exec((await lr("brief", "1", "--agent", "claude=acceptance")).out)![1]!, "utf8");
     const result = fakeResult(prompt, ["acceptance"]);
-    // The criterion's second evidence fails while its first passes; the requester's agreement to "asked" cannot be checked.
-    result.runs = result.runs.map((r) => (r.evidence === "cold" ? { ...r, result: "fail" } : r));
+    // The criterion's second evidence fails while its first passes; the invariant's is not run; the requester's agreement to "asked" cannot be checked.
+    result.runs = result.runs.map((r) => (r.evidence === "cold" ? { ...r, result: "fail" } : r.evidence === "three" ? { ...r, result: "not_run" } : r));
     const low = (item: string) => !/^(decision:inside|decision:agreed)$/.test(item);
     result.context = result.context.filter((c) => c.item !== "decision:asked").map((c) => (low(c.item) ? c : { ...c, score: 10, note: "" }));
     writeFileSync(/JSON object to (.+?), following/.exec(prompt)![1]!, JSON.stringify({ ...result, unconfirmed: ["decision:asked"] }));
@@ -171,7 +173,7 @@ describe("lr", () => {
     expect((await lr("show", "1", "--markdown")).out).toBe(
       "> Double f.\n\nCallers need twice the value.\n\n### Where the change departs from the request\n\n" +
         "- **f rounds down**: The user asked for it.\n- **f takes no string**: The requester agreed.\n  Agreed: Fine, on the ticket\n\n" +
-        "### Acceptance criteria\n\n- ❌ f of 2 gives 4\n\n### Invariants\n\n- ✅ f of 3 still gives 6\n",
+        "### Acceptance criteria\n\n- ❌ f of 2 gives 4\n\n### Invariants\n\n- ⏸️ f of 3 still gives 6\n",
     );
   });
 

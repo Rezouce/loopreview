@@ -7,10 +7,10 @@ import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { branchName } from "../core/rounds.ts";
 import { placeText } from "../core/places.ts";
-import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
+import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
-import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
+import { IMAGE_EXT, extOf, itemKind, proofOf } from "../core/manifest.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -243,7 +243,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
 }
 
 /** How lr show names each kind of Acceptance item. */
-const ITEM_KIND: Record<string, string> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence" };
+const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence" };
 
 function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
@@ -273,10 +273,12 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
         const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
-        const [prefix = "", id = ""] = t.item.split(":");
-        const run = prefix === "evidence" ? runs.get(id) : undefined;
-        const departs = prefix === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
-        const kind = ITEM_KIND[prefix] ? `${departs ? "Departs" : ITEM_KIND[prefix]}: ` : "";
+        const kindOf = itemKind(t.item);
+        const id = t.item.slice(kindOf.length + 1);
+        const run = kindOf === "evidence" ? runs.get(id) : undefined;
+        const departs = kindOf === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
+        const label = departs ? "Departs" : ITEM_KIND[kindOf];
+        const kind = label ? `${label}: ` : "";
         if (departs && toConfirm.has(id)) {
           out(`   ?    Departs: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
           continue;

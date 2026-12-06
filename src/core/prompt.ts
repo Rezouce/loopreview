@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, requestText, unclearIn } from "./manifest.ts";
+import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, proofOf, provables, requestText, unclearIn } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -25,7 +25,7 @@ import {
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { placeWithCommit, readPlace, type HeldPath } from "./places.ts";
 import { pointLine } from "./rounds.ts";
-import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
+import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 
@@ -71,29 +71,28 @@ export function resultSchema(criteria: CriterionId[]) {
 
 const indent = (text: string, pad = "  ") => text.split("\n").map((l) => pad + l).join("\n");
 const block = (text: string) => (text ? `\n${indent(text.includes("\n") ? "```\n" + text + "\n```" : text)}` : "");
-function evidenceFiles(v: ManifestEvidence, at: (name: string) => string): string {
-  if (!v.files.length) return "";
-  if (!v.givenPaths) return `\n  Its files: ${v.files.map(at).join(", ")}`;
-  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
+function evidenceFiles(x: ManifestEvidence, at: (name: string) => string): string {
+  if (!x.files.length) return "";
+  if (!x.givenPaths) return `\n  Its files: ${x.files.map(at).join(", ")}`;
+  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${x.files.map((f, i) => `  - ${x.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
 }
 
 export function renderManifest(m: Manifest, filesDir: string): string {
   const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
   const out: string[] = [];
   const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
-  // A section the owner must state even when empty: its text then says so.
-  const stated = (title: string, lines: string[], none: string) => out.push(`### ${title}\n\n${lines.length ? lines.join("\n") : none}`);
-  const i = m.intent;
+  const sectionOrNone = (title: string, lines: string[], none: string) => out.push(`### ${title}\n\n${lines.length ? lines.join("\n") : none}`);
+  const intent = m.intent;
   out.push(
-    `### Intent: why the change exists\n\nThe request, as it was made:${block(i.request)}${i.link ? `\n\nWhere it was made: ${i.link}` : ""}${i.media ? `\n\nIt came with the media "${i.media}" below.` : ""}\n\nThe problem it solves: ${i.why}${i.context ? `\n\nContext that cannot be checked in the branch:${block(i.context)}` : ""}`,
+    `### Intent: why the change exists\n\nThe request, as it was made:${block(intent.request)}${intent.link ? `\n\nWhere it was made: ${intent.link}` : ""}${intent.media ? `\n\nIt came with the media "${intent.media}" below.` : ""}\n\nThe problem it solves: ${intent.why}${intent.context ? `\n\nContext that cannot be checked in the branch:${block(intent.context)}` : ""}`,
   );
   section("Acceptance criteria: how we will know it is done (coverage:intent is whether they cover the intent)", m.acceptance_criteria.map((c) => `- acceptance_criterion:${c.id}: ${c.what}`));
-  stated(
+  sectionOrNone(
     "Invariants: what the change must not break",
     m.invariants.map((x) => `- invariant:${x.id}: ${x.what}${x.why ? `\n  Why: ${x.why}` : ""}`),
     "None, the owner says.",
   );
-  stated(
+  sectionOrNone(
     "Decisions: the choices and trade-offs that shaped it",
     m.decisions.map((d) => `- decision:${d.id}${d.departs ? " (departs from the intent)" : ""}: ${d.what}\n  Why: ${d.why}${d.agreed ? `\n  Where the requester agreed: ${d.agreed}` : ""}`),
     "None, the owner says: the change does what the request asks, as it asks it.",
@@ -684,11 +683,9 @@ export function resultIssues(
         if (odd.length) out.push(`the run of ${x.evidence} gives media that is no image or video (${odd.join(", ")}): ${MEDIA_EXT.join(", ")}`);
       }
       // A criterion or an invariant holds only through its evidence's runs: a 10 without them is not earned.
-      const results = new Map<string, Pick<EvidenceRun, "result">>([...carried.map((id) => [id, { result: "pass" as const }] as const), ...(r.runs ?? []).map((x) => [x.evidence, x] as const)]);
-      const unproven = [
-        ...manifest.acceptance_criteria.map((x) => ({ id: x.id, item: `acceptance_criterion:${x.id}` })),
-        ...manifest.invariants.map((x) => ({ id: x.id, item: `invariant:${x.id}` })),
-      ].filter(({ id }) => proofOf(manifest, id, results) !== "pass");
+      const results = new Map<string, Pick<EvidenceRun, "result">>(carried.map((id) => [id, { result: "pass" }]));
+      for (const x of r.runs ?? []) results.set(x.evidence, x);
+      const unproven = provables(manifest).filter(({ id }) => proofOf(manifest, id, results) !== "pass");
       const tens = new Set((r.context ?? []).filter((x) => x.criterion === ACCEPTANCE && x.score >= MAX_SCORE).map((x) => x.item));
       const unearned = unproven.filter(({ item }) => tens.has(item)).map(({ item }) => item);
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: score ${unearned.length === 1 ? "it" : "them"} below 10`);

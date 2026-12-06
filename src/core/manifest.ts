@@ -2,7 +2,7 @@
 // Checked and normalised here (every field present, ids filled in); pure, shared with the web UI.
 
 import type {
-  AcceptanceCriterion,
+  ManifestCriterion,
   ChangeStatus,
   ContextKind,
   Criterion,
@@ -22,7 +22,8 @@ import type {
   ManifestMedia,
   ManifestResponse,
 } from "./model.ts";
-import { ACCEPTANCE_POINT, FINDING_ID } from "./model.ts";
+import { ACCEPTANCE_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
+import type { EvidenceRun } from "./model.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
@@ -95,10 +96,18 @@ class Reader {
     }
     return v as T;
   }
-  /** True only for true; with a path, a value that is neither true nor false is refused. */
-  bool(o: Obj, key: string, path?: string): boolean {
-    if (path !== undefined && o[key] !== undefined && typeof o[key] !== "boolean") this.fail(`${path}.${key}`, "must be true or false");
+  bool(o: Obj, key: string, path: string): boolean {
+    if (o[key] !== undefined && typeof o[key] !== "boolean") this.fail(`${path}.${key}`, "must be true or false");
     return o[key] === true;
+  }
+  /** Refuses the fields an object may not have; `checked` are refused elsewhere, with their own reason. */
+  known(o: Obj, path: string, fields: readonly string[], checked: readonly string[] = []): void {
+    for (const k of Object.keys(o)) if (!fields.includes(k) && !checked.includes(k)) this.fail(`${path}.${k}`, `unknown field (known: ${fields.join(", ")})`);
+  }
+  /** A list the owner states even when it is empty. */
+  requiredList(o: Obj, key: string, what: string): Obj[] {
+    if (o[key] === undefined || o[key] === null) this.fail(key, `is required: ${what}`);
+    return this.list(o, key);
   }
   list(o: Obj, key: string, path = key, max = LIST_MAX): Obj[] {
     const v = o[key];
@@ -126,17 +135,23 @@ class Reader {
   /** The ids given so far, by list (each list has its own prefix). */
   private ids = new Map<string, Set<string>>();
   /** The item's id, or `<prefix><n>` when it has none; ids are unique within their list. */
-  id(o: Obj, path: string, prefix: string, i: number): string {
+  /** Its id, or `<prefix><n>` from its place, skipping the ids in `taken`. */
+  id(o: Obj, path: string, prefix: string, i: number, taken: ReadonlySet<string> = new Set()): string {
     const seen = this.ids.get(prefix) ?? new Set<string>();
     this.ids.set(prefix, seen);
     const raw = o.id;
-    let id = typeof raw === "string" && raw.trim() ? raw.trim() : `${prefix}${i + 1}`;
+    let n = i + 1;
+    while (taken.has(`${prefix}${n}`)) n++;
+    let id = typeof raw === "string" && raw.trim() ? raw.trim() : `${prefix}${n}`;
     if (raw !== undefined && (typeof raw !== "string" || !/^[\w.-]+$/.test(id))) this.fail(`${path}.id`, "must be letters, digits, '-', '_' or '.'");
     if (seen.has(id)) this.fail(`${path}.id`, `"${id}" is used twice`);
     seen.add(id);
     return id;
   }
 }
+
+/** An item's id written in a sentence, as agents name them (`decision:order`). */
+const ITEM_IN_TEXT = new RegExp(`\\b(${[...CONTEXT_KINDS, "media"].join("|")}):[\\w.-]+`);
 
 /**
  * Why a sentence would lose a reader who has not seen the code, or "". Text in backticks (a
@@ -145,7 +160,7 @@ class Reader {
 export function unclearIn(text: string, sentence: boolean, files = true): string {
   const t = text.replace(/`[^`]*`/g, "x");
   if (/(^|\s)#\d+\b/.test(t)) return "names a number, such as #12, that the reader cannot open: say what it is";
-  if (/\b\d+\.a\d+\.\d+\b/.test(t) || /\bP\d+\b/.test(t) || /\b(decision|coverage|acceptance_criterion|invariant|evidence|media|diagram|file):[\w.-]+/.test(t))
+  if (/\b\d+\.a\d+\.\d+\b/.test(t) || /\bP\d+\b/.test(t) || ITEM_IN_TEXT.test(t))
     return "names a finding, a part or an item by its id: say what it is";
   if (files && /\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
     return "names a file: say what the reader sees, and list the files in files";
@@ -157,6 +172,104 @@ const STATUS: ChangeStatus[] = ["added", "modified", "removed", "unchanged"];
 const DIAGRAM_KINDS: DiagramKind[] = ["data", "flow", "states"];
 const FLOW_NODES: FlowNodeType[] = ["step", "decision", "external", "human"];
 const FLOW_EDGES: FlowEdgeType[] = ["next", "branch", "back"];
+
+const INTENT_FIELDS = ["request", "link", "media", "why", "context"];
+
+/** Why the change exists: the request as it was made, the problem it solves, and its context. */
+function readIntent(r: Reader, raw: Obj, media: ManifestMedia[]): ManifestIntent {
+  const o = raw.intent;
+  if (!isObj(o)) {
+    if (o === undefined || o === null) r.fail("intent", "is required: { request, why }, the request the change answers, as it was made, and the problem it solves");
+    else r.fail("intent", `must be { ${INTENT_FIELDS.join(", ")} }`);
+    return { request: "", link: null, media: null, why: "", context: "" };
+  }
+  r.known(o, "intent", INTENT_FIELDS);
+  const im = r.str(o, "media", "intent") || null;
+  if (im && !media.some((x) => x.id === im)) r.fail("intent.media", `no media has the id "${im}"`);
+  return {
+    // Quoted as it was asked, like agreed: not checked for plain English.
+    request: r.str(o, "request", "intent", { required: true, max: REQUEST_MAX }),
+    link: r.str(o, "link", "intent", { max: 500 }) || null,
+    media: im,
+    why: r.plain(o, "why", "intent", { required: true, max: SHORT_MAX }),
+    context: r.str(o, "context", "intent", { max: CONTEXT_MAX }),
+  };
+}
+
+function readCriteria(r: Reader, raw: Obj): ManifestCriterion[] {
+  const criteria = r.list(raw, "acceptance_criteria").map((o, i) => {
+    const path = `acceptance_criteria[${i}]`;
+    r.known(o, path, ["id", "what"]);
+    return { id: r.id(o, path, "c", i), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
+  });
+  if (!criteria.length && !r.issues.some((i) => i.path === "acceptance_criteria"))
+    r.fail("acceptance_criteria", "needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done");
+  return criteria;
+}
+
+/** What must keep working. Evidence names criteria and invariants alike, so their ids must differ. */
+function readInvariants(r: Reader, raw: Obj, criteria: ManifestCriterion[]): ManifestInvariant[] {
+  const taken = new Set(criteria.map((c) => c.id));
+  const invariants = r.requiredList(raw, "invariants", "each behaviour the change must not break, or an empty list when there is none").map((o, i) => {
+    const path = `invariants[${i}]`;
+    r.known(o, path, ["id", "what", "why"]);
+    return {
+      id: r.id(o, path, "i", i, taken),
+      what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
+      why: r.plain(o, "why", path, { max: LINE_MAX }) || null,
+    };
+  });
+  invariants.forEach((x, i) => {
+    if (taken.has(x.id)) r.fail(`invariants[${i}].id`, `"${x.id}" is also an acceptance criterion's id: evidence names them in proves`);
+  });
+  return invariants;
+}
+
+function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
+  return r.requiredList(raw, "decisions", "each choice that shaped the change, with why, or an empty list when there is none").map((o, i) => {
+    const path = `decisions[${i}]`;
+    r.known(o, path, ["id", "what", "why", "agreed", "departs"]);
+    return {
+      id: r.id(o, path, "d", i),
+      what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
+      why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
+      // The requester's words or a link, quoted as they are: not checked for plain English.
+      agreed: r.str(o, "agreed", path, { max: AGREED_MAX }) || null,
+      departs: r.bool(o, "departs", path),
+    };
+  });
+}
+
+/** Acceptance records these from its runs: the owner gives none of them. */
+const RUN_FIELDS = ["output", "result", "media"];
+
+/** What proves it works; each acceptance criterion and invariant needs evidence that names it. */
+function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invariants: ManifestInvariant[]): ManifestEvidence[] {
+  const provable = new Set([...criteria, ...invariants].map((x) => x.id));
+  const evidence = r.list(raw, "evidence").map((o, i) => {
+    const path = `evidence[${i}]`;
+    for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: Acceptance runs the evidence and records what it shows");
+    r.known(o, path, ["id", "proves", "how", "expect", "files"], RUN_FIELDS);
+    const proves = [...new Set(r.strings(o, "proves", path))];
+    if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");
+    for (const id of proves) if (!provable.has(id)) r.fail(`${path}.proves`, `no acceptance criterion or invariant has the id "${id}"`);
+    return {
+      id: r.id(o, path, "e", i),
+      proves,
+      how: r.str(o, "how", path, { required: true, max: HOW_MAX }),
+      expect: r.plain(o, "expect", path, { required: true, max: LINE_MAX, files: false }),
+      files: r.strings(o, "files", path),
+    };
+  });
+  const proven = new Set(evidence.flatMap((x) => x.proves));
+  criteria.forEach((c, i) => {
+    if (!proven.has(c.id)) r.fail(`acceptance_criteria[${i}]`, `"${c.id}" is proved by no evidence: add evidence whose proves names it`);
+  });
+  invariants.forEach((x, i) => {
+    if (!proven.has(x.id)) r.fail(`invariants[${i}]`, `"${x.id}" is proved by no evidence: add evidence whose proves names it, an existing test will do`);
+  });
+  return evidence;
+}
 
 /** Checks a manifest written by hand or by an agent; returns it normalised, or the list of what is wrong. */
 export function validateManifest(raw: unknown): { manifest: Manifest | null; issues: ManifestIssue[] } {
@@ -175,82 +288,11 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       if (v && !MEDIA_EXT.includes(extOf(v))) r.fail(`${path}.${k}`, `must be one of: ${MEDIA_EXT.join(", ")}`);
     return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
   });
-  let intent: ManifestIntent = { request: "", link: null, media: null, why: "", context: "" };
-  const intentFields = Object.keys(intent);
-  if (isObj(raw.intent)) {
-    const o = raw.intent;
-    for (const k of Object.keys(o)) if (!intentFields.includes(k)) r.fail(`intent.${k}`, `unknown field (known: ${intentFields.join(", ")})`);
-    const im = r.str(o, "media", "intent") || null;
-    if (im && !media.some((x) => x.id === im)) r.fail("intent.media", `no media has the id "${im}"`);
-    intent = {
-      // Quoted as it was asked, like agreed: not checked for plain English.
-      request: r.str(o, "request", "intent", { required: true, max: REQUEST_MAX }),
-      link: r.str(o, "link", "intent", { max: 500 }) || null,
-      media: im,
-      why: r.plain(o, "why", "intent", { required: true, max: SHORT_MAX }),
-      context: r.str(o, "context", "intent", { max: CONTEXT_MAX }),
-    };
-  } else if (raw.intent !== undefined && raw.intent !== null) r.fail("intent", `must be { ${intentFields.join(", ")} }`);
-  else r.fail("intent", "is required: { request, why }, the request the change answers, as it was made, and the problem it solves");
-
-  const acceptanceCriteria: AcceptanceCriterion[] = r.list(raw, "acceptance_criteria").map((o, i) => {
-    const path = `acceptance_criteria[${i}]`;
-    return { id: r.id(o, path, "c", i), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
-  });
-  if (!acceptanceCriteria.length && !r.issues.some((i) => i.path === "acceptance_criteria"))
-    r.fail("acceptance_criteria", "needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done");
-
-  // Stated even when empty, like the decisions: the owner says what must keep working.
-  if (raw.invariants === undefined || raw.invariants === null) r.fail("invariants", "is required: each behaviour the change must not break, or an empty list when there is none");
-  const invariants: ManifestInvariant[] = r.list(raw, "invariants").map((o, i) => {
-    const path = `invariants[${i}]`;
-    return {
-      id: r.id(o, path, "i", i),
-      what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
-      why: r.plain(o, "why", path, { max: LINE_MAX }) || null,
-    };
-  });
-  invariants.forEach((x, i) => {
-    if (acceptanceCriteria.some((c) => c.id === x.id)) r.fail(`invariants[${i}].id`, `"${x.id}" is also an acceptance criterion's id: evidence names them in proves`);
-  });
-
-  // Stated even when empty: the owner says the change does what was asked as asked, or how not.
-  if (raw.decisions === undefined || raw.decisions === null) r.fail("decisions", "is required: each choice that shaped the change, with why, or an empty list when there is none");
-  const decisions: ManifestDecision[] = r.list(raw, "decisions").map((o, i) => {
-    const path = `decisions[${i}]`;
-    return {
-      id: r.id(o, path, "d", i),
-      what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
-      why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
-      // The requester's words or a link, quoted as they are: not checked for plain English.
-      agreed: r.str(o, "agreed", path, { max: AGREED_MAX }) || null,
-      departs: r.bool(o, "departs", path),
-    };
-  });
-
-  // What proves it works: Acceptance runs each item, the owner gives no output.
-  const provable = new Set([...acceptanceCriteria, ...invariants].map((x) => x.id));
-  const evidence: ManifestEvidence[] = r.list(raw, "evidence").map((o, i) => {
-    const path = `evidence[${i}]`;
-    for (const k of ["output", "result", "media"]) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: Acceptance runs the evidence and records what it shows");
-    const proves = [...new Set(r.strings(o, "proves", path))];
-    if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");
-    for (const id of proves) if (!provable.has(id)) r.fail(`${path}.proves`, `no acceptance criterion or invariant has the id "${id}"`);
-    return {
-      id: r.id(o, path, "e", i),
-      proves,
-      how: r.str(o, "how", path, { required: true, max: HOW_MAX }),
-      expect: r.plain(o, "expect", path, { required: true, max: LINE_MAX, files: false }),
-      files: r.strings(o, "files", path),
-    };
-  });
-  const proven = new Set(evidence.flatMap((x) => x.proves));
-  acceptanceCriteria.forEach((c, i) => {
-    if (!proven.has(c.id)) r.fail(`acceptance_criteria[${i}]`, `"${c.id}" is proved by no evidence: add evidence whose proves names it`);
-  });
-  invariants.forEach((x, i) => {
-    if (!proven.has(x.id)) r.fail(`invariants[${i}]`, `"${x.id}" is proved by no evidence: add evidence whose proves names it, an existing test will do`);
-  });
+  const intent = readIntent(r, raw, media);
+  const acceptanceCriteria = readCriteria(r, raw);
+  const invariants = readInvariants(r, raw, acceptanceCriteria);
+  const decisions = readDecisions(r, raw);
+  const evidence = readEvidence(r, raw, acceptanceCriteria, invariants);
   const diagrams: ManifestDiagram[] = r.list(raw, "diagrams").map((o, i) => {
     const path = `diagrams[${i}]`;
     const kind = r.oneOf(o, "kind", path, DIAGRAM_KINDS, "data")!;
@@ -266,8 +308,8 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
         status: r.oneOf(n, "status", np, STATUS, "unchanged")!,
         note: r.str(n, "note", np, { max: 200 }),
         type: kind === "flow" ? r.oneOf(n, "type", np, FLOW_NODES, "step") : null,
-        initial: kind === "states" && r.bool(n, "initial"),
-        final: kind === "states" && r.bool(n, "final"),
+        initial: kind === "states" && r.bool(n, "initial", np),
+        final: kind === "states" && r.bool(n, "final", np),
       };
     });
     if (!nodes.length) r.fail(`${path}.nodes`, "needs at least one node");
@@ -329,12 +371,29 @@ export function judgingCriteria(item: string, criteria: CriterionId[], defs: Cri
 
 export const formatIssues = (issues: ManifestIssue[]) => issues.map((i) => `  - ${i.path || "(root)"}: ${i.message}`).join("\n");
 
+/** The acceptance criteria then the invariants, each with its item: what evidence proves. */
+export const provables = (m: Manifest) => [
+  ...m.acceptance_criteria.map((x) => ({ id: x.id, item: `acceptance_criterion:${x.id}`, what: x.what })),
+  ...m.invariants.map((x) => ({ id: x.id, item: `invariant:${x.id}`, what: x.what })),
+];
+
+/** The evidence items that prove an acceptance criterion or an invariant. */
+export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.evidence.filter((x) => x.proves.includes(id));
+
+/**
+ * Whether an acceptance criterion or an invariant holds, from the runs of its evidence: failed as
+ * soon as one of them failed, passed once one passed, else not run, else still waiting.
+ */
+export function proofOf(m: Manifest, id: string, runs: ReadonlyMap<string, Pick<EvidenceRun, "result">>): EvidenceRun["result"] | "waiting" {
+  const results = evidenceFor(m, id).map((x) => runs.get(x.id)?.result);
+  return results.includes("fail") ? "fail" : results.includes("pass") ? "pass" : results.includes("not_run") ? "not_run" : "waiting";
+}
+
 /** What Acceptance scores: each decision, whether the criteria cover the intent, each criterion, invariant and evidence item. */
 export const acceptanceItems = (m: Manifest) => [
   ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.what })),
   { item: "coverage:intent", title: "The acceptance criteria cover the intent" },
-  ...m.acceptance_criteria.map((c) => ({ item: `acceptance_criterion:${c.id}`, title: c.what })),
-  ...m.invariants.map((x) => ({ item: `invariant:${x.id}`, title: x.what })),
+  ...provables(m).map((x) => ({ item: x.item, title: x.what })),
   ...m.evidence.map((x) => ({ item: `evidence:${x.id}`, title: x.expect })),
 ];
 

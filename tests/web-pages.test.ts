@@ -256,10 +256,12 @@ describe("the Request tab", () => {
     expect(html).toContain('<span class="lk">Context</span><div>About 300 comments a week.</div>');
     expect(html).toContain("Acceptance · not run yet");
     // A decision that departs from the intent is marked; the others are not.
-    expect(html).toMatch(/data-item="decision:order">\s*<summary><b>Comments are listed oldest first<\/b><span class="tag warn">departs from the request<\/span><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
+    expect(html).toMatch(/data-item="decision:order">\s*<summary><b>Comments are listed oldest first<\/b><span class="tag warn">departs from the intent<\/span><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
     expect(html).toMatch(/<b>Comments go in the existing database<\/b><\/summary>/);
     // Each criterion and invariant shows the evidence that proves it, with its run.
-    expect(html).toMatch(/data-item="invariant:anon">.*?<span class="lk">Why<\/span><div>Most readers never sign in\.<\/div><\/div><div class="proofs"><div class="proof"><div class="proof-h"><span class="st claimed">not run yet<\/span><span class="mut">Evidence<\/span><b>The comment under the text<\/b>/s);
+    expect(html).toMatch(/data-item="invariant:anon">.*?<span class="lk">Why<\/span><div>Most readers never sign in\.<\/div><\/div><div class="proofs"><div class="proof"><div class="proof-h"><span class="st claimed">not run yet<\/span><span class="mut">Evidence<\/span><a href="#request" data-goto="evidence-page"><b>The comment under the text<\/b><\/a>/s);
+    // It leads to that evidence item, further down the tab.
+    expect(html).toContain('<div class="proof" id="evidence-page">');
     expect(html).toContain('<pre class="how">npm run dev\nopen /articles/1</pre>');
     expect(html).toContain('<span class="lk">Proves</span><span>A reader comments under an article<br>A reader who is not signed in still sees the article</span>');
     expect(html.match(/<span class="st claimed">not run yet<\/span>/g)).toHaveLength(5);
@@ -271,7 +273,7 @@ describe("the Request tab", () => {
     const agreed = { ...manifest, decisions: [{ ...manifest.decisions[0]!, agreed: "Fine by me, on the ticket" }] };
     expect(requestHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
     const left = requestHTML(page({ summary: [{ criterion: "acceptance", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
-    expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the request</span><span class="tag warn">to confirm by you</span>');
+    expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the intent</span><span class="tag warn">to confirm by you</span>');
   });
 
   it("shows what Acceptance saw running each evidence item once, its result under the criteria it proves, and says what to fix where it is not 10", () => {
@@ -283,7 +285,7 @@ describe("the Request tab", () => {
     // Its output and screenshots once, in the evidence section; its result under the criterion it proves too.
     expect(html.match(/<pre class="out">Expected 400, received 201<\/pre>/g)).toHaveLength(1);
     expect(html.match(/<img src="files\/a1-run-1-page\.png"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-item="acceptance_criterion:empty".*?<span class="tag bad">✗ failed<\/span><span class="mut">Evidence<\/span><b>The test passes<\/b><\/div><\/div><\/div>/s);
+    expect(html).toMatch(/data-item="acceptance_criterion:empty".*?<span class="tag bad">✗ failed<\/span><span class="mut">Evidence<\/span><a href="#request" data-goto="evidence-empty"><b>The test passes<\/b><\/a><\/div><\/div><\/div>/s);
     // Below 10 the note is read under the item, and in the intent for the coverage.
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
     expect(html).toContain('<div class="vnote">An empty comment is saved.</div>');

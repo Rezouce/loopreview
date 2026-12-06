@@ -330,7 +330,8 @@ takes any id.
   file the commit of its lines does not hold (a renamed file goes by its name in that commit), and
   says what is wrong.
 - Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
-  page, which shows them under each evidence item and the criteria it proves.
+  page, which shows them once, under their evidence item; each criterion it proves shows only
+  whether it passed, with a link to it.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
   versioned): the spec with the manifest and the agents, its files, the parts, the prompt and the

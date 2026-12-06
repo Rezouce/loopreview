@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { changesLineOf, placeCovers, pointWhere } from "./places.ts";
-import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type EvidenceRun, type Manifest, type ManifestEvidence } from "./model.ts";
+import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type EvidenceRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
 export const FINDING_MAX = MAX_SCORE - 1;
@@ -77,18 +77,6 @@ export const acceptanceAgents = (e: Evaluation) => e.agents.filter((a) => a.crit
 /** Acceptance's run of each evidence item: its own, or the one carried from the previous round on the same commit. */
 export const acceptanceRuns = (e: Evaluation): Map<string, EvidenceRun> =>
   new Map([...(e.carried ?? []), ...acceptanceAgents(e).flatMap((a) => a.result?.runs ?? [])].map((r) => [r.evidence, r] as const));
-
-/** The evidence items that prove an acceptance criterion or an invariant. */
-export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.evidence.filter((x) => x.proves.includes(id));
-
-/**
- * Whether an acceptance criterion or an invariant holds, from the runs of its evidence: failed as
- * soon as one of them failed, passed once one passed, else not run, else still waiting.
- */
-export function proofOf(m: Manifest, id: string, runs: ReadonlyMap<string, Pick<EvidenceRun, "result">>): EvidenceRun["result"] | "waiting" {
-  const results = evidenceFor(m, id).map((x) => runs.get(x.id)?.result);
-  return results.includes("fail") ? "fail" : results.includes("pass") ? "pass" : results.includes("not_run") ? "not_run" : "waiting";
-}
 
 /** The departing decisions Acceptance left to the user: their reason rests on an agreement it could not check. */
 export const unconfirmed = (e: Evaluation): Set<string> => new Set(acceptanceAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
