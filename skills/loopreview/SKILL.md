@@ -20,9 +20,9 @@ It goes in rounds:
 - **Then the detailed review is an analysis** (steps 4 to 6), once the user says Acceptance is
   fine. You fix nothing: the user may want a review of a branch they are not responsible for.
   Stop after its result.
-- **A next round only when the user asks for one** (step 7): you answer every point the previous
-  round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
-  reviewers judge the answers and the code again. Then you show the result and stop again,
+- **A next round of the detailed review only when the user asks for one** (step 7): you answer
+  every point the previous round left (fix it, or dispute it with a reason), record each answer in
+  the manifest, and the reviewers judge the answers and the code again. Then you show the result and stop again,
   unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
   (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
@@ -136,7 +136,7 @@ and run Acceptance again. After each round, write the user one line, not a quest
 Stop at the first of these:
 
 - Acceptance scores 10;
-- 3 rounds in a row bring no progress: none of the last two beats the best score so far. With
+- 3 rounds in a row bring no progress: none of the last two beats the best score reached before them. With
   7, 8, 7 you go on (round 2 beat 7); with 7, 8, 7, 8 or 7, 7, 7 you stop;
 - an item is one the user must decide, because of what fixing it would cause: dropping or
   changing part of what was asked, choosing between two readings of the request, deleting or
@@ -285,7 +285,11 @@ run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the n
 its points. Its reviewers do not get the rounds before it; the points the user closed stay
 closed.
 
-## 7. A next round, when the user asks for one
+## 7. A next round
+
+A next round runs when the user asks for one, or on your own while Acceptance iterates
+(step 3). In that loop, the round has Acceptance alone, and you show only the one-line progress
+between rounds, not the result of step 6.
 
 1. **The agents.** Acceptance runs first again, with the same agent (step 3). When your harness
    can send a new message to the previous round's Acceptance subagent (Claude Code: `SendMessage`
@@ -319,7 +323,8 @@ closed.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
+6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6);
+   in Acceptance's loop, run Acceptance alone and go on as step 3 says.
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
