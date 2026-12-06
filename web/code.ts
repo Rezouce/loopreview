@@ -86,11 +86,11 @@ function line(l: DiffLine, path: string, score: number | null, hit = false, good
   return `<div class="ln ${cls}${l.t !== " " && score !== null ? " scored" : ""}"${tint}><span class="no">${l.o ?? ""}</span><span class="no">${l.n ?? ""}</span><span class="sg">${l.t === " " ? "" : l.t}</span><span class="tx">${hl(l.text, path, null) || " "}</span></div>`;
 }
 
-/** The minimum a file's score is coloured against, in its heading and in the file list alike. */
-export const fileGood = (f: Scored) => goodOf(f.score, [...f.fileLevelPoints, ...f.parts.flatMap((p) => p.loweredBy)]);
+/** The minimum a file's score is coloured against, in its heading and in the file list alike: that of its worst point under the lens. */
+export const fileGood = (f: Scored, lens: Lens) => goodOf(f.score, [...f.fileLevelPoints, ...f.parts.flatMap((p) => p.loweredBy)].filter((x) => inLens(x, lens)));
 
 export function fileHTML(f: Scored, o: CodeOptions, criteria: string[], open: Set<string>, focus: Focus | null = null): string {
-  const head = `<div class="file-h"><span class="file-badge">${showsScore(f) ? badge(f.score, "", undefined, fileGood(f)) : ""}</span><b class="mono path">${esc(f.file.path)}</b>
+  const head = `<div class="file-h"><span class="file-badge">${showsScore(f) ? badge(f.score, "", undefined, fileGood(f, o.lens)) : ""}</span><b class="mono path">${esc(f.file.path)}</b>
     ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span>
     <button class="btn sm ghost" data-act="hide-file" data-path="${esc(f.file.path)}" title="Hide this file">Hide</button></div>`;
   const fileFindings = f.fileLevelPoints.length ? `<div class="part-f file-f">${f.fileLevelPoints.map((x) => findingBox(x, focus)).join("")}</div>` : "";
@@ -199,7 +199,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
       .map(
         (f) => `<label class="nav-f${shownSet.has(f.index) ? "" : " off"}">
           <input type="checkbox" data-act="show-file" data-path="${esc(f.file.path)}"${shownSet.has(f.index) ? " checked" : ""} aria-label="Show ${esc(f.file.path)}">
-          ${showsScore(f) ? badge(f.score, "s", undefined, fileGood(f)) : `<span class="sc s skip">·</span>`}
+          ${showsScore(f) ? badge(f.score, "s", undefined, fileGood(f, o.lens)) : `<span class="sc s skip">·</span>`}
           <a href="#" class="nav-p" data-act="goto-file" data-file="${f.index}" title="${esc(f.file.path)}">${esc(f.file.path)}</a></label>`,
       )
       .join("");

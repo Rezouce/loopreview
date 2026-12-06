@@ -54,8 +54,11 @@ describe("the Code tab", () => {
     expect(folded(blocking)).toEqual(["P1"]);
     expect(blocking).toContain('<div class="part" id="part-P2" style="--h:45">');
     // The file list colours the file's score as its heading does.
-    expect(fileGood({ ...fileScoredByItsWorstPoints([finding({ lineStart: 20, score: 4, minimum: 10 })]), score: 4 })).toBe(10);
-    expect(fileGood(fileScoredByItsWorstPoints())).toBeUndefined();
+    const twoAt4 = { ...fileScoredByItsWorstPoints([finding({ lineStart: 20, score: 4, minimum: 8 }), finding({ id: "1.a1.2", criterion: "security", lineStart: 21, score: 4, minimum: 10 })]), score: 4 };
+    expect(fileGood(twoAt4, ALL_CRITERIA)).toBe(10);
+    // Under a lens, only its criterion's points count.
+    expect(fileGood(twoAt4, "bugs")).toBe(8);
+    expect(fileGood(fileScoredByItsWorstPoints(), ALL_CRITERIA)).toBeUndefined();
   });
 
   it("shows a finding under the last line it points at, and one with no line under its part", () => {
