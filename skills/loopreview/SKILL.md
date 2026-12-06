@@ -294,8 +294,8 @@ closed.
 ## 7. A next round
 
 A next round runs when the user asks for one, or on your own while Acceptance iterates
-(step 3). In that loop, the round has Acceptance alone, and you show only the one-line progress
-between rounds, not the result of step 6.
+(step 3). In that loop, the round has Acceptance alone, and you send neither the page's link nor
+the result of step 6 between rounds: only the one-line progress, until the loop stops.
 
 1. **The agents.** Acceptance runs first again, with the same agent (step 3). When your harness
    can send a new message to the previous round's Acceptance subagent (Claude Code: `SendMessage`
@@ -329,8 +329,8 @@ between rounds, not the result of step 6.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6);
-   in Acceptance's loop, run Acceptance alone and go on as step 3 says.
+6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result
+   (step 6), unless the round is part of Acceptance's loop (above).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 

@@ -297,7 +297,7 @@ export interface EvaluationSpec {
   responses?: OwnerResponse[];
   /** The contestations of earlier rounds the user did not refuse: closed for good. */
   settled?: SettledPoint[];
-  /** A fresh analysis: a new round 1 that answers no earlier round, and leaves them behind. */
+  /** A fresh start: a new round 1 that answers no earlier round, and leaves them behind. */
   fresh?: boolean;
   /** Acceptance's passing runs of the previous round, on this same commit, of verifications unchanged since: not run again. */
   carried?: VerificationRun[];

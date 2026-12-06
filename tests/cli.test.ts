@@ -73,7 +73,8 @@ describe("lr", () => {
     expect(judged).toContain("Acceptance: 10/10\n");
     expect(judged).toContain("  6/10  The verifications cover the request [coverage:request]\n        Checked coverage request.\n");
     expect(judged).toContain("  6/10  f of 2 gives 4 (passed) [verification:doubles]\n        Checked verification doubles.\n");
-    expect(judged).toContain("No detailed review yet: once the user says Acceptance is fine");
+    expect(judged).toContain("No detailed review yet: in a review, run next rounds of Acceptance alone");
+    expect(judged).toContain("Once the user says Acceptance is fine");
     expect((await lr("config", "acceptance", "--unset")).out).toContain("no default agent any more");
 
     const brief = await lr("brief", "1", "--agent", "claude:opus@max=bugs", "--agent", "codex=security");

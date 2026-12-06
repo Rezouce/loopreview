@@ -127,7 +127,7 @@ export function resolveRound(prev: Evaluation | null, m: Manifest, where: Where,
     if (m.responses.length || m.declined.length || m.accepted.length)
       throw new LrError(
         fresh
-          ? "A fresh analysis answers no earlier round: remove responses, declined and accepted from the manifest."
+          ? "A fresh start answers no earlier round: remove responses, declined and accepted from the manifest."
           : "This is the first round of this branch: there is no earlier point to respond to. Remove responses, declined and accepted from the manifest.",
       );
     return { previous: null, responses: [], settled: prev?.settled ?? [] };
