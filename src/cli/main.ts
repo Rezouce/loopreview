@@ -38,10 +38,10 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the request, the deviations and the
       verifications. Then run Acceptance, which judges the deviations, checks that the
-      verifications cover the request and runs them (lr brief --acceptance). In a review, iterate
-      on it alone until it scores 10; in an analysis, run it once and fix nothing. Once the user
-      says it is fine, ask which of the criteria to evaluate and with which agents. It prints the
-      criteria (see lr criteria).
+      verifications cover the request and runs them (lr brief --acceptance). In a review, before
+      the detailed review, iterate on it alone until it scores 10; in an analysis, run it once and
+      fix nothing. Once the user says it is fine, ask which of the criteria to evaluate and with
+      which agents. It prints the criteria (see lr criteria).
         --manifest     required: the request, the deviations from it and how to verify the
                        change, as JSON (see lr help manifest)
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
