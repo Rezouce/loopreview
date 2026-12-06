@@ -176,7 +176,8 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
 - The criteria are those `lr prepare` printed under "ask for each criterion", every one of them,
   numbered from 1 in the `code` column only: they come from the user's criteria files
   (`lr criteria` lists them again), so they may not be LoopReview's own. Write a `|` in a
-  criterion's name as `\|`, so that it does not split the row.
+  criterion's name as `\|`, so that it does not split the row. When two criteria have the same
+  name, add each one's id in brackets (`Compatibility (compat-api)`).
 - `code` is your recommendation for the row, written as the user would answer it: the
   criterion's number, the model's code, then `!` when the criterion gets an agent of its own.
 - `model` is the agent you recommend, a model and a reasoning level, or `none` when you
@@ -210,7 +211,9 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
 - Recommend a dedicated agent by default. Recommend a shared one only for criteria that have
   little to judge in this change and look at the same thing (`quality` and `approach` on a small
   refactor, `docs` and `ux` on a change of a command's output): a shared agent costs less, and
-  looks less deep.
+  looks less deep. Every criterion without `!` on one code goes to that one agent: give one
+  code without `!` only to criteria that look at the same thing, and put a second pair on
+  another code or on `!`.
 - The user answers in codes, as in the `code` column, case ignored: groups separated by spaces
   or commas, each one or several criteria's numbers joined by `-`, then a model's code, then
   `!` as the legend says. `1-2B! 5C 6-7C` is: 1 and 2 on Sol high, each on its own agent; 5, 6
@@ -309,7 +312,8 @@ closed.
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. They are the previous round's reviewers, as they were: `lr show <previous
-   id>` ends with their `--agent` specs. Do not ask with the table of step 4: the user names a
+   id>` ends with their `--agent` specs; Acceptance's runs alone first, the others together
+   once it has handed in. Do not ask with the table of step 4: the user names a
    change in words when they want one ("bugs on Opus xhigh this time"), and may drop or add
    criteria. Leave out, and name with its reason, a criterion the fixes left with nothing to
    find (step 4), unless one of your responses is on one of its points: only its reviewer

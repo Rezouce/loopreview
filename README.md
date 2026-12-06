@@ -96,8 +96,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 When you ask for another round:
 
-1. You choose the reviewers again (the previous ones are proposed). You may settle a
-   contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
+1. The previous round's reviewers run again, as they were; to change one, say it in words ("bugs
+   on Opus xhigh this time"), or drop or add a criterion. You may settle a contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
 2. The owner answers every point the previous round left, whatever its score: each finding (by
    its id, such as `4.a2.3`), each Acceptance item below 10, each fix the reviewers did not
    accept, each dispute they disagreed with, each contestation you refused. It fixes the point
