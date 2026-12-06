@@ -169,7 +169,7 @@ answer.
 | Astra | M      | N    | O   | P     |
 | None  | Q      |      |     |       |
 
-`!`: the criterion on its own agent (dedicated). Without it, the criteria on the same model share one agent.
+`!`: the criterion on its own agent (dedicated). Without it, the criteria with the same model and level (the same code) share one agent.
 Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendation.
 ```
 
@@ -213,10 +213,9 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   looks less deep.
 - The user answers in codes, as in the `code` column, case ignored: groups separated by spaces
   or commas, each one or several criteria's numbers joined by `-`, then a model's code, then
-  `!` when each criterion of the group gets its own agent (dedicated). Without `!`, the criteria
-  on the same model share one agent. `1-2B! 5C 6-7C` is: 1 and 2 on Sol high, each on its own
-  agent; 5, 6 and 7 on Sol low, together on one agent. A criterion the answer does
-  not name keeps your recommendation. The user may also answer in words. Ask again only about
+  `!` as the legend says. `1-2B! 5C 6-7C` is: 1 and 2 on Sol high, each on its own agent; 5, 6
+  and 7 on Sol low, together on one agent. A criterion the answer does not name keeps your
+  recommendation. The user may also answer in words. Ask again only about
   what the answer leaves unclear. When every criterion ends on `none`, the review ends with
   Acceptance: run no `lr brief`, and tell the user no criterion is evaluated.
 
