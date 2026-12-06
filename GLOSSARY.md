@@ -70,7 +70,9 @@ _Avoid_: chunk, block, hunk (a hunk can hold several parts)
 
 **Score**:
 A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one overall per
-criterion and one per finding (0 to 9). A part scores its worst finding, or 10 when it has none.
+criterion and one per finding (0 to 9). A part scores its worst point there (a finding, or a fix the reviewers did not
+accept, with its score of the round before), or 10 when it has none; a point whose lines span
+several parts lowers each of them.
 Where several scores meet, the lowest counts.
 
 **Finding**:

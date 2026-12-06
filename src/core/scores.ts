@@ -1,6 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { fileOf, lineNumberIn } from "./places.ts";
+import { fileOf, lineNumberIn, partsAt, pointWhere } from "./places.ts";
+import { changed } from "./parts.ts";
 import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type EvalFile, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
@@ -15,12 +16,12 @@ export const ALL_CRITERIA = "*";
 export type Lens = CriterionId | typeof ALL_CRITERIA;
 
 export interface CriterionScore {
-  agent: string;
   criterion: CriterionId;
   score: number;
 }
 
 export interface Note extends CriterionScore {
+  agent: string;
   note: string;
 }
 
@@ -48,24 +49,18 @@ function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: 
 
 const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
 
-/** Each part's score, by reviewer and criterion, from the points the code holds. */
-export function partScores(e: Evaluation, partIds: string[]): Map<string, CriterionScore[]> {
-  const worst = worstByPart(codePoints(e));
-  const nothingFoundScoresMax = (agent: string, criterion: CriterionId, part: string) => worst.get(partKey(agent, criterion, part)) ?? MAX_SCORE;
-  const finished = reviewers(e).filter(done);
-  return new Map(partIds.map((id) => [id, finished.flatMap((a) => a.criteria.map((criterion) => ({ agent: a.id, criterion, score: nothingFoundScoresMax(a.id, criterion, id) })))]));
+/** The points that lower each part, by part id: a point whose lines span several parts lowers each of them. */
+export function pointsByPart<P extends Finding>(files: EvalFile[], points: P[]): Map<string, P[]> {
+  const res = new Map<string, P[]>();
+  for (const p of points) for (const id of partsAt(files, p)) res.set(id, [...(res.get(id) ?? []), p]);
+  return res;
 }
 
-const partKey = (agent: string, criterion: CriterionId, part: string) => `${agent} ${criterion} ${part}`;
-
-function worstByPart(points: FindingRef[]): Map<string, number> {
-  const worst = new Map<string, number>();
-  for (const p of points) {
-    if (!p.part) continue;
-    const key = partKey(p.agent, p.criterion, p.part);
-    worst.set(key, Math.min(worst.get(key) ?? MAX_SCORE, p.score));
-  }
-  return worst;
+/** Each part's score per criterion the finished reviewers scored: its worst point, else 10. */
+export function partScores(e: Evaluation, byPart: Map<string, Finding[]>, partIds: string[]): Map<string, CriterionScore[]> {
+  const criteria = [...new Set(reviewers(e).filter(done).flatMap((a) => a.criteria))];
+  const worst = (id: string, criterion: CriterionId) => lowest((byPart.get(id) ?? []).filter((p) => p.criterion === criterion).map((p) => p.score)) ?? MAX_SCORE;
+  return new Map(partIds.map((id) => [id, criteria.map((criterion) => ({ criterion, score: worst(id, criterion) }))]));
 }
 
 /** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
@@ -120,48 +115,42 @@ export function partScore(scores: CriterionScore[] | undefined, lens: Lens): num
   return lowest((scores ?? []).filter((n) => inLens(n, lens)).map((n) => n.score));
 }
 
-/** This line of the part, numbered in the version a finding's lines count in, with the finding's range; null when it names no line of the part. */
-function findingLine(f: Finding, part: Part, line: DiffLine): { at: number; start: number; end: number } | null {
-  if (f.part !== part.id || f.lineStart === null || !f.version) return null;
+function lineNumberAndRange(f: Finding, line: DiffLine): { at: number; start: number; end: number } | null {
+  if (f.lineStart === null || !f.version) return null;
   const at = lineNumberIn(line, f.version);
   return at === null ? null : { at, start: f.lineStart, end: f.lineEnd ?? f.lineStart };
 }
 
-/** Whether a finding points at this line of the part. */
-export function findingCovers(f: Finding, part: Part, line: DiffLine): boolean {
-  const l = findingLine(f, part, line);
+/** Whether a finding that lowers this line's part points at the line. */
+export function findingCovers(f: Finding, line: DiffLine): boolean {
+  const l = lineNumberAndRange(f, line);
   return !!l && l.at >= l.start && l.at <= l.end;
 }
 
 /** Whether this line is the last one a finding points at: the Code page shows the finding under it. */
-export function findingEndsOn(f: Finding, part: Part, line: DiffLine): boolean {
-  const l = findingLine(f, part, line);
+export function findingEndsOn(f: Finding, line: DiffLine): boolean {
+  const l = lineNumberAndRange(f, line);
   return !!l && l.at === l.end;
 }
 
-export const shownInCode = (p: Finding, files: EvalFile[]) => !!p.part || !!fileOf(files, p);
-
-/** The file of the diff that shows a point: the one holding its part, else the one it names. */
-export const pointFile = (files: EvalFile[], p: Finding): EvalFile | undefined =>
-  p.part ? files.find((f) => f.parts.some((x) => x.id === p.part)) : fileOf(files, p);
+export const shownInCode = (p: Finding, files: EvalFile[]) => !!fileOf(files, p);
 
 /** A point on a file outside its parts has no line to sit under: the Code tab shows it at the top of the file. */
 export const filePoints = <P extends Finding>(points: P[], file: EvalFile, files: EvalFile[], lens: Lens): P[] =>
   points.filter((p) => !p.part && fileOf(files, p) === file && inLens(p, lens));
 
-/** The refusal that says where a problem still is: the first not-fixed verdict that gives a place. */
-export const refusalPlace = (vs: VerdictRef[]) => vs.find((v) => v.verdict === "not_fixed" && v.place);
+export const firstLocatedRefusal = (vs: VerdictRef[]) => vs.find((v) => v.verdict === "not_fixed" && v.place);
 
 /** The score of a part's changed lines before the points on some of them: the worst point of the part on none of its changed lines, else 10. */
-export function partBackground(scored: number | null, part: Part, points: FindingRef[]): number | null {
+export function partBackground(scored: number | null, part: Part, points: Finding[]): number | null {
   if (scored === null) return null;
-  const onNoChangedLine = points.filter((p) => !part.lines.some((l) => l.t !== " " && findingCovers(p, part, l)));
+  const onNoChangedLine = points.filter((p) => !part.lines.some((l) => changed(l) && findingCovers(p, l)));
   return lowest([MAX_SCORE, ...onNoChangedLine.map((p) => p.score)]);
 }
 
-/** A line's score: its part's, lowered by the findings that point at it. */
-export function lineScore(base: number | null, part: Part, line: DiffLine, found: FindingRef[], lens: Lens): number | null {
-  const hits = found.filter((f) => inLens(f, lens) && findingCovers(f, part, line)).map((f) => f.score);
+/** A line's score: its part's, lowered by the findings on its part that point at it. */
+export function lineScore(base: number | null, line: DiffLine, found: Finding[], lens: Lens): number | null {
+  const hits = found.filter((f) => inLens(f, lens) && findingCovers(f, line)).map((f) => f.score);
   return lowest([...(base === null ? [] : [base]), ...hits]);
 }
 
@@ -240,13 +229,12 @@ export function notFixedPoints(e: Evaluation): ReviewPoint[] {
     if (!v.length) return [];
     const p = r.point;
     const note = v.map((x) => x.note).filter(Boolean).join(" ");
-    const placed = refusalPlace(v);
+    const placed = firstLocatedRefusal(v);
     const place = placed?.place ?? { path: null, lineStart: null, lineEnd: null, version: null, part: null };
-    return [{ agent: (placed ?? v[0]!).agent, id: r.finding, ...place, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: "", notFixed: { where: p.where, note } }];
+    return [{ agent: (placed ?? v[0]!).agent, id: r.finding, ...place, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: "", notFixed: { where: pointWhere(p), note } }];
   });
 }
 
-/** What the code holds: this round's findings, and the problems its reviewers say a fix left. */
 export const codePoints = (e: Evaluation): ReviewPoint[] => [...findings(e), ...notFixedPoints(e)];
 
 export function reviewPoints(e: Evaluation): ReviewPoints {

@@ -36,7 +36,7 @@ describe("rounds", () => {
 
     const second = round([{ finding: found, status: "disputed", text: "Doubling is the task." }]);
     expect(second.previous).toBe(first.id);
-    expect(second.responses).toMatchObject([{ finding: found, status: "disputed", contest: "C1", reason: "finding", point: { title: "Wrong factor", where: "src/a.ts:4", commit: first.headSha } }]);
+    expect(second.responses).toMatchObject([{ finding: found, status: "disputed", contest: "C1", reason: "finding", point: { title: "Wrong factor", path: "src/a.ts", lineStart: 4, commit: first.headSha } }]);
 
     // Its reviewer judges the response, and cannot hand in without a verdict.
     const [r] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
@@ -230,7 +230,7 @@ describe("rounds", () => {
       [2, found, "fixed", ["fixed"]],
       [2, "coverage:request", "fixed", ["fixed"]],
     ]);
-    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", where: "src/a.ts:4", commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", path: "src/a.ts", lineStart: 4, commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
 
     const out = await show(third.id);
     expect(out).toContain("\nFixed over the rounds, newest first:\n");
@@ -361,7 +361,7 @@ describe("rounds", () => {
 });
 
 describe("the points fixed over the rounds", () => {
-  const point = (id: string) => ({ id, evaluation: 1, criterion: "bugs" as const, score: 5, title: id, detail: "", where: "whole change" });
+  const point = (id: string) => ({ id, evaluation: 1, criterion: "bugs" as const, score: 5, title: id, detail: "", path: null, lineStart: null, lineEnd: null, version: null });
   const otherFix = (id: string, contest: string) => ({ finding: id, status: "other_fix" as const, text: "Done another way.", point: point(id), contest, reason: "finding" as const });
   const judged = (verdict: "fixed" | "not_fixed", ...ids: string[]) =>
     [{ id: "a1", status: "done", criteria: ["bugs"], result: { verdicts: ids.map((finding) => ({ finding, criterion: "bugs", verdict, note: "" })) } }];

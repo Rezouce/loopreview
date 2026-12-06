@@ -468,11 +468,11 @@ ${formatIssues(issues)}`);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const missing = [
+    const issues = [
       ...resultIssues(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification)),
       ...this.unknownFileIssues(e, result),
     ];
-    if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
+    if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {
       writeJson(this.agentFile(id, agent), { status: "done", submittedAt: new Date().toISOString(), result } satisfies AgentRun, true);
@@ -497,7 +497,7 @@ ${formatIssues(issues)}`);
       const key = `${sha}:${path}`;
       const cached = known.get(key);
       if (cached !== undefined) return cached;
-      const held = g.hasFileAt(this.root, sha, path);
+      const held = g.hasFileOrSubmoduleAt(this.root, sha, path);
       known.set(key, held);
       return held;
     };

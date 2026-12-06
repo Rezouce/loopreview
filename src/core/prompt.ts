@@ -24,7 +24,7 @@ import {
   LINE_VERSIONS,
 } from "./model.ts";
 import { citedPath, partAt } from "./places.ts";
-import { whereAt } from "./rounds.ts";
+import { placeWithCommit, pointLine } from "./rounds.ts";
 import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -81,7 +81,6 @@ function verificationFiles(v: ManifestVerification, at: (name: string) => string
   return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
 }
 
-/** The manifest as an agent reads it: every item with the id it scores it by, files as absolute paths. */
 export function renderManifest(m: Manifest, filesDir: string): string {
   const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
   const out: string[] = [];
@@ -118,9 +117,9 @@ export function renderManifest(m: Manifest, filesDir: string): string {
 export function renderChangedFiles(files: EvalFile[]): string {
   return files
     .map((f) => {
-      const what = f.status === "renamed" ? `renamed from ${f.oldPath}` : f.status;
-      const why = f.skipped === "deleted" ? "" : f.skipped ? `, ${f.skipped}` : "";
-      return `- ${f.path} (${what}${why}, +${f.additions} −${f.deletions})`;
+      const status = f.status === "renamed" ? `renamed from ${f.oldPath}` : f.status;
+      const skippedAs = f.skipped === "deleted" ? "" : f.skipped ? `, ${f.skipped}` : "";
+      return `- ${f.path} (${status}${skippedAs}, +${f.additions} −${f.deletions})`;
     })
     .join("\n");
 }
@@ -147,7 +146,7 @@ export function renderResponses(responses: OwnerResponse[]): string {
     .map((r) => {
       const p = r.point;
       return [
-        `- ${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${whereAt(p)})`,
+        `- ${pointLine(p)}`,
         ...(p.detail ? [`  The point: ${cut(p.detail, DETAIL_MAX)}`] : []),
         `  Open because: ${WHY_OPEN[r.reason]}.`,
         ...(r.objection ? [`  What the reviewers answered last:${block(cut(r.objection, DETAIL_MAX))}`] : []),
@@ -157,7 +156,7 @@ export function renderResponses(responses: OwnerResponse[]): string {
     .join("\n");
 }
 
-export const renderSettledPoints = (settled: SettledPoint[]) => settled.map((s) => `- [${s.point.criterion}] ${s.point.title} (${whereAt(s.point)})`).join("\n");
+export const renderSettledPoints = (settled: SettledPoint[]) => settled.map((s) => `- [${s.point.criterion}] ${s.point.title} (${placeWithCommit(s.point)})`).join("\n");
 
 export interface PromptOptions {
   /** Where the manifest's files are stored. */
@@ -249,7 +248,7 @@ function tasksSection(mine: OwnerResponse[]): string {
     "Your two tasks, in this order",
     `1. Check the owner's answer to each of your open points above, one verdict each in \`verdicts\`:
 ${indent(VERDICT_GUIDE, "   ")}
-2. Then, with the verdicts done, start over. ${HUNT} Your open points do not limit this hunt: a fix can break something else, and code that passed earlier rounds can still hide a problem. Do not report an open point again as a finding: its verdict covers it.`,
+2. Then, with the verdicts done, start over. ${HUNT} Do not report an open point again as a finding: its verdict covers it.`,
   );
 }
 
@@ -623,7 +622,11 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
       const why = unplain(x.note, NOTE_MAX);
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
-    for (const f of r.findings.filter((x) => x.criterion === c)) {
+    const found = r.findings.filter((x) => x.criterion === c);
+    const worstFound = Math.min(...found.map((f) => f.score));
+    for (const s of r.summary.filter((x) => x.criterion === c && x.score > worstFound))
+      out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding (${worstFound}): score it no higher than the problems you found allow`);
+    for (const f of found) {
       if (f.score > FINDING_MAX) out.push(`the ${c} finding "${f.title}" scores ${MAX_SCORE}: a finding is a problem, scored 0 to ${FINDING_MAX}; drop it when nothing is wrong`);
       out.push(...placeIssues(f, `the ${c} finding "${f.title}"`));
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
@@ -638,8 +641,8 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
       const why = unplain(v.note, NOTE_MAX);
       if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
       if (v.place) out.push(...placeIssues(v.place, `the ${c} verdict on ${v.finding}`));
-      const placed = responses.find((x) => x.finding === v.finding)?.point.where;
-      if (v.verdict === "not_fixed" && !v.place && placed && placed !== "whole change" && c !== ACCEPTANCE)
+      const point = responses.find((x) => x.finding === v.finding)?.point;
+      if (v.verdict === "not_fixed" && !v.place && point?.path)
         out.push(`the ${c} verdict on ${v.finding} does not say where the problem still is: give its file, and its lines and their version`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
@@ -687,7 +690,6 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
   });
 }
 
-/** What a place lacks for lr to put it on its lines. */
 function placeIssues(place: Place, what: string): string[] {
   if (place.lineStart === null) return [];
   return [
@@ -702,8 +704,8 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
   const r = raw as Record<string, unknown>;
   const isCrit = (c: unknown): c is CriterionId => typeof c === "string" && (criteria as string[]).includes(c);
   const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
-  const reviewsCode = criteria.some((c) => c !== ACCEPTANCE);
-  if (reviewsCode && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
+  const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
+  if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
   const placeOf = (x: Record<string, unknown>): Place => {
     const lineStart = int(x.line_start ?? x.lineStart);
     const lineEnd = lineStart === null ? null : Math.max(lineStart, int(x.line_end ?? x.lineEnd) ?? lineStart);
@@ -722,11 +724,11 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
   (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
     const f = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
     const score = f ? clampScore(f.score) : null;
-    const criterion = f && isCrit(f.criterion) && f.criterion !== ACCEPTANCE ? f.criterion : null;
+    const criterion = f && codeCriteria.includes(f.criterion as CriterionId) ? (f.criterion as CriterionId) : null;
     const why = !f
       ? ["it is no object"]
       : [
-          !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${criteria.filter((c) => c !== ACCEPTANCE).join(", ")})`,
+          !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
           score === null && "its score is no number",
           !str(f.title) && "it has no title",
         ].filter((w): w is string => !!w);

@@ -221,9 +221,12 @@ export interface Place {
   version: LineVersion | null;
 }
 
-export interface Finding extends Place {
-  /** The part of the diff its lines fall in, found by lr; null when they fall in none. */
+/** A place, with the part of the diff that shows it, found by lr; null when its lines fall in none. */
+export interface DiffPlace extends Place {
   part: string | null;
+}
+
+export interface Finding extends DiffPlace {
   criterion: CriterionId;
   score: number;
   /** A short title: the problem in a few words. */
@@ -257,7 +260,7 @@ export interface ResponseVerdict {
   verdict: Verdict;
   note: string;
   /** On a fix not accepted, where the problem still is in this round's code, and the part that holds it. */
-  place?: Place & { part: string | null };
+  place?: DiffPlace;
 }
 
 /** What an agent returns: its overall view per criterion, and the problems it found. */
@@ -505,15 +508,13 @@ export interface ManifestResponse {
 }
 
 /** A point of a round as a later round refers to it. */
-export interface FindingSnapshot {
+export interface FindingSnapshot extends Place {
   id: string;
   evaluation: number;
   criterion: CriterionId;
   score: number;
   title: string;
   detail: string;
-  /** "path:12-14", "path" or "whole change", in the code of its evaluation. */
-  where: string;
   /** The commit its lines count in, when it gives lines. */
   commit?: string;
 }

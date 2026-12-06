@@ -70,7 +70,6 @@ const disputed = (prompt: string, finding: string) => {
 /** A fake reviewer's verdict: every fix holds, every dispute is agreed with. */
 export type FakeVerdict = (finding: string, disputed: boolean) => "fixed" | "not_fixed" | "agree" | "disagree";
 
-/** A fake reviewer's answer to its prompt. */
 export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerdict = (_, d) => (d ? "agree" : "fixed")) {
   return {
     summary: criteria.map((c) => ({ criterion: c, score: c === "bugs" ? 2 : 10, summary: c === "bugs" ? `Summary of ${c}.` : "" })),

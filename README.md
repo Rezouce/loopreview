@@ -168,7 +168,9 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   round the reviewers did not accept; the contestations (C1, C2…) of this round; the minor
   findings, folded. The page opens on this tab once a review has run.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score
-  (its worst finding, 10 when no reviewer found anything there), with its scores per criterion;
+  (its worst point: a finding, or a fix the reviewers did not accept, with its score of the round
+  before; 10 when nothing lowers it), with its scores per criterion. A point whose lines span the
+  changed lines of several parts lowers each of them, and shows in the first;
   changed lines take the colour of the findings that point at them, the others that of the findings on
   no line of the part, and a finding shows under its line, folded to its title ("before the change"
   for a removed line). A point on a file outside its parts shows at the top of the file and lowers its
@@ -176,8 +178,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   fails. A point opened from
   the Review shows its problem and its fix, with Previous and Next to go through the others. The lens ("All criteria" or one criterion)
   chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
-  unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden (a line says how
-  many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
+  unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden unless a point lowers their
+  score (a line says how many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
 
 ## For agents
 

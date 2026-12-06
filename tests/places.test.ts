@@ -4,16 +4,23 @@ import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { EvalFile, Evaluation, EvaluationView, Finding, OwnerResponse, ResponseVerdict } from "../src/core/model.ts";
 import { citedPath, partAt, placeText } from "../src/core/places.ts";
-import { whereAt } from "../src/core/rounds.ts";
-import { ALL_CRITERIA, codePoints, partBackground, partScore, partScores, reviewPoints } from "../src/core/scores.ts";
+import type { PageData } from "../src/core/page.ts";
+import { placeWithCommit } from "../src/core/rounds.ts";
+import { ALL_CRITERIA, codePoints, partBackground, partScore, partScores, pointsByPart, reviewPoints, type Lens } from "../src/core/scores.ts";
 import { fileHTML, findingBox, focusOf, openFinding, renderCode, type CodeOptions } from "../web/code.ts";
-import { pointRow, reviewHTML } from "../web/review.ts";
+import { pointRow, renderReview, reviewHTML } from "../web/review.ts";
 import { scoreVar } from "../web/util.ts";
 import { scoreFiles } from "../web/shell.ts";
 import { fakeResult, featureRepo, makeRepo, MANIFEST, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 afterEach(() => repo?.cleanup());
+
+async function show(id: number): Promise<string> {
+  let shown = "";
+  await main(["show", String(id)], { cwd: repo.dir, env: {}, out: (s) => (shown += s), err: (s) => (shown += s), assets: { js: "", css: "" } });
+  return shown;
+}
 
 const keptLine = { t: " " as const, o: 9, n: 10, text: "keep()" };
 const removedLine = { t: "-" as const, o: 10, n: null, text: "old()" };
@@ -38,9 +45,10 @@ describe("a place", () => {
     expect(placeText({ path: "src/a.ts", lineStart: 12, lineEnd: 14, version: "head" })).toBe("src/a.ts:12-14");
     expect(placeText({ path: "src/a.ts", lineStart: null, lineEnd: null, version: null })).toBe("src/a.ts");
     expect(placeText({ path: null, lineStart: null, lineEnd: null, version: null })).toBe("whole change");
-    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 3, title: "T", detail: "", where: "src/a.ts:12" };
-    expect(whereAt({ ...point, commit: "b".repeat(40) })).toBe(`src/a.ts:12 at ${"b".repeat(10)}`);
-    expect(whereAt(point)).toBe("src/a.ts:12");
+    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 3, title: "T", detail: "", path: "src/a.ts", lineStart: 12, lineEnd: 12, version: "head" as const };
+    expect(placeWithCommit({ ...point, commit: "b".repeat(40) })).toBe(`src/a.ts:12 at ${"b".repeat(10)}`);
+    expect(placeWithCommit(point)).toBe("src/a.ts:12");
+    expect(placeWithCommit({ ...point, criterion: "acceptance", path: null, lineStart: null, lineEnd: null, version: null })).toBe("the request");
   });
 
   it("names a renamed file as the version its lines count in names it", () => {
@@ -78,7 +86,7 @@ const response = (finding: string, score = 3): OwnerResponse => ({
   finding,
   status: "fixed",
   text: "Done.",
-  point: { id: finding, evaluation: 1, criterion: "bugs", score, title: "Refused", detail: "Its problem.", where: "src/a.ts:11", commit: "a".repeat(40) },
+  point: { id: finding, evaluation: 1, criterion: "bugs", score, title: "Refused", detail: "Its problem.", path: "src/a.ts", lineStart: 11, lineEnd: 11, version: "head", commit: "a".repeat(40) },
   reason: "finding",
   contest: null,
 });
@@ -95,20 +103,50 @@ const notFixed = (finding: string, place: Partial<ResponseVerdict["place"]> = {}
   finding, criterion: "bugs", verdict: "not_fixed", note: "Still wrong.", place: { path: "src/a.ts", lineStart: 11, lineEnd: 11, version: "head", part: "P1", ...place },
 });
 
-const view = (e: Evaluation): EvaluationView => ({ evaluation: e, files, commits: [], earlier: [], fixed: [] });
+const view = (e: Evaluation, more: EvalFile[] = []): EvaluationView => ({ evaluation: e, files: [...files, ...more], commits: [], earlier: [], fixed: [] });
+const scored = (e: Evaluation, lens: Lens = ALL_CRITERIA, more: EvalFile[] = []) => scoreFiles(view(e, more), lens, codePoints(e));
+const partScoreOf = (e: Evaluation, id: string) => partScore(partScores(e, pointsByPart(files, codePoints(e)), [id]).get(id), ALL_CRITERIA);
+const deleted: EvalFile = { path: "gone.ts", oldPath: "gone.ts", status: "deleted", additions: 0, deletions: 1, skipped: "deleted", parts: [] };
+const code = (app: HTMLElement, data: PageData) => renderCode(app, data, null);
+
+/** Renders a tab of the page with what it reads from the browser stubbed: local settings, and no element to scroll to. */
+function rendered(render: (app: HTMLElement, data: PageData) => void, e: Evaluation, more: EvalFile[] = [], settings: Record<string, string> = {}): HTMLElement {
+  vi.stubGlobal("localStorage", { getItem: (k: string) => settings[k.slice(3)] ?? null, setItem: () => {} });
+  vi.stubGlobal("window", { scrollY: 0, scrollTo: () => {}, scrollBy: () => {} });
+  vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, title: "" });
+  const app = { innerHTML: "", onchange: null, onclick: null } as unknown as HTMLElement;
+  try {
+    render(app, { project: "app", writtenAt: "", view: view(e, more) });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  return app;
+}
 const options: CodeOptions = { lens: ALL_CRITERIA, fold: false, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map() };
 
 describe("the scores", () => {
   it("give a part the worst point of a reviewer there, a refused fix included", () => {
     const e = evaluationWithBugsReview([{ score: 6 }, { score: 4 }], [response("1.a1.1", 2)], [notFixed("1.a1.1")]);
-    expect(partScore(partScores(e, ["P1"]).get("P1"), ALL_CRITERIA)).toBe(2);
-    expect(scoreFiles(view(e), ALL_CRITERIA)[0]).toMatchObject({ score: 2, parts: [{ score: 2 }, { score: 10 }] });
+    expect(partScoreOf(e, "P1")).toBe(2);
+    expect(scored(e)[0]).toMatchObject({ score: 2, parts: [{ score: 2 }, { score: 10 }] });
+  });
+
+  it("give a part its worst point when a reviewer leaves several there, the worst first", () => {
+    expect(partScoreOf(evaluationWithBugsReview([{ score: 3 }, { score: 7 }]), "P1")).toBe(3);
+  });
+
+  it("lower every part whose changed lines a point spans, and show the point in the first", () => {
+    const e = evaluationWithBugsReview([{ lineStart: 11, lineEnd: 20, score: 3, title: "Spans both" }]);
+    expect(scored(e)[0]).toMatchObject({ parts: [{ score: 3 }, { score: 3 }] });
+    const html = fileHTML(scored(e)[0]!, options, ["bugs"], new Set());
+    expect(html.match(/Spans both/g)).toHaveLength(1);
+    expect(html).toContain(`class="ln add scored" style="${scoreVar(3)}"><span class="no"></span><span class="no">20</span>`);
   });
 
   it("lower a file by a point on it outside its parts, under the lens of its criterion", () => {
     const e = evaluationWithBugsReview([{ part: null, lineStart: 90, lineEnd: 92, score: 3 }]);
-    expect(scoreFiles(view(e), ALL_CRITERIA)[0]).toMatchObject({ score: 3, parts: [{ score: 10 }, { score: 10 }] });
-    expect(scoreFiles(view(e), "security")[0]!.score).toBeNull();
+    expect(scored(e)[0]).toMatchObject({ score: 3, parts: [{ score: 10 }, { score: 10 }] });
+    expect(scored(e, "security")[0]!.score).toBeNull();
   });
 
   it("colour a part's changed lines by the points on them, and the others by the points on no changed line", () => {
@@ -124,8 +162,7 @@ describe("the scores", () => {
 describe("the page", () => {
   it("shows a point on a file outside its parts at the top of that file, and links to it from the Review tab", () => {
     const e = evaluationWithBugsReview([{ part: null, lineStart: 90, lineEnd: 92, score: 3, title: "Far away" }]);
-    const [scored] = scoreFiles(view(e), ALL_CRITERIA);
-    const html = fileHTML(scored!, codePoints(e), options, ["bugs"], new Set());
+    const html = fileHTML(scored(e)[0]!, options, ["bugs"], new Set());
     expect(html).toMatch(/class="part-f file-f">.*Far away/s);
     expect(html.indexOf("Far away")).toBeLessThan(html.indexOf('id="part-P1"'));
     expect(pointRow(codePoints(e)[0]!, files)).toContain('href="#finding/2.a1.1"');
@@ -133,7 +170,7 @@ describe("the page", () => {
 
   it("shows a point on removed lines of a renamed file at the top of the file the diff names", () => {
     const e = evaluationWithBugsReview([{ path: "src/old.ts", part: null, lineStart: 40, lineEnd: 40, version: "base", title: "Old code" }]);
-    expect(scoreFiles(view(e), ALL_CRITERIA)[1]!.points.map((p) => p.title)).toEqual(["Old code"]);
+    expect(scored(e)[1]!.fileLevelPoints.map((p) => p.title)).toEqual(["Old code"]);
   });
 
   it("gives a point on a file the diff does not hold its path and lines, with no link", () => {
@@ -145,8 +182,7 @@ describe("the page", () => {
 
   it("puts a point on a removed line under that line, even where the head has a line of that number", () => {
     const e = evaluationWithBugsReview([{ lineStart: 10, lineEnd: 10, version: "base", title: "On the removed line" }, { lineStart: 10, lineEnd: 10, version: "head", title: "On the kept line" }]);
-    const [scored] = scoreFiles(view(e), ALL_CRITERIA);
-    const html = fileHTML(scored!, codePoints(e), options, ["bugs"], new Set(), { id: "2.a1.1", place: "", prev: null, next: null });
+    const html = fileHTML(scored(e)[0]!, options, ["bugs"], new Set(), { id: "2.a1.1", place: "", prev: null, next: null });
     const at = (s: string) => html.indexOf(s);
     expect(at("On the kept line")).toBeLessThan(at('class="ln del'));
     expect(at('class="ln del')).toBeLessThan(at("On the removed line"));
@@ -177,34 +213,63 @@ describe("the page", () => {
 
   it("puts a refused fix under the line where it still is, and colours only that line", () => {
     const e = evaluationWithBugsReview([], [response("1.a1.1")], [notFixed("1.a1.1")]);
-    const [scored] = scoreFiles(view(e), ALL_CRITERIA);
-    const html = fileHTML(scored!, codePoints(e), options, ["bugs"], new Set());
+    const html = rendered(code, e).innerHTML;
     const at = (s: string) => html.indexOf(s);
     expect(at('class="ln add')).toBeLessThan(at("fix not accepted"));
     expect(html).toContain(`class="ln add scored" style="${scoreVar(3)}"`);
     expect(html).toContain(`class="ln del scored" style="${scoreVar(10)}"`);
   });
 
-  it("opens the page on the point the reader chose, in a file hidden by default", () => {
-    const deleted: EvalFile = { path: "gone.ts", oldPath: "gone.ts", status: "deleted", additions: 0, deletions: 1, skipped: "deleted", parts: [{ id: "P9", path: "gone.ts", lines: [{ t: "-", o: 1, n: null, text: "x" }] }] };
-    const e = evaluationWithBugsReview([{ path: "gone.ts", part: "P9", lineStart: 1, lineEnd: 1, version: "base", title: "In a deleted file" }]);
-    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
-    vi.stubGlobal("window", { scrollY: 0, scrollTo: () => {}, scrollBy: () => {} });
-    vi.stubGlobal("document", { querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, title: "" });
-    const app = { innerHTML: "", onchange: null, onclick: null } as unknown as HTMLElement;
-    try {
-      renderCode(app, { project: "app", writtenAt: "", view: { ...view(e), files: [...files, deleted] } } as never, null, "2.a1.1");
-      expect(app.innerHTML).toMatch(/<b class="mono path">gone\.ts<\/b>/);
-      expect(app.innerHTML).toMatch(/class="finding focus" id="f-2\.a1\.1"[^>]*open>/);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+  it("leads from the Review tab to the points the page cannot show in a part, in the lists to fix and minor", () => {
+    const e = evaluationWithBugsReview([{ part: null, lineStart: null, lineEnd: null, version: null, score: 3, title: "Whole file" }, { part: null, lineStart: null, lineEnd: null, version: null, score: 9, title: "Minor on the file" }]);
+    expect(rendered(renderReview, e).innerHTML).toContain('href="#finding/2.a1.1"');
+    expect(reviewHTML(e, { minor: true, contested: false, fixed: false }, [], files)).toContain('href="#finding/2.a1.2"');
   });
 
-  it("shows the file of the point the reader opened, even one hidden by default", () => {
-    const deleted: EvalFile = { path: "gone.ts", oldPath: "gone.ts", status: "deleted", additions: 0, deletions: 1, skipped: "deleted", parts: [{ id: "P9", path: "gone.ts", lines: [{ t: "-", o: 1, n: null, text: "x" }] }] };
-    const e = evaluationWithBugsReview([{ path: "gone.ts", part: "P9", lineStart: 1, lineEnd: 1, version: "base", title: "In a deleted file" }, { part: null, lineStart: 90, lineEnd: 90, title: "Far away" }]);
-    const v = { ...view(e), files: [...files, deleted] };
+  it("says where a refused fix still is, on a file outside the change", () => {
+    const e = evaluationWithBugsReview([], [response("1.a1.1")], [notFixed("1.a1.1", { path: "README.md", lineStart: 3, lineEnd: 3, part: null })]);
+    const row = pointRow(reviewPoints(e).toFix[0]!, files);
+    expect(row).toContain(">Still at</span><div>README.md:3</div>");
+    expect(row).not.toContain('href="#finding/');
+  });
+
+  it("cites a refusal that says where the problem is, even after one that does not", () => {
+    const silent: ResponseVerdict = { finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed", note: "Not yet." };
+    const e = evaluationWithBugsReview([], [response("1.a1.1")], [silent, notFixed("1.a1.1", { lineStart: 20, lineEnd: 20 })]);
+    e.agents = [...e.agents, { ...e.agents[0]!, id: "a2", result: { ...e.agents[0]!.result!, verdicts: [notFixed("1.a1.1", { lineStart: 20, lineEnd: 20 })] } }];
+    e.agents[0]!.result!.verdicts = [silent];
+    expect(codePoints(e)).toMatchObject([{ id: "1.a1.1", agent: "a2", lineStart: 20, part: "P1" }]);
+  });
+
+  it("shows a deleted file a point lowers, with its score, and its points under the lens", () => {
+    const e = evaluationWithBugsReview([
+      { path: "gone.ts", part: null, lineStart: 1, lineEnd: 1, version: "base", score: 4, title: "In a deleted file" },
+      { path: "gone.ts", part: null, lineStart: null, lineEnd: null, version: null, score: 6, title: "Other criterion", criterion: "security" },
+    ]);
+    e.agents[0]!.criteria = ["bugs", "security"];
+    e.agents[0]!.result!.summary.push({ criterion: "security", score: 6, summary: "" });
+    const html = rendered(code, e, [deleted]).innerHTML;
+    expect(html).toMatch(/<span class="file-badge"><span class="sc [^"]*" style="[^"]*">4<\/span><\/span><b class="mono path">gone\.ts<\/b>/);
+    expect(html).toMatch(/<span class="sc s[^"]*" style="[^"]*">4<\/span>\s*<a href="#" class="nav-p" data-act="goto-file" data-file="2" title="gone\.ts">/);
+    expect(html).toContain("Deleted file, 1 lines: scored only by the points on it.");
+    expect(html).toContain("In a deleted file");
+    const bugsOnly = rendered(code, e, [deleted], { criterionLens: "bugs" }).innerHTML;
+    expect(bugsOnly).toContain("In a deleted file");
+    expect(bugsOnly).not.toContain("Other criterion");
+  });
+
+  it("opens the file of the point the reader chose, even one the reader's settings hide", () => {
+    const e = evaluationWithBugsReview([{ score: 9, title: "Minor here" }]);
+    const settings = { weakOnly: "1", weakAt: "8" };
+    expect(rendered(code, e, [], settings).innerHTML).not.toContain('<b class="mono path">src/a.ts</b>');
+    const opened = rendered((app, data) => renderCode(app, data, null, "2.a1.1"), e, [], settings).innerHTML;
+    expect(opened).toContain('<b class="mono path">src/a.ts</b>');
+    expect(opened).toMatch(/class="finding focus" id="f-2\.a1\.1"[^>]*open>/);
+  });
+
+  it("finds the file of the point the reader opened", () => {
+    const e = evaluationWithBugsReview([{ path: "gone.ts", part: null, lineStart: 1, lineEnd: 1, version: "base", title: "In a deleted file" }, { part: null, lineStart: 90, lineEnd: 90, title: "Far away" }]);
+    const v = view(e, [deleted]);
     const [inDeleted, farAway] = codePoints(e);
     expect(openFinding(v, inDeleted!.id)).toMatchObject({ revealPath: "gone.ts", focus: { id: inDeleted!.id } });
     expect(openFinding(v, farAway!.id).revealPath).toBe("src/a.ts");
@@ -234,15 +299,17 @@ describe("a reviewer's result", () => {
     submit([
       { ...finding, line_start: 3, line_end: 3, title: "Unchanged line" },
       { ...finding, line_start: 4, line_end: 4, version: "base", title: "Removed line" },
+      { ...finding, file: "package-lock.json", line_start: 1, line_end: 1, version: "head", title: "Outside the parts" },
     ]);
     const e = evals.get(first.id);
-    let shown = "";
-    await main(["show", String(first.id)], { cwd: repo.dir, env: {}, out: (s) => (shown += s), err: (s) => (shown += s), assets: { js: "", css: "" } });
+    const shown = await show(first.id);
     expect(shown).toContain("Unchanged line (src/a.ts:3)");
     expect(shown).toContain("Removed line (src/a.ts:4 before the change)");
+    expect(shown).toContain("Outside the parts (package-lock.json:1)");
     const second = round([
       { finding: `${first.id}.a1.1`, status: "fixed", text: "Done." },
       { finding: `${first.id}.a1.2`, status: "fixed", text: "Done." },
+      { finding: `${first.id}.a1.3`, status: "fixed", text: "Done." },
     ]);
     const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     const prompt = readFileSync(r2!.prompt, "utf8");
@@ -257,15 +324,21 @@ describe("a reviewer's result", () => {
     expect(() => submit2(verdict({ file: null, line_start: null, line_end: null, version: null }))).toThrow(/does not say where the problem still is/);
     expect(() => submit2(verdict({ file: "src/nope.ts" }))).toThrow(/the verdict on .* names "src\/nope\.ts", which is no file of the head/);
     const done = submit2(verdict({}));
+    expect(await show(second.id)).toContain(`Unchanged line (was at src/a.ts:3, still at src/a.ts:4): fix not accepted`);
     const third = round([
       { finding: `${first.id}.a1.1`, status: "fixed", text: "Done again." },
       { finding: `${first.id}.a1.2`, status: "fixed", text: "Done again." },
+      { finding: `${first.id}.a1.3`, status: "fixed", text: "Done again." },
     ]);
     const [r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
     expect(readFileSync(r3!.prompt, "utf8")).toContain(`Unchanged line (src/a.ts:4 at ${done.headSha.slice(0, 10)})`);
     const part = codePoints(done)[0]!.part!;
-    expect(codePoints(done).map((p) => [p.id, p.lineStart, p.notFixed?.note])).toEqual([[`${first.id}.a1.1`, 4, "Judged point 1."], [`${first.id}.a1.2`, 4, "Judged point 2."]]);
-    expect(partScore(partScores(done, [part]).get(part), ALL_CRITERIA)).toBe(2);
+    expect(codePoints(done).map((p) => [p.id, p.lineStart, p.notFixed?.note])).toEqual([
+      [`${first.id}.a1.1`, 4, "Judged point 1."],
+      [`${first.id}.a1.2`, 4, "Judged point 2."],
+      [`${first.id}.a1.3`, 4, "Judged point 3."],
+    ]);
+    expect(partScore(partScores(done, pointsByPart(evals.view(done.id).files, codePoints(done)), [part]).get(part), ALL_CRITERIA)).toBe(2);
   });
 
   it("may name a renamed file in its base, a deleted file with no lines, and a submodule", () => {
