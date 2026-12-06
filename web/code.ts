@@ -86,9 +86,11 @@ function line(l: DiffLine, path: string, score: number | null, hit = false, good
   return `<div class="ln ${cls}${l.t !== " " && score !== null ? " scored" : ""}"${tint}><span class="no">${l.o ?? ""}</span><span class="no">${l.n ?? ""}</span><span class="sg">${l.t === " " ? "" : l.t}</span><span class="tx">${hl(l.text, path, null) || " "}</span></div>`;
 }
 
+/** The minimum a file's score is coloured against, in its heading and in the file list alike. */
+export const fileGood = (f: Scored) => goodOf(f.score, [...f.fileLevelPoints, ...f.parts.flatMap((p) => p.loweredBy)]);
+
 export function fileHTML(f: Scored, o: CodeOptions, criteria: string[], open: Set<string>, focus: Focus | null = null): string {
-  const allPoints = [...f.fileLevelPoints, ...f.parts.flatMap((p) => p.loweredBy)];
-  const head = `<div class="file-h"><span class="file-badge">${showsScore(f) ? badge(f.score, "", undefined, goodOf(f.score, allPoints)) : ""}</span><b class="mono path">${esc(f.file.path)}</b>
+  const head = `<div class="file-h"><span class="file-badge">${showsScore(f) ? badge(f.score, "", undefined, fileGood(f)) : ""}</span><b class="mono path">${esc(f.file.path)}</b>
     ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span>
     <button class="btn sm ghost" data-act="hide-file" data-path="${esc(f.file.path)}" title="Hide this file">Hide</button></div>`;
   const fileFindings = f.fileLevelPoints.length ? `<div class="part-f file-f">${f.fileLevelPoints.map((x) => findingBox(x, focus)).join("")}</div>` : "";
@@ -197,7 +199,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
       .map(
         (f) => `<label class="nav-f${shownSet.has(f.index) ? "" : " off"}">
           <input type="checkbox" data-act="show-file" data-path="${esc(f.file.path)}"${shownSet.has(f.index) ? " checked" : ""} aria-label="Show ${esc(f.file.path)}">
-          ${showsScore(f) ? badge(f.score, "s") : `<span class="sc s skip">·</span>`}
+          ${showsScore(f) ? badge(f.score, "s", undefined, fileGood(f)) : `<span class="sc s skip">·</span>`}
           <a href="#" class="nav-p" data-act="goto-file" data-file="${f.index}" title="${esc(f.file.path)}">${esc(f.file.path)}</a></label>`,
       )
       .join("");
@@ -205,7 +207,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
     app.innerHTML = `${pageHead(data, "code")}
     <main class="page wide codepage">
       <div class="toolbar">${lensBar}<span class="sp"></span>
-        <label class="check"><input type="checkbox" data-act="fold" ${o.fold ? "checked" : ""}> Fold parts scored ≥ ${num("fold-at", o.foldAt)}</label>
+        <label class="check"><input type="checkbox" data-act="fold" ${o.fold ? "checked" : ""}> Fold parts scored ≥ ${num("fold-at", o.foldAt)}, except those with a point to fix</label>
         <label class="check"><input type="checkbox" data-act="weak-only" ${o.weakOnly ? "checked" : ""}> Only files below ${num("weak-at", o.weakAt)}</label>
         <span class="legend" aria-hidden="true"><span>0</span><span class="grad"></span><span>${MAX_SCORE}</span></span></div>
       <div class="codegrid">

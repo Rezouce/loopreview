@@ -1,6 +1,6 @@
 import { ALL_CRITERIA } from "../src/core/scores.ts";
 import { describe, expect, it, vi } from "vitest";
-import { fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts";
+import { fileGood, fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts";
 import type { Scored } from "../web/shell.ts";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
@@ -53,6 +53,9 @@ describe("the Code tab", () => {
     const blocking = fileHTML(fileScoredByItsWorstPoints([finding({ lineStart: 10, score: 9, minimum: 10 })]), o(), ["bugs"], new Set());
     expect(folded(blocking)).toEqual(["P1"]);
     expect(blocking).toContain('<div class="part" id="part-P2" style="--h:45">');
+    // The file list colours the file's score as its heading does.
+    expect(fileGood({ ...fileScoredByItsWorstPoints([finding({ lineStart: 20, score: 4, minimum: 10 })]), score: 4 })).toBe(10);
+    expect(fileGood(fileScoredByItsWorstPoints())).toBeUndefined();
   });
 
   it("shows a finding under the last line it points at, and one with no line under its part", () => {

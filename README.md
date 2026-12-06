@@ -243,8 +243,9 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   score; a fix the reviewers did not accept shows where they say the problem still is, with what still
   fails. A point opened from
   the Review shows its problem and its fix, with Previous and Next to go through the others. The lens ("All criteria" or one criterion)
-  chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
-  unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden unless a point lowers their
+  chooses which scores colour the code, and keeps your place when you switch. A score a point
+  gives turns green at that point's criterion's minimum, not at 8. Nothing is folded unless you
+  tick "Fold parts scored ≥ N", and a part with a point to fix stays open even then. Deleted and generated files are hidden unless a point lowers their
   score (a line says how many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
   changes and the worst score of its code, each under the one it comes after.
