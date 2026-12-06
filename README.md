@@ -302,6 +302,7 @@ takes any id.
 ```sh
 npm run dev       # continuous build
 npm run check     # types, tests, build
+npm run mutate -- --mutate "src/core/scores.ts:90-110"   # mutation testing of the lines given
 ```
 
 - `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page, the split into pull requests.
