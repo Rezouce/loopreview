@@ -281,7 +281,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
   if (!reviewers(e).length) {
     out(
       !hasAcceptance || acceptance === "done"
-        ? "\nNo detailed review yet: in a review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, or for a point the user must decide); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
+        ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, or for a point the user must decide); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
         : "\nNo detailed review yet: it comes after Acceptance.\n",
     );
   } else {
