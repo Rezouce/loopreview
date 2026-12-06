@@ -403,6 +403,27 @@ describe("rounds", () => {
     expect(round(answers).carried).toBeUndefined();
     rmSync(dir, { recursive: true, force: true });
   });
+
+  it("run evidence again when the criteria it proves change", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const only = [{ runner: "claude" as const, criteria: ["acceptance"] }];
+    const items = ["coverage:intent", "acceptance_criterion:doubles", "acceptance_criterion:eight", "evidence:doubles", "evidence:eight"];
+    const answers: ManifestResponse[] = items.map((finding) => ({ finding, status: "fixed", text: "x" }));
+    const round = (proves: string[], responses: ManifestResponse[] = []) =>
+      evals.create({
+        base: "main", head: "feature", agents: only, createdBy: "me",
+        manifest: {
+          ...MANIFEST,
+          acceptance_criteria: [...MANIFEST.acceptance_criteria, { id: "eight", what: "f of 4 gives 8" }],
+          evidence: [{ ...MANIFEST.evidence[0]!, proves }, { id: "eight", proves: ["eight"], how: "node -e f(4)", expect: "It prints 8" }],
+          responses,
+        },
+      });
+    review(evals, round(["doubles"]).id);
+    // Same steps, but it now proves one more criterion: only the evidence that did not change is carried.
+    expect(round(["doubles", "eight"], answers).carried).toMatchObject([{ evidence: "eight" }]);
+  });
 });
 
 describe("the points fixed over the rounds", () => {

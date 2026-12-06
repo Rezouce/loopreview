@@ -201,7 +201,7 @@ describe("the Request tab", () => {
       { id: "post", what: "A reader comments under an article" },
       { id: "empty", what: "An empty comment is refused" },
     ],
-    invariants: [{ id: "anon", what: "A reader who is not signed in still sees the article" }],
+    invariants: [{ id: "anon", what: "A reader who is not signed in still sees the article", why: "Most readers never sign in." }],
     decisions: [
       { id: "order", what: "Comments are listed oldest first", why: "Product agreed.", departs: true },
       { id: "db", what: "Comments go in the existing database", why: "Nothing new to deploy." },
@@ -259,7 +259,7 @@ describe("the Request tab", () => {
     expect(html).toMatch(/data-item="decision:order">\s*<summary><b>Comments are listed oldest first<\/b><span class="tag warn">departs from the request<\/span><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
     expect(html).toMatch(/<b>Comments go in the existing database<\/b><\/summary>/);
     // Each criterion and invariant shows the evidence that proves it, with its run.
-    expect(html).toMatch(/data-item="invariant:anon">.*?<span class="st claimed">not run yet<\/span><span class="mut">Evidence<\/span><b>The comment under the text<\/b>/s);
+    expect(html).toMatch(/data-item="invariant:anon">.*?<span class="lk">Why<\/span><div>Most readers never sign in\.<\/div><\/div><div class="proofs"><div class="proof"><div class="proof-h"><span class="st claimed">not run yet<\/span><span class="mut">Evidence<\/span><b>The comment under the text<\/b>/s);
     expect(html).toContain('<pre class="how">npm run dev\nopen /articles/1</pre>');
     expect(html).toContain('<span class="lk">Proves</span><span>A reader comments under an article<br>A reader who is not signed in still sees the article</span>');
     expect(html.match(/<span class="st claimed">not run yet<\/span>/g)).toHaveLength(5);
@@ -274,14 +274,16 @@ describe("the Request tab", () => {
     expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the request</span><span class="tag warn">to confirm by you</span>');
   });
 
-  it("shows what Acceptance saw running each evidence item, under the criteria it proves too, and says what to fix where it is not 10", () => {
+  it("shows what Acceptance saw running each evidence item once, its result under the criteria it proves, and says what to fix where it is not 10", () => {
     const html = requestHTML(page(judged), new Map());
     expect(html).toMatch(/<span class="mut">Acceptance<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">5</);
     expect(html).toContain('<span class="tag good">✓ passed</span>');
     expect(html).toContain('<img src="files/a1-run-1-page.png" alt="The comment under the text"');
     expect(html).toContain('<span class="tag bad">✗ failed</span>');
-    // Under the criterion it proves, and in the evidence section.
-    expect(html.match(/<pre class="out">Expected 400, received 201<\/pre>/g)).toHaveLength(2);
+    // Its output and screenshots once, in the evidence section; its result under the criterion it proves too.
+    expect(html.match(/<pre class="out">Expected 400, received 201<\/pre>/g)).toHaveLength(1);
+    expect(html.match(/<img src="files\/a1-run-1-page\.png"/g)).toHaveLength(1);
+    expect(html).toMatch(/data-item="acceptance_criterion:empty".*?<span class="tag bad">✗ failed<\/span><span class="mut">Evidence<\/span><b>The test passes<\/b><\/div><\/div><\/div>/s);
     // Below 10 the note is read under the item, and in the intent for the coverage.
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
     expect(html).toContain('<div class="vnote">An empty comment is saved.</div>');
@@ -291,6 +293,9 @@ describe("the Request tab", () => {
     // And under a decision that does not hold.
     const weak = { ...judged, context: judged.context!.map((c) => (c.item === "decision:order" ? { ...c, score: 6, note: "Nothing shows product agreed. Link the ticket." } : c)) };
     expect(requestHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
+    // And under an invariant that does not hold, before why it must.
+    const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 4, note: "A signed-out reader gets a login page." } : c)) };
+    expect(requestHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
   });
 });
 

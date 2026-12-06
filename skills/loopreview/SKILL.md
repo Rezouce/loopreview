@@ -80,8 +80,8 @@ How to write a sentence the user understands (`lr prepare` refuses what breaks t
   but "`lr prepare` refuses a manifest title over 80 characters".
 - Nothing the user cannot open: no file names, no finding or part ids, no evaluation numbers.
   The steps of an evidence item (`how`) may name files and commands.
-- Short: the `what` of a criterion, an invariant or a decision 100 characters, a `why` and an
-  `expect` 160.
+- Short: the `what` of a criterion, an invariant or a decision 100 characters, the intent's
+  `why` 300, any other `why` and an `expect` 160.
 - The user's words, not the code's: what they see or do, not the function or the field that does it.
   Put a command or a field the user types in backticks.
 

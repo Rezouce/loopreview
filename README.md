@@ -226,8 +226,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
 - **Request**: the manifest in five sections, in this order. The intent: the request with its
   link, why and the context, Acceptance's verdict and whether the acceptance criteria cover it.
-  The acceptance criteria and the invariants, each with the evidence that proves it and that
-  evidence's run. The decisions, each with why and whether it holds, those that depart from the
+  The acceptance criteria and the invariants, each with the evidence that proves it and whether
+  it passed. The decisions, each with why and whether it holds, those that depart from the
   request marked. The evidence, each item with what it proves, its steps, and what Acceptance saw
   running it (passed, failed or not run, its output and screenshots). Then the owner's
   contestations of Acceptance's points, and the rest of the manifest (screenshots, diagrams,

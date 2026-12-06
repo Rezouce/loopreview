@@ -426,26 +426,34 @@ describe("resultIssues", () => {
     ]);
   });
 
-  it("refuses a 10 for a criterion, an invariant or the coverage when no evidence that proves them passed", () => {
-    const m = stored({ invariants: [{ id: "fast", what: "The page still opens at once", why: null }], evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", files: [] }, { id: "w", proves: ["fast"], how: "npm run perf", expect: "Under a second", files: [] }] });
+  it("refuses a 10 for a criterion, an invariant or the coverage when their evidence did not pass, one failure being enough", () => {
+    const m = stored({
+      invariants: [{ id: "fast", what: "The page still opens at once", why: null }],
+      evidence: [
+        { id: "v", proves: ["sorted"], how: "npm test", expect: "Passes", files: [] },
+        { id: "w", proves: ["fast"], how: "npm run perf", expect: "Under a second", files: [] },
+        { id: "x", proves: ["fast"], how: "npm run perf:cold", expect: "Under two seconds", files: [] },
+      ],
+    });
     const result = (scores: Record<string, number>, runs: { evidence: string; result: "pass" | "fail" | "not_run" }[]) => ({
       summary: [{ criterion: "acceptance", score: 6, summary: "The page is slow." }],
       findings: [],
-      context: ["coverage:intent", "acceptance_criterion:sorted", "invariant:fast", "evidence:v", "evidence:w"].map((item) => ({ item, criterion: "acceptance", score: scores[item] ?? 10, note: (scores[item] ?? 10) < 10 ? "It fails." : "" })),
+      context: ["coverage:intent", "acceptance_criterion:sorted", "invariant:fast", "evidence:v", "evidence:w", "evidence:x"].map((item) => ({ item, criterion: "acceptance", score: scores[item] ?? 10, note: (scores[item] ?? 10) < 10 ? "It fails." : "" })),
       verdicts: [],
       runs: runs.map((r) => ({ ...r, output: "Ran it.", media: [] })),
       unconfirmed: [],
     });
-    const passed = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "pass" as const }];
-    const slow = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "fail" as const }];
+    const passed = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "pass" as const }, { evidence: "x", result: "pass" as const }];
+    // One of the invariant's two evidence items fails: the other passing does not prove it.
+    const slow = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "pass" as const }, { evidence: "x", result: "fail" as const }];
     expect(resultIssues(result({}, passed), ["acceptance"], m)).toEqual([]);
-    expect(resultIssues(result({ "evidence:w": 3, "invariant:fast": 3, "coverage:intent": 3 }, slow), ["acceptance"], m)).toEqual([]);
-    expect(resultIssues(result({ "evidence:w": 3 }, slow), ["acceptance"], m)).toEqual([
-      "no evidence that proves invariant:fast passed: score it below 10",
-      "coverage:intent scores 10 while no evidence that proves invariant:fast passed",
+    expect(resultIssues(result({ "evidence:x": 3, "invariant:fast": 3, "coverage:intent": 3 }, slow), ["acceptance"], m)).toEqual([]);
+    expect(resultIssues(result({ "evidence:x": 3 }, slow), ["acceptance"], m)).toEqual([
+      "the evidence that proves invariant:fast did not pass: score it below 10",
+      "coverage:intent scores 10 while the evidence that proves invariant:fast did not pass",
     ]);
     // Evidence carried from the previous round passed.
-    expect(resultIssues(result({}, [{ evidence: "v", result: "pass" }]), ["acceptance"], m, [], [], ["w"])).toEqual([]);
+    expect(resultIssues(result({}, [{ evidence: "v", result: "pass" }, { evidence: "x", result: "pass" }]), ["acceptance"], m, [], [], ["w"])).toEqual([]);
   });
 
   it("reads Acceptance's runs by the evidence's id, its own only", () => {
@@ -487,7 +495,11 @@ describe("resultIssues", () => {
     expect(resultIssues({ ...r, unconfirmed: ["asked", "quoted"] }, ["acceptance"], m)).toEqual(["the decisions quoted give where the requester agreed: score them, low when the evidence does not say so"]);
     // Evidence carried from the previous round needs no run.
     expect(resultIssues({ ...r, runs: [] }, ["acceptance"], m, [], [], ["v"])).toEqual([]);
-    expect(resultIssues({ ...r, runs: [] }, ["acceptance"], m)).toEqual(["no run for the evidence v", "no evidence that proves acceptance_criterion:sorted passed: score it below 10", "coverage:intent scores 10 while no evidence that proves acceptance_criterion:sorted passed"]);
+    expect(resultIssues({ ...r, runs: [] }, ["acceptance"], m)).toEqual([
+      "no run for the evidence v",
+      "the evidence that proves acceptance_criterion:sorted did not pass: score it below 10",
+      "coverage:intent scores 10 while the evidence that proves acceptance_criterion:sorted did not pass",
+    ]);
   });
 
   it("tells a small model or a low reasoning level, which lr brief warns the user of", () => {

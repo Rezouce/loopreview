@@ -10,7 +10,7 @@ import { placeText } from "../core/places.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -46,6 +46,8 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
         --manifest     required: why the change exists, how to know it is done, what it must
                        not break, the choices that shaped it and what proves it works, as JSON
                        (see lr help manifest)
+        --intent       the text the evaluation keeps as its request, instead of the
+                       manifest's intent.request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
         --fresh        a new round 1, a fresh start that does not answer the previous round:
                        only when the user asks for one
@@ -231,14 +233,11 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
     );
   }
   const runs = acceptanceRuns(e);
-  // A criterion or an invariant passes when one of its evidence items passed, fails when all ran and none did.
-  const mark = (id: string) => {
-    const results = m.evidence.filter((v) => v.proves.includes(id)).map((v) => runs.get(v.id)?.result);
-    return results.includes("pass") ? "✅" : results.includes("fail") ? "❌" : results.includes("not_run") ? "⏸️" : "⏳";
-  };
+  const MARK = { pass: "✅", fail: "❌", not_run: "⏸️", waiting: "⏳" } as const;
+  const mark = (id: string) => MARK[proofOf(m, id, runs)];
   out.push("### Acceptance criteria\n\n" + m.acceptance_criteria.map((c) => `- ${mark(c.id)} ${c.what}`).join("\n"));
   if (m.invariants.length) out.push("### Invariants\n\n" + m.invariants.map((x) => `- ${mark(x.id)} ${x.what}`).join("\n"));
-  const shots = m.evidence.flatMap((v) => (runs.get(v.id)?.media ?? []).map((name) => `- ${v.expect}: ${fileOf(name)}`));
+  const shots = m.evidence.flatMap((x) => (runs.get(x.id)?.media ?? []).map((name) => `- ${x.expect}: ${fileOf(name)}`));
   if (shots.length) out.push(`### Screenshots\n\n${shots.join("\n")}`);
   return out.join("\n\n") + "\n";
 }
@@ -274,10 +273,10 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
         const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
-        const [itemKind = "", id = ""] = t.item.split(":");
-        const run = itemKind === "evidence" ? runs.get(id) : undefined;
-        const departs = itemKind === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
-        const kind = ITEM_KIND[itemKind] ? `${departs ? "Departs" : ITEM_KIND[itemKind]}: ` : "";
+        const [prefix = "", id = ""] = t.item.split(":");
+        const run = prefix === "evidence" ? runs.get(id) : undefined;
+        const departs = prefix === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
+        const kind = ITEM_KIND[prefix] ? `${departs ? "Departs" : ITEM_KIND[prefix]}: ` : "";
         if (departs && toConfirm.has(id)) {
           out(`   ?    Departs: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
           continue;

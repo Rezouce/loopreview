@@ -89,8 +89,8 @@ describe("validateManifest", () => {
       "intent.other",
       "intent.media",
       "invariants[0].id",
-      "decisions[0].departs",
       "decisions[0].why",
+      "decisions[0].departs",
       "evidence[0].output",
       "evidence[0].proves",
       "evidence[1].proves",
@@ -103,6 +103,7 @@ describe("validateManifest", () => {
     expect(paths({ acceptance_criteria: [], evidence: [] })).toEqual(["acceptance_criteria needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done"]);
     // The owner says what must keep working and which choices shaped the change, even when nothing.
     expect(paths({ invariants: undefined, decisions: undefined }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
+    expect(paths({ invariants: null, decisions: null }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
     expect(paths({ intent: undefined })).toEqual(["intent is required: { request, why }, the request the change answers, as it was made, and the problem it solves"]);
     expect(paths({ intent: { request: "Do it." } })).toEqual(["intent.why is required"]);
     // Older fields are unknown, like any other, and no message names what they became.

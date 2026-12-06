@@ -1,12 +1,10 @@
-// The Request tab: the owner's manifest in five sections. The intent (why the change exists), the
-// acceptance criteria (how we know it is done), the invariants (what it must not break), the
-// decisions (the choices that shaped it) and the evidence (what proves it works), with what
-// Acceptance saw running each evidence item. It is the first tab until the detailed review has run.
+// The Request tab: the owner's manifest with Acceptance's verdicts and what it saw running the
+// evidence. It is the first tab until the detailed review has run.
 
 import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
-import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
+import { acceptanceRuns, acceptanceStatus, evidenceFor, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, esc } from "./util.ts";
@@ -61,27 +59,23 @@ const runTag = (run: EvidenceRun | undefined, s: RunState) => (run ? `<span clas
 const runHTML = (v: ManifestView, run: EvidenceRun | undefined, alt: string) =>
   run ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, alt)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}` : "";
 
-/** The evidence that proves a criterion or an invariant, each with its run. */
-function provedBy(m: Manifest, id: string, v: ManifestView, s: RunState): string {
-  const list = m.evidence.filter((x) => x.proves.includes(id));
-  return `<div class="proofs">${list
-    .map((x) => {
-      const run = s.runs.get(x.id);
-      return `<div class="proof"><div class="proof-h">${runTag(run, s)}<span class="mut">Evidence</span><b>${rich(x.expect)}</b></div>${runHTML(v, run, x.expect)}</div>`;
-    })
+/** The evidence that proves a criterion or an invariant, each with its run's result: its output and screenshots show once, under Evidence. */
+function provedBy(m: Manifest, id: string, s: RunState): string {
+  return `<div class="proofs">${evidenceFor(m, id)
+    .map((x) => `<div class="proof"><div class="proof-h">${runTag(s.runs.get(x.id), s)}<span class="mut">Evidence</span><b>${rich(x.expect)}</b></div></div>`)
     .join("")}</div>`;
 }
 
 /** The acceptance criteria: how we know the change is done, each with the evidence that proves it. */
 function criteriaCard(m: Manifest, v: ManifestView, s: RunState): string {
-  const body = m.acceptance_criteria.map((c) => item(v, `acceptance_criterion:${c.id}`, c.what, "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${provedBy(m, c.id, v, s)}`)).join("");
+  const body = m.acceptance_criteria.map((c) => item(v, `acceptance_criterion:${c.id}`, c.what, "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${provedBy(m, c.id, s)}`)).join("");
   return `<section class="card"><div class="sect">Acceptance criteria</div>${body}</section>`;
 }
 
 /** The invariants: what the change must not break, each with the evidence that proves it still holds. */
 function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
   const body = m.invariants.length
-    ? m.invariants.map((x) => item(v, `invariant:${x.id}`, x.what, "", `${lowNote(v, `invariant:${x.id}`)}${x.why ? row("Why", x.why) : ""}${provedBy(m, x.id, v, s)}`)).join("")
+    ? m.invariants.map((x) => item(v, `invariant:${x.id}`, x.what, "", `${lowNote(v, `invariant:${x.id}`)}${x.why ? row("Why", x.why) : ""}${provedBy(m, x.id, s)}`)).join("")
     : `<p class="mut">The owner names nothing the change must keep working.</p>`;
   return `<section class="card"><div class="sect">Invariants</div>${body}</section>`;
 }

@@ -267,10 +267,10 @@ export class Evals {
     const unchanged = (a: ManifestEvidence, b: ManifestEvidence) =>
       a.proves.join(" ") === b.proves.join(" ") && a.how === b.how && a.expect === b.expect &&
       a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
-    return m.evidence.flatMap((v) => {
-      const before = prev.manifest!.evidence.find((x) => x.id === v.id);
-      const run = runs.get(v.id);
-      if (!before || !unchanged(before, v) || run?.result !== "pass") return [];
+    return m.evidence.flatMap((x) => {
+      const before = prev.manifest!.evidence.find((b) => b.id === x.id);
+      const run = runs.get(x.id);
+      if (!before || !unchanged(before, x) || run?.result !== "pass") return [];
       for (const name of run.media) {
         mkdirSync(this.filesDir(id), { recursive: true });
         copyFileSync(join(this.filesDir(previous), name), join(this.filesDir(id), name));
@@ -317,7 +317,7 @@ ${formatIssues(issues)}`);
       names.set(p, name);
     }
     const stored = mapPaths(m, (p) => names.get(p) ?? p);
-    return { ...stored, evidence: stored.evidence.map((v, i) => (v.files.length ? { ...v, givenPaths: m.evidence[i]!.files } : v)) };
+    return { ...stored, evidence: stored.evidence.map((x, i) => (x.files.length ? { ...x, givenPaths: m.evidence[i]!.files } : x)) };
   }
 
   filesDir = (id: number) => join(this.evalDir(id), "files");

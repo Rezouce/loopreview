@@ -95,7 +95,9 @@ class Reader {
     }
     return v as T;
   }
-  bool(o: Obj, key: string): boolean {
+  /** True only for true; with a path, a value that is neither true nor false is refused. */
+  bool(o: Obj, key: string, path?: string): boolean {
+    if (path !== undefined && o[key] !== undefined && typeof o[key] !== "boolean") this.fail(`${path}.${key}`, "must be true or false");
     return o[key] === true;
   }
   list(o: Obj, key: string, path = key, max = LIST_MAX): Obj[] {
@@ -173,11 +175,11 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       if (v && !MEDIA_EXT.includes(extOf(v))) r.fail(`${path}.${k}`, `must be one of: ${MEDIA_EXT.join(", ")}`);
     return { id: r.id(o, path, "m", i), title: r.str(o, "title", path, { max: TITLE_MAX }), caption: r.str(o, "caption", path, { max: SHORT_MAX }), before, after };
   });
-  // Why the change exists: the request as it was made, whatever the branch ended up doing, and the problem it solves.
   let intent: ManifestIntent = { request: "", link: null, media: null, why: "", context: "" };
+  const intentFields = Object.keys(intent);
   if (isObj(raw.intent)) {
     const o = raw.intent;
-    for (const k of Object.keys(o)) if (!["request", "link", "media", "why", "context"].includes(k)) r.fail(`intent.${k}`, "unknown field (known: request, link, media, why, context)");
+    for (const k of Object.keys(o)) if (!intentFields.includes(k)) r.fail(`intent.${k}`, `unknown field (known: ${intentFields.join(", ")})`);
     const im = r.str(o, "media", "intent") || null;
     if (im && !media.some((x) => x.id === im)) r.fail("intent.media", `no media has the id "${im}"`);
     intent = {
@@ -188,18 +190,18 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       why: r.plain(o, "why", "intent", { required: true, max: SHORT_MAX }),
       context: r.str(o, "context", "intent", { max: CONTEXT_MAX }),
     };
-  } else if (raw.intent !== undefined && raw.intent !== null) r.fail("intent", "must be { request, link, media, why, context }");
+  } else if (raw.intent !== undefined && raw.intent !== null) r.fail("intent", `must be { ${intentFields.join(", ")} }`);
   else r.fail("intent", "is required: { request, why }, the request the change answers, as it was made, and the problem it solves");
 
-  const criteria: AcceptanceCriterion[] = r.list(raw, "acceptance_criteria").map((o, i) => {
+  const acceptanceCriteria: AcceptanceCriterion[] = r.list(raw, "acceptance_criteria").map((o, i) => {
     const path = `acceptance_criteria[${i}]`;
     return { id: r.id(o, path, "c", i), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
   });
-  if (!criteria.length && !r.issues.some((i) => i.path === "acceptance_criteria"))
+  if (!acceptanceCriteria.length && !r.issues.some((i) => i.path === "acceptance_criteria"))
     r.fail("acceptance_criteria", "needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done");
 
   // Stated even when empty, like the decisions: the owner says what must keep working.
-  if (raw.invariants === undefined) r.fail("invariants", "is required: each behaviour the change must not break, or an empty list when there is none");
+  if (raw.invariants === undefined || raw.invariants === null) r.fail("invariants", "is required: each behaviour the change must not break, or an empty list when there is none");
   const invariants: ManifestInvariant[] = r.list(raw, "invariants").map((o, i) => {
     const path = `invariants[${i}]`;
     return {
@@ -208,25 +210,26 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
       why: r.plain(o, "why", path, { max: LINE_MAX }) || null,
     };
   });
-  for (const x of invariants) if (criteria.some((c) => c.id === x.id)) r.fail(`invariants[${invariants.indexOf(x)}].id`, `"${x.id}" is also an acceptance criterion's id: evidence names them in proves`);
+  invariants.forEach((x, i) => {
+    if (acceptanceCriteria.some((c) => c.id === x.id)) r.fail(`invariants[${i}].id`, `"${x.id}" is also an acceptance criterion's id: evidence names them in proves`);
+  });
 
   // Stated even when empty: the owner says the change does what was asked as asked, or how not.
-  if (raw.decisions === undefined) r.fail("decisions", "is required: each choice that shaped the change, with why, or an empty list when there is none");
+  if (raw.decisions === undefined || raw.decisions === null) r.fail("decisions", "is required: each choice that shaped the change, with why, or an empty list when there is none");
   const decisions: ManifestDecision[] = r.list(raw, "decisions").map((o, i) => {
     const path = `decisions[${i}]`;
-    if (o.departs !== undefined && typeof o.departs !== "boolean") r.fail(`${path}.departs`, "must be true or false");
     return {
       id: r.id(o, path, "d", i),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { required: true, max: LINE_MAX }),
       // The requester's words or a link, quoted as they are: not checked for plain English.
       agreed: r.str(o, "agreed", path, { max: AGREED_MAX }) || null,
-      departs: r.bool(o, "departs"),
+      departs: r.bool(o, "departs", path),
     };
   });
 
   // What proves it works: Acceptance runs each item, the owner gives no output.
-  const provable = new Set([...criteria, ...invariants].map((x) => x.id));
+  const provable = new Set([...acceptanceCriteria, ...invariants].map((x) => x.id));
   const evidence: ManifestEvidence[] = r.list(raw, "evidence").map((o, i) => {
     const path = `evidence[${i}]`;
     for (const k of ["output", "result", "media"]) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: Acceptance runs the evidence and records what it shows");
@@ -242,8 +245,12 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     };
   });
   const proven = new Set(evidence.flatMap((x) => x.proves));
-  criteria.forEach((c, i) => proven.has(c.id) || r.fail(`acceptance_criteria[${i}]`, `"${c.id}" is proved by no evidence: add evidence whose proves names it`));
-  invariants.forEach((x, i) => proven.has(x.id) || r.fail(`invariants[${i}]`, `"${x.id}" is proved by no evidence: add evidence whose proves names it, an existing test will do`));
+  acceptanceCriteria.forEach((c, i) => {
+    if (!proven.has(c.id)) r.fail(`acceptance_criteria[${i}]`, `"${c.id}" is proved by no evidence: add evidence whose proves names it`);
+  });
+  invariants.forEach((x, i) => {
+    if (!proven.has(x.id)) r.fail(`invariants[${i}]`, `"${x.id}" is proved by no evidence: add evidence whose proves names it, an existing test will do`);
+  });
   const diagrams: ManifestDiagram[] = r.list(raw, "diagrams").map((o, i) => {
     const path = `diagrams[${i}]`;
     const kind = r.oneOf(o, "kind", path, DIAGRAM_KINDS, "data")!;
@@ -307,7 +314,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   for (const c of declined.filter((x) => accepted.includes(x))) r.fail("accepted", `${c} is both declined and accepted`);
 
   const language = r.str(raw, "language", "", { max: 40 }) || "English";
-  const manifest: Manifest = { version: 1, intent, acceptance_criteria: criteria, invariants, decisions, evidence, media, diagrams, files, responses, declined, accepted, language };
+  const manifest: Manifest = { version: 1, intent, acceptance_criteria: acceptanceCriteria, invariants, decisions, evidence, media, diagrams, files, responses, declined, accepted, language };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
@@ -344,7 +351,7 @@ export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: 
 
 /** The local files a manifest points at (media and documents), to copy in with it. */
 export function manifestPaths(m: Manifest): string[] {
-  return [...m.media.flatMap((x) => [x.before, x.after].filter((p): p is string => !!p)), ...m.files.map((f) => f.path), ...m.evidence.flatMap((v) => v.files)];
+  return [...m.media.flatMap((x) => [x.before, x.after].filter((p): p is string => !!p)), ...m.files.map((f) => f.path), ...m.evidence.flatMap((x) => x.files)];
 }
 
 /** The manifest with each local path replaced (by the stored file's name). */
@@ -353,7 +360,7 @@ export function mapPaths(m: Manifest, to: (path: string) => string): Manifest {
     ...m,
     media: m.media.map((x) => ({ ...x, before: x.before && to(x.before), after: x.after && to(x.after) })),
     files: m.files.map((f) => ({ ...f, path: to(f.path) })),
-    evidence: m.evidence.map((v) => ({ ...v, files: v.files.map(to) })),
+    evidence: m.evidence.map((x) => ({ ...x, files: x.files.map(to) })),
   };
 }
 

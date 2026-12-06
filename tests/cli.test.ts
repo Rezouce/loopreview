@@ -137,6 +137,44 @@ describe("lr", () => {
     expect((await lr("show", "9")).code).toBe(1);
   });
 
+  it("shows the decisions, invariants and evidence runs of Acceptance in lr show and in the pull request description", async () => {
+    setUp();
+    repo.write(
+      "manifest.json",
+      JSON.stringify({
+        ...MANIFEST,
+        invariants: [{ id: "three", what: "f of 3 still gives 6" }],
+        decisions: [
+          { id: "asked", what: "f rounds down", why: "The user asked for it.", departs: true },
+          { id: "agreed", what: "f takes no string", why: "The requester agreed.", departs: true, agreed: "Fine, on the ticket" },
+          { id: "inside", what: "f stays one line", why: "It is short." },
+        ],
+        evidence: [...MANIFEST.evidence, { id: "cold", proves: ["doubles"], how: "node -e f(2) --cold", expect: "It prints 4 cold" }, { id: "three", proves: ["three"], how: "node -e f(3)", expect: "It prints 6" }],
+      }),
+    );
+    expect((await lr("prepare", "--manifest", "manifest.json")).code).toBe(0);
+    const prompt = readFileSync(/Read (.+?) and do what it says\./.exec((await lr("brief", "1", "--agent", "claude=acceptance")).out)![1]!, "utf8");
+    const result = fakeResult(prompt, ["acceptance"]);
+    // The criterion's second evidence fails while its first passes; the requester's agreement to "asked" cannot be checked.
+    result.runs = result.runs.map((r) => (r.evidence === "cold" ? { ...r, result: "fail" } : r));
+    const low = (item: string) => !/^(decision:inside|decision:agreed)$/.test(item);
+    result.context = result.context.filter((c) => c.item !== "decision:asked").map((c) => (low(c.item) ? c : { ...c, score: 10, note: "" }));
+    writeFileSync(/JSON object to (.+?), following/.exec(prompt)![1]!, JSON.stringify({ ...result, unconfirmed: ["decision:asked"] }));
+    expect((await lr("submit", "1", "a1")).code).toBe(0);
+    const shown = (await lr("show", "1")).out;
+    expect(shown).toContain("   ?    Departs: f rounds down (to confirm by the user: no evidence that they agreed)\n");
+    expect(shown).toContain(" 10/10  Departs: f takes no string\n");
+    expect(shown).toContain(" 10/10  Decision: f stays one line\n");
+    expect(shown).toContain("  6/10  Invariant: f of 3 still gives 6 [invariant:three]\n");
+    expect(shown).toContain("  6/10  Evidence: It prints 4 cold (failed) [evidence:cold]\n");
+    // One failed evidence item fails the criterion, whatever the others did.
+    expect((await lr("show", "1", "--markdown")).out).toBe(
+      "> Double f.\n\nCallers need twice the value.\n\n### Where the change departs from the request\n\n" +
+        "- **f rounds down**: The user asked for it.\n- **f takes no string**: The requester agreed.\n  Agreed: Fine, on the ticket\n\n" +
+        "### Acceptance criteria\n\n- ❌ f of 2 gives 4\n\n### Invariants\n\n- ✅ f of 3 still gives 6\n",
+    );
+  });
+
   it("warns the user of a reviewer on a small model or a low reasoning level", async () => {
     setUp();
     repo.write("manifest.json", JSON.stringify(MANIFEST));
