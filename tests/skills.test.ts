@@ -37,4 +37,12 @@ describe("lr install-skills", () => {
     for (const cmd of named) expect(USAGE, cmd).toContain(`lr ${cmd}`);
     expect(MANIFEST_HELP).toContain('"verifications"');
   });
+
+  it("ships a skill description that Codex reads whole", () => {
+    const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
+    const description = /^description: (.*)$/m.exec(skill)?.[1] ?? "";
+    expect(description).not.toBe("");
+    // Codex cuts a skill's description after 1024 characters.
+    expect(description.length).toBeLessThanOrEqual(1024);
+  });
 });

@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, its deviations, how to verify it), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks: answer every point, record the responses in the manifest, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -14,14 +14,18 @@ you launch them and show the result.
 
 It goes in rounds:
 
-- **Round 1 is an analysis** (steps 1 to 6): manifest, Acceptance, then, when the user says it
-  is fine, the detailed review. You fix nothing: the user may want a review of a branch they are
-  not responsible for. Stop after each result.
-- **A next round only when the user asks for one** (step 7): you answer every point the previous
-  round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
-  reviewers judge the answers and the code again. Then you show the result and stop again,
-  unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
-  (step 6).
+- **Acceptance first, until it scores 10** (steps 1 to 3): manifest, Acceptance, and as many
+  rounds as it takes you to bring it to 10, on your own. You stop sooner when 3 rounds in a
+  row bring no progress, or when a point needs the user's decision (step 3). When the user asks
+  for an **analysis** rather than a review ("analyse ma branche"), Acceptance runs once and you
+  fix nothing: the branch may not be theirs.
+- **Then the detailed review** (steps 4 to 6), once the user says Acceptance is fine. You fix
+  nothing in it: stop after its result.
+- **A next round of the detailed review only when the user asks for one** (step 7): you answer
+  every point the previous round left (fix it, or dispute it with a reason), record each answer in
+  the manifest, and the reviewers judge the answers and the code again. Then you show the
+  result and stop again, unless the user asked you to iterate until a score: then you run
+  rounds on your own, 3 at most (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
   pull requests, each mergeable on its own, after the user approves the split.
 
@@ -123,24 +127,51 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
 Acceptance runs the verifications: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
-Launch it as step 5 says, then send the page's link again (step 2) and write, in the user's language:
+Launch it as step 5 says. **Acceptance iterates on its own until it scores 10**, without waiting
+for the user: while it scores below 10, run a next round (step 7) with Acceptance alone and the
+same agent. Answer each item below 10: fix it in the code or in the manifest (a missing
+verification, an undeclared deviation), or dispute it with the evidence; commit, `lr prepare`,
+and run Acceptance again. After each round, write the user one line, not a question:
+`#13 Acceptance: 8/10, fixing: the empty-comment check has no verification`.
+
+**An analysis does not iterate.** When the user asks for an analysis ("analysis", "analyse",
+"analyse ma branche") rather than a review, run Acceptance once, fix nothing and commit nothing,
+and show its result as below: the user may be reading a branch they are not responsible for. A
+next round runs only when they ask for one (step 7). When they then ask you to fix the points,
+the analysis becomes a review: iterate as above, unless they ask for a single round.
+
+Stop at the first of these:
+
+- Acceptance scores 10;
+- 3 rounds in a row bring no progress: none of the last two beats the best score reached
+  before them. With 7, 8, 7 you go on (round 2 beat 7); with 7, 8, 7, 8 or 7, 7, 7 you stop;
+- an item is one the user must decide, because of what fixing it would cause: dropping or
+  changing part of what was asked, choosing between two readings of the request, deleting or
+  migrating data, breaking a behaviour or an interface others rely on, a security trade-off.
+  Stop before fixing it, even in round 1. An item you can fix or dispute alone never stops the
+  rounds, however low its score;
+- Acceptance disagrees with one of your disputes: only the user can settle it (step 7). Answer
+  its reason with a fix in the next round, or stop and let the user settle it.
+
+Then send the page's link again (step 2) and write, in the user's language:
 
 ```
-#12 Acceptance: 7/10. The request is not met: one verification fails.
+#14 Acceptance: 8/10, no progress in 3 rounds. The request is not met: one verification fails.
 - 5/10 Verification "The Review lists the worst point first": failed, the order is by file
 - 6/10 Cover the request: nothing checks that an empty comment is refused
-Say when it is fine for the detailed review, or ask me to iterate.
+Say when it is fine for the detailed review, or tell me what to do with these points.
 ```
 
+- The first line: the score, and why you stopped (10, no progress in 3 rounds, the
+  decision the user must make, a dispute to settle, or an analysis). For a decision, say what it is, its
+  consequences, and what you recommend.
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
   10 (`lr show` prints them).
-- Then stop. Do not fix anything, and do not offer the detailed review until the user says
-  Acceptance is fine.
-- **When the user asks to iterate** until a score ("iterate until 9"): fix what Acceptance
-  reports, in the code or in the manifest (a missing verification, an undeclared deviation),
-  commit, `lr prepare` (a next round: step 7 says how), and run Acceptance again with the same
-  agent. Stop when the score is reached or after 3 rounds, whichever
-  comes first, show the result, and ask the user what to do next.
+- A `Contested:` line, as in step 6, when Acceptance disagrees with a dispute: the user may
+  refuse it or accept it.
+- Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
+  answer the decision or ask for more rounds, iterate again the same way: the count of rounds
+  without progress starts over.
 
 ## 4. Ask the user which agents run the detailed review
 
@@ -302,12 +333,16 @@ next:
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
 
-When the user asks for a new analysis that does not answer the previous round (a fresh start),
+When the user asks for a fresh start that does not answer the previous round,
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
 its points. Its reviewers do not get the rounds before it; the points the user closed stay
 closed.
 
-## 7. A next round, when the user asks for one
+## 7. A next round
+
+A next round runs when the user asks for one, or on your own while Acceptance iterates
+(step 3). In that loop, the round has Acceptance alone, and you send neither the page's link nor
+the result of step 6 between rounds: only the one-line progress, until the loop stops.
 
 1. **The agents.** Acceptance runs first again, with the same agent (step 3). When your harness
    can send a new message to the previous round's Acceptance subagent (Claude Code: `SendMessage`
@@ -347,7 +382,9 @@ closed.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
+6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result
+   (step 6). In Acceptance's loop, run Acceptance alone and send neither the link nor the
+   result (above).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 

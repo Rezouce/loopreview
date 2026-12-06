@@ -79,8 +79,13 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 2. The owner sends you the page's link, with a short summary, before any question: the page
    holds the request, the deviations from it, and the verifications.
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
-   you choose when the owner asks (and may keep as your default). The owner sends you its verdict
-   and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
+   you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
+   fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
+   verdict and asks you what to do, when 3 rounds in a row bring no progress (the last two do
+   not beat the best score reached before them), when a point needs your decision because of
+   what fixing it would cause, or when Acceptance disagrees with one of its disputes and you
+   must settle it. Ask for an analysis rather than a review (a branch you only
+   read): Acceptance then runs once, and the owner fixes nothing.
 4. Once you say Acceptance is fine, the owner sends you a table of every criterion with its
    recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
    criterion with nothing to judge, such as Tested in a project without tests) and a short
@@ -92,8 +97,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
-   owner then sends you the finished page's link with a summary, and stops: round 1 is an
-   analysis, which also suits a branch you are not responsible for.
+   owner then sends you the finished page's link with a summary, and stops: it fixes nothing
+   in the detailed review until you ask for another round.
 
 When you ask for another round:
 
@@ -112,9 +117,10 @@ When you ask for another round:
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
    Acceptance does not run again a verification that passed and did not change.
 
-You may also ask the owner to iterate until a score ("iterate until 9"): it runs the next rounds
-on its own, with the same reviewers, and stops when Acceptance and every criterion reach the
-score, after 3 rounds, or when a dispute waits for you to settle it.
+After the detailed review, you may also ask the owner to iterate until a score ("iterate until
+9"): it runs the next rounds on its own, with Acceptance and the same reviewers, and stops when
+Acceptance and every criterion reach the score, after 3 rounds, or when a dispute waits for you
+to settle it.
 
 ## Split: one branch, several pull requests
 
@@ -305,6 +311,7 @@ takes any id.
 ```sh
 npm run dev       # continuous build
 npm run check     # types, tests, build
+npm run mutate -- --mutate "src/core/scores.ts:90-110"   # mutation testing of the lines given
 ```
 
 - `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page, the split into pull requests.

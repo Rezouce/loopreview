@@ -184,7 +184,7 @@ function renderOnePrior(p: PriorEvaluation, full: boolean): string {
   return lines.join("\n");
 }
 
-/** Every earlier analysis of the branch, oldest first; the older ones lose their details when it gets too long. */
+/** Every earlier evaluation of the branch, oldest first; the older ones lose their details when it gets too long. */
 export function renderPrior(prior: PriorEvaluation[]): string {
   let fullFrom = 0;
   const render = () => prior.map((p, i) => renderOnePrior(p, i >= fullFrom)).join("\n\n");

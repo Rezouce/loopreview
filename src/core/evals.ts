@@ -56,7 +56,7 @@ export interface NewEvaluation {
   manifest?: unknown;
   /** The folder the manifest's relative paths start from. */
   manifestDir?: string;
-  /** A new round 1: an analysis that does not answer the previous round, when the user asks for one. */
+  /** A new round 1: a fresh start that does not answer the previous round, when the user asks for one. */
   fresh?: boolean;
 }
 
@@ -330,7 +330,7 @@ ${formatIssues(issues)}`);
   }
 
   /**
-   * The evaluations of a branch against a target, oldest first, from its latest fresh analysis
+   * The evaluations of a branch against a target, oldest first, from its latest fresh start
    * on (the rounds before it are left behind). None for a detached HEAD, whose evaluations may be
    * unrelated work.
    */
@@ -374,7 +374,7 @@ ${formatIssues(issues)}`);
     };
   }
 
-  /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh analysis. */
+  /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh start. */
   earlier(e: EvaluationSpec): Evaluation[] {
     if (e.fresh) return [];
     return this.history(e.head, e.base, e.id).filter((x) => x.agents.some((a) => a.status === "done" && a.result));
