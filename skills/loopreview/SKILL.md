@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance and iterate on it alone until it scores 10 (stopping after 3 rounds at the same score, or for a point the user must decide), then ask which criteria and agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round of the detailed review only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance and iterate on it alone until it scores 10 (stopping when 3 rounds in a row bring no progress, or for a point the user must decide), then ask which criteria and agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round of the detailed review only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -15,8 +15,8 @@ you launch them and show the result.
 It goes in rounds:
 
 - **Acceptance first, until it scores 10** (steps 1 to 3): manifest, Acceptance, and as many
-  rounds as it takes you to bring it to 10, on your own. You stop sooner when its score stays the
-  same 3 rounds in a row, or when a point needs the user's decision (step 3).
+  rounds as it takes you to bring it to 10, on your own. You stop sooner when 3 rounds in a row bring
+  no progress, or when a point needs the user's decision (step 3).
 - **Then the detailed review is an analysis** (steps 4 to 6), once the user says Acceptance is
   fine. You fix nothing: the user may want a review of a branch they are not responsible for.
   Stop after its result.
@@ -136,7 +136,8 @@ and run Acceptance again. After each round, write the user one line, not a quest
 Stop at the first of these:
 
 - Acceptance scores 10;
-- it gave the same score 3 rounds in a row (7, 7, 7): the rounds no longer move it;
+- 3 rounds in a row bring no progress: none of the last two beats the best score so far. With
+  7, 8, 7 you go on (round 2 beat 7); with 7, 8, 7, 8 or 7, 7, 7 you stop;
 - an item is one the user must decide, because of what fixing it would cause: dropping or
   changing part of what was asked, choosing between two readings of the request, deleting or
   migrating data, breaking a behaviour or an interface others rely on, a security trade-off.
@@ -146,20 +147,20 @@ Stop at the first of these:
 Then send the page's link again (step 2) and write, in the user's language:
 
 ```
-#14 Acceptance: 8/10 after 3 rounds at 8. The request is not met: one verification fails.
+#14 Acceptance: 8/10, no progress in 3 rounds. The request is not met: one verification fails.
 - 5/10 Verification "The Review lists the worst point first": failed, the order is by file
 - 6/10 Cover the request: nothing checks that an empty comment is refused
 Say when it is fine for the detailed review, or tell me what to do with these points.
 ```
 
-- The first line: the score, and why you stopped (10, the same score 3 rounds in a row, or the
+- The first line: the score, and why you stopped (10, no progress in 3 rounds, or the
   decision the user must make). For a decision, say what it is, its consequences, and what you
   recommend.
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
   10 (`lr show` prints them).
 - Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
   answer the decision or ask for more rounds, iterate again the same way: the count of rounds
-  at the same score starts over.
+  without progress starts over.
 
 ## 4. Ask the user which agents run the detailed review
 
