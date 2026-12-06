@@ -3,7 +3,7 @@
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
   testRunner: "vitest",
-  vitest: { configFile: "vitest.config.mjs" },
+  vitest: { configFile: "vitest.stryker.config.mjs" },
   coverageAnalysis: "perTest",
   mutate: ["src/**/*.ts", "web/**/*.ts"],
   reporters: ["clear-text", "progress"],
