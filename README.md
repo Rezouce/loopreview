@@ -82,8 +82,9 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
    fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
    verdict and asks you what to do, when 3 rounds in a row bring no progress (the last two do
-   not beat the best score reached before them), or when a point needs your decision because
-   of what fixing it would cause. Ask for an analysis rather than a review (a branch you only
+   not beat the best score reached before them), when a point needs your decision because of
+   what fixing it would cause, or when Acceptance disagrees with one of its disputes and you
+   must settle it. Ask for an analysis rather than a review (a branch you only
    read): Acceptance then runs once, and the owner fixes nothing.
 4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria that fit
    the project and the change, each with a few agents to choose from (Claude Code or Codex, model,
