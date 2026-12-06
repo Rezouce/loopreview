@@ -190,7 +190,8 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
 - The models' table is the one above, with its codes fixed so that they stay the same from one
   review to the next: leave out the row of a model you cannot launch, without moving the other
   codes; `None` is always Q. Each model runs on the runner that offers it (Opus and Fable on
-  `claude`; Sol on `codex`, as `gpt-6.2-sol`): write that runner in the `--agent` specs. A model
+  `claude`; Sol on `codex`, as `gpt-6.2-sol`): write that runner in the `--agent` specs. Leave
+  out the row of a model no runner of `lr` offers (Astra today). A model
   or a level that has no code (`claude`: max; `codex`: minimal; a runner's default model) is
   written in words, in the `code` column too (`3 Opus max!`); the user may answer in words the
   same way.
@@ -314,11 +315,13 @@ closed.
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. They are the previous round's reviewers, as they were: the `lr show` command
-   `lr prepare` printed (with `--other-branch` when it needs one) ends with their `--agent` specs; Acceptance's runs alone first, the others together
-   once it has handed in. Take out of a spec a criterion this round no longer has (`lr prepare`
-   lists this round's criteria), and the spec itself when none is left. Do not ask with the table of step 4: the user names a
+   `lr prepare` printed (with `--other-branch` when it needs one) ends with their `--agent`
+   specs; Acceptance's runs alone first, the others together once it has handed in. Take out of
+   a spec a criterion this round no longer has (`lr prepare` lists this round's criteria), and
+   the spec itself when none is left. Do not ask with the table of step 4: the user names a
    change in words when they want one ("bugs on Opus xhigh this time"), and may drop or add
-   criteria. Leave out, and name with its reason, a criterion the fixes left with nothing to
+   criteria. When the previous round had no detailed review (only Acceptance ran), there are
+   none to reuse: ask with the table of step 4, as `lr prepare` says. Leave out, and name with its reason, a criterion the fixes left with nothing to
    find (step 4), unless one of your responses is on one of its points: only its reviewer
    judges them.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the

@@ -290,6 +290,21 @@ describe("rounds", () => {
     expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(1);
     expect(out).toContain('"1.a1.1" is answered twice');
   });
+  it("ask for each criterion again when the previous round ran only Acceptance", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    evals.submit(first.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"])));
+    const responses = ["coverage:request", "verification:doubles"].map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
+    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
+    let out = "";
+    const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("It answers evaluation #1.");
+    expect(out).toContain("ask for each criterion whether to evaluate it");
+    expect(out).not.toContain("run the detailed review's reviewers of the previous round again");
+    expect(code).toBe(0);
+  });
   it("keep Acceptance's checkout for all the rounds of a branch, with what it installed", () => {
     repo = featureRepo();
     repo.write(".gitignore", "deps/\n");
