@@ -55,6 +55,7 @@ name: Documented
 question: Is the change documented where users look?
 # The manifest items it scores: decision, coverage, acceptance_criterion, invariant, evidence, diagram, file.
 judges: decision, file
+minimum: 7
 order: 8
 ---
 
@@ -63,7 +64,11 @@ Read the README and the help of every command the change touches…
 
 `name` shows on the page, `question` and the text below the front matter tell the agent what to
 look at and how to score; `judges` says which items of the owner's manifest an agent on it
-scores; `order` sorts the criteria (by name otherwise). Each evaluation keeps the criteria it
+scores; `minimum` (0 to 10, 8 when absent) is the score below which a finding on it blocks the
+change: at the minimum or above, a finding is a nitpick the owner may leave. LoopReview's own
+minimums are 10 for security (every finding blocks), 8 for no new bugs, no regressions and UX,
+and 7 for the others; each guide says what goes below its minimum. `order` sorts the criteria
+(by name otherwise). Each evaluation keeps the criteria it
 was prepared with. Acceptance is not one of them: `acceptance.md` is refused.
 
 Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
@@ -117,10 +122,11 @@ When you ask for another round:
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
    Acceptance does not run again evidence that passed and did not change.
 
-After the detailed review, you may also ask the owner to iterate until a score ("iterate until
-9"): it runs the next rounds on its own, with Acceptance and the same reviewers, and stops when
-Acceptance and every criterion reach the score, after 3 rounds, or when a dispute waits for you
-to settle it.
+After the detailed review, you may also ask the owner to iterate: it runs the next rounds on its
+own, with Acceptance and the same reviewers, and stops when nothing blocks the change (no finding
+below its criterion's minimum), when every criterion reaches the score you gave ("iterate until
+9"), after 3 rounds, or when a dispute waits for you to settle it. Acceptance is aside: when it
+falls below 10 in these rounds, the owner brings it back to 10 in its own loop before stopping.
 
 ## Split: one branch, several pull requests
 
@@ -233,10 +239,11 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   contestations of Acceptance's points, and the rest of the manifest (screenshots, diagrams,
   files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds: each reviewer
-  checks only the open points of its own criteria, then looks at the whole change again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
-  its score, criterion and problem that opens the Code where it is; the fixes of the previous
-  round the reviewers did not accept; the contestations (C1, C2…) of this round; the minor
-  findings, folded. The page opens on this tab once a review has run.
+  checks only the open points of its own criteria, then looks at the whole change again. The points to fix (scored below their criterion's minimum), each a line with
+  its score, criterion and problem that opens the Code where it is; the contestations (C1, C2…)
+  of this round; the minor findings (at their criterion's minimum or above), folded. A fix of the
+  previous round the reviewers did not accept goes with the points to fix or the minor ones, by
+  the point's score. The page opens on this tab once a review has run.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score
   (its worst point: a finding, or a fix the reviewers did not accept, with its score of the round
   before; 10 when nothing lowers it), with its scores per criterion. A point whose lines span the
@@ -248,8 +255,9 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   score; a fix the reviewers did not accept shows where they say the problem still is, with what still
   fails. A point opened from
   the Review shows its problem and its fix, with Previous and Next to go through the others. The lens ("All criteria" or one criterion)
-  chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
-  unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden unless a point lowers their
+  chooses which scores colour the code, and keeps your place when you switch. A score a point
+  gives turns green at that point's criterion's minimum, not at 8. Nothing is folded unless you
+  tick "Fold parts scored ≥ N", and a part with a point to fix stays open even then. Deleted and generated files are hidden unless a point lowers their
   score (a line says how many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
   changes and the worst score of its code, each under the one it comes after.

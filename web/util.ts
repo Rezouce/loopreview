@@ -37,12 +37,12 @@ export function duration(from: string | null, to: string | null): string {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m${String(s % 60).padStart(2, "0")}s`;
 }
 
-/** The CSS variable that colours an element by score; grey when not scored. */
-export const scoreVar = (score: number | null) => (score === null ? "--h:0;--sat:0%" : `--h:${Math.round(scoreHue(score))}`);
+/** The CSS variable that colours an element by score; grey when not scored. A point passes its criterion's minimum as `good`. */
+export const scoreVar = (score: number | null, good?: number) => (score === null ? "--h:0;--sat:0%" : `--h:${Math.round(scoreHue(score, good))}`);
 
 /** A score in its colour; `tip`, shown on hover, says why. Without one, hovering shows nothing: the score is already in sight. */
-export const badge = (score: number | null, extra = "", tip?: string) =>
-  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score)}"${tip || score === null ? ` title="${esc(tip ?? "Not scored yet")}"` : ""}>${score === null ? "–" : score}</span>`;
+export const badge = (score: number | null, extra = "", tip?: string, good?: number) =>
+  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score, good)}"${tip || score === null ? ` title="${esc(tip ?? "Not scored yet")}"` : ""}>${score === null ? "–" : score}</span>`;
 
 export function topbar(crumbs: string[]): string {
   return `<header class="top"><a class="brand" href="#/"><span class="logo"></span>LoopReview</a>${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</header>`;

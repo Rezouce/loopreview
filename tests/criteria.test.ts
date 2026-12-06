@@ -51,7 +51,7 @@ describe("the criteria", () => {
     for (const id of ["quality", "architecture", "approach", "regressions", "security", "performance", "ux", "docs"]) unlinkSync(join(mine, `${id}.md`));
     writeFileSync(join(mine, "documented.md"), DOCS);
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["documented", "bugs", "tests"]);
-    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges decision, file)\n`);
+    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges decision, file; minimum 8)\n`);
 
     // The repository's folder wins, whole.
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
@@ -126,9 +126,18 @@ describe("the criteria", () => {
     expect(bad("docs", DOCS.replace("judges: decision, file", "judges: decision, vibes"))).toThrow(/judges "vibes", which is no kind of manifest item/);
     expect(bad("docs", DOCS.replace("judges:", "weight: 2\njudges:"))).toThrow(/unknown field "weight"/);
     expect(bad("docs", DOCS.replace(/---\n\n[\s\S]*$/, "---\n"))).toThrow(/what the agent does/);
+    // A minimum is a whole number from 0 to 10, refused with the file it is in; without one, it is 8.
+    for (const m of ["11", "-1", "7.5", "high", ""]) expect(() => parseCriterion("docs", DOCS.replace("judges:", `minimum: ${m}\njudges:`), "x/docs.md")).toThrow(/^x\/docs\.md: minimum is a whole number from 0 to 10/);
+    for (const m of [0, 7, 10]) expect(parseCriterion("docs", DOCS.replace("judges:", `minimum: ${m}\njudges:`)).criterion.minimum).toBe(m);
+    expect(parseCriterion("docs", DOCS).criterion.minimum).toBe(8);
     // A byte order mark and Windows line ends are fine.
     expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["decision", "file"]);
     for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
+  });
+
+  it("block a finding below their minimum: security at 10, bugs, regressions and UX at 8, the others at 7", () => {
+    expect(Object.fromEntries(DEFAULT_CRITERIA.map((c) => [c.id, c.minimum]))).toEqual({ quality: 7, architecture: 7, approach: 7, bugs: 8, regressions: 8, tests: 7, security: 10, performance: 7, ux: 8, docs: 7 });
+    expect(renderCriterion(DEFAULT_CRITERIA.find((c) => c.id === "security")!)).toContain("\nminimum: 10\n");
   });
 
   it("give the manifest's diagrams to Architecture and Best approach only", () => {

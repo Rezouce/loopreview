@@ -10,7 +10,7 @@ import { placeText } from "../core/places.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
+import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -302,27 +302,28 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
     const { toFix, minor, contested } = reviewPoints(e);
     out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
     const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
-    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"}`).join(" · ")}\n`);
+    out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
     for (const c of asked) {
       const s = scores[c.id];
       const summary = criterionSummary(e, c.id);
-      if (s !== undefined && s < GOOD_SCORE && summary) out(`  ${c.id} ${s}: ${summary}\n`);
+      if (s !== undefined && s < minimumOf(e, c.id) && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
-    if (toFix.length) {
-      out("\nTo fix, worst first (a next round answers each one):\n");
-      for (const f of toFix) {
-        if (f.notFixed) {
-          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (was at ${f.notFixed.where}${f.path ? `, still at ${placeText(f)}` : ""}): fix not accepted\n`);
-          if (f.notFixed.note) out(`        ${f.notFixed.note}\n`);
-        } else {
-          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${placeText(f)})\n`);
-          if (f.fix) out(`        → ${f.fix}\n`);
-        }
+    const point = (f: (typeof toFix)[number], withFix: boolean) => {
+      if (f.notFixed) {
+        out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (was at ${f.notFixed.where}${f.path ? `, still at ${placeText(f)}` : ""}): fix not accepted\n`);
+        if (withFix && f.notFixed.note) out(`        ${f.notFixed.note}\n`);
+      } else {
+        out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${placeText(f)})\n`);
+        if (withFix && f.fix) out(`        → ${f.fix}\n`);
       }
+    };
+    if (toFix.length) {
+      out("\nTo fix, below their criterion's minimum, worst first (a next round answers each one):\n");
+      for (const f of toFix) point(f, true);
     }
     if (minor.length) {
-      out("\nMinor (a next round answers them too):\n");
-      for (const f of minor) out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${placeText(f)})\n`);
+      out("\nMinor, at or above their criterion's minimum (a next round answers them too; fixing them is optional):\n");
+      for (const f of minor) point(f, false);
     }
     if (contested.length) {
       out(`\nContested by the owner, with the reviewers' verdicts:\n`);
@@ -603,7 +604,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         else
           io.out(
             `${set.from ? `From ${set.from}` : "LoopReview's own (lr criteria init writes them out, to change them)"}:\n` +
-              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")})` : ""}\n`).join(""),
+              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")}; minimum ${c.minimum})` : ` (minimum ${c.minimum})`}\n`).join(""),
           );
         return 0;
       }

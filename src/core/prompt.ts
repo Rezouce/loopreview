@@ -280,16 +280,33 @@ export const FINDING_DETAIL_MAX = 300;
 /** The longest sentence a reviewer may write: a longer one is read twice. */
 export const SENTENCE_WORDS = 25;
 
-const SCALE = "8–9: minor. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).";
+/** How Acceptance scores the items it checks, which are no findings. */
+const ACCEPTANCE_SCALE = "8–9: minor. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).";
 
-const scoring = (code: boolean) =>
+/** What a criterion's minimum means for the findings a reviewer scores on it. */
+export function minimumSentence(c: Pick<Criterion, "id" | "minimum">): string {
+  const n = c.minimum;
+  if (n > FINDING_MAX) return `Your minimum for ${c.id} is ${n}: every finding you report on it blocks the change, so report only what meets the bar your guide sets. Do not lower a score to be heard.`;
+  if (n <= 0) return `Your minimum for ${c.id} is ${n}: no finding on it blocks the change, each is a nitpick the owner may leave. Do not lower a score to be heard.`;
+  const nitpick = n === FINDING_MAX ? `${n}` : `${n} to ${FINDING_MAX}`;
+  return `Your minimum for ${c.id} is ${n}. Score a finding below ${n} only when it meets the bar your guide sets: it blocks the change. Anything else is a nitpick, scored ${nitpick}, that the owner may leave. Do not lower a score to be heard.`;
+}
+
+/** How a reviewer scores its findings, each against its criterion's minimum. */
+const findingScoring = (crits: Criterion[]) =>
   section(
     "How to score",
-    code
-      ? `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is: ${SCALE}
+    `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is.
+${crits.map((c) => `- ${minimumSentence(c)}`).join("\n")}
 Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine. Do not lower a score without a concrete reason you can state.
-The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open point, and no higher than your worst finding or than the score of an open point you keep open (a fix you do not accept, a dispute you disagree with).`
-      : `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${SCALE}
+The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open point, and no higher than your worst finding or than the score of an open point you keep open (a fix you do not accept, a dispute you disagree with).`,
+  );
+
+/** How Acceptance scores the items it checks. */
+const itemScoring = () =>
+  section(
+    "How to score",
+    `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${ACCEPTANCE_SCALE}
 Be calibrated. Do not lower a score without a concrete reason you can state.
 Every score below ${MAX_SCORE} comes with what keeps it from ${MAX_SCORE}, precise enough for the owner to reach ${MAX_SCORE}. lr submit refuses a score below ${MAX_SCORE} without it.`,
   );
@@ -386,7 +403,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
 
 ${opts.reused ? "Your checkout is the previous round's, moved to this commit: what was installed or built there is still in it. Build again before you run anything; install again only when the dependencies changed.\n\n" : ""}Follow the steps as written. When they leave something out, do what a reader would guess, then lower the evidence's score and say what is missing. When you cannot run an evidence item at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
     ),
-    scoring(false),
+    itemScoring(),
     WRITING,
     section(
       "What to return",
@@ -426,7 +443,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     openPointsSection(mine),
     settledSection((spec.settled ?? []).filter((s) => agent.criteria.includes(s.point.criterion))),
     tasksSection(mine),
-    scoring(true),
+    findingScoring(crits),
     WRITING,
     returnSection(crits, contextAsk(m, items, assignments), mine, m?.language ?? "English"),
     handInSection(agent.criteria, resultFile, submit),
