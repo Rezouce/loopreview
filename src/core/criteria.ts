@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { git, revParse } from "./git.ts";
-import { CONTEXT_KINDS, DEFAULT_CRITERIA, ACCEPTANCE, LrError, type ContextKind, type Criterion } from "./model.ts";
+import { CONTEXT_KINDS, DEFAULT_CRITERIA, DEFAULT_MINIMUM, ACCEPTANCE, LrError, type ContextKind, type Criterion } from "./model.ts";
 
 export const CRITERIA_DIR = join(".loopreview", "criteria");
 
@@ -56,7 +56,7 @@ function makeSet(dir: string, files: { name: string; text: string }[]): Criteria
 }
 
 /**
- * A criterion file: a front matter with its name, its question and the manifest items it judges,
+ * A criterion file: a front matter with its name, its question, the manifest items it judges and its minimum,
  * then what the agent does to score it.
  */
 export function parseCriterion(id: string, text: string, file = `${id}.md`): { criterion: Criterion; order: number } {
@@ -74,7 +74,7 @@ export function parseCriterion(id: string, text: string, file = `${id}.md`): { c
     if (!kv) fail(`cannot read "${line.trim()}": expected key: value.`);
     fields.set(kv![1]!, kv![2]!.trim());
   }
-  for (const k of fields.keys()) if (!["name", "question", "judges", "order"].includes(k)) fail(`unknown field "${k}": name, question, judges and order are known.`);
+  for (const k of fields.keys()) if (!["name", "question", "judges", "minimum", "order"].includes(k)) fail(`unknown field "${k}": name, question, judges, minimum and order are known.`);
   const name = fields.get("name") ?? "";
   const question = fields.get("question") ?? "";
   if (!name) fail("needs a name, shown on the page (name: No new bugs).");
@@ -85,7 +85,10 @@ export function parseCriterion(id: string, text: string, file = `${id}.md`): { c
   if (!guide) fail("needs, after the front matter, what the agent does to score it.");
   const order = fields.has("order") ? Number(fields.get("order")) : 0;
   if (!Number.isFinite(order)) fail("order is a number.");
-  return { criterion: { id, name, question, guide, judges: [...new Set(judges)] as ContextKind[] }, order };
+  const minimum = fields.has("minimum") ? Number(fields.get("minimum")) : DEFAULT_MINIMUM;
+  if (!Number.isInteger(minimum) || minimum < 0 || minimum > 10 || fields.get("minimum") === "")
+    fail(`minimum is a whole number from 0 to 10 (minimum: 8), not "${fields.get("minimum")}".`);
+  return { criterion: { id, name, question, guide, judges: [...new Set(judges)] as ContextKind[], minimum }, order };
 }
 
 export function renderCriterion(c: Criterion, at?: number): string {
@@ -94,6 +97,8 @@ name: ${c.name}
 question: ${c.question}
 # The manifest items it scores: ${CONTEXT_KINDS.join(", ")}.
 judges: ${c.judges.join(", ")}
+# A finding scored below it blocks the change; at it or above, it is a nitpick the owner may leave. 10: every finding blocks.
+minimum: ${c.minimum}
 ${at === undefined ? "" : `order: ${at}\n`}---
 
 ${c.guide}

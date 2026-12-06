@@ -1,6 +1,6 @@
 import { ALL_CRITERIA } from "../src/core/scores.ts";
 import { describe, expect, it, vi } from "vitest";
-import { fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts";
+import { fileGood, fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts";
 import type { Scored } from "../web/shell.ts";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
@@ -12,7 +12,7 @@ import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, DiffLine, EvalFile, Evaluation, Finding, FixedPoint, OwnerResponse, Part, VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import type { CriterionScore, FindingRef } from "../src/core/scores.ts";
+import type { CriterionScore, ReviewPoint } from "../src/core/scores.ts";
 import { placePoints } from "../src/core/places.ts";
 
 const add = (n: number, text = `zz${n}`): DiffLine => ({ t: "+", o: null, n, text });
@@ -27,10 +27,10 @@ describe("the Code tab", () => {
     fileLevelPoints: [],
     score: Math.min(...parts.map(([, s]) => s)),
   });
-  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", path: "a.ts", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, version: "head", title: "T", detail: "", fix: "", ...over });
+  const finding = (over: Partial<ReviewPoint>): ReviewPoint => ({ minimum: 8, agent: "a1", id: "1.a1.1", path: "a.ts", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, version: "head", title: "T", detail: "", fix: "", ...over });
   const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: true, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
   const base = scored([[part("P1", 1), 10], [part("P2", 10), 9], [part("P3", 20), 5]]);
-  const fileScoredByItsWorstPoints = (points: FindingRef[] = []): Scored => {
+  const fileScoredByItsWorstPoints = (points: ReviewPoint[] = []): Scored => {
     const placed = placePoints([base.file], points);
     return {
       ...base,
@@ -49,6 +49,16 @@ describe("the Code tab", () => {
     expect(folded(fileHTML(fileScoredByItsWorstPoints(), o(), ["bugs"], new Set(["P1"])))).toEqual(["P2"]);
     expect(folded(fileHTML(fileScoredByItsWorstPoints([finding({ lineStart: 10, score: 4 })]), o(), ["bugs"], new Set()))).toEqual(["P1"]);
     expect(folded(fileHTML(fileScoredByItsWorstPoints(), o({ fold: false }), ["bugs"], new Set()))).toEqual([]);
+    // A point at 9 under a minimum of 10 blocks: its part stays open, coloured short of green.
+    const blocking = fileHTML(fileScoredByItsWorstPoints([finding({ lineStart: 10, score: 9, minimum: 10 })]), o(), ["bugs"], new Set());
+    expect(folded(blocking)).toEqual(["P1"]);
+    expect(blocking).toContain('<div class="part" id="part-P2" style="--h:45">');
+    // The file list colours the file's score as its heading does.
+    const twoAt4 = { ...fileScoredByItsWorstPoints([finding({ lineStart: 20, score: 4, minimum: 8 }), finding({ id: "1.a1.2", criterion: "security", lineStart: 21, score: 4, minimum: 10 })]), score: 4 };
+    expect(fileGood(twoAt4, ALL_CRITERIA)).toBe(10);
+    // Under a lens, only its criterion's points count.
+    expect(fileGood(twoAt4, "bugs")).toBe(8);
+    expect(fileGood(fileScoredByItsWorstPoints(), ALL_CRITERIA)).toBeUndefined();
   });
 
   it("shows a finding under the last line it points at, and one with no line under its part", () => {
@@ -97,7 +107,7 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}, v
         },
       },
     ],
-    criteria: [],
+    criteria: DEFAULT_CRITERIA,
     ...over,
   }) as unknown as Evaluation;
 
@@ -117,6 +127,13 @@ describe("the Review tab", () => {
     expect(review(job, st())).toContain("Acceptance runs first");
   });
 
+  it("colours a point against its criterion's minimum: a bugs point at 8 under a minimum of 10 is not green", () => {
+    const strict = DEFAULT_CRITERIA.map((c) => (c.id === "bugs" ? { ...c, minimum: 10 } : c));
+    const html = review(evaluation([{ score: 8, title: "Strict" }], { criteria: strict }), st());
+    expect(html).toContain("below their criterion's minimum: bugs 10");
+    expect(html).toMatch(/<a class="row2" style="--h:40"[^>]*><span class="sc s" style="--h:40">8<\/span>/);
+  });
+
   it("lists every point to fix, the worst first, and folds the minor ones", () => {
     const e = evaluation([{ score: 4, title: "Bad" }, { score: 7, title: "Meh" }, { score: 8, title: "Nit" }, { score: 6, path: null, title: "No test", detail: "Untested.", fix: "Test it." }]);
     const html = review(e, st());
@@ -127,7 +144,8 @@ describe("the Review tab", () => {
     expect(html.indexOf("No test")).toBeLessThan(html.indexOf("Meh"));
     // A point with no place in the code opens on the Review tab.
     expect(html).toMatch(/<details class="row2d"[^>]*><summary class="row2">.*No test.*whole change.*>Fix<\/span><div>Test it\.<\/div>/s);
-    expect(html).toContain("score 8 or more · 1");
+    expect(html).toContain("<h2>To fix</h2><span class=\"mut\">below their criterion's minimum: bugs 8</span>");
+    expect(html).toContain("minimum, optional to fix · 1");
     expect(html).not.toContain("Nit");
     expect(review(e, st({ minor: true }))).toContain("Nit");
   });
@@ -175,7 +193,7 @@ describe("the Review tab", () => {
     const accepted = review(e, st({ fixed: true }), [fixedOne(2, response(1, "other_fix", "C1"), [{ agent: "a1", verdict: "not_fixed", note: "" }], true)]);
     expect(accepted).toMatch(/Point 1.*accepted by the user<\/span><span class="tag bad">not fixed/s);
     // The fixes show before the review has run too.
-    expect(review({ id: 1, agents: [] } as unknown as Evaluation, st(), fixed)).toContain(">Fixed<");
+    expect(review({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, st(), fixed)).toContain(">Fixed<");
   });
 
   it("groups identical reviewers in one line", () => {

@@ -17,6 +17,12 @@ items it judges. One Markdown file each, in `.loopreview/criteria/` (repository 
 default LoopReview's ten: code quality, architecture, best approach, no new bugs, no regressions,
 tested, security, performance, UX and accessibility, docs in sync. An evaluation keeps the criteria it was prepared with.
 
+**Minimum**:
+A criterion's score below which a finding blocks the change (`minimum` in its file, 0 to 10, 8
+when absent). At the minimum or above, a finding is minor. Its guide says what goes below it.
+With 10, every finding blocks. Rounds the owner runs on their own stop once no finding is below
+its minimum.
+
 **Acceptance**:
 LoopReview's own check, run before the criteria: whether the owner's deviations from the request
 hold, whether the verifications cover the request, and whether they pass when it runs them. It
@@ -77,7 +83,8 @@ Where several scores meet, the lowest counts.
 
 **Finding**:
 A concrete problem an agent reports, with its criterion, a score, a short title, its detail and
-the fix. Scored 7 or less, it is a point to fix; 8 or more, it is minor. Its id
+the fix. Scored below its criterion's minimum, it is a point to fix, which blocks the change;
+at the minimum or above, it is minor (a nitpick the owner may leave). Its id
 is `<evaluation>.<agent>.<n>` (`4.a2.3`). It
 points at lines of a file, at a whole file, or at the whole change (a missing test). Its lines
 count in the head, or in the base for code the change removed.
