@@ -145,47 +145,82 @@ Say when it is fine for the detailed review, or ask me to iterate.
 ## 4. Ask the user which agents run the detailed review
 
 Only once the user says Acceptance is fine. Never choose the agents yourself, unless the user
-already told you which. Ask in one plain message, not with a question tool: a numbered list, one
-line per criterion that fits this project and this change, with its choices and your
-recommendation, so that the user answers every criterion at once. Then one line for the criteria
-you leave out, each with its reason. Then end your turn and wait for the answer.
+already told you which. Ask in one plain message, not with a question tool: a table of the
+criteria with your recommendation and its reason, then the table of the models' codes, so that
+the user answers every criterion at once in a few characters. Then end your turn and wait for the
+answer.
 
 ```
-1. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
-2. No new bugs (bugs): Opus high, Sol high, not evaluated (recommended: Opus high)
-3. …
-Left out: Tested (the project has no tests), UX and accessibility (nothing people see changes). Name one to add it.
+| code | criteria       | model      | reason                                 |
+|------|----------------|------------|----------------------------------------|
+| 1B   | Code quality   | Sol high   | 3 short helpers, shared with approach  |
+| 2F!  | No new bugs    | Opus high  | many failure paths to trace            |
+| 3F!  | No regressions | Opus high  | squash-merge callers to follow         |
+| 4B   | Clear approach | Sol high   | one choice, same code as quality       |
+| 5A   | Docs in sync   | Sol medium | one README paragraph to check          |
+| 6Q   | Performance    | none       | no hot path                            |
+| 7Q   | Tested         | none       | no tests in the project                |
+
+| model | medium | high | low | xhigh |
+|-------|--------|------|-----|-------|
+| Sol   | A      | B    | C   | D     |
+| Opus  | E      | F    | G   | H     |
+| Fable | I      | J    | K   | L     |
+| Astra | M      | N    | O   | P     |
+| None  | Q      |      |     |       |
+
+`!`: the criterion on its own agent (dedicated). Without it, the criteria on the same model share one agent.
 ```
 
-- The criteria are those `lr prepare` printed under "ask for each criterion", and only those:
-  they come from the user's criteria files (`lr criteria` lists them again), so they may not be
-  LoopReview's own.
-- Before the list, look at the project and the change, and leave out each criterion that cannot
-  find anything there: Tested when the project has no tests (no test files, no test command, no
-  test step in its CI), Docs in sync when it has no documentation the change could touch,
-  UX and accessibility when the change touches nothing people see, Performance when no code runs
-  on a hot path or large data. Give the reason in the user's words, from what you found. The size
-  of the change shapes your recommendation, never whether a criterion is left out: a small change
-  still has code to judge. When you are not sure, keep the criterion in the list. A criterion left
-  out is not evaluated unless the user names it.
-- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), never leave
-  them out, and always recommend an agent for them at a high reasoning level, never "not evaluated": every change, a skill's or a
-  prompt's text included, can misbehave or break something, and finding it takes tracing what the
-  change sets off. The user may still answer "not evaluated".
-- The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
-  medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
-  Offer the few that fit; the user may answer anything else.
-- Recommend, for the criteria you keep, from what each criterion's question asks and what the
-  change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
+- The criteria are those `lr prepare` printed under "ask for each criterion", every one of them,
+  numbered from 1 in the `code` column only: they come from the user's criteria files
+  (`lr criteria` lists them again), so they may not be LoopReview's own.
+- `code` is your recommendation for the row, written as the user would answer it: the
+  criterion's number, the model's code, then `!` when the criterion gets an agent of its own.
+  The rows without `!` on the same model share one agent.
+- `model` is the agent you recommend, a model and a reasoning level, or `none` when you
+  recommend not evaluating the criterion.
+- `reason` says in 6 words at most why the model, its reasoning level and the agent (its own or
+  shared) fit what the criterion has to judge in this change: what there is to judge, how deep
+  it goes, what it shares with the criteria on the same agent. For `none`, what you found that
+  leaves the criterion nothing to judge. Always from this change, never a rule (not "always",
+  not "on its own agent"), and never what the change does without why it calls for this agent.
+- The models' table has one row per model you can launch as a subagent, on the `claude` and the
+  `codex` runners, always in the same order so that the codes stay the same from one review to
+  the next, and the columns medium, high, low, xhigh. The codes run from A, row by row; `None`
+  takes the next letter. The user may still name another level in words (`claude`: max;
+  `codex`: minimal).
+- Recommend `none` for each criterion that cannot find anything in this project and this
+  change: Tested when the project has no tests (no test files, no test command, no test step in
+  its CI), Docs in sync when it has no documentation the change could touch, UX and
+  accessibility when the change touches nothing people see, Performance when no code runs on a
+  hot path or large data. The size of the change shapes your recommendation, never whether a
+  criterion is evaluated: a small change still has code to judge. When you are not sure, recommend an agent.
+- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), always
+  recommend for them a dedicated agent at a high reasoning level, never `none`: every change, a
+  skill's or a prompt's text included, can misbehave or break something, and finding it takes
+  tracing what the change sets off. The user may still answer `none`.
+- Recommend, for the criteria you evaluate, from what each criterion's question asks and what
+  the change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
   `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
   `security` for anything touching input, auth, files, dependencies or the network;
   `performance` for code on a hot path or large data; `ux` for anything people see (a screen, a
   command's output, a message).
-- The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
-  only about what their answer leaves unclear.
+- Recommend a dedicated agent by default. Recommend a shared one only for criteria that have
+  little to judge in this change and look at the same thing (`quality` and `approach` on a small
+  refactor, `docs` and `ux` on a change of a command's output): a shared agent costs less, and
+  looks less deep.
+- The user answers in codes, as in the `code` column, case ignored: groups separated by spaces
+  or commas, each one or several criteria's numbers joined by `-`, then a model's code, then
+  `!` when each criterion of the group gets its own agent (dedicated). Without `!`, the criteria
+  on the same model share one agent. `1-2B! 5C 6-7C` is: 1 and 2 on Sol high, each on its own
+  agent; 5, 6 and 7 on Sol low, together on one agent. A criterion the answer does
+  not name keeps your recommendation. The user may also answer in words. Ask again only about
+  what the answer leaves unclear.
 
-Each criterion the user picks gets its own agent, one `--agent` per criterion. Run one agent for
-several criteria only when the user asks for it (it costs less, and looks less deep).
+Each dedicated criterion gets its own `--agent`; the criteria of a shared agent go in one
+`--agent`, separated by commas (`claude:opus@high=quality,approach`). The criteria on `none`
+are not evaluated.
 
 ```sh
 lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
@@ -272,10 +307,10 @@ closed.
    to its id), continue it with its new prompt instead of launching a new one: it knows the branch
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
-   its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
-   id>` ends with the `--agent` specs of the same reviewers. Leave out, with its reason, a
-   criterion the fixes left with nothing to find (step 4), unless one of your responses is on
-   one of its points: only its reviewer judges them. The user may drop or add criteria.
+   its reviewers. In the table of step 4, recommend for each criterion the previous round's
+   reviewer, shared or dedicated as it was: `lr show <previous id>` ends with the `--agent`
+   specs of the same reviewers. Recommend `none`, with its reason, for a criterion the fixes
+   left with nothing to find (step 4), unless one of your responses is on one of its points: only its reviewer judges them. The user may drop or add criteria.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
