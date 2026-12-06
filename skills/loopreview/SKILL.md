@@ -368,12 +368,18 @@ one reads. Keep one pull request when the branch does one small thing.
 8. **Give the user the merge order.** Independent pull requests merge in any order. In a chain,
    a child targets its parent's branch, and GitHub retargets it to the base only once that
    branch is deleted: a child merged before that lands in its parent's branch, not in the base.
-   So for each chain, from its first pull request: merge the parent, delete its branch (or let
-   the repository delete it on merge), check that the child now targets the base, then merge
-   the child. When the parent was squashed or rebased on merge, the child still holds the
-   parent's original commit: rebase it first (`git rebase --onto <base> <parent's branch>
-   <child's branch>`, done before the parent's branch is deleted or with its last commit) and
-   push it with `--force-with-lease`. List the pull requests in that order for the user.
+   So for each chain, from its first pull request:
+   1. Merge the parent.
+   2. When it was squashed or rebased on merge, the rest of the chain still holds the parent's
+      original commits. Rebase it all at once, from the local branches `lr split` made:
+      `git fetch`, then `git rebase --update-refs --onto origin/<base> <parent's branch>
+      <last branch of the chain>`, and push each branch it moved with `--force-with-lease`.
+      Rebasing one child at a time replays the parent's commits from the third pull request on.
+   3. Delete the parent's branch on the remote (or let the repository delete it on merge), and
+      check that the child now targets the base.
+   4. Merge the child, which is now the parent of the rest of the chain.
+
+   List the pull requests in that order for the user.
 
 For a single pull request, its description starts from `lr show --markdown`: the request with
 its link, the deviations and why, each verification with its result, and the screenshots to

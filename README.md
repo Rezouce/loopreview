@@ -147,8 +147,9 @@ owner looks for the best compromise between their number, their size and how eas
 8. The owner gives the merge order. A chained pull request targets its parent's branch, and
    GitHub retargets it to the base only once that branch is deleted: merged before, it lands in
    the parent's branch. So merge the parent, delete its branch, check the child now targets the
-   base, then merge the child. When the parent was squashed or rebased on merge, the child is
-   rebased onto the base first, or its pull request shows the parent's changes again.
+   base, then merge the child. When the parent was squashed or rebased on merge, the rest of the
+   chain is rebased onto the updated base first, all at once with `git rebase --update-refs`,
+   or the child's pull request shows the parent's changes again.
 
 The evaluation page of the split head gets a **Split** tab: each chunk with its pull
 request, the branch it targets, its changes (linked to the Code) and the worst score of the code
