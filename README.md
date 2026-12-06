@@ -81,11 +81,13 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
    you choose when the owner asks (and may keep as your default). The owner sends you its verdict
    and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
-4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria that fit
-   the project and the change, each with a few agents to choose from (Claude Code or Codex, model,
-   reasoning level) and its recommendation, and you answer for all of them at once. The criteria
-   that find nothing to judge (Tested in a project without tests) come on one line after, each
-   with its reason: name one to add it.
+4. Once you say Acceptance is fine, the owner sends you a table of every criterion with its
+   recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
+   criterion with nothing to judge, such as Tested in a project without tests) and a short
+   reason, then the grid of the models' codes. You answer only what you change, in codes:
+   `2-3H! 1-4A` puts 2 and 3 on Opus xhigh, each on its own agent (`!`), and 1 and 4 together on
+   one Sol medium agent; the other criteria keep the recommendation. You may also answer in
+   words.
 5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The

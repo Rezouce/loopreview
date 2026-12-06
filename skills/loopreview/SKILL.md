@@ -170,14 +170,15 @@ answer.
 | None  | Q      |      |     |       |
 
 `!`: the criterion on its own agent (dedicated). Without it, the criteria on the same model share one agent.
+Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendation.
 ```
 
 - The criteria are those `lr prepare` printed under "ask for each criterion", every one of them,
   numbered from 1 in the `code` column only: they come from the user's criteria files
-  (`lr criteria` lists them again), so they may not be LoopReview's own.
+  (`lr criteria` lists them again), so they may not be LoopReview's own. Write a `|` in a
+  criterion's name as `\|`, so that it does not split the row.
 - `code` is your recommendation for the row, written as the user would answer it: the
   criterion's number, the model's code, then `!` when the criterion gets an agent of its own.
-  The rows without `!` on the same model share one agent.
 - `model` is the agent you recommend, a model and a reasoning level, or `none` when you
   recommend not evaluating the criterion.
 - `reason` says in 6 words at most why the model, its reasoning level and the agent (its own or
@@ -185,11 +186,11 @@ answer.
   it goes, what it shares with the criteria on the same agent. For `none`, what you found that
   leaves the criterion nothing to judge. Always from this change, never a rule (not "always",
   not "on its own agent"), and never what the change does without why it calls for this agent.
-- The models' table has one row per model you can launch as a subagent, on the `claude` and the
-  `codex` runners, always in the same order so that the codes stay the same from one review to
-  the next, and the columns medium, high, low, xhigh. The codes run from A, row by row; `None`
-  takes the next letter. The user may still name another level in words (`claude`: max;
-  `codex`: minimal).
+- The models' table is the one above, with its codes fixed so that they stay the same from one
+  review to the next: leave out the row of a model you cannot launch, without moving the other
+  codes; `None` is always Q. A model or a level that has no code (`claude`: max; `codex`: minimal; a runner's default
+  model) is written in words, in the `code` column too (`3 Opus max!`); the user may answer in
+  words the same way.
 - Recommend `none` for each criterion that cannot find anything in this project and this
   change: Tested when the project has no tests (no test files, no test command, no test step in
   its CI), Docs in sync when it has no documentation the change could touch, UX and
@@ -216,7 +217,8 @@ answer.
   on the same model share one agent. `1-2B! 5C 6-7C` is: 1 and 2 on Sol high, each on its own
   agent; 5, 6 and 7 on Sol low, together on one agent. A criterion the answer does
   not name keeps your recommendation. The user may also answer in words. Ask again only about
-  what the answer leaves unclear.
+  what the answer leaves unclear. When every criterion ends on `none`, the review ends with
+  Acceptance: run no `lr brief`, and tell the user no criterion is evaluated.
 
 Each dedicated criterion gets its own `--agent`; the criteria of a shared agent go in one
 `--agent`, separated by commas (`claude:opus@high=quality,approach`). The criteria on `none`
@@ -309,8 +311,12 @@ closed.
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. In the table of step 4, recommend for each criterion the previous round's
    reviewer, shared or dedicated as it was: `lr show <previous id>` ends with the `--agent`
-   specs of the same reviewers. Recommend `none`, with its reason, for a criterion the fixes
-   left with nothing to find (step 4), unless one of your responses is on one of its points: only its reviewer judges them. The user may drop or add criteria.
+   specs of the same reviewers. A setting with no code in the grid (max, a runner's default
+   model) is written in words (step 4). Two shared agents on the same model cannot be told
+   apart by codes: recommend them as one shared agent, and say so in the reason. Recommend
+   `none`, with its reason, for a criterion the fixes left with nothing to find (step 4), unless
+   one of your responses is on one of its points: only its reviewer judges them. The user may
+   drop or add criteria.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
