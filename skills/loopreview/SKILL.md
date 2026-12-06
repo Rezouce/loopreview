@@ -350,10 +350,13 @@ one reads. Keep one pull request when the branch does one small thing.
      description that makes no sense without the other chunks, or text or behaviour that
      depends on how many chunks are chained.
 
-   Fix what you find before opening any pull request: move the change, share it, or make the
-   chunk come `after` the other, then run `lr split --plan <file> --force` again and check the
-   chunks it changed again (step 4). Tell the user what you changed in the plan, and why.
-6. **Open the pull requests**, once every chunk passes: push each branch and open one pull
+   Fix what you find before opening any pull request. A change in the wrong chunk is fixed in
+   the plan, as in step 4. Text that makes no sense alone is fixed on the user's branch: commit
+   the fix there, run `lr split` again (the head moved, so `lr split --plan` refuses the old
+   plan), and update the plan to the new changes. Either way, run `lr split --plan <file>
+   --force` again, check the chunks it changed (step 4), review them again, and tell the user
+   what you changed, and why.
+6. **Open the pull requests**, once every chunk passes its checks and the review: push each branch and open one pull
    request per chunk into the branch `lr split` printed, the independent ones and the first of
    each chain first. Each description says what the chunk does, the deviations from the request
    that concern it, and how it was verified (the verifications and their runs that concern it,
@@ -367,7 +370,10 @@ one reads. Keep one pull request when the branch does one small thing.
    branch is deleted: a child merged before that lands in its parent's branch, not in the base.
    So for each chain, from its first pull request: merge the parent, delete its branch (or let
    the repository delete it on merge), check that the child now targets the base, then merge
-   the child. List the pull requests in that order for the user.
+   the child. When the parent was squashed or rebased on merge, the child still holds the
+   parent's original commit: rebase it first (`git rebase --onto <base> <parent's branch>
+   <child's branch>`, done before the parent's branch is deleted or with its last commit) and
+   push it with `--force-with-lease`. List the pull requests in that order for the user.
 
 For a single pull request, its description starts from `lr show --markdown`: the request with
 its link, the deviations and why, each verification with its result, and the screenshots to

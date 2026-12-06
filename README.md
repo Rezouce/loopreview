@@ -133,11 +133,13 @@ owner looks for the best compromise between their number, their size and how eas
 4. The owner runs the project's checks on each branch alone, and moves or shares the changes a
    chunk misses.
 5. Before opening any pull request, the owner reviews the plan and each chunk, for what no check
-   sees: a chunk whose code, docs, tests or configuration refer to something arriving only in a
-   chunk it does not come after (docs for a tab a sibling chunk adds), and, reading each
-   chunk's diff as its reader will, text or behaviour that only makes sense with the other
-   chunks. It fixes the plan (moves or shares the change, or chains the chunks), runs
-   `lr split --plan <file> --force` again and checks the chunks again.
+   sees. In the plan, it looks for a chunk that refers to something arriving only in a chunk it
+   does not come after, such as docs for a tab a sibling chunk adds. In each chunk's diff, read
+   as its reader will, it looks for text or behaviour that only makes sense with the other
+   chunks. A change in the wrong chunk is moved, shared or chained in the plan. Text that makes
+   no sense alone is fixed by a commit on the branch, after which `lr split` lists the changes
+   again for an updated plan. Then `lr split --plan <file> --force` runs again, and the changed
+   chunks are checked and reviewed again.
 6. The owner pushes the branches and opens one pull request per chunk.
 7. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
    BRANCH` prints the split for each description: every pull request, each under the one it
@@ -145,7 +147,8 @@ owner looks for the best compromise between their number, their size and how eas
 8. The owner gives the merge order. A chained pull request targets its parent's branch, and
    GitHub retargets it to the base only once that branch is deleted: merged before, it lands in
    the parent's branch. So merge the parent, delete its branch, check the child now targets the
-   base, then merge the child.
+   base, then merge the child. When the parent was squashed or rebased on merge, the child is
+   rebased onto the base first, or its pull request shows the parent's changes again.
 
 The evaluation page of the split head gets a **Split** tab: each chunk with its pull
 request, the branch it targets, its changes (linked to the Code) and the worst score of the code
