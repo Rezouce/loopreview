@@ -128,7 +128,7 @@ function parseRunner(r: string): RunnerId {
 /** "codex:o3@high=bugs,security" → an agent. */
 export function parseAgent(spec: string): NewAgent {
   const m = /^([a-z]+)(?::([^=@]+))?(?:@([a-z]+))?=(.+)$/.exec(spec.trim());
-  if (!m) throw new LrError(`Invalid --agent "${spec}": expected RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. claude@high=bugs,security.`);
+  if (!m) throw new LrError(`Invalid --agent "${spec}": expected RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "claude@high=bugs,security" (in quotes).`);
   return { runner: parseRunner(m[1]!), model: m[2] ?? null, effort: m[3] ?? null, criteria: parseCriteria(m[4]!) };
 }
 
@@ -492,7 +492,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
               `\nSend the user the page's link with a short summary (do not display the page inline), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
               (e.previous
-                ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the previous round again, as they were (${lrLine("show", String(e.previous), again.endsWith("--other-branch") ? "--other-branch" : "")} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
+                ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the previous round again, as they were (${lrLine("show", naming(evals, evals.get(e.previous), g.currentBranch(io.cwd)) || String(e.previous))} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
                 : `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,

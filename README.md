@@ -86,7 +86,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    criterion with nothing to judge, such as Tested in a project without tests) and a short
    reason, then the grid of the models' codes. You answer only what you change, in codes:
    `2-3H! 1-4A` puts 2 and 3 on Opus xhigh, each on its own agent (`!`), and 1 and 4 together on
-   one Sol medium agent; the other criteria keep the recommendation. You may also answer in
+   one Sol medium agent, joined by any criterion recommended on `A` without `!`; the other
+   criteria keep the recommendation. You may also answer in
    words.
 5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
