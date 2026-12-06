@@ -331,9 +331,9 @@ reason. Stop at the first of these, show the result (this step), and ask the use
 next:
 
 - nothing blocks the change: `lr show` lists no point to fix (no finding below its criterion's
-  minimum), and Acceptance scores 10. The minor findings left do not count: you answered them,
-  and fixing them was a bonus. When the user gave a score ("until 9"), every criterion must also
-  reach it;
+  minimum). Acceptance is aside: it keeps its own loop to 10 (step 3). The minor findings left do
+  not count: you answered them, and fixing them was a bonus. When the user gave a score
+  ("until 9"), every criterion must also reach it;
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
 

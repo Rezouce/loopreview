@@ -127,6 +127,7 @@ describe("the Review tab", () => {
     expect(html.indexOf("No test")).toBeLessThan(html.indexOf("Meh"));
     // A point with no place in the code opens on the Review tab.
     expect(html).toMatch(/<details class="row2d"[^>]*><summary class="row2">.*No test.*whole change.*>Fix<\/span><div>Test it\.<\/div>/s);
+    expect(html).toContain("<h2>To fix</h2><span class=\"mut\">below their criterion's minimum</span>");
     expect(html).toContain("minimum, optional to fix · 1");
     expect(html).not.toContain("Nit");
     expect(review(e, st({ minor: true }))).toContain("Nit");
