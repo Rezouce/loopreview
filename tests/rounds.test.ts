@@ -55,7 +55,7 @@ describe("rounds", () => {
     // The reviewer agreed: the contestation is closed, and the report does not show it.
     expect(out).not.toContain("Contested by the owner");
     expect(out).toContain(`/10  ${second.id}.a1.1 [No new bugs] Wrong factor`);
-    expect(out).toContain("The same reviewers, for a next round: --agent claude=bugs");
+    expect(out).toContain('The same reviewers, for a next round: --agent "claude=bugs"');
 
     // Round 3: the user refused C1, so its point must be fixed, not disputed again.
     const again = `${second.id}.a1.1`;
@@ -282,10 +282,45 @@ describe("rounds", () => {
     let out = "";
     const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
     expect(out).toContain("It answers evaluation #1.");
+    expect(out).toContain("run the detailed review's reviewers of the last round that had one again, as they were (lr show 1");
+    expect(out).not.toContain("ask for each criterion");
     expect(code).toBe(0);
     writeFileSync(`${repo.dir}/m.json`, JSON.stringify({ ...MANIFEST, responses: [...responses, responses[0]] }));
     expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(1);
     expect(out).toContain('"1.a1.1" is answered twice');
+  });
+  it("ask for each criterion again when the previous round ran only Acceptance", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    evals.submit(first.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"])));
+    const responses = ["coverage:request", "verification:doubles"].map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
+    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
+    let out = "";
+    const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("It answers evaluation #1.");
+    expect(out).toContain("ask for each criterion whether to evaluate it");
+    expect(out).not.toContain("run the detailed review's reviewers");
+    expect(code).toBe(0);
+  });
+  it("reuse the reviewers of the last round that had a detailed review, past an Acceptance-only round", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"]);
+    evals.submit(first.id, "a1", JSON.stringify(result));
+    const responses = result.findings.map((_, i) => ({ finding: `${first.id}.a1.${i + 1}`, status: "fixed" as const, text: "Fixed." }));
+    const second = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: { ...MANIFEST, responses } });
+    const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
+    evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
+    const answers = ["coverage:request", "verification:doubles"].map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
+    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses: answers }));
+    let out = "";
+    await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("It answers evaluation #2.");
+    expect(out).toContain("reviewers of the last round that had one again, as they were (lr show 1");
   });
   it("keep Acceptance's checkout for all the rounds of a branch, with what it installed", () => {
     repo = featureRepo();

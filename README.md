@@ -86,11 +86,14 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    what fixing it would cause, or when Acceptance disagrees with one of its disputes and you
    must settle it. Ask for an analysis rather than a review (a branch you only
    read): Acceptance then runs once, and the owner fixes nothing.
-4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria that fit
-   the project and the change, each with a few agents to choose from (Claude Code or Codex, model,
-   reasoning level) and its recommendation, and you answer for all of them at once. The criteria
-   that find nothing to judge (Tested in a project without tests) come on one line after, each
-   with its reason: name one to add it.
+4. Once you say Acceptance is fine, the owner sends you a table of every criterion with its
+   recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
+   criterion with nothing to judge, such as Tested in a project without tests) and a short
+   reason, then the grid of the models' codes. You answer only what you change, in codes:
+   `2-3H! 1-4A` puts 2 and 3 on Opus xhigh, each on its own agent (`!`), and 1 and 4 together on
+   one Sol medium agent, joined by any criterion recommended on `A` without `!`; the other
+   criteria keep the recommendation. You may also answer in
+   words.
 5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
@@ -99,8 +102,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 When you ask for another round:
 
-1. You choose the reviewers again (the previous ones are proposed). You may settle a
-   contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
+1. The previous round's reviewers run again, as they were; to change one, say it in words ("bugs
+   on Opus xhigh this time"), or drop or add a criterion. You may settle a contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
 2. The owner answers every point the previous round left, whatever its score: each finding (by
    its id, such as `4.a2.3`), each Acceptance item below 10, each fix the reviewers did not
    accept, each dispute they disagreed with, each contestation you refused. It fixes the point
@@ -252,7 +255,7 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
 lr config acceptance claude:opus@medium   # your default agent for Acceptance
 lr brief --acceptance                     # run Acceptance with it (or --agent SPEC=acceptance)
-lr brief --agent claude:opus@high=tests --agent codex@high=bugs,security
+lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)

@@ -54,7 +54,7 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
       and reasoning level, and give it only: Read <its prompt> and do what it says.
       Acceptance runs first, alone (--acceptance, or --agent SPEC=acceptance); the other criteria once it has.
         --acceptance   Acceptance, with the user's default agent (lr config acceptance)
-        --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. codex@high=bugs,security
+        --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
   lr submit [<id>] <agent> [FILE] [--repo DIR]
@@ -129,7 +129,7 @@ function parseRunner(r: string): RunnerId {
 /** "codex:o3@high=bugs,security" → an agent. */
 export function parseAgent(spec: string): NewAgent {
   const m = /^([a-z]+)(?::([^=@]+))?(?:@([a-z]+))?=(.+)$/.exec(spec.trim());
-  if (!m) throw new LrError(`Invalid --agent "${spec}": expected RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. claude@high=bugs,security.`);
+  if (!m) throw new LrError(`Invalid --agent "${spec}": expected RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "claude@high=bugs,security" (in quotes).`);
   return { runner: parseRunner(m[1]!), model: m[2] ?? null, effort: m[3] ?? null, criteria: parseCriteria(m[4]!) };
 }
 
@@ -321,7 +321,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
     out("\nFixed over the rounds, newest first:\n");
     for (const f of fixed) out(`${bar(f.response.point.score)}/10  ${f.response.finding} ${fixedLine(e, f)}\n        ${f.response.text}\n`);
   }
-  if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
+  if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent "${agentSpec(a)}"`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
 
@@ -346,6 +346,17 @@ const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => bran
 function naming(evals: Evals, e: Evaluation, branch: string | null): string {
   if (branch && latestOf(evals, branch)?.id === e.id) return "";
   return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
+}
+
+/** The latest earlier round of e's chain whose detailed review ran, back to its first or fresh round. */
+function lastReviewed(evals: Evals, e: Evaluation): Evaluation | null {
+  for (let id = e.previous; id; ) {
+    const p = evals.get(id);
+    if (p.agents.some((a) => a.criteria.some((c) => c !== ACCEPTANCE))) return p;
+    if (p.fresh) return null;
+    id = p.previous;
+  }
+  return null;
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
@@ -476,6 +487,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
+        const reviewed = lastReviewed(evals, e);
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
         if (heavy.length)
@@ -492,7 +504,9 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                   ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch, with nothing to answer yet.\n") +
               `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
-              `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, leaving out, with its reason, each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n` +
+              (reviewed
+                ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the last round that had one again, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
+                : `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
           );
