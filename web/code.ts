@@ -6,8 +6,8 @@
 
 import type { DiffLine, EvalFile, Evaluation, EvaluationView } from "../src/core/model.ts";
 import { partRange } from "../src/core/parts.ts";
-import { ALL_CRITERIA, MAX_SCORE, codePoints, findingEndsOn, inLens, lensCriteria, lineScore, partBackground, partScore, reviewPoints, shownInCode, type Lens, type ReviewPoint } from "../src/core/scores.ts";
-import { fileOf, partAt, placeCovers, versionNote } from "../src/core/places.ts";
+import { ALL_CRITERIA, MAX_SCORE, codePoints, inLens, lensCriteria, lineScore, partBackground, partScore, reviewPoints, type Lens, type ReviewPoint } from "../src/core/scores.ts";
+import { fileOf, findingEndsOn, partAt, placeCovers, shownInCode, versionNote } from "../src/core/places.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead, scoreFiles, store, type Scored } from "./shell.ts";
 import { REFUSED_TAG, badge, block, critName, esc, hl, plural, refusedHTML, scoreVar } from "./util.ts";
@@ -139,10 +139,11 @@ function anchor(): { id: string; top: number } | null {
 }
 
 export function openFinding(view: EvaluationView, finding: string | null): { opened?: ReviewPoint; focus: Focus | null; revealPath: string | null } {
-  const opened = finding ? codePoints(view.evaluation).find((x) => x.id === finding && shownInCode(x, view.files)) : undefined;
-  if (!opened) return { focus: null, revealPath: null };
+  const opened = finding ? codePoints(view.evaluation).find((x) => x.id === finding) : undefined;
+  const file = opened && fileOf(view.files, opened);
+  if (!opened || !file) return { focus: null, revealPath: null };
   const focus = focusOf(view.evaluation, opened.id, view.files) ?? { id: opened.id, place: "", prev: null, next: null };
-  return { opened, focus, revealPath: fileOf(view.files, opened)?.path ?? null };
+  return { opened, focus, revealPath: file.path };
 }
 
 export function renderCode(app: HTMLElement, data: PageData, target: string | null, finding: string | null = null) {

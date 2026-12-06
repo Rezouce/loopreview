@@ -235,17 +235,20 @@ describe("parseResult", () => {
     expect(r.findings[0]).toMatchObject({ lineStart: 10, lineEnd: 20 });
   });
 
-  it("refuses a line number that is no whole number from 1, on a finding or a refused fix", () => {
+  it("refuses a line number it cannot read, or an end with no start, on a finding or a refused fix", () => {
     const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
     const read = (findings: unknown[], verdicts: unknown[] = [], responses: OwnerResponse[] = []) =>
       parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, files, ["bugs"], null, DEFAULT_CRITERIA, responses);
-    expect(() => read([{ ...good, line_start: "12" }])).toThrow('finding 1: its line_start "12" is no whole number from 1');
-    expect(() => read([{ ...good, line_start: 0 }])).toThrow("finding 1: its line_start 0 is no whole number from 1");
-    expect(() => read([{ ...good, line_end: 2.5 }])).toThrow("finding 1: its line_end 2.5 is no whole number from 1");
+    const notALine = (k: string, v: string) => `its ${k} ${v} is not a line number: give a JSON number, whole and from 1, without quotes`;
+    expect(() => read([{ ...good, line_start: "12" }])).toThrow(`finding 1: ${notALine("line_start", '"12"')}`);
+    expect(() => read([{ ...good, line_start: 0 }])).toThrow(`finding 1: ${notALine("line_start", "0")}`);
+    expect(() => read([{ ...good, line_end: 2.5 }])).toThrow(`finding 1: ${notALine("line_end", "2.5")}`);
+    expect(() => read([{ ...good, line_start: null, line_end: 4 }])).toThrow("finding 1: it gives a line_end but no line_start: give both, or the same line twice");
     const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
     const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
     const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: "3", line_end: 3, version: "head" };
-    expect(() => read([], [refusal], responses)).toThrow('the verdict on 1.a1.1: its line_start "3" is no whole number from 1');
+    expect(() => read([], [refusal], responses)).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}`);
+    expect(() => read([], [{ ...refusal, line_start: 3, line_end: 4.5 }], responses)).toThrow(`the verdict on 1.a1.1: ${notALine("line_end", "4.5")}`);
   });
 
   it("keeps the spaces a file name starts with", () => {
@@ -333,6 +336,9 @@ describe("resultIssues", () => {
     const disagree = (summary: number, verdict: "disagree" | "agree") => ({ ...result(summary), verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict, note: "It is added twice." }] });
     expect(resultIssues(disagree(10, "disagree"), ["bugs"], null, [], disputed)).toEqual([above]);
     expect(resultIssues(disagree(10, "agree"), ["bugs"], null, [], disputed)).toEqual([]);
+    // A fix the reviewer accepts no longer holds the score down.
+    const accepted = { ...result(10), verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "fixed" as const, note: "" }] };
+    expect(resultIssues(accepted, ["bugs"], null, [], responses)).toEqual([]);
   });
 
   it("takes a refusal with no place on a point of the whole change, and asks one for a point in the code", () => {

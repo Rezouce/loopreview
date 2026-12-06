@@ -33,7 +33,8 @@ describe("the Code tab", () => {
       ...base,
       parts: base.parts.map((x) => {
         const on = placed.lowering.get(x.part.id) ?? [];
-        return { ...x, loweredBy: on, showing: placed.shownIn.get(x.part.id) ?? [], score: Math.min(x.score!, ...on.map((p) => p.score)) };
+        const score = Math.min(x.score!, ...on.map((p) => p.score));
+        return { ...x, loweredBy: on, showing: placed.shownIn.get(x.part.id) ?? [], score, scores: [criterionScore(score)] };
       }),
     };
   };

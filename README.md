@@ -173,7 +173,7 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   changed lines of several parts lowers each of them and shows in the first; the others show its
   title, with a link to it;
   changed lines take the colour of the findings that point at them, the others that of the findings on
-  no line of the part, and a finding shows under its line, folded to its title ("before the change"
+  no changed line of the part, and a finding shows under its line, folded to its title ("before the change"
   for a removed line). A point on a file outside its parts shows at the top of the file and lowers its
   score; a fix the reviewers did not accept shows where they say the problem still is, with what still
   fails. A point opened from

@@ -70,6 +70,9 @@ describe("a place", () => {
     const held = (path: string) => path === "lib\\b.ts";
     expect(citedPath("lib\\b.ts", files, "", "head", held)).toBe("lib\\b.ts");
     expect(citedPath("c:/work/lib\\b.ts", files, "c:/work", "head", held)).toBe("lib\\b.ts");
+    // A name git holds with a line break at its end keeps it; another loses it.
+    expect(citedPath("notes.ts\n", files, "", "head", (p) => p === "notes.ts\n")).toBe("notes.ts\n");
+    expect(citedPath("src/a.ts\n", files, "", "head")).toBe("src/a.ts");
     expect(citedPath("c:\\work\\src\\a\\b.ts", [...files, { ...backslashed, path: "src\\a\\b.ts", oldPath: "src\\a\\b.ts" }], "c:/work", "head")).toBe("src\\a\\b.ts");
   });
 
@@ -406,6 +409,30 @@ describe("a reviewer's result", () => {
     const held = trackedPaths(repo.dir, "HEAD");
     expect(held.has("src/tab\there.ts")).toBe(true);
     expect(held.has('src/quote"d.ts')).toBe(true);
+  });
+
+  it("keeps the name of an unchanged file git holds with a backslash in it", () => {
+    repo = makeRepo();
+    // The name holds a backslash, which Windows reads as a folder: git may write it there, as lib/b.ts.
+    repo.git("config", "core.protectNTFS", "false");
+    repo.write("lib/c.ts", "c\n");
+    repo.write("src/a.ts", "a\n");
+    repo.git("add", "-A");
+    const blob = String(repo.git("hash-object", "-w", "lib/c.ts")).trim();
+    repo.git("update-index", "--add", "--cacheinfo", `100644,${blob},lib\\b.ts`);
+    // Each commit adds its files by name: "add -A" would drop the name the folder cannot hold.
+    repo.git("commit", "-q", "-m", "Base");
+    repo.git("checkout", "-q", "-b", "feature");
+    repo.write("src/a.ts", "b\n");
+    repo.git("add", "src/a.ts");
+    repo.git("commit", "-q", "-m", "Change a");
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
+    const base = fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"]);
+    const finding = { ...base.findings[0]!, file: "lib\\b.ts", line_start: null, line_end: null, version: null, title: "Unchanged" };
+    const done = evals.submit(e.id, r!.agent, JSON.stringify({ ...base, findings: [finding] }));
+    expect(done.agents[0]!.result!.findings[0]!.path).toBe("lib\\b.ts");
   });
 
   it("may name a file whose name git escapes in its plain output", () => {

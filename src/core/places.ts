@@ -8,6 +8,10 @@ export const lineNumberIn = (line: DiffLine, version: LineVersion): number | nul
 
 const toSlashes = (path: string) => path.replace(/\\/g, "/");
 
+const withoutDotSlash = (path: string) => path.replace(/^(\.\/)+/, "");
+
+const withoutLineBreaks = (path: string) => path.replace(/^[\r\n]+|[\r\n]+$/g, "");
+
 const listedName = (f: EvalFile, version: LineVersion): string => (version === "base" ? f.oldPath : f.path);
 
 const existsIn = (f: EvalFile, version: LineVersion): boolean => (version === "base" ? f.status !== "added" : f.status !== "deleted");
@@ -19,15 +23,17 @@ export type HeldPath = (path: string, version: LineVersion) => boolean;
  * A file a reviewer names, from the root of the repository (or of its checkout when the path is
  * absolute), by its name in the version its lines count in: a renamed file named the other way
  * gets the name of that version. With no version, its name in the head. A name the diff lists or
- * git holds is kept as written, a backslash included, before reading backslashes as slashes.
+ * git holds is kept as written, a backslash or a line break at its ends included, before dropping
+ * the line breaks around it and reading backslashes as slashes.
  */
 export function citedPath(file: string, files: EvalFile[], checkout: string, version: LineVersion | null, held: HeldPath = () => false): string {
   const as = version ?? "head";
   const root = toSlashes(checkout).replace(/\/+$/, "");
   const inCheckout = root && toSlashes(file).toLowerCase().startsWith(`${root.toLowerCase()}/`) ? file.slice(root.length + 1) : file;
-  const exact = inCheckout.replace(/^(\.\/)+/, "");
-  const path = toSlashes(exact).replace(/^(\.\/)+/, "");
-  const known = [exact, path].find((p) => files.some((f) => listedName(f, as) === p) || held(p, as));
+  const exact = withoutDotSlash(inCheckout);
+  const trimmed = withoutLineBreaks(exact);
+  const path = withoutDotSlash(toSlashes(trimmed));
+  const known = [exact, trimmed, path].find((p) => files.some((f) => listedName(f, as) === p) || held(p, as));
   if (known !== undefined) return known;
   const other = files.find((f) => listedName(f, as === "base" ? "head" : "base") === path);
   return other ? listedName(other, as) : path;
@@ -50,7 +56,6 @@ export function placeCovers(place: Place, line: DiffLine): boolean {
   return at !== null && at >= place.lineStart && at <= (place.lineEnd ?? place.lineStart);
 }
 
-/** Whether a part changes a line a place points at. */
 export const changesLineOf = (part: Part, place: Place): boolean => part.lines.some((l) => changed(l) && placeCovers(place, l));
 
 /** The parts a place lowers: those that change a line of its range, else the one whose lines cover it. */
@@ -60,17 +65,18 @@ export const partsAt = (files: EvalFile[], place: Place): string[] => {
 };
 
 function partsIn(file: EvalFile, place: Place): string[] {
-  if (place.lineStart === null || !place.version) return [];
-  const { lineStart: start, version } = place;
-  const end = place.lineEnd ?? start;
   const changingParts = file.parts.filter((p) => changesLineOf(p, place));
   if (changingParts.length) return changingParts.map((p) => p.id);
-  const coveringPart = file.parts.find((p) => {
-    const at = p.lines.map((l) => lineNumberIn(l, version)).filter((n): n is number => n !== null);
-    return at.length > 0 && Math.min(...at) <= end && start <= Math.max(...at);
-  });
+  const coveringPart = file.parts.find((p) => p.lines.some((l) => placeCovers(place, l)));
   return coveringPart ? [coveringPart.id] : [];
 }
+
+/** Whether this line is the last one a place points at: the Code page shows its point under it. */
+export const findingEndsOn = (place: Place, line: DiffLine): boolean =>
+  !!place.version && place.lineStart !== null && lineNumberIn(line, place.version) === (place.lineEnd ?? place.lineStart);
+
+/** Whether the Code tab can show a point: its file is in the diff. */
+export const shownInCode = (place: Place, files: EvalFile[]) => !!fileOf(files, place);
 
 /** The part that shows a place's point: the first it lowers. */
 const shownPart = (lowered: string[]): string | null => lowered[0] ?? null;

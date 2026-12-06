@@ -1,7 +1,7 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { changesLineOf, fileOf, lineNumberIn, placeCovers, pointWhere } from "./places.ts";
-import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type EvalFile, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
+import { changesLineOf, placeCovers, pointWhere } from "./places.ts";
+import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
 export const FINDING_MAX = MAX_SCORE - 1;
@@ -106,12 +106,6 @@ export const inLens = (x: { criterion: CriterionId }, lens: Lens) => lens === AL
 export function partScore(scores: CriterionScore[] | undefined, lens: Lens): number | null {
   return lowest((scores ?? []).filter((n) => inLens(n, lens)).map((n) => n.score));
 }
-
-/** Whether this line is the last one a finding points at: the Code page shows the finding under it. */
-export const findingEndsOn = (f: Finding, line: DiffLine): boolean =>
-  !!f.version && f.lineStart !== null && lineNumberIn(line, f.version) === (f.lineEnd ?? f.lineStart);
-
-export const shownInCode = (p: Finding, files: EvalFile[]) => !!fileOf(files, p);
 
 export const firstLocatedRefusal = (vs: VerdictRef[]) => vs.find((v) => v.verdict === "not_fixed" && v.place);
 

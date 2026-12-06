@@ -603,7 +603,37 @@ function unplain(text: string, max: number): string {
   return unclearIn(text, false);
 }
 
-export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = [], carried: string[] = []): string[] {
+/** `held`, when given, refuses a place on a file git does not hold in the version of its lines. */
+export function resultIssues(
+  r: AgentResult,
+  criteria: CriterionId[],
+  manifest: Manifest | null = null,
+  defs: Criterion[] = [],
+  responses: OwnerResponse[] = [],
+  carried: string[] = [],
+  held: HeldPath | null = null,
+): string[] {
+  return [...criterionIssues(r, criteria, manifest, defs, responses, carried), ...(held ? unknownFileIssues(r, held) : [])];
+}
+
+/**
+ * The places of a result whose file the version of their lines does not hold: a reviewer's typo,
+ * or text slipped in as a path. With no lines, a file of the base or of the head.
+ */
+function unknownFileIssues(r: AgentResult, held: HeldPath): string[] {
+  const places: { place: Place; what: string }[] = [
+    ...r.findings.map((f) => ({ place: f, what: `the finding "${f.title}"` })),
+    ...(r.verdicts ?? []).flatMap((v) => (v.place ? [{ place: v.place, what: `the verdict on ${v.finding}` }] : [])),
+  ];
+  return places.flatMap(({ place, what }) => {
+    const path = place.path;
+    if (!path || (place.version ? [place.version] : (["head", "base"] as const)).some((v) => held(path, v))) return [];
+    const where = place.version ? `the ${place.version}` : "the base or the head";
+    return [`${what} names ${JSON.stringify(path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
+  });
+}
+
+function criterionIssues(r: AgentResult, criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[], responses: OwnerResponse[], carried: string[]): string[] {
   const context = counts((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
   const verdicts = counts((r.verdicts ?? []).map((v) => v.finding));
   const items = manifest ? contextItems(manifest) : [];
@@ -722,21 +752,24 @@ export function parseResult(
   const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
   const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
   if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
-  const placeOf = (x: Record<string, unknown>): Place => {
-    const first = int(x.line_start ?? x.lineStart);
-    const last = first === null ? null : (int(x.line_end ?? x.lineEnd) ?? first);
-    const [lineStart, lineEnd] = first === null || last === null ? [null, null] : [Math.min(first, last), Math.max(first, last)];
+  /**
+   * Where a finding or a refused fix is, or why lr cannot read it: a line number it would drop
+   * would move the point out of its part, so it is refused.
+   */
+  const placeOf = (x: Record<string, unknown>): { place: Place; issues: string[] } => {
+    const given = { line_start: x.line_start ?? x.lineStart, line_end: x.line_end ?? x.lineEnd };
+    const issues = Object.entries(given).flatMap(([k, v]) =>
+      v !== null && v !== undefined && int(v) === null ? [`its ${k} ${JSON.stringify(v)} is not a line number: give a JSON number, whole and from 1, without quotes`] : [],
+    );
+    const first = int(given.line_start);
+    const last = int(given.line_end);
+    if (first === null && last !== null) issues.push("it gives a line_end but no line_start: give both, or the same line twice");
+    const [lineStart, lineEnd] = first === null ? [null, null] : [Math.min(first, last ?? first), Math.max(first, last ?? first)];
     const version = lineStart === null ? null : (LINE_VERSIONS.find((v) => v === str(x.version)) ?? null);
     // A path keeps its spaces: git allows a file name to start or end with one.
-    const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file.replace(/^[\r\n]+|[\r\n]+$/g, ""), files, checkout, version, held) : null;
-    return { path, lineStart, lineEnd, version };
+    const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file, files, checkout, version, held) : null;
+    return { place: { path, lineStart, lineEnd, version }, issues };
   };
-  /** A line number lr cannot read would be dropped, and the point would leave its part: it is refused instead. */
-  const lineIssues = (x: Record<string, unknown>): string[] =>
-    (["line_start", "line_end"] as const).flatMap((k) => {
-      const v = x[k] ?? x[k === "line_start" ? "lineStart" : "lineEnd"];
-      return v !== null && v !== undefined && int(v) === null ? [`its ${k} ${JSON.stringify(v)} is no whole number from 1`] : [];
-    });
 
   const summary = arr(r.summary).flatMap((s) => {
     const score = clampScore(s.score);
@@ -749,7 +782,7 @@ export function parseResult(
     const f = x as Record<string, unknown>;
     const score = clampScore(f.score);
     const criterion = codeCriteria.find((c) => c === f.criterion);
-    const badLines = lineIssues(f);
+    const { place, issues: badLines } = placeOf(f);
     if (!criterion || score === null || !str(f.title) || badLines.length)
       return [
         !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
@@ -757,7 +790,7 @@ export function parseResult(
         !str(f.title) && "it has no title",
         ...badLines,
       ].filter((w): w is string => !!w);
-    return { ...placeOf(f), criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) };
+    return { ...place, criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) };
   };
   (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
     const read = readFinding(x);
@@ -777,12 +810,11 @@ export function parseResult(
     const allowedForStatus = VERDICTS[resp.status] as readonly string[];
     const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
-    const badLines = lineIssues(v);
-    if (badLines.length) {
-      unreadable.push(`the verdict on ${resp.finding}: ${badLines.join(", ")}`);
+    const { place, issues } = placeOf(v);
+    if (issues.length) {
+      unreadable.push(`the verdict on ${resp.finding}: ${issues.join(", ")}`);
       continue;
     }
-    const place = placeOf(v);
     const stillThere = verdict === "not_fixed" && (place.path || place.lineStart !== null) ? { place } : {};
     verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...stillThere });
   }

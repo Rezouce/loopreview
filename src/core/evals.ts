@@ -26,7 +26,6 @@ import {
   type FixedPoint,
   type Manifest,
   type ManifestVerification,
-  type Place,
   type RunnerId,
   type VerificationRun,
 } from "./model.ts";
@@ -35,6 +34,7 @@ import { cutParts } from "./parts.ts";
 import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
 import { acceptanceRuns, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
+import type { HeldPath } from "./places.ts";
 
 export interface NewAgent {
   runner: RunnerId;
@@ -462,17 +462,14 @@ ${formatIssues(issues)}`);
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
     if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
-    const held = this.heldPaths();
+    const held = this.heldPaths(e);
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], this.reviewer(id, agent).checkout, (path, version) => held(version === "base" ? e.baseSha : e.headSha, path));
+      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], this.reviewer(id, agent).checkout, held);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const issues = [
-      ...resultIssues(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification)),
-      ...this.unknownFileIssues(e, result, held),
-    ];
+    const issues = resultIssues(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification), held);
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {
@@ -484,32 +481,14 @@ ${formatIssues(issues)}`);
     return this.get(id);
   }
 
-  /** Whether a commit holds a path: git reads each commit's files once. */
-  private heldPaths(): (sha: string, path: string) => boolean {
+  /** Whether git holds a path in the base or the head of an evaluation: it reads each commit's files once. */
+  private heldPaths(e: EvaluationSpec): HeldPath {
     const tracked = new Map<string, Set<string>>();
-    return (sha, path) => {
+    return (path, version) => {
+      const sha = version === "base" ? e.baseSha : e.headSha;
       if (!tracked.has(sha)) tracked.set(sha, g.trackedPaths(this.root, sha));
       return tracked.get(sha)!.has(path);
     };
-  }
-
-  /**
-   * The places of a result whose file the commit of their lines does not hold: a reviewer's typo, or
-   * text slipped in as a path. With no lines, the file of the base or of the head.
-   */
-  private unknownFileIssues(e: EvaluationSpec, r: AgentResult, holds: (sha: string, path: string) => boolean): string[] {
-    const places: { place: Place; what: string }[] = [
-      ...r.findings.map((f) => ({ place: f, what: `the finding "${f.title}"` })),
-      ...(r.verdicts ?? []).flatMap((v) => (v.place ? [{ place: v.place, what: `the verdict on ${v.finding}` }] : [])),
-    ];
-    return places.flatMap(({ place, what }) => {
-      const path = place.path;
-      if (!path) return [];
-      const shas = place.version === "base" ? [e.baseSha] : place.version === "head" ? [e.headSha] : [e.headSha, e.baseSha];
-      if (shas.some((sha) => holds(sha, path))) return [];
-      const where = place.version ? `the ${place.version}` : "the base or the head";
-      return [`${what} names ${JSON.stringify(path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
-    });
   }
 
   /**
