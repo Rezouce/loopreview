@@ -17,8 +17,8 @@ const full = {
     why: "Callers need twice the value.",
     context: "f runs a million times a day.",
   },
-  acceptance_criteria: [{ id: "double", what: "f doubles its input" }, { what: "The screen shows the doubled values" }],
-  invariants: [{ what: "A negative number stays negative", why: "Callers test the sign." }],
+  acceptance_criteria: [{ id: "double", what: "f doubles its input" }, { id: "c2", what: "The screen shows the doubled values" }],
+  invariants: [{ id: "i1", what: "A negative number stays negative", why: "Callers test the sign." }],
   decisions: [
     { what: "Zero stays zero instead of raising an error", why: "The request did not say; callers pass zero." },
     { id: "order", what: "The list is sorted by value", why: "Product asked for it.", departs: true },
@@ -34,7 +34,7 @@ const full = {
 
 const ONE = {
   intent: { request: "Do it.", why: "It is needed." },
-  acceptance_criteria: [{ what: "It works" }],
+  acceptance_criteria: [{ id: "c1", what: "It works" }],
   invariants: [],
   decisions: [],
   evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes" }],
@@ -99,23 +99,23 @@ describe("validateManifest", () => {
       "diagrams[0].edges[0].to",
     ]);
     expect(validateManifest([]).issues[0]!.message).toMatch(/JSON object/);
-    const paths = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
-    expect(paths({ acceptance_criteria: [], evidence: [] })).toEqual(["acceptance_criteria needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done"]);
+    const refusals = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
+    expect(refusals({ acceptance_criteria: [], evidence: [] })).toEqual(["acceptance_criteria needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done"]);
     // The owner says what must keep working and which choices shaped the change, even when nothing.
-    expect(paths({ invariants: undefined, decisions: undefined }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
-    expect(paths({ invariants: null, decisions: null }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
+    expect(refusals({ invariants: undefined, decisions: undefined }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
+    expect(refusals({ invariants: null, decisions: null }).map((x) => x.split(" ")[0])).toEqual(["invariants", "decisions"]);
     // A misspelt field is refused, not dropped: a decision that meant to depart would lose its check.
-    expect(paths({ decisions: [{ what: "It rounds down", why: "Asked.", depart: true }] })).toEqual(["decisions[0].depart unknown field (known: id, what, why, agreed, departs)"]);
-    expect(paths({ evidence: [{ ...ONE.evidence[0], shows: "It works" }] })).toEqual(["evidence[0].shows unknown field (known: id, proves, how, expect, files)"]);
-    expect(paths({ acceptance_criteria: [{ what: "It works", why: "x" }], invariants: [{ what: "It stays fast", note: "x" }], evidence: [{ ...ONE.evidence[0], proves: ["c1", "i1"] }] }).map((x) => x.split(" (")[0])).toEqual([
+    expect(refusals({ decisions: [{ what: "It rounds down", why: "Asked.", depart: true }] })).toEqual(["decisions[0].depart unknown field (known: id, what, why, agreed, departs)"]);
+    expect(refusals({ evidence: [{ ...ONE.evidence[0], shows: "It works" }] })).toEqual(["evidence[0].shows unknown field (known: id, proves, how, expect, files)"]);
+    expect(refusals({ acceptance_criteria: [{ id: "c1", what: "It works", why: "x" }], invariants: [{ id: "i1", what: "It stays fast", note: "x" }], evidence: [{ ...ONE.evidence[0], proves: ["c1", "i1"] }] }).map((x) => x.split(" (")[0])).toEqual([
       "acceptance_criteria[0].why unknown field",
       "invariants[0].note unknown field",
     ]);
-    expect(paths({ intent: undefined })).toEqual(["intent is required: { request, why }, the request the change answers, as it was made, and the problem it solves"]);
-    expect(paths({ intent: { request: "Do it." } })).toEqual(["intent.why is required"]);
-    expect(paths({ intent: "Do it." })).toEqual(["intent must be { request, link, media, why, context }"]);
+    expect(refusals({ intent: undefined })).toEqual(["intent is required: { request, why }, the request the change answers, as it was made, and the problem it solves"]);
+    expect(refusals({ intent: { request: "Do it." } })).toEqual(["intent.why is required"]);
+    expect(refusals({ intent: "Do it." })).toEqual(["intent must be { request, link, media, why, context }"]);
     // Older fields are unknown, like any other, and no message names what they became.
-    expect(paths({ request: { text: "x" }, deviations: [], verifications: [], notes: [] }).map((x) => x.split(" (known")[0])).toEqual([
+    expect(refusals({ request: { text: "x" }, deviations: [], verifications: [], notes: [] }).map((x) => x.split(" (known")[0])).toEqual([
       "request unknown field",
       "deviations unknown field",
       "verifications unknown field",
@@ -135,27 +135,18 @@ describe("validateManifest", () => {
     ]);
   });
 
-  it("gives an invariant without id one no acceptance criterion has, and names each proved item once", () => {
-    const { manifest, issues } = validateManifest({
-      ...ONE,
-      acceptance_criteria: [{ id: "i1", what: "It works" }],
-      invariants: [{ what: "It stays fast" }, { what: "It stays small" }],
-      evidence: [{ proves: ["i1", "i2", "i3", "i1"], how: "npm test", expect: "Every test passes" }],
-    });
+  it("asks an id of every criterion and invariant, refuses one a criterion has, and names each proved item once", () => {
+    const refusals = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
+    // Evidence names them: an id given by default would name another item once one is added before it.
+    expect(refusals({ acceptance_criteria: [{ what: "It works" }], invariants: [{ what: "It stays fast" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes" }] })).toEqual([
+      "acceptance_criteria[0].id is required: evidence names it in proves",
+      "invariants[0].id is required: evidence names it in proves",
+    ]);
+    expect(refusals({ invariants: [{ id: "c1", what: "It stays fast" }] })).toEqual(['invariants[0].id "c1" is also an acceptance criterion\'s id: evidence names them in proves']);
+    const { manifest, issues } = validateManifest({ ...ONE, invariants: [{ id: "i1", what: "It stays fast" }], evidence: [{ proves: ["i1", "c1", "i1"], how: "npm test", expect: "Every test passes" }] });
     expect(issues).toEqual([]);
-    expect(manifest!.invariants.map((x) => x.id)).toEqual(["i2", "i3"]);
-    expect(manifest!.evidence[0]!.proves).toEqual(["i1", "i2", "i3"]);
-    // A default id skips the ids written further down its list, and in the other list evidence names.
-    const later = validateManifest({
-      ...ONE,
-      acceptance_criteria: [{ what: "It works" }, { id: "c1", what: "It is fast" }, { what: "It is small" }],
-      invariants: [{ what: "It stays fast" }, { id: "i1", what: "It stays small" }, { id: "c3", what: "It stays light" }],
-      evidence: [{ proves: ["c1", "c2", "c4", "i1", "i2", "c3"], how: "npm test", expect: "Every test passes" }],
-    });
-    expect(later.issues).toEqual([]);
-    expect(later.manifest!.acceptance_criteria.map((x) => x.id)).toEqual(["c2", "c1", "c4"]);
-    expect(later.manifest!.invariants.map((x) => x.id)).toEqual(["i2", "i1", "c3"]);
-    // Every other list too.
+    expect(manifest!.evidence[0]!.proves).toEqual(["i1", "c1"]);
+    // The other lists give an item without id one, skipping the ids written further down the list.
     const others = validateManifest({
       ...ONE,
       decisions: [{ what: "It rounds down", why: "Asked." }, { id: "d1", what: "It stays one line", why: "Short." }],
@@ -188,9 +179,9 @@ describe("validateManifest", () => {
 
   it("refuses an acceptance criterion or an invariant that no evidence proves", () => {
     const issues = (raw: object) => validateManifest({ ...ONE, ...raw }).issues.map((i) => `${i.path} ${i.message}`);
-    expect(issues({ acceptance_criteria: [{ what: "It works" }, { what: "It is fast" }] })).toEqual(['acceptance_criteria[1] "c2" is proved by no evidence: add evidence whose proves names it']);
-    expect(issues({ invariants: [{ what: "It still starts" }] })).toEqual(['invariants[0] "i1" is proved by no evidence: add evidence whose proves names it, an existing test will do']);
-    expect(issues({ invariants: [{ what: "It still starts" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes" }] })).toEqual([]);
+    expect(issues({ acceptance_criteria: [{ id: "c1", what: "It works" }, { id: "c2", what: "It is fast" }] })).toEqual(['acceptance_criteria[1] "c2" is proved by no evidence: add evidence whose proves names it']);
+    expect(issues({ invariants: [{ id: "i1", what: "It still starts" }] })).toEqual(['invariants[0] "i1" is proved by no evidence: add evidence whose proves names it, an existing test will do']);
+    expect(issues({ invariants: [{ id: "i1", what: "It still starts" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes" }] })).toEqual([]);
   });
 
   it("keeps it short, and shows the agents the intent, the criteria, the invariants, the decisions and the evidence", () => {
@@ -236,7 +227,10 @@ describe("validateManifest", () => {
     // The steps and what to expect may name files: they are read to run the evidence.
     expect(validateManifest({ ...ONE, evidence: [{ proves: ["c1"], how: "npx vitest run tests/a.test.ts", expect: "The test in tests/a.test.ts passes" }] }).issues).toEqual([]);
     // The criteria, the invariants and the intent's why are read by the same user.
-    expect(validateManifest({ ...ONE, acceptance_criteria: [{ what: "Fixes #9" }] }).issues.map((i) => i.path)).toEqual(["acceptance_criteria[0].what"]);
+    expect(validateManifest({ ...ONE, acceptance_criteria: [{ id: "c1", what: "Fixes #9" }] }).issues.map((i) => i.path)).toEqual(["acceptance_criteria[0].what"]);
+    expect(validateManifest({ ...ONE, acceptance_criteria: [{ id: "c1", what: "It shows media:shot" }] }).issues.map((i) => `${i.path} ${i.message}`)).toEqual([
+      "acceptance_criteria[0].what names a finding, a part or an item by its id: say what it is. Write it for a user who has not seen the code",
+    ]);
     expect(validateManifest({ ...ONE, intent: { request: "Do it.", why: "See src/a.ts" } }).issues.map((i) => i.path)).toEqual(["intent.why"]);
   });
 
@@ -416,7 +410,7 @@ describe("an evaluation with a manifest", () => {
     const evals = new Evals(repo.dir);
     const create = (manifest: unknown) => () => evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], createdBy: "me", manifest, manifestDir: repo.dir });
     expect(create({ ...ONE, decisions: [{}] })).toThrow(/decisions\[0\]\.what: is required.*\nlr help manifest gives the format, with an example\./s);
-    expect(create({ ...ONE, invariants: [{ what: "It still starts" }] })).toThrow(/invariants\[0\]: "i1" is proved by no evidence/);
+    expect(create({ ...ONE, invariants: [{ id: "i1", what: "It still starts" }] })).toThrow(/invariants\[0\]: "i1" is proved by no evidence/);
     expect(create({ ...ONE, files: [{ path: "nope.pdf" }] })).toThrow(/does not exist: nope.pdf/);
     expect(existsSync(evals.dir) ? evals.list() : []).toEqual([]);
   });

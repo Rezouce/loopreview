@@ -295,6 +295,10 @@ describe("the Request tab", () => {
     // And under a decision that does not hold.
     const weak = { ...judged, context: judged.context!.map((c) => (c.item === "decision:order" ? { ...c, score: 6, note: "Nothing shows product agreed. Link the ticket." } : c)) };
     expect(requestHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
+    // Several criteria score a decision: each note says which one wrote it.
+    const two = { ...weak, context: [...weak.context!, { item: "decision:order", criterion: "architecture", score: 7, note: "The order belongs to the query." }] };
+    const architect = { id: "a2", runner: "claude", model: null, criteria: ["architecture"], status: "done", result: two };
+    expect(requestHTML(page(weak, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: weak }, architect] }), new Map())).toContain('<div class="vnote"><b>acceptance</b>: Nothing shows product agreed. Link the ticket.<br><b>architecture</b>: The order belongs to the query.</div>');
     // And under an invariant that does not hold, before why it must.
     const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 4, note: "A signed-out reader gets a login page." } : c)) };
     expect(requestHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
@@ -346,7 +350,7 @@ describe("a diagram", () => {
   it("draws every node and edge with its status, and escapes the owner's text", () => {
     const { manifest } = validateManifest({
       intent: { request: "Do it.", why: "It is needed." },
-      acceptance_criteria: [{ what: "It works" }],
+      acceptance_criteria: [{ id: "c1", what: "It works" }],
       invariants: [],
       decisions: [],
       evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes" }],

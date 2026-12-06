@@ -6,9 +6,9 @@ import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
-import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
+import { item, lines, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
-import { badge, esc, flash } from "./util.ts";
+import { badge, critName, esc, flash } from "./util.ts";
 
 /** Acceptance's verdict: not run, at work, or its score with its reason on hover. */
 function verdict(data: PageData): string {
@@ -21,14 +21,16 @@ function verdict(data: PageData): string {
   return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}</span>`;
 }
 
-const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${rich(text).replace(/\n/g, "<br>")}</div></div>`;
+const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${lines(text)}</div></div>`;
 
-/** Below 10, Acceptance's note says what to fix: it is read on the page, not on hover. */
+/** Below 10, the notes say what to fix: they are read on the page, not on hover, each with the criterion that wrote it when several score the item (a decision). */
 function lowNote(v: ManifestView, key: string): string {
   const notes = v.notes.get(key) ?? [];
   const score = partScore(notes, ALL_CRITERIA);
-  const why = score !== null && score < MAX_SCORE ? notes.map((n) => n.note).filter(Boolean) : [];
-  return why.length ? `<div class="vnote">${why.map(rich).join("<br>")}</div>` : "";
+  const several = new Set(notes.map((n) => n.criterion)).size > 1;
+  const why = score !== null && score < MAX_SCORE ? notes.filter((n) => n.note) : [];
+  const said = (n: (typeof notes)[number]) => `${several ? `<b>${esc(critName(n.criterion))}</b>: ` : ""}${rich(n.note)}`;
+  return why.length ? `<div class="vnote">${why.map(said).join("<br>")}</div>` : "";
 }
 
 /** The intent: the request as it was made, why the change exists, its context; and whether the criteria cover it. The intent alone for an evaluation without a manifest. */
@@ -41,7 +43,7 @@ function intentCard(data: PageData, v: ManifestView): string {
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = partScore(coverage, ALL_CRITERIA) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
   return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(data)}</div>
-    ${text ? `<p class="lead">${rich(text).replace(/\n/g, "<br>")}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
+    ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
 }

@@ -139,17 +139,16 @@ class Reader {
   private written = new Map<string, Set<string>>();
   /**
    * The id of item `i` of `list` (read with `list`), or `<prefix><n>` when it has none. A default id
-   * takes no id written anywhere in that list, none given so far, and none in `others`: the ids of
-   * the other list that shares its names (evidence names criteria and invariants alike).
+   * takes no id written anywhere in that list and none given so far.
    */
-  id(o: Obj, list: string, i: number, prefix: string, others: ReadonlySet<string> = new Set()): string {
+  id(o: Obj, list: string, i: number, prefix: string): string {
     const path = `${list}[${i}]`;
     const seen = this.ids.get(prefix) ?? new Set<string>();
     this.ids.set(prefix, seen);
     const written = this.written.get(list) ?? new Set<string>();
     const raw = o.id;
     let n = i + 1;
-    while ([written, seen, others].some((s) => s.has(`${prefix}${n}`))) n++;
+    while (written.has(`${prefix}${n}`) || seen.has(`${prefix}${n}`)) n++;
     let id = typeof raw === "string" && raw.trim() ? raw.trim() : `${prefix}${n}`;
     if (raw !== undefined && (typeof raw !== "string" || !/^[\w.-]+$/.test(id))) this.fail(`${path}.id`, "must be letters, digits, '-', '_' or '.'");
     if (seen.has(id)) this.fail(`${path}.id`, `"${id}" is used twice`);
@@ -209,27 +208,31 @@ function readIntent(r: Reader, raw: Obj, media: ManifestMedia[]): ManifestIntent
   };
 }
 
+/** Evidence names criteria and invariants in `proves`: the owner gives each one its id. */
+function provableId(r: Reader, o: Obj, list: string, i: number, prefix: string): string {
+  if (o.id === undefined || o.id === null) r.fail(`${list}[${i}].id`, "is required: evidence names it in proves");
+  return r.id(o, list, i, prefix);
+}
+
 function readCriteria(r: Reader, raw: Obj): ManifestCriterion[] {
-  // Evidence names criteria and invariants alike: a criterion's default id skips the invariants' ids too.
-  const invariantIds = writtenIds(raw.invariants);
   const criteria = r.list(raw, "acceptance_criteria").map((o, i) => {
     const path = `acceptance_criteria[${i}]`;
     r.known(o, path, ["id", "what"]);
-    return { id: r.id(o, "acceptance_criteria", i, "c", invariantIds), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
+    return { id: provableId(r, o, "acceptance_criteria", i, "c"), what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }) };
   });
   if (!criteria.length && !r.issues.some((i) => i.path === "acceptance_criteria"))
     r.fail("acceptance_criteria", "needs at least one acceptance criterion: one checkable thing the user sees or can do once the change is done");
   return criteria;
 }
 
-/** What must keep working. Evidence names criteria and invariants alike, so their ids must differ. */
+/** What must keep working. Its ids must differ from the criteria's, as evidence names both. */
 function readInvariants(r: Reader, raw: Obj, criteria: ManifestCriterion[]): ManifestInvariant[] {
   const criterionIds = new Set(criteria.map((c) => c.id));
   const invariants = r.requiredList(raw, "invariants", "each behaviour the change must not break, or an empty list when there is none").map((o, i) => {
     const path = `invariants[${i}]`;
     r.known(o, path, ["id", "what", "why"]);
     return {
-      id: r.id(o, "invariants", i, "i", criterionIds),
+      id: provableId(r, o, "invariants", i, "i"),
       what: r.plain(o, "what", path, { required: true, max: SENTENCE_MAX, sentence: true }),
       why: r.plain(o, "why", path, { max: LINE_MAX }) || null,
     };

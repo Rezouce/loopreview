@@ -31,7 +31,8 @@ Each sentence says what this user sees or can do, in their words: no file names,
 numbers or internal names (put a command or a field in backticks), and no heading followed by a
 list after a colon. lr prepare refuses what breaks these rules. The steps of an evidence item may
 name files and commands. Paths are relative to the manifest file; the files are copied into the
-evaluation. Items without an id get one (c1, i1, d1, e1…).
+evaluation. Every criterion and invariant has an id, which evidence names in proves; other
+items without one get one (d1, e1…).
 
 {
   "version": 1,
