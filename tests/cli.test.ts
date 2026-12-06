@@ -72,7 +72,7 @@ describe("lr", () => {
     expect(judged).toContain("Acceptance: 10/10\n");
     expect(judged).toContain("  6/10  The acceptance criteria cover the intent [coverage:intent]\n        Checked coverage intent.\n");
     expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [acceptance_criterion:doubles]\n        Checked acceptance_criterion doubles.\n");
-    expect(judged).toContain("  6/10  Evidence: It prints 4 (passed) [evidence:doubles]\n        Checked evidence doubles.\n");
+    expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [evidence:doubles]\n        Checked evidence doubles.\n");
     expect(judged).toContain("No detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone");
     expect(judged).toContain("Once the user says Acceptance is fine");
     expect((await lr("config", "acceptance", "--unset")).out).toContain("no default agent any more");
@@ -168,7 +168,7 @@ describe("lr", () => {
     expect(shown).toContain(" 10/10  Departs: f takes no string\n");
     expect(shown).toContain(" 10/10  Decision: f stays one line\n");
     expect(shown).toContain("  6/10  Invariant: f of 3 still gives 6 [invariant:three]\n");
-    expect(shown).toContain("  6/10  Evidence: It prints 4 cold (failed) [evidence:cold]\n");
+    expect(shown).toContain("  6/10  Evidence expects: It prints 4 cold (failed) [evidence:cold]\n");
     // One failed evidence item fails the criterion, whatever the others did.
     expect((await lr("show", "1", "--markdown")).out).toBe(
       "> Double f.\n\nCallers need twice the value.\n\n### Where the change departs from the request\n\n" +
@@ -213,7 +213,7 @@ describe("lr", () => {
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("  6/10  Evidence: It prints 4 (passed) [evidence:e1]");
+    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [evidence:e1]");
     expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 

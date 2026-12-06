@@ -4,7 +4,7 @@ import { fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts"
 import type { Scored } from "../web/shell.ts";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
-import { requestHTML } from "../web/request.ts";
+import { followEvidenceLink, requestHTML } from "../web/request.ts";
 import { splitHTML } from "../web/split.ts";
 import { parseRoute, showRoute } from "../web/route.ts";
 import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
@@ -261,7 +261,7 @@ describe("the Request tab", () => {
     // Each criterion and invariant shows the evidence that proves it, with its run.
     expect(html).toMatch(/data-item="invariant:anon">.*?<span class="lk">Why<\/span><div>Most readers never sign in\.<\/div><\/div><div class="proofs"><div class="proof"><div class="proof-h"><span class="st claimed">not run yet<\/span><span class="mut">Evidence expects<\/span><a href="#request" data-goto="evidence-page"><b>The comment under the text<\/b><\/a>/s);
     // It leads to that evidence item, further down the tab.
-    expect(html).toContain('<div class="proof" id="evidence-page">');
+    expect(html).toContain('<div class="proof" id="evidence-page"><div class="proof-h"><span class="st claimed">not run yet</span><span class="mut">Expects</span><b>The comment under the text</b>');
     expect(html).toContain('<pre class="how">npm run dev\nopen /articles/1</pre>');
     expect(html).toContain('<span class="lk">Proves</span><span>A reader comments under an article<br>A reader who is not signed in still sees the article</span>');
     expect(html.match(/<span class="st claimed">not run yet<\/span>/g)).toHaveLength(5);
@@ -298,6 +298,31 @@ describe("the Request tab", () => {
     // And under an invariant that does not hold, before why it must.
     const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 4, note: "A signed-out reader gets a login page." } : c)) };
     expect(requestHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
+  });
+});
+
+describe("the link from a criterion to its evidence", () => {
+  const click = (goto: string | null) => {
+    const ev = { target: { closest: () => (goto === null ? null : { dataset: { goto } }) }, preventDefault: vi.fn() };
+    followEvidenceLink(ev as unknown as MouseEvent);
+    return ev;
+  };
+
+  it("scrolls to the evidence it names and gives it the focus, without scrolling twice", () => {
+    const target = { scrollIntoView: vi.fn(), focus: vi.fn(), tabIndex: 0 };
+    vi.stubGlobal("document", { getElementById: (id: string) => (id === "evidence-page" ? target : null) });
+    try {
+      expect(click("evidence-page").preventDefault).toHaveBeenCalled();
+      expect(target.scrollIntoView).toHaveBeenCalledWith({ block: "start" });
+      expect(target.tabIndex).toBe(-1);
+      expect(target.focus).toHaveBeenCalledWith({ preventScroll: true });
+      // A click elsewhere is left alone; a link to evidence the page lacks does nothing.
+      expect(click(null).preventDefault).not.toHaveBeenCalled();
+      expect(() => click("evidence-gone")).not.toThrow();
+      expect(target.scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

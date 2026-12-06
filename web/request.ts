@@ -4,7 +4,7 @@
 import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
-import { evidenceFor, provables } from "../src/core/manifest.ts";
+import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
@@ -102,8 +102,8 @@ function decisionsCard(data: PageData, m: Manifest, v: ManifestView): string {
 function evidenceHTML(m: Manifest, x: ManifestEvidence, v: ManifestView, s: RunState): string {
   const notes = v.notes.get(`evidence:${x.id}`) ?? [];
   const run = s.runs.get(x.id);
-  const proves = x.proves.map((id) => provables(m).find((p) => p.id === id)?.what ?? id);
-  return `<div class="proof" id="${esc(evidenceAnchor(x.id))}"><div class="proof-h">${scoreBadge(notes)}${runTag(run, s)}<b>${rich(x.expect)}</b></div>
+  const proves = provedTexts(m, x);
+  return `<div class="proof" id="${esc(evidenceAnchor(x.id))}"><div class="proof-h">${scoreBadge(notes)}${runTag(run, s)}<span class="mut">Expects</span><b>${rich(x.expect)}</b></div>
     ${lowNote(v, `evidence:${x.id}`)}
     <div class="look"><span class="lk">Proves</span><span>${proves.map(rich).join("<br>")}</span></div>
     <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>
@@ -152,17 +152,18 @@ export function renderRequest(app: HTMLElement, data: PageData) {
   const e = data.view.evaluation;
   document.title = `#${e.id} ${e.head} · ${data.project} · LoopReview`;
   app.innerHTML = requestHTML(data, new Map());
-  // An evidence line under a criterion leads to that evidence's output, below, without leaving the tab.
-  app.onclick = (ev) => {
-    const link = (ev.target as Element).closest<HTMLElement>("[data-goto]");
-    if (!link) return;
-    ev.preventDefault();
-    const target = document.getElementById(link.dataset.goto!);
-    if (!target) return;
-    target.scrollIntoView({ block: "start" });
-    // The keyboard and a screen reader follow: the next Tab starts from the evidence.
-    target.tabIndex = -1;
-    target.focus({ preventScroll: true });
-  };
+  app.onclick = followEvidenceLink;
   window.scrollTo(0, 0);
+}
+
+/** Scrolls to the evidence a criterion's link names, without leaving the tab, and moves the focus there for the keyboard and screen readers. */
+export function followEvidenceLink(ev: MouseEvent): void {
+  const link = (ev.target as Element).closest<HTMLElement>("[data-goto]");
+  if (!link) return;
+  ev.preventDefault();
+  const target = document.getElementById(link.dataset.goto!);
+  if (!target) return;
+  target.scrollIntoView({ block: "start" });
+  target.tabIndex = -1;
+  target.focus({ preventScroll: true });
 }

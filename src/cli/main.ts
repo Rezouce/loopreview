@@ -46,8 +46,8 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
         --manifest     required: why the change exists, how to know it is done, what it must
                        not break, the choices that shaped it and what proves it works, as JSON
                        (see lr help manifest)
-        --intent       a short text kept with the evaluation, for lr list and the reviewers'
-                       prompts; the page and lr show keep the manifest's request
+        --intent       a short text kept with the evaluation, for lr list --json and the
+                       reviewers' prompts; the page and lr show keep the manifest's request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
         --fresh        a new round 1, a fresh start that does not answer the previous round:
                        only when the user asks for one
@@ -243,7 +243,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
 }
 
 /** How lr show names each kind of Acceptance item. */
-const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence" };
+const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
 function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);

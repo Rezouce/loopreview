@@ -75,7 +75,7 @@ describe("validateManifest", () => {
     const { manifest, issues } = validateManifest({
       extra: 1,
       intent: { request: "Do it.", media: "none", why: "It is needed.", other: 2 },
-      acceptance_criteria: [{ what: "It works" }],
+      acceptance_criteria: [{ id: "c1", what: "It works" }],
       invariants: [{ id: "c1", what: "It stays fast" }],
       decisions: [{ what: "x", departs: "yes" }],
       evidence: [{ proves: ["c1", "zz"], how: "npm test", expect: "Passes", output: "ok" }, { proves: [] }],
@@ -113,6 +113,7 @@ describe("validateManifest", () => {
     ]);
     expect(paths({ intent: undefined })).toEqual(["intent is required: { request, why }, the request the change answers, as it was made, and the problem it solves"]);
     expect(paths({ intent: { request: "Do it." } })).toEqual(["intent.why is required"]);
+    expect(paths({ intent: "Do it." })).toEqual(["intent must be { request, link, media, why, context }"]);
     // Older fields are unknown, like any other, and no message names what they became.
     expect(paths({ request: { text: "x" }, deviations: [], verifications: [], notes: [] }).map((x) => x.split(" (known")[0])).toEqual([
       "request unknown field",
@@ -144,6 +145,16 @@ describe("validateManifest", () => {
     expect(issues).toEqual([]);
     expect(manifest!.invariants.map((x) => x.id)).toEqual(["i2", "i3"]);
     expect(manifest!.evidence[0]!.proves).toEqual(["i1", "i2", "i3"]);
+    // A default id skips the ids written further down its list, and in the other list evidence names.
+    const later = validateManifest({
+      ...ONE,
+      acceptance_criteria: [{ what: "It works" }, { id: "c1", what: "It is fast" }, { what: "It is small" }],
+      invariants: [{ what: "It stays fast" }, { id: "i1", what: "It stays small" }, { id: "c3", what: "It stays light" }],
+      evidence: [{ proves: ["c1", "c2", "c4", "i1", "i2", "c3"], how: "npm test", expect: "Every test passes" }],
+    });
+    expect(later.issues).toEqual([]);
+    expect(later.manifest!.acceptance_criteria.map((x) => x.id)).toEqual(["c2", "c1", "c4"]);
+    expect(later.manifest!.invariants.map((x) => x.id)).toEqual(["i2", "i1", "c3"]);
   });
 
   it("holds a criterion by its evidence: failed once one failed, passed once one passed, else not run, else waiting", () => {
@@ -384,11 +395,11 @@ describe("an evaluation with a manifest", () => {
     evals.submit(e.id, "a1", JSON.stringify(result));
   });
 
-  it("refuses a manifest that is not valid or points at a missing file, and creates nothing", () => {
+  it("refuses a manifest that is not valid or points at a missing file, and creates nothing, pointing at the help", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const create = (manifest: unknown) => () => evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], createdBy: "me", manifest, manifestDir: repo.dir });
-    expect(create({ ...ONE, decisions: [{}] })).toThrow(/decisions\[0\]\.what: is required/);
+    expect(create({ ...ONE, decisions: [{}] })).toThrow(/decisions\[0\]\.what: is required.*\nlr help manifest gives the format, with an example\./s);
     expect(create({ ...ONE, invariants: [{ what: "It still starts" }] })).toThrow(/invariants\[0\]: "i1" is proved by no evidence/);
     expect(create({ ...ONE, files: [{ path: "nope.pdf" }] })).toThrow(/does not exist: nope.pdf/);
     expect(existsSync(evals.dir) ? evals.list() : []).toEqual([]);

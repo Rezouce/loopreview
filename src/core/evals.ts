@@ -29,7 +29,7 @@ import {
   type RunnerId,
   type EvidenceRun,
 } from "./model.ts";
-import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provables, requestText, validateManifest } from "./manifest.ts";
+import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provedTexts, requestText, validateManifest } from "./manifest.ts";
 import { cutParts } from "./parts.ts";
 import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
 import { acceptanceRuns, summarize } from "./scores.ts";
@@ -264,10 +264,8 @@ export class Evals {
     if (prev.headSha !== headSha || !prev.manifest) return [];
     const runs = acceptanceRuns(prev);
     const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
-    // What the evidence proves, in the owner's words: a run made for a criterion worded otherwise does not show this one.
-    const proved = (of: Manifest, x: ManifestEvidence) => x.proves.map((p) => provables(of).find((c) => c.id === p)?.what ?? p).join("\n");
     const unchanged = (a: ManifestEvidence, b: ManifestEvidence) =>
-      a.proves.join(" ") === b.proves.join(" ") && proved(prev.manifest!, a) === proved(m, b) && a.how === b.how && a.expect === b.expect &&
+      a.proves.join(" ") === b.proves.join(" ") && provedTexts(prev.manifest!, a).join("\n") === provedTexts(m, b).join("\n") && a.how === b.how && a.expect === b.expect &&
       a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
     return m.evidence.flatMap((x) => {
       const before = prev.manifest!.evidence.find((b) => b.id === x.id);
@@ -284,7 +282,8 @@ export class Evals {
   private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
     const { manifest, issues } = validateManifest(raw);
     if (!manifest) throw new LrError(`The manifest is not valid:
-${formatIssues(issues)}`);
+${formatIssues(issues)}
+lr help manifest gives the format, with an example.`);
     const sources = new Map<string, Attachment>();
     // A manifest may only attach files of the repository or of its own folder: it is copied into the
     // evaluation and handed to the agents.
