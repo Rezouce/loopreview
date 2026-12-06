@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { partAt, type HeldPath } from "../src/core/places.ts";
-import { buildPrompt, extractJson, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderSettledPoints, resultSchema } from "../src/core/prompt.ts";
+import { buildPrompt, extractJson, minimumSentence, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderSettledPoints, resultSchema } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA, weakAgent, type EvalFile, type Manifest, type OwnerResponse, type Requirement } from "../src/core/model.ts";
 
 const files: EvalFile[] = [
@@ -33,6 +33,8 @@ describe("buildPrompt", () => {
     expect(p).toContain("- Your minimum for bugs is 8. Score a finding below 8 only when it meets the bar your guide sets: it blocks the change. Anything else is a nitpick, scored 8 to 9, that the owner may leave. Do not lower a score to be heard.");
     expect(p).not.toContain("Your minimum for security");
     expect(p).not.toContain("5–7: a real problem");
+    expect(minimumSentence({ id: "style", minimum: 9 })).toContain("Anything else is a nitpick, scored 9, that the owner may leave.");
+    expect(minimumSentence({ id: "style", minimum: 0 })).toBe("Your minimum for style is 0: no finding on it blocks the change, each is a nitpick the owner may leave. Do not lower a score to be heard.");
     expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["security", "tests"] }, files)).toContain(
       "Anything else is a nitpick, scored 7 to 9, that the owner may leave. Do not lower a score to be heard.\n- Your minimum for security is 10: every finding you report on it blocks the change, so report only what meets the bar your guide sets.",
     );

@@ -150,25 +150,27 @@ export function summarize(e: Evaluation): EvaluationSummary {
   };
 }
 
-/** The hue of a score: red at 0, through orange and yellow, to green at 10. */
-export function scoreHue(score: number): number {
+/** The hue of a score: red at 0, through orange and yellow, to green at 10. `good` is where it turns from yellow to green: a point's criterion's minimum. */
+export function scoreHue(score: number, good = GOOD_SCORE): number {
   const s = Math.max(0, Math.min(MAX_SCORE, score)) / MAX_SCORE;
-  // Below the "good" mark the hue climbs from red (0) to yellow (50); above it, to green (135).
-  const good = GOOD_SCORE / MAX_SCORE;
-  return s < good ? (s / good) * 50 : 50 + ((s - good) / (1 - good)) * 85;
+  const g = Math.max(0, Math.min(MAX_SCORE, good)) / MAX_SCORE;
+  // Below the "good" mark the hue climbs from red (0) to yellow (50); from it, to green (135).
+  if (s < g) return (s / g) * 50;
+  return g >= 1 ? 135 : 50 + ((s - g) / (1 - g)) * 85;
 }
 
 export const scoreLabel = (score: number | null) =>
   score === null ? "not scored" : score >= 9 ? "good" : score >= GOOD_SCORE ? "fine" : score >= 5 ? "to look at" : score >= 3 ? "problem" : "serious problem";
 
-/** The minimum of a criterion of the evaluation: a point scored below it blocks the change. */
 export const minimumOf = (e: Pick<Evaluation, "criteria">, criterion: CriterionId): number => e.criteria.find((c) => c.id === criterion)?.minimum ?? DEFAULT_MINIMUM;
 
-/** Whether a point blocks the change: scored below its criterion's minimum. The others are nitpicks the owner may leave. */
+/** The points that do not block are nitpicks the owner may leave. */
 export const blocks = (e: Pick<Evaluation, "criteria">, p: { criterion: CriterionId; score: number }) => p.score < minimumOf(e, p.criterion);
 
 /** A point: a finding of this round, or a fix of the previous round its reviewers did not accept. */
 export interface ReviewPoint extends FindingRef {
+  /** Its criterion's minimum, which its colour is read against. */
+  minimum: number;
   /** Set for a fix not accepted: where the point was, in the code of its round, and what still fails. */
   notFixed?: { where: string; note: string };
 }
@@ -192,7 +194,7 @@ export interface ReviewPoints {
 }
 
 /** The fixes of the previous round the reviewers did not accept, placed where a reviewer says the problem still is. Acceptance's are on the Request tab. */
-export function notFixedPoints(e: Evaluation): ReviewPoint[] {
+export function notFixedPoints(e: Evaluation): Omit<ReviewPoint, "minimum">[] {
   const judged = verdicts(e);
   return (e.responses ?? []).flatMap((r) => {
     if (r.point.criterion === ACCEPTANCE) return [];
@@ -206,7 +208,7 @@ export function notFixedPoints(e: Evaluation): ReviewPoint[] {
   });
 }
 
-export const codePoints = (e: Evaluation): ReviewPoint[] => [...findings(e), ...notFixedPoints(e)];
+export const codePoints = (e: Evaluation): ReviewPoint[] => [...findings(e), ...notFixedPoints(e)].map((p) => ({ ...p, minimum: minimumOf(e, p.criterion) }));
 
 export function reviewPoints(e: Evaluation): ReviewPoints {
   const all = codePoints(e).sort((x, y) => x.score - y.score);

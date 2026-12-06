@@ -12,7 +12,7 @@ import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, DiffLine, EvalFile, Evaluation, Finding, FixedPoint, OwnerResponse, Part, VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import type { CriterionScore, FindingRef } from "../src/core/scores.ts";
+import type { CriterionScore, ReviewPoint } from "../src/core/scores.ts";
 import { placePoints } from "../src/core/places.ts";
 
 const add = (n: number, text = `zz${n}`): DiffLine => ({ t: "+", o: null, n, text });
@@ -27,10 +27,10 @@ describe("the Code tab", () => {
     fileLevelPoints: [],
     score: Math.min(...parts.map(([, s]) => s)),
   });
-  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", path: "a.ts", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, version: "head", title: "T", detail: "", fix: "", ...over });
+  const finding = (over: Partial<ReviewPoint>): ReviewPoint => ({ minimum: 8, agent: "a1", id: "1.a1.1", path: "a.ts", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, version: "head", title: "T", detail: "", fix: "", ...over });
   const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: true, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
   const base = scored([[part("P1", 1), 10], [part("P2", 10), 9], [part("P3", 20), 5]]);
-  const fileScoredByItsWorstPoints = (points: FindingRef[] = []): Scored => {
+  const fileScoredByItsWorstPoints = (points: ReviewPoint[] = []): Scored => {
     const placed = placePoints([base.file], points);
     return {
       ...base,

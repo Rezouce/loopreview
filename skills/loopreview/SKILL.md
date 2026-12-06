@@ -293,8 +293,8 @@ handed in, run `lr show`. It prints:
 - how many points to fix (scored below their criterion's minimum, which blocks the change) and
   minor findings (at the minimum or above: nitpicks), and the score per criterion;
 - the points to fix, worst first, each with its id (`4.a2.3`), its place and the fix; from
-  round 2, with them, your fixes the reviewers did not accept;
-- the minor findings;
+  round 2, with them, your fixes the reviewers did not accept on a point below its minimum;
+- the minor findings, and your fixes not accepted on a minor point;
 - from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
 - from round 2: the points fixed over the rounds, newest first, with the reviewers' verdicts;
 - the page.
@@ -331,9 +331,10 @@ reason. Stop at the first of these, show the result (this step), and ask the use
 next:
 
 - nothing blocks the change: `lr show` lists no point to fix (no finding below its criterion's
-  minimum). Acceptance is aside: it keeps its own loop to 10 (step 3). The minor findings left do
-  not count: you answered them, and fixing them was a bonus. When the user gave a score
-  ("until 9"), every criterion must also reach it;
+  minimum). Acceptance is aside: when it fell below 10 in these rounds, run its own loop (step 3)
+  until it is back to 10 before you stop. The minor findings left do not count: you answered
+  them, and fixing them was a bonus. When the user gave a score ("until 9"), every criterion must
+  also reach it;
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
 

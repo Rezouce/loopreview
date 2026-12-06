@@ -591,7 +591,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         else
           io.out(
             `${set.from ? `From ${set.from}` : "LoopReview's own (lr criteria init writes them out, to change them)"}:\n` +
-              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")})` : ""}\n`).join(""),
+              set.criteria.map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}${c.judges.length ? ` (judges ${c.judges.join(", ")}; minimum ${c.minimum})` : ` (minimum ${c.minimum})`}\n`).join(""),
           );
         return 0;
       }

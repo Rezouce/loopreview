@@ -290,16 +290,21 @@ export function minimumSentence(c: Pick<Criterion, "id" | "minimum">): string {
   return `Your minimum for ${c.id} is ${n}. Score a finding below ${n} only when it meets the bar your guide sets: it blocks the change. Anything else is a nitpick, scored ${nitpick}, that the owner may leave. Do not lower a score to be heard.`;
 }
 
-/** How to score: on the code, each finding against its criterion's minimum (crits); for Acceptance, its items. */
-const scoring = (crits: Criterion[] | null) =>
+/** How a reviewer scores its findings, each against its criterion's minimum. */
+const findingScoring = (crits: Criterion[]) =>
   section(
     "How to score",
-    crits
-      ? `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is.
+    `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is.
 ${crits.map((c) => `- ${minimumSentence(c)}`).join("\n")}
 Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine. Do not lower a score without a concrete reason you can state.
-The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open point, and no higher than your worst finding or than the score of an open point you keep open (a fix you do not accept, a dispute you disagree with).`
-      : `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${ACCEPTANCE_SCALE}
+The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open point, and no higher than your worst finding or than the score of an open point you keep open (a fix you do not accept, a dispute you disagree with).`,
+  );
+
+/** How Acceptance scores the items it checks. */
+const itemScoring = () =>
+  section(
+    "How to score",
+    `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${ACCEPTANCE_SCALE}
 Be calibrated. Do not lower a score without a concrete reason you can state.
 Every score below ${MAX_SCORE} comes with what keeps it from ${MAX_SCORE}, precise enough for the owner to reach ${MAX_SCORE}. lr submit refuses a score below ${MAX_SCORE} without it.`,
   );
@@ -394,7 +399,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
 
 ${opts.reused ? "Your checkout is the previous round's, moved to this commit: what was installed or built there is still in it. Build again before you run anything; install again only when the dependencies changed.\n\n" : ""}Follow the steps as written. When they leave something out, do what a reader would guess, then lower the verification's score and say what is missing. When you cannot run a verification at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
     ),
-    scoring(null),
+    itemScoring(),
     WRITING,
     section(
       "What to return",
@@ -435,7 +440,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     openPointsSection(mine),
     settledSection((spec.settled ?? []).filter((s) => agent.criteria.includes(s.point.criterion))),
     tasksSection(mine),
-    scoring(crits),
+    findingScoring(crits),
     WRITING,
     returnSection(crits, contextAsk(m, items, assignments), mine, m?.language ?? "English"),
     handInSection(agent.criteria, resultFile, submit),

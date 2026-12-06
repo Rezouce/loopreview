@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CRITERIA, type Agent, type EvalFile, type Evaluation, type Part } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, type Agent, type EvalFile, type Evaluation, type OwnerResponse, type Part } from "../src/core/model.ts";
 import { ALL_CRITERIA, blocks, codePoints, findings, reviewPoints, lineScore, overall, partScores, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
 import { placePoints } from "../src/core/places.ts";
 
@@ -92,6 +92,33 @@ describe("the points to fix", () => {
     const { toFix, minor } = reviewPoints(e);
     expect(toFix.map((p) => p.title)).toEqual(["quality 6", "security 9"]);
     expect(minor.map((p) => p.title)).toEqual(["quality 7"]);
+  });
+
+  it("hold a fix the reviewers did not accept by its point's score: below the minimum to fix, at it minor", () => {
+    const answered = (id: string, criterion: string, score: number): OwnerResponse => ({
+      finding: id, status: "fixed", text: "Done.", contest: null, reason: "finding",
+      point: { id, evaluation: 0, criterion, score, title: `refused ${criterion} ${score}`, detail: "", path: null, lineStart: null, lineEnd: null, version: null },
+    });
+    const refused = (finding: string, criterion: string) => ({ finding, criterion, verdict: "not_fixed" as const, note: "Still there." });
+    const round2: Evaluation = {
+      ...evaluation([agent({ criteria: ["quality"], result: { summary: [], findings: [], verdicts: [refused("0.a1.1", "quality"), refused("0.a1.2", "quality")] } })]),
+      responses: [answered("0.a1.1", "quality", 7), answered("0.a1.2", "quality", 6)],
+    };
+    const { toFix, minor } = reviewPoints(round2);
+    expect(toFix.map((p) => p.title)).toEqual(["refused quality 6"]);
+    expect(minor.map((p) => p.title)).toEqual(["refused quality 7"]);
+    expect(minor[0]!.notFixed).toBeDefined();
+  });
+
+  it("are coloured against their minimum: green from it, never green below it", () => {
+    const green = 135;
+    expect(scoreHue(9, 10)).toBeLessThan(50);
+    expect(scoreHue(7, 7)).toBe(50);
+    expect(scoreHue(7, 8)).toBeLessThan(50);
+    expect(scoreHue(9, 7)).toBeGreaterThan(scoreHue(7, 7));
+    expect(scoreHue(10, 10)).toBe(green);
+    expect(scoreHue(0, 0)).toBe(50);
+    expect(reviewPoints(e).toFix.map((p) => p.minimum)).toEqual([7, 10]);
   });
 
   it("read the minimum the evaluation was prepared with", () => {

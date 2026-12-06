@@ -51,7 +51,7 @@ describe("the criteria", () => {
     for (const id of ["quality", "architecture", "approach", "regressions", "security", "performance", "ux", "docs"]) unlinkSync(join(mine, `${id}.md`));
     writeFileSync(join(mine, "documented.md"), DOCS);
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["documented", "bugs", "tests"]);
-    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges note, file)\n`);
+    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges note, file; minimum 8)\n`);
 
     // The repository's folder wins, whole.
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });

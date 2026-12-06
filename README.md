@@ -124,8 +124,9 @@ When you ask for another round:
 
 After the detailed review, you may also ask the owner to iterate: it runs the next rounds on its
 own, with Acceptance and the same reviewers, and stops when nothing blocks the change (no finding
-below its criterion's minimum, and Acceptance at 10), when every criterion reaches the score you
-gave ("iterate until 9"), after 3 rounds, or when a dispute waits for you to settle it.
+below its criterion's minimum), when every criterion reaches the score you gave ("iterate until
+9"), after 3 rounds, or when a dispute waits for you to settle it. Acceptance is aside: when it
+falls below 10 in these rounds, the owner brings it back to 10 in its own loop before stopping.
 
 ## Split: one branch, several pull requests
 
@@ -227,9 +228,10 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   points; the rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds: each reviewer
   checks only the open points of its own criteria, then looks at the whole change again. The points to fix (scored below their criterion's minimum), each a line with
-  its score, criterion and problem that opens the Code where it is; the fixes of the previous
-  round the reviewers did not accept; the contestations (C1, C2…) of this round; the minor
-  findings (at their criterion's minimum or above), folded. The page opens on this tab once a review has run.
+  its score, criterion and problem that opens the Code where it is; the contestations (C1, C2…)
+  of this round; the minor findings (at their criterion's minimum or above), folded. A fix of the
+  previous round the reviewers did not accept goes with the points to fix or the minor ones, by
+  the point's score. The page opens on this tab once a review has run.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score
   (its worst point: a finding, or a fix the reviewers did not accept, with its score of the round
   before; 10 when nothing lowers it), with its scores per criterion. A point whose lines span the

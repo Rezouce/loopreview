@@ -61,7 +61,7 @@ export function focusOf(e: Evaluation, id: string, files: EvalFile[]): Focus | n
   return null;
 }
 
-const findingHead = (f: ReviewPoint) => `${badge(f.score, "s")}<span class="chip">${esc(critName(f.criterion))}</span><b>${esc(f.title)}</b>${f.notFixed ? REFUSED_TAG : ""}`;
+const findingHead = (f: ReviewPoint) => `${badge(f.score, "s", undefined, f.minimum)}<span class="chip">${esc(critName(f.criterion))}</span><b>${esc(f.title)}</b>${f.notFixed ? REFUSED_TAG : ""}`;
 
 export function findingBox(f: ReviewPoint, focus: Focus | null = null): string {
   const on = focus?.id === f.id;
@@ -69,13 +69,13 @@ export function findingBox(f: ReviewPoint, focus: Focus | null = null): string {
   const nav = focus && on
     ? `<div class="navf mut"><span>${esc(focus.place)}</span><span class="sp"></span>${focus.prev ? `<a class="btn sm ghost" href="#finding/${esc(focus.prev)}">‹ Previous</a>` : ""}${focus.next ? `<a class="btn sm" href="#finding/${esc(focus.next)}">Next ›</a>` : `<a class="btn sm" href="#review">Back to the review</a>`}</div>`
     : "";
-  return `<details class="finding${on ? " focus" : ""}" id="f-${esc(f.id)}" style="${scoreVar(f.score)}"${on ? " open" : ""}>
+  return `<details class="finding${on ? " focus" : ""}" id="f-${esc(f.id)}" style="${scoreVar(f.score, f.minimum)}"${on ? " open" : ""}>
     <summary class="finding-h">${findingHead(f)}${lines ? `<span class="mut">${lines}</span>` : ""}</summary>
     <div class="finding-d">${f.notFixed ? refusedHTML(f.detail, f.notFixed) : `${block("Problem", f.detail)}${block("Fix", f.fix)}`}${nav}</div></details>`;
 }
 
 const linkFromOtherPart = (f: ReviewPoint) =>
-  `<a class="finding finding-ref" href="#finding/${esc(f.id)}" style="${scoreVar(f.score)}"><span class="finding-h">${findingHead(f)}<span class="mut">also on these lines, shown with its first part ›</span></span></a>`;
+  `<a class="finding finding-ref" href="#finding/${esc(f.id)}" style="${scoreVar(f.score, f.minimum)}"><span class="finding-h">${findingHead(f)}<span class="mut">also on these lines, shown with its first part ›</span></span></a>`;
 
 function line(l: DiffLine, path: string, score: number | null, hit = false): string {
   const cls = `${l.t === "+" ? "add" : l.t === "-" ? "del" : "ctx"}${hit ? " hit" : ""}`;

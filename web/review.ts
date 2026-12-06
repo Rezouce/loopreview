@@ -24,12 +24,12 @@ export function agentsLine(e: Evaluation): string {
   return `${plural(agents.length, "agent")} · ${list}${waiting ? ` · ${waiting} still at work` : ""}`;
 }
 
-const head = (p: { score: number; criterion: string; title: string }, extra = "") =>
-  `${badge(p.score, "s")}<span class="chip">${esc(critName(p.criterion))}</span><span class="rt">${esc(p.title)}</span>${extra}<span class="go" aria-hidden="true">›</span>`;
+const head = (p: { score: number; criterion: string; title: string; minimum?: number }, extra = "") =>
+  `${badge(p.score, "s", undefined, p.minimum)}<span class="chip">${esc(critName(p.criterion))}</span><span class="rt">${esc(p.title)}</span>${extra}<span class="go" aria-hidden="true">›</span>`;
 
 /** A point: a link to its place in the code, or, with no place there, a row that opens here. */
 export function pointRow(p: ReviewPoint, files: EvalFile[]): string {
-  const style = `style="${scoreVar(p.score)}"`;
+  const style = `style="${scoreVar(p.score, p.minimum)}"`;
   const inCode = shownInCode(p, files);
   if (p.notFixed)
     return `<details class="row2d" ${style}><summary class="row2">${head(p, REFUSED_TAG)}</summary>

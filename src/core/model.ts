@@ -23,7 +23,6 @@ export interface Criterion {
   minimum: number;
 }
 
-/** A criterion's minimum when its file gives none. */
 export const DEFAULT_MINIMUM = 8;
 
 /** Acceptance: LoopReview's own check, apart from the criteria, and run before them. */
