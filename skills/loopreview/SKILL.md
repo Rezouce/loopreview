@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, its deviations, how to verify it), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks: answer every point, record the responses in the manifest, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -14,14 +14,20 @@ you launch them and show the result.
 
 It goes in rounds:
 
-- **Round 1 is an analysis** (steps 1 to 6): manifest, Acceptance, then, when the user says it
-  is fine, the detailed review. You fix nothing: the user may want a review of a branch they are
-  not responsible for. Stop after each result.
-- **A next round only when the user asks for one** (step 7): you answer every point the previous
-  round left (fix it, or dispute it with a reason), record each answer in the manifest, and the
-  reviewers judge the answers and the code again. Then you show the result and stop again,
-  unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
-  (step 6).
+- **Acceptance first, until it scores 10** (steps 1 to 3): manifest, Acceptance, and as many
+  rounds as it takes you to bring it to 10, on your own. You stop sooner when 3 rounds in a
+  row bring no progress, or when a point needs the user's decision (step 3). When the user asks
+  for an **analysis** rather than a review ("analyse ma branche"), Acceptance runs once and you
+  fix nothing: the branch may not be theirs.
+- **Then the detailed review** (steps 4 to 6), once the user says Acceptance is fine. You fix
+  nothing in it: stop after its result.
+- **A next round of the detailed review only when the user asks for one** (step 7): you answer
+  every point the previous round left (fix it, or dispute it with a reason), record each answer in
+  the manifest, and the reviewers judge the answers and the code again. Then you show the
+  result and stop again, unless the user asked you to iterate until a score: then you run
+  rounds on your own, 3 at most (step 6).
+- **Split, when the user asks for the pull request** (step 8): a large branch becomes several
+  pull requests, each mergeable on its own, after the user approves the split.
 
 ## 1. Commit, then write the manifest
 
@@ -121,69 +127,138 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
 Acceptance runs the verifications: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
-Launch it as step 5 says, then send the page's link again (step 2) and write, in the user's language:
+Launch it as step 5 says. **Acceptance iterates on its own until it scores 10**, without waiting
+for the user: while it scores below 10, run a next round (step 7) with Acceptance alone and the
+same agent. Answer each item below 10: fix it in the code or in the manifest (a missing
+verification, an undeclared deviation), or dispute it with the evidence; commit, `lr prepare`,
+and run Acceptance again. After each round, write the user one line, not a question:
+`#13 Acceptance: 8/10, fixing: the empty-comment check has no verification`.
+
+**An analysis does not iterate.** When the user asks for an analysis ("analysis", "analyse",
+"analyse ma branche") rather than a review, run Acceptance once, fix nothing and commit nothing,
+and show its result as below: the user may be reading a branch they are not responsible for. A
+next round runs only when they ask for one (step 7). When they then ask you to fix the points,
+the analysis becomes a review: iterate as above, unless they ask for a single round.
+
+Stop at the first of these:
+
+- Acceptance scores 10;
+- 3 rounds in a row bring no progress: none of the last two beats the best score reached
+  before them. With 7, 8, 7 you go on (round 2 beat 7); with 7, 8, 7, 8 or 7, 7, 7 you stop;
+- an item is one the user must decide, because of what fixing it would cause: dropping or
+  changing part of what was asked, choosing between two readings of the request, deleting or
+  migrating data, breaking a behaviour or an interface others rely on, a security trade-off.
+  Stop before fixing it, even in round 1. An item you can fix or dispute alone never stops the
+  rounds, however low its score;
+- Acceptance disagrees with one of your disputes: only the user can settle it (step 7). Answer
+  its reason with a fix in the next round, or stop and let the user settle it.
+
+Then send the page's link again (step 2) and write, in the user's language:
 
 ```
-#12 Acceptance: 7/10. The request is not met: one verification fails.
+#14 Acceptance: 8/10, no progress in 3 rounds. The request is not met: one verification fails.
 - 5/10 Verification "The Review lists the worst point first": failed, the order is by file
 - 6/10 Cover the request: nothing checks that an empty comment is refused
-Say when it is fine for the detailed review, or ask me to iterate.
+Say when it is fine for the detailed review, or tell me what to do with these points.
 ```
 
+- The first line: the score, and why you stopped (10, no progress in 3 rounds, the
+  decision the user must make, a dispute to settle, or an analysis). For a decision, say what it is, its
+  consequences, and what you recommend.
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
   10 (`lr show` prints them).
-- Then stop. Do not fix anything, and do not offer the detailed review until the user says
-  Acceptance is fine.
-- **When the user asks to iterate** until a score ("iterate until 9"): fix what Acceptance
-  reports, in the code or in the manifest (a missing verification, an undeclared deviation),
-  commit, `lr prepare` (a next round: step 7 says how), and run Acceptance again with the same
-  agent. Stop when the score is reached or after 3 rounds, whichever
-  comes first, show the result, and ask the user what to do next.
+- A `Contested:` line, as in step 6, when Acceptance disagrees with a dispute: the user may
+  refuse it or accept it.
+- Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
+  answer the decision or ask for more rounds, iterate again the same way: the count of rounds
+  without progress starts over.
 
 ## 4. Ask the user which agents run the detailed review
 
 Only once the user says Acceptance is fine. Never choose the agents yourself, unless the user
-already told you which. Ask in one plain message, not with a question tool: a numbered list, one
-line per criterion that fits this project and this change, with its choices and your
-recommendation, so that the user answers every criterion at once. Then one line for the criteria
-you leave out, each with its reason. Then end your turn and wait for the answer.
+already told you which. Ask in one plain message, not with a question tool: a table of the
+criteria with your recommendation and its reason, then the table of the models' codes, so that
+the user answers every criterion at once in a few characters. Then end your turn and wait for the
+answer.
 
 ```
-1. Code quality (quality): Opus medium, Sol high, not evaluated (recommended: Sol high)
-2. No new bugs (bugs): Opus high, Sol high, not evaluated (recommended: Opus high)
-3. …
-Left out: Tested (the project has no tests), UX and accessibility (nothing people see changes). Name one to add it.
+| code | criteria       | model      | reason                                 |
+|------|----------------|------------|----------------------------------------|
+| 1B   | Code quality   | Sol high   | 3 short helpers, shared with approach  |
+| 2F!  | No new bugs    | Opus high  | many failure paths to trace            |
+| 3F!  | No regressions | Opus high  | squash-merge callers to follow         |
+| 4B   | Clear approach | Sol high   | one choice, same code as quality       |
+| 5A   | Docs in sync   | Sol medium | one README paragraph to check          |
+| 6Q   | Performance    | none       | no hot path                            |
+| 7Q   | Tested         | none       | no tests in the project                |
+
+| model | medium | high | low | xhigh |
+|-------|--------|------|-----|-------|
+| Sol   | A      | B    | C   | D     |
+| Opus  | E      | F    | G   | H     |
+| Fable | I      | J    | K   | L     |
+| Astra | M      | N    | O   | P     |
+| None  | Q      |      |     |       |
+
+`!`: the criterion on its own agent (dedicated). Without it, the criteria with the same model and level (the same code) share one agent.
+Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendation.
 ```
 
-- The criteria are those `lr prepare` printed under "ask for each criterion", and only those:
-  they come from the user's criteria files (`lr criteria` lists them again), so they may not be
-  LoopReview's own.
-- Before the list, look at the project and the change, and leave out each criterion that cannot
-  find anything there: Tested when the project has no tests (no test files, no test command, no
-  test step in its CI), Docs in sync when it has no documentation the change could touch,
-  UX and accessibility when the change touches nothing people see, Performance when no code runs
-  on a hot path or large data. Give the reason in the user's words, from what you found. The size
-  of the change shapes your recommendation, never whether a criterion is left out: a small change
-  still has code to judge. When you are not sure, keep the criterion in the list. A criterion left
-  out is not evaluated unless the user names it.
-- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), never leave
-  them out, and always recommend an agent for them at a high reasoning level, never "not evaluated": every change, a skill's or a
-  prompt's text included, can misbehave or break something, and finding it takes tracing what the
-  change sets off. The user may still answer "not evaluated".
-- The choices are agents, each a model and a reasoning level on its runner (`claude`: low,
-  medium, high, xhigh, max; `codex`: minimal, low, medium, high, xhigh), plus "not evaluated".
-  Offer the few that fit; the user may answer anything else.
-- Recommend, for the criteria you keep, from what each criterion's question asks and what the
-  change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
+- The criteria are those `lr prepare` printed under "ask for each criterion", every one of them,
+  numbered from 1 in the `code` column only: they come from the user's criteria files
+  (`lr criteria` lists them again), so they may not be LoopReview's own. Write a `|` in any
+  cell, a name or a reason, as `\|`, so that it does not split the row. When two criteria have the same
+  name, add each one's id in brackets (`Compatibility (compat-api)`).
+- `code` is your recommendation for the row, written as the user would answer it: the
+  criterion's number, the model's code, then `!` when the criterion gets an agent of its own.
+- `model` is the agent you recommend, a model and a reasoning level, or `none` when you
+  recommend not evaluating the criterion.
+- `reason` says in **6 words at most** (count them before you send) why the model, its reasoning level and the agent (its own or
+  shared) fit what the criterion has to judge in this change: what there is to judge, how deep
+  it goes, what it shares with the criteria on the same agent. For `none`, what you found that
+  leaves the criterion nothing to judge. Always from this change, never a rule (not "always",
+  not "on its own agent"), and never what the change does without why it calls for this agent.
+- The models' table is the one above, with its codes fixed so that they stay the same from one
+  review to the next: leave out the row of a model you cannot launch, without moving the other
+  codes; `None` is always Q. Each model runs on the runner that offers it (Opus and Fable on
+  `claude`; Sol on `codex`, as `gpt-6.2-sol`): write that runner in the `--agent` specs. Leave
+  out the row of a model no runner of `lr` offers (Astra today). A model
+  or a level that has no code (`claude`: max; `codex`: minimal; a runner's default model) is
+  written in words, in the `code` column too (`3 Opus max!`); the user may answer in words the
+  same way.
+- Recommend `none` for each criterion that cannot find anything in this project and this
+  change: Tested when the project has no tests (no test files, no test command, no test step in
+  its CI), Docs in sync when it has no documentation the change could touch, UX and
+  accessibility when the change touches nothing people see, Performance when no code runs on a
+  hot path or large data. The size of the change shapes your recommendation, never whether a
+  criterion is evaluated: a small change still has code to judge. When you are not sure, recommend an agent.
+- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), always
+  recommend for them a dedicated agent at a high reasoning level, never `none`: every change, a
+  skill's or a prompt's text included, can misbehave or break something, and finding it takes
+  tracing what the change sets off. The user may still answer `none`.
+- Recommend, for the criteria you evaluate, from what each criterion's question asks and what
+  the change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
   `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
   `security` for anything touching input, auth, files, dependencies or the network;
   `performance` for code on a hot path or large data; `ux` for anything people see (a screen, a
   command's output, a message).
-- The user may answer in short ("1 Opus high, 4 Sol high, the rest as recommended"). Ask again
-  only about what their answer leaves unclear.
+- Recommend a dedicated agent by default. Recommend a shared one only for criteria that have
+  little to judge in this change and look at the same thing (`quality` and `approach` on a small
+  refactor, `docs` and `ux` on a change of a command's output): a shared agent costs less, and
+  looks less deep. Give one code without `!` only to criteria that look at the same thing, and
+  put a second pair on another code or on `!`.
+- The user answers in codes, as in the `code` column, case ignored: groups separated by spaces
+  or commas, each one or several criteria's numbers joined by `-`, then a model's code, then
+  `!` as the legend says. `1-2B! 5C 6-7C` is: 1 and 2 on Sol high, each on its own agent; 5, 6
+  and 7 on Sol low, together on one agent. A criterion the answer does not name keeps your
+  recommendation. The user may also answer in words. Ask again only about
+  what the answer leaves unclear. When every criterion ends on `none`, the review ends with
+  Acceptance: run no `lr brief`, and tell the user no criterion is evaluated.
 
-Each criterion the user picks gets its own agent, one `--agent` per criterion. Run one agent for
-several criteria only when the user asks for it (it costs less, and looks less deep).
+Each dedicated criterion gets its own `--agent`; the criteria of a shared agent go in one
+`--agent`, separated by commas and in quotes so that PowerShell keeps them
+(`--agent "claude:opus@high=quality,approach"`). The criteria on `none`
+are not evaluated.
 
 ```sh
 lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
@@ -258,22 +333,32 @@ next:
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
 
-When the user asks for a new analysis that does not answer the previous round (a fresh start),
+When the user asks for a fresh start that does not answer the previous round,
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
 its points. Its reviewers do not get the rounds before it; the points the user closed stay
 closed.
 
-## 7. A next round, when the user asks for one
+## 7. A next round
+
+A next round runs when the user asks for one, or on your own while Acceptance iterates
+(step 3). In that loop, the round has Acceptance alone, and you send neither the page's link nor
+the result of step 6 between rounds: only the one-line progress, until the loop stops.
 
 1. **The agents.** Acceptance runs first again, with the same agent (step 3). When your harness
    can send a new message to the previous round's Acceptance subagent (Claude Code: `SendMessage`
    to its id), continue it with its new prompt instead of launching a new one: it knows the branch
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
-   its reviewers. Recommend for each criterion the previous round's reviewer: `lr show <previous
-   id>` ends with the `--agent` specs of the same reviewers. Leave out, with its reason, a
-   criterion the fixes left with nothing to find (step 4), unless one of your responses is on
-   one of its points: only its reviewer judges them. The user may drop or add criteria.
+   its reviewers. They are the reviewers of the last round that had a detailed review, as they
+   were: the `lr show` command `lr prepare` printed (with `--other-branch` when it needs one) ends
+   with their `--agent` specs; Acceptance's runs alone first, the others together once it has
+   handed in. Take out of a spec a criterion this round no longer has (`lr prepare` lists this
+   round's criteria), and the spec itself when none is left. Do not ask with the table of step 4:
+   the user names a change in words when they want one ("bugs on Opus xhigh this time"), and may
+   drop or add criteria. When no round since the first (or the fresh one) had a detailed review,
+   there are none to reuse: ask with the table of step 4, as `lr prepare` says. Leave out, and
+   name with its reason, a criterion the fixes left with nothing to find (step 4), unless one of
+   your responses is on one of its points: only its reviewer judges them.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
@@ -297,12 +382,103 @@ closed.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result (step 6).
+6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result
+   (step 6). In Acceptance's loop, run Acceptance alone and send neither the link nor the
+   result (above).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
-Create the pull request only when the user asks (or as the project's workflow says). Its
-description starts from `lr show --markdown`: the request with its link, the deviations and
-why, each verification with its result, and the screenshots to upload. Add what changed. Add no
-section about the evaluation (scores, findings, fixes over the rounds, evaluation numbers,
-reviewers): it helped decide to open the pull request, and tells its reader nothing.
+## 8. Split: prepare the pull requests
+
+Create pull requests only when the user asks (or as the project's workflow says). Before the
+first one, look at the branch: `lr split` lists its changes against the base, a hunk each (C1,
+C2…), or a whole file when it cannot be cut. Split it when it holds more than one thing a
+reviewer can read apart: each feature, each refactor it rests on, each fix on the way. Small pull
+requests are better: under 50 changed lines is fine. But 20 pull requests of 50 lines are not:
+find the best compromise between how many there are, how big each one is, and how easily each
+one reads. Keep one pull request when the branch does one small thing.
+
+1. **Group the changes into chunks.** A chunk is about one thing, and can be merged on its own:
+   the base plus the chunk builds and passes its tests. Its tests and docs go with it. A chunk
+   comes `after` another only when it cannot stand without it (it calls code the other adds):
+   its branch starts from that chunk's branch and its pull request targets it. Prefer
+   independent chunks; never chain them only to order them. Every change goes in a chunk. A
+   change may go in two independent chunks when that makes each easier to read than chaining
+   them: git merges the same change twice cleanly. Never in a chunk and one it comes after.
+   `lr split` cannot cut a hunk: when one hunk holds the work of two chunks, give it to both
+   when each still builds and reads well with the other's lines, else to one chunk with the
+   other coming `after` it, and tell the user which hunk forced it.
+2. **Show the plan to the user and wait.** One line per chunk: its title, its size, its base
+   (the base branch, or the chunk it comes after), and what it holds in plain words; say which
+   changes two chunks share. The user may move changes, merge chunks or keep one pull request.
+3. **Make the branches.** Write the plan (`lr help split` for the format) outside the repository,
+   with the `head` `lr split` printed, then run `lr split --plan <file>`. It makes one branch
+   per chunk with one commit each, and leaves the user's branch as it is. It refuses a plan that
+   leaves a change out, and makes no branch then. The evaluation page of this head gets a Split
+   tab with the split.
+4. **Check each chunk alone.** In a detached checkout of each branch (`git worktree add --detach
+   <dir> <branch>`), run the project's checks (build, types, tests), and what its git hooks
+   would have run (linters, formatters): the chunk's commit skips them. A chunk that fails
+   alone needs a change from another chunk: share that change, move it, or make the chunk come
+   `after` the other, and run `lr split --plan <file> --force` again. That moves the branches
+   but not the detached checkouts: put each one back on its branch
+   (`git -C <dir> checkout --detach <branch>`) before checking again.
+5. **Review the plan and each chunk**, once every chunk passes its checks and before any pull
+   request is opened. The checks miss what no build or test sees, and LoopReview's rounds
+   reviewed the whole branch, not the chunks.
+   - **The plan.** For each chunk, look for anything in it (code, docs, tests, configuration,
+     translations, a changelog) that refers to something arriving only in a chunk it does not
+     come after: a sibling, or one later in another chain. Docs that describe a tab added by a
+     sibling chunk can be merged without that tab, and every check still passes.
+   - **Each chunk alone.** Read its diff (`git diff <its base>...<branch>`) as its pull
+     request's reader will, and look for what only shows there: a name, a comment or a
+     description that makes no sense without the other chunks, or text or behaviour that
+     depends on how many chunks are chained.
+
+   Fix what you find before opening any pull request. A change in the wrong chunk is fixed in
+   the plan, as in step 4. Text that makes no sense alone is fixed on the user's branch: commit
+   the fix there, run `lr split` again (the head moved, so `lr split --plan` refuses the old
+   plan), and update the plan to the new changes. Either way, run `lr split --plan <file>
+   --force` again, check the chunks it changed (step 4), review them again, and tell the user
+   what you changed, and why.
+6. **Open the pull requests**, once every chunk passes its checks and the review: push each branch and open one pull
+   request per chunk into the branch `lr split` printed, the independent ones and the first of
+   each chain first. Each description says what the chunk does, the deviations from the request
+   that concern it, and how it was verified (the verifications and their runs that concern it,
+   from `lr show --markdown`), with no section about the evaluation.
+7. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
+   add `lr split --markdown --chunk <branch>` at the end of each description: the whole split,
+   each pull request under the one it comes after, with this one marked. The page shows the
+   links too.
+8. **Give the user the merge order.** Independent pull requests merge in any order. In a chain,
+   a child targets its parent's branch, and GitHub retargets it to the base only once that
+   branch is deleted: a child merged before that lands in its parent's branch, not in the base.
+   So for each chain, from its first pull request:
+   1. Merge the parent.
+   2. When it was squashed or rebased on merge, the rest of the chain still holds the parent's
+      original commits, and must be rebased onto the base:
+      - `git fetch`, then bring each local branch of the chain, the parent's included, up to
+        its remote (`git merge --ff-only origin/<branch>` on it): a commit pushed only to
+        GitHub, such as an applied suggestion, would otherwise be lost. When one has diverged,
+        stop and ask the user. When the parent's remote branch is already gone (deleted on
+        merge), use its pull request's last commit (`gh pr view <n> --json headRefOid`) in place
+        of `<parent's branch>` below.
+      - Note the commit of each branch, then rebase the rest of the chain at once from its last
+        branch: `git rebase --update-refs --onto origin/<base> <parent's branch> <last
+        branch>`. Rebasing one child at a time replays the parent's commits from the third pull
+        request on.
+      - When a chunk has several chunks `after` it, rebase each of its other paths onto its new
+        commit (`origin/<base>` for the merged parent): `git rebase --update-refs --onto
+        <chunk's branch> <its noted commit> <last branch of the path>`.
+      - Push each branch that moved with `--force-with-lease`.
+   3. Delete the parent's branch on the remote (or let the repository delete it on merge), and
+      check that the child now targets the base.
+   4. Merge the child, which is now the parent of the rest of the chain.
+
+   List the pull requests in that order for the user.
+
+For a single pull request, its description starts from `lr show --markdown`: the request with
+its link, the deviations and why, each verification with its result, and the screenshots to
+upload. Add what changed. Add no section about the evaluation (scores, findings, fixes over the
+rounds, evaluation numbers, reviewers): it helped decide to open the pull request, and tells its
+reader nothing.

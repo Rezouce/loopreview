@@ -23,7 +23,6 @@ describe("rounds", () => {
     const round = (responses: ManifestResponse[] = [], declined: string[] = []) =>
       evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses, declined } });
 
-    // Round 1 is an analysis: there is nothing to answer yet.
     expect(() => round([{ finding: "1.a1.1", status: "fixed", text: "x" }])).toThrow(/first round of this branch/);
     const first = round();
     review(evals, first.id);
@@ -59,7 +58,7 @@ describe("rounds", () => {
     // The reviewer agreed: the contestation is closed, and the report does not show it.
     expect(out).not.toContain("Contested by the owner");
     expect(out).toContain(`/10  ${second.id}.a1.1 [No new bugs] Wrong factor`);
-    expect(out).toContain("The same reviewers, for a next round: --agent claude=bugs");
+    expect(out).toContain('The same reviewers, for a next round: --agent "claude=bugs"');
 
     // Round 3: the user refused C1, so its point must be fixed, not disputed again.
     const again = `${second.id}.a1.1`;
@@ -84,8 +83,8 @@ describe("rounds", () => {
     const fourth = round([{ finding: fourthFinding, status: "disputed", text: "By design." }, { finding: found, status: "fixed", text: "Really fixed now." }]);
     review(evals, fourth.id);
     const fifth = round([{ finding: `${fourth.id}.a1.1`, status: "fixed", text: "Done." }]);
-    // A fresh analysis, when the user asks for one, answers nothing: the next round answers it.
-    expect(() => evals.create({ base: "main", head: "feature", agents, createdBy: "me", fresh: true, manifest: { ...MANIFEST, responses: [{ finding: found, status: "fixed", text: "x" }] } })).toThrow(/A fresh analysis answers no earlier round/);
+    // A fresh start, when the user asks for one, answers nothing: the next round answers it.
+    expect(() => evals.create({ base: "main", head: "feature", agents, createdBy: "me", fresh: true, manifest: { ...MANIFEST, responses: [{ finding: found, status: "fixed", text: "x" }] } })).toThrow(/A fresh start answers no earlier round/);
     const fresh = evals.create({ base: "main", head: "feature", createdBy: "me", fresh: true, manifest: MANIFEST });
     expect(fresh).toMatchObject({ previous: null, responses: [], settled: [] });
     expect(fifth.settled).toMatchObject([{ evaluation: fourth.id, contest: "C1", point: { id: fourthFinding }, text: "By design." }]);
@@ -93,7 +92,7 @@ describe("rounds", () => {
     expect(readFileSync(r5!.prompt, "utf8")).toContain("## Points closed for good\n\nThe owner disputed these, and the dispute was accepted: do not report them again.\n\n- [bugs] Wrong factor");
   });
 
-  it("find the previous round however the base is spelled, skip an abandoned one, and start again after a fresh analysis", () => {
+  it("find the previous round however the base is spelled, skip an abandoned one, and start again after a fresh start", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const round = (base: string, responses: { finding: string | string[]; status: string; text: string }[] = [], fresh = false) =>
@@ -114,12 +113,12 @@ describe("rounds", () => {
     expect(third.settled).toMatchObject([{ evaluation: second.id, contest: "C1", point: { id: `${first.id}.a1.1` } }]);
     review(evals, third.id);
 
-    // A fresh analysis answers nothing and keeps the points the user closed; its reviewers do not get the rounds before it.
+    // A fresh start answers nothing and keeps the points the user closed; its reviewers do not get the rounds before it.
     const fresh = round("main", [], true);
     expect(fresh).toMatchObject({ previous: null, responses: [], fresh: true, settled: third.settled });
     const { prompts } = review(evals, fresh.id);
     expect(prompts[0]).toContain("## Points closed for good");
-    // The round after it answers the fresh analysis, and its reviewers get it alone as history.
+    // The round after it answers the fresh start, and its reviewers get it alone as history.
     expect(() => round("main", [{ finding: `${third.id}.a1.1`, status: "fixed", text: "x" }])).toThrow(`no response to ${fresh.id}.a1.1 `);
     const next = round("main", [{ finding: `${fresh.id}.a1.1`, status: "fixed", text: "Fixed." }]);
     expect(next.previous).toBe(fresh.id);
@@ -292,10 +291,45 @@ describe("rounds", () => {
     let out = "";
     const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
     expect(out).toContain("It answers evaluation #1.");
+    expect(out).toContain("run the detailed review's reviewers of the last round that had one again, as they were (lr show 1");
+    expect(out).not.toContain("ask for each criterion");
     expect(code).toBe(0);
     writeFileSync(`${repo.dir}/m.json`, JSON.stringify({ ...MANIFEST, responses: [...responses, responses[0]] }));
     expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(1);
     expect(out).toContain('"1.a1.1" is answered twice');
+  });
+  it("ask for each criterion again when the previous round ran only Acceptance", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    evals.submit(first.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"])));
+    const responses = ["coverage:request", "verification:doubles"].map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
+    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
+    let out = "";
+    const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("It answers evaluation #1.");
+    expect(out).toContain("ask for each criterion whether to evaluate it");
+    expect(out).not.toContain("run the detailed review's reviewers");
+    expect(code).toBe(0);
+  });
+  it("reuse the reviewers of the last round that had a detailed review, past an Acceptance-only round", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"]);
+    evals.submit(first.id, "a1", JSON.stringify(result));
+    const responses = result.findings.map((_, i) => ({ finding: `${first.id}.a1.${i + 1}`, status: "fixed" as const, text: "Fixed." }));
+    const second = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: { ...MANIFEST, responses } });
+    const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
+    evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
+    const answers = ["coverage:request", "verification:doubles"].map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
+    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses: answers }));
+    let out = "";
+    await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("It answers evaluation #2.");
+    expect(out).toContain("reviewers of the last round that had one again, as they were (lr show 1");
   });
   it("keep Acceptance's checkout for all the rounds of a branch, with what it installed", () => {
     repo = featureRepo();
@@ -327,7 +361,7 @@ describe("rounds", () => {
     expect(existsSync(join(r2!.checkout, ".lr-runs"))).toBe(false);
     expect(readFileSync(r2!.prompt, "utf8")).toContain("Your checkout is the previous round's, moved to this commit");
 
-    // A fresh analysis starts new rounds: the old checkout goes.
+    // A fresh start starts new rounds: the old checkout goes.
     evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
     round([], true);
     evals.sweep();

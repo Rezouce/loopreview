@@ -1,10 +1,13 @@
 import { ALL_CRITERIA } from "../src/core/scores.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fileHTML, findingBox, focusOf, type CodeOptions } from "../web/code.ts";
 import type { Scored } from "../web/shell.ts";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML, type ReviewState } from "../web/review.ts";
 import { requestHTML } from "../web/request.ts";
+import { splitHTML } from "../web/split.ts";
+import { parseRoute, showRoute } from "../web/route.ts";
+import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, DiffLine, EvalFile, Evaluation, Finding, FixedPoint, OwnerResponse, Part, VerdictRef } from "../src/core/model.ts";
@@ -309,5 +312,175 @@ describe("a diagram", () => {
     expect(svg).toContain(">yes</text>");
     expect(svg).toContain("Answered?: added, decision");
     expect(svg).toMatch(/viewBox="0 0 [\d.]+ [\d.]+"/);
+  });
+});
+
+describe("the Split tab", () => {
+  const change = (id: string, file: string, start: number, end: number): Change => ({
+    id, file, headLines: { start, end }, added: 1, removed: 0, wholeFileReason: null, firstChangedLine: "",
+  });
+  const chunk = (branch: string, after: string | null, changes: Change[], pullRequestUrl: string | null = null, sharedChangeIds: string[] = []): SplitChunk => ({
+    branch, title: `Title of ${branch}`, after, pullRequestBase: after ?? "main", sha: "s", changes, sharedChangeIds, added: changes.length, removed: 0, pullRequestUrl,
+  });
+  const twoParts: Part[] = [
+    { id: "P1", path: "a.ts", lines: [add(1), add(2)] },
+    { id: "P2", path: "a.ts", lines: [add(20), add(21)] },
+  ];
+  const firstLine: Record<string, number> = { P1: 1, P2: 20 };
+  const scoredBy = (scores: Record<string, number>): AgentResult => ({
+    summary: [{ criterion: "bugs", score: Math.min(...Object.values(scores)), summary: "" }],
+    findings: Object.entries(scores)
+      .filter(([, score]) => score < 10)
+      .map(([part, score]) => ({ path: "a.ts", lineStart: firstLine[part]!, lineEnd: firstLine[part]!, version: "head" as const, criterion: "bugs", score, title: "A problem", detail: "", fix: "" })),
+  });
+  const page = (split: Split | null, result: AgentResult | null = null): PageData => {
+    const evaluation: Evaluation = {
+      id: 3, base: "main", head: "f", baseSha: "b", headSha: "h", intent: "", createdAt: new Date().toISOString(), createdBy: "me",
+      criteria: DEFAULT_CRITERIA, manifest: null,
+      agents: result ? [{ id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", submittedAt: null, result }] : [],
+    };
+    return {
+      project: "p", writtenAt: "", split,
+      view: { evaluation, files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 4, deletions: 0, skipped: null, parts: twoParts }], commits: [], earlier: [], fixed: [] },
+    };
+  };
+  const split: Split = {
+    sourceBranch: "f", base: "main", mergeBaseSha: "b", headSha: "h", createdAt: "",
+    chunks: [
+      chunk("split/one", null, [change("C1", "a.ts", 1, 2), change("C2", "a.ts", 20, 21)], "https://github.com/o/r/pull/7", ["C1"]),
+      chunk("split/two", "split/one", [change("C3", "b.ts", 5, 9)], "https://gitlab.example/o/r/-/merge_requests/8"),
+      chunk("split/three", null, [change("C4", "c.ts", 1, 1)], "javascript:alert(1)"),
+    ],
+  };
+
+  it("shows only once the head is split", () => {
+    expect(requestHTML(page(null), new Map())).not.toContain("#split");
+    expect(requestHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">3</span></a>');
+  });
+
+  it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {
+    const html = splitHTML(page(split));
+    expect(html).toContain('<span class="mono">split/one</span> → <span class="mono">main</span> · <span class="plus">+2</span> <span class="minus">−0</span>');
+    expect(html).toContain("The branch is split into 3 pull requests, each reviewable on its own. One comes after another");
+    expect(html).toContain('<a href="https://github.com/o/r/pull/7" target="_blank" rel="noopener">#7</a>');
+    expect(html).toContain('<a href="https://gitlab.example/o/r/-/merge_requests/8" target="_blank" rel="noopener">#8</a>');
+    expect(html).toContain('style="margin-left:1.5rem"');
+    expect(html).toContain("comes after “Title of split/one”");
+    expect(html).toContain('<a class="mono" href="#code/P1">a.ts</a>');
+    expect(html).toContain(">shared</span>");
+  });
+
+  it("never shows a pull request address that is not http or https, or that holds a password", () => {
+    const html = splitHTML(page(split));
+    expect(html).not.toContain("javascript:");
+    expect(html).toContain(">invalid address</span>");
+    const kept = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)], "https://me:s3cret@github.com/o/r/pull/7")] }));
+    expect(kept).not.toContain("s3cret");
+    expect(kept).toContain(">invalid address</span>");
+  });
+
+  it("shows the lines each change and each chunk removes", () => {
+    const removing: Change = { ...change("C1", "a.ts", 1, 2), added: 2, removed: 3 };
+    const html = splitHTML(page({ ...split, chunks: [{ ...chunk("split/one", null, [removing]), added: 2, removed: 5 }] }));
+    expect(html).toContain('<span class="plus">+2</span> <span class="minus">−5</span></div>');
+    expect(html).toContain('lines 1–2 · <span class="plus">+2</span> <span class="minus">−3</span>');
+  });
+
+  it("counts a part touching either end of a change in the chunk's score", () => {
+    const worstOf = (start: number, end: number) => {
+      const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", start, end)])] }, scoredBy({ P1: 9, P2: 3 })));
+      return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
+    };
+    expect(worstOf(21, 30)).toBe("3");
+    expect(worstOf(3, 20)).toBe("3");
+    expect(worstOf(2, 19)).toBe("9");
+    expect(worstOf(3, 19)).toBeNull();
+  });
+
+  it("scores a chunk with the worst score of the parts its changes cover", () => {
+    const html = splitHTML(page(split, scoredBy({ P1: 9, P2: 4 })));
+    const card = html.slice(html.indexOf("Title of split/one") - 300, html.indexOf("Title of split/one"));
+    expect(card).toMatch(/class="sc +tip"[^>]*>4</);
+  });
+
+  it("leaves out of a chunk's score the parts of the same file it does not hold, and gives a whole-file change all of them", () => {
+    const cardOf = (html: string, title: string) => html.slice(html.indexOf(title) - 300, html.indexOf(title));
+    const hunkOnly: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] };
+    expect(cardOf(splitHTML(page(hunkOnly, scoredBy({ P1: 9, P2: 3 }))), "Title of split/one")).toMatch(/class="sc +tip"[^>]*>9</);
+    const wholeFile: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "mode" };
+    const whole: Split = { ...split, chunks: [chunk("split/one", null, [wholeFile])] };
+    const html = splitHTML(page(whole, scoredBy({ P1: 9, P2: 3 })));
+    expect(cardOf(html, "Title of split/one")).toMatch(/class="sc +tip"[^>]*>3</);
+    expect(html).toContain("whole file, mode");
+  });
+
+  it("shows a title as text, never as HTML", () => {
+    const html = splitHTML(page({ ...split, chunks: [{ ...chunk("split/one", null, [change("C1", "a.ts", 1, 2)]), title: '<img src=x onerror="alert(1)">' }] }));
+    expect(html).toContain("<b>&lt;img src=x onerror=&quot;alert(1)&quot;&gt;</b>");
+    expect(html).not.toContain("<img");
+
+    const parent = { ...chunk("split/one", null, [change("C1", "a.ts", 1, 2)]), title: "<i>parent</i>" };
+    const child = chunk("split/two", "split/one", [change("C2", "a.ts", 20, 21)], 'https://e.example/a"onmouseover="alert(1)');
+    const chained = splitHTML(page({ ...split, chunks: [parent, child] }));
+    expect(chained).toContain("comes after “&lt;i&gt;parent&lt;/i&gt;”");
+    expect(chained).toContain('href="https://e.example/a&quot;onmouseover=&quot;alert(1)"');
+    expect(chained).not.toContain("<i>");
+  });
+
+  it("says that each chained chunk follows its own parent when several do", () => {
+    const one = chunk("split/one", null, [change("C1", "a.ts", 1, 2)]);
+    const two = chunk("split/two", "split/one", [change("C2", "a.ts", 20, 21)]);
+    const three = chunk("split/three", "split/two", [change("C3", "a.ts", 40, 41)]);
+    const html = splitHTML(page({ ...split, chunks: [one, two, three] }));
+    expect(html).toContain("2 come after another one: each targets the branch of the one it comes after, and is merged after it.");
+  });
+
+  it("says when a chunk has no pull request yet", () => {
+    const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }));
+    expect(html).toContain('<span class="tag">no pull request yet</span>');
+  });
+
+  it("opens the Split tab when the page loads at #split, and when a click on the tab changes the address", async () => {
+    const app = { innerHTML: "", onclick: null, onchange: null };
+    const data = { type: "application/json", textContent: JSON.stringify(page(split)) };
+    const listeners = new Map<string, () => void>();
+    const location = { hash: "#split" };
+    vi.stubGlobal("document", { title: "", getElementById: (id: string) => (id === "app" ? app : id === "lr-data" ? { getAttribute: () => data.type, textContent: data.textContent } : null) });
+    vi.stubGlobal("window", { addEventListener: (type: string, listener: () => void) => listeners.set(type, listener), scrollTo: () => {} });
+    vi.stubGlobal("location", location);
+    try {
+      vi.resetModules();
+      await import("../web/main.ts");
+      expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
+      expect(app.innerHTML).toContain("Title of split/three");
+
+      location.hash = "#request";
+      listeners.get("hashchange")!();
+      expect(app.innerHTML).not.toContain("Title of split/three");
+      location.hash = "#split";
+      listeners.get("hashchange")!();
+      expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
+      expect(app.innerHTML).toContain("Title of split/three");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("opens from its address, with its cards and the page's title", () => {
+    const app = { innerHTML: "", onclick: null, onchange: null } as unknown as HTMLElement;
+    const document = { title: "" };
+    vi.stubGlobal("document", document);
+    vi.stubGlobal("window", { scrollTo: () => {} });
+    try {
+      expect(parseRoute("#split")).toEqual({ page: "split" });
+      showRoute(app, page(split), "#split");
+      expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
+      expect(app.innerHTML).toContain("Title of split/two");
+      expect(document.title).toBe("#3 f · split · p · LoopReview");
+      showRoute(app, page(null), "#split");
+      expect(app.innerHTML).toContain('<a href="#request" class="on"');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

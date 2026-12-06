@@ -79,23 +79,31 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 2. The owner sends you the page's link, with a short summary, before any question: the page
    holds the request, the deviations from it, and the verifications.
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
-   you choose when the owner asks (and may keep as your default). The owner sends you its verdict
-   and stops. It iterates on it only when you ask, 3 rounds at most before asking you again.
-4. Once you say Acceptance is fine, the owner sends you a numbered list of the criteria that fit
-   the project and the change, each with a few agents to choose from (Claude Code or Codex, model,
-   reasoning level) and its recommendation, and you answer for all of them at once. The criteria
-   that find nothing to judge (Tested in a project without tests) come on one line after, each
-   with its reason: name one to add it.
+   you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
+   fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
+   verdict and asks you what to do, when 3 rounds in a row bring no progress (the last two do
+   not beat the best score reached before them), when a point needs your decision because of
+   what fixing it would cause, or when Acceptance disagrees with one of its disputes and you
+   must settle it. Ask for an analysis rather than a review (a branch you only
+   read): Acceptance then runs once, and the owner fixes nothing.
+4. Once you say Acceptance is fine, the owner sends you a table of every criterion with its
+   recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
+   criterion with nothing to judge, such as Tested in a project without tests) and a short
+   reason, then the grid of the models' codes. You answer only what you change, in codes:
+   `2-3H! 1-4A` puts 2 and 3 on Opus xhigh, each on its own agent (`!`), and 1 and 4 together on
+   one Sol medium agent, joined by any criterion recommended on `A` without `!`; the other
+   criteria keep the recommendation. You may also answer in
+   words.
 5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
-   owner then sends you the finished page's link with a summary, and stops: round 1 is an
-   analysis, which also suits a branch you are not responsible for.
+   owner then sends you the finished page's link with a summary, and stops: it fixes nothing
+   in the detailed review until you ask for another round.
 
 When you ask for another round:
 
-1. You choose the reviewers again (the previous ones are proposed). You may settle a
-   contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
+1. The previous round's reviewers run again, as they were; to change one, say it in words ("bugs
+   on Opus xhigh this time"), or drop or add a criterion. You may settle a contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
 2. The owner answers every point the previous round left, whatever its score: each finding (by
    its id, such as `4.a2.3`), each Acceptance item below 10, each fix the reviewers did not
    accept, each dispute they disagreed with, each contestation you refused. It fixes the point
@@ -109,9 +117,59 @@ When you ask for another round:
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
    Acceptance does not run again a verification that passed and did not change.
 
-You may also ask the owner to iterate until a score ("iterate until 9"): it runs the next rounds
-on its own, with the same reviewers, and stops when Acceptance and every criterion reach the
-score, after 3 rounds, or when a dispute waits for you to settle it.
+After the detailed review, you may also ask the owner to iterate until a score ("iterate until
+9"): it runs the next rounds on its own, with Acceptance and the same reviewers, and stops when
+Acceptance and every criterion reach the score, after 3 rounds, or when a dispute waits for you
+to settle it.
+
+## Split: one branch, several pull requests
+
+A branch that does several things, or a lot of one thing, is hard to review in one pull request.
+When the user asks for the pull request, the owner proposes a split into **chunks**: each about
+one thing, each mergeable on its own (the base plus the chunk builds and passes its tests). Small
+is better, under 50 changed lines is fine, but not at the cost of a pile of pull requests: the
+owner looks for the best compromise between their number, their size and how easily each reads.
+
+1. `lr split` lists the branch's changes against the base, numbered C1, C2…: a hunk each, or a
+   whole file when it cannot be cut (added, deleted, renamed, binary).
+2. The owner groups them into chunks in a plan, and shows it to the user, who may change it. A
+   change may sit in two independent chunks when that reads better: git merges the same change
+   twice cleanly.
+3. `lr split --plan <file>` makes one branch per chunk, with one commit each, from the merge
+   base. A chunk that cannot stand without another one comes `after` it: its branch starts from
+   that chunk's branch, and its pull request targets it instead of the base. The branch itself
+   stays as it is.
+4. The owner runs the project's checks on each branch alone, and moves or shares the changes a
+   chunk misses.
+5. Before opening any pull request, the owner reviews the plan and each chunk, for what no check
+   sees. In the plan, it looks for a chunk that refers to something arriving only in a chunk it
+   does not come after, such as docs for a tab a sibling chunk adds. In each chunk's diff, read
+   as its reader will, it looks for text or behaviour that only makes sense with the other
+   chunks. A change in the wrong chunk is moved, shared or chained in the plan. Text that makes
+   no sense alone is fixed by a commit on the branch, after which `lr split` lists the changes
+   again for an updated plan. Then `lr split --plan <file> --force` runs again, and the changed
+   chunks are checked and reviewed again.
+6. The owner pushes the branches and opens one pull request per chunk.
+7. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
+   BRANCH` prints the split for each description: every pull request, each under the one it
+   comes after, this one marked.
+8. The owner gives the merge order. A chained pull request targets its parent's branch, and
+   GitHub retargets it to the base only once that branch is deleted: merged before, it lands in
+   the parent's branch. So merge the parent, delete its branch, check the child now targets the
+   base, then merge the child. When the parent was squashed or rebased on merge, the rest of the
+   chain is rebased onto the updated base first, all at once with `git rebase --update-refs`,
+   or the child's pull request shows the parent's changes again.
+
+The evaluation page of the split head gets a **Split** tab: each chunk with its pull
+request, the branch it targets, its changes (linked to the Code) and the worst score of the code
+it holds, each under the one it comes after.
+
+`lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
+after it, or makes chunks depend on each other in a circle, and makes no branch then. It never
+replaces the branch split, its base or a branch in use in a worktree (checked out, or being
+rebased or bisected), and moves all the branches at once or none. It also checks that all the changes together give back the branch, to
+the byte. `--link` and `--markdown` work on the split branch or on one of its chunks. `lr help
+split` gives the plan's format.
 
 ## What the owner provides: the manifest
 
@@ -181,6 +239,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
   unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden unless a point lowers their
   score (a line says how many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
+- **Split**, once the head is split: each chunk with its pull request, its target, its
+  changes and the worst score of its code, each under the one it comes after.
 
 ## For agents
 
@@ -202,7 +262,7 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
 lr config acceptance claude:opus@medium   # your default agent for Acceptance
 lr brief --acceptance                     # run Acceptance with it (or --agent SPEC=acceptance)
-lr brief --agent claude:opus@high=tests --agent codex@high=bugs,security
+lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)
@@ -211,6 +271,10 @@ lr list                                   # the evaluations of this repository
 lr show                                   # Acceptance, then the scores and findings, worst first (--json for the data)
 lr show --markdown                        # a pull request description, without the evaluation
 lr show 3                                 # an earlier evaluation of this branch
+lr split                                  # the branch's changes, numbered, to group into chunks
+lr split --plan plan.json                 # one branch per chunk of the plan (lr help split)
+lr split --link split/a=URL --markdown --chunk split/a
+                                          # record a pull request; the split for its description
 ```
 
 Without an id, `lr brief`, `submit`, `page` and `show` take the latest evaluation of the current
@@ -265,12 +329,13 @@ takes any id.
 ```sh
 npm run dev       # continuous build
 npm run check     # types, tests, build
+npm run mutate -- --mutate "src/core/scores.ts:90-110"   # mutation testing of the lines given
 ```
 
-- `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page.
+- `src/core`: git, diff parsing, parts, prompts, evaluations, scores, the page, the split into pull requests.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
-  `request.ts` (Request), `review.ts` (Review), `code.ts` (Code), `shell.ts` (what the tabs
+  `request.ts` (Request), `review.ts` (Review), `code.ts` (Code), `split.ts` (Split), `shell.ts` (what the tabs
   share), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).

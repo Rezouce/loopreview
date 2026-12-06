@@ -121,7 +121,7 @@ export function settledAfter(prev: Evaluation, rulings: Rulings): SettledPoint[]
 }
 
 /**
- * Resolves the round the manifest opens: a first round, a fresh analysis (which answers nothing,
+ * Resolves the round the manifest opens: a first round, a fresh start (which answers nothing,
  * and keeps the points closed), or a round that answers every point the previous one left.
  */
 export function resolveRound(prev: Evaluation | null, m: Manifest, fresh: boolean): Round {
@@ -129,7 +129,7 @@ export function resolveRound(prev: Evaluation | null, m: Manifest, fresh: boolea
     if (m.responses.length || m.declined.length || m.accepted.length)
       throw new LrError(
         fresh
-          ? "A fresh analysis answers no earlier round: remove responses, declined and accepted from the manifest."
+          ? "A fresh start answers no earlier round: remove responses, declined and accepted from the manifest."
           : "This is the first round of this branch: there is no earlier point to respond to. Remove responses, declined and accepted from the manifest.",
       );
     return { previous: null, responses: [], settled: prev?.settled ?? [] };

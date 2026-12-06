@@ -13,8 +13,10 @@ import { IMAGE_EXT, extOf } from "../core/manifest.ts";
 import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
+import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
+import { SPLIT_HELP } from "./split-help.ts";
 
 export interface Io {
   cwd: string;
@@ -37,14 +39,15 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the request, the deviations and the
       verifications. Then run Acceptance, which judges the deviations, checks that the
-      verifications cover the request and runs them (lr brief --acceptance); once the user says it
-      is fine, ask which of the criteria to evaluate and with which agents. It prints the criteria
-      (see lr criteria).
+      verifications cover the request and runs them (lr brief --acceptance). In a review, before
+      the detailed review, iterate on it alone until it scores 10; in an analysis, run it once and
+      fix nothing. Once the user says it is fine, ask which of the criteria to evaluate and with
+      which agents. It prints the criteria (see lr criteria).
         --manifest     required: the request, the deviations from it and how to verify the
                        change, as JSON (see lr help manifest)
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
-        --fresh        a new round 1, an analysis that does not answer the previous round: only
-                       when the user asks for one
+        --fresh        a new round 1, a fresh start that does not answer the previous round:
+                       only when the user asks for one
 
   lr brief [<id>] [--acceptance | --agent SPEC …] [--json]
       Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
@@ -52,7 +55,7 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
       and reasoning level, and give it only: Read <its prompt> and do what it says.
       Acceptance runs first, alone (--acceptance, or --agent SPEC=acceptance); the other criteria once it has.
         --acceptance   Acceptance, with the user's default agent (lr config acceptance)
-        --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. codex@high=bugs,security
+        --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
   lr submit [<id>] <agent> [FILE] [--repo DIR]
@@ -82,6 +85,19 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
 accept, and each contestation the user refused (see lr help manifest: responses, declined).
+
+  lr split [--base B] [--head H] [--json]
+      Lists the changes of H (the current branch) against B, numbered C1, C2…, to group them
+      into chunks: one pull request each, reviewable and mergeable on its own.
+  lr split --plan FILE [--base B] [--head H] [--force] [--json]
+      Makes one branch per chunk of the plan, from the merge base, or from the branch of the chunk
+      it comes after. The current branch stays as it is. --force replaces branches that exist.
+      The evaluation pages of this head show the split. lr help split gives the plan's format.
+  lr split --link BRANCH=URL [--link BRANCH=URL …]
+      Records the pull request of each chunk (http or https).
+  lr split --markdown [--chunk BRANCH]
+      Prints the split as a section of a pull request's description, the pull request of --chunk
+      marked. Both work on the split branch or on one of its chunks.
 
   lr install-skills [--local | --dir D]
       Installs the agent skill (loopreview) for every harness: ~/.claude/skills (Claude
@@ -114,7 +130,7 @@ function parseRunner(r: string): RunnerId {
 /** "codex:o3@high=bugs,security" → an agent. */
 export function parseAgent(spec: string): NewAgent {
   const m = /^([a-z]+)(?::([^=@]+))?(?:@([a-z]+))?=(.+)$/.exec(spec.trim());
-  if (!m) throw new LrError(`Invalid --agent "${spec}": expected RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. claude@high=bugs,security.`);
+  if (!m) throw new LrError(`Invalid --agent "${spec}": expected RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "claude@high=bugs,security" (in quotes).`);
   return { runner: parseRunner(m[1]!), model: m[2] ?? null, effort: m[3] ?? null, criteria: parseCriteria(m[4]!) };
 }
 
@@ -266,7 +282,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
   if (!reviewers(e).length) {
     out(
       !hasAcceptance || acceptance === "done"
-        ? "\nNo detailed review yet: once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
+        ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
         : "\nNo detailed review yet: it comes after Acceptance.\n",
     );
   } else {
@@ -304,7 +320,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
     out("\nFixed over the rounds, newest first:\n");
     for (const f of fixed) out(`${bar(f.response.point.score)}/10  ${f.response.finding} ${fixedLine(e, f)}\n        ${f.response.text}\n`);
   }
-  if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent ${agentSpec(a)}`).join(" ")}\n`);
+  if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent "${agentSpec(a)}"`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
 
@@ -329,6 +345,17 @@ const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => bran
 function naming(evals: Evals, e: Evaluation, branch: string | null): string {
   if (branch && latestOf(evals, branch)?.id === e.id) return "";
   return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
+}
+
+/** The latest earlier round of e's chain whose detailed review ran, back to its first or fresh round. */
+function lastReviewed(evals: Evals, e: Evaluation): Evaluation | null {
+  for (let id = e.previous; id; ) {
+    const p = evals.get(id);
+    if (p.agents.some((a) => a.criteria.some((c) => c !== ACCEPTANCE))) return p;
+    if (p.fresh) return null;
+    id = p.previous;
+  }
+  return null;
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
@@ -371,6 +398,74 @@ function target(io: Io, evals: Evals, arg: string | undefined, otherBranch: bool
  */
 export const printable = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
 
+function printChanges(all: Changes, out: (s: string) => void): void {
+  const added = all.changes.reduce((s, c) => s + c.added, 0);
+  const removed = all.changes.reduce((s, c) => s + c.removed, 0);
+  out(`${all.changes.length} changes against ${all.base} (+${added} -${removed}), head ${all.headSha}:\n`);
+  let file = "";
+  for (const c of all.changes) {
+    if (c.file !== file) {
+      file = c.file;
+      out(`${file}\n`);
+    }
+    const where = c.wholeFileReason ? `whole file (${c.wholeFileReason})` : c.headLines ? `lines ${c.headLines.start}-${c.headLines.end}` : "";
+    out(`  ${c.id.padEnd(5)} +${c.added} -${c.removed}  ${where}${c.firstChangedLine ? `  ${c.firstChangedLine}` : ""}\n`);
+  }
+  out(`\nGroup them into chunks in a plan (lr help split), with "head": "${all.headSha.slice(0, 12)}", then: lr split --plan FILE\n`);
+}
+
+function printSplit(split: Split, out: (s: string) => void): void {
+  const shared = [...new Set(split.chunks.flatMap((c) => c.sharedChangeIds))];
+  out(
+    `${split.chunks.length} branches made, your branch left as it is:\n` +
+      chunksDepthFirst(split)
+        .map(({ chunk: c, depth }) => `${"  ".repeat(depth + 1)}${c.branch}  +${c.added} -${c.removed}  → pull request into ${c.pullRequestBase}\n${"  ".repeat(depth + 1)}    ${c.title}\n`)
+        .join("") +
+      (shared.length ? `\nIn several chunks: ${shared.join(", ")}. Merged together, git takes the same change once.\n` : "") +
+      `\nCheck that each one builds and passes its tests on its own, then push them and open one pull request each, into the branch shown.` +
+      `\nRecord them with lr split --link BRANCH=URL [--link BRANCH=URL …], then put lr split --markdown --chunk BRANCH in each description.\n`,
+  );
+}
+
+function rewritePagesOfHead(io: Io, evals: Evals, headSha: string): void {
+  for (const e of evals.list()) if (e.headSha === headSha) page(io, evals, e.id);
+}
+
+function readPlan(io: Io, path: string): unknown {
+  const text = readText(resolve(io.cwd, path), "the plan");
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new LrError(`The plan is not valid JSON: ${(e as Error).message}`);
+  }
+}
+
+function recordLinksAndPrintMarkdown(io: Io, evals: Evals, head: string, values: { link?: string[]; markdown?: boolean; chunk?: string }): void {
+  const headSha = g.revParse(evals.root, head);
+  if (!headSha) throw new LrError(`Unknown head: ${head}.`);
+  const branch = g.revParse(evals.root, `refs/heads/${head}`) ? head : g.currentBranch(evals.root);
+  let split = findSplit(evals.common, headSha, branch);
+  if (!split) throw new LrError(`${head} was not split at its current commit, and is no chunk of a split: run lr split --plan FILE on the branch to split.`);
+  if (values.link?.length) {
+    split = linkPullRequests(split, values.link);
+    saveSplit(evals.common, split);
+    rewritePagesOfHead(io, evals, split.headSha);
+    if (!values.markdown) io.out(`Pull requests recorded:\n${split.chunks.map((c) => `  ${c.branch}  ${!c.pullRequestUrl ? "none yet" : isWebUrl(c.pullRequestUrl) ? c.pullRequestUrl : "invalid address"}\n`).join("")}`);
+  }
+  if (values.markdown) io.out(splitMarkdown(split, values.chunk));
+}
+
+function protectedBranches(root: string, base: string, head: string): Protected {
+  const splitAndBase = new Set<string>();
+  for (const name of [head, base, g.currentBranch(root)]) {
+    if (!name) continue;
+    splitAndBase.add(name);
+    const branch = g.localBranchOf(root, name);
+    if (branch) splitAndBase.add(branch);
+  }
+  return { branches: splitAndBase, checkedOut: g.checkedOutBranches(root) };
+}
+
 export async function main(argv: string[], terminal: Io): Promise<number> {
   const io: Io = { ...terminal, out: (s) => terminal.out(printable(s)), err: (s) => terminal.err(printable(s)) };
   const [cmd = "help", ...rest] = argv;
@@ -379,7 +474,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "help":
       case "--help":
       case "-h":
-        io.out(rest[0] === "manifest" ? MANIFEST_HELP : USAGE);
+        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "split" ? SPLIT_HELP : USAGE);
         return 0;
       case "version":
       case "--version":
@@ -391,6 +486,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
+        const reviewed = lastReviewed(evals, e);
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
         if (heavy.length)
@@ -404,10 +500,12 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
               (e.previous
                 ? `\nIt answers evaluation #${e.previous}.\n`
                 : e.fresh
-                  ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
-                  : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
-              `\nSend the user the page's link with a short summary (do not display the page inline), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
-              `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, leaving out, with its reason, each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n` +
+                  ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
+                  : "\nFirst round of this branch, with nothing to answer yet.\n") +
+              `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
+              (reviewed
+                ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the last round that had one again, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
+                : `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
           );
@@ -561,6 +659,44 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e), fixed }, null, 1) + "\n");
         else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
         else printEval(e, fixed, again, path, io.out);
+        return 0;
+      }
+      case "split": {
+        const { values } = parseArgs({
+          args: rest,
+          options: {
+            base: CHANGE_OPTIONS.base,
+            head: CHANGE_OPTIONS.head,
+            plan: { type: "string" },
+            force: { type: "boolean" },
+            link: { type: "string", multiple: true },
+            markdown: { type: "boolean" },
+            chunk: { type: "string" },
+            json: { type: "boolean" },
+          },
+        });
+        const evals = new Evals(io.cwd);
+        const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
+        if (values.link?.length || values.markdown) {
+          recordLinksAndPrintMarkdown(io, evals, head, values);
+          return 0;
+        }
+        const base = values.base ?? g.defaultBase(evals.root);
+        if (!base) throw new LrError("No default branch found: pass --base.");
+        const all = listChanges(evals.root, base, head);
+        if (!values.plan) {
+          if (values.json) io.out(JSON.stringify({ base, mergeBaseSha: all.mergeBaseSha, headSha: all.headSha, changes: all.changes }, null, 1) + "\n");
+          else printChanges(all, io.out);
+          return 0;
+        }
+        const split = createChunks(evals.root, evals.common, all, readPlan(io, values.plan), {
+          force: values.force,
+          sourceBranch: head,
+          kept: protectedBranches(evals.root, base, head),
+        });
+        rewritePagesOfHead(io, evals, split.headSha);
+        if (values.json) io.out(JSON.stringify(split, null, 1) + "\n");
+        else printSplit(split, io.out);
         return 0;
       }
       default:

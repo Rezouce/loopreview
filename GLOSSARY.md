@@ -9,7 +9,7 @@ colours on the code.
 One run of agents on a branch compared to a base branch, at fixed commits. It has a number (`#3`)
 local to the repository. The owner prepares it; until the human has chosen its agents and they
 run, it is **waiting for its agents**.
-_Avoid_: review, analysis
+_Avoid_: review
 
 **Criterion**:
 One thing an evaluation checks, with a question for the agent, how to score it and the manifest
@@ -84,8 +84,13 @@ count in the head, or in the base for code the change removed.
 _Avoid_: issue, comment, remark
 
 **Round**:
-One evaluation of the branch in a sequence. Round 1 is an analysis; each next round, asked for by
-the user, answers every point the previous one left before the reviewers run again.
+One evaluation of the branch in a sequence. Each next round answers every point the previous one
+left before the reviewers run again. The owner runs Acceptance's rounds on its own until it
+scores 10; the rounds of the detailed review wait for the user to ask.
+
+**Analysis**:
+What the user asks for instead of a review when the owner must not touch the branch (one they
+only read): Acceptance runs once, and the owner fixes nothing until the user asks for a round.
 
 **Response**:
 The owner's answer to a point the previous round left: `fixed` (with the commit and how it was
@@ -101,10 +106,22 @@ again in the next round, until they agree. The user may settle one when asking f
 round: refused, the owner fixes the point; accepted, it is closed.
 _Avoid_: objection, appeal
 
+**Split**:
+The last step, when the user asks for the pull request: the branch's changes are grouped into
+chunks, each made into its own branch and pull request. The branch itself stays as it is.
+
+**Chunk**:
+A group of the branch's changes that becomes one pull request, about one thing and mergeable on
+its own. One that cannot stand without another comes after it: its pull request targets that
+chunk's branch instead of the base. Two independent chunks may share a change. Not a part: a
+chunk groups hunks or whole files.
+_Avoid_: slice, sub-PR
+
 **Lens**:
 Which scores colour the code: one criterion, or all of them (the lowest).
 
 **Page**:
-The HTML file of an evaluation, opened from the disk, with no server. It has three tabs:
+The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
 **Request** (what was asked, where the change departs from it, and whether it works), **Review**
-(what this round's reviewers found) and **Code** (the diff coloured by score).
+(what this round's reviewers found) and **Code** (the diff coloured by score), plus **Split**
+once the head is split.
