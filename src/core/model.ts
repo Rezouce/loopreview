@@ -297,7 +297,7 @@ export interface EvaluationSpec {
   responses?: OwnerResponse[];
   /** The contestations of earlier rounds the user did not refuse: closed for good. */
   settled?: SettledPoint[];
-  /** A fresh analysis: a new round 1 that answers no earlier round, and leaves them behind. */
+  /** A fresh start: a new round 1 that answers no earlier round, and leaves them behind. */
   fresh?: boolean;
   /** Acceptance's passing runs of the previous round, on this same commit, of verifications unchanged since: not run again. */
   carried?: VerificationRun[];
@@ -360,7 +360,7 @@ export interface EvaluationView {
   evaluation: Evaluation;
   files: EvalFile[];
   commits: { sha: string; subject: string }[];
-  /** The earlier evaluations of the same branch, whose analyses this one's agents received. */
+  /** The earlier evaluations of the same branch, whose results this one's agents received. */
   earlier: EvaluationSummary[];
   /** The points fixed over the rounds that led to this one, newest round first. */
   fixed: FixedPoint[];

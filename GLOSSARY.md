@@ -9,7 +9,7 @@ colours on the code.
 One run of agents on a branch compared to a base branch, at fixed commits. It has a number (`#3`)
 local to the repository. The owner prepares it; until the human has chosen its agents and they
 run, it is **waiting for its agents**.
-_Avoid_: review, analysis
+_Avoid_: review
 
 **Criterion**:
 One thing an evaluation checks, with a question for the agent, how to score it and the manifest
@@ -79,8 +79,13 @@ points at lines of a part, at a whole part, or at the whole change (a missing te
 _Avoid_: issue, comment, remark
 
 **Round**:
-One evaluation of the branch in a sequence. Round 1 is an analysis; each next round, asked for by
-the user, answers every point the previous one left before the reviewers run again.
+One evaluation of the branch in a sequence. Each next round answers every point the previous one
+left before the reviewers run again. The owner runs Acceptance's rounds on its own until it
+scores 10; the rounds of the detailed review wait for the user to ask.
+
+**Analysis**:
+What the user asks for instead of a review when the owner must not touch the branch (one they
+only read): Acceptance runs once, and the owner fixes nothing until the user asks for a round.
 
 **Response**:
 The owner's answer to a point the previous round left: `fixed` (with the commit and how it was

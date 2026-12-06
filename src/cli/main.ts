@@ -38,14 +38,15 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the request, the deviations and the
       verifications. Then run Acceptance, which judges the deviations, checks that the
-      verifications cover the request and runs them (lr brief --acceptance); once the user says it
-      is fine, ask which of the criteria to evaluate and with which agents. It prints the criteria
-      (see lr criteria).
+      verifications cover the request and runs them (lr brief --acceptance). In a review, before
+      the detailed review, iterate on it alone until it scores 10; in an analysis, run it once and
+      fix nothing. Once the user says it is fine, ask which of the criteria to evaluate and with
+      which agents. It prints the criteria (see lr criteria).
         --manifest     required: the request, the deviations from it and how to verify the
                        change, as JSON (see lr help manifest)
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
-        --fresh        a new round 1, an analysis that does not answer the previous round: only
-                       when the user asks for one
+        --fresh        a new round 1, a fresh start that does not answer the previous round:
+                       only when the user asks for one
 
   lr brief [<id>] [--acceptance | --agent SPEC …] [--json]
       Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
@@ -280,7 +281,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
   if (!reviewers(e).length) {
     out(
       !hasAcceptance || acceptance === "done"
-        ? "\nNo detailed review yet: once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
+        ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
         : "\nNo detailed review yet: it comes after Acceptance.\n",
     );
   } else {
@@ -488,9 +489,9 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
               (e.previous
                 ? `\nIt answers evaluation #${e.previous}.\n`
                 : e.fresh
-                  ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
-                  : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
-              `\nSend the user the page's link with a short summary (do not display the page inline), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
+                  ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
+                  : "\nFirst round of this branch, with nothing to answer yet.\n") +
+              `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
               `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, leaving out, with its reason, each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n` +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
