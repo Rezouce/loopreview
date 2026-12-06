@@ -20,7 +20,6 @@ import {
   VERDICTS,
   type VerificationRun,
   type Requirement,
-  type Place,
   LINE_VERSIONS,
   NO_PLACE,
 } from "./model.ts";
@@ -610,30 +609,7 @@ export function resultIssues(
   defs: Criterion[] = [],
   responses: OwnerResponse[] = [],
   carried: string[] = [],
-  held: HeldPath | null = null,
 ): string[] {
-  return [...criterionIssues(r, criteria, manifest, defs, responses, carried), ...(held ? unknownFileIssues(r, held) : [])];
-}
-
-/**
- * The places of a result whose file the version of their lines does not hold: a reviewer's typo,
- * or text slipped in as a path. With no lines, a file of the base or of the head.
- */
-function unknownFileIssues(r: AgentResult, held: HeldPath): string[] {
-  const places: { place: Place; what: string }[] = [
-    ...r.findings.map((f) => ({ place: f, what: `the finding "${f.title}"` })),
-    ...(r.verdicts ?? []).flatMap((v) => (v.place ? [{ place: v.place, what: `the verdict on ${v.finding}` }] : [])),
-  ];
-  return places.flatMap(({ place, what }) => {
-    const path = place.path;
-    const versions = place.version ? [place.version] : (["head", "base"] as const);
-    if (!path || versions.some((v) => held(path, v))) return [];
-    const where = place.version ? `the ${place.version}` : "the base or the head";
-    return [`${what} names ${JSON.stringify(path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
-  });
-}
-
-function criterionIssues(r: AgentResult, criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[], responses: OwnerResponse[], carried: string[]): string[] {
   const context = counts((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
   const verdicts = counts((r.verdicts ?? []).map((v) => v.finding));
   const items = manifest ? contextItems(manifest) : [];
@@ -725,7 +701,7 @@ function criterionIssues(r: AgentResult, criteria: CriterionId[], manifest: Mani
   });
 }
 
-/** `checkout` is where the agent's absolute paths start; `held` says whether git holds a path in a version. */
+/** `checkout` is where the agent's absolute paths start; `held`, when given, says whether git holds a path in a version. */
 export function parseResult(
   raw: unknown,
   files: EvalFile[],
@@ -734,7 +710,7 @@ export function parseResult(
   defs: Criterion[],
   responses: OwnerResponse[] = [],
   checkout = "",
-  held: HeldPath = () => false,
+  held: HeldPath | null = null,
 ): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
@@ -767,7 +743,7 @@ export function parseResult(
   };
   (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
     const read = readFinding(x);
-    if (Array.isArray(read)) unreadable.push(`finding ${i + 1}: ${read.join(", ")}`);
+    if (Array.isArray(read)) unreadable.push(`finding ${i + 1}: ${read.join("; ")}`);
     else findings.push(read);
   });
   const items = new Set(manifest ? contextItems(manifest).map((x) => x.item) : []);
@@ -783,10 +759,9 @@ export function parseResult(
     const allowedForStatus = VERDICTS[resp.status] as readonly string[];
     const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
-    // Only a refused fix keeps a place: the place another verdict gives is not read.
     const { place, issues } = verdict === "not_fixed" ? placeOf(v) : { place: NO_PLACE, issues: [] };
     if (issues.length) {
-      unreadable.push(`the verdict on ${resp.finding}: ${issues.join(", ")}`);
+      unreadable.push(`the verdict on ${resp.finding}: ${issues.join("; ")}`);
       continue;
     }
     const stillThere = place.path || place.lineStart !== null ? { place } : {};

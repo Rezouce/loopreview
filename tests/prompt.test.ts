@@ -191,6 +191,12 @@ describe("repairJson", () => {
 });
 
 describe("parseResult", () => {
+  const notALine = (k: string, v: string) => `its ${k} ${v} is not a line number: give a JSON number, whole and from 1, without quotes`;
+  const judgedPoint = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
+  const fixedResponses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point: judgedPoint, reason: "finding", contest: null }];
+  const readOne = (findings: unknown[], verdicts: unknown[] = []) =>
+    parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, files, ["bugs"], null, DEFAULT_CRITERIA, fixedResponses);
+
   it("keeps the agent's criteria, clamps scores, and places each finding in the part its file and lines fall in", () => {
     const removed = { id: "P2", path: "src/a.ts", lines: [{ t: "-" as const, o: 40, n: null, text: "gone()" }, { t: "-" as const, o: 41, n: null, text: "gone()" }] };
     const renamed: EvalFile = { path: "src/new.ts", oldPath: "src/old.ts", status: "renamed", additions: 1, deletions: 0, skipped: null, parts: [{ id: "P3", path: "src/new.ts", lines: [{ t: "+", o: null, n: 7, text: "x()" }] }] };
@@ -237,40 +243,45 @@ describe("parseResult", () => {
 
   it("refuses a line number it cannot read, or an end with no start, on a finding or a refused fix", () => {
     const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
-    const read = (findings: unknown[], verdicts: unknown[] = [], responses: OwnerResponse[] = []) =>
-      parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, files, ["bugs"], null, DEFAULT_CRITERIA, responses);
-    const notALine = (k: string, v: string) => `its ${k} ${v} is not a line number: give a JSON number, whole and from 1, without quotes`;
-    expect(() => read([{ ...good, line_start: "12" }])).toThrow(`finding 1: ${notALine("line_start", '"12"')}`);
-    expect(() => read([{ ...good, line_start: 0 }])).toThrow(`finding 1: ${notALine("line_start", "0")}`);
-    expect(() => read([{ ...good, line_end: 2.5 }])).toThrow(`finding 1: ${notALine("line_end", "2.5")}`);
-    expect(() => read([{ ...good, line_start: null, line_end: 4 }])).toThrow("finding 1: it gives a line_end but no line_start: give both, or the same line twice");
-    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
-    const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
+    expect(() => readOne([{ ...good, line_start: "12" }])).toThrow(`finding 1: ${notALine("line_start", '"12"')}`);
+    expect(() => readOne([{ ...good, line_start: 0 }])).toThrow(`finding 1: ${notALine("line_start", "0")}`);
+    expect(() => readOne([{ ...good, line_end: 2.5 }])).toThrow(`finding 1: ${notALine("line_end", "2.5")}`);
+    const noStart = "it gives a line_end but no line_start: give both, or the same line twice";
+    expect(() => readOne([{ ...good, line_start: null, line_end: 4 }])).toThrow(`finding 1: ${noStart}`);
+    expect(() => readOne([{ ...good, line_start: null, line_end: "4" }])).toThrow(`finding 1: ${notALine("line_end", '"4"')}; ${noStart}`);
     const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: "3", line_end: 3, version: "head" };
-    expect(() => read([], [refusal], responses)).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}`);
-    expect(() => read([], [{ ...refusal, line_start: 3, line_end: 4.5 }], responses)).toThrow(`the verdict on 1.a1.1: ${notALine("line_end", "4.5")}`);
+    expect(() => readOne([], [refusal])).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}`);
+    expect(() => readOne([], [{ ...refusal, line_start: 3, line_end: 4.5 }])).toThrow(`the verdict on 1.a1.1: ${notALine("line_end", "4.5")}`);
+  });
+
+  it("keeps the file a refused fix cites with no lines", () => {
+    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: null, line_end: null, version: null };
+    expect(readOne([], [refusal]).verdicts![0]!.place).toEqual({ path: "src/a.ts", lineStart: null, lineEnd: null, version: null });
+  });
+
+  it("refuses a file git does not hold with the other reasons of its place, at once", () => {
+    const finding = { file: "src/nope.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
+    const held = (path: string) => path === "src/a.ts";
+    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA, [], "", held)).toThrow(
+      `finding 1: ${notALine("line_start", '"3"')}; it names "src/nope.ts", which is no file of the base or the head: give its path from the root of the repository, as the base or the head names it`,
+    );
   });
 
   it("does not call missing a line_start it cannot read", () => {
     const finding = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 4, version: "head", title: "Bad", detail: "", fix: "x" };
-    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(
-      /^Some findings or verdicts cannot be read:\n- finding 1: its line_start "3" is not a line number: give a JSON number, whole and from 1, without quotes$/,
-    );
+    expect(() => readOne([finding])).toThrow(new RegExp(`^Some findings or verdicts cannot be read:\n- finding 1: ${notALine("line_start", '"3"')}$`));
   });
 
   it("gives every reason a place cannot be read at once, the file and the version of unreadable lines included", () => {
     const finding = { file: null, criterion: "bugs", score: 2, line_start: "3", line_end: 1.5, version: null, title: "Bad", detail: "", fix: "x" };
-    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(
-      'finding 1: its line_start "3" is not a line number: give a JSON number, whole and from 1, without quotes, its line_end 1.5 is not a line number: give a JSON number, whole and from 1, without quotes, it gives lines but no file: give its file, it gives lines but not their version: say base or head',
+    expect(() => readOne([finding])).toThrow(
+      `finding 1: ${notALine("line_start", '"3"')}; ${notALine("line_end", "1.5")}; it gives lines but no file: give its file; it gives lines but not their version: say base or head`,
     );
   });
 
   it("does not read the place of a verdict other than a refused fix", () => {
-    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
-    const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
     const accepted = { finding: "1.a1.1", verdict: "fixed", note: "", file: null, line_start: 3, line_end: "x", version: null };
-    const r = parseResult({ summary: [{ criterion: "bugs", score: 10, summary: "x" }], findings: [], verdicts: [accepted] }, files, ["bugs"], null, DEFAULT_CRITERIA, responses);
-    expect(r.verdicts).toEqual([{ finding: "1.a1.1", criterion: "bugs", verdict: "fixed", note: "" }]);
+    expect(readOne([], [accepted]).verdicts).toEqual([{ finding: "1.a1.1", criterion: "bugs", verdict: "fixed", note: "" }]);
   });
 
   it("keeps the spaces a file name starts with", () => {
@@ -290,7 +301,7 @@ describe("parseResult", () => {
     const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
     const read = (findings: unknown[]) => parseResult({ summary: [{ criterion: "bugs", score: 5, summary: "x" }], findings }, files, ["bugs"], null, DEFAULT_CRITERIA);
     expect(() => read([good, { ...good, title: "" }, { ...good, criterion: "security", score: "2" }])).toThrow(
-      'Some findings or verdicts cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs), its score is no number',
+      'Some findings or verdicts cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs); its score is no number',
     );
   });
 
