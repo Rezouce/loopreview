@@ -74,7 +74,7 @@ describe("the page of an evaluation", () => {
     for (const [name, size] of [["a.png", 30], ["b.jpg", 30], ["c.mp4", 3], ["d.webp", 600], ["r.png", 30]] as const) writeFileSync(join(dir, name), "x".repeat(size));
     const m = {
       ...MANIFEST,
-      request: { text: "Double f.", link: null, media: "shown" },
+      intent: { request: "Double f.", link: null, media: "shown", why: "Callers need it.", context: "" },
       media: [
         { id: "other", title: "Other", caption: "", before: "a.png", after: null },
         { id: "shown", title: "Shown", caption: "", before: "b.jpg", after: "c.mp4" },
@@ -96,7 +96,7 @@ describe("the page of an evaluation", () => {
     const evals = new Evals(repo.dir);
     const manifest = {
       ...MANIFEST,
-      request: { text: "Double f.", media: "s" },
+      intent: { request: "Double f.", why: "Callers need it.", media: "s" },
       media: [{ id: "s", title: "Shot", before: "before.png", after: "after.png" }],
     };
     const e = evals.create({ base: "main", head: "feature", createdBy: "me", manifest });

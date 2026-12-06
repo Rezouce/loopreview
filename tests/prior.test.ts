@@ -26,8 +26,9 @@ describe("a later round's reviewer", () => {
     repo.write("src/a.ts", "export const a = 2;\n\nexport function f(x: number) {\n  return x + x;\n}\n");
     repo.commit("Fix");
     const acceptancePoints = [
-      { finding: "coverage:request", status: "disputed", text: "The test shows the request." },
-      { finding: "verification:doubles", status: "disputed", text: "It shows what it says." },
+      { finding: "coverage:intent", status: "disputed", text: "The test shows the request." },
+      { finding: "acceptance_criterion:doubles", status: "disputed", text: "It is shown." },
+      { finding: "evidence:doubles", status: "disputed", text: "It shows what it says." },
     ];
     const round = (responses: unknown[]) => evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses } });
     const firstBugsPoint = `${first.id}.a2.1`;
@@ -42,8 +43,8 @@ describe("a later round's reviewer", () => {
       expect(p).not.toContain(`#${other.id}`);
       expect(p).toContain("- src/a.ts (modified, +2 −2)");
     }
-    for (const p of prompts) expect(p).toContain("- verification:doubles: f of 2 gives 4\n  How:\n  node -e f(2)");
-    expect(acceptance).toContain("  - acceptance → verification:doubles");
+    for (const p of prompts) expect(p).toContain("- evidence:doubles, proves doubles\n  How:\n  node -e f(2)");
+    expect(acceptance).toContain("  - acceptance → evidence:doubles");
     expect(bugs).not.toMatch(/^  - acceptance → /m);
     expect(bugs).toContain(`- ${firstBugsPoint} [bugs 2/10] Wrong factor (src/a.ts:4 at ${evals.get(first.id).headSha.slice(0, 10)})`);
     expect(bugs).not.toContain("The test shows the request.");

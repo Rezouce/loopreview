@@ -245,7 +245,7 @@ describe("lr split", () => {
 
   it("keeps the split for the evaluation's page and for the pull requests' descriptions, from a chunk's branch too", async () => {
     setUp();
-    writeFileSync(join(home, "manifest.json"), JSON.stringify({ request: { text: "Parser and UI." }, deviations: [], verifications: [{ id: "t", shows: "The parser parses", how: "npm test", expect: "It passes" }] }));
+    writeFileSync(join(home, "manifest.json"), JSON.stringify({ intent: { request: "Parser and UI.", why: "Users need both." }, acceptance_criteria: [{ id: "parses", what: "The parser parses" }], invariants: [], decisions: [], evidence: [{ id: "t", proves: ["parses"], how: "npm test", expect: "It passes" }] }));
     expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
     const pageFile = (await lr("page", "1")).out.split("\n")[0]!;
     expect(readPageData(readFileSync(pageFile, "utf8")).split).toBeNull();
@@ -587,7 +587,7 @@ describe("lr split", () => {
   it("rewrites only the pages of the head it splits", async () => {
     setUp();
     const manifest = join(home, "manifest.json");
-    writeFileSync(manifest, JSON.stringify({ request: { text: "Other." }, deviations: [], verifications: [{ id: "t", shows: "It works", how: "npm test", expect: "It passes" }] }));
+    writeFileSync(manifest, JSON.stringify({ intent: { request: "Other.", why: "Users need it." }, acceptance_criteria: [{ id: "works", what: "It works" }], invariants: [], decisions: [], evidence: [{ id: "t", proves: ["works"], how: "npm test", expect: "It passes" }] }));
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("other.txt", "other\n");
     repo.commit("Other work");

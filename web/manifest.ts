@@ -10,7 +10,10 @@ import { badge, critName, esc } from "./util.ts";
 /** A short text the owner wrote, with `code` in backticks shown as code. */
 export const rich = (s: string) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 
-export const text = (s: string) => (s ? `<div class="mtext">${rich(s).replace(/\n/g, "<br>")}</div>` : "");
+/** A text the owner wrote on several lines, kept on several lines. */
+export const lines = (s: string) => rich(s).replace(/\n/g, "<br>");
+
+export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` : "");
 
 export interface ManifestView {
   notes: Map<string, Note[]>;
@@ -66,15 +69,15 @@ export function mediaPair(v: ManifestView, x: Manifest["media"][number]): string
 }
 
 /**
- * The rest of the manifest, folded at the bottom: its other screenshots, diagrams,
- * notes and files. "" when the owner gave none.
+ * The rest of the manifest, folded at the bottom: its other screenshots, diagrams and
+ * files. "" when the owner gave none.
  */
 export function ownerExtrasHTML(m: Manifest, v: ManifestView): string {
   const sections: [string, string, number][] = [];
   const add = (title: string, html: string, n: number) => html && sections.push([title, html, n]);
 
   // The request's picture is not shown twice.
-  const media = m.media.filter((x) => x.id !== m.request.media);
+  const media = m.media.filter((x) => x.id !== m.intent.media);
   add(
     "Screenshots and videos",
     media.length
@@ -88,7 +91,6 @@ export function ownerExtrasHTML(m: Manifest, v: ManifestView): string {
     media.length,
   );
   add("Diagrams", m.diagrams.map((d) => item(v, `diagram:${d.id}`, d.title, tag(d.kind), `${text(d.description)}<div class="dgbox">${diagramSVG(d, `dg-${d.id}`)}</div>`)).join(""), m.diagrams.length);
-  add("Notes", m.notes.map((n) => item(v, `note:${n.id}`, n.title, "", text(n.text))).join(""), m.notes.length);
   add(
     "Files",
     m.files.map((f) => item(v, `file:${f.id}`, f.title, tag(extOf(f.path) || "file"), `${text(f.caption)}<a class="btn sm" href="${esc(v.fileUrl(f.path))}" download>Download ${esc(f.title)}</a>`)).join(""),

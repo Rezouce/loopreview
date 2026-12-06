@@ -25,11 +25,11 @@ import {
   type EvaluationView,
   type FixedPoint,
   type Manifest,
-  type ManifestVerification,
+  type ManifestEvidence,
   type RunnerId,
-  type VerificationRun,
+  type EvidenceRun,
 } from "./model.ts";
-import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
+import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provedTexts, requestText, validateManifest } from "./manifest.ts";
 import { cutParts } from "./parts.ts";
 import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
 import { acceptanceRuns, summarize } from "./scores.ts";
@@ -158,7 +158,7 @@ export class Evals {
   find(id: number): Evaluation | null {
     const spec = readJson<EvaluationSpec>(join(this.evalDir(id), "spec.json"));
     if (!spec) return null;
-    return { ...spec, manifest: upgradeManifest(spec.manifest), criteria: spec.criteria ?? DEFAULT_CRITERIA, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
+    return { ...spec, criteria: spec.criteria ?? DEFAULT_CRITERIA, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
   }
 
   get(id: number): Evaluation {
@@ -215,7 +215,7 @@ export class Evals {
     const criteria = [ACCEPTANCE_CRITERION, ...policy.filter((c) => c.id !== ACCEPTANCE)];
     const agents = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     if (input.manifest === undefined || input.manifest === null)
-      throw new LrError("A manifest is required: the request, its deviations and at least one verification (see lr help manifest).");
+      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const round = this.answer(head, base, manifest.manifest, input.fresh ?? false);
 
@@ -237,7 +237,7 @@ export class Evals {
       head,
       baseSha,
       headSha,
-      intent: input.intent?.trim() || requestText(manifest.manifest.request),
+      intent: input.intent?.trim() || requestText(manifest.manifest.intent),
       createdAt: new Date().toISOString(),
       createdBy: input.createdBy,
       agents,
@@ -255,22 +255,25 @@ export class Evals {
   }
 
   /**
-   * The verifications Acceptance need not run again: those that passed in the previous round, on
+   * The evidence Acceptance need not run again: that which passed in the previous round, on
    * this same commit, and that the owner did not change since. Their screenshots come along.
    */
-  private carryRuns(id: number, headSha: string, m: Manifest, previous: number | null): VerificationRun[] {
+  private carryRuns(id: number, headSha: string, m: Manifest, previous: number | null): EvidenceRun[] {
     if (previous === null) return [];
     const prev = this.get(previous);
     if (prev.headSha !== headSha || !prev.manifest) return [];
     const runs = acceptanceRuns(prev);
     const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
-    const unchanged = (a: ManifestVerification, b: ManifestVerification) =>
-      a.shows === b.shows && a.how === b.how && a.expect === b.expect &&
-      a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
-    return m.verifications.flatMap((v) => {
-      const before = prev.manifest!.verifications.find((x) => x.id === v.id);
-      const run = runs.get(v.id);
-      if (!before || !unchanged(before, v) || run?.result !== "pass") return [];
+    const unchanged = (a: ManifestEvidence, b: ManifestEvidence) => {
+      const sameClaims = a.proves.join(" ") === b.proves.join(" ") && provedTexts(prev.manifest!, a).join("\n") === provedTexts(m, b).join("\n");
+      const sameSteps = a.how === b.how && a.expect === b.expect;
+      const sameFiles = a.files.length === b.files.length && a.files.every((f, i) => f === b.files[i] && content(previous, f) === content(id, b.files[i]!));
+      return sameClaims && sameSteps && sameFiles;
+    };
+    return m.evidence.flatMap((x) => {
+      const before = prev.manifest!.evidence.find((b) => b.id === x.id);
+      const run = runs.get(x.id);
+      if (!before || !unchanged(before, x) || run?.result !== "pass") return [];
       for (const name of run.media) {
         mkdirSync(this.filesDir(id), { recursive: true });
         copyFileSync(join(this.filesDir(previous), name), join(this.filesDir(id), name));
@@ -282,7 +285,8 @@ export class Evals {
   private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
     const { manifest, issues } = validateManifest(raw);
     if (!manifest) throw new LrError(`The manifest is not valid:
-${formatIssues(issues)}`);
+${formatIssues(issues)}
+lr help manifest gives the format, with an example.`);
     const sources = new Map<string, Attachment>();
     // A manifest may only attach files of the repository or of its own folder: it is copied into the
     // evaluation and handed to the agents.
@@ -317,7 +321,7 @@ ${formatIssues(issues)}`);
       names.set(p, name);
     }
     const stored = mapPaths(m, (p) => names.get(p) ?? p);
-    return { ...stored, verifications: stored.verifications.map((v, i) => (v.files.length ? { ...v, givenPaths: m.verifications[i]!.files } : v)) };
+    return { ...stored, evidence: stored.evidence.map((x, i) => (x.files.length ? { ...x, givenPaths: m.evidence[i]!.files } : x)) };
   }
 
   filesDir = (id: number) => join(this.evalDir(id), "files");
@@ -469,7 +473,7 @@ ${formatIssues(issues)}`);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const issues = resultIssues(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification));
+    const issues = resultIssues(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.evidence));
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {
@@ -492,24 +496,24 @@ ${formatIssues(issues)}`);
   }
 
   /**
-   * Copies the screenshots Acceptance took while running the verifications into the evaluation,
+   * Copies the screenshots Acceptance took while running the evidence into the evaluation,
    * as it does the manifest's files: the page shows them, and the reviewer's checkout goes away.
    * Only files of that checkout are taken.
    */
-  private storeRunMedia(id: number, agent: string, runs: VerificationRun[]): VerificationRun[] {
+  private storeRunMedia(id: number, agent: string, runs: EvidenceRun[]): EvidenceRun[] {
     const checkout = this.reviewer(id, agent).checkout;
     const root = existsSync(checkout) ? realpathSync(checkout) : null;
     let n = 0;
     return runs.map((run) => ({
       ...run,
       media: run.media.map((p) => {
-        if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.verification} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
+        if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.evidence} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
         if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
         const file = isAbsolute(p) ? resolve(p) : resolve(root, p);
-        if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The run of ${run.verification} gives a file that does not exist: ${p} (looked for ${file}).`);
+        if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The run of ${run.evidence} gives a file that does not exist: ${p} (looked for ${file}).`);
         const source = realpathSync(file);
         const rel = relative(root, source);
-        if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new LrError(`The run of ${run.verification} gives a file outside your checkout: ${p}. Save screenshots under .lr-runs/ in it.`);
+        if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new LrError(`The run of ${run.evidence} gives a file outside your checkout: ${p}. Save screenshots under .lr-runs/ in it.`);
         const st = statSync(source, { bigint: true });
         if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
         // The runs carried from the previous round keep their names in the same folder: a new one takes the next free number.

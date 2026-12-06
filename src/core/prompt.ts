@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, requestText, unclearIn } from "./manifest.ts";
+import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, unclearIn } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -11,22 +11,21 @@ import {
   type EvaluationSpec,
   type Finding,
   type Manifest,
-  type ManifestVerification,
+  type ManifestEvidence,
   type OwnerResponse,
   type ResponseVerdict,
   type SettledPoint,
   ACCEPTANCE,
   ACCEPTANCE_CRITERION,
   VERDICTS,
-  type VerificationRun,
-  type Requirement,
+  type EvidenceRun,
   LINE_VERSIONS,
   NO_PLACE,
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { placeWithCommit, readPlace, type HeldPath } from "./places.ts";
 import { pointLine } from "./rounds.ts";
-import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
+import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 
@@ -64,11 +63,7 @@ export function resultSchema(criteria: CriterionId[]) {
     },
     runs: {
       type: "array",
-      items: obj({ verification: { type: "string" }, result: { type: "string", enum: RUN_RESULTS }, output: { type: "string" }, media: { type: "array", items: { type: "string" } } }),
-    },
-    requirements: {
-      type: "array",
-      items: obj({ asks: { type: "string" }, verification: { type: ["string", "null"] }, shown: { type: "boolean" }, note: { type: "string" } }),
+      items: obj({ evidence: { type: "string" }, result: { type: "string", enum: RUN_RESULTS }, output: { type: "string" }, media: { type: "array", items: { type: "string" } } }),
     },
     unconfirmed: { type: "array", items: { type: "string" } },
   });
@@ -76,25 +71,35 @@ export function resultSchema(criteria: CriterionId[]) {
 
 const indent = (text: string, pad = "  ") => text.split("\n").map((l) => pad + l).join("\n");
 const block = (text: string) => (text ? `\n${indent(text.includes("\n") ? "```\n" + text + "\n```" : text)}` : "");
-function verificationFiles(v: ManifestVerification, at: (name: string) => string): string {
-  if (!v.files.length) return "";
-  if (!v.givenPaths) return `\n  Its files: ${v.files.map(at).join(", ")}`;
-  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
+function evidenceFiles(x: ManifestEvidence, at: (name: string) => string): string {
+  if (!x.files.length) return "";
+  if (!x.givenPaths) return `\n  Its files: ${x.files.map(at).join(", ")}`;
+  return `\n  Its files (where How names the path on the left, use the copy on the right):\n${x.files.map((f, i) => `  - ${x.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
 }
 
 export function renderManifest(m: Manifest, filesDir: string): string {
   const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
   const out: string[] = [];
   const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
-  out.push(`### The request\n\n${m.request.text}${m.request.link ? `\n\nWhere it was made: ${m.request.link}` : ""}${m.request.media ? `\n\nIt came with the media "${m.request.media}" below.` : ""}`);
+  const sectionOrNone = (title: string, lines: string[], none: string) => out.push(`### ${title}\n\n${lines.length ? lines.join("\n") : none}`);
+  const intent = m.intent;
   out.push(
-    m.deviations.length
-      ? `### Where the change departs from the request, as the owner says\n\n${m.deviations.map((d) => `- deviation:${d.id}: ${d.what}\n  Why: ${d.why}${d.agreed ? `\n  Where the requester agreed: ${d.agreed}` : ""}`).join("\n")}`
-      : "### Where the change departs from the request\n\nNowhere, the owner says: it does what the request asks.",
+    `### Intent: why the change exists\n\nThe request, as it was made:${block(intent.request)}${intent.link ? `\n\nWhere it was made: ${intent.link}` : ""}${intent.media ? `\n\nIt came with the media "${intent.media}" below.` : ""}\n\nThe problem it solves: ${intent.why}${intent.context ? `\n\nContext that cannot be checked in the branch:${block(intent.context)}` : ""}`,
+  );
+  section("Acceptance criteria: how we will know it is done (coverage:intent is whether they cover the intent)", m.acceptance_criteria.map((c) => `- acceptance_criterion:${c.id}: ${c.what}`));
+  sectionOrNone(
+    "Invariants: what the change must not break",
+    m.invariants.map((x) => `- invariant:${x.id}: ${x.what}${x.why ? `\n  Why: ${x.why}` : ""}`),
+    "None, the owner says.",
+  );
+  sectionOrNone(
+    "Decisions: the choices and trade-offs that shaped it",
+    m.decisions.map((d) => `- decision:${d.id}${d.departs ? " (departs from the intent)" : ""}: ${d.what}\n  Why: ${d.why}${d.agreed ? `\n  Where the requester agreed: ${d.agreed}` : ""}`),
+    "None, the owner says: the change does what the request asks, as it asks it.",
   );
   section(
-    "How to check that the change works (coverage:request is whether they are enough)",
-    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${verificationFiles(v, at)}`),
+    "Evidence: what proves that it works",
+    m.evidence.map((x) => `- evidence:${x.id}, proves ${x.proves.join(", ")}\n  How:${block(x.how)}\n  Expect: ${x.expect}${evidenceFiles(x, at)}`),
   );
   section(
     "Screenshots and videos (open the images to look at them)",
@@ -110,7 +115,6 @@ export function renderManifest(m: Manifest, filesDir: string): string {
       ].join("\n"),
     ),
   );
-  section("Notes", m.notes.map((n) => `- note:${n.id}: ${n.title}${block(n.text)}`));
   section("Attached files (read them)", m.files.map((f) => `- file:${f.id}: ${f.title}${f.caption ? `. ${f.caption}` : ""}\n  ${at(f.path)}`));
   return out.join("\n\n");
 }
@@ -190,7 +194,7 @@ no setting may hide a submodule's change.
 
 ${
     runs
-      ? `Running the owner's verifications is your job: install the dependencies, build, start the app
+      ? `Running the owner's evidence is your job: install the dependencies, build, start the app
 and drive it as they say, in your checkout.`
       : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
 when your criteria need it.`
@@ -273,8 +277,6 @@ const TITLE_WORDS = 8;
 /** A finding's fix and detail, read beside the code on the Code tab. */
 export const FIX_MAX = 200;
 export const FINDING_DETAIL_MAX = 300;
-/** One thing the request asks, as Acceptance splits it: a line of the page. */
-export const ASKS_MAX = 120;
 /** The longest sentence a reviewer may write: a longer one is read twice. */
 export const SENTENCE_WORDS = 25;
 
@@ -315,7 +317,7 @@ const WRITING = section(
 - A note below 10 says only what keeps the score from 10, then what to do to reach 10. Not what works: the score already says it.
 - Short sentences in plain words, one idea each, ${SENTENCE_WORDS} words at most. No chain of clauses joined by semicolons or "and … but …".
 - Say what goes wrong for the user, not how the code is built: "An empty comment is saved" rather than "validate() skips the empty-string branch".
-- No file name, no id (of a finding or an item such as verification:v2), no evaluation number such as #9: say what it is. Put a name from the code in backticks when you need one.
+- No file name, no id (of a finding or an item such as evidence:e2), no evaluation number such as #9: say what it is. Put a name from the code in backticks when you need one.
 - Not what you read or ran, unless it is why the score is below 10 ("the command fails when replayed").
 
 lr submit refuses what breaks these limits: a sentence of more than ${SENTENCE_WORDS} words, a file name, an id or a number; a summary of more than ${SUMMARY_MAX} characters, a note of ${NOTE_MAX}, a title of ${TITLE_WORDS} words, a fix of ${FIX_MAX} characters, a detail of ${FINDING_DETAIL_MAX}.`,
@@ -326,11 +328,13 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
   if (!items.length) return m ? "an empty list: none of the owner's items is for your criteria to judge." : "an empty list: the owner provided nothing besides the code.";
   const has = (kind: string) => items.some((i) => i.startsWith(`${kind}:`));
   const questions = [
-    has("deviation") && "does the deviation hold",
-    has("coverage") && "are the verifications enough to show the request is met",
-    has("verification") && "does the verification pass when you run it, and show what it says",
+    has("decision") && "does the decision hold",
+    has("coverage") && "do the acceptance criteria cover the intent, each criterion and invariant proved by evidence that passed",
+    has("acceptance_criterion") && "did evidence that proves the criterion pass and show it working",
+    has("invariant") && "did evidence that proves the invariant pass and show it still holds",
+    has("evidence") && "does the evidence pass when you run it, and show what it proves",
     has("diagram") && "is the diagram true to the code",
-    (has("note") || has("file")) && "is the note or the document right",
+    has("file") && "is the document right",
   ].filter(Boolean);
   return `a score for each item of the owner's below, through your criteria, with a note of one sentence (required below 10: what keeps it from 10): ${questions.join("; ")}. A false claim scores low. One entry per line:\n\n${assignments.join("\n")}`;
 }
@@ -345,7 +349,7 @@ function returnSection(crits: Criterion[], context: string, mine: OwnerResponse[
 - \`findings\`: each problem you found, one entry each. \`file\`: its path from the root of the repository, or null for a problem of the change as a whole (a missing test, a missing case). \`line_start\`/\`line_end\`: its lines, or null for the whole file. \`version\`: the version of the file they count in, \`head\` (the code as it is now) or \`base\` (the code before the change, for lines it removes); null without lines. lr places the finding in the diff from them. \`criterion\`, and \`score\` from 0 to ${FINDING_MAX}. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. An empty list when you found nothing.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdictsAsk(mine)}
-- \`runs\`, \`requirements\` and \`unconfirmed\`: empty lists.
+- \`runs\` and \`unconfirmed\`: empty lists.
 Write everything in ${language}, plainly.`,
   );
 }
@@ -367,7 +371,7 @@ and run it again, until it takes it. Then end with one line saying it is handed 
 }
 
 /**
- * Acceptance's prompt: the request, the owner's deviations and verifications, and how to run them.
+ * Acceptance's prompt: the intent, the owner's criteria, invariants, decisions and evidence, and how to run the evidence.
  * No code to score and no finding: other reviewers judge the code.
  */
 function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions): string {
@@ -376,10 +380,10 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
   const acceptance = spec.criteria.find((c) => c.id === ACCEPTANCE) ?? ACCEPTANCE_CRITERION;
   const items = m ? contextItems(m, { criteria: [ACCEPTANCE], defs: spec.criteria }).map((x) => x.item) : [];
   const carried = spec.carried ?? [];
-  const ids = (m?.verifications.map((v) => v.id) ?? []).filter((id) => !carried.some((c) => c.verification === id));
+  const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
   const mine = (spec.responses ?? []).filter((r) => r.point.criterion === ACCEPTANCE);
   const at = (name: string) => (filesDir ? `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}` : name);
-  const ran = carried.map((c) => `- verification:${c.verification}: passed${c.output ? `\n  Output: ${c.output}` : ""}${c.media.length ? `\n  Screenshots: ${c.media.map(at).join(", ")}` : ""}`);
+  const ran = carried.map((c) => `- evidence:${c.evidence}: passed${c.output ? `\n  Output: ${c.output}` : ""}${c.media.length ? `\n  Screenshots: ${c.media.map(at).join(", ")}` : ""}`);
   return [
     introSection(spec, checkout, true),
     intentSection(spec),
@@ -388,26 +392,25 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
     settledSection((spec.settled ?? []).filter((s) => s.point.criterion === ACCEPTANCE)),
     section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
     section(
-      "Verifications already run on this commit",
+      "Evidence already run on this commit",
       ran.length
         ? `They passed in the previous round, on this same commit, and have not changed since. Do not run them again: score them from this run.\n\n${ran.join("\n")}`
         : "",
     ),
     section(
-      "How to run the verifications",
-      `Run each one in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. Run the ones that do not depend on each other at the same time, in one command. For a browser step, use the browser skill or tools you have; install no browser when you have one, and ignore a Playwright version a verification names. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the verification passed or failed.
+      "How to run the evidence",
+      `Run each evidence item in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. Run the ones that do not depend on each other at the same time, in one command. For a browser step, use the browser skill or tools you have; install no browser when you have one, and ignore a Playwright version an evidence item names. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the evidence passed or failed.
 
-${opts.reused ? "Your checkout is the previous round's, moved to this commit: what was installed or built there is still in it. Build again before you run anything; install again only when the dependencies changed.\n\n" : ""}Follow the steps as written. When they leave something out, do what a reader would guess, then lower the verification's score and say what is missing. When you cannot run a verification at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
+${opts.reused ? "Your checkout is the previous round's, moved to this commit: what was installed or built there is still in it. Build again before you run anything; install again only when the dependencies changed.\n\n" : ""}Follow the steps as written. When they leave something out, do what a reader would guess, then lower the evidence's score and say what is missing. When you cannot run an evidence item at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
     ),
     itemScoring(),
     WRITING,
     section(
       "What to return",
-      `- \`summary\`: one entry, criterion ${ACCEPTANCE}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a deviation that does not hold, a verification missing or failing). Not what you read or ran.
-- \`requirements\`: the request split into the smallest things one can check, one entry each: \`asks\`: one plain sentence; \`verification\`: the id of the verification that shows it, or null when none does; \`shown\`: true only when you saw it working while running that verification; \`note\`: when not shown, what was missing (empty otherwise).
+      `- \`summary\`: one entry, criterion ${ACCEPTANCE}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
 - \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${ACCEPTANCE} → ${item}`))}
-- \`unconfirmed\`: the ids of the deviations whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
-- \`runs\`: one entry per verification (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
+- \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
+- \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
 - \`verdicts\`: ${verdictsAsk(mine)}
 Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
     ),
@@ -419,7 +422,7 @@ Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
 /** What the change is for, as given to lr prepare: shown unless the manifest's request says the same. */
 function intentSection(spec: EvaluationSpec): string {
   const intent = spec.intent.trim();
-  if (spec.manifest && (!intent || intent === requestText(spec.manifest.request))) return "";
+  if (spec.manifest && (!intent || intent === requestText(spec.manifest.intent))) return "";
   return section("What the change is supposed to do", intent || "(not stated: infer it from the commits and the code)");
 }
 
@@ -677,40 +680,34 @@ export function resultIssues(
         out.push(`the ${c} verdict on ${v.finding} does not say where the problem still is: give its file, and its lines and their version`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
-    const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `deviation:${id}`));
+    const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
     const unjudged = judges.filter(({ item }) => !context.has(`${item}\0${c}`) && !leftToUser.has(item));
     if (unjudged.length) out.push(`no ${c} score for manifest items ${list(unjudged.map(({ item }) => item))}`);
     const twice = judges.filter(({ item }) => context.get(`${item}\0${c}`)! > 1);
     if (twice.length) out.push(`duplicate ${c} scores for manifest items ${list(twice.map(({ item }) => item))}`);
     if (c === ACCEPTANCE && manifest) {
-      const ran = counts((r.runs ?? []).map((x) => x.verification));
-      const left = manifest.verifications.filter((v) => !ran.has(v.id) && !carried.includes(v.id)).map((v) => v.id);
-      const proven = (r.unconfirmed ?? []).filter((id) => manifest.deviations.find((d) => d.id === id)?.agreed);
-      if (proven.length) out.push(`the deviations ${list(proven)} give where the requester agreed: score them, low when the evidence does not say so`);
-      if (left.length) out.push(`no run for the verifications ${list(left)}`);
-      const twice = manifest.verifications.filter((v) => ran.get(v.id)! > 1).map((v) => v.id);
-      if (twice.length) out.push(`several runs for the verifications ${list(twice)}`);
+      const ran = counts((r.runs ?? []).map((x) => x.evidence));
+      const left = manifest.evidence.filter((x) => !ran.has(x.id) && !carried.includes(x.id)).map((x) => x.id);
+      const proven = (r.unconfirmed ?? []).filter((id) => manifest.decisions.find((d) => d.id === id)?.agreed);
+      if (proven.length) out.push(`the decisions ${list(proven)} give where the requester agreed: score them, low when the evidence does not say so`);
+      if (left.length) out.push(`no run for the evidence ${list(left)}`);
+      const twice = manifest.evidence.filter((x) => ran.get(x.id)! > 1).map((x) => x.id);
+      if (twice.length) out.push(`several runs for the evidence ${list(twice)}`);
       for (const x of r.runs ?? []) {
-        if (!x.output && !x.media.length) out.push(`the run of ${x.verification} shows nothing: give its output, a screenshot, or why it was not run`);
-        if (x.output.length > OUTPUT_MAX) out.push(`the output of the run of ${x.verification} is longer than ${OUTPUT_MAX} characters: keep what shows the result`);
+        if (!x.output && !x.media.length) out.push(`the run of ${x.evidence} shows nothing: give its output, a screenshot, or why it was not run`);
+        if (x.output.length > OUTPUT_MAX) out.push(`the output of the run of ${x.evidence} is longer than ${OUTPUT_MAX} characters: keep what shows the result`);
         const odd = x.media.filter((p) => !MEDIA_EXT.includes(extOf(p)));
-        if (odd.length) out.push(`the run of ${x.verification} gives media that is no image or video (${odd.join(", ")}): ${MEDIA_EXT.join(", ")}`);
+        if (odd.length) out.push(`the run of ${x.evidence} gives media that is no image or video (${odd.join(", ")}): ${MEDIA_EXT.join(", ")}`);
       }
-      const reqs = r.requirements ?? [];
-      if (!reqs.length) out.push("no requirements: split the request into the things one can check, and say which verification shows each");
-      const known = new Set(manifest.verifications.map((v) => v.id));
-      for (const q of reqs) {
-        const why = unplain(q.asks, ASKS_MAX);
-        if (why) out.push(`the requirement "${q.asks}" ${why}`);
-        if (q.verification && !known.has(q.verification)) out.push(`the requirement "${q.asks}" names no verification of the owner's (${q.verification}): give its id, or null`);
-        if (q.shown && !q.verification) out.push(`the requirement "${q.asks}" is shown by no verification: it cannot be shown`);
-        if (!q.shown && !q.note) out.push(`the requirement "${q.asks}" is not shown and does not say what was missing`);
-        const note = unplain(q.note, NOTE_MAX);
-        if (note) out.push(`the note on the requirement "${q.asks}" ${note}`);
-      }
-      const gaps = reqs.filter((q) => !q.shown).length;
-      if (gaps && (r.context ?? []).some((x) => x.item === "coverage:request" && x.score >= MAX_SCORE))
-        out.push(`coverage:request scores 10 while ${gaps} requirement${gaps === 1 ? " is" : "s are"} not shown`);
+      // A criterion or an invariant holds only through its evidence's runs: a 10 without them is not earned.
+      const results = new Map<string, Pick<EvidenceRun, "result">>(carried.map((id) => [id, { result: "pass" }]));
+      for (const x of r.runs ?? []) results.set(x.evidence, x);
+      const unproven = provables(manifest).filter(({ id }) => proofOf(manifest, id, results) !== "pass");
+      const tens = new Set((r.context ?? []).filter((x) => x.criterion === ACCEPTANCE && x.score >= MAX_SCORE).map((x) => x.item));
+      const unearned = unproven.filter(({ item }) => tens.has(item)).map(({ item }) => item);
+      if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: score ${unearned.length === 1 ? "it" : "them"} below 10`);
+      if (unproven.length && tens.has("coverage:intent"))
+        out.push(`coverage:intent scores 10 while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
     }
     const mine = responses.filter((x) => x.point.criterion === c);
     const unanswered = mine.filter((x) => !verdicts.has(x.finding));
@@ -789,31 +786,24 @@ export function parseResult(
     verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...stillThere });
   }
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
-  // The runs of the verifications: Acceptance's only, of the verifications the manifest has.
-  const known_v = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.verifications.map((v) => v.id) ?? []) : []);
-  const runs: VerificationRun[] = arr(r.runs).flatMap((x) => {
-    const verification = str(x.verification).replace(/^verification:/, "");
+  // The runs of the evidence: Acceptance's only, of the evidence the manifest has.
+  const knownEvidence = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.evidence.map((x) => x.id) ?? []) : []);
+  const runs: EvidenceRun[] = arr(r.runs).flatMap((x) => {
+    const evidence = str(x.evidence).replace(/^evidence:/, "");
     const result = RUN_RESULTS.find((v) => v === str(x.result));
-    if (!known_v.has(verification) || !result) return [];
+    if (!knownEvidence.has(evidence) || !result) return [];
     const media = Array.isArray(x.media) ? x.media.filter((p): p is string => typeof p === "string" && !!p.trim()).map((p) => p.trim()) : [];
-    return [{ verification, result, output: str(x.output), media }];
+    return [{ evidence, result, output: str(x.output), media }];
   });
-  // What the request asks, as Acceptance split it; a verification it names must exist.
-  const requirements: Requirement[] = criteria.includes(ACCEPTANCE)
-    ? arr(r.requirements).flatMap((x) => {
-        const v = str(x.verification).replace(/^verification:/, "");
-        return str(x.asks) ? [{ asks: str(x.asks), verification: v || null, shown: x.shown === true, note: str(x.note) }] : [];
-      })
-    : [];
-  // The deviations Acceptance leaves to the user: those of the manifest only, by their id.
-  const deviationIds = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.deviations.map((d) => d.id) ?? []) : []);
+  // The departing decisions Acceptance leaves to the user: those of the manifest only, by their id.
+  const departing = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.decisions.filter((d) => d.departs).map((d) => d.id) ?? []) : []);
   const unconfirmed = [
     ...new Set(
       (Array.isArray(r.unconfirmed) ? r.unconfirmed : [])
-        .map((x) => str(x).replace(/^deviation:/, ""))
-        .filter((x) => deviationIds.has(x)),
+        .map((x) => str(x).replace(/^decision:/, ""))
+        .filter((x) => departing.has(x)),
     ),
   ];
   if (!summary.length) throw new Error("The agent's answer has no score.");
-  return { summary, findings, context: context.filter((c) => !unconfirmed.some((id) => c.item === `deviation:${id}`)), verdicts, runs, requirements, unconfirmed };
+  return { summary, findings, context: context.filter((c) => !unconfirmed.some((id) => c.item === `decision:${id}`)), verdicts, runs, unconfirmed };
 }

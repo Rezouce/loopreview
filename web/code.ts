@@ -10,7 +10,7 @@ import { ALL_CRITERIA, MAX_SCORE, codePoints, inLens, lensCriteria, lineScore, p
 import { fileOf, findingEndsOn, partAt, placeCovers, shownInCode, versionNote } from "../src/core/places.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead, scoreFiles, store, type Scored } from "./shell.ts";
-import { REFUSED_TAG, badge, block, critName, esc, hl, plural, refusedHTML, scoreVar } from "./util.ts";
+import { REFUSED_TAG, badge, block, critName, esc, flash, hl, plural, refusedHTML, scoreVar } from "./util.ts";
 
 const addsNothingToJudge = (f: EvalFile) => f.skipped === "deleted" || f.skipped === "generated" || f.skipped === "binary";
 
@@ -230,8 +230,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
     if (!el) return;
     el.scrollIntoView({ block: "start" });
     window.scrollBy(0, -((document.querySelector(".toolbar")?.getBoundingClientRect().bottom ?? 0) + 8 + above));
-    el.classList.add("flash");
-    setTimeout(() => el.classList.remove("flash"), 1400);
+    flash(el as HTMLElement);
   };
 
   const reveal = (part: string) => {

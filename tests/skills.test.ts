@@ -35,7 +35,7 @@ describe("lr install-skills", () => {
     // Every command the skill names is one lr has.
     const named = new Set([...skill.matchAll(/lr ([a-z-]+)/g)].map((m) => m[1]!));
     for (const cmd of named) expect(USAGE, cmd).toContain(`lr ${cmd}`);
-    expect(MANIFEST_HELP).toContain('"verifications"');
+    expect(MANIFEST_HELP).toContain('"acceptance_criteria"');
   });
 
   it("ships a skill description that Codex reads whole", () => {

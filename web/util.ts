@@ -9,6 +9,17 @@ export const critName = (id: string) => names.get(id) ?? id;
 export const esc = (s: unknown) =>
   String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
+/**
+ * Flashes the element the reader was taken to (the .flash animation). A second jump to it before
+ * the first flash ends starts it again.
+ */
+export function flash(el: HTMLElement): void {
+  el.classList.remove("flash");
+  void el.offsetWidth; // the browser applies the removal, so adding the class back starts the animation over
+  el.classList.add("flash");
+  el.addEventListener("animationend", () => el.classList.remove("flash"), { once: true });
+}
+
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export function ago(isoDate: string): string {
