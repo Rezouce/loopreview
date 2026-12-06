@@ -115,7 +115,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     question: "Would a test fail if someone broke this change?",
     guide: `Judge the tests, not the code: would they catch this change breaking?
 - Find the tests that exercise each part: search by name, run the suite with coverage when the project supports it.
-- Prove it by mutation. On each part with logic, break one thing at a time, riskiest first: invert a condition, move a boundary, remove a call, return early. Run the tests that cover it. Use the project's mutation tool when it has one (Stryker, mutmut, cargo-mutants). Undo every mutation before you finish.
+- Prove it by mutation. On each part with logic, break one thing at a time, riskiest first: invert a condition, move a boundary, remove a call, return early. Use the project's mutation tool when it has one, whatever it is (Stryker, Infection, mutmut, cargo-mutants…), limited to the changed files and lines. By hand, run after each mutation only the test files that cover the line you mutated, never the whole suite: the whole suite runs once, before the first mutation. Undo every mutation before you finish.
 - A mutation no test catches is a finding: say what you changed and the test that would catch it.
 - Each behaviour is tested at the right level: logic in unit tests, the wiring between modules in integration tests, a user flow end to end when the project has such tests. A flow tested only through mocks of the project's own modules counts as untested.
 - New behaviour needs its main path, its edge cases and its error paths. A bug fix needs a test that fails without the fix: revert the fix in your checkout and run it.
