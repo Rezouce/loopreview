@@ -1,10 +1,8 @@
-// The Review tab: what this round's reviewers found, and of the rounds before, only what the owner
-// fixed. The points to fix first, then the contestations, the
-// minor findings and the fixes. A point opens the Code tab where it is; one with no place in the code opens here.
+// The Review tab. A point opens the Code tab where it is; one the Code tab cannot show opens here.
 
-import { RUNNERS, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
+import { RUNNERS, type EvalFile, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
+import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, shownInCode, verdicts, type ReviewPoint } from "../src/core/scores.ts";
 import { placeText } from "../src/core/parts.ts";
 import { pageHead } from "./shell.ts";
 import { badge, critName, esc, plural, scoreVar } from "./util.ts";
@@ -34,12 +32,15 @@ const head = (p: { score: number; criterion: string; title: string }, extra = ""
 const block = (label: string, body: string) => (body ? `<div class="blk"><span class="k">${label}</span><div>${esc(body)}</div></div>` : "");
 
 /** A point: a link to its place in the code, or, with no place there, a row that opens here. */
-export function pointRow(p: ReviewPoint, diffPaths: Set<string> = new Set()): string {
+export function pointRow(p: ReviewPoint, files: EvalFile[] = []): string {
   const style = `style="${scoreVar(p.score)}"`;
+  const inCode = shownInCode(p, files);
   if (p.notFixed)
     return `<details class="row2d" ${style}><summary class="row2">${head(p, `<span class="tag bad">fix not accepted</span>`)}</summary>
-      <div class="row2b">${block("Where", p.notFixed.where)}${block("Problem", p.detail)}${block("Still", p.notFixed.note)}</div></details>`;
-  if (!p.part && !(p.path && diffPaths.has(p.path)))
+      <div class="row2b">${block("Was at", p.notFixed.where)}${block("Problem", p.detail)}${block("Still", p.notFixed.note)}${
+        inCode ? `<a class="btn sm" href="#finding/${esc(p.id)}">Show where it still is</a>` : p.path ? block("Still at", placeText(p)) : ""
+      }</div></details>`;
+  if (!inCode)
     return `<details class="row2d" ${style}><summary class="row2">${head(p, `<span class="mut${p.path ? " mono" : ""}">${esc(placeText(p))}</span>`)}</summary>
       <div class="row2b">${block("Problem", p.detail)}${block("Fix", p.fix ?? "")}</div></details>`;
   return `<a class="row2" ${style} href="#finding/${esc(p.id)}">${head(p)}</a>`;
@@ -78,7 +79,7 @@ const folded = (title: string, hint: string, n: number, act: string, open: boole
 const fixedSection = (fixed: FixedPoint[], st: ReviewState) =>
   fixed.length ? folded("Fixed", "over the rounds, newest first", fixed.length, "fixed", st.fixed, fixed.map(fixedRow).join("")) : "";
 
-export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[] = [], diffPaths: Set<string> = new Set()): string {
+export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[] = [], files: EvalFile[] = []): string {
   const status = reviewStatus(e);
   if (status === "draft")
     return `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>${fixedSection(fixed, st)}`;
@@ -94,7 +95,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[] =
       <div class="hrow"><h2>To fix</h2><span class="mut">score ${GOOD_SCORE - 1} or less</span></div>
       ${
         toFix.length
-          ? `<div class="rows2">${toFix.map((p) => pointRow(p, diffPaths)).join("")}</div>`
+          ? `<div class="rows2">${toFix.map((p) => pointRow(p, files)).join("")}</div>`
           : `<p class="mut">${status === "running" ? "The agents are still at work." : "Nothing to fix."}</p>`
       }
     </section>`;
@@ -110,7 +111,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[] =
         `<p class="mut hint">The reviewers did not agree: the owner answers again in the next round, unless you settle one when you ask for it (${contested.map((r) => r.contest).join(", ")}): refuse it (the owner fixes it) or accept it.</p>`,
       )
     : "";
-  const minors = minor.length ? folded("Minor", `score ${GOOD_SCORE} or more`, minor.length, "minor", st.minor, minor.map((p) => pointRow(p, diffPaths)).join("")) : "";
+  const minors = minor.length ? folded("Minor", `score ${GOOD_SCORE} or more`, minor.length, "minor", st.minor, minor.map((p) => pointRow(p, files)).join("")) : "";
   return `${verdict}${fix}${contest}${minors}${fixedSection(fixed, st)}`;
 }
 
@@ -120,7 +121,7 @@ export function renderReview(app: HTMLElement, data: PageData) {
   document.title = `#${e.id} ${e.head} · Review · ${data.project} · LoopReview`;
   const draw = () => {
     const y = window.scrollY;
-    app.innerHTML = `${pageHead(data, "review")}<main class="page">${reviewHTML(e, st, data.view.fixed, new Set(data.view.files.map((f) => f.path)))}</main>`;
+    app.innerHTML = `${pageHead(data, "review")}<main class="page">${reviewHTML(e, st, data.view.fixed, data.view.files)}</main>`;
     window.scrollTo(0, y);
   };
   app.onclick = (ev) => {

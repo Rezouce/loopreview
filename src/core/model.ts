@@ -208,11 +208,12 @@ export interface CriterionSummary {
 }
 
 /** The version of a file that a reviewer's line numbers count in: the base the change starts from, or its head. */
-export type LineVersion = "base" | "head";
+export const LINE_VERSIONS = ["base", "head"] as const;
+export type LineVersion = (typeof LINE_VERSIONS)[number];
 
 /** Where a reviewer says a problem is: a file of the repository and lines in one version of it. */
 export interface Place {
-  /** The file, from the root of the repository; null for the change as a whole (a missing test). */
+  /** The file, from the root of the repository, by its name in the version its lines count in; null for the change as a whole (a missing test). */
   path: string | null;
   lineStart: number | null;
   lineEnd: number | null;
@@ -342,7 +343,7 @@ export interface FileDiff {
   hunks: Hunk[];
 }
 
-/** A piece of the diff that agents score on its own: a hunk, or a slice of a long one. */
+/** A piece of the diff that the page scores on its own, from the findings lr places in it: a hunk, or a slice of a long one. */
 export interface Part {
   id: string;
   path: string;
@@ -513,6 +514,8 @@ export interface FindingSnapshot {
   detail: string;
   /** "path:12-14", "path" or "whole change", in the code of its evaluation. */
   where: string;
+  /** The commit its lines count in, when it gives lines. */
+  commit?: string;
 }
 
 /** An owner's response, as its evaluation stores it: with the point it answers. */

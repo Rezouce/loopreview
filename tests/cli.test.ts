@@ -91,13 +91,12 @@ describe("lr", () => {
     expect(existsSync(join(checkout, "src", "b.ts"))).toBe(true);
     expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
 
-    // A result whose finding is placed nowhere is refused, with what is wrong.
     const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
-    const lost = { file: null, line_start: 3, line_end: 3, criterion: "bugs", score: 5, title: "Lost", detail: "It is lost.", fix: "Place it." };
-    writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [lost], context: [] }));
+    const linesWithoutFile = { file: null, line_start: 3, line_end: 3, version: "head", criterion: "bugs", score: 5, title: "Lines without a file", detail: "It is lost.", fix: "Place it." };
+    writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [linesWithoutFile], context: [] }));
     const partial = await lr("submit", "1", "a2");
     expect(partial.code).toBe(1);
-    expect(partial.err).toMatch(/not complete:\n- the bugs finding "Lost" gives lines but no file: give its file/);
+    expect(partial.err).toMatch(/not complete:\n- the bugs finding "Lines without a file" gives lines but no file: give its file/);
 
     writeFileSync(resultFile, JSON.stringify(fakeResult(prompt, ["bugs"])));
     // A score below 10 says what keeps it from 10.

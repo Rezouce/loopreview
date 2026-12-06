@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
+import { verdicts } from "../src/core/scores.ts";
 import { featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -29,7 +30,8 @@ describe("a later round's reviewer", () => {
       { finding: "verification:doubles", status: "disputed", text: "It shows what it says." },
     ];
     const round = (responses: unknown[]) => evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses } });
-    const second = round([{ finding: `${first.id}.a2.1`, status: "fixed", text: "f adds x to itself now." }, ...acceptancePoints]);
+    const firstBugsPoint = `${first.id}.a2.1`;
+    const second = round([{ finding: firstBugsPoint, status: "fixed", text: "f adds x to itself now." }, ...acceptancePoints]);
     const { prompts } = review(evals, second.id);
     const [acceptance, bugs, security] = prompts as [string, string, string];
 
@@ -40,25 +42,23 @@ describe("a later round's reviewer", () => {
       expect(p).not.toContain(`#${other.id}`);
       expect(p).toContain("- src/a.ts (modified, +2 −2)");
     }
-    // Every agent gets the whole manifest, as the Request tab shows it.
     for (const p of prompts) expect(p).toContain("- verification:doubles: f of 2 gives 4\n  How:\n  node -e f(2)");
-    // But each scores only the items of its own criteria.
     expect(acceptance).toContain("  - acceptance → verification:doubles");
     expect(bugs).not.toMatch(/^  - acceptance → /m);
-    // Each gets its own points, and nothing of the others'. A point's lines count in the commit it names.
-    expect(bugs).toContain(`- ${first.id}.a2.1 [bugs 2/10] Wrong factor (src/a.ts:4 at ${evals.get(first.id).headSha.slice(0, 10)})`);
+    expect(bugs).toContain(`- ${firstBugsPoint} [bugs 2/10] Wrong factor (src/a.ts:4 at ${evals.get(first.id).headSha.slice(0, 10)})`);
     expect(bugs).not.toContain("The test shows the request.");
-    expect(acceptance).not.toContain(`${first.id}.a2.1`);
+    expect(acceptance).not.toContain(firstBugsPoint);
     expect(acceptance).not.toContain("f adds x to itself now.");
-    expect(security).not.toContain(`${first.id}.a2.1`);
+    expect(security).not.toContain(firstBugsPoint);
     expect(security).not.toContain("## Your open points");
     expect(security).toContain("## Your task\n\nHunt for problems in the whole change");
 
-    // The next round: the bugs reviewer agreed the fix holds, so that point is never sent again.
-    const third = round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "Fixed again." }, ...acceptancePoints.map((p) => ({ ...p, status: "fixed" }))]);
+    expect(verdicts(evals.get(second.id)).get(firstBugsPoint)!.map((v) => v.verdict)).toEqual(["fixed"]);
+    const secondBugsPoint = `${second.id}.a2.1`;
+    const third = round([{ finding: secondBugsPoint, status: "fixed", text: "Fixed again." }, ...acceptancePoints.map((p) => ({ ...p, status: "fixed" }))]);
     const later = review(evals, third.id).prompts[1]!;
-    expect(later).toContain(`- ${second.id}.a2.1 [bugs 2/10] Wrong factor`);
-    expect(later).not.toContain(`${first.id}.a2.1`);
+    expect(later).toContain(`- ${secondBugsPoint} [bugs 2/10] Wrong factor`);
+    expect(later).not.toContain(firstBugsPoint);
     expect(later).not.toContain("f adds x to itself now.");
     expect(evals.view(third.id).earlier.map((x) => x.id)).toEqual([first.id, second.id]);
     expect(evals.view(first.id).earlier).toEqual([]);

@@ -3,7 +3,7 @@
 
 import type { EvalFile, EvaluationView, Part } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { ALL_CRITERIA, codePoints, partNotes, partScore, reviewPoints, reviewStatus, type Lens, type Note } from "../src/core/scores.ts";
+import { codePoints, filePoints, partScore, partScores, reviewPoints, reviewStatus, type CriterionScore, type Lens, type ReviewPoint } from "../src/core/scores.ts";
 import { ago, esc, plural, topbar } from "./util.ts";
 
 export const store = {
@@ -27,21 +27,24 @@ export const fileUrl = (data: PageData) => (name: string) => data.images?.[name]
 export interface Scored {
   file: EvalFile;
   index: number;
-  parts: { part: Part; score: number | null; notes: Note[] }[];
+  parts: { part: Part; score: number | null; scores: CriterionScore[] }[];
+  /** The points on the file outside its parts, under the lens. */
+  points: ReviewPoint[];
   score: number | null;
 }
 
 /** The files with each part's score under the lens, and the file's score: its worst part, or a point on the file outside its parts. */
 export function scoreFiles(view: EvaluationView, lens: Lens): Scored[] {
-  const notes = partNotes(view.evaluation, view.files.flatMap((f) => f.parts.map((p) => p.id)));
-  const outsideParts = codePoints(view.evaluation).filter((p) => !p.part && p.path && (lens === ALL_CRITERIA || p.criterion === lens));
+  const byPart = partScores(view.evaluation, view.files.flatMap((f) => f.parts.map((p) => p.id)));
+  const all = codePoints(view.evaluation);
   return view.files.map((file, index) => {
     const parts = file.parts.map((part) => {
-      const n = notes.get(part.id) ?? [];
-      return { part, notes: n, score: partScore(n, lens) };
+      const scores = byPart.get(part.id) ?? [];
+      return { part, scores, score: partScore(scores, lens) };
     });
-    const scores = [...parts.map((p) => p.score), ...outsideParts.filter((p) => p.path === file.path).map((p) => p.score)].filter((s): s is number => s !== null);
-    return { file, index, parts, score: scores.length ? Math.min(...scores) : null };
+    const points = filePoints(all, file, lens);
+    const scores = [...parts.map((p) => p.score), ...points.map((p) => p.score)].filter((s): s is number => s !== null);
+    return { file, index, parts, points, score: scores.length ? Math.min(...scores) : null };
   });
 }
 

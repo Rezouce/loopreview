@@ -1,4 +1,4 @@
-import type { DiffLine, EvalFile, FileDiff, LineVersion, Part, Place } from "./model.ts";
+import type { DiffLine, EvalFile, FileDiff, FindingSnapshot, LineVersion, Part, Place } from "./model.ts";
 
 // Small parts let the colours point at the problem: a part ends where unchanged code separates two
 // changes (once it has PART_MIN changed lines), at a blank line past PART_TARGET, and at PART_MAX.
@@ -70,44 +70,54 @@ export function partRange(part: Part): { side: "new" | "old"; start: number; end
 }
 
 /** A line's number in one version of its file: null for a line that version does not have. */
-export const lineIn = (line: DiffLine, version: LineVersion): number | null => (version === "base" ? line.o : line.n);
+export const lineNumberIn = (line: DiffLine, version: LineVersion): number | null => (version === "base" ? line.o : line.n);
 
 const toSlashes = (path: string) => path.replace(/\\/g, "/");
 
 /**
- * A file a reviewer names, as the diff names it: its path from the root of the repository, or
- * from the reviewer's checkout when it is absolute. A renamed file's old path gives its new one.
+ * A file a reviewer names, from the root of the repository (or of its checkout when the path is
+ * absolute), by its name in the version its lines count in: a renamed file named the other way
+ * gets the name of that version. With no version, its name in the head.
  */
-export function diffPath(file: string, files: EvalFile[], checkout = ""): string {
+export function citedPath(file: string, files: EvalFile[], checkout: string, version: LineVersion | null): string {
   const root = toSlashes(checkout).replace(/\/+$/, "");
   let path = toSlashes(file.trim()).replace(/^(\.\/)+/, "");
   if (root && path.toLowerCase().startsWith(`${root.toLowerCase()}/`)) path = path.slice(root.length + 1);
-  if (files.some((f) => f.path === path)) return path;
-  return files.find((f) => f.oldPath === path)?.path ?? path;
+  const named = (f: EvalFile) => (version === "base" ? f.oldPath : f.path);
+  if (files.some((f) => named(f) === path)) return path;
+  const other = files.find((f) => (version === "base" ? f.path : f.oldPath) === path);
+  return other ? named(other) : path;
 }
 
-/** The part a place falls in: first one that changes a line of its range, else one whose lines cover it. */
+/** The file of the diff a place is on, found by its name in the version its lines count in. */
+export function fileOf(files: EvalFile[], place: Place): EvalFile | undefined {
+  if (!place.path) return undefined;
+  if (place.version === "base") return files.find((f) => f.oldPath === place.path);
+  return files.find((f) => f.path === place.path) ?? (place.version ? undefined : files.find((f) => f.oldPath === place.path));
+}
+
+/** The part a place falls in: the first one that changes a line of its range, else one whose lines cover it. */
 export function partAt(files: EvalFile[], place: Place): string | null {
-  const file = place.path ? files.find((f) => f.path === place.path) : undefined;
+  const file = fileOf(files, place);
   if (!file || place.lineStart === null || !place.version) return null;
   const { lineStart: start, version } = place;
   const end = place.lineEnd ?? start;
-  const within = (line: DiffLine) => {
-    const at = lineIn(line, version);
-    return at !== null && at >= start && at <= end;
-  };
-  const changing = file.parts.find((p) => p.lines.some((l) => l.t !== " " && within(l)));
+  const inRange = (n: number | null) => n !== null && n >= start && n <= end;
+  const changing = file.parts.find((p) => p.lines.some((l) => l.t !== " " && inRange(lineNumberIn(l, version))));
+  if (changing) return changing.id;
   const covering = file.parts.find((p) => {
-    const at = p.lines.map((l) => lineIn(l, version)).filter((n): n is number => n !== null);
+    const at = p.lines.map((l) => lineNumberIn(l, version)).filter((n): n is number => n !== null);
     return at.length > 0 && Math.min(...at) <= end && start <= Math.max(...at);
   });
-  return (changing ?? covering)?.id ?? null;
+  return covering?.id ?? null;
 }
 
-/** Where a place points, "path:12-14", "path" or "whole change", followed by the commit its lines count in when given. */
-export function placeText(place: Place, commit = ""): string {
+/** Where a place points, as the page, lr show and a later round write it. */
+export function placeText(place: Place): string {
   if (!place.path) return "whole change";
   const { lineStart: start, lineEnd: end } = place;
-  const lines = start ? `:${start}${end && end !== start ? `-${end}` : ""}` : "";
-  return `${place.path}${lines}${commit && start ? ` at ${commit.slice(0, 10)}` : ""}`;
+  return `${place.path}${start ? `:${start}${end && end !== start ? `-${end}` : ""}` : ""}`;
 }
+
+/** Where a point of an earlier round is, with the commit its lines count in. */
+export const whereAt = (p: FindingSnapshot) => (p.commit ? `${p.where} at ${p.commit.slice(0, 10)}` : p.where);

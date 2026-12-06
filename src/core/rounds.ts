@@ -1,9 +1,9 @@
 // The rounds of a branch's review: what a round leaves open, and how the owner's manifest answers
 // it. Pure: Evals finds the previous round and stores what this resolves.
 
-import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type SettledPoint, type VerdictRef } from "./model.ts";
+import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type Place, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
-import { placeText } from "./parts.ts";
+import { placeText, whereAt } from "./parts.ts";
 import { acceptanceAgents, findings, verdicts } from "./scores.ts";
 
 export interface OpenPoint {
@@ -64,8 +64,9 @@ export function openPoints(prev: Evaluation, rulings: Rulings): OpenPoint[] {
   checkRulings(prev, rulings);
   const judged = verdicts(prev);
   const responses = prev.responses ?? [];
+  const located = (place: Place) => ({ where: placeText(place), ...(place.version ? { commit: place.version === "base" ? prev.baseSha : prev.headSha } : {}) });
   const found = findings(prev).map((f): OpenPoint => ({
-    point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, where: placeText(f, f.version === "base" ? prev.baseSha : prev.headSha) },
+    point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, ...located(f) },
     reason: "finding",
   }));
   // Acceptance scores its items again each round: its own score says whether a point it made still holds.
@@ -81,12 +82,16 @@ export function openPoints(prev: Evaluation, rulings: Rulings): OpenPoint[] {
     .flatMap((r): OpenPoint[] => {
       const vs = judged.get(r.finding) ?? [];
       const reason = stillOpen(r, vs, rulings);
-      return reason ? [{ point: r.point, reason, objection: objection(vs.filter((v) => v.verdict !== "fixed" && v.verdict !== "agree")) }] : [];
+      if (!reason) return [];
+      // A fix not accepted is where its reviewer says the problem still is.
+      const still = reason === "not_fixed" ? vs.find((v) => v.verdict === "not_fixed" && v.place)?.place : undefined;
+      const point = still ? { ...r.point, commit: undefined, ...located(still) } : r.point;
+      return [{ point, reason, objection: objection(vs.filter((v) => v.verdict !== "fixed" && v.verdict !== "agree")) }];
     });
   return [...found, ...accepting, ...answered];
 }
 
-const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${p.where})`;
+const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${whereAt(p)})`;
 
 const MISSING_HINT: Record<OwnerResponse["reason"], string> = {
   finding: "",

@@ -73,9 +73,11 @@ export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }
 
-/** Whether a commit holds a file at this path, from the root of the repository. */
-export function fileAt(cwd: string, sha: string, path: string): boolean {
-  return tryGit(cwd, ["cat-file", "-t", `${sha}:${path}`])?.trim() === "blob";
+/** Whether a commit holds a file or a submodule at this path, from the root of the repository. */
+export function hasFileAt(cwd: string, sha: string, path: string): boolean {
+  // ls-tree reads the entry without the object: a submodule's commit is not in this repository.
+  const type = tryGit(cwd, ["ls-tree", sha, "--", path])?.split(/\s/)[1];
+  return type === "blob" || type === "commit";
 }
 
 export function revParse(cwd: string, ref: string): string | null {

@@ -10,6 +10,7 @@ describe("code page files", () => {
     file: { path, oldPath: path, status: skipped === "deleted" ? "deleted" : "modified", additions: 0, deletions: 0, skipped, parts: [] },
     index: 0,
     parts: [],
+    points: [],
     score,
   });
   const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: false, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });

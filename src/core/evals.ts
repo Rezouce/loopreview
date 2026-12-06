@@ -470,7 +470,7 @@ ${formatIssues(issues)}`);
     }
     const missing = [
       ...resultIssues(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification)),
-      ...this.unknownFiles(e, result),
+      ...this.unknownFileIssues(e, result),
     ];
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
@@ -483,17 +483,27 @@ ${formatIssues(issues)}`);
     return this.get(id);
   }
 
-  /** The places of a result whose file the commit of their lines does not hold: a reviewer's typo, or text slipped in as a path. */
-  private unknownFiles(e: EvaluationSpec, r: AgentResult): string[] {
+  /**
+   * The places of a result whose file the commit of their lines does not hold: a reviewer's typo, or
+   * text slipped in as a path. With no lines, the file of the base or of the head.
+   */
+  private unknownFileIssues(e: EvaluationSpec, r: AgentResult): string[] {
     const places: { place: Place; what: string }[] = [
       ...r.findings.map((f) => ({ place: f, what: `the finding "${f.title}"` })),
       ...(r.verdicts ?? []).flatMap((v) => (v.place ? [{ place: v.place, what: `the verdict on ${v.finding}` }] : [])),
     ];
+    const known = new Map<string, boolean>();
+    const holds = (sha: string, path: string) => {
+      const key = `${sha}:${path}`;
+      if (!known.has(key)) known.set(key, g.hasFileAt(this.root, sha, path));
+      return known.get(key)!;
+    };
     return places.flatMap(({ place, what }) => {
       if (!place.path) return [];
-      const version = place.version ?? "head";
-      if (g.fileAt(this.root, version === "base" ? e.baseSha : e.headSha, place.path)) return [];
-      return [`${what} names ${JSON.stringify(place.path.slice(0, 80))}, which is no file of the ${version}: give its path from the root of the repository`];
+      const shas = place.version === "base" ? [e.baseSha] : place.version === "head" ? [e.headSha] : [e.headSha, e.baseSha];
+      if (shas.some((sha) => holds(sha, place.path!))) return [];
+      const where = place.version ? `the ${place.version}` : "the base or the head";
+      return [`${what} names ${JSON.stringify(place.path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
     });
   }
 

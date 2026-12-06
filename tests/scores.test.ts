@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, type Agent, type Evaluation, type Part } from "../src/core/model.ts";
-import { ALL_CRITERIA, findings, lineScore, overall, partNotes, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
+import { ALL_CRITERIA, findings, lineScore, overall, partScores, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
 
 const agent = (over: Partial<Agent>): Agent => ({
   id: "a1",
@@ -37,7 +37,7 @@ describe("scores", () => {
   });
 
   it("gives a part its worst finding under the lens, and 10 where a reviewer that handed in found nothing", () => {
-    const notes = partNotes(e, ["P1", "P2"]);
+    const notes = partScores(e, ["P1", "P2"]);
     expect(partScore(notes.get("P1"), ALL_CRITERIA)).toBe(2);
     expect(partScore(notes.get("P1"), "security")).toBe(9);
     expect(partScore(notes.get("P2"), ALL_CRITERIA)).toBe(10);
@@ -54,8 +54,8 @@ describe("scores", () => {
       },
     })]);
     expect(overall(custom)).toEqual({ all: 9, constructor: 5 });
-    expect(partScore(partNotes(custom, ["P1"]).get("P1"), "all")).toBe(10);
-    expect(partScore(partNotes(custom, ["P1"]).get("P1"), ALL_CRITERIA)).toBe(5);
+    expect(partScore(partScores(custom, ["P1"]).get("P1"), "all")).toBe(10);
+    expect(partScore(partScores(custom, ["P1"]).get("P1"), ALL_CRITERIA)).toBe(5);
   });
 
   it("lowers the lines a finding points at", () => {

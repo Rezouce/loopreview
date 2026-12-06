@@ -169,7 +169,11 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   findings, folded. The page opens on this tab once a review has run.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score
   (its worst finding, 10 when no reviewer found anything there), with its scores per criterion;
-  changed lines take the colour of their part, or of a finding that points at them, and the finding shows under its line, folded to its title. A point opened from
+  changed lines take the colour of the findings that point at them, the others that of the findings on
+  no line of the part, and a finding shows under its line, folded to its title ("before the change"
+  for a removed line). A point on a file outside its parts shows at the top of the file and lowers its
+  score; a fix the reviewers did not accept shows where they say the problem still is, with what still
+  fails. A point opened from
   the Review shows its problem and its fix, with Previous and Next to go through the others. The lens ("All criteria" or one criterion)
   chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
   unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden (a line says how
@@ -239,8 +243,9 @@ takes any id.
   per criterion, the problems it found, and a score per manifest item. A problem gives its file,
   its lines and the version they count in (the head, or the base for removed code), and a score
   from 0 to 9. A fix it does not accept gives where the problem still is. `lr submit` refuses a
-  result that misses a criterion, an item or a verdict, or names a file the commit does not hold,
-  and says what is wrong.
+  result that misses a criterion, an item or a verdict, has a finding it cannot read, or names a
+  file the commit of its lines does not hold (a renamed file goes by its name in that commit), and
+  says what is wrong.
 - Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
   page, which shows them under each verification.
 - When several agents score the same criterion, the lowest score counts.

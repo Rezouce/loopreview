@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, unclearIn } from "./manifest.ts";
+import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, requestText, unclearIn } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -21,12 +21,12 @@ import {
   type VerificationRun,
   type Requirement,
   type Place,
+  LINE_VERSIONS,
 } from "./model.ts";
-import { diffPath, partAt } from "./parts.ts";
+import { citedPath, partAt, whereAt } from "./parts.ts";
 import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
-const LINE_VERSIONS = ["base", "head"] as const;
 
 /** The JSON schema of an agent's answer. Strict: every property required, nulls instead of optional fields. */
 export function resultSchema(criteria: CriterionId[]) {
@@ -146,7 +146,7 @@ export function renderResponses(responses: OwnerResponse[]): string {
     .map((r) => {
       const p = r.point;
       return [
-        `- ${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${p.where})`,
+        `- ${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${whereAt(p)})`,
         ...(p.detail ? [`  The point: ${cut(p.detail, DETAIL_MAX)}`] : []),
         `  Open because: ${WHY_OPEN[r.reason]}.`,
         ...(r.objection ? [`  What the reviewers answered last:${block(cut(r.objection, DETAIL_MAX))}`] : []),
@@ -156,7 +156,7 @@ export function renderResponses(responses: OwnerResponse[]): string {
     .join("\n");
 }
 
-export const renderSettledPoints = (settled: SettledPoint[]) => settled.map((s) => `- [${s.point.criterion}] ${s.point.title} (${s.point.where})`).join("\n");
+export const renderSettledPoints = (settled: SettledPoint[]) => settled.map((s) => `- [${s.point.criterion}] ${s.point.title} (${whereAt(s.point)})`).join("\n");
 
 export interface PromptOptions {
   /** Where the manifest's files are stored. */
@@ -358,6 +358,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
   const ran = carried.map((c) => `- verification:${c.verification}: passed${c.output ? `\n  Output: ${c.output}` : ""}${c.media.length ? `\n  Screenshots: ${c.media.map(at).join(", ")}` : ""}`);
   return [
     introSection(spec, checkout, true),
+    intentSection(spec),
     manifestSection(m, filesDir),
     openPointsSection(mine),
     settledSection((spec.settled ?? []).filter((s) => s.point.criterion === ACCEPTANCE)),
@@ -392,6 +393,13 @@ Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
   ].join("").trimEnd() + "\n";
 }
 
+/** What the change is for, as given to lr prepare: shown unless the manifest's request says the same. */
+function intentSection(spec: EvaluationSpec): string {
+  const intent = spec.intent.trim();
+  if (spec.manifest && (!intent || intent === requestText(spec.manifest.request))) return "";
+  return section("What the change is supposed to do", intent || "(not stated: infer it from the commits and the code)");
+}
+
 /** The prompt of one reviewer: no diff, no history, and no other agent's points. */
 export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions = {}): string {
   if (agent.criteria.includes(ACCEPTANCE)) return buildAcceptancePrompt(spec, agent, files, opts);
@@ -404,7 +412,8 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
   const mine = (spec.responses ?? []).filter((r) => agent.criteria.includes(r.point.criterion));
   return [
     introSection(spec, checkout),
-    m ? manifestSection(m, filesDir) : section("What the change is supposed to do", spec.intent.trim() || "(not stated: infer it from the commits and the code)"),
+    intentSection(spec),
+    manifestSection(m, filesDir),
     criteriaSection(crits, others),
     openPointsSection(mine),
     settledSection((spec.settled ?? []).filter((s) => agent.criteria.includes(s.point.criterion))),
@@ -630,6 +639,7 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
       const why = unplain(v.note, NOTE_MAX);
       if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
       if (v.place?.lineStart && !v.place.path) out.push(`the ${c} verdict on ${v.finding} gives lines but no file: give its file`);
+      if (v.place?.lineStart && !v.place.version) out.push(`the ${c} verdict on ${v.finding} gives lines but not their version: say base or head`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
     const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `deviation:${id}`));
@@ -676,7 +686,7 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
   });
 }
 
-/** Reads an agent's answer, keeping what fits the schema and the agent's criteria; `checkout` is where its absolute paths start. */
+/** `checkout` is where the agent's absolute paths start. */
 export function parseResult(raw: unknown, files: EvalFile[], criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[], responses: OwnerResponse[] = [], checkout = ""): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
@@ -685,10 +695,10 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
   const reviewsCode = criteria.some((c) => c !== ACCEPTANCE);
   if (reviewsCode && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
   const placeOf = (x: Record<string, unknown>): Place => {
-    const path = str(x.file) ? diffPath(str(x.file), files, checkout) : null;
     const lineStart = int(x.line_start ?? x.lineStart);
     const lineEnd = lineStart === null ? null : Math.max(lineStart, int(x.line_end ?? x.lineEnd) ?? lineStart);
     const version = lineStart === null ? null : (LINE_VERSIONS.find((v) => v === str(x.version)) ?? null);
+    const path = str(x.file) ? citedPath(str(x.file), files, checkout, version) : null;
     return { path, lineStart, lineEnd, version };
   };
 
@@ -696,9 +706,18 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
     const score = clampScore(s.score);
     return isCrit(s.criterion) && score !== null ? [{ criterion: s.criterion, score, summary: str(s.summary) }] : [];
   });
+  const malformed = arr(r.findings).flatMap((f, i) => {
+    const what = [
+      !(isCrit(f.criterion) && f.criterion !== ACCEPTANCE) && `criterion ${JSON.stringify(f.criterion)} is none of yours (${criteria.filter((c) => c !== ACCEPTANCE).join(", ")})`,
+      clampScore(f.score) === null && "its score is no number",
+      !str(f.title) && "it has no title",
+    ].filter(Boolean);
+    return what.length ? [`finding ${i + 1}: ${what.join(", ")}`] : [];
+  });
+  if (malformed.length) throw new Error(`Some findings cannot be read:\n${malformed.map((m) => `- ${m}`).join("\n")}`);
   const findings: Finding[] = arr(r.findings).flatMap((f) => {
     const score = clampScore(f.score);
-    if (!isCrit(f.criterion) || f.criterion === ACCEPTANCE || score === null || !str(f.title)) return [];
+    if (!isCrit(f.criterion) || score === null) return [];
     const place = placeOf(f);
     return [
       {
@@ -726,7 +745,7 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
     const verdict = (VERDICTS[resp.status] as readonly string[]).includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
     const place = placeOf(v);
-    const stillThere = verdict === "not_fixed" && place.path ? { place: { ...place, part: partAt(files, place) } } : {};
+    const stillThere = verdict === "not_fixed" && (place.path || place.lineStart !== null) ? { place: { ...place, part: partAt(files, place) } } : {};
     verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...stillThere });
   }
   // The runs of the verifications: Acceptance's only, of the verifications the manifest has.

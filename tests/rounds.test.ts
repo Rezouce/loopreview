@@ -36,7 +36,7 @@ describe("rounds", () => {
 
     const second = round([{ finding: found, status: "disputed", text: "Doubling is the task." }]);
     expect(second.previous).toBe(first.id);
-    expect(second.responses).toMatchObject([{ finding: found, status: "disputed", contest: "C1", reason: "finding", point: { title: "Wrong factor", where: `src/a.ts:4 at ${first.headSha.slice(0, 10)}` } }]);
+    expect(second.responses).toMatchObject([{ finding: found, status: "disputed", contest: "C1", reason: "finding", point: { title: "Wrong factor", where: "src/a.ts:4", commit: first.headSha } }]);
 
     // Its reviewer judges the response, and cannot hand in without a verdict.
     const [r] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
@@ -182,11 +182,10 @@ describe("rounds", () => {
       ["C3"],
     );
     expect(fourth.settled).toMatchObject([{ evaluation: third.id, contest: "C3", point: { id: found } }]);
-    // Only the reviewer of its criterion is told not to raise it again.
-    const [a4, r4] = evals.brief(fourth.id, (a) => `lr submit ${fourth.id} ${a}`).map((b) => readFileSync(b.prompt, "utf8"));
-    expect(r4).toContain("## Points closed for good");
-    expect(r4).toContain("- [bugs] Wrong factor (src/a.ts:4");
-    expect(a4).not.toContain("## Points closed for good");
+    const [acceptancePrompt, bugsPrompt] = evals.brief(fourth.id, (a) => `lr submit ${fourth.id} ${a}`).map((b) => readFileSync(b.prompt, "utf8"));
+    expect(bugsPrompt).toContain("## Points closed for good");
+    expect(bugsPrompt).toContain("- [bugs] Wrong factor (src/a.ts:4");
+    expect(acceptancePrompt).not.toContain("## Points closed for good");
     expect(() => round([], [], ["C9"])).toThrow(/has no contestation C9/);
     // Accepted by the user, a contestation of Acceptance's point needs no answer in the next round either.
     const contests = third.responses!.flatMap((r) => (r.contest ? [r.contest] : []));
@@ -231,7 +230,7 @@ describe("rounds", () => {
       [2, found, "fixed", ["fixed"]],
       [2, "coverage:request", "fixed", ["fixed"]],
     ]);
-    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", where: expect.stringMatching(/^src\/a\.ts:4 at [0-9a-f]{10}$/) });
+    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", where: "src/a.ts:4", commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
 
     const out = await show(third.id);
     expect(out).toContain("\nFixed over the rounds, newest first:\n");

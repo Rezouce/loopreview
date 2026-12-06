@@ -9,17 +9,18 @@ import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, DiffLine, Evaluation, Finding, FixedPoint, OwnerResponse, Part, VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import type { FindingRef, Note } from "../src/core/scores.ts";
+import type { CriterionScore, FindingRef } from "../src/core/scores.ts";
 
 const add = (n: number, text = `zz${n}`): DiffLine => ({ t: "+", o: null, n, text });
 
 describe("the Code tab", () => {
   const part = (id: string, from: number): Part => ({ id, path: "a.ts", lines: [from, from + 1, from + 2].map((n) => add(n)) });
-  const note = (score: number): Note => ({ agent: "a1", criterion: "bugs", score, note: score < 10 ? `note ${score}` : "" });
+  const criterionScore = (score: number): CriterionScore => ({ agent: "a1", criterion: "bugs", score });
   const scored = (parts: [Part, number][]): Scored => ({
     file: { path: "a.ts", oldPath: "a.ts", status: "modified", additions: 9, deletions: 0, skipped: null, parts: parts.map(([p]) => p) },
     index: 0,
-    parts: parts.map(([p, s]) => ({ part: p, score: s, notes: [note(s)] })),
+    parts: parts.map(([p, s]) => ({ part: p, score: s, scores: [criterionScore(s)] })),
+    points: [],
     score: Math.min(...parts.map(([, s]) => s)),
   });
   const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", path: "a.ts", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, version: "head", title: "T", detail: "", fix: "", ...over });
@@ -169,10 +170,10 @@ describe("the Review tab", () => {
 
   it("moves from one point to the next in the order of the Review tab, counted as the Review tab counts them", () => {
     const e = evaluation([{ score: 4 }, { score: 2 }, { score: 3, part: null }, { score: 6 }, { score: 9 }]);
-    expect(focusOf(e, "2.a1.2", new Set())).toEqual({ id: "2.a1.2", place: "1 of 4 to fix", prev: null, next: "2.a1.1" });
-    expect(focusOf(e, "2.a1.1", new Set())).toMatchObject({ place: "3 of 4 to fix", prev: "2.a1.2", next: "2.a1.4" });
-    expect(focusOf(e, "2.a1.4", new Set())).toMatchObject({ place: "4 of 4 to fix", prev: "2.a1.1", next: null });
-    expect(focusOf(e, "2.a1.5", new Set())).toMatchObject({ place: "1 of 1 minor" });
+    expect(focusOf(e, "2.a1.2", [])).toEqual({ id: "2.a1.2", place: "1 of 4 to fix", prev: null, next: "2.a1.1" });
+    expect(focusOf(e, "2.a1.1", [])).toMatchObject({ place: "3 of 4 to fix", prev: "2.a1.2", next: "2.a1.4" });
+    expect(focusOf(e, "2.a1.4", [])).toMatchObject({ place: "4 of 4 to fix", prev: "2.a1.1", next: null });
+    expect(focusOf(e, "2.a1.5", [])).toMatchObject({ place: "1 of 1 minor" });
   });
 });
 
