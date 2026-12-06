@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, type Agent, type EvalFile, type Evaluation, type Part } from "../src/core/model.ts";
-import { ALL_CRITERIA, codePoints, findings, lineScore, overall, partScores, partScore, pointsByPart, scoreHue, evalStatus } from "../src/core/scores.ts";
+import { ALL_CRITERIA, codePoints, findings, lineScore, overall, partScores, partScore, placePoints, scoreHue, evalStatus } from "../src/core/scores.ts";
 
 const agent = (over: Partial<Agent>): Agent => ({
   id: "a1",
@@ -17,7 +17,7 @@ const evaluation = (agents: Agent[]): Evaluation => ({ id: 1, base: "main", head
 
 const part: Part = { id: "P1", path: "a", lines: [{ t: "+", o: null, n: 4, text: "x" }, { t: "+", o: null, n: 5, text: "y" }] };
 const files: EvalFile[] = [{ path: "a", oldPath: "a", status: "modified", additions: 2, deletions: 0, skipped: null, parts: [part] }];
-const scoresOf = (e: Evaluation, ids: string[]) => partScores(e, pointsByPart(files, codePoints(e)), ids);
+const scoresOf = (e: Evaluation, ids: string[]) => partScores(e, placePoints(files, codePoints(e)).lowering, ids);
 
 describe("scores", () => {
   const e = evaluation([
@@ -25,12 +25,12 @@ describe("scores", () => {
       result: {
         summary: [{ criterion: "bugs", score: 6, summary: "" }, { criterion: "quality", score: 1, summary: "not asked" }],
         findings: [
-          { path: "a", part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, version: "head", title: "t", detail: "", fix: "" },
-          { path: "a", part: "P1", criterion: "security", score: 9, lineStart: 4, lineEnd: 4, version: "head", title: "s", detail: "", fix: "" },
+          { path: "a", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, version: "head", title: "t", detail: "", fix: "" },
+          { path: "a", criterion: "security", score: 9, lineStart: 4, lineEnd: 4, version: "head", title: "s", detail: "", fix: "" },
         ],
       },
     }),
-    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [{ path: "a", part: "P1", criterion: "bugs", score: 7, lineStart: null, lineEnd: null, version: "head", title: "u", detail: "", fix: "" }] } }),
+    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [{ path: "a", criterion: "bugs", score: 7, lineStart: null, lineEnd: null, version: "head", title: "u", detail: "", fix: "" }] } }),
     agent({ id: "a3", criteria: ["intent"], status: "waiting" }),
   ]);
 
@@ -52,7 +52,7 @@ describe("scores", () => {
       criteria: ["all", "constructor"],
       result: {
         summary: [{ criterion: "all", score: 9, summary: "" }, { criterion: "constructor", score: 5, summary: "" }],
-        findings: [{ path: "a", part: "P1", criterion: "constructor", score: 5, lineStart: 4, lineEnd: 4, version: "head", title: "c", detail: "", fix: "" }],
+        findings: [{ path: "a", criterion: "constructor", score: 5, lineStart: 4, lineEnd: 4, version: "head", title: "c", detail: "", fix: "" }],
       },
     })]);
     expect(overall(custom)).toEqual({ all: 9, constructor: 5 });

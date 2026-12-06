@@ -224,12 +224,7 @@ export interface Place {
 /** The change as a whole. */
 export const NO_PLACE: Place = { path: null, lineStart: null, lineEnd: null, version: null };
 
-/** A place, with the part of the diff that shows it, found by lr; null when its lines fall in none. */
-export interface DiffPlace extends Place {
-  part: string | null;
-}
-
-export interface Finding extends DiffPlace {
+export interface Finding extends Place {
   criterion: CriterionId;
   score: number;
   /** A short title: the problem in a few words. */
@@ -263,7 +258,7 @@ export interface ResponseVerdict {
   verdict: Verdict;
   note: string;
   /** On a fix not accepted, where the problem still is in this round's code, and the part that holds it. */
-  place?: DiffPlace;
+  place?: Place;
 }
 
 /** What an agent returns: its overall view per criterion, and the problems it found. */

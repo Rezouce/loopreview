@@ -82,7 +82,7 @@ describe("the reviewers", () => {
     const done = evals.get(e.id);
     expect(done.agents.map((a) => a.status)).toEqual(["done", "done"]);
     expect(overall(done)).toEqual({ bugs: 2, quality: 10, security: 10 });
-    expect(done.agents[0]!.result!.findings[0]).toMatchObject({ path: "src/a.ts", part: "P1", lineStart: 4 });
+    expect(done.agents[0]!.result!.findings[0]).toMatchObject({ path: "src/a.ts", lineStart: 4 });
     const view = evals.view(e.id);
     expect(view.files.map((f) => [f.path, f.skipped])).toEqual([
       ["package-lock.json", "generated"],

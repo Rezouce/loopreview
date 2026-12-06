@@ -23,7 +23,7 @@ import {
   type Place,
   LINE_VERSIONS,
 } from "./model.ts";
-import { citedPath, partAt, placeWithCommit, pointLine } from "./places.ts";
+import { citedPath, placeWithCommit, pointLine } from "./places.ts";
 
 import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
 
@@ -173,6 +173,8 @@ export interface PromptOptions {
 /** A section of the prompt, left out when it has nothing to say. */
 const section = (title: string, body: string) => (body ? `## ${title}\n\n${body}\n\n` : "");
 
+const DIFF_FLAGS = "--no-ext-diff --no-textconv --submodule=short --ignore-submodules=none";
+
 function introSection(spec: EvaluationSpec, checkout: string, runs = false): string {
   const base = spec.baseSha.slice(0, 10);
   return `You evaluate a code change for a code review.
@@ -180,9 +182,10 @@ function introSection(spec: EvaluationSpec, checkout: string, runs = false): str
 Your own checkout of the head of the change is ${checkout}: run every command there, with a cd
 into it in each, and read its files. The change goes from
 ${spec.base} (${base}) to ${spec.head} (${spec.headSha.slice(0, 10)}). Read it with git
-(\`git diff --no-ext-diff --no-textconv ${base} HEAD\`, \`git log ${base}..HEAD\`, \`git show --no-ext-diff --no-textconv\`) and read any file you need: the callers of
-changed code, the tests, the conventions of the project. Keep \`--no-ext-diff --no-textconv\` on
-every git command that shows a diff: the branch's attributes must not choose a program to run.
+(\`git diff ${DIFF_FLAGS} ${base} HEAD\`, \`git log ${base}..HEAD\`, \`git show ${DIFF_FLAGS}\`) and read any file you need: the callers of
+changed code, the tests, the conventions of the project. Keep \`${DIFF_FLAGS}\` on
+every git command that shows a diff: the branch's attributes must not choose a program to run, and
+no setting may hide a submodule's change.
 
 ${
     runs
@@ -279,7 +282,7 @@ const scoring = (code: boolean) =>
     code
       ? `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is: ${SCALE}
 Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine. Do not lower a score without a concrete reason you can state.
-The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and accepted every fix, and no higher than your worst finding or than the score of a point whose fix you do not accept.`
+The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open point, and no higher than your worst finding or than the score of an open point you keep open (a fix you do not accept, a dispute you disagree with).`
       : `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${SCALE}
 Be calibrated. Do not lower a score without a concrete reason you can state.
 Every score below ${MAX_SCORE} comes with what keeps it from ${MAX_SCORE}, precise enough for the owner to reach ${MAX_SCORE}. lr submit refuses a score below ${MAX_SCORE} without it.`,
@@ -622,12 +625,13 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
     const found = r.findings.filter((x) => x.criterion === c);
-    const refused = (r.verdicts ?? []).filter((v) => v.criterion === c && v.verdict === "not_fixed").flatMap((v) => responses.find((x) => x.finding === v.finding)?.point ?? []);
-    const problems = [...found, ...refused].map((p) => p.score);
+    const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: responses.find((x) => x.finding === v.finding)?.point }));
+    const stillOpen = judged.filter(({ v }) => v.verdict === "not_fixed" || v.verdict === "disagree").flatMap(({ point }) => point ?? []);
+    const problems = [...found, ...stillOpen].map((p) => p.score);
     if (problems.length && c !== ACCEPTANCE) {
       const worst = Math.min(...problems);
       for (const s of r.summary.filter((x) => x.criterion === c && x.score > worst))
-        out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding or refused fix (${worst}): score it no higher than the problems you found allow`);
+        out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding or point you keep open (${worst}): score it no higher than the problems you found allow`);
     }
     for (const f of found) {
       if (f.score > FINDING_MAX) out.push(`the ${c} finding "${f.title}" scores ${MAX_SCORE}: a finding is a problem, scored 0 to ${FINDING_MAX}; drop it when nothing is wrong`);
@@ -640,11 +644,10 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
       const detail = unplain(f.detail, FINDING_DETAIL_MAX);
       if (detail) out.push(`the detail of the ${c} finding "${f.title}" ${detail}`);
     }
-    for (const v of (r.verdicts ?? []).filter((x) => x.criterion === c)) {
+    for (const { v, point } of judged) {
       const why = unplain(v.note, NOTE_MAX);
       if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
       if (v.place) out.push(...placeIssues(v.place, `the ${c} verdict on ${v.finding}`));
-      const point = responses.find((x) => x.finding === v.finding)?.point;
       if (v.verdict === "not_fixed" && !v.place && point?.path)
         out.push(`the ${c} verdict on ${v.finding} does not say where the problem still is: give its file, and its lines and their version`);
     }
@@ -710,8 +713,10 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
   const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
   if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
   const placeOf = (x: Record<string, unknown>): Place => {
-    const lineStart = int(x.line_start ?? x.lineStart);
-    const lineEnd = lineStart === null ? null : Math.max(lineStart, int(x.line_end ?? x.lineEnd) ?? lineStart);
+    let lineStart = int(x.line_start ?? x.lineStart);
+    const end = lineStart === null ? null : (int(x.line_end ?? x.lineEnd) ?? lineStart);
+    const lineEnd = end === null || lineStart === null ? null : Math.max(lineStart, end);
+    if (lineStart !== null && end !== null && end < lineStart) lineStart = end;
     const version = lineStart === null ? null : (LINE_VERSIONS.find((v) => v === str(x.version)) ?? null);
     // A path keeps its spaces: git allows a file name to start or end with one.
     const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file.replace(/^[\r\n]+|[\r\n]+$/g, ""), files, checkout, version) : null;
@@ -735,8 +740,7 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
         score === null && "its score is no number",
         !str(f.title) && "it has no title",
       ].filter((w): w is string => !!w);
-    const place = placeOf(f);
-    return { ...place, part: partAt(files, place), criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) };
+    return { ...placeOf(f), criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) };
   };
   (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
     const read = readFinding(x);
@@ -758,7 +762,7 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
     const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
     const place = placeOf(v);
-    const stillThere = verdict === "not_fixed" && (place.path || place.lineStart !== null) ? { place: { ...place, part: partAt(files, place) } } : {};
+    const stillThere = verdict === "not_fixed" && (place.path || place.lineStart !== null) ? { place } : {};
     verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...stillThere });
   }
   // The runs of the verifications: Acceptance's only, of the verifications the manifest has.

@@ -170,7 +170,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 - **Code**: the diff as in a pull request. Each part sits on a background coloured by its score
   (its worst point: a finding, or a fix the reviewers did not accept, with its score of the round
   before; 10 when nothing lowers it), with its scores per criterion. A point whose lines span the
-  changed lines of several parts lowers each of them, and shows in the first;
+  changed lines of several parts lowers each of them and shows in the first; the others show its
+  title, with a link to it;
   changed lines take the colour of the findings that point at them, the others that of the findings on
   no line of the part, and a finding shows under its line, folded to its title ("before the change"
   for a removed line). A point on a file outside its parts shows at the top of the file and lowers its

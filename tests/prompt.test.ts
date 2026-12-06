@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { partAt } from "../src/core/places.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderSettledPoints, resultSchema } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA, weakAgent, type EvalFile, type Manifest, type OwnerResponse, type Requirement } from "../src/core/model.ts";
 
@@ -34,7 +35,7 @@ describe("buildPrompt", () => {
     expect(p).toContain("`title`: the problem in a few plain words, eight at most");
     expect(p).toContain("`fix`: what to do instead, in one sentence");
     // The branch's attributes must not pick a diff program for the reviewer.
-    expect(p).toContain(`git diff --no-ext-diff --no-textconv ${"a".repeat(10)} HEAD`);
+    expect(p).toContain(`git diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=none ${"a".repeat(10)} HEAD`);
     expect(p).toContain("Write everything in English, plainly.");
   });
 
@@ -216,8 +217,8 @@ describe("parseResult", () => {
     );
     expect(r.summary).toEqual([{ criterion: "bugs", score: 10, summary: "ok" }]);
     expect(r).not.toHaveProperty("parts");
-    expect(r.findings.map((f) => [f.path, f.part, f.lineStart, f.lineEnd, f.version])).toEqual([
-      ["src/a.ts", "P1", 3, 3, "head"],
+    expect(r.findings.map((f) => [f.path, partAt(diff, f), f.lineStart, f.lineEnd, f.version])).toEqual([
+      ["src/a.ts", "P1", 1, 3, "head"],
       [null, null, null, null, null],
       ["src/a.ts", "P2", 41, 41, "base"],
       ["README.md", null, 3, 3, "head"],
@@ -225,7 +226,8 @@ describe("parseResult", () => {
       ["src/new.ts", "P3", 7, 7, "head"],
       ["src/a.ts", null, 41, 41, "head"],
     ]);
-    expect(r.findings[0]).toEqual({ path: "src/a.ts", part: "P1", criterion: "bugs", score: 2, lineStart: 3, lineEnd: 3, version: "head", title: "Bad", detail: "d", fix: "Do it right." });
+    // A range given end first is read the right way round.
+    expect(r.findings[0]).toEqual({ path: "src/a.ts", criterion: "bugs", score: 2, lineStart: 1, lineEnd: 3, version: "head", title: "Bad", detail: "d", fix: "Do it right." });
   });
 
   it("keeps the spaces a file name starts with", () => {
@@ -286,21 +288,31 @@ describe("resultIssues", () => {
   });
 
   it("takes a minor finding scored 9, and refuses a summary scored above the worst finding of its criterion", () => {
-    const finding = { path: "src/a.ts", part: "P1", criterion: "bugs", score: 9, lineStart: 1, lineEnd: 1, version: "head" as const, title: "Loose name", detail: "The name is vague.", fix: "Name it total." };
+    const finding = { path: "src/a.ts", criterion: "bugs", score: 9, lineStart: 1, lineEnd: 1, version: "head" as const, title: "Loose name", detail: "The name is vague.", fix: "Name it total." };
     const result = (summary: number, scores: number[]) => ({ summary: [{ criterion: "bugs", score: summary, summary: "Some names are vague." }], findings: scores.map((score) => ({ ...finding, score })), context: [], verdicts: [] });
     expect(resultIssues(result(9, [9]), ["bugs"])).toEqual([]);
     expect(resultIssues(result(10, []), ["bugs"])).toEqual([]);
     expect(resultIssues(result(3, [9, 3]), ["bugs"])).toEqual([]);
-    expect(resultIssues(result(4, [9, 3]), ["bugs"])).toEqual(["the bugs summary scores 4, above your worst bugs finding or refused fix (3): score it no higher than the problems you found allow"]);
+    const above = (s: number, worst: number) => `the bugs summary scores ${s}, above your worst bugs finding or point you keep open (${worst}): score it no higher than the problems you found allow`;
+    expect(resultIssues(result(4, [9, 3]), ["bugs"])).toEqual([above(4, 3)]);
+    // Just above the cap, with one finding alone and with a less severe one beside it.
+    expect(resultIssues(result(4, [3]), ["bugs"])).toEqual([above(4, 3)]);
+    expect(resultIssues(result(10, [9]), ["bugs"])).toEqual([above(10, 9)]);
+    expect(resultIssues(result(8, [7, 8]), ["bugs"])).toEqual([above(8, 7)]);
   });
 
-  it("refuses a summary scored above a point whose fix the reviewer refuses", () => {
+  it("refuses a summary scored above a point the reviewer keeps open: a refused fix or a dispute they disagree with", () => {
     const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "Wrong total", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
     const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
-    const place = { path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const, part: "P1" };
+    const place = { path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
     const result = (summary: number) => ({ summary: [{ criterion: "bugs", score: summary, summary: "The total is still wrong." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed" as const, note: "Still adds the tax twice.", place }] });
     expect(resultIssues(result(4), ["bugs"], null, [], responses)).toEqual([]);
-    expect(resultIssues(result(10), ["bugs"], null, [], responses)).toEqual(["the bugs summary scores 10, above your worst bugs finding or refused fix (4): score it no higher than the problems you found allow"]);
+    const above = "the bugs summary scores 10, above your worst bugs finding or point you keep open (4): score it no higher than the problems you found allow";
+    expect(resultIssues(result(10), ["bugs"], null, [], responses)).toEqual([above]);
+    const disputed: OwnerResponse[] = [{ ...responses[0]!, status: "disputed", text: "The tax is added once." }];
+    const disagree = (summary: number, verdict: "disagree" | "agree") => ({ ...result(summary), verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict, note: "It is added twice." }] });
+    expect(resultIssues(disagree(10, "disagree"), ["bugs"], null, [], disputed)).toEqual([above]);
+    expect(resultIssues(disagree(10, "agree"), ["bugs"], null, [], disputed)).toEqual([]);
   });
 
   it("takes a refusal with no place on a point of the whole change, and asks one for a point in the code", () => {

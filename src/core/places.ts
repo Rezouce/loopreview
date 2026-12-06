@@ -18,10 +18,12 @@ const existsIn = (f: EvalFile, version: LineVersion): boolean => (version === "b
  * gets the name of that version. With no version, its name in the head.
  */
 export function citedPath(file: string, files: EvalFile[], checkout: string, version: LineVersion | null): string {
+  const as = version ?? "head";
+  const exact = file.replace(/^(\.\/)+/, "");
+  if (files.some((f) => listedName(f, as) === exact)) return exact;
   const root = toSlashes(checkout).replace(/\/+$/, "");
   let path = toSlashes(file).replace(/^(\.\/)+/, "");
   if (root && path.toLowerCase().startsWith(`${root.toLowerCase()}/`)) path = path.slice(root.length + 1);
-  const as = version ?? "head";
   if (files.some((f) => listedName(f, as) === path)) return path;
   const other = files.find((f) => listedName(f, as === "base" ? "head" : "base") === path);
   return other ? listedName(other, as) : path;
@@ -38,14 +40,20 @@ export function fileOf(files: EvalFile[], place: Place): EvalFile | undefined {
   return named.find((f) => existsIn(f, version)) ?? named[0];
 }
 
+/** Whether a place's lines hold this line of the diff, counted in the version they give. */
+export function placeCovers(place: Place, line: DiffLine): boolean {
+  if (place.lineStart === null || !place.version) return false;
+  const at = lineNumberIn(line, place.version);
+  return at !== null && at >= place.lineStart && at <= (place.lineEnd ?? place.lineStart);
+}
+
 /** The parts a place lowers: those that change a line of its range, else the one whose lines cover it. */
 export function partsAt(files: EvalFile[], place: Place): string[] {
   const file = fileOf(files, place);
   if (!file || place.lineStart === null || !place.version) return [];
   const { lineStart: start, version } = place;
   const end = place.lineEnd ?? start;
-  const inRange = (n: number | null) => n !== null && n >= start && n <= end;
-  const changingParts = file.parts.filter((p) => p.lines.some((l) => changed(l) && inRange(lineNumberIn(l, version))));
+  const changingParts = file.parts.filter((p) => p.lines.some((l) => changed(l) && placeCovers(place, l)));
   if (changingParts.length) return changingParts.map((p) => p.id);
   const coveringPart = file.parts.find((p) => {
     const at = p.lines.map((l) => lineNumberIn(l, version)).filter((n): n is number => n !== null);
@@ -54,7 +62,7 @@ export function partsAt(files: EvalFile[], place: Place): string[] {
   return coveringPart ? [coveringPart.id] : [];
 }
 
-/** The part that shows a place's finding: the first it lowers. */
+/** The part that shows a place's point: the first it lowers. */
 export const partAt = (files: EvalFile[], place: Place): string | null => partsAt(files, place)[0] ?? null;
 
 export const versionNote = (version: LineVersion | null) => (version === "base" ? " before the change" : "");

@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { EvalFile, Evaluation, EvaluationView, Finding, OwnerResponse, ResponseVerdict } from "../src/core/model.ts";
-import { citedPath, partAt, placeText, placeWithCommit } from "../src/core/places.ts";
+import { citedPath, partAt, partsAt, placeText, placeWithCommit } from "../src/core/places.ts";
 import type { PageData } from "../src/core/page.ts";
-import { ALL_CRITERIA, codePoints, partBackground, partScore, partScores, pointsByPart, reviewPoints, type Lens } from "../src/core/scores.ts";
+import { ALL_CRITERIA, codePoints, partBackground, partScore, partScores, placePoints, reviewPoints, type Lens } from "../src/core/scores.ts";
 import { fileHTML, findingBox, focusOf, openFinding, renderCode, type CodeOptions } from "../web/code.ts";
 import { pointRow, renderReview, reviewHTML } from "../web/review.ts";
 import { scoreVar } from "../web/util.ts";
@@ -61,6 +61,12 @@ describe("a place", () => {
     expect(citedPath("src/old.ts", [...files, reusedName], "", "head")).toBe("src/old.ts");
   });
 
+  it("keeps a path the diff lists as it is, a backslash in its name included", () => {
+    const backslashed: EvalFile = { path: "src\\a.ts", oldPath: "src\\a.ts", status: "added", additions: 1, deletions: 0, skipped: null, parts: [] };
+    expect(citedPath("src\\a.ts", [...files, backslashed], "", "head")).toBe("src\\a.ts");
+    expect(citedPath("src\\a.ts", files, "", "head")).toBe("src/a.ts");
+  });
+
   it("is on the entry its version has, when the diff lists its path twice", () => {
     const link: EvalFile = { path: "bin/run", oldPath: "bin/run", status: "deleted", additions: 0, deletions: 1, skipped: "deleted", parts: [{ id: "L1", path: "bin/run", lines: [{ t: "-", o: 1, n: null, text: "target" }] }] };
     const script: EvalFile = { path: "bin/run", oldPath: "bin/run", status: "added", additions: 1, deletions: 0, skipped: null, parts: [{ id: "S1", path: "bin/run", lines: [{ t: "+", o: null, n: 1, text: "echo" }] }] };
@@ -92,7 +98,7 @@ const response = (finding: string, score = 3): OwnerResponse => ({
 });
 
 function evaluationWithBugsReview(found: Partial<Finding>[], responses: OwnerResponse[] = [], verdicts: ResponseVerdict[] = []): Evaluation {
-  const findings: Finding[] = found.map((x) => ({ path: "src/a.ts", part: "P1", criterion: "bugs", score: 5, lineStart: 11, lineEnd: 11, version: "head", title: "T", detail: "", fix: "", ...x }));
+  const findings: Finding[] = found.map((x) => ({ path: "src/a.ts", criterion: "bugs", score: 5, lineStart: 11, lineEnd: 11, version: "head", title: "T", detail: "", fix: "", ...x }));
   return {
     id: 2, base: "main", head: "feature", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", criteria: [], responses,
     agents: [{ id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", submittedAt: "", result: { summary: [{ criterion: "bugs", score: 5, summary: "" }], findings, context: [], verdicts } }],
@@ -100,12 +106,12 @@ function evaluationWithBugsReview(found: Partial<Finding>[], responses: OwnerRes
 }
 
 const notFixed = (finding: string, place: Partial<ResponseVerdict["place"]> = {}): ResponseVerdict => ({
-  finding, criterion: "bugs", verdict: "not_fixed", note: "Still wrong.", place: { path: "src/a.ts", lineStart: 11, lineEnd: 11, version: "head", part: "P1", ...place },
+  finding, criterion: "bugs", verdict: "not_fixed", note: "Still wrong.", place: { path: "src/a.ts", lineStart: 11, lineEnd: 11, version: "head", ...place },
 });
 
 const view = (e: Evaluation, more: EvalFile[] = []): EvaluationView => ({ evaluation: e, files: [...files, ...more], commits: [], earlier: [], fixed: [] });
 const scored = (e: Evaluation, lens: Lens = ALL_CRITERIA, more: EvalFile[] = []) => scoreFiles(view(e, more), lens, codePoints(e));
-const partScoreOf = (e: Evaluation, id: string) => partScore(partScores(e, pointsByPart(files, codePoints(e)), [id]).get(id), ALL_CRITERIA);
+const partScoreOf = (e: Evaluation, id: string) => partScore(partScores(e, placePoints(files, codePoints(e)).lowering, [id]).get(id), ALL_CRITERIA);
 const deleted: EvalFile = { path: "gone.ts", oldPath: "gone.ts", status: "deleted", additions: 0, deletions: 1, skipped: "deleted", parts: [] };
 const code = (app: HTMLElement, data: PageData) => renderCode(app, data, null);
 
@@ -144,8 +150,14 @@ describe("the scores", () => {
     expect(html).toContain(`class="ln add scored" style="${scoreVar(3)}"><span class="no"></span><span class="no">20</span>`);
   });
 
+  it("say in the other parts a refused fix spans that its fix is not accepted", () => {
+    const e = evaluationWithBugsReview([], [response("1.a1.1")], [notFixed("1.a1.1", { lineStart: 11, lineEnd: 20 })]);
+    const html = fileHTML(scored(e)[0]!, options, ["bugs"], new Set());
+    expect(html.slice(html.indexOf('id="part-P2"'))).toMatch(/<a class="finding finding-ref"[^>]*>.*Refused.*fix not accepted/s);
+  });
+
   it("lower a file by a point on it outside its parts, under the lens of its criterion", () => {
-    const e = evaluationWithBugsReview([{ part: null, lineStart: 90, lineEnd: 92, score: 3 }]);
+    const e = evaluationWithBugsReview([{ lineStart: 90, lineEnd: 92, score: 3 }]);
     expect(scored(e)[0]).toMatchObject({ score: 3, parts: [{ score: 10 }, { score: 10 }] });
     expect(scored(e, "security")[0]!.score).toBeNull();
   });
@@ -162,7 +174,7 @@ describe("the scores", () => {
 
 describe("the page", () => {
   it("shows a point on a file outside its parts at the top of that file, and links to it from the Review tab", () => {
-    const e = evaluationWithBugsReview([{ part: null, lineStart: 90, lineEnd: 92, score: 3, title: "Far away" }]);
+    const e = evaluationWithBugsReview([{ lineStart: 90, lineEnd: 92, score: 3, title: "Far away" }]);
     const html = fileHTML(scored(e)[0]!, options, ["bugs"], new Set());
     expect(html).toMatch(/class="part-f file-f">.*Far away/s);
     expect(html.indexOf("Far away")).toBeLessThan(html.indexOf('id="part-P1"'));
@@ -170,12 +182,12 @@ describe("the page", () => {
   });
 
   it("shows a point on removed lines of a renamed file at the top of the file the diff names", () => {
-    const e = evaluationWithBugsReview([{ path: "src/old.ts", part: null, lineStart: 40, lineEnd: 40, version: "base", title: "Old code" }]);
+    const e = evaluationWithBugsReview([{ path: "src/old.ts", lineStart: 40, lineEnd: 40, version: "base", title: "Old code" }]);
     expect(scored(e)[1]!.fileLevelPoints.map((p) => p.title)).toEqual(["Old code"]);
   });
 
   it("gives a point on a file the diff does not hold its path and lines, with no link", () => {
-    const [p] = codePoints(evaluationWithBugsReview([{ path: "README.md", part: null, lineStart: 3, lineEnd: 5, score: 3, title: "Stale doc" }]));
+    const [p] = codePoints(evaluationWithBugsReview([{ path: "README.md", lineStart: 3, lineEnd: 5, score: 3, title: "Stale doc" }]));
     const row = pointRow(p!, files);
     expect(row).toContain("README.md:3-5");
     expect(row).not.toContain('href="#finding/');
@@ -205,7 +217,7 @@ describe("the page", () => {
   });
 
   it("links from the Review tab to a point on a whole file, and goes through it with Previous and Next", () => {
-    const e = evaluationWithBugsReview([{ score: 2, title: "First" }, { part: null, lineStart: null, lineEnd: null, version: null, score: 3, title: "Whole file" }, { score: 4, title: "Last" }]);
+    const e = evaluationWithBugsReview([{ score: 2, title: "First" }, { lineStart: null, lineEnd: null, version: null, score: 3, title: "Whole file" }, { score: 4, title: "Last" }]);
     const html = reviewHTML(e, { minor: false, contested: false, fixed: false }, [], files);
     expect(html).toContain('href="#finding/2.a1.2"');
     expect(focusOf(e, "2.a1.1", files)).toMatchObject({ next: "2.a1.2" });
@@ -222,13 +234,13 @@ describe("the page", () => {
   });
 
   it("leads from the Review tab to the points the page cannot show in a part, in the lists to fix and minor", () => {
-    const e = evaluationWithBugsReview([{ part: null, lineStart: null, lineEnd: null, version: null, score: 3, title: "Whole file" }, { part: null, lineStart: null, lineEnd: null, version: null, score: 9, title: "Minor on the file" }]);
+    const e = evaluationWithBugsReview([{ lineStart: null, lineEnd: null, version: null, score: 3, title: "Whole file" }, { lineStart: null, lineEnd: null, version: null, score: 9, title: "Minor on the file" }]);
     expect(rendered(renderReview, e).innerHTML).toContain('href="#finding/2.a1.1"');
     expect(reviewHTML(e, { minor: true, contested: false, fixed: false }, [], files)).toContain('href="#finding/2.a1.2"');
   });
 
   it("says where a refused fix still is, on a file outside the change", () => {
-    const e = evaluationWithBugsReview([], [response("1.a1.1")], [notFixed("1.a1.1", { path: "README.md", lineStart: 3, lineEnd: 3, part: null })]);
+    const e = evaluationWithBugsReview([], [response("1.a1.1")], [notFixed("1.a1.1", { path: "README.md", lineStart: 3, lineEnd: 3 })]);
     const row = pointRow(reviewPoints(e).toFix[0]!, files);
     expect(row).toContain(">Still at</span><div>README.md:3</div>");
     expect(row).not.toContain('href="#finding/');
@@ -239,13 +251,13 @@ describe("the page", () => {
     const one = evaluationWithBugsReview([], [response("1.a1.1")], [silent]);
     const a2 = { ...one.agents[0]!, id: "a2", result: { ...one.agents[0]!.result!, verdicts: [notFixed("1.a1.1", { lineStart: 20, lineEnd: 20 })] } };
     const e = { ...one, agents: [...one.agents, a2] };
-    expect(codePoints(e)).toMatchObject([{ id: "1.a1.1", agent: "a2", lineStart: 20, part: "P1" }]);
+    expect(codePoints(e)).toMatchObject([{ id: "1.a1.1", agent: "a2", lineStart: 20 }]);
   });
 
   it("shows a deleted file a point lowers, with its score, and its points under the lens", () => {
     const e = evaluationWithBugsReview([
-      { path: "gone.ts", part: null, lineStart: 1, lineEnd: 1, version: "base", score: 4, title: "In a deleted file" },
-      { path: "gone.ts", part: null, lineStart: null, lineEnd: null, version: null, score: 6, title: "Other criterion", criterion: "security" },
+      { path: "gone.ts", lineStart: 1, lineEnd: 1, version: "base", score: 4, title: "In a deleted file" },
+      { path: "gone.ts", lineStart: null, lineEnd: null, version: null, score: 6, title: "Other criterion", criterion: "security" },
     ]);
     e.agents[0]!.criteria = ["bugs", "security"];
     e.agents[0]!.result!.summary.push({ criterion: "security", score: 6, summary: "" });
@@ -261,12 +273,12 @@ describe("the page", () => {
 
   it("counts the deleted files it hides, not one a point lowers", () => {
     const quiet: EvalFile = { ...deleted, path: "quiet.ts", oldPath: "quiet.ts" };
-    const e = evaluationWithBugsReview([{ path: "gone.ts", part: null, lineStart: null, lineEnd: null, version: null, title: "In a deleted file" }]);
+    const e = evaluationWithBugsReview([{ path: "gone.ts", lineStart: null, lineEnd: null, version: null, title: "In a deleted file" }]);
     expect(rendered(code, e, [deleted, quiet]).innerHTML).toContain("1 deleted or generated file hidden.");
   });
 
   it("opens the file of the point the reader chose, even one the reader's settings hide", () => {
-    const e = evaluationWithBugsReview([{ part: null, lineStart: 90, lineEnd: 90, score: 9, title: "Minor here" }]);
+    const e = evaluationWithBugsReview([{ lineStart: 90, lineEnd: 90, score: 9, title: "Minor here" }]);
     const settings = { weakOnly: "1", weakAt: "8" };
     expect(rendered(code, e, [], settings).innerHTML).not.toContain('<b class="mono path">src/a.ts</b>');
     const opened = rendered((app, data) => renderCode(app, data, null, "2.a1.1"), e, [], settings).innerHTML;
@@ -275,7 +287,7 @@ describe("the page", () => {
   });
 
   it("finds the file of the point the reader opened", () => {
-    const e = evaluationWithBugsReview([{ path: "gone.ts", part: null, lineStart: 1, lineEnd: 1, version: "base", title: "In a deleted file" }, { part: null, lineStart: 90, lineEnd: 90, title: "Far away" }]);
+    const e = evaluationWithBugsReview([{ path: "gone.ts", lineStart: 1, lineEnd: 1, version: "base", title: "In a deleted file" }, { lineStart: 90, lineEnd: 90, title: "Far away" }]);
     const v = view(e, [deleted]);
     const [inDeleted, farAway] = codePoints(e);
     expect(openFinding(v, inDeleted!.id)).toMatchObject({ revealPath: "gone.ts", focus: { id: inDeleted!.id } });
@@ -285,7 +297,6 @@ describe("the page", () => {
 });
 
 describe("a reviewer's result", () => {
-  /** A first round on the feature repository, with its reviewer's answer to fill. */
   function firstRound() {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
@@ -323,7 +334,8 @@ describe("a reviewer's result", () => {
     expect(shown).toMatch(/Minor[^]*Minor one \(src\/a\.ts:1\)/);
   });
 
-  it("sends its places to the next round with their commit, and a refusal's place to the round after", async () => {
+  /** A second round whose reviewer refuses both fixes of the first, with the verdict to fill. */
+  function secondRound() {
     const { evals, round, first, finding, submit } = firstRound();
     const e = submit([
       { ...finding, line_start: 3, line_end: 3, title: "Unchanged line" },
@@ -333,27 +345,68 @@ describe("a reviewer's result", () => {
     const second = round(answers("Done."));
     const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     const prompt = readFileSync(r2!.prompt, "utf8");
+    const result2 = fakeResult(prompt, ["bugs"], () => "not_fixed");
+    const verdict = (place: Record<string, unknown> = {}) => ({ ...result2, findings: [], verdicts: result2.verdicts.map((v) => ({ ...v, file: "src/a.ts", line_start: 4, line_end: 4, version: "head", ...place })) });
+    const submit2 = (x: unknown) => evals.submit(second.id, r2!.agent, JSON.stringify(x));
+    return { evals, round, answers, first, e, second, prompt, verdict, submit2 };
+  }
+
+  it("sends its places to the next round with the commit their lines count in", () => {
+    const { e, prompt } = secondRound();
     expect(prompt).toContain(`Unchanged line (src/a.ts:3 at ${e.headSha.slice(0, 10)})`);
     expect(prompt).toContain(`Removed line (src/a.ts:4 before the change at ${e.baseSha.slice(0, 10)})`);
+  });
 
-    const result2 = fakeResult(prompt, ["bugs"], () => "not_fixed");
-    const verdict = (place: Record<string, unknown>) => ({ ...result2, findings: [], verdicts: result2.verdicts.map((v) => ({ ...v, file: "src/a.ts", line_start: 4, line_end: 4, version: "head", ...place })) });
-    const submit2 = (x: unknown) => evals.submit(second.id, r2!.agent, JSON.stringify(x));
+  it("refuses a refused fix that does not say, or cannot say, where the problem still is", () => {
+    const { verdict, submit2 } = secondRound();
     expect(() => submit2(verdict({ file: null }))).toThrow(/gives lines but no file/);
     expect(() => submit2(verdict({ version: null }))).toThrow(/gives lines but not their version/);
     expect(() => submit2(verdict({ file: null, line_start: null, line_end: null, version: null }))).toThrow(/does not say where the problem still is/);
     expect(() => submit2(verdict({ file: "src/nope.ts" }))).toThrow(/the verdict on .* names "src\/nope\.ts", which is no file of the head/);
-    const done = submit2(verdict({}));
+  });
+
+  it("shows in lr show where a refused fix was and where it still is", async () => {
+    const { second, verdict, submit2 } = secondRound();
+    submit2(verdict());
     expect(await show(second.id)).toContain(`Unchanged line (was at src/a.ts:3, still at src/a.ts:4): fix not accepted`);
+  });
+
+  it("sends a refused fix to the round after at the place the refusal gives", () => {
+    const { evals, round, answers, verdict, submit2 } = secondRound();
+    const done = submit2(verdict());
     const third = round(answers("Done again."));
     const [r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
     expect(readFileSync(r3!.prompt, "utf8")).toContain(`Unchanged line (src/a.ts:4 at ${done.headSha.slice(0, 10)})`);
-    const part = codePoints(done)[0]!.part!;
+  });
+
+  it("scores the part where a refused fix still is by that point", () => {
+    const { evals, first, verdict, submit2 } = secondRound();
+    const done = submit2(verdict());
+    const doneFiles = evals.view(done.id).files;
     expect(codePoints(done).map((p) => [p.id, p.lineStart, p.notFixed?.note])).toEqual([
       [`${first.id}.a1.1`, 4, "Judged point 1."],
       [`${first.id}.a1.2`, 4, "Judged point 2."],
     ]);
-    expect(partScore(partScores(done, pointsByPart(evals.view(done.id).files, codePoints(done)), [part]).get(part), ALL_CRITERIA)).toBe(2);
+    const part = partAt(doneFiles, codePoints(done)[0]!)!;
+    expect(partScore(partScores(done, placePoints(doneFiles, codePoints(done)).lowering, [part]).get(part), ALL_CRITERIA)).toBe(2);
+  });
+
+  it("may name a file whose name git escapes in its plain output", () => {
+    repo = makeRepo();
+    repo.write("src/x.ts", "a\n");
+    repo.commit("Base");
+    repo.git("checkout", "-q", "-b", "feature");
+    repo.write("src/\u00e9t\u00e9.ts", "b\n");
+    repo.commit("Add a file with an accented name");
+    const evals = new Evals(repo.dir);
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], createdBy: "me", manifest: MANIFEST });
+    const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
+    const base = fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"]);
+    const finding = { ...base.findings[0]!, file: "src/\u00e9t\u00e9.ts", line_start: 1, line_end: 1, version: "head", title: "Accented" };
+    const done = evals.submit(e.id, r!.agent, JSON.stringify({ ...base, findings: [finding] }));
+    const [f] = done.agents[0]!.result!.findings;
+    expect(f!.path).toBe("src/\u00e9t\u00e9.ts");
+    expect(partAt(evals.view(e.id).files, f!)).not.toBeNull();
   });
 
   it("may name a renamed file in its base, a deleted file with no lines, and a submodule", () => {
@@ -381,7 +434,8 @@ describe("a reviewer's result", () => {
         { ...finding, file: "vendor/sub", line_start: null, line_end: null, version: null, title: "New submodule" },
       ],
     }));
-    expect(done.agents[0]!.result!.findings.map((f) => [f.path, f.version, !!f.part])).toEqual([
+    const diff = evals.view(e.id).files;
+    expect(done.agents[0]!.result!.findings.map((f) => [f.path, f.version, partsAt(diff, f).length > 0])).toEqual([
       ["src/old.ts", "base", true],
       ["gone.ts", null, false],
       ["vendor/sub", null, false],

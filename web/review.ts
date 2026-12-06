@@ -1,5 +1,3 @@
-// The Review tab.
-
 import { RUNNERS, type EvalFile, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, shownInCode, verdicts, type ReviewPoint } from "../src/core/scores.ts";
