@@ -30,6 +30,12 @@ describe("buildPrompt", () => {
     expect(p).toContain("## Your task\n\nHunt for problems in the whole change");
     expect(p).not.toContain("## Your open points");
     expect(p).toContain("Each finding scores 0 to 9");
+    expect(p).toContain("- Your minimum for bugs is 8. Score a finding below 8 only when it meets the bar your guide sets: it blocks the change. Anything else is a nitpick, scored 8 to 9, that the owner may leave. Do not lower a score to be heard.");
+    expect(p).not.toContain("Your minimum for security");
+    expect(p).not.toContain("5–7: a real problem");
+    expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["security", "tests"] }, files)).toContain(
+      "Anything else is a nitpick, scored 7 to 9, that the owner may leave. Do not lower a score to be heard.\n- Your minimum for security is 10: every finding you report on it blocks the change, so report only what meets the bar your guide sets.",
+    );
     expect(p).toContain("Code where you find nothing counts as 10");
     // Each finding comes with a short title and the fix.
     expect(p).toContain("`title`: the problem in a few plain words, eight at most");

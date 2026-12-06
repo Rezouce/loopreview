@@ -24,8 +24,8 @@ It goes in rounds:
 - **A next round of the detailed review only when the user asks for one** (step 7): you answer
   every point the previous round left (fix it, or dispute it with a reason), record each answer in
   the manifest, and the reviewers judge the answers and the code again. Then you show the
-  result and stop again, unless the user asked you to iterate until a score: then you run
-  rounds on your own, 3 at most (step 6).
+  result and stop again, unless the user asked you to iterate: then you run rounds on your
+  own until nothing blocks the change, 3 at most (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
   pull requests, each mergeable on its own, after the user approves the split.
 
@@ -290,7 +290,8 @@ handed in, run `lr show`. It prints:
 
 - Acceptance: its score, then each deviation, the coverage and each verification with its run,
   and what keeps those below 10 from 10;
-- how many points to fix (scored 7 or less) and minor findings, and the score per criterion;
+- how many points to fix (scored below their criterion's minimum, which blocks the change) and
+  minor findings (at the minimum or above: nitpicks), and the score per criterion;
 - the points to fix, worst first, each with its id (`4.a2.3`), its place and the fix; from
   round 2, with them, your fixes the reviewers did not accept;
 - the minor findings;
@@ -314,7 +315,7 @@ To fix:
 - 9.a6.2 A short Git ref can change which criteria apply
 - 9.a1.1 lr show --json has no finding ids
 Contested: C1 (reviewer agrees), C2 (reviewer disagrees).
-Ask for another round when you want, or to iterate until a score; you may settle a contestation in it: refuse it or accept it.
+Ask for another round when you want, or to iterate; you may settle a contestation in it: refuse it or accept it.
 ```
 
 - The points to fix: the five worst at most, by id and title; the page has the others.
@@ -323,13 +324,16 @@ Ask for another round when you want, or to iterate until a score; you may settle
 
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 
-**When the user asks to iterate** until a score ("iterate until 9"): run next rounds (step 7)
-one after the other, without stopping between them, each with Acceptance and the same
-reviewers, minus the criteria step 7 leaves out: name those in the result, each with its reason.
-Stop at the first of these, show the result (this step), and ask the user what to do
+**When the user asks to iterate** ("iterate", "up to 3 rounds", "iterate until 9"): run next
+rounds (step 7) one after the other, without stopping between them, each with Acceptance and the
+same reviewers, minus the criteria step 7 leaves out: name those in the result, each with its
+reason. Stop at the first of these, show the result (this step), and ask the user what to do
 next:
 
-- Acceptance and every criterion reach the score (the minor findings left do not count);
+- nothing blocks the change: `lr show` lists no point to fix (no finding below its criterion's
+  minimum), and Acceptance scores 10. The minor findings left do not count: you answered them,
+  and fixing them was a bonus. When the user gave a score ("until 9"), every criterion must also
+  reach it;
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
 

@@ -64,7 +64,7 @@ describe("validateManifest", () => {
     expect(validateManifest({ ...ONE, deviations: undefined }).issues.map((i) => i.path)).toEqual(["deviations"]);
     expect(validateManifest({ deviations: [], verifications: ONE.verifications }).issues.map((i) => `${i.path} ${i.message}`)).toEqual(["request is required: { text, link }, the request the change answers, as it was made"]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["bugs"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["note:n1", "file:f1"]);
-    expect(contextItems(validateManifest(full).manifest!, { criteria: ["acceptance"], defs: [...DEFAULT_CRITERIA, { id: "acceptance", name: "", question: "", guide: "", judges: ["deviation", "coverage", "verification"] }] }).map((x) => x.item)).toEqual([
+    expect(contextItems(validateManifest(full).manifest!, { criteria: ["acceptance"], defs: [...DEFAULT_CRITERIA, { id: "acceptance", name: "", question: "", guide: "", judges: ["deviation", "coverage", "verification"], minimum: 10 }] }).map((x) => x.item)).toEqual([
       "deviation:d1",
       "coverage:request",
       "verification:t",

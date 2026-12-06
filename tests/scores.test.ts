@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, type Agent, type EvalFile, type Evaluation, type Part } from "../src/core/model.ts";
-import { ALL_CRITERIA, codePoints, findings, lineScore, overall, partScores, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
+import { ALL_CRITERIA, blocks, codePoints, findings, reviewPoints, lineScore, overall, partScores, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
 import { placePoints } from "../src/core/places.ts";
 
 const agent = (over: Partial<Agent>): Agent => ({
@@ -77,5 +77,25 @@ describe("scores", () => {
     expect(scoreHue(10)).toBe(135);
     expect(scoreHue(5)).toBeGreaterThan(0);
     expect(scoreHue(5)).toBeLessThan(scoreHue(9));
+  });
+});
+
+describe("the points to fix", () => {
+  const finding = (criterion: string, score: number) => ({ path: null, lineStart: null, lineEnd: null, version: null, criterion, score, title: `${criterion} ${score}`, detail: "", fix: "" });
+  // Security's minimum is 10, Quality's 7.
+  const e = evaluation([agent({ criteria: ["security", "quality"], result: { summary: [], findings: [finding("security", 9), finding("quality", 6), finding("quality", 7)] } })]);
+
+  it("are the findings below their criterion's minimum; the others are minor", () => {
+    expect(blocks(e, { criterion: "security", score: 9 })).toBe(true);
+    expect(blocks(e, { criterion: "quality", score: 6 })).toBe(true);
+    expect(blocks(e, { criterion: "quality", score: 7 })).toBe(false);
+    const { toFix, minor } = reviewPoints(e);
+    expect(toFix.map((p) => p.title)).toEqual(["quality 6", "security 9"]);
+    expect(minor.map((p) => p.title)).toEqual(["quality 7"]);
+  });
+
+  it("read the minimum the evaluation was prepared with", () => {
+    const strict = { ...e, criteria: DEFAULT_CRITERIA.map((c) => (c.id === "quality" ? { ...c, minimum: 8 } : c)) };
+    expect(reviewPoints(strict).toFix.map((p) => p.title)).toEqual(["quality 6", "quality 7", "security 9"]);
   });
 });

@@ -1,6 +1,6 @@
 import { RUNNERS, type EvalFile, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
+import { reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
 import { placeText, pointWhere, shownInCode } from "../src/core/places.ts";
 import { pageHead } from "./shell.ts";
 import { REFUSED_TAG, badge, block, critName, esc, plural, refusedHTML, scoreVar } from "./util.ts";
@@ -88,7 +88,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[], 
       ${fixed.length ? `<span class="mut"><span class="n m">${fixed.length}</span>fixed</span>` : ""}
       <span class="sp"></span><span class="mut hint">${esc(agentsLine(e))}</span></div></section>`;
   const fix = `<section class="card">
-      <div class="hrow"><h2>To fix</h2><span class="mut">score ${GOOD_SCORE - 1} or less</span></div>
+      <div class="hrow"><h2>To fix</h2><span class="mut">below their criterion's minimum</span></div>
       ${
         toFix.length
           ? `<div class="rows2">${toFix.map((p) => pointRow(p, files)).join("")}</div>`
@@ -107,7 +107,7 @@ export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[], 
         `<p class="mut hint">The reviewers did not agree: the owner answers again in the next round, unless you settle one when you ask for it (${contested.map((r) => r.contest).join(", ")}): refuse it (the owner fixes it) or accept it.</p>`,
       )
     : "";
-  const minors = minor.length ? folded("Minor", `score ${GOOD_SCORE} or more`, minor.length, "minor", st.minor, minor.map((p) => pointRow(p, files)).join("")) : "";
+  const minors = minor.length ? folded("Minor", "at or above their criterion's minimum, optional to fix", minor.length, "minor", st.minor, minor.map((p) => pointRow(p, files)).join("")) : "";
   return `${verdict}${fix}${contest}${minors}${fixedSection(fixed, st)}`;
 }
 

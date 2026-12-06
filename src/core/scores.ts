@@ -1,14 +1,12 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
 import { changesLineOf, placeCovers, pointWhere } from "./places.ts";
-import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
+import { findingId, ACCEPTANCE, DEFAULT_MINIMUM, NO_PLACE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
 export const FINDING_MAX = MAX_SCORE - 1;
-/** At or above it, a part reads as fine, and a finding is minor. */
+/** At or above it, a score reads as fine on the page (its colour, its label). Whether a finding blocks is its criterion's minimum. */
 export const GOOD_SCORE = 8;
-/** At or below it, a point to fix shows on the Review page without asking for all of them. */
-export const URGENT_SCORE = 6;
 
 /** The aggregate lens uses an ID that cannot be a criterion filename. */
 export const ALL_CRITERIA = "*";
@@ -163,7 +161,13 @@ export function scoreHue(score: number): number {
 export const scoreLabel = (score: number | null) =>
   score === null ? "not scored" : score >= 9 ? "good" : score >= GOOD_SCORE ? "fine" : score >= 5 ? "to look at" : score >= 3 ? "problem" : "serious problem";
 
-/** A point to fix: a finding of this round, or a fix of the previous round its reviewers did not accept. */
+/** The minimum of a criterion of the evaluation: a point scored below it blocks the change. */
+export const minimumOf = (e: Pick<Evaluation, "criteria">, criterion: CriterionId): number => e.criteria.find((c) => c.id === criterion)?.minimum ?? DEFAULT_MINIMUM;
+
+/** Whether a point blocks the change: scored below its criterion's minimum. The others are nitpicks the owner may leave. */
+export const blocks = (e: Pick<Evaluation, "criteria">, p: { criterion: CriterionId; score: number }) => p.score < minimumOf(e, p.criterion);
+
+/** A point: a finding of this round, or a fix of the previous round its reviewers did not accept. */
 export interface ReviewPoint extends FindingRef {
   /** Set for a fix not accepted: where the point was, in the code of its round, and what still fails. */
   notFixed?: { where: string; note: string };
@@ -179,10 +183,10 @@ export function openContests(e: Evaluation, acceptance: boolean): OwnerResponse[
   });
 }
 
-/** What the Review page and lr show list: this round's points to fix, its minor findings, and the contestations. */
+/** What the Review page and lr show list: this round's points below their criterion's minimum (to fix), the others (minor), and the contestations. */
 export interface ReviewPoints {
   toFix: ReviewPoint[];
-  minor: FindingRef[];
+  minor: ReviewPoint[];
   /** The owner's disputes of this round (C1, C2…) still open, for the user to accept or refuse. */
   contested: OwnerResponse[];
 }
@@ -205,11 +209,10 @@ export function notFixedPoints(e: Evaluation): ReviewPoint[] {
 export const codePoints = (e: Evaluation): ReviewPoint[] => [...findings(e), ...notFixedPoints(e)];
 
 export function reviewPoints(e: Evaluation): ReviewPoints {
-  const all = findings(e);
-  const notFixed = notFixedPoints(e);
+  const all = codePoints(e).sort((x, y) => x.score - y.score);
   return {
-    toFix: [...all.filter((f) => f.score < GOOD_SCORE), ...notFixed].sort((x, y) => x.score - y.score),
-    minor: all.filter((f) => f.score >= GOOD_SCORE),
+    toFix: all.filter((p) => blocks(e, p)),
+    minor: all.filter((p) => !blocks(e, p)),
     contested: openContests(e, false),
   };
 }
