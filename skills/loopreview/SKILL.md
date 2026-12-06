@@ -338,15 +338,59 @@ one reads. Keep one pull request when the branch does one small thing.
    `after` the other, and run `lr split --plan <file> --force` again. That moves the branches
    but not the detached checkouts: put each one back on its branch
    (`git -C <dir> checkout --detach <branch>`) before checking again.
-5. **Open the pull requests**, once every chunk passes: push each branch and open one pull
+5. **Review the plan and each chunk**, once every chunk passes its checks and before any pull
+   request is opened. The checks miss what no build or test sees, and LoopReview's rounds
+   reviewed the whole branch, not the chunks.
+   - **The plan.** For each chunk, look for anything in it (code, docs, tests, configuration,
+     translations, a changelog) that refers to something arriving only in a chunk it does not
+     come after: a sibling, or one later in another chain. Docs that describe a tab added by a
+     sibling chunk can be merged without that tab, and every check still passes.
+   - **Each chunk alone.** Read its diff (`git diff <its base>...<branch>`) as its pull
+     request's reader will, and look for what only shows there: a name, a comment or a
+     description that makes no sense without the other chunks, or text or behaviour that
+     depends on how many chunks are chained.
+
+   Fix what you find before opening any pull request. A change in the wrong chunk is fixed in
+   the plan, as in step 4. Text that makes no sense alone is fixed on the user's branch: commit
+   the fix there, run `lr split` again (the head moved, so `lr split --plan` refuses the old
+   plan), and update the plan to the new changes. Either way, run `lr split --plan <file>
+   --force` again, check the chunks it changed (step 4), review them again, and tell the user
+   what you changed, and why.
+6. **Open the pull requests**, once every chunk passes its checks and the review: push each branch and open one pull
    request per chunk into the branch `lr split` printed, the independent ones and the first of
    each chain first. Each description says what the chunk does, the deviations from the request
    that concern it, and how it was verified (the verifications and their runs that concern it,
    from `lr show --markdown`), with no section about the evaluation.
-6. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
+7. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
    add `lr split --markdown --chunk <branch>` at the end of each description: the whole split,
    each pull request under the one it comes after, with this one marked. The page shows the
    links too.
+8. **Give the user the merge order.** Independent pull requests merge in any order. In a chain,
+   a child targets its parent's branch, and GitHub retargets it to the base only once that
+   branch is deleted: a child merged before that lands in its parent's branch, not in the base.
+   So for each chain, from its first pull request:
+   1. Merge the parent.
+   2. When it was squashed or rebased on merge, the rest of the chain still holds the parent's
+      original commits, and must be rebased onto the base:
+      - `git fetch`, then bring each local branch of the chain, the parent's included, up to
+        its remote (`git merge --ff-only origin/<branch>` on it): a commit pushed only to
+        GitHub, such as an applied suggestion, would otherwise be lost. When one has diverged,
+        stop and ask the user. When the parent's remote branch is already gone (deleted on
+        merge), use its pull request's last commit (`gh pr view <n> --json headRefOid`) in place
+        of `<parent's branch>` below.
+      - Note the commit of each branch, then rebase the rest of the chain at once from its last
+        branch: `git rebase --update-refs --onto origin/<base> <parent's branch> <last
+        branch>`. Rebasing one child at a time replays the parent's commits from the third pull
+        request on.
+      - When a chunk has several chunks `after` it, rebase each of its other paths onto its new
+        commit (`origin/<base>` for the merged parent): `git rebase --update-refs --onto
+        <chunk's branch> <its noted commit> <last branch of the path>`.
+      - Push each branch that moved with `--force-with-lease`.
+   3. Delete the parent's branch on the remote (or let the repository delete it on merge), and
+      check that the child now targets the base.
+   4. Merge the child, which is now the parent of the rest of the chain.
+
+   List the pull requests in that order for the user.
 
 For a single pull request, its description starts from `lr show --markdown`: the request with
 its link, the deviations and why, each verification with its result, and the screenshots to
