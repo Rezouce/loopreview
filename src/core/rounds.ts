@@ -1,9 +1,9 @@
 // The rounds of a branch's review: what a round leaves open, and how the owner's manifest answers
 // it. Pure: Evals finds the previous round and stores what this resolves.
 
-import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type Place, type SettledPoint, type VerdictRef } from "./model.ts";
+import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, NO_PLACE, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type Place, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
-import { pointWhere } from "./places.ts";
+import { pointLine } from "./places.ts";
 import { acceptanceAgents, findings, firstLocatedRefusal, verdicts } from "./scores.ts";
 
 export interface OpenPoint {
@@ -52,7 +52,7 @@ function acceptancePoints(prev: Evaluation): FindingSnapshot[] {
   const titles = new Map((prev.manifest ? contextItems(prev.manifest) : []).map((x) => [x.item, x.title] as const));
   return acceptanceAgents(prev)
     .flatMap((a) => (a.result?.context ?? []).filter((c) => c.criterion === ACCEPTANCE && c.score < 10))
-    .map((c) => ({ id: c.item, evaluation: prev.id, criterion: ACCEPTANCE, score: c.score, title: titles.get(c.item) ?? c.item, detail: c.note, path: null, lineStart: null, lineEnd: null, version: null }));
+    .map((c) => ({ id: c.item, evaluation: prev.id, criterion: ACCEPTANCE, score: c.score, title: titles.get(c.item) ?? c.item, detail: c.note, ...NO_PLACE }));
 }
 
 /**
@@ -64,7 +64,7 @@ export function openPoints(prev: Evaluation, rulings: Rulings): OpenPoint[] {
   checkRulings(prev, rulings);
   const judged = verdicts(prev);
   const responses = prev.responses ?? [];
-  const located = ({ path, lineStart, lineEnd, version }: Place) => ({ path, lineStart, lineEnd, version, ...(version ? { commit: version === "base" ? prev.baseSha : prev.headSha } : {}) });
+  const located = ({ path, lineStart, lineEnd, version }: Place) => ({ path, lineStart, lineEnd, version, commit: version ? (version === "base" ? prev.baseSha : prev.headSha) : undefined });
   const found = findings(prev).map((f): OpenPoint => ({
     point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, ...located(f) },
     reason: "finding",
@@ -84,15 +84,11 @@ export function openPoints(prev: Evaluation, rulings: Rulings): OpenPoint[] {
       const reason = stillOpen(r, vs, rulings);
       if (!reason) return [];
       const stillAt = reason === "not_fixed" ? firstLocatedRefusal(vs)?.place : undefined;
-      const point = stillAt ? { ...r.point, commit: undefined, ...located(stillAt) } : r.point;
+      const point = stillAt ? { ...r.point, ...located(stillAt) } : r.point;
       return [{ point, reason, objection: objection(vs.filter((v) => v.verdict !== "fixed" && v.verdict !== "agree")) }];
     });
   return [...found, ...accepting, ...answered];
 }
-
-export const placeWithCommit = (p: FindingSnapshot) => (p.commit ? `${pointWhere(p)} at ${p.commit.slice(0, 10)}` : pointWhere(p));
-
-export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${placeWithCommit(p)})`;
 
 const MISSING_HINT: Record<OwnerResponse["reason"], string> = {
   finding: "",

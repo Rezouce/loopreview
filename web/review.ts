@@ -35,7 +35,7 @@ export function pointRow(p: ReviewPoint, files: EvalFile[]): string {
   const inCode = shownInCode(p, files);
   if (p.notFixed)
     return `<details class="row2d" ${style}><summary class="row2">${head(p, REFUSED_TAG)}</summary>
-      <div class="row2b">${refusedHTML({ ...p, notFixed: p.notFixed })}${
+      <div class="row2b">${refusedHTML(p.detail, p.notFixed)}${
         inCode ? `<a class="btn sm" href="#finding/${esc(p.id)}">Show where it still is</a>` : p.path ? block("Still at", placeText(p)) : ""
       }</div></details>`;
   if (!inCode)

@@ -73,15 +73,10 @@ export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }
 
-export function hasFileOrSubmoduleAt(cwd: string, sha: string, path: string): boolean {
-  // ls-tree reads the entry without the object: a submodule's commit is not in this repository. It
-  // also resolves "x/../a" and lists a folder's content, so the entry must name this very path.
-  const entries = (tryGit(cwd, ["ls-tree", "-z", sha, "--", path]) ?? "").split("\0");
-  return entries.some((entry) => {
-    const [meta, name] = entry.split("\t");
-    const type = meta?.split(" ")[1];
-    return name === path && (type === "blob" || type === "commit");
-  });
+/** The path of every file and submodule a commit holds, from the root of the repository: no folder. */
+export function trackedPaths(cwd: string, sha: string): Set<string> {
+  // ls-tree reads the tree only: a submodule's commit, which is not in this repository, is listed too.
+  return new Set((tryGit(cwd, ["ls-tree", "-r", "-z", "--name-only", sha]) ?? "").split("\0").filter(Boolean));
 }
 
 export function revParse(cwd: string, ref: string): string | null {

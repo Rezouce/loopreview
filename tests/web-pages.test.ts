@@ -77,7 +77,6 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}, v
         status: "done",
         result: {
           summary: [{ criterion: "bugs", score: 5, summary: "" }],
-          parts: [],
           findings: found.map((x) => ({ path: "a.ts", part: "P1", criterion: "bugs", score: 5, lineStart: 1, lineEnd: 1, version: "head", title: "T", detail: "", fix: "", ...x })),
           context: [],
           verdicts: verdicts.map((v) => ({ criterion: "bugs", note: `Note on ${v.finding}`, ...v })),
@@ -100,7 +99,7 @@ describe("the Review tab", () => {
 
   it("says no review has run before the agents are chosen, nor while only Acceptance has", () => {
     expect(review({ id: 1, agents: [] } as unknown as Evaluation, st())).toContain("No review yet");
-    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 7, summary: "One verification fails." }], parts: [], findings: [], context: [] } }] } as never);
+    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 7, summary: "One verification fails." }], findings: [], context: [] } }] } as never);
     expect(review(job, st())).toContain("Acceptance runs first");
   });
 

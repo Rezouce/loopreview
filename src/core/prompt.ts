@@ -23,8 +23,8 @@ import {
   type Place,
   LINE_VERSIONS,
 } from "./model.ts";
-import { citedPath, partAt } from "./places.ts";
-import { placeWithCommit, pointLine } from "./rounds.ts";
+import { citedPath, partAt, placeWithCommit, pointLine } from "./places.ts";
+
 import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -225,13 +225,13 @@ const VERDICT_GUIDE = `- a fix, as proposed or another way: \`fixed\` when the p
 - a dispute of the problem: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: the owner reads it and answers again in the next round, until you agree or the user settles it. Agree when the owner is right, even against the earlier point.
 Check fixes in the code and with the tests, not on the owner's word.`;
 
-function openPointsSection(mine: OwnerResponse[]): string {
+function openPointsSection(mine: OwnerResponse[], verdictGuide = ""): string {
   if (!mine.length) return "";
   return section(
     "Your open points",
     `An earlier round raised these points on your criteria, and the owner answered each: fixed (with the commit and how it was verified), fixed another way (and why the proposed fix is wrong), or disputed (with the reason). Each place gives the commit its lines count in: read it there with \`git show <commit>:<file>\`.
 
-${renderResponses(mine)}`,
+${renderResponses(mine)}${verdictGuide}`,
   );
 }
 
@@ -279,7 +279,7 @@ const scoring = (code: boolean) =>
     code
       ? `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is: ${SCALE}
 Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine. Do not lower a score without a concrete reason you can state.
-The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing, and no higher than the problems you found allow.`
+The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and accepted every fix, and no higher than your worst finding or than the score of a point whose fix you do not accept.`
       : `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${SCALE}
 Be calibrated. Do not lower a score without a concrete reason you can state.
 Every score below ${MAX_SCORE} comes with what keeps it from ${MAX_SCORE}, precise enough for the owner to reach ${MAX_SCORE}. lr submit refuses a score below ${MAX_SCORE} without it.`,
@@ -360,10 +360,9 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
     introSection(spec, checkout, true),
     intentSection(spec),
     manifestSection(m, filesDir),
-    openPointsSection(mine),
+    openPointsSection(mine, `\n\nJudge the owner's answer to each, one verdict each in \`verdicts\`:\n${VERDICT_GUIDE}`),
     settledSection((spec.settled ?? []).filter((s) => s.point.criterion === ACCEPTANCE)),
     section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
-    mine.length ? section("Your open points: one verdict each", `Judge the owner's answer to each open point above, in \`verdicts\`:\n${VERDICT_GUIDE}`) : "",
     section(
       "Verifications already run on this commit",
       ran.length
@@ -623,9 +622,13 @@ export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: 
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
     const found = r.findings.filter((x) => x.criterion === c);
-    const worstFound = Math.min(...found.map((f) => f.score));
-    for (const s of r.summary.filter((x) => x.criterion === c && x.score > worstFound))
-      out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding (${worstFound}): score it no higher than the problems you found allow`);
+    const refused = (r.verdicts ?? []).filter((v) => v.criterion === c && v.verdict === "not_fixed").flatMap((v) => responses.find((x) => x.finding === v.finding)?.point ?? []);
+    const problems = [...found, ...refused].map((p) => p.score);
+    if (problems.length && c !== ACCEPTANCE) {
+      const worst = Math.min(...problems);
+      for (const s of r.summary.filter((x) => x.criterion === c && x.score > worst))
+        out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding or refused fix (${worst}): score it no higher than the problems you found allow`);
+    }
     for (const f of found) {
       if (f.score > FINDING_MAX) out.push(`the ${c} finding "${f.title}" scores ${MAX_SCORE}: a finding is a problem, scored 0 to ${FINDING_MAX}; drop it when nothing is wrong`);
       out.push(...placeIssues(f, `the ${c} finding "${f.title}"`));
@@ -721,20 +724,24 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
   });
   const findings: Finding[] = [];
   const unreadable: string[] = [];
-  (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
-    const f = x && typeof x === "object" ? (x as Record<string, unknown>) : null;
-    const score = f ? clampScore(f.score) : null;
-    const criterion = f && codeCriteria.includes(f.criterion as CriterionId) ? (f.criterion as CriterionId) : null;
-    const why = !f
-      ? ["it is no object"]
-      : [
-          !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
-          score === null && "its score is no number",
-          !str(f.title) && "it has no title",
-        ].filter((w): w is string => !!w);
-    if (why.length || !f || !criterion || score === null) return void unreadable.push(`finding ${i + 1}: ${why.join(", ")}`);
+  const readFinding = (x: unknown): Finding | string[] => {
+    if (!x || typeof x !== "object") return ["it is no object"];
+    const f = x as Record<string, unknown>;
+    const score = clampScore(f.score);
+    const criterion = codeCriteria.find((c) => c === f.criterion);
+    if (!criterion || score === null || !str(f.title))
+      return [
+        !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
+        score === null && "its score is no number",
+        !str(f.title) && "it has no title",
+      ].filter((w): w is string => !!w);
     const place = placeOf(f);
-    findings.push({ ...place, part: partAt(files, place), criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) });
+    return { ...place, part: partAt(files, place), criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) };
+  };
+  (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
+    const read = readFinding(x);
+    if (Array.isArray(read)) unreadable.push(`finding ${i + 1}: ${read.join(", ")}`);
+    else findings.push(read);
   });
   if (unreadable.length) throw new Error(`Some findings cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
   const items = new Set(manifest ? contextItems(manifest).map((x) => x.item) : []);

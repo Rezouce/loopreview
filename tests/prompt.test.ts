@@ -235,6 +235,12 @@ describe("parseResult", () => {
     expect(r.findings[0]!.path).toBe(" spaced.ts");
   });
 
+  it("drops the line breaks around a path, and the version of a finding with no lines", () => {
+    const finding = { file: "src/a.ts\n", criterion: "bugs", score: 4, line_start: null, line_end: null, version: "head", title: "Whole file", detail: "", fix: "x" };
+    const r = parseResult({ summary: [{ criterion: "bugs", score: 4, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA);
+    expect(r.findings[0]).toMatchObject({ path: "src/a.ts", lineStart: null, version: null });
+  });
+
   it("refuses findings it cannot read, saying which and why", () => {
     const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
     const read = (findings: unknown[]) => parseResult({ summary: [{ criterion: "bugs", score: 5, summary: "x" }], findings }, files, ["bugs"], null, DEFAULT_CRITERIA);
@@ -284,13 +290,23 @@ describe("resultIssues", () => {
     const result = (summary: number, scores: number[]) => ({ summary: [{ criterion: "bugs", score: summary, summary: "Some names are vague." }], findings: scores.map((score) => ({ ...finding, score })), context: [], verdicts: [] });
     expect(resultIssues(result(9, [9]), ["bugs"])).toEqual([]);
     expect(resultIssues(result(10, []), ["bugs"])).toEqual([]);
-    expect(resultIssues(result(10, [9, 3]), ["bugs"])).toEqual(["the bugs summary scores 10, above your worst bugs finding (3): score it no higher than the problems you found allow"]);
+    expect(resultIssues(result(3, [9, 3]), ["bugs"])).toEqual([]);
+    expect(resultIssues(result(4, [9, 3]), ["bugs"])).toEqual(["the bugs summary scores 4, above your worst bugs finding or refused fix (3): score it no higher than the problems you found allow"]);
+  });
+
+  it("refuses a summary scored above a point whose fix the reviewer refuses", () => {
+    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "Wrong total", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
+    const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
+    const place = { path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const, part: "P1" };
+    const result = (summary: number) => ({ summary: [{ criterion: "bugs", score: summary, summary: "The total is still wrong." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed" as const, note: "Still adds the tax twice.", place }] });
+    expect(resultIssues(result(4), ["bugs"], null, [], responses)).toEqual([]);
+    expect(resultIssues(result(10), ["bugs"], null, [], responses)).toEqual(["the bugs summary scores 10, above your worst bugs finding or refused fix (4): score it no higher than the problems you found allow"]);
   });
 
   it("takes a refusal with no place on a point of the whole change, and asks one for a point in the code", () => {
     const snapshot = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "No test", detail: "", path: null, lineStart: null, lineEnd: null, version: null };
     const responses = (path: string | null): OwnerResponse[] => [{ finding: "1.a1.1", status: "fixed", text: "Done.", point: { ...snapshot, path }, reason: "finding", contest: null }];
-    const result = { summary: [{ criterion: "bugs", score: 10, summary: "" }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed" as const, note: "Still untested." }] };
+    const result = { summary: [{ criterion: "bugs", score: 4, summary: "The test is still missing." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed" as const, note: "Still untested." }] };
     expect(resultIssues(result, ["bugs"], null, [], responses(null))).toEqual([]);
     expect(resultIssues(result, ["bugs"], null, [], responses("src/a.ts"))).toEqual([
       "the bugs verdict on 1.a1.1 does not say where the problem still is: give its file, and its lines and their version",

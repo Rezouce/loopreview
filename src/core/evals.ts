@@ -492,14 +492,10 @@ ${formatIssues(issues)}`);
       ...r.findings.map((f) => ({ place: f, what: `the finding "${f.title}"` })),
       ...(r.verdicts ?? []).flatMap((v) => (v.place ? [{ place: v.place, what: `the verdict on ${v.finding}` }] : [])),
     ];
-    const known = new Map<string, boolean>();
+    const tracked = new Map<string, Set<string>>();
     const holds = (sha: string, path: string) => {
-      const key = `${sha}:${path}`;
-      const cached = known.get(key);
-      if (cached !== undefined) return cached;
-      const held = g.hasFileOrSubmoduleAt(this.root, sha, path);
-      known.set(key, held);
-      return held;
+      if (!tracked.has(sha)) tracked.set(sha, g.trackedPaths(this.root, sha));
+      return tracked.get(sha)!.has(path);
     };
     return places.flatMap(({ place, what }) => {
       const path = place.path;

@@ -2,7 +2,7 @@
 
 import { fileOf, lineNumberIn, partsAt, pointWhere } from "./places.ts";
 import { changed } from "./parts.ts";
-import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type EvalFile, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
+import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type EvalFile, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
 export const FINDING_MAX = MAX_SCORE - 1;
@@ -108,7 +108,7 @@ export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
   return lens === ALL_CRITERIA ? asked : asked.filter((c) => c === lens);
 }
 
-const inLens = (x: { criterion: CriterionId }, lens: Lens) => lens === ALL_CRITERIA || x.criterion === lens;
+export const inLens = (x: { criterion: CriterionId }, lens: Lens) => lens === ALL_CRITERIA || x.criterion === lens;
 
 /** A part's score under a lens: the lowest of its scores, null when nobody scored it yet. */
 export function partScore(scores: CriterionScore[] | undefined, lens: Lens): number | null {
@@ -230,7 +230,7 @@ export function notFixedPoints(e: Evaluation): ReviewPoint[] {
     const p = r.point;
     const note = v.map((x) => x.note).filter(Boolean).join(" ");
     const placed = firstLocatedRefusal(v);
-    const place = placed?.place ?? { path: null, lineStart: null, lineEnd: null, version: null, part: null };
+    const place = placed?.place ?? { ...NO_PLACE, part: null };
     return [{ agent: (placed ?? v[0]!).agent, id: r.finding, ...place, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: "", notFixed: { where: pointWhere(p), note } }];
   });
 }

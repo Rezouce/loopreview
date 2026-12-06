@@ -221,6 +221,9 @@ export interface Place {
   version: LineVersion | null;
 }
 
+/** The change as a whole. */
+export const NO_PLACE: Place = { path: null, lineStart: null, lineEnd: null, version: null };
+
 /** A place, with the part of the diff that shows it, found by lr; null when its lines fall in none. */
 export interface DiffPlace extends Place {
   part: string | null;

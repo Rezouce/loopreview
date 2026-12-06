@@ -69,3 +69,7 @@ export function placeText(place: Place): string {
 
 /** Where a point of an earlier round was: Acceptance's points are on the request. */
 export const pointWhere = (p: FindingSnapshot) => (p.criterion === ACCEPTANCE ? "the request" : placeText(p));
+
+export const placeWithCommit = (p: FindingSnapshot) => (p.commit ? `${pointWhere(p)} at ${p.commit.slice(0, 10)}` : pointWhere(p));
+
+export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${placeWithCommit(p)})`;

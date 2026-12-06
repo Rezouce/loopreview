@@ -101,5 +101,5 @@ export const showInvisible = (html: string) =>
 export const block = (label: string, body: string | undefined) => (body ? `<div class="blk"><span class="k">${label}</span><div>${esc(body)}</div></div>` : "");
 
 export const REFUSED_TAG = `<span class="tag bad">fix not accepted</span>`;
-export const refusedHTML = (p: { detail: string; notFixed: { where: string; note: string } }) =>
-  block("Was at", p.notFixed.where) + block("Problem", p.detail) + block("Still", p.notFixed.note);
+export const refusedHTML = (detail: string, refusal: { where: string; note: string }) =>
+  block("Was at", refusal.where) + block("Problem", detail) + block("Still", refusal.note);

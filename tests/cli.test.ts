@@ -199,7 +199,7 @@ describe("the summary of a criterion", () => {
       id,
       status,
       criteria,
-      result: { summary: criteria.map((criterion) => ({ criterion, score, summary: `${id} says ${score}.` })), parts: [], findings: [], context: [] },
+      result: { summary: criteria.map((criterion) => ({ criterion, score, summary: `${id} says ${score}.` })), findings: [], context: [] },
     });
     const e = { agents: [agent("a1", "done", 7), agent("a2", "done", 3), agent("a3", "waiting", 1), agent("a4", "done", 0, ["security"])] } as never;
     expect(criterionSummary(e, "bugs")).toBe("a2 says 3.");
