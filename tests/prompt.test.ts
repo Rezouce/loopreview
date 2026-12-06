@@ -244,6 +244,12 @@ describe("parseResult", () => {
     expect(() => read([{ ...good, line_start: 0 }])).toThrow(`finding 1: ${notALine("line_start", "0")}`);
     expect(() => read([{ ...good, line_end: 2.5 }])).toThrow(`finding 1: ${notALine("line_end", "2.5")}`);
     expect(() => read([{ ...good, line_start: null, line_end: 4 }])).toThrow("finding 1: it gives a line_end but no line_start: give both, or the same line twice");
+    // A start it cannot read is not called missing.
+    expect(() => read([{ ...good, line_start: "3", line_end: 4 }])).toThrow(new RegExp(`^Some findings or verdicts cannot be read:\n- finding 1: ${notALine("line_start", '"3"')}$`));
+    // Every reason at once, the file and the version too.
+    expect(() => read([{ ...good, file: null, version: null, line_end: 1.5 }])).toThrow(
+      `finding 1: ${notALine("line_end", "1.5")}, it gives lines but no file: give its file, it gives lines but not their version: say base or head`,
+    );
     const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
     const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
     const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: "3", line_end: 3, version: "head" };
@@ -294,7 +300,6 @@ describe("resultIssues", () => {
         { ...finding, title: "Total wrong in src/a.ts", fix: "x".repeat(201), detail: "Fix it in src/a.ts. " + "word ".repeat(26) + "end." },
         { ...finding, title: "No test", fix: " " },
         { ...finding, title: "Fine after all", score: 10 },
-        { ...finding, title: "Lines without a file", path: null },
       ],
     };
     expect(resultIssues(bad, ["bugs"])).toEqual([
@@ -304,7 +309,6 @@ describe("resultIssues", () => {
       "the detail of the bugs finding \"Total wrong in src/a.ts\" has a sentence of more than 25 words (\"word word word word word word …\"): split it",
       "the bugs finding \"No test\" has no fix: say in one sentence what to do",
       "the bugs finding \"Fine after all\" scores 10: a finding is a problem, scored 0 to 9; drop it when nothing is wrong",
-      "the bugs finding \"Lines without a file\" gives lines but no file: give its file",
     ]);
   });
 
@@ -336,8 +340,12 @@ describe("resultIssues", () => {
     const disagree = (summary: number, verdict: "disagree" | "agree") => ({ ...result(summary), verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict, note: "It is added twice." }] });
     expect(resultIssues(disagree(10, "disagree"), ["bugs"], null, [], disputed)).toEqual([above]);
     expect(resultIssues(disagree(10, "agree"), ["bugs"], null, [], disputed)).toEqual([]);
-    // A fix the reviewer accepts no longer holds the score down.
-    const accepted = { ...result(10), verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "fixed" as const, note: "" }] };
+  });
+
+  it("lets the summary go back up once the reviewer accepts the fix of a low point", () => {
+    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "Wrong total", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
+    const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
+    const accepted = { summary: [{ criterion: "bugs", score: 10, summary: "Nothing left." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "fixed" as const, note: "" }] };
     expect(resultIssues(accepted, ["bugs"], null, [], responses)).toEqual([]);
   });
 

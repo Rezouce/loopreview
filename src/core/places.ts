@@ -75,7 +75,6 @@ function partsIn(file: EvalFile, place: Place): string[] {
 export const findingEndsOn = (place: Place, line: DiffLine): boolean =>
   !!place.version && place.lineStart !== null && lineNumberIn(line, place.version) === (place.lineEnd ?? place.lineStart);
 
-/** Whether the Code tab can show a point: its file is in the diff. */
 export const shownInCode = (place: Place, files: EvalFile[]) => !!fileOf(files, place);
 
 /** The part that shows a place's point: the first it lowers. */

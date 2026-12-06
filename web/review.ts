@@ -1,8 +1,7 @@
 import { RUNNERS, type EvalFile, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { GOOD_SCORE, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
-import { shownInCode } from "../src/core/places.ts";
-import { placeText, pointWhere } from "../src/core/places.ts";
+import { placeText, pointWhere, shownInCode } from "../src/core/places.ts";
 import { pageHead } from "./shell.ts";
 import { REFUSED_TAG, badge, block, critName, esc, plural, refusedHTML, scoreVar } from "./util.ts";
 

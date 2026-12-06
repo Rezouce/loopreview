@@ -603,7 +603,6 @@ function unplain(text: string, max: number): string {
   return unclearIn(text, false);
 }
 
-/** `held`, when given, refuses a place on a file git does not hold in the version of its lines. */
 export function resultIssues(
   r: AgentResult,
   criteria: CriterionId[],
@@ -627,7 +626,8 @@ function unknownFileIssues(r: AgentResult, held: HeldPath): string[] {
   ];
   return places.flatMap(({ place, what }) => {
     const path = place.path;
-    if (!path || (place.version ? [place.version] : (["head", "base"] as const)).some((v) => held(path, v))) return [];
+    const versions = place.version ? [place.version] : (["head", "base"] as const);
+    if (!path || versions.some((v) => held(path, v))) return [];
     const where = place.version ? `the ${place.version}` : "the base or the head";
     return [`${what} names ${JSON.stringify(path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
   });
@@ -666,7 +666,6 @@ function criterionIssues(r: AgentResult, criteria: CriterionId[], manifest: Mani
     }
     for (const f of found) {
       if (f.score > FINDING_MAX) out.push(`the ${c} finding "${f.title}" scores ${MAX_SCORE}: a finding is a problem, scored 0 to ${FINDING_MAX}; drop it when nothing is wrong`);
-      out.push(...placeIssues(f, `the ${c} finding "${f.title}"`));
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
       if (why) out.push(`the ${c} finding "${f.title}" ${why}`);
       if (!(f.fix ?? "").trim()) out.push(`the ${c} finding "${f.title}" has no fix: say in one sentence what to do`);
@@ -678,7 +677,6 @@ function criterionIssues(r: AgentResult, criteria: CriterionId[], manifest: Mani
     for (const { v, point } of judged) {
       const why = unplain(v.note, NOTE_MAX);
       if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
-      if (v.place) out.push(...placeIssues(v.place, `the ${c} verdict on ${v.finding}`));
       if (v.verdict === "not_fixed" && !v.place && point?.path)
         out.push(`the ${c} verdict on ${v.finding} does not say where the problem still is: give its file, and its lines and their version`);
     }
@@ -727,14 +725,6 @@ function criterionIssues(r: AgentResult, criteria: CriterionId[], manifest: Mani
   });
 }
 
-function placeIssues(place: Place, what: string): string[] {
-  if (place.lineStart === null) return [];
-  return [
-    ...(place.path ? [] : [`${what} gives lines but no file: give its file`]),
-    ...(place.version ? [] : [`${what} gives lines but not their version: say base or head`]),
-  ];
-}
-
 /** `checkout` is where the agent's absolute paths start; `held` says whether git holds a path in a version. */
 export function parseResult(
   raw: unknown,
@@ -753,8 +743,8 @@ export function parseResult(
   const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
   if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
   /**
-   * Where a finding or a refused fix is, or why lr cannot read it: a line number it would drop
-   * would move the point out of its part, so it is refused.
+   * Where a finding or a refused fix is, or all that keeps lr from placing it, at once: a line
+   * number it would drop would move the point out of its part, so it is refused.
    */
   const placeOf = (x: Record<string, unknown>): { place: Place; issues: string[] } => {
     const given = { line_start: x.line_start ?? x.lineStart, line_end: x.line_end ?? x.lineEnd };
@@ -763,11 +753,13 @@ export function parseResult(
     );
     const first = int(given.line_start);
     const last = int(given.line_end);
-    if (first === null && last !== null) issues.push("it gives a line_end but no line_start: give both, or the same line twice");
+    if ((given.line_start === null || given.line_start === undefined) && last !== null) issues.push("it gives a line_end but no line_start: give both, or the same line twice");
     const [lineStart, lineEnd] = first === null ? [null, null] : [Math.min(first, last ?? first), Math.max(first, last ?? first)];
     const version = lineStart === null ? null : (LINE_VERSIONS.find((v) => v === str(x.version)) ?? null);
     // A path keeps its spaces: git allows a file name to start or end with one.
     const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file, files, checkout, version, held) : null;
+    if (lineStart !== null && !path) issues.push("it gives lines but no file: give its file");
+    if (lineStart !== null && !version) issues.push("it gives lines but not their version: say base or head");
     return { place: { path, lineStart, lineEnd, version }, issues };
   };
 

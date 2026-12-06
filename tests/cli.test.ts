@@ -96,7 +96,7 @@ describe("lr", () => {
     writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [linesWithoutFile], context: [] }));
     const partial = await lr("submit", "1", "a2");
     expect(partial.code).toBe(1);
-    expect(partial.err).toMatch(/not complete:\n- the bugs finding "Lines without a file" gives lines but no file: give its file/);
+    expect(partial.err).toMatch(/not valid: Some findings or verdicts cannot be read:\n- finding 1: it gives lines but no file: give its file/);
 
     writeFileSync(resultFile, JSON.stringify(fakeResult(prompt, ["bugs"])));
     // A score below 10 says what keeps it from 10.

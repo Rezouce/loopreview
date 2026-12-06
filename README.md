@@ -172,8 +172,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   before; 10 when nothing lowers it), with its scores per criterion. A point whose lines span the
   changed lines of several parts lowers each of them and shows in the first; the others show its
   title, with a link to it;
-  changed lines take the colour of the findings that point at them, the others that of the findings on
-  no changed line of the part, and a finding shows under its line, folded to its title ("before the change"
+  a changed line takes the colour of the worst of the findings that point at it and of the part's
+  findings on no changed line, and a finding shows under its line, folded to its title ("before the change"
   for a removed line). A point on a file outside its parts shows at the top of the file and lowers its
   score; a fix the reviewers did not accept shows where they say the problem still is, with what still
   fails. A point opened from
@@ -247,8 +247,9 @@ takes any id.
   per criterion, the problems it found, and a score per manifest item. A problem gives its file,
   its lines and the version they count in (the head, or the base for removed code), and a score
   from 0 to 9. A fix it does not accept gives where the problem still is. `lr submit` refuses a
-  result that misses a criterion, an item or a verdict, has a finding it cannot read (a line
-  number that is no whole number from 1 included), scores a criterion above its worst finding or
+  result that misses a criterion, an item or a verdict, has a finding or a refused fix it cannot
+  place (a line number that is no whole number from 1, an end line with no start, lines with no
+  file or no version), scores a criterion above its worst finding or
   a point it keeps open (a fix it does not accept, a dispute it disagrees with), or names a
   file the commit of its lines does not hold (a renamed file goes by its name in that commit), and
   says what is wrong.

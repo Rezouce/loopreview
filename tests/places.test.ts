@@ -62,15 +62,14 @@ describe("a place", () => {
     expect(citedPath("src/old.ts", [...files, reusedName], "", "head")).toBe("src/old.ts");
   });
 
-  it("keeps a path the diff lists as it is, a backslash in its name included", () => {
+  it("keeps a name the diff lists or git holds as written, with a backslash or an end line break, before reading it as a path", () => {
     const backslashed: EvalFile = { path: "src\\a.ts", oldPath: "src\\a.ts", status: "added", additions: 1, deletions: 0, skipped: null, parts: [] };
     expect(citedPath("src\\a.ts", [...files, backslashed], "", "head")).toBe("src\\a.ts");
     expect(citedPath("src\\a.ts", files, "", "head")).toBe("src/a.ts");
-    // A file the diff does not list, that git holds by that name; and an absolute path to it.
     const held = (path: string) => path === "lib\\b.ts";
     expect(citedPath("lib\\b.ts", files, "", "head", held)).toBe("lib\\b.ts");
     expect(citedPath("c:/work/lib\\b.ts", files, "c:/work", "head", held)).toBe("lib\\b.ts");
-    // A name git holds with a line break at its end keeps it; another loses it.
+    expect(citedPath("lib\\b.ts\n", files, "", "head", held)).toBe("lib\\b.ts");
     expect(citedPath("notes.ts\n", files, "", "head", (p) => p === "notes.ts\n")).toBe("notes.ts\n");
     expect(citedPath("src/a.ts\n", files, "", "head")).toBe("src/a.ts");
     expect(citedPath("c:\\work\\src\\a\\b.ts", [...files, { ...backslashed, path: "src\\a\\b.ts", oldPath: "src\\a\\b.ts" }], "c:/work", "head")).toBe("src\\a\\b.ts");
