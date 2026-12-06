@@ -12,8 +12,10 @@ import { IMAGE_EXT, extOf } from "../core/manifest.ts";
 import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
+import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
+import { SPLIT_HELP } from "./split-help.ts";
 
 export interface Io {
   cwd: string;
@@ -81,6 +83,19 @@ export const USAGE = `lr: evaluate a branch with agents that score each part of 
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
 accept, and each contestation the user refused (see lr help manifest: responses, declined).
+
+  lr split [--base B] [--head H] [--json]
+      Lists the changes of H (the current branch) against B, numbered C1, C2…, to group them
+      into chunks: one pull request each, reviewable and mergeable on its own.
+  lr split --plan FILE [--base B] [--head H] [--force] [--json]
+      Makes one branch per chunk of the plan, from the merge base, or from the branch of the chunk
+      it comes after. The current branch stays as it is. --force replaces branches that exist.
+      The evaluation pages of this head show the split. lr help split gives the plan's format.
+  lr split --link BRANCH=URL [--link BRANCH=URL …]
+      Records the pull request of each chunk (http or https).
+  lr split --markdown [--chunk BRANCH]
+      Prints the split as a section of a pull request's description, the pull request of --chunk
+      marked. Both work on the split branch or on one of its chunks.
 
   lr install-skills [--local | --dir D]
       Installs the agent skill (loopreview) for every harness: ~/.claude/skills (Claude
@@ -372,6 +387,74 @@ function target(io: Io, evals: Evals, arg: string | undefined, otherBranch: bool
  */
 export const printable = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
 
+function printChanges(all: Changes, out: (s: string) => void): void {
+  const added = all.changes.reduce((s, c) => s + c.added, 0);
+  const removed = all.changes.reduce((s, c) => s + c.removed, 0);
+  out(`${all.changes.length} changes against ${all.base} (+${added} -${removed}), head ${all.headSha}:\n`);
+  let file = "";
+  for (const c of all.changes) {
+    if (c.file !== file) {
+      file = c.file;
+      out(`${file}\n`);
+    }
+    const where = c.wholeFileReason ? `whole file (${c.wholeFileReason})` : c.headLines ? `lines ${c.headLines.start}-${c.headLines.end}` : "";
+    out(`  ${c.id.padEnd(5)} +${c.added} -${c.removed}  ${where}${c.firstChangedLine ? `  ${c.firstChangedLine}` : ""}\n`);
+  }
+  out(`\nGroup them into chunks in a plan (lr help split), with "head": "${all.headSha.slice(0, 12)}", then: lr split --plan FILE\n`);
+}
+
+function printSplit(split: Split, out: (s: string) => void): void {
+  const shared = [...new Set(split.chunks.flatMap((c) => c.sharedChangeIds))];
+  out(
+    `${split.chunks.length} branches made, your branch left as it is:\n` +
+      chunksDepthFirst(split)
+        .map(({ chunk: c, depth }) => `${"  ".repeat(depth + 1)}${c.branch}  +${c.added} -${c.removed}  → pull request into ${c.pullRequestBase}\n${"  ".repeat(depth + 1)}    ${c.title}\n`)
+        .join("") +
+      (shared.length ? `\nIn several chunks: ${shared.join(", ")}. Merged together, git takes the same change once.\n` : "") +
+      `\nCheck that each one builds and passes its tests on its own, then push them and open one pull request each, into the branch shown.` +
+      `\nRecord them with lr split --link BRANCH=URL [--link BRANCH=URL …], then put lr split --markdown --chunk BRANCH in each description.\n`,
+  );
+}
+
+function rewritePagesOfHead(io: Io, evals: Evals, headSha: string): void {
+  for (const e of evals.list()) if (e.headSha === headSha) page(io, evals, e.id);
+}
+
+function readPlan(io: Io, path: string): unknown {
+  const text = readText(resolve(io.cwd, path), "the plan");
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new LrError(`The plan is not valid JSON: ${(e as Error).message}`);
+  }
+}
+
+function recordLinksAndPrintMarkdown(io: Io, evals: Evals, head: string, values: { link?: string[]; markdown?: boolean; chunk?: string }): void {
+  const headSha = g.revParse(evals.root, head);
+  if (!headSha) throw new LrError(`Unknown head: ${head}.`);
+  const branch = g.revParse(evals.root, `refs/heads/${head}`) ? head : g.currentBranch(evals.root);
+  let split = findSplit(evals.common, headSha, branch);
+  if (!split) throw new LrError(`${head} was not split at its current commit, and is no chunk of a split: run lr split --plan FILE on the branch to split.`);
+  if (values.link?.length) {
+    split = linkPullRequests(split, values.link);
+    saveSplit(evals.common, split);
+    rewritePagesOfHead(io, evals, split.headSha);
+    if (!values.markdown) io.out(`Pull requests recorded:\n${split.chunks.map((c) => `  ${c.branch}  ${!c.pullRequestUrl ? "none yet" : isWebUrl(c.pullRequestUrl) ? c.pullRequestUrl : "invalid address"}\n`).join("")}`);
+  }
+  if (values.markdown) io.out(splitMarkdown(split, values.chunk));
+}
+
+function protectedBranches(root: string, base: string, head: string): Protected {
+  const splitAndBase = new Set<string>();
+  for (const name of [head, base, g.currentBranch(root)]) {
+    if (!name) continue;
+    splitAndBase.add(name);
+    const branch = g.localBranchOf(root, name);
+    if (branch) splitAndBase.add(branch);
+  }
+  return { branches: splitAndBase, checkedOut: g.checkedOutBranches(root) };
+}
+
 export async function main(argv: string[], terminal: Io): Promise<number> {
   const io: Io = { ...terminal, out: (s) => terminal.out(printable(s)), err: (s) => terminal.err(printable(s)) };
   const [cmd = "help", ...rest] = argv;
@@ -380,7 +463,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "help":
       case "--help":
       case "-h":
-        io.out(rest[0] === "manifest" ? MANIFEST_HELP : USAGE);
+        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "split" ? SPLIT_HELP : USAGE);
         return 0;
       case "version":
       case "--version":
@@ -562,6 +645,44 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e), fixed }, null, 1) + "\n");
         else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
         else printEval(e, fixed, again, path, io.out);
+        return 0;
+      }
+      case "split": {
+        const { values } = parseArgs({
+          args: rest,
+          options: {
+            base: CHANGE_OPTIONS.base,
+            head: CHANGE_OPTIONS.head,
+            plan: { type: "string" },
+            force: { type: "boolean" },
+            link: { type: "string", multiple: true },
+            markdown: { type: "boolean" },
+            chunk: { type: "string" },
+            json: { type: "boolean" },
+          },
+        });
+        const evals = new Evals(io.cwd);
+        const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
+        if (values.link?.length || values.markdown) {
+          recordLinksAndPrintMarkdown(io, evals, head, values);
+          return 0;
+        }
+        const base = values.base ?? g.defaultBase(evals.root);
+        if (!base) throw new LrError("No default branch found: pass --base.");
+        const all = listChanges(evals.root, base, head);
+        if (!values.plan) {
+          if (values.json) io.out(JSON.stringify({ base, mergeBaseSha: all.mergeBaseSha, headSha: all.headSha, changes: all.changes }, null, 1) + "\n");
+          else printChanges(all, io.out);
+          return 0;
+        }
+        const split = createChunks(evals.root, evals.common, all, readPlan(io, values.plan), {
+          force: values.force,
+          sourceBranch: head,
+          kept: protectedBranches(evals.root, base, head),
+        });
+        rewritePagesOfHead(io, evals, split.headSha);
+        if (values.json) io.out(JSON.stringify(split, null, 1) + "\n");
+        else printSplit(split, io.out);
         return 0;
       }
       default:

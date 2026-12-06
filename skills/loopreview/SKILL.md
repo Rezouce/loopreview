@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an analysis: write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, ask which criteria and agents to run, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -22,6 +22,8 @@ It goes in rounds:
   reviewers judge the answers and the code again. Then you show the result and stop again,
   unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
   (step 6).
+- **Split, when the user asks for the pull request** (step 8): a large branch becomes several
+  pull requests, each mergeable on its own, after the user approves the split.
 
 ## 1. Commit, then write the manifest
 
@@ -301,8 +303,53 @@ closed.
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
-Create the pull request only when the user asks (or as the project's workflow says). Its
-description starts from `lr show --markdown`: the request with its link, the deviations and
-why, each verification with its result, and the screenshots to upload. Add what changed. Add no
-section about the evaluation (scores, findings, fixes over the rounds, evaluation numbers,
-reviewers): it helped decide to open the pull request, and tells its reader nothing.
+## 8. Split: prepare the pull requests
+
+Create pull requests only when the user asks (or as the project's workflow says). Before the
+first one, look at the branch: `lr split` lists its changes against the base, a hunk each (C1,
+C2…), or a whole file when it cannot be cut. Split it when it holds more than one thing a
+reviewer can read apart: each feature, each refactor it rests on, each fix on the way. Small pull
+requests are better: under 50 changed lines is fine. But 20 pull requests of 50 lines are not:
+find the best compromise between how many there are, how big each one is, and how easily each
+one reads. Keep one pull request when the branch does one small thing.
+
+1. **Group the changes into chunks.** A chunk is about one thing, and can be merged on its own:
+   the base plus the chunk builds and passes its tests. Its tests and docs go with it. A chunk
+   comes `after` another only when it cannot stand without it (it calls code the other adds):
+   its branch starts from that chunk's branch and its pull request targets it. Prefer
+   independent chunks; never chain them only to order them. Every change goes in a chunk. A
+   change may go in two independent chunks when that makes each easier to read than chaining
+   them: git merges the same change twice cleanly. Never in a chunk and one it comes after.
+   `lr split` cannot cut a hunk: when one hunk holds the work of two chunks, give it to both
+   when each still builds and reads well with the other's lines, else to one chunk with the
+   other coming `after` it, and tell the user which hunk forced it.
+2. **Show the plan to the user and wait.** One line per chunk: its title, its size, its base
+   (the base branch, or the chunk it comes after), and what it holds in plain words; say which
+   changes two chunks share. The user may move changes, merge chunks or keep one pull request.
+3. **Make the branches.** Write the plan (`lr help split` for the format) outside the repository,
+   with the `head` `lr split` printed, then run `lr split --plan <file>`. It makes one branch
+   per chunk with one commit each, and leaves the user's branch as it is. It refuses a plan that
+   leaves a change out, and makes no branch then. The evaluation page of this head gets a Split
+   tab with the split.
+4. **Check each chunk alone.** In a detached checkout of each branch (`git worktree add --detach
+   <dir> <branch>`), run the project's checks (build, types, tests), and what its git hooks
+   would have run (linters, formatters): the chunk's commit skips them. A chunk that fails
+   alone needs a change from another chunk: share that change, move it, or make the chunk come
+   `after` the other, and run `lr split --plan <file> --force` again. That moves the branches
+   but not the detached checkouts: put each one back on its branch
+   (`git -C <dir> checkout --detach <branch>`) before checking again.
+5. **Open the pull requests**, once every chunk passes: push each branch and open one pull
+   request per chunk into the branch `lr split` printed, the independent ones and the first of
+   each chain first. Each description says what the chunk does, the deviations from the request
+   that concern it, and how it was verified (the verifications and their runs that concern it,
+   from `lr show --markdown`), with no section about the evaluation.
+6. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
+   add `lr split --markdown --chunk <branch>` at the end of each description: the whole split,
+   each pull request under the one it comes after, with this one marked. The page shows the
+   links too.
+
+For a single pull request, its description starts from `lr show --markdown`: the request with
+its link, the deviations and why, each verification with its result, and the screenshots to
+upload. Add what changed. Add no section about the evaluation (scores, findings, fixes over the
+rounds, evaluation numbers, reviewers): it helped decide to open the pull request, and tells its
+reader nothing.
