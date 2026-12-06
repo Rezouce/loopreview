@@ -24,6 +24,9 @@ export interface Criterion {
 /** Acceptance: LoopReview's own check, apart from the criteria, and run before them. */
 export const ACCEPTANCE = "acceptance";
 
+/** The kinds of manifest item Acceptance scores. */
+export const ACCEPTANCE_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
+
 /**
  * Acceptance checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and
@@ -33,7 +36,7 @@ export const ACCEPTANCE = "acceptance";
 export const ACCEPTANCE_CRITERION: Criterion = {
   id: ACCEPTANCE,
   name: "Acceptance",
-  judges: ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"],
+  judges: [...ACCEPTANCE_KINDS],
   question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
 Check only what the branch can show in your checkout: what it does when run. The intent's context helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not score it or ask for proof of it.
@@ -244,8 +247,6 @@ export interface Finding extends Place {
  */
 export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
 /** A point Acceptance leaves is one of its items scored below 10, named by the item (coverage:intent). */
-/** The kinds of manifest item Acceptance scores. */
-export const ACCEPTANCE_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
 export const ACCEPTANCE_POINT = new RegExp(`^(${ACCEPTANCE_KINDS.join("|")}):[\\w.-]+$`);
 export const findingId =(evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
 

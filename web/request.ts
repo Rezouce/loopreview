@@ -34,15 +34,15 @@ function lowNote(v: ManifestView, key: string): string {
 /** The intent: the request as it was made, why the change exists, its context; and whether the criteria cover it. The intent alone for an evaluation without a manifest. */
 function intentCard(data: PageData, v: ManifestView): string {
   const e = data.view.evaluation;
-  const i = e.manifest?.intent;
-  const text = i?.request || e.intent;
-  const link = i?.link ? (/^https?:\/\//.test(i.link) ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a>` : `<span class="mono">${esc(i.link)}</span>`) : "";
-  const media = i?.media ? e.manifest!.media.find((x) => x.id === i.media) : undefined;
+  const intent = e.manifest?.intent;
+  const text = intent?.request || e.intent;
+  const link = intent?.link ? (/^https?:\/\//.test(intent.link) ? `<a href="${esc(intent.link)}" target="_blank" rel="noopener">${esc(intent.link)}</a>` : `<span class="mono">${esc(intent.link)}</span>`) : "";
+  const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = partScore(coverage, ALL_CRITERIA) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
   return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(data)}</div>
     ${text ? `<p class="lead">${rich(text).replace(/\n/g, "<br>")}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
-    ${i?.why ? row("Why", i.why) : ""}${i?.context ? row("Context", i.context) : ""}
+    ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
 }
 
@@ -65,7 +65,7 @@ const evidenceAnchor = (id: string) => `evidence-${id}`;
 /** The evidence that proves a criterion or an invariant, each with its run's result: its output and screenshots show once, under Evidence. */
 function provedBy(m: Manifest, id: string, s: RunState): string {
   return `<div class="proofs">${evidenceFor(m, id)
-    .map((x) => `<div class="proof"><div class="proof-h">${runTag(s.runs.get(x.id), s)}<span class="mut">Evidence</span><a href="#request" data-goto="${esc(evidenceAnchor(x.id))}"><b>${rich(x.expect)}</b></a></div></div>`)
+    .map((x) => `<div class="proof"><div class="proof-h">${runTag(s.runs.get(x.id), s)}<span class="mut">Evidence expects</span><a href="#request" data-goto="${esc(evidenceAnchor(x.id))}"><b>${rich(x.expect)}</b></a></div></div>`)
     .join("")}</div>`;
 }
 
@@ -157,7 +157,12 @@ export function renderRequest(app: HTMLElement, data: PageData) {
     const link = (ev.target as Element).closest<HTMLElement>("[data-goto]");
     if (!link) return;
     ev.preventDefault();
-    document.getElementById(link.dataset.goto!)?.scrollIntoView({ block: "start" });
+    const target = document.getElementById(link.dataset.goto!);
+    if (!target) return;
+    target.scrollIntoView({ block: "start" });
+    // The keyboard and a screen reader follow: the next Tab starts from the evidence.
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
   };
   window.scrollTo(0, 0);
 }

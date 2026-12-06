@@ -422,7 +422,20 @@ describe("rounds", () => {
       });
     review(evals, round(["doubles"]).id);
     // Same steps, but it now proves one more criterion: only the evidence that did not change is carried.
-    expect(round(["doubles", "eight"], answers).carried).toMatchObject([{ evidence: "eight" }]);
+    const second = round(["doubles", "eight"], answers);
+    expect(second.carried).toMatchObject([{ evidence: "eight" }]);
+    review(evals, second.id);
+    // Same evidence, but the criterion it proves now says something else: its run shows the old claim, so it runs again.
+    const reworded = evals.create({
+      base: "main", head: "feature", agents: only, createdBy: "me",
+      manifest: {
+        ...MANIFEST,
+        acceptance_criteria: [{ id: "doubles", what: "f of 2 gives 4 and f of 3 gives 6" }, { id: "eight", what: "f of 4 gives 8" }],
+        evidence: [{ ...MANIFEST.evidence[0]!, proves: ["doubles", "eight"] }, { id: "eight", proves: ["eight"], how: "node -e f(4)", expect: "It prints 8" }],
+        responses: answers,
+      },
+    });
+    expect(reworded.carried).toMatchObject([{ evidence: "eight" }]);
   });
 });
 

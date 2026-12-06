@@ -1,4 +1,4 @@
-import { CONTEXT_MAX, HOW_MAX, REQUEST_MAX } from "../core/manifest.ts";
+import { CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, REQUEST_MAX, SENTENCE_MAX, SHORT_MAX, TITLE_MAX } from "../core/manifest.ts";
 
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
@@ -157,7 +157,7 @@ Fields:
                  edges[]  from and to (required), label, status, type (flow): next | branch | back
   files[]      path (required), id, title, caption: any document (spec, log, PDF…)
 
-The page is read at a glance: a criterion's, an invariant's and a decision's what hold 100
-characters at most; a decision's why, an invariant's why and an expect 160; the intent's why 300;
-titles 80, captions 300. Lists hold 30 items at most (responses have no limit); files 50 MB at most.
+The page is read at a glance: a criterion's, an invariant's and a decision's what hold ${SENTENCE_MAX}
+characters at most; a decision's why, an invariant's why and an expect ${LINE_MAX}; the intent's why ${SHORT_MAX};
+titles ${TITLE_MAX}, captions ${SHORT_MAX}. Lists hold ${LIST_MAX} items at most (responses have no limit); files 50 MB at most.
 `;

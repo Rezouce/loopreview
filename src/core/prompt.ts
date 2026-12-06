@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, proofOf, provables, requestText, unclearIn } from "./manifest.ts";
+import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, unclearIn } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -25,7 +25,7 @@ import {
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { placeWithCommit, readPlace, type HeldPath } from "./places.ts";
 import { pointLine } from "./rounds.ts";
-import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
+import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 
@@ -770,7 +770,7 @@ export function parseResult(
   }
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
   // The runs of the evidence: Acceptance's only, of the evidence the manifest has.
-  const knownEvidence = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.evidence.map((v) => v.id) ?? []) : []);
+  const knownEvidence = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.evidence.map((x) => x.id) ?? []) : []);
   const runs: EvidenceRun[] = arr(r.runs).flatMap((x) => {
     const evidence = str(x.evidence).replace(/^evidence:/, "");
     const result = RUN_RESULTS.find((v) => v === str(x.result));

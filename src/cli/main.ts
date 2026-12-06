@@ -9,8 +9,8 @@ import { branchName } from "../core/rounds.ts";
 import { placeText } from "../core/places.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
-import { IMAGE_EXT, extOf, itemKind, proofOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
+import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -46,8 +46,8 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
         --manifest     required: why the change exists, how to know it is done, what it must
                        not break, the choices that shaped it and what proves it works, as JSON
                        (see lr help manifest)
-        --intent       the text the evaluation keeps as its request, instead of the
-                       manifest's intent.request
+        --intent       a short text kept with the evaluation, for lr list and the reviewers'
+                       prompts; the page and lr show keep the manifest's request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
         --fresh        a new round 1, a fresh start that does not answer the previous round:
                        only when the user asks for one
@@ -273,17 +273,17 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
         const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
-        const kindOf = itemKind(t.item);
-        const id = t.item.slice(kindOf.length + 1);
-        const run = kindOf === "evidence" ? runs.get(id) : undefined;
-        const departs = kindOf === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
-        const label = departs ? "Departs" : ITEM_KIND[kindOf];
-        const kind = label ? `${label}: ` : "";
+        const kind = itemKind(t.item);
+        const id = t.item.slice(kind.length + 1);
+        const run = kind === "evidence" ? runs.get(id) : undefined;
+        const departs = kind === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
+        const label = departs ? "Departs" : ITEM_KIND[kind];
+        const named = label ? `${label}: ${t.title}` : t.title;
         if (departs && toConfirm.has(id)) {
-          out(`   ?    Departs: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
+          out(`   ?    ${named} (to confirm by the user: no evidence that they agreed)\n`);
           continue;
         }
-        out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
       const answered = openContests(e, true);
       if (answered.length) {

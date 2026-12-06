@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
-import { contextItems, proofOf, validateManifest } from "../src/core/manifest.ts";
+import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
-import { contextNotes } from "../src/core/scores.ts";
+import { contextNotes, proofOf } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, review, type Repo } from "./helpers.ts";
 
 const full = {
@@ -138,12 +138,12 @@ describe("validateManifest", () => {
     const { manifest, issues } = validateManifest({
       ...ONE,
       acceptance_criteria: [{ id: "i1", what: "It works" }],
-      invariants: [{ what: "It stays fast" }],
-      evidence: [{ proves: ["i1", "i2", "i1"], how: "npm test", expect: "Every test passes" }],
+      invariants: [{ what: "It stays fast" }, { what: "It stays small" }],
+      evidence: [{ proves: ["i1", "i2", "i3", "i1"], how: "npm test", expect: "Every test passes" }],
     });
     expect(issues).toEqual([]);
-    expect(manifest!.invariants.map((x) => x.id)).toEqual(["i2"]);
-    expect(manifest!.evidence[0]!.proves).toEqual(["i1", "i2"]);
+    expect(manifest!.invariants.map((x) => x.id)).toEqual(["i2", "i3"]);
+    expect(manifest!.evidence[0]!.proves).toEqual(["i1", "i2", "i3"]);
   });
 
   it("holds a criterion by its evidence: failed once one failed, passed once one passed, else not run, else waiting", () => {

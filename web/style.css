@@ -385,3 +385,6 @@ img.broken + .mmissing { display: block; }
   .card > .hrow { flex-wrap: wrap; row-gap: 0.25rem; }
   .card > .hrow > .jobv { margin-left: 0; }
 }
+
+/* An evidence item reached from a criterion's link clears the sticky top bar. */
+.proof[id] { scroll-margin-top: 4.5rem; }

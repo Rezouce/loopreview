@@ -2,7 +2,6 @@
 // Checked and normalised here (every field present, ids filled in); pure, shared with the web UI.
 
 import type {
-  ManifestCriterion,
   ChangeStatus,
   ContextKind,
   Criterion,
@@ -13,6 +12,7 @@ import type {
   FlowEdgeType,
   FlowNodeType,
   Manifest,
+  ManifestCriterion,
   ManifestDecision,
   ManifestDiagram,
   ManifestEvidence,
@@ -23,7 +23,6 @@ import type {
   ManifestResponse,
 } from "./model.ts";
 import { ACCEPTANCE_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
-import type { EvidenceRun } from "./model.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
@@ -134,14 +133,13 @@ class Reader {
   }
   /** The ids given so far, by list (each list has its own prefix). */
   private ids = new Map<string, Set<string>>();
-  /** The item's id, or `<prefix><n>` when it has none; ids are unique within their list. */
-  /** Its id, or `<prefix><n>` from its place, skipping the ids in `taken`. */
+  /** The item's id, or `<prefix><n>` when it has none, skipping the ids in `taken` and those given so far; ids are unique within their list. */
   id(o: Obj, path: string, prefix: string, i: number, taken: ReadonlySet<string> = new Set()): string {
     const seen = this.ids.get(prefix) ?? new Set<string>();
     this.ids.set(prefix, seen);
     const raw = o.id;
     let n = i + 1;
-    while (taken.has(`${prefix}${n}`)) n++;
+    while (taken.has(`${prefix}${n}`) || seen.has(`${prefix}${n}`)) n++;
     let id = typeof raw === "string" && raw.trim() ? raw.trim() : `${prefix}${n}`;
     if (raw !== undefined && (typeof raw !== "string" || !/^[\w.-]+$/.test(id))) this.fail(`${path}.id`, "must be letters, digits, '-', '_' or '.'");
     if (seen.has(id)) this.fail(`${path}.id`, `"${id}" is used twice`);
@@ -380,15 +378,6 @@ export const provables = (m: Manifest) => [
 /** The evidence items that prove an acceptance criterion or an invariant. */
 export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.evidence.filter((x) => x.proves.includes(id));
 
-/**
- * Whether an acceptance criterion or an invariant holds, from the runs of its evidence: failed as
- * soon as one of them failed, passed once one passed, else not run, else still waiting.
- */
-export function proofOf(m: Manifest, id: string, runs: ReadonlyMap<string, Pick<EvidenceRun, "result">>): EvidenceRun["result"] | "waiting" {
-  const results = evidenceFor(m, id).map((x) => runs.get(x.id)?.result);
-  return results.includes("fail") ? "fail" : results.includes("pass") ? "pass" : results.includes("not_run") ? "not_run" : "waiting";
-}
-
 /** What Acceptance scores: each decision, whether the criteria cover the intent, each criterion, invariant and evidence item. */
 export const acceptanceItems = (m: Manifest) => [
   ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.what })),
@@ -424,4 +413,4 @@ export function mapPaths(m: Manifest, to: (path: string) => string): Manifest {
 }
 
 /** The request as one text: what the reviewers read as the intent. */
-export const requestText = (i: ManifestIntent) => [i.request, i.link ? `(${i.link})` : ""].filter(Boolean).join(" ");
+export const requestText = (intent: ManifestIntent) => [intent.request, intent.link ? `(${intent.link})` : ""].filter(Boolean).join(" ");
