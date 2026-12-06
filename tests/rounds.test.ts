@@ -23,7 +23,6 @@ describe("rounds", () => {
     const round = (responses: ManifestResponse[] = [], declined: string[] = []) =>
       evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses, declined } });
 
-    // Round 1 has nothing to answer yet.
     expect(() => round([{ finding: "1.a1.1", status: "fixed", text: "x" }])).toThrow(/first round of this branch/);
     const first = round();
     review(evals, first.id);
