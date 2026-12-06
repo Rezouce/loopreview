@@ -347,6 +347,17 @@ function naming(evals: Evals, e: Evaluation, branch: string | null): string {
   return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
 }
 
+/** The latest earlier round of e's chain whose detailed review ran, back to its first or fresh round. */
+function lastReviewed(evals: Evals, e: Evaluation): Evaluation | null {
+  for (let id = e.previous; id; ) {
+    const p = evals.get(id);
+    if (p.agents.some((a) => a.criteria.some((c) => c !== ACCEPTANCE))) return p;
+    if (p.fresh) return null;
+    id = p.previous;
+  }
+  return null;
+}
+
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
 
 interface Target {
@@ -475,6 +486,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
+        const reviewed = lastReviewed(evals, e);
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
         if (heavy.length)
@@ -491,8 +503,8 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                   ? "\nA fresh analysis: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch: an analysis, with nothing to answer yet.\n") +
               `\nSend the user the page's link with a short summary (do not display the page inline), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
-              (e.previous && evals.get(e.previous).agents.some((a) => a.criteria.some((c) => c !== ACCEPTANCE))
-                ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the previous round again, as they were (${lrLine("show", naming(evals, evals.get(e.previous), g.currentBranch(io.cwd)) || String(e.previous))} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
+              (reviewed
+                ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the last round that had one again, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
                 : `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,

@@ -314,16 +314,16 @@ closed.
    to its id), continue it with its new prompt instead of launching a new one: it knows the branch
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
-   its reviewers. They are the previous round's reviewers, as they were: the `lr show` command
-   `lr prepare` printed (with `--other-branch` when it needs one) ends with their `--agent`
-   specs; Acceptance's runs alone first, the others together once it has handed in. Take out of
-   a spec a criterion this round no longer has (`lr prepare` lists this round's criteria), and
-   the spec itself when none is left. Do not ask with the table of step 4: the user names a
-   change in words when they want one ("bugs on Opus xhigh this time"), and may drop or add
-   criteria. When the previous round had no detailed review (only Acceptance ran), there are
-   none to reuse: ask with the table of step 4, as `lr prepare` says. Leave out, and name with its reason, a criterion the fixes left with nothing to
-   find (step 4), unless one of your responses is on one of its points: only its reviewer
-   judges them.
+   its reviewers. They are the reviewers of the last round that had a detailed review, as they
+   were: the `lr show` command `lr prepare` printed (with `--other-branch` when it needs one) ends
+   with their `--agent` specs; Acceptance's runs alone first, the others together once it has
+   handed in. Take out of a spec a criterion this round no longer has (`lr prepare` lists this
+   round's criteria), and the spec itself when none is left. Do not ask with the table of step 4:
+   the user names a change in words when they want one ("bugs on Opus xhigh this time"), and may
+   drop or add criteria. When no round since the first (or the fresh one) had a detailed review,
+   there are none to reuse: ask with the table of step 4, as `lr prepare` says. Leave out, and
+   name with its reason, a criterion the fixes left with nothing to find (step 4), unless one of
+   your responses is on one of its points: only its reviewer judges them.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
