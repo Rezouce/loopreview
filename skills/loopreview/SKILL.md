@@ -338,15 +338,36 @@ one reads. Keep one pull request when the branch does one small thing.
    `after` the other, and run `lr split --plan <file> --force` again. That moves the branches
    but not the detached checkouts: put each one back on its branch
    (`git -C <dir> checkout --detach <branch>`) before checking again.
-5. **Open the pull requests**, once every chunk passes: push each branch and open one pull
+5. **Review the plan and each chunk**, once every chunk passes its checks and before any pull
+   request is opened. The checks miss what no build or test sees, and LoopReview's rounds
+   reviewed the whole branch, not the chunks.
+   - **The plan.** For each chunk, look for anything in it (code, docs, tests, configuration,
+     translations, a changelog) that refers to something arriving only in a chunk it does not
+     come after: a sibling, or one later in another chain. Docs that describe a tab added by a
+     sibling chunk can be merged without that tab, and every check still passes.
+   - **Each chunk alone.** Read its diff (`git diff <its base>...<branch>`) as its pull
+     request's reader will, and look for what only shows there: a name, a comment or a
+     description that makes no sense without the other chunks, or text or behaviour that
+     depends on how many chunks are chained.
+
+   Fix what you find before opening any pull request: move the change, share it, or make the
+   chunk come `after` the other, then run `lr split --plan <file> --force` again and check the
+   chunks it changed again (step 4). Tell the user what you changed in the plan, and why.
+6. **Open the pull requests**, once every chunk passes: push each branch and open one pull
    request per chunk into the branch `lr split` printed, the independent ones and the first of
    each chain first. Each description says what the chunk does, the deviations from the request
    that concern it, and how it was verified (the verifications and their runs that concern it,
    from `lr show --markdown`), with no section about the evaluation.
-6. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
+7. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
    add `lr split --markdown --chunk <branch>` at the end of each description: the whole split,
    each pull request under the one it comes after, with this one marked. The page shows the
    links too.
+8. **Give the user the merge order.** Independent pull requests merge in any order. In a chain,
+   a child targets its parent's branch, and GitHub retargets it to the base only once that
+   branch is deleted: a child merged before that lands in its parent's branch, not in the base.
+   So for each chain, from its first pull request: merge the parent, delete its branch (or let
+   the repository delete it on merge), check that the child now targets the base, then merge
+   the child. List the pull requests in that order for the user.
 
 For a single pull request, its description starts from `lr show --markdown`: the request with
 its link, the deviations and why, each verification with its result, and the screenshots to

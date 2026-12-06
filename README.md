@@ -130,11 +130,22 @@ owner looks for the best compromise between their number, their size and how eas
    base. A chunk that cannot stand without another one comes `after` it: its branch starts from
    that chunk's branch, and its pull request targets it instead of the base. The branch itself
    stays as it is.
-4. The owner runs the project's checks on each branch alone, moves or shares the changes a chunk
-   misses, then pushes the branches and opens one pull request per chunk.
-5. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
+4. The owner runs the project's checks on each branch alone, and moves or shares the changes a
+   chunk misses.
+5. Before opening any pull request, the owner reviews the plan and each chunk, for what no check
+   sees: a chunk whose code, docs, tests or configuration refer to something arriving only in a
+   chunk it does not come after (docs for a tab a sibling chunk adds), and, reading each
+   chunk's diff as its reader will, text or behaviour that only makes sense with the other
+   chunks. It fixes the plan (moves or shares the change, or chains the chunks), runs
+   `lr split --plan <file> --force` again and checks the chunks again.
+6. The owner pushes the branches and opens one pull request per chunk.
+7. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
    BRANCH` prints the split for each description: every pull request, each under the one it
    comes after, this one marked.
+8. The owner gives the merge order. A chained pull request targets its parent's branch, and
+   GitHub retargets it to the base only once that branch is deleted: merged before, it lands in
+   the parent's branch. So merge the parent, delete its branch, check the child now targets the
+   base, then merge the child.
 
 The evaluation page of the split head gets a **Split** tab: each chunk with its pull
 request, the branch it targets, its changes (linked to the Code) and the worst score of the code
