@@ -309,14 +309,12 @@ closed.
    to its id), continue it with its new prompt instead of launching a new one: it knows the branch
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
-   its reviewers. In the table of step 4, recommend for each criterion the previous round's
-   reviewer, shared or dedicated as it was: `lr show <previous id>` ends with the `--agent`
-   specs of the same reviewers. A setting with no code in the grid (max, a runner's default
-   model) is written in words (step 4). Two shared agents on the same model cannot be told
-   apart by codes: recommend them as one shared agent, and say so in the reason. Recommend
-   `none`, with its reason, for a criterion the fixes left with nothing to find (step 4), unless
-   one of your responses is on one of its points: only its reviewer judges them. The user may
-   drop or add criteria.
+   its reviewers. They are the previous round's reviewers, as they were: `lr show <previous
+   id>` ends with their `--agent` specs. Do not ask with the table of step 4: the user names a
+   change in words when they want one ("bugs on Opus xhigh this time"), and may drop or add
+   criteria. Leave out, and name with its reason, a criterion the fixes left with nothing to
+   find (step 4), unless one of your responses is on one of its points: only its reviewer
+   judges them.
 2. **The contestations the user settles** are those they named in their request (C1, C2… of the
    previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
    ask about the others.
