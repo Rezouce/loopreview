@@ -397,6 +397,15 @@ describe("the Split tab", () => {
     expect(worstOf(3, 19)).toBeNull();
   });
 
+  it("counts in a chunk's score a point on one of its files outside every part", () => {
+    const result = scoredBy({ P1: 9 });
+    result.findings.push({ path: "a.ts", lineStart: null, lineEnd: null, version: null, criterion: "bugs", score: 2, title: "No lines", detail: "", fix: "" });
+    const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)]), chunk("split/two", null, [change("C3", "b.ts", 5, 9)])] }, result));
+    const cardOf = (title: string) => html.slice(html.indexOf(title) - 300, html.indexOf(title));
+    expect(cardOf("Title of split/one")).toMatch(/class="sc +tip"[^>]*>2</);
+    expect(cardOf("Title of split/two")).not.toMatch(/class="sc +tip"[^>]*>2</);
+  });
+
   it("scores a chunk with the worst score of the parts its changes cover", () => {
     const html = splitHTML(page(split, scoredBy({ P1: 9, P2: 4 })));
     const card = html.slice(html.indexOf("Title of split/one") - 300, html.indexOf("Title of split/one"));

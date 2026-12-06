@@ -41,7 +41,9 @@ interface ChunkView {
 
 function chunkView(split: Split, chunk: SplitChunk, depth: number, files: Scored[]): ChunkView {
   const partsByChange = chunk.changes.map((change) => ({ change, parts: reviewPartsOverlappingChange(change, files) }));
-  const scores = partsByChange.flatMap(({ parts }) => parts.map((p) => p.score)).filter((s): s is number => s !== null);
+  // A point on a file outside its parts (no lines, or lines in no part) counts in every chunk that changes the file.
+  const onFiles = files.filter((f) => chunk.changes.some((c) => c.file === f.file.path)).flatMap((f) => f.fileLevelPoints.map((p) => p.score));
+  const scores = [...partsByChange.flatMap(({ parts }) => parts.map((p) => p.score)), ...onFiles].filter((s): s is number => s !== null);
   return {
     chunk,
     depth,

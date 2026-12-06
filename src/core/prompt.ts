@@ -225,7 +225,10 @@ ${renderChangedFiles(files) || "(none)"}`,
   );
 }
 
-const VERDICT_GUIDE = `- a fix, as proposed or another way: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails, and \`file\`, \`line_start\`, \`line_end\` and \`version\` say where it still is in this head, as for a finding). For another way, weigh the owner's reason against the proposed fix.
+/** How to judge the owner's answers; a code reviewer also says where a refused fix's problem still is. */
+const verdictGuide = (inCode: boolean) => `- a fix, as proposed or another way: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails${
+  inCode ? ", and \`file\`, \`line_start\`, \`line_end\` and \`version\` say where it still is in this head, as for a finding" : ""
+}). For another way, weigh the owner's reason against the proposed fix.
 - a dispute of the problem: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: the owner reads it and answers again in the next round, until you agree or the user settles it. Agree when the owner is right, even against the earlier point.
 Check fixes in the code and with the tests, not on the owner's word.`;
 
@@ -251,7 +254,7 @@ function tasksSection(mine: OwnerResponse[]): string {
   return section(
     "Your two tasks, in this order",
     `1. Check the owner's answer to each of your open points above, one verdict each in \`verdicts\`:
-${indent(VERDICT_GUIDE, "   ")}
+${indent(verdictGuide(true), "   ")}
 2. Then, with the verdicts done, start over. ${HUNT} Do not report an open point again as a finding: its verdict covers it.`,
   );
 }
@@ -364,7 +367,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
     introSection(spec, checkout, true),
     intentSection(spec),
     manifestSection(m, filesDir),
-    openPointsSection(mine, `\n\nJudge the owner's answer to each, one verdict each in \`verdicts\`:\n${VERDICT_GUIDE}`),
+    openPointsSection(mine, `\n\nJudge the owner's answer to each, one verdict each in \`verdicts\`:\n${verdictGuide(false)}`),
     settledSection((spec.settled ?? []).filter((s) => s.point.criterion === ACCEPTANCE)),
     section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
     section(
@@ -759,7 +762,8 @@ export function parseResult(
     const allowedForStatus = VERDICTS[resp.status] as readonly string[];
     const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
-    const { place, issues } = verdict === "not_fixed" ? placeOf(v) : { place: NO_PLACE, issues: [] };
+    // Acceptance's points are on the request, not the code: lr reads no place in its verdicts.
+    const { place, issues } = verdict === "not_fixed" && resp.point.criterion !== ACCEPTANCE ? placeOf(v) : { place: NO_PLACE, issues: [] };
     if (issues.length) {
       unreadable.push(`the verdict on ${resp.finding}: ${issues.join("; ")}`);
       continue;

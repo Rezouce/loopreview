@@ -255,6 +255,14 @@ describe("parseResult", () => {
     expect(() => readOne([], [{ ...refusal, line_end: 4.5 }])).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}; ${notALine("line_end", "4.5")}`);
   });
 
+  it("reads no place in Acceptance's verdicts, whose points are on the request", () => {
+    const point = { ...judgedPoint, criterion: "acceptance" as const, path: null, lineStart: null, lineEnd: null, version: null };
+    const responses: OwnerResponse[] = [{ ...fixedResponses[0]!, point }];
+    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "nowhere.ts", line_start: "3", line_end: 3 };
+    const r = parseResult({ summary: [{ criterion: "acceptance", score: 6, summary: "x" }], verdicts: [refusal] }, files, ["acceptance"], null, DEFAULT_CRITERIA, responses, "", () => false);
+    expect(r.verdicts).toEqual([{ finding: "1.a1.1", criterion: "acceptance", verdict: "not_fixed", note: "Still." }]);
+  });
+
   it("keeps the file a refused fix cites with no lines", () => {
     const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: null, line_end: null, version: null };
     expect(readOne([], [refusal]).verdicts![0]!.place).toEqual({ path: "src/a.ts", lineStart: null, lineEnd: null, version: null });
