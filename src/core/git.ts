@@ -185,18 +185,15 @@ export function userName(cwd: string): string {
   return tryGit(cwd, ["config", "user.name"])?.trim() || userInfo().username;
 }
 
-/** The branch diff the review reads and the split cuts: full blob ids, renames, and none of the user's diff programs. */
-export const BRANCH_DIFF_OPTIONS = [
-  "--no-color",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--full-index",
-  "--find-renames",
-  "-U3",
-  // A submodule change as one "Subproject commit" line, whatever the repository or the user set to hide or expand it.
-  "--submodule=short",
-  "--ignore-submodules=none",
-];
+/**
+ * What every diff of the branch keeps, lr's and the reviewers': no program the branch's attributes
+ * or the user's settings choose, and a submodule change as one "Subproject commit" line, whatever
+ * the repository or the user set to hide or expand it.
+ */
+export const SAFE_DIFF_OPTIONS = ["--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none"];
+
+/** The branch diff the review reads and the split cuts: full blob ids and renames. */
+export const BRANCH_DIFF_OPTIONS = ["--no-color", "--full-index", "--find-renames", "-U3", ...SAFE_DIFF_OPTIONS];
 
 export function diff(cwd: string, from: string, to: string): string {
   return git(cwd, ["diff", ...BRANCH_DIFF_OPTIONS, from, to]);

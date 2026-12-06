@@ -1,7 +1,6 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { fileOf, lineNumberIn, partsAt, placeCovers, pointWhere } from "./places.ts";
-import { changed } from "./parts.ts";
+import { changesLineOf, fileOf, lineNumberIn, placeCovers, pointWhere } from "./places.ts";
 import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type EvalFile, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
@@ -48,32 +47,6 @@ function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: 
 }
 
 const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
-
-/**
- * Where the Code tab puts each point: the parts it lowers (a point whose lines span several parts
- * lowers each of them), the part that shows it (the first), or the top of its file when it falls in
- * no part.
- */
-export interface PlacedPoints<P> {
-  lowering: Map<string, P[]>;
-  shownIn: Map<string, P[]>;
-  onFile: Map<EvalFile, P[]>;
-}
-
-export function placePoints<P extends Finding>(files: EvalFile[], points: P[]): PlacedPoints<P> {
-  const res: PlacedPoints<P> = { lowering: new Map(), shownIn: new Map(), onFile: new Map() };
-  const add = <K>(m: Map<K, P[]>, k: K, p: P) => m.set(k, [...(m.get(k) ?? []), p]);
-  for (const p of points) {
-    const ids = partsAt(files, p);
-    for (const id of ids) add(res.lowering, id, p);
-    if (ids[0]) add(res.shownIn, ids[0], p);
-    else {
-      const file = fileOf(files, p);
-      if (file) add(res.onFile, file, p);
-    }
-  }
-  return res;
-}
 
 /** Each part's score per criterion the finished reviewers scored: its worst point, else 10. */
 export function partScores(e: Evaluation, byPart: Map<string, Finding[]>, partIds: string[]): Map<string, CriterionScore[]> {
@@ -145,13 +118,13 @@ export const firstLocatedRefusal = (vs: VerdictRef[]) => vs.find((v) => v.verdic
 /** The score of a part's changed lines before the points on some of them: the worst point of the part on none of its changed lines, else 10. */
 export function partBackground(scored: number | null, part: Part, points: Finding[]): number | null {
   if (scored === null) return null;
-  const onNoChangedLine = points.filter((p) => !part.lines.some((l) => changed(l) && placeCovers(p, l)));
+  const onNoChangedLine = points.filter((p) => !changesLineOf(part, p));
   return lowest([MAX_SCORE, ...onNoChangedLine.map((p) => p.score)]);
 }
 
-/** A line's score: its part's, lowered by the findings on its part that point at it. */
-export function lineScore(base: number | null, line: DiffLine, found: Finding[], lens: Lens): number | null {
-  const hits = found.filter((f) => inLens(f, lens) && placeCovers(f, line)).map((f) => f.score);
+/** A line's score: its part's, lowered by the findings on its part that point at it, under the lens already. */
+export function lineScore(base: number | null, line: DiffLine, found: Finding[]): number | null {
+  const hits = found.filter((f) => placeCovers(f, line)).map((f) => f.score);
   return lowest([...(base === null ? [] : [base]), ...hits]);
 }
 

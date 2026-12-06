@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, type Agent, type EvalFile, type Evaluation, type Part } from "../src/core/model.ts";
-import { ALL_CRITERIA, codePoints, findings, lineScore, overall, partScores, partScore, placePoints, scoreHue, evalStatus } from "../src/core/scores.ts";
+import { ALL_CRITERIA, codePoints, findings, lineScore, overall, partScores, partScore, scoreHue, evalStatus } from "../src/core/scores.ts";
+import { placePoints } from "../src/core/places.ts";
 
 const agent = (over: Partial<Agent>): Agent => ({
   id: "a1",
@@ -62,9 +63,9 @@ describe("scores", () => {
 
   it("lowers the lines a finding points at", () => {
     const f = findings(e);
-    expect(lineScore(7, part.lines[0]!, f, ALL_CRITERIA)).toBe(7);
-    expect(lineScore(7, part.lines[1]!, f, ALL_CRITERIA)).toBe(2);
-    expect(lineScore(9, part.lines[1]!, f, "security")).toBe(9);
+    expect(lineScore(7, part.lines[0]!, f)).toBe(7);
+    expect(lineScore(7, part.lines[1]!, f)).toBe(2);
+    expect(lineScore(9, part.lines[1]!, [])).toBe(9);
   });
 
   it("is running while an agent runs", () => {

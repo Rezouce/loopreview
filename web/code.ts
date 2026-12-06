@@ -74,8 +74,7 @@ export function findingBox(f: ReviewPoint, focus: Focus | null = null): string {
     <div class="finding-d">${f.notFixed ? refusedHTML(f.detail, f.notFixed) : `${block("Problem", f.detail)}${block("Fix", f.fix)}`}${nav}</div></details>`;
 }
 
-/** A point that lowers this part too, shown in another part: its title, a link to it. */
-const findingRef = (f: ReviewPoint) =>
+const linkFromOtherPart = (f: ReviewPoint) =>
   `<a class="finding finding-ref" href="#finding/${esc(f.id)}" style="${scoreVar(f.score)}"><span class="finding-h">${findingHead(f)}<span class="mut">also on these lines, shown with its first part ›</span></span></a>`;
 
 function line(l: DiffLine, path: string, score: number | null, hit = false): string {
@@ -92,10 +91,10 @@ export function fileHTML(f: Scored, o: CodeOptions, criteria: string[], open: Se
   if (f.file.skipped)
     return `<div class="file" id="file-${f.index}">${head}${fileFindings}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : f.file.skipped === "deleted" ? `Deleted file, ${plural(f.file.deletions, "line")}` : "Generated file"}: ${showsScore(f) ? "scored only by the points on it." : "not scored."}</div></div>`;
   const parts = f.parts
-    .map(({ part, score, scores, points, shown }) => {
+    .map(({ part, score, scores, loweredBy, showing }) => {
       const r = partRange(part);
       const where = `${r.side === "new" ? "lines" : "removed lines"} ${r.start}–${r.end}`;
-      const pFindings = points.filter((x) => inLens(x, o.lens));
+      const pFindings = loweredBy.filter((x) => inLens(x, o.lens));
       if (o.fold && score !== null && score >= o.foldAt && !open.has(part.id))
         return `<button class="part folded" id="part-${part.id}" data-act="unfold" data-part="${part.id}" style="${scoreVar(score)}">${badge(score, "s")}<span class="mono">${esc(where)}</span><span class="mut">${plural(part.lines.length, "line")} · show</span></button>`;
       const chips = criteria
@@ -104,13 +103,13 @@ export function fileHTML(f: Scored, o: CodeOptions, criteria: string[], open: Se
           return `<span class="chip sc-chip" style="${scoreVar(s)}">${esc(critName(c))} <b>${s ?? "–"}</b></span>`;
         })
         .join("");
-      const shownHere = shown.filter((x) => inLens(x, o.lens));
+      const shownHere = showing.filter((x) => inLens(x, o.lens));
       const placed = new Set<ReviewPoint>();
       const background = partBackground(score, part, pFindings);
       const rows = part.lines
         .map((l) => {
           const hit = !!focus && pFindings.some((x) => x.id === focus.id && placeCovers(x, l));
-          const html = line(l, part.path, lineScore(background, l, pFindings, o.lens), hit);
+          const html = line(l, part.path, lineScore(background, l, pFindings), hit);
           const end = shownHere.filter((x) => !placed.has(x) && findingEndsOn(x, l));
           end.forEach((x) => placed.add(x));
           return html + end.map((x) => `<div class="inline-f">${findingBox(x, focus)}</div>`).join("");
@@ -122,7 +121,7 @@ export function fileHTML(f: Scored, o: CodeOptions, criteria: string[], open: Se
         <div class="part-h">${badge(score, "s")}<span class="mono">${esc(where)}</span>${chips}
           ${open.has(part.id) && o.fold ? `<span class="sp"></span><button class="btn sm ghost" data-act="fold" data-part="${part.id}">Fold</button>` : ""}</div>
         <div class="code"><div class="rows">${rows}</div></div>
-        ${rest.length || shownElsewhere.length ? `<div class="part-f">${rest.map((x) => findingBox(x, focus)).join("")}${shownElsewhere.map(findingRef).join("")}</div>` : ""}
+        ${rest.length || shownElsewhere.length ? `<div class="part-f">${rest.map((x) => findingBox(x, focus)).join("")}${shownElsewhere.map(linkFromOtherPart).join("")}</div>` : ""}
       </div>`;
     })
     .join("");

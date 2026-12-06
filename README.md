@@ -227,8 +227,8 @@ takes any id.
   separates two changes and at blank lines in long additions. Lockfiles, built files and deleted
   files are not cut. The parts are stored with the evaluation, so later commits do not move its
   scores. Reviewers never see them: lr places each point (a finding, or a fix the reviewers did
-  not accept) in every part whose changed lines its file and lines touch, and a part scores its
-  worst point there, 10 when it has none.
+  not accept) in every part whose changed lines its file and lines touch, else in the part whose
+  lines cover it, and a part scores its worst point there, 10 when it has none.
 - Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
   head, which `lr brief` makes and the next `lr` command after its result removes. Checkouts share
   Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
@@ -247,8 +247,9 @@ takes any id.
   per criterion, the problems it found, and a score per manifest item. A problem gives its file,
   its lines and the version they count in (the head, or the base for removed code), and a score
   from 0 to 9. A fix it does not accept gives where the problem still is. `lr submit` refuses a
-  result that misses a criterion, an item or a verdict, has a finding it cannot read, scores a
-  criterion above its worst finding or refused fix, or names a
+  result that misses a criterion, an item or a verdict, has a finding it cannot read (a line
+  number that is no whole number from 1 included), scores a criterion above its worst finding or
+  a point it keeps open (a fix it does not accept, a dispute it disagrees with), or names a
   file the commit of its lines does not hold (a renamed file goes by its name in that commit), and
   says what is wrong.
 - Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the

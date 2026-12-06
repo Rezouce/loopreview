@@ -35,7 +35,7 @@ describe("buildPrompt", () => {
     expect(p).toContain("`title`: the problem in a few plain words, eight at most");
     expect(p).toContain("`fix`: what to do instead, in one sentence");
     // The branch's attributes must not pick a diff program for the reviewer.
-    expect(p).toContain(`git diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=none ${"a".repeat(10)} HEAD`);
+    expect(p).toContain(`git diff --no-ext-diff --no-textconv --submodule=short --ignore-submodules=none ${"a".repeat(10)} HEAD --\``);
     expect(p).toContain("Write everything in English, plainly.");
   });
 
@@ -226,8 +226,26 @@ describe("parseResult", () => {
       ["src/new.ts", "P3", 7, 7, "head"],
       ["src/a.ts", null, 41, 41, "head"],
     ]);
-    // A range given end first is read the right way round.
     expect(r.findings[0]).toEqual({ path: "src/a.ts", criterion: "bugs", score: 2, lineStart: 1, lineEnd: 3, version: "head", title: "Bad", detail: "d", fix: "Do it right." });
+  });
+
+  it("reads a range given end first the right way round", () => {
+    const finding = { file: "src/a.ts", criterion: "bugs", score: 4, line_start: 20, line_end: 10, version: "head", title: "Reversed", detail: "", fix: "x" };
+    const r = parseResult({ summary: [{ criterion: "bugs", score: 4, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA);
+    expect(r.findings[0]).toMatchObject({ lineStart: 10, lineEnd: 20 });
+  });
+
+  it("refuses a line number that is no whole number from 1, on a finding or a refused fix", () => {
+    const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
+    const read = (findings: unknown[], verdicts: unknown[] = [], responses: OwnerResponse[] = []) =>
+      parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, files, ["bugs"], null, DEFAULT_CRITERIA, responses);
+    expect(() => read([{ ...good, line_start: "12" }])).toThrow('finding 1: its line_start "12" is no whole number from 1');
+    expect(() => read([{ ...good, line_start: 0 }])).toThrow("finding 1: its line_start 0 is no whole number from 1");
+    expect(() => read([{ ...good, line_end: 2.5 }])).toThrow("finding 1: its line_end 2.5 is no whole number from 1");
+    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
+    const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
+    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: "3", line_end: 3, version: "head" };
+    expect(() => read([], [refusal], responses)).toThrow('the verdict on 1.a1.1: its line_start "3" is no whole number from 1');
   });
 
   it("keeps the spaces a file name starts with", () => {
@@ -247,7 +265,7 @@ describe("parseResult", () => {
     const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
     const read = (findings: unknown[]) => parseResult({ summary: [{ criterion: "bugs", score: 5, summary: "x" }], findings }, files, ["bugs"], null, DEFAULT_CRITERIA);
     expect(() => read([good, { ...good, title: "" }, { ...good, criterion: "security", score: "2" }])).toThrow(
-      'Some findings cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs), its score is no number',
+      'Some findings or verdicts cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs), its score is no number',
     );
   });
 
@@ -295,7 +313,6 @@ describe("resultIssues", () => {
     expect(resultIssues(result(3, [9, 3]), ["bugs"])).toEqual([]);
     const above = (s: number, worst: number) => `the bugs summary scores ${s}, above your worst bugs finding or point you keep open (${worst}): score it no higher than the problems you found allow`;
     expect(resultIssues(result(4, [9, 3]), ["bugs"])).toEqual([above(4, 3)]);
-    // Just above the cap, with one finding alone and with a less severe one beside it.
     expect(resultIssues(result(4, [3]), ["bugs"])).toEqual([above(4, 3)]);
     expect(resultIssues(result(10, [9]), ["bugs"])).toEqual([above(10, 9)]);
     expect(resultIssues(result(8, [7, 8]), ["bugs"])).toEqual([above(8, 7)]);
@@ -309,6 +326,9 @@ describe("resultIssues", () => {
     expect(resultIssues(result(4), ["bugs"], null, [], responses)).toEqual([]);
     const above = "the bugs summary scores 10, above your worst bugs finding or point you keep open (4): score it no higher than the problems you found allow";
     expect(resultIssues(result(10), ["bugs"], null, [], responses)).toEqual([above]);
+    expect(resultIssues(result(5), ["bugs"], null, [], responses)).toEqual([above.replace("scores 10", "scores 5")]);
+    const minorFinding = { path: "src/a.ts", criterion: "bugs", score: 9, lineStart: 1, lineEnd: 1, version: "head" as const, title: "Loose name", detail: "The name is vague.", fix: "Name it total." };
+    expect(resultIssues({ ...result(9), findings: [minorFinding] }, ["bugs"], null, [], responses)).toEqual([above.replace("scores 10", "scores 9")]);
     const disputed: OwnerResponse[] = [{ ...responses[0]!, status: "disputed", text: "The tax is added once." }];
     const disagree = (summary: number, verdict: "disagree" | "agree") => ({ ...result(summary), verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict, note: "It is added twice." }] });
     expect(resultIssues(disagree(10, "disagree"), ["bugs"], null, [], disputed)).toEqual([above]);

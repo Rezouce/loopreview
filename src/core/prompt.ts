@@ -23,7 +23,8 @@ import {
   type Place,
   LINE_VERSIONS,
 } from "./model.ts";
-import { citedPath, placeWithCommit, pointLine } from "./places.ts";
+import { SAFE_DIFF_OPTIONS } from "./git.ts";
+import { citedPath, placeWithCommit, pointLine, type HeldPath } from "./places.ts";
 
 import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
 
@@ -173,7 +174,7 @@ export interface PromptOptions {
 /** A section of the prompt, left out when it has nothing to say. */
 const section = (title: string, body: string) => (body ? `## ${title}\n\n${body}\n\n` : "");
 
-const DIFF_FLAGS = "--no-ext-diff --no-textconv --submodule=short --ignore-submodules=none";
+const DIFF_FLAGS = SAFE_DIFF_OPTIONS.join(" ");
 
 function introSection(spec: EvaluationSpec, checkout: string, runs = false): string {
   const base = spec.baseSha.slice(0, 10);
@@ -182,7 +183,7 @@ function introSection(spec: EvaluationSpec, checkout: string, runs = false): str
 Your own checkout of the head of the change is ${checkout}: run every command there, with a cd
 into it in each, and read its files. The change goes from
 ${spec.base} (${base}) to ${spec.head} (${spec.headSha.slice(0, 10)}). Read it with git
-(\`git diff ${DIFF_FLAGS} ${base} HEAD\`, \`git log ${base}..HEAD\`, \`git show ${DIFF_FLAGS}\`) and read any file you need: the callers of
+(\`git diff ${DIFF_FLAGS} ${base} HEAD --\`, \`git log ${base}..HEAD\`, \`git show ${DIFF_FLAGS}\`) and read any file you need: the callers of
 changed code, the tests, the conventions of the project. Keep \`${DIFF_FLAGS}\` on
 every git command that shows a diff: the branch's attributes must not choose a program to run, and
 no setting may hide a submodule's change.
@@ -704,8 +705,17 @@ function placeIssues(place: Place, what: string): string[] {
   ];
 }
 
-/** `checkout` is where the agent's absolute paths start. */
-export function parseResult(raw: unknown, files: EvalFile[], criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[], responses: OwnerResponse[] = [], checkout = ""): AgentResult {
+/** `checkout` is where the agent's absolute paths start; `held` says whether git holds a path in a version. */
+export function parseResult(
+  raw: unknown,
+  files: EvalFile[],
+  criteria: CriterionId[],
+  manifest: Manifest | null,
+  defs: Criterion[],
+  responses: OwnerResponse[] = [],
+  checkout = "",
+  held: HeldPath = () => false,
+): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
   const isCrit = (c: unknown): c is CriterionId => typeof c === "string" && (criteria as string[]).includes(c);
@@ -713,15 +723,20 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
   const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
   if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
   const placeOf = (x: Record<string, unknown>): Place => {
-    let lineStart = int(x.line_start ?? x.lineStart);
-    const end = lineStart === null ? null : (int(x.line_end ?? x.lineEnd) ?? lineStart);
-    const lineEnd = end === null || lineStart === null ? null : Math.max(lineStart, end);
-    if (lineStart !== null && end !== null && end < lineStart) lineStart = end;
+    const first = int(x.line_start ?? x.lineStart);
+    const last = first === null ? null : (int(x.line_end ?? x.lineEnd) ?? first);
+    const [lineStart, lineEnd] = first === null || last === null ? [null, null] : [Math.min(first, last), Math.max(first, last)];
     const version = lineStart === null ? null : (LINE_VERSIONS.find((v) => v === str(x.version)) ?? null);
     // A path keeps its spaces: git allows a file name to start or end with one.
-    const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file.replace(/^[\r\n]+|[\r\n]+$/g, ""), files, checkout, version) : null;
+    const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file.replace(/^[\r\n]+|[\r\n]+$/g, ""), files, checkout, version, held) : null;
     return { path, lineStart, lineEnd, version };
   };
+  /** A line number lr cannot read would be dropped, and the point would leave its part: it is refused instead. */
+  const lineIssues = (x: Record<string, unknown>): string[] =>
+    (["line_start", "line_end"] as const).flatMap((k) => {
+      const v = x[k] ?? x[k === "line_start" ? "lineStart" : "lineEnd"];
+      return v !== null && v !== undefined && int(v) === null ? [`its ${k} ${JSON.stringify(v)} is no whole number from 1`] : [];
+    });
 
   const summary = arr(r.summary).flatMap((s) => {
     const score = clampScore(s.score);
@@ -734,11 +749,13 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
     const f = x as Record<string, unknown>;
     const score = clampScore(f.score);
     const criterion = codeCriteria.find((c) => c === f.criterion);
-    if (!criterion || score === null || !str(f.title))
+    const badLines = lineIssues(f);
+    if (!criterion || score === null || !str(f.title) || badLines.length)
       return [
         !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
         score === null && "its score is no number",
         !str(f.title) && "it has no title",
+        ...badLines,
       ].filter((w): w is string => !!w);
     return { ...placeOf(f), criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) };
   };
@@ -747,7 +764,6 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
     if (Array.isArray(read)) unreadable.push(`finding ${i + 1}: ${read.join(", ")}`);
     else findings.push(read);
   });
-  if (unreadable.length) throw new Error(`Some findings cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
   const items = new Set(manifest ? contextItems(manifest).map((x) => x.item) : []);
   const context: ContextScore[] = arr(r.context).flatMap((c) => {
     const score = clampScore(c.score);
@@ -761,10 +777,16 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
     const allowedForStatus = VERDICTS[resp.status] as readonly string[];
     const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
+    const badLines = lineIssues(v);
+    if (badLines.length) {
+      unreadable.push(`the verdict on ${resp.finding}: ${badLines.join(", ")}`);
+      continue;
+    }
     const place = placeOf(v);
     const stillThere = verdict === "not_fixed" && (place.path || place.lineStart !== null) ? { place } : {};
     verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...stillThere });
   }
+  if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
   // The runs of the verifications: Acceptance's only, of the verifications the manifest has.
   const known_v = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.verifications.map((v) => v.id) ?? []) : []);
   const runs: VerificationRun[] = arr(r.runs).flatMap((x) => {

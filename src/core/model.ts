@@ -257,7 +257,7 @@ export interface ResponseVerdict {
   criterion: CriterionId;
   verdict: Verdict;
   note: string;
-  /** On a fix not accepted, where the problem still is in this round's code, and the part that holds it. */
+  /** On a fix not accepted, where the problem still is in this round's code. */
   place?: Place;
 }
 

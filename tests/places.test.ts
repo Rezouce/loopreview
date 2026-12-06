@@ -3,9 +3,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { EvalFile, Evaluation, EvaluationView, Finding, OwnerResponse, ResponseVerdict } from "../src/core/model.ts";
-import { citedPath, partAt, partsAt, placeText, placeWithCommit } from "../src/core/places.ts";
+import { citedPath, partAt, partsAt, placePoints, placeText, placeWithCommit } from "../src/core/places.ts";
+import { trackedPaths } from "../src/core/git.ts";
 import type { PageData } from "../src/core/page.ts";
-import { ALL_CRITERIA, codePoints, partBackground, partScore, partScores, placePoints, reviewPoints, type Lens } from "../src/core/scores.ts";
+import { ALL_CRITERIA, codePoints, partBackground, partScore, partScores, reviewPoints, type Lens } from "../src/core/scores.ts";
 import { fileHTML, findingBox, focusOf, openFinding, renderCode, type CodeOptions } from "../web/code.ts";
 import { pointRow, renderReview, reviewHTML } from "../web/review.ts";
 import { scoreVar } from "../web/util.ts";
@@ -65,6 +66,11 @@ describe("a place", () => {
     const backslashed: EvalFile = { path: "src\\a.ts", oldPath: "src\\a.ts", status: "added", additions: 1, deletions: 0, skipped: null, parts: [] };
     expect(citedPath("src\\a.ts", [...files, backslashed], "", "head")).toBe("src\\a.ts");
     expect(citedPath("src\\a.ts", files, "", "head")).toBe("src/a.ts");
+    // A file the diff does not list, that git holds by that name; and an absolute path to it.
+    const held = (path: string) => path === "lib\\b.ts";
+    expect(citedPath("lib\\b.ts", files, "", "head", held)).toBe("lib\\b.ts");
+    expect(citedPath("c:/work/lib\\b.ts", files, "c:/work", "head", held)).toBe("lib\\b.ts");
+    expect(citedPath("c:\\work\\src\\a\\b.ts", [...files, { ...backslashed, path: "src\\a\\b.ts", oldPath: "src\\a\\b.ts" }], "c:/work", "head")).toBe("src\\a\\b.ts");
   });
 
   it("is on the entry its version has, when the diff lists its path twice", () => {
@@ -334,8 +340,7 @@ describe("a reviewer's result", () => {
     expect(shown).toMatch(/Minor[^]*Minor one \(src\/a\.ts:1\)/);
   });
 
-  /** A second round whose reviewer refuses both fixes of the first, with the verdict to fill. */
-  function secondRound() {
+  function roundRefusingBothFixes() {
     const { evals, round, first, finding, submit } = firstRound();
     const e = submit([
       { ...finding, line_start: 3, line_end: 3, title: "Unchanged line" },
@@ -352,13 +357,13 @@ describe("a reviewer's result", () => {
   }
 
   it("sends its places to the next round with the commit their lines count in", () => {
-    const { e, prompt } = secondRound();
+    const { e, prompt } = roundRefusingBothFixes();
     expect(prompt).toContain(`Unchanged line (src/a.ts:3 at ${e.headSha.slice(0, 10)})`);
     expect(prompt).toContain(`Removed line (src/a.ts:4 before the change at ${e.baseSha.slice(0, 10)})`);
   });
 
   it("refuses a refused fix that does not say, or cannot say, where the problem still is", () => {
-    const { verdict, submit2 } = secondRound();
+    const { verdict, submit2 } = roundRefusingBothFixes();
     expect(() => submit2(verdict({ file: null }))).toThrow(/gives lines but no file/);
     expect(() => submit2(verdict({ version: null }))).toThrow(/gives lines but not their version/);
     expect(() => submit2(verdict({ file: null, line_start: null, line_end: null, version: null }))).toThrow(/does not say where the problem still is/);
@@ -366,13 +371,13 @@ describe("a reviewer's result", () => {
   });
 
   it("shows in lr show where a refused fix was and where it still is", async () => {
-    const { second, verdict, submit2 } = secondRound();
+    const { second, verdict, submit2 } = roundRefusingBothFixes();
     submit2(verdict());
     expect(await show(second.id)).toContain(`Unchanged line (was at src/a.ts:3, still at src/a.ts:4): fix not accepted`);
   });
 
   it("sends a refused fix to the round after at the place the refusal gives", () => {
-    const { evals, round, answers, verdict, submit2 } = secondRound();
+    const { evals, round, answers, verdict, submit2 } = roundRefusingBothFixes();
     const done = submit2(verdict());
     const third = round(answers("Done again."));
     const [r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
@@ -380,7 +385,7 @@ describe("a reviewer's result", () => {
   });
 
   it("scores the part where a refused fix still is by that point", () => {
-    const { evals, first, verdict, submit2 } = secondRound();
+    const { evals, first, verdict, submit2 } = roundRefusingBothFixes();
     const done = submit2(verdict());
     const doneFiles = evals.view(done.id).files;
     expect(codePoints(done).map((p) => [p.id, p.lineStart, p.notFixed?.note])).toEqual([
@@ -389,6 +394,18 @@ describe("a reviewer's result", () => {
     ]);
     const part = partAt(doneFiles, codePoints(done)[0]!)!;
     expect(partScore(partScores(done, placePoints(doneFiles, codePoints(done)).lowering, [part]).get(part), ALL_CRITERIA)).toBe(2);
+  });
+
+  it("reads each path git holds as it is, even one git quotes in its plain output", () => {
+    repo = makeRepo();
+    repo.write("blob.txt", "x\n");
+    const blob = String(repo.git("hash-object", "-w", "blob.txt")).trim();
+    repo.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", `100644,${blob},src/tab\there.ts`);
+    repo.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", `100644,${blob},src/quote"d.ts`);
+    repo.git("commit", "-q", "-m", "Odd names");
+    const held = trackedPaths(repo.dir, "HEAD");
+    expect(held.has("src/tab\there.ts")).toBe(true);
+    expect(held.has('src/quote"d.ts')).toBe(true);
   });
 
   it("may name a file whose name git escapes in its plain output", () => {
@@ -419,7 +436,7 @@ describe("a reviewer's result", () => {
     repo.write("src/new.ts", "a\nc\n");
     repo.git("rm", "-q", "gone.ts");
     repo.git("add", "-A");
-    repo.git("update-index", "--add", "--cacheinfo", `160000,${"c".repeat(40)},vendor/sub`);
+    repo.git("-c", "core.protectNTFS=false", "update-index", "--add", "--cacheinfo", `160000,${"c".repeat(40)},vendor/sub`);
     repo.git("commit", "-q", "-m", "Rename, delete, add a submodule");
     const evals = new Evals(repo.dir);
     const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], createdBy: "me", manifest: MANIFEST });

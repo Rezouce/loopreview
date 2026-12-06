@@ -3,7 +3,8 @@
 
 import type { EvalFile, EvaluationView, Part } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { inLens, partScore, partScores, placePoints, reviewPoints, reviewStatus, type CriterionScore, type Lens, type ReviewPoint } from "../src/core/scores.ts";
+import { placePoints } from "../src/core/places.ts";
+import { inLens, partScore, partScores, reviewPoints, reviewStatus, type CriterionScore, type Lens, type ReviewPoint } from "../src/core/scores.ts";
 import { ago, esc, plural, topbar } from "./util.ts";
 
 export const store = {
@@ -27,8 +28,7 @@ export const fileUrl = (data: PageData) => (name: string) => data.images?.[name]
 export interface Scored {
   file: EvalFile;
   index: number;
-  /** Each part with the points that lower it and those it shows, whatever the lens. */
-  parts: { part: Part; score: number | null; scores: CriterionScore[]; points: ReviewPoint[]; shown: ReviewPoint[] }[];
+  parts: { part: Part; score: number | null; scores: CriterionScore[]; loweredBy: ReviewPoint[]; showing: ReviewPoint[] }[];
   fileLevelPoints: ReviewPoint[];
   score: number | null;
 }
@@ -40,7 +40,7 @@ export function scoreFiles(view: EvaluationView, lens: Lens, all: ReviewPoint[])
   return view.files.map((file, index) => {
     const parts = file.parts.map((part) => {
       const scores = scored.get(part.id) ?? [];
-      return { part, scores, score: partScore(scores, lens), points: placed.lowering.get(part.id) ?? [], shown: placed.shownIn.get(part.id) ?? [] };
+      return { part, scores, score: partScore(scores, lens), loweredBy: placed.lowering.get(part.id) ?? [], showing: placed.shownIn.get(part.id) ?? [] };
     });
     const fileLevelPoints = (placed.onFile.get(file) ?? []).filter((p) => inLens(p, lens));
     const scores = [...parts.map((p) => p.score), ...fileLevelPoints.map((p) => p.score)].filter((s): s is number => s !== null);
