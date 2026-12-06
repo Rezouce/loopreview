@@ -175,8 +175,8 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
 
 - The criteria are those `lr prepare` printed under "ask for each criterion", every one of them,
   numbered from 1 in the `code` column only: they come from the user's criteria files
-  (`lr criteria` lists them again), so they may not be LoopReview's own. Write a `|` in a
-  criterion's name as `\|`, so that it does not split the row. When two criteria have the same
+  (`lr criteria` lists them again), so they may not be LoopReview's own. Write a `|` in any
+  cell, a name or a reason, as `\|`, so that it does not split the row. When two criteria have the same
   name, add each one's id in brackets (`Compatibility (compat-api)`).
 - `code` is your recommendation for the row, written as the user would answer it: the
   criterion's number, the model's code, then `!` when the criterion gets an agent of its own.
@@ -313,8 +313,8 @@ closed.
    to its id), continue it with its new prompt instead of launching a new one: it knows the branch
    and its checkout already has what it installed. The detailed
    review follows when the user says it is fine, or at once when they asked for the round with
-   its reviewers. They are the previous round's reviewers, as they were: `lr show <previous
-   id>` ends with their `--agent` specs; Acceptance's runs alone first, the others together
+   its reviewers. They are the previous round's reviewers, as they were: the `lr show` command
+   `lr prepare` printed (with `--other-branch` when it needs one) ends with their `--agent` specs; Acceptance's runs alone first, the others together
    once it has handed in. Take out of a spec a criterion this round no longer has (`lr prepare`
    lists this round's criteria), and the spec itself when none is left. Do not ask with the table of step 4: the user names a
    change in words when they want one ("bugs on Opus xhigh this time"), and may drop or add
