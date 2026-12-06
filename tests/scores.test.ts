@@ -23,12 +23,12 @@ describe("scores", () => {
       result: {
         summary: [{ criterion: "bugs", score: 6, summary: "" }, { criterion: "quality", score: 1, summary: "not asked" }],
         findings: [
-          { path: "a", part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "t", detail: "", fix: "" },
-          { path: "a", part: "P1", criterion: "security", score: 9, lineStart: 4, lineEnd: 4, title: "s", detail: "", fix: "" },
+          { path: "a", part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, version: "head", title: "t", detail: "", fix: "" },
+          { path: "a", part: "P1", criterion: "security", score: 9, lineStart: 4, lineEnd: 4, version: "head", title: "s", detail: "", fix: "" },
         ],
       },
     }),
-    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [{ path: "a", part: "P1", criterion: "bugs", score: 7, lineStart: null, lineEnd: null, title: "u", detail: "", fix: "" }] } }),
+    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [{ path: "a", part: "P1", criterion: "bugs", score: 7, lineStart: null, lineEnd: null, version: "head", title: "u", detail: "", fix: "" }] } }),
     agent({ id: "a3", criteria: ["intent"], status: "waiting" }),
   ]);
 
@@ -50,7 +50,7 @@ describe("scores", () => {
       criteria: ["all", "constructor"],
       result: {
         summary: [{ criterion: "all", score: 9, summary: "" }, { criterion: "constructor", score: 5, summary: "" }],
-        findings: [{ path: "a", part: "P1", criterion: "constructor", score: 5, lineStart: null, lineEnd: null, title: "c", detail: "", fix: "" }],
+        findings: [{ path: "a", part: "P1", criterion: "constructor", score: 5, lineStart: null, lineEnd: null, version: "head", title: "c", detail: "", fix: "" }],
       },
     })]);
     expect(overall(custom)).toEqual({ all: 9, constructor: 5 });

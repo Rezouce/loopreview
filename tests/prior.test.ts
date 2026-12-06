@@ -34,18 +34,19 @@ describe("a later round's reviewer", () => {
     const [acceptance, bugs, security] = prompts as [string, string, string];
 
     for (const p of prompts) {
-      // No diff, and no history of the earlier evaluations.
       expect(p).not.toContain("return x");
       expect(p).not.toContain("## What earlier evaluations");
       expect(p).not.toContain(`#${first.id}`);
       expect(p).not.toContain(`#${other.id}`);
       expect(p).toContain("- src/a.ts (modified, +2 −2)");
     }
-    // Acceptance still gets the verifications it runs.
-    expect(acceptance).toContain("- verification:doubles: f of 2 gives 4\n  How:\n  node -e f(2)");
-    expect(bugs).not.toContain("node -e f(2)");
-    // Each gets its own points, and nothing of the others'.
-    expect(bugs).toContain(`- ${first.id}.a2.1 [bugs 2/10] Wrong factor (src/a.ts:4)`);
+    // Every agent gets the whole manifest, as the Request tab shows it.
+    for (const p of prompts) expect(p).toContain("- verification:doubles: f of 2 gives 4\n  How:\n  node -e f(2)");
+    // But each scores only the items of its own criteria.
+    expect(acceptance).toContain("  - acceptance → verification:doubles");
+    expect(bugs).not.toMatch(/^  - acceptance → /m);
+    // Each gets its own points, and nothing of the others'. A point's lines count in the commit it names.
+    expect(bugs).toContain(`- ${first.id}.a2.1 [bugs 2/10] Wrong factor (src/a.ts:4 at ${evals.get(first.id).headSha.slice(0, 10)})`);
     expect(bugs).not.toContain("The test shows the request.");
     expect(acceptance).not.toContain(`${first.id}.a2.1`);
     expect(acceptance).not.toContain("f adds x to itself now.");

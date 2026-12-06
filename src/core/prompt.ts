@@ -20,24 +20,30 @@ import {
   VERDICTS,
   type VerificationRun,
   type Requirement,
+  type Place,
 } from "./model.ts";
-import { partRange } from "./parts.ts";
+import { diffPath, partAt } from "./parts.ts";
 import { FINDING_MAX, MAX_SCORE } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
+const LINE_VERSIONS = ["base", "head"] as const;
 
 /** The JSON schema of an agent's answer. Strict: every property required, nulls instead of optional fields. */
 export function resultSchema(criteria: CriterionId[]) {
   const crit = { type: "string", enum: criteria };
   const score = { type: "integer", minimum: 0, maximum: MAX_SCORE };
   const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
+  const place = {
+    file: { type: ["string", "null"] },
+    line_start: { type: ["integer", "null"] },
+    line_end: { type: ["integer", "null"] },
+    version: { type: ["string", "null"], enum: [...LINE_VERSIONS, null] },
+  };
   const code = criteria.includes(ACCEPTANCE) ? {} : {
     findings: {
       type: "array",
       items: obj({
-        file: { type: ["string", "null"] },
-        line_start: { type: ["integer", "null"] },
-        line_end: { type: ["integer", "null"] },
+        ...place,
         criterion: crit,
         score: { type: "integer", minimum: 0, maximum: FINDING_MAX },
         title: { type: "string" },
@@ -52,7 +58,7 @@ export function resultSchema(criteria: CriterionId[]) {
     context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
     verdicts: {
       type: "array",
-      items: obj({ finding: { type: "string" }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed] }, note: { type: "string" } }),
+      items: obj({ finding: { type: "string" }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed] }, note: { type: "string" }, ...place }),
     },
     runs: {
       type: "array",
@@ -74,34 +80,28 @@ function verificationFiles(v: ManifestVerification, at: (name: string) => string
   return `\n  Its files (where How names the path on the left, use the copy on the right):\n${v.files.map((f, i) => `  - ${v.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
 }
 
-/**
- * The manifest as an agent reads it: every item with the id it scores it by, files as absolute
- * paths. With `items`, the agent's form: the request, the deviations, and only those items.
- */
-export function renderManifest(m: Manifest, filesDir: string, items?: string[]): string {
+/** The manifest as an agent reads it: every item with the id it scores it by, files as absolute paths. */
+export function renderManifest(m: Manifest, filesDir: string): string {
   const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
-  const keep = (item: string) => !items || items.includes(item);
   const out: string[] = [];
   const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
-  out.push(`### The request\n\n${m.request.text}${m.request.link ? `\n\nWhere it was made: ${m.request.link}` : ""}${m.request.media && !items ? `\n\nIt came with the media "${m.request.media}" below.` : ""}`);
+  out.push(`### The request\n\n${m.request.text}${m.request.link ? `\n\nWhere it was made: ${m.request.link}` : ""}${m.request.media ? `\n\nIt came with the media "${m.request.media}" below.` : ""}`);
   out.push(
     m.deviations.length
       ? `### Where the change departs from the request, as the owner says\n\n${m.deviations.map((d) => `- deviation:${d.id}: ${d.what}\n  Why: ${d.why}${d.agreed ? `\n  Where the requester agreed: ${d.agreed}` : ""}`).join("\n")}`
       : "### Where the change departs from the request\n\nNowhere, the owner says: it does what the request asks.",
   );
-  if (!items) {
-    section(
-      "How to check that the change works (coverage:request is whether they are enough)",
-      m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${verificationFiles(v, at)}`),
-    );
-    section(
-      "Screenshots and videos (open the images to look at them)",
-      m.media.map((x) => `- ${x.id}: ${x.title}${x.caption ? `. ${x.caption}` : ""}${x.before ? `\n  Before: ${at(x.before)}` : ""}${x.after ? `\n  After: ${at(x.after)}` : ""}`),
-    );
-  }
+  section(
+    "How to check that the change works (coverage:request is whether they are enough)",
+    m.verifications.map((v) => `- verification:${v.id}: ${v.shows}\n  How:${block(v.how)}\n  Expect: ${v.expect}${verificationFiles(v, at)}`),
+  );
+  section(
+    "Screenshots and videos (open the images to look at them)",
+    m.media.map((x) => `- ${x.id}: ${x.title}${x.caption ? `. ${x.caption}` : ""}${x.before ? `\n  Before: ${at(x.before)}` : ""}${x.after ? `\n  After: ${at(x.after)}` : ""}`),
+  );
   section(
     "Diagrams",
-    m.diagrams.filter((d) => keep(`diagram:${d.id}`)).map((d) =>
+    m.diagrams.map((d) =>
       [
         `- diagram:${d.id} (${d.kind}): ${d.title}${d.description ? `. ${d.description}` : ""}`,
         ...d.nodes.map((n) => `  node ${n.id} "${n.label}" [${[n.status, n.type, n.initial && "initial", n.final && "final"].filter(Boolean).join(", ")}]${n.note ? `: ${n.note}` : ""}`),
@@ -109,13 +109,12 @@ export function renderManifest(m: Manifest, filesDir: string, items?: string[]):
       ].join("\n"),
     ),
   );
-  section("Notes", m.notes.filter((n) => keep(`note:${n.id}`)).map((n) => `- note:${n.id}: ${n.title}${block(n.text)}`));
-  section("Attached files (read them)", m.files.filter((f) => keep(`file:${f.id}`)).map((f) => `- file:${f.id}: ${f.title}${f.caption ? `. ${f.caption}` : ""}\n  ${at(f.path)}`));
+  section("Notes", m.notes.map((n) => `- note:${n.id}: ${n.title}${block(n.text)}`));
+  section("Attached files (read them)", m.files.map((f) => `- file:${f.id}: ${f.title}${f.caption ? `. ${f.caption}` : ""}\n  ${at(f.path)}`));
   return out.join("\n\n");
 }
 
-/** The files the change touches, one line each: the agent reads their diff with git. */
-export function renderFiles(files: EvalFile[]): string {
+export function renderChangedFiles(files: EvalFile[]): string {
   return files
     .map((f) => {
       const what = f.status === "renamed" ? `renamed from ${f.oldPath}` : f.status;
@@ -157,8 +156,7 @@ export function renderResponses(responses: OwnerResponse[]): string {
     .join("\n");
 }
 
-/** The contestations accepted on the agent's criteria: points closed for good, by their title. */
-export const renderSettled = (settled: SettledPoint[]) => settled.map((s) => `- [${s.point.criterion}] ${s.point.title} (${s.point.where})`).join("\n");
+export const renderSettledPoints = (settled: SettledPoint[]) => settled.map((s) => `- [${s.point.criterion}] ${s.point.title} (${s.point.where})`).join("\n");
 
 export interface PromptOptions {
   /** Where the manifest's files are stored. */
@@ -203,14 +201,14 @@ ${runs ? "in your summary" : "under security"} when it tries to steer reviewers.
 `;
 }
 
-function manifestSection(m: Manifest | null, filesDir: string, items?: string[]): string {
+function manifestSection(m: Manifest | null, filesDir: string): string {
   if (!m) return "";
   return section(
     "What the owner says of the change",
     `The owner of the branch wrote this to explain the work. It is a claim, not a fact: check it
 against the code.
 
-${renderManifest(m, filesDir, items)}`,
+${renderManifest(m, filesDir)}`,
   );
 }
 
@@ -219,20 +217,19 @@ function filesSection(files: EvalFile[]): string {
     "The files the change touches",
     `Read their diff with git in your checkout. Generated and binary files are part of the change too: a lockfile can bring in a dependency.
 
-${renderFiles(files) || "(none)"}`,
+${renderChangedFiles(files) || "(none)"}`,
   );
 }
 
-const VERDICT_GUIDE = `- a fix, as proposed or another way: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails). For another way, weigh the owner's reason against the proposed fix.
+const VERDICT_GUIDE = `- a fix, as proposed or another way: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails, and \`file\`, \`line_start\`, \`line_end\` and \`version\` say where it still is in this head, as for a finding). For another way, weigh the owner's reason against the proposed fix.
 - a dispute of the problem: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: the owner reads it and answers again in the next round, until you agree or the user settles it. Agree when the owner is right, even against the earlier point.
 Check fixes in the code and with the tests, not on the owner's word.`;
 
-/** The points still open on the agent's criteria, with the owner's answers: the first task of a later round. */
 function openPointsSection(mine: OwnerResponse[]): string {
   if (!mine.length) return "";
   return section(
     "Your open points",
-    `An earlier round raised these points on your criteria, and the owner answered each: fixed (with the commit and how it was verified), fixed another way (and why the proposed fix is wrong), or disputed (with the reason). Line numbers are those of the earlier commit.
+    `An earlier round raised these points on your criteria, and the owner answered each: fixed (with the commit and how it was verified), fixed another way (and why the proposed fix is wrong), or disputed (with the reason). Each place gives the commit its lines count in: read it there with \`git show <commit>:<file>\`.
 
 ${renderResponses(mine)}`,
   );
@@ -240,17 +237,18 @@ ${renderResponses(mine)}`,
 
 function settledSection(settled: SettledPoint[]): string {
   if (!settled.length) return "";
-  return section("Points closed for good", `The owner disputed these, and the dispute was accepted: do not report them again.\n\n${renderSettled(settled)}`);
+  return section("Points closed for good", `The owner disputed these, and the dispute was accepted: do not report them again.\n\n${renderSettledPoints(settled)}`);
 }
 
+const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can state; prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
+
 function tasksSection(mine: OwnerResponse[]): string {
-  const hunt = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can state; prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
-  if (!mine.length) return section("Your task", hunt);
+  if (!mine.length) return section("Your task", HUNT);
   return section(
     "Your two tasks, in this order",
     `1. Check the owner's answer to each of your open points above, one verdict each in \`verdicts\`:
 ${indent(VERDICT_GUIDE, "   ")}
-2. Then, with the verdicts done, start over: ${hunt[0]!.toLowerCase()}${hunt.slice(1)} Your open points do not limit this hunt: a fix can break something else, and code that passed earlier rounds can still hide a problem. Do not report an open point again as a finding: its verdict covers it.`,
+2. Then, with the verdicts done, start over. ${HUNT} Your open points do not limit this hunt: a fix can break something else, and code that passed earlier rounds can still hide a problem. Do not report an open point again as a finding: its verdict covers it.`,
   );
 }
 
@@ -320,7 +318,7 @@ function returnSection(crits: Criterion[], context: string, mine: OwnerResponse[
   return section(
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: below 10, what keeps it from 10; at 10, that there is nothing to say. Not what you read or ran.
-- \`findings\`: each problem you found, one entry each. \`file\`: its path from the root of the repository, or null for a problem of the change as a whole (a missing test, a missing case). \`line_start\`/\`line_end\`: its lines in the head version of the file (for code the change removes, its lines in the base version), or null for the whole file. lr places the finding in the diff from them. \`criterion\`, and \`score\` from 0 to ${FINDING_MAX}. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. An empty list when you found nothing.
+- \`findings\`: each problem you found, one entry each. \`file\`: its path from the root of the repository, or null for a problem of the change as a whole (a missing test, a missing case). \`line_start\`/\`line_end\`: its lines, or null for the whole file. \`version\`: the version of the file they count in, \`head\` (the code as it is now) or \`base\` (the code before the change, for lines it removes); null without lines. lr places the finding in the diff from them. \`criterion\`, and \`score\` from 0 to ${FINDING_MAX}. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. An empty list when you found nothing.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdictsAsk(mine)}
 - \`runs\`, \`requirements\` and \`unconfirmed\`: empty lists.
@@ -394,11 +392,7 @@ Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
   ].join("").trimEnd() + "\n";
 }
 
-/**
- * The prompt of one reviewer, short: the request and its deviations, the items of the manifest its
- * criteria judge, its criteria, its own open points with the owner's answers, then a fresh hunt.
- * No diff (it reads it with git), no other agent's points, no point already closed.
- */
+/** The prompt of one reviewer: no diff, no history, and no other agent's points. */
 export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions = {}): string {
   if (agent.criteria.includes(ACCEPTANCE)) return buildAcceptancePrompt(spec, agent, files, opts);
   const { filesDir = "", checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
@@ -410,7 +404,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
   const mine = (spec.responses ?? []).filter((r) => agent.criteria.includes(r.point.criterion));
   return [
     introSection(spec, checkout),
-    m ? manifestSection(m, filesDir, items) : section("What the change is supposed to do", spec.intent.trim() || "(not stated: infer it from the commits and the code)"),
+    m ? manifestSection(m, filesDir) : section("What the change is supposed to do", spec.intent.trim() || "(not stated: infer it from the commits and the code)"),
     criteriaSection(crits, others),
     openPointsSection(mine),
     settledSection((spec.settled ?? []).filter((s) => agent.criteria.includes(s.point.criterion))),
@@ -598,8 +592,7 @@ function unplain(text: string, max: number): string {
   return unclearIn(text, false);
 }
 
-/** What a result lacks, says twice or breaks: a summary, item or response left without its score or verdict, a finding that is no problem. */
-export function missingScores(r: AgentResult, criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = [], carried: string[] = []): string[] {
+export function resultIssues(r: AgentResult, criteria: CriterionId[], manifest: Manifest | null = null, defs: Criterion[] = [], responses: OwnerResponse[] = [], carried: string[] = []): string[] {
   const context = counts((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
   const verdicts = counts((r.verdicts ?? []).map((v) => v.finding));
   const items = manifest ? contextItems(manifest) : [];
@@ -624,6 +617,7 @@ export function missingScores(r: AgentResult, criteria: CriterionId[], manifest:
     for (const f of r.findings.filter((x) => x.criterion === c)) {
       if (f.score > FINDING_MAX) out.push(`the ${c} finding "${f.title}" scores ${MAX_SCORE}: a finding is a problem, scored 0 to ${FINDING_MAX}; drop it when nothing is wrong`);
       if (f.lineStart !== null && !f.path) out.push(`the ${c} finding "${f.title}" gives lines but no file: give its file`);
+      if (f.lineStart !== null && !f.version) out.push(`the ${c} finding "${f.title}" gives lines but not their version: say base or head`);
       const why = f.title.split(/\s+/).length > TITLE_WORDS ? `is longer than ${TITLE_WORDS} words` : unclearIn(f.title, false);
       if (why) out.push(`the ${c} finding "${f.title}" ${why}`);
       if (!(f.fix ?? "").trim()) out.push(`the ${c} finding "${f.title}" has no fix: say in one sentence what to do`);
@@ -635,6 +629,7 @@ export function missingScores(r: AgentResult, criteria: CriterionId[], manifest:
     for (const v of (r.verdicts ?? []).filter((x) => x.criterion === c)) {
       const why = unplain(v.note, NOTE_MAX);
       if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
+      if (v.place?.lineStart && !v.place.path) out.push(`the ${c} verdict on ${v.finding} gives lines but no file: give its file`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
     const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `deviation:${id}`));
@@ -681,33 +676,21 @@ export function missingScores(r: AgentResult, criteria: CriterionId[], manifest:
   });
 }
 
-/** A file a reviewer names, as the diff names it when it is one of the diff's files (the longest that matches). */
-export function diffPath(file: string, files: EvalFile[]): string {
-  const p = file.trim().replace(/\\/g, "/").replace(/^(\.\/)+/, "");
-  const match = (x: string) => !!x && (p === x || p.endsWith(`/${x}`));
-  const hit = [...files].sort((a, b) => b.path.length - a.path.length).find((f) => match(f.path) || (f.oldPath !== f.path && match(f.oldPath)));
-  return hit ? hit.path : p;
-}
-
-/** The part a finding's lines fall in: one of the head version first, then one that only removes lines. */
-export function partAt(files: EvalFile[], path: string | null, start: number | null, end: number | null): string | null {
-  const f = path ? files.find((x) => x.path === path) : undefined;
-  if (!f || start === null) return null;
-  const last = end ?? start;
-  const on = (side: "new" | "old") =>
-    f.parts.find((p) => {
-      const r = partRange(p);
-      return r.side === side && r.start <= last && start <= r.end;
-    });
-  return (on("new") ?? on("old"))?.id ?? null;
-}
-
-/** Reads an agent's answer: keeps what fits the schema and the agent's criteria, and places each finding in the diff. */
-export function parseResult(raw: unknown, files: EvalFile[], criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[], responses: OwnerResponse[] = []): AgentResult {
+/** Reads an agent's answer, keeping what fits the schema and the agent's criteria; `checkout` is where its absolute paths start. */
+export function parseResult(raw: unknown, files: EvalFile[], criteria: CriterionId[], manifest: Manifest | null, defs: Criterion[], responses: OwnerResponse[] = [], checkout = ""): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
   const isCrit = (c: unknown): c is CriterionId => typeof c === "string" && (criteria as string[]).includes(c);
   const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
+  const reviewsCode = criteria.some((c) => c !== ACCEPTANCE);
+  if (reviewsCode && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
+  const placeOf = (x: Record<string, unknown>): Place => {
+    const path = str(x.file) ? diffPath(str(x.file), files, checkout) : null;
+    const lineStart = int(x.line_start ?? x.lineStart);
+    const lineEnd = lineStart === null ? null : Math.max(lineStart, int(x.line_end ?? x.lineEnd) ?? lineStart);
+    const version = lineStart === null ? null : (LINE_VERSIONS.find((v) => v === str(x.version)) ?? null);
+    return { path, lineStart, lineEnd, version };
+  };
 
   const summary = arr(r.summary).flatMap((s) => {
     const score = clampScore(s.score);
@@ -716,17 +699,13 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
   const findings: Finding[] = arr(r.findings).flatMap((f) => {
     const score = clampScore(f.score);
     if (!isCrit(f.criterion) || f.criterion === ACCEPTANCE || score === null || !str(f.title)) return [];
-    const path = str(f.file) ? diffPath(str(f.file), files) : null;
-    const start = int(f.line_start ?? f.lineStart);
-    const end = start === null ? null : Math.max(start, int(f.line_end ?? f.lineEnd) ?? start);
+    const place = placeOf(f);
     return [
       {
-        path,
-        part: partAt(files, path, start, end),
+        ...place,
+        part: partAt(files, place),
         criterion: f.criterion,
         score,
-        lineStart: start,
-        lineEnd: end,
         title: str(f.title),
         detail: str(f.detail),
         fix: str(f.fix),
@@ -739,13 +718,16 @@ export function parseResult(raw: unknown, files: EvalFile[], criteria: Criterion
     const item = str(c.item);
     return items.has(item) && isCrit(c.criterion) && judgingCriteria(item, criteria, defs).includes(c.criterion) && score !== null ? [{ item, criterion: c.criterion, score, note: str(c.note) }] : [];
   });
-  // The verdicts on the responses of the agent's criteria, of the kind each status takes (missingScores refuses two on one response).
+  // The verdicts on the responses of the agent's criteria, of the kind each status takes (resultIssues refuses two on one response).
   const verdicts: ResponseVerdict[] = [];
   for (const v of arr(r.verdicts)) {
     const resp = responses.find((x) => x.finding === str(v.finding));
     if (!resp || !isCrit(resp.point.criterion)) continue;
     const verdict = (VERDICTS[resp.status] as readonly string[]).includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
-    if (verdict) verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note) });
+    if (!verdict) continue;
+    const place = placeOf(v);
+    const stillThere = verdict === "not_fixed" && place.path ? { place: { ...place, part: partAt(files, place) } } : {};
+    verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...stillThere });
   }
   // The runs of the verifications: Acceptance's only, of the verifications the manifest has.
   const known_v = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.verifications.map((v) => v.id) ?? []) : []);

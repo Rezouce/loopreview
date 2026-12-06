@@ -26,14 +26,15 @@ import {
   type FixedPoint,
   type Manifest,
   type ManifestVerification,
+  type Place,
   type RunnerId,
   type VerificationRun,
 } from "./model.ts";
 import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
-import { cutParts, partRange } from "./parts.ts";
+import { cutParts } from "./parts.ts";
 import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
 import { acceptanceRuns, summarize } from "./scores.ts";
-import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
+import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
 
 export interface NewAgent {
   runner: RunnerId;
@@ -186,7 +187,7 @@ export class Evals {
     return fixedPoints(rounds);
   }
 
-  /** The diff cut into parts, as the agents saw it: stored at creation, so their scores keep pointing at the same parts. */
+  /** The diff cut into parts: stored at creation, so the findings lr placed in them keep pointing at the same code. */
   private diffOf(spec: EvaluationSpec): Pick<EvaluationView, "files" | "commits"> {
     const file = join(this.evalDir(spec.id), "diff.json");
     const stored = readJson<Pick<EvaluationView, "files" | "commits">>(file);
@@ -349,7 +350,7 @@ ${formatIssues(issues)}`);
 
   /** The points a round leaves to the next one (see rounds.ts). */
   openPoints(prev: Evaluation, rulings: Rulings = { declined: [], accepted: [] }): OpenPoint[] {
-    return openPoints(prev, rulings, this.whereIn(prev));
+    return openPoints(prev, rulings);
   }
 
   /**
@@ -358,19 +359,7 @@ ${formatIssues(issues)}`);
    */
   private answer(head: string, base: string, m: Manifest, fresh: boolean): Round {
     const prev = this.previous(head, base);
-    return resolveRound(prev, m, prev ? this.whereIn(prev) : () => "whole change", fresh);
-  }
-
-  /** Where a finding of an evaluation points, in its code: "path:12-14", "path" or "whole change". */
-  private whereIn(x: EvaluationSpec) {
-    const parts = new Map(this.diffOf(x).files.flatMap((f) => f.parts.map((p) => [p.id, p] as const)));
-    return (part: string | null, start: number | null = null, end: number | null = null, path: string | null = null) => {
-      const p = part ? parts.get(part) : undefined;
-      if (!p) return path ? `${path}${start ? `:${start}${end && end !== start ? `-${end}` : ""}` : ""}` : "whole change";
-      const r = partRange(p);
-      const [a, b] = start ? [start, end ?? start] : [r.start, r.end];
-      return `${p.path}:${a}${b !== a ? `-${b}` : ""}${r.side === "old" && !start ? " (removed lines)" : ""}`;
-    };
+    return resolveRound(prev, m, fresh);
   }
 
   /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh analysis. */
@@ -468,7 +457,6 @@ ${formatIssues(issues)}`);
       });
   }
 
-  /** Takes a reviewer's result: refused, with what to fix, unless it is complete and readable. */
   submit(id: number, agent: string, text: string): Evaluation {
     const e = this.get(id);
     const a = e.agents.find((x) => x.id === agent);
@@ -476,11 +464,14 @@ ${formatIssues(issues)}`);
     if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
+      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], this.reviewer(id, agent).checkout);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const missing = missingScores(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification));
+    const missing = [
+      ...resultIssues(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification)),
+      ...this.unknownFiles(e, result),
+    ];
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {
@@ -490,6 +481,20 @@ ${formatIssues(issues)}`);
       throw err;
     }
     return this.get(id);
+  }
+
+  /** The places of a result whose file the commit of their lines does not hold: a reviewer's typo, or text slipped in as a path. */
+  private unknownFiles(e: EvaluationSpec, r: AgentResult): string[] {
+    const places: { place: Place; what: string }[] = [
+      ...r.findings.map((f) => ({ place: f, what: `the finding "${f.title}"` })),
+      ...(r.verdicts ?? []).flatMap((v) => (v.place ? [{ place: v.place, what: `the verdict on ${v.finding}` }] : [])),
+    ];
+    return places.flatMap(({ place, what }) => {
+      if (!place.path) return [];
+      const version = place.version ?? "head";
+      if (g.fileAt(this.root, version === "base" ? e.baseSha : e.headSha, place.path)) return [];
+      return [`${what} names ${JSON.stringify(place.path.slice(0, 80))}, which is no file of the ${version}: give its path from the root of the repository`];
+    });
   }
 
   /**

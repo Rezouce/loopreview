@@ -226,20 +226,23 @@ takes any id.
   Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
-- A reviewer's prompt is short. It holds the request and its deviations, the manifest items its
-  criteria judge, its criteria with what to do for each, and the list of changed files: no diff
-  (it reads it with git in its checkout). Acceptance gets the whole manifest, with the
-  verifications it runs.
-- From the second round, a reviewer gets only the open points of its own criteria, with the
-  owner's answer to each: no history of earlier evaluations, no point of another criterion, and no
-  point a reviewer already agreed is fixed. It has two tasks, in order: a verdict on each answer,
-  then a fresh hunt over the whole change, as if it were the first round.
+- A reviewer's prompt is short. It holds the whole manifest (what the Request tab shows), its
+  criteria with what to do for each, and the list of changed files: no diff (it reads it with git
+  in its checkout).
+- From the second round, a reviewer gets the open points of its own criteria, with the owner's
+  answer to each, and the contestations accepted on its criteria, one line each, so that it does
+  not raise them again. It gets no history of earlier evaluations, no point of another criterion,
+  and no point a reviewer already agreed is fixed. It has two tasks, in order: a verdict on each
+  answer, then a fresh hunt over the whole change, as if it were the first round. A detached HEAD
+  has no previous round.
 - It writes its result as JSON, following the schema in its prompt: an overall score and summary
-  per criterion, the problems it found (each with its file, lines and a score from 0 to 9), and a
-  score per manifest item. `lr submit` refuses a result that misses a criterion, an item or a
-  verdict, and says what is missing.
+  per criterion, the problems it found, and a score per manifest item. A problem gives its file,
+  its lines and the version they count in (the head, or the base for removed code), and a score
+  from 0 to 9. A fix it does not accept gives where the problem still is. `lr submit` refuses a
+  result that misses a criterion, an item or a verdict, or names a file the commit does not hold,
+  and says what is wrong.
 - Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
-  page, which shows them under each verification. A detached HEAD has no history.
+  page, which shows them under each verification.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
   versioned): the spec with the manifest and the agents, its files, the parts, the prompt and the

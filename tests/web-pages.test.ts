@@ -22,7 +22,7 @@ describe("the Code tab", () => {
     parts: parts.map(([p, s]) => ({ part: p, score: s, notes: [note(s)] })),
     score: Math.min(...parts.map(([, s]) => s)),
   });
-  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", path: "a.ts", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, title: "T", detail: "", fix: "", ...over });
+  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", path: "a.ts", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, version: "head", title: "T", detail: "", fix: "", ...over });
   const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: true, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
   const f = scored([[part("P1", 1), 10], [part("P2", 10), 9], [part("P3", 20), 5]]);
   const folded = (html: string) => [...html.matchAll(/class="part folded" id="part-(P\d+)"/g)].map((m) => m[1]);
@@ -169,10 +169,10 @@ describe("the Review tab", () => {
 
   it("moves from one point to the next in the order of the Review tab, counted as the Review tab counts them", () => {
     const e = evaluation([{ score: 4 }, { score: 2 }, { score: 3, part: null }, { score: 6 }, { score: 9 }]);
-    expect(focusOf(e, "2.a1.2")).toEqual({ id: "2.a1.2", place: "1 of 4 to fix", prev: null, next: "2.a1.1" });
-    expect(focusOf(e, "2.a1.1")).toMatchObject({ place: "3 of 4 to fix", prev: "2.a1.2", next: "2.a1.4" });
-    expect(focusOf(e, "2.a1.4")).toMatchObject({ place: "4 of 4 to fix", prev: "2.a1.1", next: null });
-    expect(focusOf(e, "2.a1.5")).toMatchObject({ place: "1 of 1 minor" });
+    expect(focusOf(e, "2.a1.2", new Set())).toEqual({ id: "2.a1.2", place: "1 of 4 to fix", prev: null, next: "2.a1.1" });
+    expect(focusOf(e, "2.a1.1", new Set())).toMatchObject({ place: "3 of 4 to fix", prev: "2.a1.2", next: "2.a1.4" });
+    expect(focusOf(e, "2.a1.4", new Set())).toMatchObject({ place: "4 of 4 to fix", prev: "2.a1.1", next: null });
+    expect(focusOf(e, "2.a1.5", new Set())).toMatchObject({ place: "1 of 1 minor" });
   });
 });
 

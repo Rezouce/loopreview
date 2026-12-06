@@ -6,7 +6,7 @@
 
 import type { DiffLine, Evaluation } from "../src/core/model.ts";
 import { partRange } from "../src/core/parts.ts";
-import { ALL_CRITERIA, MAX_SCORE, findingCovers, findingEndsOn, findings, lensCriteria, lineScore, partScore, reviewPoints, type FindingRef, type Lens } from "../src/core/scores.ts";
+import { ALL_CRITERIA, MAX_SCORE, codePoints, findingCovers, findingEndsOn, lensCriteria, lineScore, partScore, reviewPoints, type FindingRef, type Lens } from "../src/core/scores.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead, scoreFiles, store, type Scored } from "./shell.ts";
 import { badge, critName, esc, hl, plural, scoreVar } from "./util.ts";
@@ -42,15 +42,18 @@ export interface Focus {
   next: string | null;
 }
 
+/** Whether the Code tab shows a point: in a part, or at the top of a file of the diff. */
+export const onCode = (p: FindingRef, diffPaths: Set<string>) => !!p.part || (!!p.path && diffPaths.has(p.path));
+
 /** Where a finding sits in the Review tab's lists, counted as the Review tab counts them; Previous and Next skip
- * the points about the whole change, which the Code tab cannot show. */
-export function focusOf(e: Evaluation, id: string): Focus | null {
+ * the points the Code tab cannot show. */
+export function focusOf(e: Evaluation, id: string, diffPaths: Set<string>): Focus | null {
   const { toFix, minor } = reviewPoints(e);
   for (const [list, label] of [[toFix, "to fix"], [minor, "minor"]] as const) {
     const i = list.findIndex((p) => p.id === id);
     if (i < 0) continue;
-    const prev = list.slice(0, i).reverse().find((p) => p.part)?.id ?? null;
-    const next = list.slice(i + 1).find((p) => p.part)?.id ?? null;
+    const prev = list.slice(0, i).reverse().find((p) => onCode(p, diffPaths))?.id ?? null;
+    const next = list.slice(i + 1).find((p) => onCode(p, diffPaths))?.id ?? null;
     return { id, place: `${i + 1} of ${list.length} ${label}`, prev, next };
   }
   return null;
@@ -61,7 +64,7 @@ const block = (label: string, body: string | undefined) => (body ? `<div class="
 /** A finding under its line: folded to its title, or open with its problem and fix when the reader opened it. */
 export function findingBox(f: FindingRef, focus: Focus | null = null): string {
   const on = focus?.id === f.id;
-  const lines = f.lineStart ? `line${f.lineEnd && f.lineEnd !== f.lineStart ? `s ${f.lineStart}–${f.lineEnd}` : ` ${f.lineStart}`}` : "";
+  const lines = f.lineStart ? `line${f.lineEnd && f.lineEnd !== f.lineStart ? `s ${f.lineStart}–${f.lineEnd}` : ` ${f.lineStart}`}${f.version === "base" ? " before the change" : ""}` : "";
   const nav = focus && on
     ? `<div class="navf mut"><span>${esc(focus.place)}</span><span class="sp"></span>${focus.prev ? `<a class="btn sm ghost" href="#finding/${esc(focus.prev)}">‹ Previous</a>` : ""}${focus.next ? `<a class="btn sm" href="#finding/${esc(focus.next)}">Next ›</a>` : `<a class="btn sm" href="#review">Back to the review</a>`}</div>`
     : "";
@@ -80,8 +83,10 @@ export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria:
   const head = `<div class="file-h"><span class="file-badge">${f.file.skipped ? "" : badge(f.score)}</span><b class="mono path">${esc(f.file.path)}</b>
     ${f.file.status !== "modified" ? `<span class="tag">${f.file.status}</span>` : ""}<span class="sp"></span><span class="dstat"><span class="plus">+${f.file.additions}</span> <span class="minus">−${f.file.deletions}</span></span>
     <button class="btn sm ghost" data-act="hide-file" data-path="${esc(f.file.path)}" title="Hide this file">Hide</button></div>`;
+  const outsideParts = all.filter((x) => !x.part && x.path === f.file.path && (o.lens === ALL_CRITERIA || x.criterion === o.lens));
+  const fileFindings = outsideParts.length ? `<div class="part-f file-f">${outsideParts.map((x) => findingBox(x, focus)).join("")}</div>` : "";
   if (f.file.skipped)
-    return `<div class="file" id="file-${f.index}">${head}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : f.file.skipped === "deleted" ? `Deleted file, ${f.file.deletions} lines` : "Generated file"}: not scored.</div></div>`;
+    return `<div class="file" id="file-${f.index}">${head}${fileFindings}<div class="skipped mut">${f.file.skipped === "binary" ? "Binary file" : f.file.skipped === "deleted" ? `Deleted file, ${f.file.deletions} lines` : "Generated file"}: not scored.</div></div>`;
   const parts = f.parts
     .map(({ part, score, notes }) => {
       const r = partRange(part);
@@ -116,7 +121,7 @@ export function fileHTML(f: Scored, all: FindingRef[], o: CodeOptions, criteria:
       </div>`;
     })
     .join("");
-  return `<div class="file" id="file-${f.index}">${head}${parts}</div>`;
+  return `<div class="file" id="file-${f.index}">${head}${fileFindings}${parts}</div>`;
 }
 
 /** The part or file at the top of the screen, and where it is, to put it back there after a redraw. */
@@ -140,11 +145,13 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
   };
   const open = new Set<string>();
   const view = data.view;
-  const opened = finding ? findings(view.evaluation).find((x) => x.id === finding && x.part) : undefined;
-  const focus = opened ? focusOf(view.evaluation, opened.id) ?? { id: opened.id, place: "", prev: null, next: null } : null;
+  const diffPaths = new Set(view.files.map((f) => f.path));
+  const opened = finding ? codePoints(view.evaluation).find((x) => x.id === finding && onCode(x, diffPaths)) : undefined;
+  const focus = opened ? focusOf(view.evaluation, opened.id, diffPaths) ?? { id: opened.id, place: "", prev: null, next: null } : null;
   // The finding the reader opened shows whatever the lens.
   if (opened && o.lens !== ALL_CRITERIA && o.lens !== opened.criterion) o.lens = ALL_CRITERIA;
   if (opened) target = opened.part;
+  if (opened && !opened.part) o.shown.set(opened.path!, true);
   document.title = `#${view.evaluation.id} ${view.evaluation.head} · Code · ${data.project} · LoopReview`;
 
   const draw = (keep = true) => {
@@ -153,7 +160,7 @@ export function renderCode(app: HTMLElement, data: PageData, target: string | nu
     const e = view.evaluation;
     const asked = lensCriteria(e, ALL_CRITERIA);
     if (o.lens !== ALL_CRITERIA && !asked.includes(o.lens)) o.lens = ALL_CRITERIA;
-    const all = findings(e);
+    const all = codePoints(e);
     const files = scoreFiles(view, o.lens);
     const visible = visibleFiles(files, o);
     const shownSet = new Set(visible.map((f) => f.index));

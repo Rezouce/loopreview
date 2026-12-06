@@ -127,7 +127,7 @@ describe("lr", () => {
     expect(shown.out).toContain("Evaluation #1: feature → main (done) · 3 agents (claude, opus, reasoning medium; claude, opus, reasoning max; codex, default model, default reasoning)");
     expect(shown.out).toContain("Review: 1 to fix · 0 minor\n");
     expect(shown.out).toContain("bugs 2 · security 10\n  bugs 2: Summary of bugs.\n");
-    expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts line 4)\n        → Multiply by 3.\n");
+    expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts:4)\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 10 });

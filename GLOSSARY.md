@@ -77,7 +77,8 @@ Where several scores meet, the lowest counts.
 A concrete problem an agent reports, with its criterion, a score, a short title, its detail and
 the fix. Scored 7 or less, it is a point to fix; 8 or more, it is minor. Its id
 is `<evaluation>.<agent>.<n>` (`4.a2.3`). It
-points at lines of a file, at a whole file, or at the whole change (a missing test).
+points at lines of a file, at a whole file, or at the whole change (a missing test). Its lines
+count in the head, or in the base for code the change removed.
 _Avoid_: issue, comment, remark
 
 **Round**:

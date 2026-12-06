@@ -194,7 +194,7 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ## 5. Launch the agents
 
 `lr brief` records the agents and gets each one ready: its own checkout of the head, and a prompt
-file that holds what it needs (the request and its deviations, its criteria, its own open
+file that holds what it needs (your whole manifest, its criteria, its own open
 points with your answers, and how to hand in its result; it reads the diff with git). It prints one line per agent: `Read <prompt> and do
 what it says.`
 

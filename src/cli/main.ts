@@ -6,6 +6,7 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { branchName } from "../core/rounds.ts";
+import { placeText } from "../core/parts.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
@@ -278,8 +279,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       const summary = criterionSummary(e, c.id);
       if (s !== undefined && s < GOOD_SCORE && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
-    const where = (f: FindingRef) =>
-      f.part || f.path ? `${f.path ?? f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
+    const where = (f: FindingRef) => placeText(f);
     if (toFix.length) {
       out("\nTo fix, worst first (a next round answers each one):\n");
       for (const f of toFix) {

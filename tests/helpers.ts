@@ -70,11 +70,11 @@ const disputed = (prompt: string, finding: string) => {
 /** A fake reviewer's verdict: every fix holds, every dispute is agreed with. */
 export type FakeVerdict = (finding: string, disputed: boolean) => "fixed" | "not_fixed" | "agree" | "disagree";
 
-/** A fake reviewer's answer: one bugs finding in `src/a.ts`, the verdicts and the items its prompt asks for. */
+/** A fake reviewer's answer to its prompt. */
 export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerdict = (_, d) => (d ? "agree" : "fixed")) {
   return {
     summary: criteria.map((c) => ({ criterion: c, score: c === "bugs" ? 2 : 10, summary: c === "bugs" ? `Summary of ${c}.` : "" })),
-    findings: criteria.includes("bugs") ? [{ file: "src/a.ts", line_start: 4, line_end: 4, criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3." }] : [],
+    findings: criteria.includes("bugs") ? [{ file: "src/a.ts", line_start: 4, line_end: 4, version: "head", criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3." }] : [],
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
     verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => ({ finding, criterion, verdict: verdict(finding, disputed(prompt, finding)), note: `Judged point ${finding.split(/[.:]/).pop()}.` })),
     runs: runsAsked(prompt).map((verification) => ({ verification, result: "pass", output: `Ran ${verification}.`, media: [] })),

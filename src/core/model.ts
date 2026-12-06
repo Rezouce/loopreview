@@ -207,16 +207,24 @@ export interface CriterionSummary {
   summary: string;
 }
 
-export interface Finding {
-  /** The file the reviewer gave, as the diff names it when it is one of the diff's files; null for the change as a whole (a missing test). */
+/** The version of a file that a reviewer's line numbers count in: the base the change starts from, or its head. */
+export type LineVersion = "base" | "head";
+
+/** Where a reviewer says a problem is: a file of the repository and lines in one version of it. */
+export interface Place {
+  /** The file, from the root of the repository; null for the change as a whole (a missing test). */
   path: string | null;
-  /** The part of the diff its lines fall in, found by lr from the file and the lines; null when they fall in none. */
+  lineStart: number | null;
+  lineEnd: number | null;
+  /** Null when no line is given. */
+  version: LineVersion | null;
+}
+
+export interface Finding extends Place {
+  /** The part of the diff its lines fall in, found by lr; null when they fall in none. */
   part: string | null;
   criterion: CriterionId;
   score: number;
-  /** Lines of the new version (or of the old one for a part that only removes lines) it points at. */
-  lineStart: number | null;
-  lineEnd: number | null;
   /** A short title: the problem in a few words. */
   title: string;
   /** What goes wrong, in which case. */
@@ -247,9 +255,11 @@ export interface ResponseVerdict {
   criterion: CriterionId;
   verdict: Verdict;
   note: string;
+  /** On a fix not accepted, where the problem still is in this round's code, and the part that holds it. */
+  place?: Place & { part: string | null };
 }
 
-/** What an agent returns: its overall view per criterion, and the problems it found (a part with none scores 10). */
+/** What an agent returns: its overall view per criterion, and the problems it found. */
 export interface AgentResult {
   summary: CriterionSummary[];
   findings: Finding[];
@@ -355,7 +365,7 @@ export interface EvaluationView {
   evaluation: Evaluation;
   files: EvalFile[];
   commits: { sha: string; subject: string }[];
-  /** The earlier evaluations of the same branch, whose analyses this one's agents received. */
+  /** The earlier evaluations of the same branch, which the page lists. */
   earlier: EvaluationSummary[];
   /** The points fixed over the rounds that led to this one, newest round first. */
   fixed: FixedPoint[];
@@ -563,6 +573,7 @@ export interface VerdictRef {
   agent: string;
   verdict: Verdict;
   note: string;
+  place?: ResponseVerdict["place"];
 }
 
 /** A point the owner fixed in a round of the branch, and the verdicts of that round's reviewers on the fix. */

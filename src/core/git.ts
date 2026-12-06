@@ -73,6 +73,11 @@ export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }
 
+/** Whether a commit holds a file at this path, from the root of the repository. */
+export function fileAt(cwd: string, sha: string, path: string): boolean {
+  return tryGit(cwd, ["cat-file", "-t", `${sha}:${path}`])?.trim() === "blob";
+}
+
 export function revParse(cwd: string, ref: string): string | null {
   if (!ref || ref.startsWith("-")) return null;
   const out = tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);

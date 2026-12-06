@@ -3,10 +3,8 @@
 
 import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
+import { placeText } from "./parts.ts";
 import { acceptanceAgents, findings, verdicts } from "./scores.ts";
-
-/** Where a finding points in its evaluation's code: "path:12-14", "path" or "whole change". */
-export type Where = (part: string | null, start?: number | null, end?: number | null, path?: string | null) => string;
 
 export interface OpenPoint {
   point: FindingSnapshot;
@@ -62,12 +60,12 @@ function acceptancePoints(prev: Evaluation): FindingSnapshot[] {
  * its reviewers did not accept, the disputes they did not agree with, and the contestations the
  * user refused.
  */
-export function openPoints(prev: Evaluation, rulings: Rulings, where: Where): OpenPoint[] {
+export function openPoints(prev: Evaluation, rulings: Rulings): OpenPoint[] {
   checkRulings(prev, rulings);
   const judged = verdicts(prev);
   const responses = prev.responses ?? [];
   const found = findings(prev).map((f): OpenPoint => ({
-    point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, where: where(f.part, f.lineStart, f.lineEnd, f.path) },
+    point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, where: placeText(f, f.version === "base" ? prev.baseSha : prev.headSha) },
     reason: "finding",
   }));
   // Acceptance scores its items again each round: its own score says whether a point it made still holds.
@@ -122,7 +120,7 @@ export function settledAfter(prev: Evaluation, rulings: Rulings): SettledPoint[]
  * Resolves the round the manifest opens: a first round, a fresh analysis (which answers nothing,
  * and keeps the points closed), or a round that answers every point the previous one left.
  */
-export function resolveRound(prev: Evaluation | null, m: Manifest, where: Where, fresh: boolean): Round {
+export function resolveRound(prev: Evaluation | null, m: Manifest, fresh: boolean): Round {
   if (fresh || !prev) {
     if (m.responses.length || m.declined.length || m.accepted.length)
       throw new LrError(
@@ -132,7 +130,7 @@ export function resolveRound(prev: Evaluation | null, m: Manifest, where: Where,
       );
     return { previous: null, responses: [], settled: prev?.settled ?? [] };
   }
-  const open = openPoints(prev, m, where);
+  const open = openPoints(prev, m);
   const issues = answerIssues(prev.id, open, m);
   if (issues.length) {
     const points = `${open.length} point${open.length === 1 ? "" : "s"}`;
