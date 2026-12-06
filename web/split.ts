@@ -1,6 +1,6 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
 import type { PageData } from "../src/core/page.ts";
-import { ALL_CRITERIA } from "../src/core/scores.ts";
+import { ALL_CRITERIA, codePoints } from "../src/core/scores.ts";
 import { pageHead, scoreFiles, type Scored } from "./shell.ts";
 import { badge, esc, plural } from "./util.ts";
 
@@ -41,7 +41,9 @@ interface ChunkView {
 
 function chunkView(split: Split, chunk: SplitChunk, depth: number, files: Scored[]): ChunkView {
   const partsByChange = chunk.changes.map((change) => ({ change, parts: reviewPartsOverlappingChange(change, files) }));
-  const scores = partsByChange.flatMap(({ parts }) => parts.map((p) => p.score)).filter((s): s is number => s !== null);
+  // A point on a file outside its parts (no lines, or lines in no part) counts in every chunk that changes the file.
+  const onFiles = files.filter((f) => chunk.changes.some((c) => c.file === f.file.path)).flatMap((f) => f.fileLevelPoints.map((p) => p.score));
+  const scores = [...partsByChange.flatMap(({ parts }) => parts.map((p) => p.score)), ...onFiles].filter((s): s is number => s !== null);
   return {
     chunk,
     depth,
@@ -60,7 +62,7 @@ function chunkCard({ chunk: c, depth, partsByChange, worst, after }: ChunkView):
 
 export function splitHTML(data: PageData): string {
   const split = data.split!;
-  const files = scoreFiles(data.view, ALL_CRITERIA);
+  const files = scoreFiles(data.view, ALL_CRITERIA, codePoints(data.view.evaluation));
   const chained = split.chunks.filter((c) => c.after).length;
   return `${pageHead(data, "split")}<main class="page">
     <p class="lead">The branch is split into ${plural(split.chunks.length, "pull request")}, each reviewable on its own. ${

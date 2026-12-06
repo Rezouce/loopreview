@@ -1,16 +1,15 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
-import type { PriorEvaluation } from "../src/core/model.ts";
-import { PRIOR_MAX_CHARS, renderPrior } from "../src/core/prompt.ts";
+import { verdicts } from "../src/core/scores.ts";
 import { featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 afterEach(() => repo?.cleanup());
 
-const agents = [{ runner: "claude" as const, criteria: ["acceptance"] }, { runner: "claude" as const, criteria: ["bugs"] }];
+const agents = [{ runner: "claude" as const, criteria: ["acceptance"] }, { runner: "claude" as const, criteria: ["bugs"] }, { runner: "claude" as const, criteria: ["security"] }];
 
-describe("earlier evaluations", () => {
-  it("are given to the agents of a later evaluation of the same branch, with where each point was", async () => {
+describe("a later round's reviewer", () => {
+  it("gets only its own open points: no diff, no history, no other agent's point or response, no point it agreed is fixed", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const first = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
@@ -26,51 +25,43 @@ describe("earlier evaluations", () => {
     repo.git("checkout", "-q", "feature");
     repo.write("src/a.ts", "export const a = 2;\n\nexport function f(x: number) {\n  return x + x;\n}\n");
     repo.commit("Fix");
-    const second = evals.create({
-      base: "main",
-      head: "feature",
-      agents,
-      createdBy: "me",
-      manifest: {
-        ...MANIFEST,
-        responses: [
-          { finding: `${first.id}.a2.1`, status: "fixed", text: "f adds x to itself now." },
-          { finding: ["coverage:request", "verification:doubles"], status: "disputed", text: "The test shows it." },
-        ],
-      },
-    });
+    const acceptancePoints = [
+      { finding: "coverage:request", status: "disputed", text: "The test shows the request." },
+      { finding: "verification:doubles", status: "disputed", text: "It shows what it says." },
+    ];
+    const round = (responses: unknown[]) => evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses } });
+    const firstBugsPoint = `${first.id}.a2.1`;
+    const second = round([{ finding: firstBugsPoint, status: "fixed", text: "f adds x to itself now." }, ...acceptancePoints]);
     const { prompts } = review(evals, second.id);
-    const prompt = prompts[1]!;
+    const [acceptance, bugs, security] = prompts as [string, string, string];
 
-    expect(prompt).toContain("## What earlier evaluations of this branch found");
-    expect(prompt).toContain(`### Evaluation #${first.id}, at ${first.headSha.slice(0, 10)}`);
-    expect(prompt).not.toContain(`### Evaluation #${other.id}`);
-    expect(prompt).toContain("- bugs 3/10: Summary of bugs.");
-    expect(prompt).toContain(`- ${first.id}.a2.1 [bugs 2/10] Wrong factor (src/a.ts:4)\n  Doubles.`);
-    expect(prompt).toContain("- [bugs 3/10] src/a.ts:1-5: Note on part 1.");
-    expect(prompt).toContain("- [acceptance 6/10] verification:doubles f of 2 gives 4: Checked verification doubles.");
-    expect(evals.view(second.id).earlier.map((x) => x.id)).toEqual([first.id]);
+    for (const p of prompts) {
+      expect(p).not.toContain("return x");
+      expect(p).not.toContain("## What earlier evaluations");
+      expect(p).not.toContain(`#${first.id}`);
+      expect(p).not.toContain(`#${other.id}`);
+      expect(p).toContain("- src/a.ts (modified, +2 −2)");
+    }
+    for (const p of prompts) expect(p).toContain("- verification:doubles: f of 2 gives 4\n  How:\n  node -e f(2)");
+    expect(acceptance).toContain("  - acceptance → verification:doubles");
+    expect(bugs).not.toMatch(/^  - acceptance → /m);
+    expect(bugs).toContain(`- ${firstBugsPoint} [bugs 2/10] Wrong factor (src/a.ts:4 at ${evals.get(first.id).headSha.slice(0, 10)})`);
+    expect(bugs).not.toContain("The test shows the request.");
+    expect(acceptance).not.toContain(firstBugsPoint);
+    expect(acceptance).not.toContain("f adds x to itself now.");
+    expect(security).not.toContain(firstBugsPoint);
+    expect(security).not.toContain("## Your open points");
+    expect(security).toContain("## Your task\n\nHunt for problems in the whole change");
 
-    // The first evaluation of a branch has no history.
-    expect(prompts.length).toBe(2);
+    expect(verdicts(evals.get(second.id)).get(firstBugsPoint)!.map((v) => v.verdict)).toEqual(["fixed"]);
+    const secondBugsPoint = `${second.id}.a2.1`;
+    const third = round([{ finding: secondBugsPoint, status: "fixed", text: "Fixed again." }, ...acceptancePoints.map((p) => ({ ...p, status: "fixed" }))]);
+    const later = review(evals, third.id).prompts[1]!;
+    expect(later).toContain(`- ${secondBugsPoint} [bugs 2/10] Wrong factor`);
+    expect(later).not.toContain(firstBugsPoint);
+    expect(later).not.toContain("f adds x to itself now.");
+    expect(evals.view(third.id).earlier.map((x) => x.id)).toEqual([first.id, second.id]);
     expect(evals.view(first.id).earlier).toEqual([]);
-  });
-
-  it("drops the details of the older ones when the history gets too long", () => {
-    const big = (id: number): PriorEvaluation => ({
-      id,
-      headSha: "a".repeat(40),
-      createdAt: "2026-01-01T00:00:00Z",
-      summaries: [{ criterion: "bugs", score: 5, summary: "s" }],
-      findings: Array.from({ length: 30 }, (_, i) => ({ id: `${id}.a1.${i + 1}`, criterion: "bugs" as const, score: 4, title: `F${i}`, detail: "d".repeat(600), where: "a.ts:1" })),
-      partNotes: [],
-      items: [],
-    });
-    const out = renderPrior([big(1), big(2), big(3)]);
-    expect(out.length).toBeLessThanOrEqual(PRIOR_MAX_CHARS);
-    expect(out).toContain("- 1.a1.30 [bugs 4/10] F29 (a.ts:1)\n\n### Evaluation #2");
-    expect(out).toContain("### Evaluation #3");
-    expect(out.slice(out.indexOf("### Evaluation #3"))).toContain("ddd");
   });
 });
 
@@ -82,6 +73,6 @@ describe("earlier evaluations of a detached HEAD", () => {
     const first = evals.create({ base: "main", head: "HEAD", agents, createdBy: "me", manifest: MANIFEST });
     review(evals, first.id);
     const second = evals.create({ base: "main", head: "HEAD", agents, createdBy: "me", manifest: MANIFEST });
-    expect(evals.prior(second)).toEqual([]);
+    expect(evals.view(second.id).earlier).toEqual([]);
   });
 });

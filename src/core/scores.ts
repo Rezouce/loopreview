@@ -1,9 +1,10 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { partRange } from "./parts.ts";
-import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
+import { changesLineOf, placeCovers, pointWhere } from "./places.ts";
+import { findingId, ACCEPTANCE, NO_PLACE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
+export const FINDING_MAX = MAX_SCORE - 1;
 /** At or above it, a part reads as fine, and a finding is minor. */
 export const GOOD_SCORE = 8;
 /** At or below it, a point to fix shows on the Review page without asking for all of them. */
@@ -13,10 +14,13 @@ export const URGENT_SCORE = 6;
 export const ALL_CRITERIA = "*";
 export type Lens = CriterionId | typeof ALL_CRITERIA;
 
-export interface Note {
-  agent: string;
+export interface CriterionScore {
   criterion: CriterionId;
   score: number;
+}
+
+export interface Note extends CriterionScore {
+  agent: string;
   note: string;
 }
 
@@ -44,9 +48,12 @@ function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: 
 
 const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
 
-/** Every score given to each part, by agent and criterion. */
-export const partNotes = (e: Evaluation): Map<string, Note[]> =>
-  byKey(e, (r) => r.parts.flatMap((p) => p.scores.map((s) => ({ ...s, part: p.part }))), (s) => s.part, note);
+/** Each part's score per criterion the finished reviewers scored: its worst point, else 10. */
+export function partScores(e: Evaluation, byPart: Map<string, Finding[]>, partIds: string[]): Map<string, CriterionScore[]> {
+  const criteria = [...new Set(reviewers(e).filter(done).flatMap((a) => a.criteria))];
+  const worst = (id: string, criterion: CriterionId) => lowest((byPart.get(id) ?? []).filter((p) => p.criterion === criterion).map((p) => p.score)) ?? MAX_SCORE;
+  return new Map(partIds.map((id) => [id, criteria.map((criterion) => ({ criterion, score: worst(id, criterion) }))]));
+}
 
 /** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
 export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
@@ -60,7 +67,7 @@ export function findings(e: Evaluation): FindingRef[] {
 
 /** The reviewers' verdicts on each of the owner's responses, by finding id. */
 export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
-  byKey(e, (r) => r.verdicts ?? [], (v) => v.finding, (a, v) => ({ agent: a.id, verdict: v.verdict, note: v.note }));
+  byKey(e, (r) => r.verdicts ?? [], (v) => v.finding, (a, v) => ({ agent: a.id, verdict: v.verdict, note: v.note, ...(v.place ? { place: v.place } : {}) }));
 
 const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);
 
@@ -93,33 +100,24 @@ export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
   return lens === ALL_CRITERIA ? asked : asked.filter((c) => c === lens);
 }
 
+export const inLens = (x: { criterion: CriterionId }, lens: Lens) => lens === ALL_CRITERIA || x.criterion === lens;
+
 /** A part's score under a lens: the lowest of its scores, null when nobody scored it yet. */
-export function partScore(notes: Note[] | undefined, lens: Lens): number | null {
-  return lowest((notes ?? []).filter((n) => lens === ALL_CRITERIA || n.criterion === lens).map((n) => n.score));
+export function partScore(scores: CriterionScore[] | undefined, lens: Lens): number | null {
+  return lowest((scores ?? []).filter((n) => inLens(n, lens)).map((n) => n.score));
 }
 
-/** The line's number on the side the part's findings count from, null for a line not on it. */
-function lineOn(part: Part, line: DiffLine): number | null {
-  const side = partRange(part).side;
-  if (side === "new" && line.t === "-") return null;
-  return side === "new" ? line.n : line.o;
+export const firstLocatedRefusal = (vs: VerdictRef[]) => vs.find((v) => v.verdict === "not_fixed" && v.place);
+
+/** The score of a part's changed lines before the points on some of them: the worst point of the part on none of its changed lines, else 10. */
+export function partBackground(part: Part, points: Finding[]): number {
+  const onNoChangedLine = points.filter((p) => !changesLineOf(part, p));
+  return Math.min(MAX_SCORE, ...onNoChangedLine.map((p) => p.score));
 }
 
-/** Whether a finding points at this line of the part. */
-export function findingCovers(f: Finding, part: Part, line: DiffLine): boolean {
-  if (f.part !== part.id || f.lineStart === null) return false;
-  const at = lineOn(part, line);
-  return at !== null && at >= f.lineStart && at <= (f.lineEnd ?? f.lineStart);
-}
-
-/** Whether this line is the last one a finding points at: the Code page shows the finding under it. */
-export function findingEndsOn(f: Finding, part: Part, line: DiffLine): boolean {
-  return findingCovers(f, part, line) && lineOn(part, line) === (f.lineEnd ?? f.lineStart);
-}
-
-/** A line's score: its part's, lowered by the findings that point at it. */
-export function lineScore(base: number | null, part: Part, line: DiffLine, found: FindingRef[], lens: Lens): number | null {
-  const hits = found.filter((f) => (lens === ALL_CRITERIA || f.criterion === lens) && findingCovers(f, part, line)).map((f) => f.score);
+/** A line's score: its part's, lowered by the part's points that point at it. */
+export function lineScore(base: number | null, line: DiffLine, pointsInLens: Finding[]): number | null {
+  const hits = pointsInLens.filter((f) => placeCovers(f, line)).map((f) => f.score);
   return lowest([...(base === null ? [] : [base]), ...hits]);
 }
 
@@ -189,18 +187,26 @@ export interface ReviewPoints {
   contested: OwnerResponse[];
 }
 
-export function reviewPoints(e: Evaluation): ReviewPoints {
-  const all = findings(e);
+/** The fixes of the previous round the reviewers did not accept, placed where a reviewer says the problem still is. Acceptance's are on the Request tab. */
+export function notFixedPoints(e: Evaluation): ReviewPoint[] {
   const judged = verdicts(e);
-  // Acceptance's points are on the Request tab: the Review lists only the criteria's.
-  const notFixed: ReviewPoint[] = (e.responses ?? []).flatMap((r) => {
+  return (e.responses ?? []).flatMap((r) => {
     if (r.point.criterion === ACCEPTANCE) return [];
     const v = (judged.get(r.finding) ?? []).filter((x) => x.verdict === "not_fixed");
     if (!v.length) return [];
     const p = r.point;
     const note = v.map((x) => x.note).filter(Boolean).join(" ");
-    return [{ agent: v[0]!.agent, id: r.finding, part: null, criterion: p.criterion, score: p.score, lineStart: null, lineEnd: null, title: p.title, detail: p.detail, fix: "", notFixed: { where: p.where, note } }];
+    const placed = firstLocatedRefusal(v);
+    const place = placed?.place ?? NO_PLACE;
+    return [{ agent: (placed ?? v[0]!).agent, id: r.finding, ...place, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: "", notFixed: { where: pointWhere(p), note } }];
   });
+}
+
+export const codePoints = (e: Evaluation): ReviewPoint[] => [...findings(e), ...notFixedPoints(e)];
+
+export function reviewPoints(e: Evaluation): ReviewPoints {
+  const all = findings(e);
+  const notFixed = notFixedPoints(e);
   return {
     toFix: [...all.filter((f) => f.score < GOOD_SCORE), ...notFixed].sort((x, y) => x.score - y.score),
     minor: all.filter((f) => f.score >= GOOD_SCORE),

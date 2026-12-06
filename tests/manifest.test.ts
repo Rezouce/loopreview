@@ -193,7 +193,7 @@ describe("an evaluation with a manifest", () => {
     const other = prompts[1]!;
     expect(checkouts[0]).not.toBe(checkouts[1]);
     expect(acceptance).toContain(join(evals.filesDir(e.id), "shot.png"));
-    expect(acceptance).toContain("## What the owner provides besides the code");
+    expect(acceptance).toContain("## What the owner says of the change");
     expect(acceptance).toContain("## How to run the verifications");
     expect(acceptance).toContain("Running the owner's verifications is your job");
     expect(other).not.toContain("Running the owner's verifications is your job");
@@ -326,12 +326,11 @@ describe("an evaluation with a manifest", () => {
 describe("prompt without a manifest", () => {
   it("asks for an empty context and keeps only known items when reading the answer", () => {
     const spec = { id: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", criteria: DEFAULT_CRITERIA, agents: [] };
-    expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"] }, [], [])).toContain("`context`: an empty list");
+    expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"] }, [])).toContain("`context`: an empty list");
     const m = validateManifest({ ...ONE, notes: [{ id: "x", text: "t" }] }).manifest!;
     const r = parseResult(
       {
         summary: [{ criterion: "bugs", score: 9, summary: "" }],
-        parts: [],
         findings: [],
         context: [{ item: "note:x", criterion: "bugs", score: 3, note: "false" }, { item: "note:y", criterion: "bugs", score: 1, note: "" }, { item: "verification:v1", criterion: "bugs", score: 1, note: "not mine" }],
         runs: [{ verification: "v1", result: "pass", output: "Not mine to run.", media: [] }],

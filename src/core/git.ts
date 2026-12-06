@@ -73,6 +73,12 @@ export function commonDir(cwd: string): string {
   return git(cwd, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
 }
 
+/** The path of every file and submodule a commit holds, from the root of the repository: no folder. */
+export function trackedPaths(cwd: string, sha: string): Set<string> {
+  // ls-tree reads the tree only: a submodule's commit, which is not in this repository, is listed too.
+  return new Set((tryGit(cwd, ["ls-tree", "-r", "-z", "--name-only", sha]) ?? "").split("\0").filter(Boolean));
+}
+
 export function revParse(cwd: string, ref: string): string | null {
   if (!ref || ref.startsWith("-")) return null;
   const out = tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
@@ -179,18 +185,15 @@ export function userName(cwd: string): string {
   return tryGit(cwd, ["config", "user.name"])?.trim() || userInfo().username;
 }
 
-/** The branch diff the review reads and the split cuts: full blob ids, renames, and none of the user's diff programs. */
-export const BRANCH_DIFF_OPTIONS = [
-  "--no-color",
-  "--no-ext-diff",
-  "--no-textconv",
-  "--full-index",
-  "--find-renames",
-  "-U3",
-  // A submodule change as one "Subproject commit" line, whatever the repository or the user set to hide or expand it.
-  "--submodule=short",
-  "--ignore-submodules=none",
-];
+/**
+ * What every diff of the branch keeps, lr's and the reviewers': no program the branch's attributes
+ * or the user's settings choose, and a submodule change as one "Subproject commit" line, whatever
+ * the repository or the user set to hide or expand it.
+ */
+export const SAFE_DIFF_OPTIONS = ["--no-ext-diff", "--no-textconv", "--submodule=short", "--ignore-submodules=none"];
+
+/** The branch diff the review reads and the split cuts: full blob ids and renames. */
+export const BRANCH_DIFF_OPTIONS = ["--no-color", "--full-index", "--find-renames", "-U3", ...SAFE_DIFF_OPTIONS];
 
 export function diff(cwd: string, from: string, to: string): string {
   return git(cwd, ["diff", ...BRANCH_DIFF_OPTIONS, from, to]);

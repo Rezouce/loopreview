@@ -29,19 +29,22 @@ describe("rounds", () => {
     const found = `${first.id}.a1.1`;
 
     // Round 2 is refused until every finding of round 1 has a response, and only those.
-    expect(() => round()).toThrow(new RegExp(`no response to ${found.replace(/\./g, "\\.")} \\[bugs 2/10\\] Wrong factor \\(src/a\\.ts:4\\)`));
+    expect(() => round()).toThrow(new RegExp(`no response to ${found.replace(/\./g, "\\.")} \\[bugs 2/10\\] Wrong factor \\(src/a\\.ts:4 at [0-9a-f]{10}\\)`));
     expect(() => round([{ finding: "9.a1.1", status: "fixed", text: "x" }])).toThrow(/9\.a1\.1 is not a point evaluation #1 left open/);
     expect(() => round([{ finding: found, status: "fixed", text: "x" }], ["C1"])).toThrow(/Evaluation #1 has no contestation C1/);
 
     const second = round([{ finding: found, status: "disputed", text: "Doubling is the task." }]);
     expect(second.previous).toBe(first.id);
-    expect(second.responses).toMatchObject([{ finding: found, status: "disputed", contest: "C1", reason: "finding", point: { title: "Wrong factor", where: "src/a.ts:4" } }]);
+    expect(second.responses).toMatchObject([{ finding: found, status: "disputed", contest: "C1", reason: "finding", point: { title: "Wrong factor", path: "src/a.ts", lineStart: 4, commit: first.headSha } }]);
 
     // Its reviewer judges the response, and cannot hand in without a verdict.
     const [r] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     const prompt = readFileSync(r!.prompt, "utf8");
-    expect(prompt).toContain("## The owner's responses to the points of the previous round");
-    expect(prompt).toContain(`Judge the response on your criteria (${found}), one verdict each`);
+    expect(prompt).toContain("## Your open points");
+    expect(prompt).toContain(`one entry per open point listed above (${found} → bugs)`);
+    expect(prompt).toContain("## Your two tasks, in this order\n\n1. Check the owner's answer to each of your open points above");
+    expect(prompt).toContain("2. Then, with the verdicts done, start over. Hunt for problems in the whole change");
+    expect(prompt.indexOf("## Your open points")).toBeLessThan(prompt.indexOf("## Your two tasks"));
     expect(prompt).toContain("The owner disputes the problem:");
     const result = fakeResult(prompt, ["bugs"]);
     expect(() => evals.submit(second.id, "a1", JSON.stringify({ ...result, verdicts: [] }))).toThrow(/no verdict on the owner's responses 1\.a1\.1/);
@@ -72,7 +75,7 @@ describe("rounds", () => {
     const [r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
     const prompt3 = readFileSync(r3!.prompt, "utf8");
     expect(prompt3).toContain("Open because: the owner disputed it, and the user refused the contestation: it had to be fixed.");
-    evals.submit(third.id, "a1", JSON.stringify(fakeResult(prompt3, ["bugs"], undefined, notFixed)));
+    evals.submit(third.id, "a1", JSON.stringify(fakeResult(prompt3, ["bugs"], notFixed)));
     const fourthFinding = `${third.id}.a1.1`;
     expect(() => round([{ finding: fourthFinding, status: "fixed", text: "x" }])).toThrow(/no response to 1\.a1\.1 .*: the reviewers judged its fix insufficient/);
 
@@ -86,7 +89,7 @@ describe("rounds", () => {
     expect(fresh).toMatchObject({ previous: null, responses: [], settled: [] });
     expect(fifth.settled).toMatchObject([{ evaluation: fourth.id, contest: "C1", point: { id: fourthFinding }, text: "By design." }]);
     const [r5] = evals.brief(fifth.id, (a) => `lr submit ${fifth.id} ${a}`);
-    expect(readFileSync(r5!.prompt, "utf8")).toContain(`## Points the user closed\n\nThe owner disputed these points, and the reviewers or the user accepted the dispute: do not report them again, and do not lower a score for them.\n\n- ${fourthFinding} [bugs] Wrong factor`);
+    expect(readFileSync(r5!.prompt, "utf8")).toContain("## Points closed for good\n\nThe owner disputed these, and the dispute was accepted: do not report them again.\n\n- [bugs] Wrong factor");
   });
 
   it("find the previous round however the base is spelled, skip an abandoned one, and start again after a fresh start", () => {
@@ -114,13 +117,12 @@ describe("rounds", () => {
     const fresh = round("main", [], true);
     expect(fresh).toMatchObject({ previous: null, responses: [], fresh: true, settled: third.settled });
     const { prompts } = review(evals, fresh.id);
-    expect(prompts[0]).not.toContain("## What earlier evaluations of this branch found");
-    expect(prompts[0]).toContain("## Points the user closed");
+    expect(prompts[0]).toContain("## Points closed for good");
     // The round after it answers the fresh start, and its reviewers get it alone as history.
     expect(() => round("main", [{ finding: `${third.id}.a1.1`, status: "fixed", text: "x" }])).toThrow(`no response to ${fresh.id}.a1.1 `);
     const next = round("main", [{ finding: `${fresh.id}.a1.1`, status: "fixed", text: "Fixed." }]);
     expect(next.previous).toBe(fresh.id);
-    expect(evals.prior(next).map((p) => p.id)).toEqual([fresh.id]);
+    expect(next.responses!.map((r) => r.point.evaluation)).toEqual([fresh.id]);
   });
 
   it("let a dispute go on until the reviewers agree or the user settles it, Acceptance's points included", () => {
@@ -144,10 +146,13 @@ describe("rounds", () => {
     expect(second.responses!.map((r) => [r.finding, r.contest])).toEqual([[found, "C1"], ["coverage:request", "C2"], ["verification:doubles", "C3"]]);
 
     // Acceptance judges the answers to its points, the reviewer those to its own; both disagree.
-    const { prompts } = review(evals, second.id, undefined, (_, d) => (d ? "disagree" : "not_fixed"));
-    expect(prompts[0]).toContain("- `verdicts`: one entry per response listed above for your criteria (coverage:request → acceptance, verification:doubles → acceptance).");
+    const { prompts } = review(evals, second.id, (_, d) => (d ? "disagree" : "not_fixed"));
+    expect(prompts[0]).toContain("- `verdicts`: one entry per open point listed above (coverage:request → acceptance, verification:doubles → acceptance).");
     expect(prompts[0]).toContain("The owner agrees with the problem but not with the proposed fix, and fixed it another way:");
-    expect(prompts[1]).toContain(`for your criteria (${found} → bugs)`);
+    expect(prompts[1]).toContain(`listed above (${found} → bugs)`);
+    expect(prompts[0]).not.toContain(found);
+    expect(prompts[1]).not.toContain("coverage:request [acceptance");
+    expect(prompts[1]).not.toContain("A test shows it, not a page.");
     // A fix Acceptance did not accept stays on the Request tab, not among the Review's points to fix.
     expect(reviewPoints(evals.get(second.id)).toFix.map((f) => f.id)).toEqual([`${second.id}.a2.1`]);
 
@@ -169,13 +174,17 @@ describe("rounds", () => {
     expect(readFileSync(r3!.prompt, "utf8")).toContain("Open because: the owner disputed it, and the reviewers did not agree.\n  What the reviewers answered last:\n  Judged point 1.");
 
     // The user settles it: accepted, it is closed for good, whatever the reviewers said.
-    review(evals, third.id, undefined, (_, d) => (d ? "disagree" : "fixed"));
+    review(evals, third.id, (_, d) => (d ? "disagree" : "fixed"));
     const fourth = round(
       [{ finding: `${third.id}.a2.1`, status: "fixed", text: "x" }, { finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }],
       [],
       ["C3"],
     );
     expect(fourth.settled).toMatchObject([{ evaluation: third.id, contest: "C3", point: { id: found } }]);
+    const [acceptancePrompt, bugsPrompt] = evals.brief(fourth.id, (a) => `lr submit ${fourth.id} ${a}`).map((b) => readFileSync(b.prompt, "utf8"));
+    expect(bugsPrompt).toContain("## Points closed for good");
+    expect(bugsPrompt).toContain("- [bugs] Wrong factor (src/a.ts:4");
+    expect(acceptancePrompt).not.toContain("## Points closed for good");
     expect(() => round([], [], ["C9"])).toThrow(/has no contestation C9/);
     // Accepted by the user, a contestation of Acceptance's point needs no answer in the next round either.
     const contests = third.responses!.flatMap((r) => (r.contest ? [r.contest] : []));
@@ -200,7 +209,7 @@ describe("rounds", () => {
       { finding: "coverage:request", status: "fixed", text: "A test covers the request." },
       { finding: "verification:doubles", status: "other_fix", text: "Ran it on 3 instead: 2 hides the bug." },
     ]);
-    review(evals, second.id, undefined, (f) => (f === "verification:doubles" ? "not_fixed" : "fixed"));
+    review(evals, second.id, (f) => (f === "verification:doubles" ? "not_fixed" : "fixed"));
     const third = round([
       { finding: `${second.id}.a2.1`, status: "fixed", text: "Commit def5678." },
       { finding: "coverage:request", status: "fixed", text: "Another test." },
@@ -220,7 +229,7 @@ describe("rounds", () => {
       [2, found, "fixed", ["fixed"]],
       [2, "coverage:request", "fixed", ["fixed"]],
     ]);
-    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", where: "src/a.ts:4" });
+    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", path: "src/a.ts", lineStart: 4, commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
 
     const out = await show(third.id);
     expect(out).toContain("\nFixed over the rounds, newest first:\n");
@@ -386,7 +395,7 @@ describe("rounds", () => {
 });
 
 describe("the points fixed over the rounds", () => {
-  const point = (id: string) => ({ id, evaluation: 1, criterion: "bugs" as const, score: 5, title: id, detail: "", where: "whole change" });
+  const point = (id: string) => ({ id, evaluation: 1, criterion: "bugs" as const, score: 5, title: id, detail: "", path: null, lineStart: null, lineEnd: null, version: null });
   const otherFix = (id: string, contest: string) => ({ finding: id, status: "other_fix" as const, text: "Done another way.", point: point(id), contest, reason: "finding" as const });
   const judged = (verdict: "fixed" | "not_fixed", ...ids: string[]) =>
     [{ id: "a1", status: "done", criteria: ["bugs"], result: { verdicts: ids.map((finding) => ({ finding, criterion: "bugs", verdict, note: "" })) } }];

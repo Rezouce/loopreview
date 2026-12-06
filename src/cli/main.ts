@@ -6,10 +6,11 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { branchName } from "../core/rounds.ts";
+import { placeText } from "../core/places.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf } from "../core/manifest.ts";
-import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts, type FindingRef } from "../core/scores.ts";
+import { GOOD_SCORE, MAX_SCORE, acceptanceRuns, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -32,7 +33,7 @@ export interface Io {
   assets?: PageAssets | null;
 }
 
-export const USAGE = `lr: evaluate a branch with agents that score each part of its code.
+export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
@@ -294,23 +295,21 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       const summary = criterionSummary(e, c.id);
       if (s !== undefined && s < GOOD_SCORE && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
-    const where = (f: FindingRef) =>
-      f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
     if (toFix.length) {
       out("\nTo fix, worst first (a next round answers each one):\n");
       for (const f of toFix) {
         if (f.notFixed) {
-          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${f.notFixed.where}): fix not accepted\n`);
+          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (was at ${f.notFixed.where}${f.path ? `, still at ${placeText(f)}` : ""}): fix not accepted\n`);
           if (f.notFixed.note) out(`        ${f.notFixed.note}\n`);
         } else {
-          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where(f)})\n`);
+          out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${placeText(f)})\n`);
           if (f.fix) out(`        → ${f.fix}\n`);
         }
       }
     }
     if (minor.length) {
       out("\nMinor (a next round answers them too):\n");
-      for (const f of minor) out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${where(f)})\n`);
+      for (const f of minor) out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${placeText(f)})\n`);
     }
     if (contested.length) {
       out(`\nContested by the owner, with the reviewers' verdicts:\n`);

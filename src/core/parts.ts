@@ -7,7 +7,7 @@ export const PART_TARGET = 12;
 /** Hard limit when no context or blank line comes. */
 export const PART_MAX = 40;
 
-const changed = (l: DiffLine) => l.t !== " ";
+export const changed = (l: DiffLine) => l.t !== " ";
 
 /** Cuts one hunk into parts, each with at least one change. */
 export function sliceHunk(lines: DiffLine[]): DiffLine[][] {

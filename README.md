@@ -4,8 +4,8 @@
 
 Evaluate a branch with AI agents before you review it. The agent that wrote the branch prepares
 the evaluation, shows you what it did, asks you which agents to run, and runs them. Each agent
-scores every part of the code from 0 to 10, and a page colours the diff from red (a problem) to
-green (nothing to say), so you see at a glance where to look. The page is a single HTML file:
+reports the problems it finds, scored from 0 to 9, and a page colours the diff from red (a
+problem) to green (nothing found), so you see at a glance where to look. The page is a single HTML file:
 no server runs.
 
 First, always, **Acceptance**: an agent judges whether the owner's deviations from the request
@@ -18,7 +18,7 @@ Then, what the detailed review can evaluate, by default:
 
 | Criterion            | The question the agent answers                                                          |
 | -------------------- | --------------------------------------------------------------------------------------- |
-| Code quality         | Is each part easy to read and in line with the project's conventions?                    |
+| Code quality         | Is the changed code easy to read and in line with the project's conventions?            |
 | Architecture         | Does the code sit in the right place, with dependencies in the right direction?         |
 | Best approach        | Could a simpler way reach the same result?                                              |
 | No new bugs          | Does the new code misbehave for some input or failure?                                  |
@@ -220,18 +220,25 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   they cover the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
   failed or not run, its output and screenshots); the owner's contestations of Acceptance's
   points; the rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
-- **Review**: what this round's reviewers found, and nothing of earlier rounds, which they read
-  and judged again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
+- **Review**: what this round's reviewers found, and nothing of earlier rounds: each reviewer
+  checks only the open points of its own criteria, then looks at the whole change again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
   its score, criterion and problem that opens the Code where it is; the fixes of the previous
   round the reviewers did not accept; the contestations (C1, C2…) of this round; the minor
   findings, folded. The page opens on this tab once a review has run.
-- **Code**: the diff as in a pull request. Each part sits on a background coloured by its score,
-  with its scores per criterion; changed lines take the colour of their part, or of a finding that
-  points at them, and the finding shows under its line, folded to its title. A point opened from
+- **Code**: the diff as in a pull request. Each part sits on a background coloured by its score
+  (its worst point: a finding, or a fix the reviewers did not accept, with its score of the round
+  before; 10 when nothing lowers it), with its scores per criterion. A point whose lines span the
+  changed lines of several parts lowers each of them and shows in the first; the others show its
+  title, with a link to it;
+  a changed line takes the colour of the worst of the findings that point at it and of the part's
+  findings on no changed line, and a finding shows under its line, folded to its title ("before the change"
+  for a removed line). A point on a file outside its parts shows at the top of the file and lowers its
+  score; a fix the reviewers did not accept shows where they say the problem still is, with what still
+  fails. A point opened from
   the Review shows its problem and its fix, with Previous and Next to go through the others. The lens ("All criteria" or one criterion)
   chooses which scores colour the code, and keeps your place when you switch. Nothing is folded
-  unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden (a line says how
-  many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
+  unless you tick "Fold parts scored ≥ N". Deleted and generated files are hidden unless a point lowers their
+  score (a line says how many, and shows them); untick a file in the list to hide it, or keep only the files below a score.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
   changes and the worst score of its code, each under the one it comes after.
 
@@ -282,25 +289,36 @@ takes any id.
 
 - The diff (from the merge base) is cut into **parts**: a hunk, cut again where unchanged code
   separates two changes and at blank lines in long additions. Lockfiles, built files and deleted
-  files are not scored. The parts are stored with the evaluation, so later commits do not move its
-  scores. In the prompt, long runs of removed lines show their ends only.
+  files are not cut. The parts are stored with the evaluation, so later commits do not move its
+  scores. Reviewers never see them: lr places each point (a finding, or a fix the reviewers did
+  not accept) in every part whose changed lines its file and lines touch, else in the part whose
+  lines cover it, and a part scores its worst point there, 10 when it has none.
 - Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
   head, which `lr brief` makes and the next `lr` command after its result removes. Checkouts share
   Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
-  with `lr submit <id> <agent> FILE` when the harness cannot write the result directly. The reviewer
-  gets the intent, the commits, the manifest with the paths of its files, its
-  criteria with what to do for each, and every part with its line numbers. It writes its result
-  as JSON, following the schema in its prompt: an overall score and summary per criterion, a score
-  per part and criterion, findings with their lines, and a score per manifest item. `lr submit`
-  refuses a result that misses a criterion or a part, and says what is missing.
-- Agents also receive every earlier evaluation of the same branch against the same base, oldest
-  first: the overall scores and summaries, the findings with where they were, the notes on parts
-  scored low, and the scores of the manifest's items. They check each point against the code as it
-  is now, and report again only what still holds.
+  with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
+- A reviewer's prompt is short. It holds the owner's whole manifest (without Acceptance's verdict and runs), its
+  criteria with what to do for each, and the list of changed files: no diff (it reads it with git
+  in its checkout).
+- From the second round, a reviewer gets the open points of its own criteria, with the owner's
+  answer to each, and the contestations accepted on its criteria, one line each, so that it does
+  not raise them again. It gets no history of earlier evaluations, no point of another criterion,
+  and no point a reviewer already agreed is fixed. It has two tasks, in order: a verdict on each
+  answer, then a fresh hunt over the whole change, as if it were the first round. A detached HEAD
+  has no previous round.
+- It writes its result as JSON, following the schema in its prompt: an overall score and summary
+  per criterion, the problems it found, and a score per manifest item. A problem gives its file,
+  its lines and the version they count in (the head, or the base for removed code), and a score
+  from 0 to 9. A fix it does not accept gives where the problem still is. `lr submit` refuses a
+  result that misses a criterion, an item or a verdict, has a finding or a refused fix it cannot
+  place (a line number that is no whole number from 1, an end line with no start, lines with no
+  file or no version), scores a criterion above its worst finding or
+  a point it keeps open (a fix it does not accept, a dispute it disagrees with), or names a
+  file the commit of its lines does not hold (a renamed file goes by its name in that commit), and
+  says what is wrong.
 - Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
-  page, which shows them under each verification. When the history passes 40 000 characters, the
-  older evaluations lose their details. A detached HEAD has no history.
+  page, which shows them under each verification.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
   versioned): the spec with the manifest and the agents, its files, the parts, the prompt and the

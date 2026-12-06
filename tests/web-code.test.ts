@@ -10,13 +10,14 @@ describe("code page files", () => {
     file: { path, oldPath: path, status: skipped === "deleted" ? "deleted" : "modified", additions: 0, deletions: 0, skipped, parts: [] },
     index: 0,
     parts: [],
+    fileLevelPoints: [],
     score,
   });
   const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: false, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
   const files = [file("a.ts", null, 9), file("b.ts", null, 4), file("gone.ts", "deleted", null), file("yarn.lock", "generated", null)];
 
   it("hides deleted and generated files by default, and shows what the reader asks", () => {
-    expect(hiddenByDefault(files[2]!.file)).toBe(true);
+    expect(hiddenByDefault(files[2]!)).toBe(true);
     expect(visibleFiles(files, o()).map((f) => f.file.path)).toEqual(["a.ts", "b.ts"]);
     expect(visibleFiles(files, o({ shown: new Map([["gone.ts", true], ["a.ts", false]]) })).map((f) => f.file.path)).toEqual(["b.ts", "gone.ts"]);
   });

@@ -58,7 +58,7 @@ describe("a prepared evaluation", () => {
     const { prompts } = review(evals, e.id);
     expect(prompts[0]).toContain("## Your check: Acceptance");
     // Acceptance scores no code and reports no finding.
-    expect(evals.get(e.id).agents[0]).toMatchObject({ status: "done", model: "opus", effort: "high", result: { parts: [{ scores: [] }, { scores: [] }], findings: [] } });
+    expect(evals.get(e.id).agents[0]).toMatchObject({ status: "done", model: "opus", effort: "high", result: { findings: [] } });
     evals.setAgents(e.id, agents);
     expect(evals.get(e.id).agents.map((a) => [a.id, a.criteria])).toEqual([["a1", ["acceptance"]], ["a2", ["bugs"]], ["a3", ["quality", "security"]]]);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/still at work/);
@@ -74,15 +74,15 @@ describe("the reviewers", () => {
     const e = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
     const { prompts, checkouts } = review(evals, e.id);
     expect(prompts).toHaveLength(2);
-    expect(prompts[0]).toContain("### P1 · src/a.ts");
+    expect(prompts[0]).toContain("- src/a.ts (modified, +2 −2)");
     expect(prompts[1]).toContain('"enum":["quality","security"]');
     // An owner command cleans up after submission so reviewers cannot remove each other's cwd.
     evals.sweep();
     expect(checkouts.filter(existsSync)).toEqual([]);
     const done = evals.get(e.id);
     expect(done.agents.map((a) => a.status)).toEqual(["done", "done"]);
-    expect(overall(done)).toEqual({ bugs: 3, quality: 10, security: 10 });
-    expect(done.agents[0]!.result!.findings[0]).toMatchObject({ part: "P1", lineStart: 4 });
+    expect(overall(done)).toEqual({ bugs: 2, quality: 10, security: 10 });
+    expect(done.agents[0]!.result!.findings[0]).toMatchObject({ path: "src/a.ts", lineStart: 4 });
     const view = evals.view(e.id);
     expect(view.files.map((f) => [f.path, f.skipped])).toEqual([
       ["package-lock.json", "generated"],
