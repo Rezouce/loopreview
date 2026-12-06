@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { partAt } from "../src/core/places.ts";
+import { partAt, type HeldPath } from "../src/core/places.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderSettledPoints, resultSchema } from "../src/core/prompt.ts";
 import { DEFAULT_CRITERIA, weakAgent, type EvalFile, type Manifest, type OwnerResponse, type Requirement } from "../src/core/model.ts";
 
@@ -194,8 +194,8 @@ describe("parseResult", () => {
   const notALine = (k: string, v: string) => `its ${k} ${v} is not a line number: give a JSON number, whole and from 1, without quotes`;
   const judgedPoint = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
   const fixedResponses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point: judgedPoint, reason: "finding", contest: null }];
-  const readOne = (findings: unknown[], verdicts: unknown[] = []) =>
-    parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, files, ["bugs"], null, DEFAULT_CRITERIA, fixedResponses);
+  const readOne = (findings: unknown[], verdicts: unknown[] = [], held: HeldPath | null = null) =>
+    parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, files, ["bugs"], null, DEFAULT_CRITERIA, fixedResponses, "", held);
 
   it("keeps the agent's criteria, clamps scores, and places each finding in the part its file and lines fall in", () => {
     const removed = { id: "P2", path: "src/a.ts", lines: [{ t: "-" as const, o: 40, n: null, text: "gone()" }, { t: "-" as const, o: 41, n: null, text: "gone()" }] };
@@ -263,7 +263,7 @@ describe("parseResult", () => {
   it("looks a cited file up in the version its lines name, even lines it cannot read", () => {
     const finding = { file: "src/new.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 3, version: "base", title: "Bad", detail: "", fix: "x" };
     const headOnly = (path: string, version: string) => path === "src/new.ts" && version === "head";
-    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA, [], "", headOnly)).toThrow(
+    expect(() => readOne([finding], [], headOnly)).toThrow(
       `finding 1: ${notALine("line_start", '"3"')}; it names "src/new.ts", which is no file of the base: give its path from the root of the repository, as the base names it`,
     );
   });
@@ -271,7 +271,7 @@ describe("parseResult", () => {
   it("refuses a file git does not hold with the other reasons of its place, at once", () => {
     const finding = { file: "src/nope.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
     const held = (path: string) => path === "src/a.ts";
-    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA, [], "", held)).toThrow(
+    expect(() => readOne([finding], [], held)).toThrow(
       `finding 1: ${notALine("line_start", '"3"')}; it names "src/nope.ts", which is no file of the head: give its path from the root of the repository, as the head names it`,
     );
   });

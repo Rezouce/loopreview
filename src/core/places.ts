@@ -123,7 +123,6 @@ export const placeWithCommit = (p: FindingSnapshot) => (p.commit ? `${pointWhere
 
 const asLineNumber = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
 
-/** A file git does not hold in the version of its lines, or in neither the base nor the head when it has none. */
 function unheldFileIssues(path: string, version: LineVersion | null, held: HeldPath): string[] {
   const versions = version ? [version] : (["head", "base"] as const);
   if (versions.some((v) => held(path, v))) return [];
@@ -147,7 +146,6 @@ export function readPlace(x: Record<string, unknown>, files: EvalFile[], checkou
   const [lineStart, lineEnd] = first === null ? [null, null] : [Math.min(first, last ?? first), Math.max(first, last ?? first)];
   const linesGiven = isGiven(given.line_start) || isGiven(given.line_end);
   const namedVersion = LINE_VERSIONS.find((v) => typeof x.version === "string" && v === x.version.trim()) ?? null;
-  // The file is looked up in the version its lines name, even lines lr cannot read.
   const citedVersion = linesGiven ? namedVersion : null;
   // A path keeps its spaces: git allows a file name to start or end with one.
   const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file, files, checkout, citedVersion, held ?? (() => false)) : null;
