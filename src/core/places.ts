@@ -123,11 +123,17 @@ export const placeWithCommit = (p: FindingSnapshot) => (p.commit ? `${pointWhere
 
 const asLineNumber = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
 
+/** A file git does not hold in the version of its lines, or in neither the base nor the head when it has none. */
+function unheldFileIssues(path: string, version: LineVersion | null, held: HeldPath): string[] {
+  const versions = version ? [version] : (["head", "base"] as const);
+  if (versions.some((v) => held(path, v))) return [];
+  const where = version ? `the ${version}` : "the base or the head";
+  return [`it names ${JSON.stringify(path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`];
+}
+
 /**
  * Where a reviewer's finding or refused fix is, or all that keeps lr from placing it, at once: a
- * line number it would drop would move the point out of its part, so it is refused, and so is a
- * file git does not hold in the version of its lines (in the base or the head, with no lines),
- * when `held` can tell.
+ * line number it would drop would move the point out of its part, so it is refused.
  */
 export function readPlace(x: Record<string, unknown>, files: EvalFile[], checkout: string, held: HeldPath | null): { place: Place; issues: string[] } {
   const given = { line_start: x.line_start ?? x.lineStart, line_end: x.line_end ?? x.lineEnd };
@@ -139,19 +145,16 @@ export function readPlace(x: Record<string, unknown>, files: EvalFile[], checkou
   const last = asLineNumber(given.line_end);
   if (!isGiven(given.line_start) && isGiven(given.line_end)) issues.push("it gives a line_end but no line_start: give both, or the same line twice");
   const [lineStart, lineEnd] = first === null ? [null, null] : [Math.min(first, last ?? first), Math.max(first, last ?? first)];
+  const linesGiven = isGiven(given.line_start) || isGiven(given.line_end);
   const namedVersion = LINE_VERSIONS.find((v) => typeof x.version === "string" && v === x.version.trim()) ?? null;
-  const version = lineStart === null ? null : namedVersion;
+  // The file is looked up in the version its lines name, even lines lr cannot read.
+  const citedVersion = linesGiven ? namedVersion : null;
   // A path keeps its spaces: git allows a file name to start or end with one.
-  const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file, files, checkout, version, held ?? (() => false)) : null;
-  if (path && held) {
-    const versions = version ? [version] : (["head", "base"] as const);
-    const where = version ? `the ${version}` : "the base or the head";
-    if (!versions.some((v) => held(path, v)))
-      issues.push(`it names ${JSON.stringify(path.slice(0, 80))}, which is no file of ${where}: give its path from the root of the repository, as ${where} names it`);
-  }
-  if (isGiven(given.line_start) || isGiven(given.line_end)) {
+  const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file, files, checkout, citedVersion, held ?? (() => false)) : null;
+  if (path && held) issues.push(...unheldFileIssues(path, citedVersion, held));
+  if (linesGiven) {
     if (!path) issues.push("it gives lines but no file: give its file");
     if (!namedVersion) issues.push("it gives lines but not their version: say base or head");
   }
-  return { place: { path, lineStart, lineEnd, version }, issues };
+  return { place: { path, lineStart, lineEnd, version: lineStart === null ? null : namedVersion }, issues };
 }

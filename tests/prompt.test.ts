@@ -252,6 +252,7 @@ describe("parseResult", () => {
     const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: "3", line_end: 3, version: "head" };
     expect(() => readOne([], [refusal])).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}`);
     expect(() => readOne([], [{ ...refusal, line_start: 3, line_end: 4.5 }])).toThrow(`the verdict on 1.a1.1: ${notALine("line_end", "4.5")}`);
+    expect(() => readOne([], [{ ...refusal, line_end: 4.5 }])).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}; ${notALine("line_end", "4.5")}`);
   });
 
   it("keeps the file a refused fix cites with no lines", () => {
@@ -259,11 +260,19 @@ describe("parseResult", () => {
     expect(readOne([], [refusal]).verdicts![0]!.place).toEqual({ path: "src/a.ts", lineStart: null, lineEnd: null, version: null });
   });
 
+  it("looks a cited file up in the version its lines name, even lines it cannot read", () => {
+    const finding = { file: "src/new.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 3, version: "base", title: "Bad", detail: "", fix: "x" };
+    const headOnly = (path: string, version: string) => path === "src/new.ts" && version === "head";
+    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA, [], "", headOnly)).toThrow(
+      `finding 1: ${notALine("line_start", '"3"')}; it names "src/new.ts", which is no file of the base: give its path from the root of the repository, as the base names it`,
+    );
+  });
+
   it("refuses a file git does not hold with the other reasons of its place, at once", () => {
     const finding = { file: "src/nope.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
     const held = (path: string) => path === "src/a.ts";
     expect(() => parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA, [], "", held)).toThrow(
-      `finding 1: ${notALine("line_start", '"3"')}; it names "src/nope.ts", which is no file of the base or the head: give its path from the root of the repository, as the base or the head names it`,
+      `finding 1: ${notALine("line_start", '"3"')}; it names "src/nope.ts", which is no file of the head: give its path from the root of the repository, as the head names it`,
     );
   });
 
@@ -299,8 +308,7 @@ describe("parseResult", () => {
 
   it("refuses findings it cannot read, saying which and why", () => {
     const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
-    const read = (findings: unknown[]) => parseResult({ summary: [{ criterion: "bugs", score: 5, summary: "x" }], findings }, files, ["bugs"], null, DEFAULT_CRITERIA);
-    expect(() => read([good, { ...good, title: "" }, { ...good, criterion: "security", score: "2" }])).toThrow(
+    expect(() => readOne([good, { ...good, title: "" }, { ...good, criterion: "security", score: "2" }])).toThrow(
       'Some findings or verdicts cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs); its score is no number',
     );
   });
