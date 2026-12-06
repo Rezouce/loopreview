@@ -248,7 +248,7 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
 lr config acceptance claude:opus@medium   # your default agent for Acceptance
 lr brief --acceptance                     # run Acceptance with it (or --agent SPEC=acceptance)
-lr brief --agent claude:opus@high=tests --agent codex@high=bugs,security
+lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)

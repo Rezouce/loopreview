@@ -56,7 +56,7 @@ describe("rounds", () => {
     // The reviewer agreed: the contestation is closed, and the report does not show it.
     expect(out).not.toContain("Contested by the owner");
     expect(out).toContain(`/10  ${second.id}.a1.1 [No new bugs] Wrong factor`);
-    expect(out).toContain("The same reviewers, for a next round: --agent claude=bugs");
+    expect(out).toContain('The same reviewers, for a next round: --agent "claude=bugs"');
 
     // Round 3: the user refused C1, so its point must be fixed, not disputed again.
     const again = `${second.id}.a1.1`;

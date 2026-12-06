@@ -223,7 +223,8 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   Acceptance: run no `lr brief`, and tell the user no criterion is evaluated.
 
 Each dedicated criterion gets its own `--agent`; the criteria of a shared agent go in one
-`--agent`, separated by commas (`claude:opus@high=quality,approach`). The criteria on `none`
+`--agent`, separated by commas and in quotes so that PowerShell keeps them
+(`--agent "claude:opus@high=quality,approach"`). The criteria on `none`
 are not evaluated.
 
 ```sh
@@ -313,7 +314,8 @@ closed.
    review follows when the user says it is fine, or at once when they asked for the round with
    its reviewers. They are the previous round's reviewers, as they were: `lr show <previous
    id>` ends with their `--agent` specs; Acceptance's runs alone first, the others together
-   once it has handed in. Do not ask with the table of step 4: the user names a
+   once it has handed in. Take out of a spec a criterion this round no longer has (`lr prepare`
+   lists this round's criteria), and the spec itself when none is left. Do not ask with the table of step 4: the user names a
    change in words when they want one ("bugs on Opus xhigh this time"), and may drop or add
    criteria. Leave out, and name with its reason, a criterion the fixes left with nothing to
    find (step 4), unless one of your responses is on one of its points: only its reviewer
