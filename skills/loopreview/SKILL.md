@@ -182,16 +182,18 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   criterion's number, the model's code, then `!` when the criterion gets an agent of its own.
 - `model` is the agent you recommend, a model and a reasoning level, or `none` when you
   recommend not evaluating the criterion.
-- `reason` says in 6 words at most why the model, its reasoning level and the agent (its own or
+- `reason` says in **6 words at most** (count them before you send) why the model, its reasoning level and the agent (its own or
   shared) fit what the criterion has to judge in this change: what there is to judge, how deep
   it goes, what it shares with the criteria on the same agent. For `none`, what you found that
   leaves the criterion nothing to judge. Always from this change, never a rule (not "always",
   not "on its own agent"), and never what the change does without why it calls for this agent.
 - The models' table is the one above, with its codes fixed so that they stay the same from one
   review to the next: leave out the row of a model you cannot launch, without moving the other
-  codes; `None` is always Q. A model or a level that has no code (`claude`: max; `codex`: minimal; a runner's default
-  model) is written in words, in the `code` column too (`3 Opus max!`); the user may answer in
-  words the same way.
+  codes; `None` is always Q. Each model runs on the runner that offers it (Opus and Fable on
+  `claude`; Sol on `codex`, as `gpt-6.2-sol`): write that runner in the `--agent` specs. A model
+  or a level that has no code (`claude`: max; `codex`: minimal; a runner's default model) is
+  written in words, in the `code` column too (`3 Opus max!`); the user may answer in words the
+  same way.
 - Recommend `none` for each criterion that cannot find anything in this project and this
   change: Tested when the project has no tests (no test files, no test command, no test step in
   its CI), Docs in sync when it has no documentation the change could touch, UX and
@@ -211,9 +213,8 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
 - Recommend a dedicated agent by default. Recommend a shared one only for criteria that have
   little to judge in this change and look at the same thing (`quality` and `approach` on a small
   refactor, `docs` and `ux` on a change of a command's output): a shared agent costs less, and
-  looks less deep. Every criterion without `!` on one code goes to that one agent: give one
-  code without `!` only to criteria that look at the same thing, and put a second pair on
-  another code or on `!`.
+  looks less deep. Give one code without `!` only to criteria that look at the same thing, and
+  put a second pair on another code or on `!`.
 - The user answers in codes, as in the `code` column, case ignored: groups separated by spaces
   or commas, each one or several criteria's numbers joined by `-`, then a model's code, then
   `!` as the legend says. `1-2B! 5C 6-7C` is: 1 and 2 on Sol high, each on its own agent; 5, 6

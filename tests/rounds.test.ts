@@ -283,6 +283,8 @@ describe("rounds", () => {
     let out = "";
     const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
     expect(out).toContain("It answers evaluation #1.");
+    expect(out).toContain("run the detailed review's reviewers of the previous round again, as they were (lr show 1");
+    expect(out).not.toContain("ask for each criterion");
     expect(code).toBe(0);
     writeFileSync(`${repo.dir}/m.json`, JSON.stringify({ ...MANIFEST, responses: [...responses, responses[0]] }));
     expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(1);
