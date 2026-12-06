@@ -142,6 +142,10 @@ describe("validateManifest", () => {
       "acceptance_criteria[0].id is required: evidence names it in proves",
       "invariants[0].id is required: evidence names it in proves",
     ]);
+    expect(refusals({ acceptance_criteria: [{ id: " ", what: "It works" }], invariants: [{ id: "", what: "It stays fast" }], evidence: [{ proves: ["c1", "i1"], how: "npm test", expect: "Every test passes" }] })).toEqual([
+      "acceptance_criteria[0].id is required: evidence names it in proves",
+      "invariants[0].id is required: evidence names it in proves",
+    ]);
     expect(refusals({ invariants: [{ id: "c1", what: "It stays fast" }] })).toEqual(['invariants[0].id "c1" is also an acceptance criterion\'s id: evidence names them in proves']);
     const { manifest, issues } = validateManifest({ ...ONE, invariants: [{ id: "i1", what: "It stays fast" }], evidence: [{ proves: ["i1", "c1", "i1"], how: "npm test", expect: "Every test passes" }] });
     expect(issues).toEqual([]);

@@ -210,7 +210,7 @@ function readIntent(r: Reader, raw: Obj, media: ManifestMedia[]): ManifestIntent
 
 /** Evidence names criteria and invariants in `proves`: the owner gives each one its id. */
 function provableId(r: Reader, o: Obj, list: string, i: number, prefix: string): string {
-  if (o.id === undefined || o.id === null) r.fail(`${list}[${i}].id`, "is required: evidence names it in proves");
+  if (o.id === undefined || o.id === null || (typeof o.id === "string" && !o.id.trim())) r.fail(`${list}[${i}].id`, "is required: evidence names it in proves");
   return r.id(o, list, i, prefix);
 }
 
