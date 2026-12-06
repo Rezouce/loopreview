@@ -173,10 +173,9 @@ describe("the scores", () => {
   it("colour a part's changed lines by the points on them, and the others by the points on no changed line", () => {
     const part = file.parts[0]!;
     const [onChanged, onKept, onPart] = codePoints(evaluationWithBugsReview([{ score: 2 }, { score: 6, lineStart: null, lineEnd: null, version: null }, { score: 4, lineStart: 10, lineEnd: 10 }]));
-    expect(partBackground(2, part, [onChanged!])).toBe(10);
-    expect(partBackground(2, part, [onChanged!, onPart!])).toBe(6);
-    expect(partBackground(2, part, [onChanged!, onPart!, onKept!])).toBe(4);
-    expect(partBackground(null, part, [onChanged!])).toBeNull();
+    expect(partBackground(part, [onChanged!])).toBe(10);
+    expect(partBackground(part, [onChanged!, onPart!])).toBe(6);
+    expect(partBackground(part, [onChanged!, onPart!, onKept!])).toBe(4);
   });
 });
 

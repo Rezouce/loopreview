@@ -97,7 +97,6 @@ export const showInvisible = (html: string) =>
     return `<span class="inv" title="Invisible character U+${code}">U+${code}</span>`;
   });
 
-
 export const block = (label: string, body: string | undefined) => (body ? `<div class="blk"><span class="k">${label}</span><div>${esc(body)}</div></div>` : "");
 
 export const REFUSED_TAG = `<span class="tag bad">fix not accepted</span>`;

@@ -110,15 +110,14 @@ export function partScore(scores: CriterionScore[] | undefined, lens: Lens): num
 export const firstLocatedRefusal = (vs: VerdictRef[]) => vs.find((v) => v.verdict === "not_fixed" && v.place);
 
 /** The score of a part's changed lines before the points on some of them: the worst point of the part on none of its changed lines, else 10. */
-export function partBackground(scored: number | null, part: Part, points: Finding[]): number | null {
-  if (scored === null) return null;
+export function partBackground(part: Part, points: Finding[]): number {
   const onNoChangedLine = points.filter((p) => !changesLineOf(part, p));
-  return lowest([MAX_SCORE, ...onNoChangedLine.map((p) => p.score)]);
+  return Math.min(MAX_SCORE, ...onNoChangedLine.map((p) => p.score));
 }
 
-/** A line's score: its part's, lowered by the findings on its part that point at it, under the lens already. */
-export function lineScore(base: number | null, line: DiffLine, found: Finding[]): number | null {
-  const hits = found.filter((f) => placeCovers(f, line)).map((f) => f.score);
+/** A line's score: its part's, lowered by the part's points that point at it. */
+export function lineScore(base: number | null, line: DiffLine, pointsInLens: Finding[]): number | null {
+  const hits = pointsInLens.filter((f) => placeCovers(f, line)).map((f) => f.score);
   return lowest([...(base === null ? [] : [base]), ...hits]);
 }
 

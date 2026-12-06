@@ -1,7 +1,7 @@
 // Where a reviewer says a problem is: the file it names, in the version its lines count in, and
 // the parts of the diff that hold it.
 
-import { ACCEPTANCE, type DiffLine, type EvalFile, type FindingSnapshot, type LineVersion, type Part, type Place } from "./model.ts";
+import { ACCEPTANCE, LINE_VERSIONS, type DiffLine, type EvalFile, type FindingSnapshot, type LineVersion, type Part, type Place } from "./model.ts";
 import { changed } from "./parts.ts";
 
 export const lineNumberIn = (line: DiffLine, version: LineVersion): number | null => (version === "base" ? line.o : line.n);
@@ -77,7 +77,6 @@ export const findingEndsOn = (place: Place, line: DiffLine): boolean =>
 
 export const shownInCode = (place: Place, files: EvalFile[]) => !!fileOf(files, place);
 
-/** The part that shows a place's point: the first it lowers. */
 const shownPart = (lowered: string[]): string | null => lowered[0] ?? null;
 
 export const partAt = (files: EvalFile[], place: Place): string | null => shownPart(partsAt(files, place));
@@ -122,4 +121,30 @@ export const pointWhere = (p: FindingSnapshot) => (p.criterion === ACCEPTANCE ? 
 
 export const placeWithCommit = (p: FindingSnapshot) => (p.commit ? `${pointWhere(p)} at ${p.commit.slice(0, 10)}` : pointWhere(p));
 
-export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${placeWithCommit(p)})`;
+const lineNumber = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : null);
+
+/**
+ * Where a reviewer's finding or refused fix is, or all that keeps lr from placing it, at once: a
+ * line number it would drop would move the point out of its part, so it is refused.
+ */
+export function readPlace(x: Record<string, unknown>, files: EvalFile[], checkout: string, held: HeldPath): { place: Place; issues: string[] } {
+  const given = { line_start: x.line_start ?? x.lineStart, line_end: x.line_end ?? x.lineEnd };
+  const isGiven = (v: unknown) => v !== null && v !== undefined;
+  const issues = Object.entries(given).flatMap(([k, v]) =>
+    isGiven(v) && lineNumber(v) === null ? [`its ${k} ${JSON.stringify(v)} is not a line number: give a JSON number, whole and from 1, without quotes`] : [],
+  );
+  const first = lineNumber(given.line_start);
+  const last = lineNumber(given.line_end);
+  if (!isGiven(given.line_start) && last !== null) issues.push("it gives a line_end but no line_start: give both, or the same line twice");
+  const [lineStart, lineEnd] = first === null ? [null, null] : [Math.min(first, last ?? first), Math.max(first, last ?? first)];
+  const namedVersion = LINE_VERSIONS.find((v) => typeof x.version === "string" && v === x.version.trim()) ?? null;
+  const version = lineStart === null ? null : namedVersion;
+  // A path keeps its spaces: git allows a file name to start or end with one.
+  const path = typeof x.file === "string" && x.file.trim() ? citedPath(x.file, files, checkout, version, held) : null;
+  // Lines given, even unreadable ones, need their file and version: every reason comes at once.
+  if (isGiven(given.line_start) || isGiven(given.line_end)) {
+    if (!path) issues.push("it gives lines but no file: give its file");
+    if (!namedVersion) issues.push("it gives lines but not their version: say base or head");
+  }
+  return { place: { path, lineStart, lineEnd, version }, issues };
+}

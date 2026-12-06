@@ -105,7 +105,7 @@ export function fileHTML(f: Scored, o: CodeOptions, criteria: string[], open: Se
         .join("");
       const shownHere = showing.filter((x) => inLens(x, o.lens));
       const placed = new Set<ReviewPoint>();
-      const background = partBackground(score, part, pFindings);
+      const background = score === null ? null : partBackground(part, pFindings);
       const rows = part.lines
         .map((l) => {
           const hit = !!focus && pFindings.some((x) => x.id === focus.id && placeCovers(x, l));

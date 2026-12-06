@@ -3,8 +3,11 @@
 
 import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, NO_PLACE, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type Place, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
-import { pointLine } from "./places.ts";
+import { placeWithCommit } from "./places.ts";
 import { acceptanceAgents, findings, firstLocatedRefusal, verdicts } from "./scores.ts";
+
+/** A point of an earlier round, on one line: its id, criterion, score, title and place. */
+export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${placeWithCommit(p)})`;
 
 export interface OpenPoint {
   point: FindingSnapshot;
