@@ -1,9 +1,9 @@
-// The Request tab: the request as it was made, where the change departs from it, and the
-// verifications with what Acceptance saw running each one. A reader knows at a glance what was
-// asked, where the change departs from it and whether it works. It is the first tab until the
-// detailed review has run.
+// The Request tab: the owner's manifest in five sections. The intent (why the change exists), the
+// acceptance criteria (how we know it is done), the invariants (what it must not break), the
+// decisions (the choices that shaped it) and the evidence (what proves it works), with what
+// Acceptance saw running each evidence item. It is the first tab until the detailed review has run.
 
-import type { ManifestVerification, VerificationRun } from "../src/core/model.ts";
+import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
 import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
@@ -22,33 +22,7 @@ function verdict(data: PageData): string {
   return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}</span>`;
 }
 
-/** The request as it was made, with the link to where it was made; the intent alone for an evaluation without a manifest. */
-function requestCard(data: PageData, v: ManifestView): string {
-  const e = data.view.evaluation;
-  const r = e.manifest?.request;
-  const text = r?.text || e.intent;
-  const link = r?.link ? (/^https?:\/\//.test(r.link) ? `<a href="${esc(r.link)}" target="_blank" rel="noopener">${esc(r.link)}</a>` : `<span class="mono">${esc(r.link)}</span>`) : "";
-  const media = r?.media ? e.manifest!.media.find((x) => x.id === r.media) : undefined;
-  return `<section class="card"><div class="hrow"><div class="sect">The request</div><span class="sp"></span>${verdict(data)}</div>
-    ${text ? `<p class="lead">${rich(text).replace(/\n/g, "<br>")}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}</section>`;
-}
-
-/** Deviations: none (done as asked), or each one with why, scored by Acceptance on whether it holds. */
-function deviationsCard(data: PageData, v: ManifestView): string {
-  const m = data.view.evaluation.manifest;
-  if (!m) return "";
-  // A deviation that rests on an agreement Acceptance could not check waits for the user: it is not scored.
-  const toConfirm = unconfirmed(data.view.evaluation);
-  const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${rich(text)}</div></div>`;
-  const body = m.deviations.length
-    ? m.deviations
-        .map((d) =>
-          item(v, `deviation:${d.id}`, d.what, toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "", `${lowNote(v, `deviation:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`),
-        )
-        .join("")
-    : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no deviation.</p>`;
-  return `<section class="card"><div class="sect">Deviations</div>${body}</section>`;
-}
+const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${rich(text).replace(/\n/g, "<br>")}</div></div>`;
 
 /** Below 10, Acceptance's note says what to fix: it is read on the page, not on hover. */
 function lowNote(v: ManifestView, key: string): string {
@@ -58,38 +32,90 @@ function lowNote(v: ManifestView, key: string): string {
   return why.length ? `<div class="vnote">${why.map(rich).join("<br>")}</div>` : "";
 }
 
-const RUN: Record<VerificationRun["result"], [string, string]> = { pass: ["good", "✓ passed"], fail: ["bad", "✗ failed"], not_run: ["warn", "not run"] };
-
-/** One verification: what it shows, how to run it and what to expect; then what Acceptance saw running it. */
-function verificationHTML(x: ManifestVerification, v: ManifestView, run: VerificationRun | undefined, waiting: string): string {
-  const notes = v.notes.get(`verification:${x.id}`) ?? [];
-  const status = run ? `<span class="tag ${RUN[run.result][0]}">${RUN[run.result][1]}</span>` : `<span class="st claimed">${waiting}</span>`;
-  const evidence = run
-    ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, x.shows)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}`
-    : "";
-  return `<div class="proof"><div class="proof-h">${scoreBadge(notes)}${status}<b>${rich(x.shows)}</b></div>
-    ${lowNote(v, `verification:${x.id}`)}
-    <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>
-    <div class="look"><span class="lk">Expect</span><span>${rich(x.expect)}</span></div>
-    ${x.files.length ? `<div class="look"><span class="lk">Files</span><span>${x.files.map((f) => `<a href="${esc(v.fileUrl(f))}" download>${esc(f)}</a>`).join(" ")}</span></div>` : ""}
-    ${evidence}</div>`;
+/** The intent: the request as it was made, why the change exists, its context; and whether the criteria cover it. The intent alone for an evaluation without a manifest. */
+function intentCard(data: PageData, v: ManifestView): string {
+  const e = data.view.evaluation;
+  const i = e.manifest?.intent;
+  const text = i?.request || e.intent;
+  const link = i?.link ? (/^https?:\/\//.test(i.link) ? `<a href="${esc(i.link)}" target="_blank" rel="noopener">${esc(i.link)}</a>` : `<span class="mono">${esc(i.link)}</span>`) : "";
+  const media = i?.media ? e.manifest!.media.find((x) => x.id === i.media) : undefined;
+  const coverage = v.notes.get("coverage:intent") ?? [];
+  const covered = partScore(coverage, ALL_CRITERIA) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
+  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(data)}</div>
+    ${text ? `<p class="lead">${rich(text).replace(/\n/g, "<br>")}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
+    ${i?.why ? row("Why", i.why) : ""}${i?.context ? row("Context", i.context) : ""}
+    ${lowNote(v, "coverage:intent")}</section>`;
 }
 
-/** The verifications: whether they cover the request, then each one with its run. */
-function verificationsCard(data: PageData, v: ManifestView): string {
-  const e = data.view.evaluation;
-  const m = e.manifest;
-  if (!m?.verifications.length)
-    return `<section class="card"><div class="sect">Verifications</div><div class="verif none"><span class="sc s skip">!</span><div><b>No verification</b><div class="mut">Nothing says how to check that the change works.</div></div></div></section>`;
-  const runs = acceptanceRuns(e);
-  const status = acceptanceStatus(e);
-  const waiting = status === "none" ? "not run yet" : status === "running" ? "running" : "not run";
-  const coverage = v.notes.get("coverage:request") ?? [];
-  const cscore = partScore(coverage, ALL_CRITERIA);
-  const gap = cscore !== null && cscore < MAX_SCORE ? coverage.map((n) => n.note).filter(Boolean) : [];
-  return `<section class="card"><div class="hrow"><div class="sect">Verifications</div><span class="sp"></span>${cscore !== null ? `<span class="jobv"><span class="mut">Cover the request</span>${scoreBadge(coverage)}</span>` : ""}</div>
-    ${gap.length ? `<div class="vnote">${gap.map(rich).join("<br>")}</div>` : ""}
-    <div class="proofs">${m.verifications.map((x) => verificationHTML(x, v, runs.get(x.id), waiting)).join("")}</div></section>`;
+const RUN: Record<EvidenceRun["result"], [string, string]> = { pass: ["good", "✓ passed"], fail: ["bad", "✗ failed"], not_run: ["warn", "not run"] };
+
+/** Where Acceptance is with an evidence item: its run's result, or that it has not run it yet. */
+interface RunState {
+  runs: Map<string, EvidenceRun>;
+  waiting: string;
+}
+
+const runTag = (run: EvidenceRun | undefined, s: RunState) => (run ? `<span class="tag ${RUN[run.result][0]}">${RUN[run.result][1]}</span>` : `<span class="st claimed">${s.waiting}</span>`);
+
+/** What Acceptance saw running an evidence item: its screenshots and output. */
+const runHTML = (v: ManifestView, run: EvidenceRun | undefined, alt: string) =>
+  run ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, alt)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}` : "";
+
+/** The evidence that proves a criterion or an invariant, each with its run. */
+function provedBy(m: Manifest, id: string, v: ManifestView, s: RunState): string {
+  const list = m.evidence.filter((x) => x.proves.includes(id));
+  return `<div class="proofs">${list
+    .map((x) => {
+      const run = s.runs.get(x.id);
+      return `<div class="proof"><div class="proof-h">${runTag(run, s)}<span class="mut">Evidence</span><b>${rich(x.expect)}</b></div>${runHTML(v, run, x.expect)}</div>`;
+    })
+    .join("")}</div>`;
+}
+
+/** The acceptance criteria: how we know the change is done, each with the evidence that proves it. */
+function criteriaCard(m: Manifest, v: ManifestView, s: RunState): string {
+  const body = m.acceptance_criteria.map((c) => item(v, `acceptance_criterion:${c.id}`, c.what, "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${provedBy(m, c.id, v, s)}`)).join("");
+  return `<section class="card"><div class="sect">Acceptance criteria</div>${body}</section>`;
+}
+
+/** The invariants: what the change must not break, each with the evidence that proves it still holds. */
+function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
+  const body = m.invariants.length
+    ? m.invariants.map((x) => item(v, `invariant:${x.id}`, x.what, "", `${lowNote(v, `invariant:${x.id}`)}${x.why ? row("Why", x.why) : ""}${provedBy(m, x.id, v, s)}`)).join("")
+    : `<p class="mut">The owner names nothing the change must keep working.</p>`;
+  return `<section class="card"><div class="sect">Invariants</div>${body}</section>`;
+}
+
+/** The decisions: each choice with why, those that depart from the intent marked; Acceptance scores whether each holds. */
+function decisionsCard(data: PageData, m: Manifest, v: ManifestView): string {
+  // A departure that rests on an agreement Acceptance could not check waits for the user: it is not scored.
+  const toConfirm = unconfirmed(data.view.evaluation);
+  const body = m.decisions.length
+    ? m.decisions
+        .map((d) => {
+          const tags = (d.departs ? tag("departs from the request", "warn") : "") + (d.departs && toConfirm.has(d.id) ? tag("to confirm by you", "warn") : "");
+          return item(v, `decision:${d.id}`, d.what, tags, `${lowNote(v, `decision:${d.id}`)}${row("Why", d.why)}${d.agreed ? row("Agreed", d.agreed) : ""}`);
+        })
+        .join("")
+    : `<p class="asked"><span class="ok">✓</span> Done as requested: the owner reports no decision of their own.</p>`;
+  return `<section class="card"><div class="sect">Decisions</div>${body}</section>`;
+}
+
+/** One evidence item: what it proves, how to run it and what to expect; then what Acceptance saw running it. */
+function evidenceHTML(m: Manifest, x: ManifestEvidence, v: ManifestView, s: RunState): string {
+  const notes = v.notes.get(`evidence:${x.id}`) ?? [];
+  const run = s.runs.get(x.id);
+  const proves = x.proves.map((id) => m.acceptance_criteria.find((c) => c.id === id)?.what ?? m.invariants.find((i) => i.id === id)?.what ?? id);
+  return `<div class="proof"><div class="proof-h">${scoreBadge(notes)}${runTag(run, s)}<b>${rich(x.expect)}</b></div>
+    ${lowNote(v, `evidence:${x.id}`)}
+    <div class="look"><span class="lk">Proves</span><span>${proves.map(rich).join("<br>")}</span></div>
+    <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>
+    ${x.files.length ? `<div class="look"><span class="lk">Files</span><span>${x.files.map((f) => `<a href="${esc(v.fileUrl(f))}" download>${esc(f)}</a>`).join(" ")}</span></div>` : ""}
+    ${runHTML(v, run, x.expect)}</div>`;
+}
+
+function evidenceCard(m: Manifest, v: ManifestView, s: RunState): string {
+  return `<section class="card"><div class="sect">Evidence</div><div class="proofs">${m.evidence.map((x) => evidenceHTML(m, x, v, s)).join("")}</div></section>`;
 }
 
 const VERDICT: Record<string, string> = { fixed: "fix accepted", not_fixed: "not fixed", agree: "agrees", disagree: "disagrees" };
@@ -100,14 +126,14 @@ function contestedCard(data: PageData): string {
   const list = openContests(e, true);
   if (!list.length) return "";
   const judged = verdicts(e);
-  const row = (r: (typeof list)[number]) => {
+  const contest = (r: (typeof list)[number]) => {
     const vs = judged.get(r.finding) ?? [];
     const answer = vs.length ? vs.map((x) => `<div class="crow"><span class="lk">Acceptance ${VERDICT[x.verdict]}</span><div>${rich(x.note)}</div></div>`).join("") : `<div class="crow"><span class="lk">Acceptance</span><div class="mut">not checked yet</div></div>`;
     return `<div class="contest"><div class="proof-h"><span class="pill k-warn">${esc(r.contest!)}</span><b>${rich(r.point.title)}</b></div>
-      <div class="crow"><span class="lk">Point</span><div>${rich(r.point.detail)}</div></div>
-      <div class="crow"><span class="lk">The owner</span><div>${rich(r.text)}</div></div>${answer}</div>`;
+      ${row("Point", r.point.detail)}
+      ${row("The owner", r.text)}${answer}</div>`;
   };
-  return `<section class="card"><div class="sect">Contested by the owner</div>${list.map(row).join("")}
+  return `<section class="card"><div class="sect">Contested by the owner</div>${list.map(contest).join("")}
     <p class="mut hint">Acceptance did not agree: the owner answers again in the next round, unless you settle it when you ask for it: refuse it (the owner fixes it) or accept it.</p></section>`;
 }
 
@@ -115,10 +141,11 @@ export function requestHTML(data: PageData, open: Map<string, boolean>): string 
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
   const v: ManifestView = { notes: contextNotes(e), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
+  const status = acceptanceStatus(e);
+  const s: RunState = { runs: acceptanceRuns(e), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
   return `${pageHead(data, "request")}<main class="page">
-    ${requestCard(data, v)}
-    ${deviationsCard(data, v)}
-    ${verificationsCard(data, v)}
+    ${intentCard(data, v)}
+    ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(data, m, v) + evidenceCard(m, v, s) : ""}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}
   </main>`;

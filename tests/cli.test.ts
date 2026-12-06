@@ -59,11 +59,10 @@ describe("lr", () => {
     expect(job.out).not.toContain("Warning");
     const jobPrompt = readFileSync(/Read (.+?) and do what it says\./.exec(job.out)![1]!, "utf8");
     expect(jobPrompt).toContain("## Your check: Acceptance");
-    expect(jobPrompt).toContain("  - acceptance → coverage:request");
-    expect(jobPrompt).toContain("  - acceptance → verification:doubles");
-    expect(jobPrompt).toContain("- `runs`: one entry per verification (doubles):");
+    for (const item of ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"]) expect(jobPrompt).toContain(`  - acceptance → ${item}\n`);
+    expect(jobPrompt).toContain("- `runs`: one entry per evidence item (doubles):");
     expect(jobPrompt).not.toContain("`parts`: one entry");
-    expect(jobPrompt).toContain("- `requirements`: the request split into the smallest things one can check");
+    expect(jobPrompt).not.toContain("`requirements`");
     expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("still at work");
     expect((await lr("show", "1")).out).toContain("Acceptance: at work.");
     const jobFile = /JSON object to (.+?), following/.exec(jobPrompt)![1]!;
@@ -71,8 +70,9 @@ describe("lr", () => {
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
     expect(judged).toContain("Acceptance: 10/10\n");
-    expect(judged).toContain("  6/10  The verifications cover the request [coverage:request]\n        Checked coverage request.\n");
-    expect(judged).toContain("  6/10  f of 2 gives 4 (passed) [verification:doubles]\n        Checked verification doubles.\n");
+    expect(judged).toContain("  6/10  The acceptance criteria cover the intent [coverage:intent]\n        Checked coverage intent.\n");
+    expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [acceptance_criterion:doubles]\n        Checked acceptance_criterion doubles.\n");
+    expect(judged).toContain("  6/10  Evidence: It prints 4 (passed) [evidence:doubles]\n        Checked evidence doubles.\n");
     expect(judged).toContain("No detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone");
     expect(judged).toContain("Once the user says Acceptance is fine");
     expect((await lr("config", "acceptance", "--unset")).out).toContain("no default agent any more");
@@ -133,7 +133,7 @@ describe("lr", () => {
     expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 10 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
     const md = (await lr("show", "1", "--markdown")).out;
-    expect(md).toBe("> Double f.\n\n### Verifications\n\n- ✅ f of 2 gives 4\n");
+    expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
   });
 
@@ -156,7 +156,7 @@ describe("lr", () => {
 
   it("reads a manifest from a file, its paths relative to it", async () => {
     setUp();
-    repo.write("review/manifest.json", JSON.stringify({ request: { text: "Double f." }, deviations: [], verifications: [{ shows: "f of 2 gives 4", how: "node f.js 2", expect: "It prints 4" }], notes: [{ id: "speed", text: "No slower." }], files: [{ path: "log.txt" }] }));
+    repo.write("review/manifest.json", JSON.stringify({ ...MANIFEST, intent: { ...MANIFEST.intent, context: "No slower." }, evidence: [{ proves: ["doubles"], how: "node f.js 2", expect: "It prints 4" }], files: [{ path: "log.txt" }] }));
     repo.write("review/log.txt", "log");
     expect((await lr("prepare", "--manifest", "review/manifest.json")).code).toBe(0);
     await lr("brief", "1", "--agent", "claude=acceptance");
@@ -171,9 +171,9 @@ describe("lr", () => {
     writeFileSync(reviewer!.result, JSON.stringify({ ...result, context: [...result.context, result.context[0]] }));
     expect((await lr("submit", "1", "a2")).err).toContain("duplicate bugs scores for manifest items");
     const { prompts } = review(evals, 1);
-    expect(prompts[0]).toContain("- note:speed: No slower.");
+    expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("  6/10  f of 2 gives 4 (passed) [verification:v1]");
+    expect(r.out).toContain("  6/10  Evidence: It prints 4 (passed) [evidence:e1]");
     expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 
@@ -189,7 +189,7 @@ describe("lr", () => {
   it("prints its usage", async () => {
     setUp();
     expect((await lr("help")).out).toContain("lr brief [<id>]");
-    expect((await lr("help", "manifest")).out).toContain('"deviations"');
+    expect((await lr("help", "manifest")).out).toContain('"acceptance_criteria"');
     expect((await lr("nope")).code).toBe(2);
   });
 });

@@ -1,4 +1,4 @@
-import { HOW_MAX, REQUEST_MAX } from "../core/manifest.ts";
+import { CONTEXT_MAX, HOW_MAX, REQUEST_MAX } from "../core/manifest.ts";
 
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
@@ -6,48 +6,75 @@ Pass it with lr prepare --manifest manifest.json. The agents read it and score i
 evaluation page shows it with their scores. It is a claim the agents check against the code, so
 write what is true.
 
-It says three things, for a user who has not seen the code and reads the page in a minute:
+It answers five questions, for a user who has not seen the code and reads the page in a minute:
 
-1. The request: what was asked, as it was asked (an issue, a ticket, the first prompt), kept
-   short, with a link to where it was made. Not what the branch does.
-2. The deviations: where the change does not do what the request asks, or does more, and why. An
-   empty list says the change does what was asked. Acceptance judges whether each one holds.
-3. The verifications: how to check that the change works. Each says what it shows, how to run it
-   (a command, a test, steps in the app with a screenshot to take) and what one should see.
-   Acceptance runs them and records what it saw, screenshots included: give no output yourself.
-   They are the fewest that show the request is met, deviations included.
+1. Intent: why does the change exist? The request, as it was asked (an issue, a ticket, the
+   first prompt), kept short, with a link to where it was made; not what the branch does. Then
+   the problem it solves, and the context that helps to judge it but cannot be checked in the
+   branch (real-use volumes, what happens elsewhere, what comes next). Every reviewer reads it.
+2. Acceptance criteria: how will we know it is done? Each is one checkable thing the user sees or
+   can do. Together they cover the intent: Acceptance names a missing one.
+3. Invariants: what must the change not break? Behaviour that must still hold after it. An empty
+   list when nothing must keep working.
+4. Decisions: which choices and trade-offs shaped it? A gap the request left, a technical choice,
+   a trade-off, something kept as is, each with why. A decision that departs from the intent
+   (the request asked for something else) says so with departs: true; a reason that rests on the
+   requester's agreement then needs it in agreed, or the user is asked to confirm it. An empty
+   list when the change does what was asked, as asked.
+5. Evidence: what proves that it works? Each item names the criteria and invariants it proves,
+   how to run it (a command, a test, steps in the app with a screenshot to take) and what one
+   should see. Every criterion and every invariant needs evidence; for an invariant, a test that
+   already exists will do. Acceptance runs each item and records what it saw, screenshots
+   included: give no output yourself.
 
 Each sentence says what this user sees or can do, in their words: no file names, ids, evaluation
 numbers or internal names (put a command or a field in backticks), and no heading followed by a
-list after a colon. lr prepare refuses what breaks these rules. The steps of a verification may
+list after a colon. lr prepare refuses what breaks these rules. The steps of an evidence item may
 name files and commands. Paths are relative to the manifest file; the files are copied into the
-evaluation. Items without an id get one (d1, v1…).
+evaluation. Items without an id get one (c1, i1, d1, e1…).
 
 {
   "version": 1,
-  "request": {
-    "text": "Let readers discuss an article under it. Anyone signed in can comment; an empty or too long comment is refused.",
+  "intent": {
+    "request": "Let readers discuss an article under it. Anyone signed in can comment; an empty or too long comment is refused.",
     "link": "https://tracker.example/ABC-12",
-    "media": "mockup"
+    "media": "mockup",
+    "why": "Readers write to support to discuss articles, and nobody else sees what they say.",
+    "context": "The busiest article gets about 300 comments a week."
   },
-  "deviations": [
-    { "id": "order", "what": "Comments are listed oldest first, not newest first",
-      "why": "Newest first breaks the reading order of a discussion; product agreed.",
-      "agreed": "https://tracker.example/ABC-12#comment-4" }
+  "acceptance_criteria": [
+    { "id": "post", "what": "A signed-in reader posts a comment under an article" },
+    { "id": "refuse", "what": "An empty comment or one of more than 2,000 characters is refused" }
   ],
-  "verifications": [
-    { "id": "page", "shows": "A signed-in reader comments under an article",
+  "invariants": [
+    { "id": "anonymous", "what": "A reader who is not signed in still sees the article",
+      "why": "Most readers never sign in." }
+  ],
+  "decisions": [
+    { "id": "order", "what": "Comments are listed oldest first, not newest first", "departs": true,
+      "why": "Newest first breaks the reading order of a discussion; product agreed.",
+      "agreed": "https://tracker.example/ABC-12#comment-4" },
+    { "id": "limit", "what": "Too long means more than 2,000 characters",
+      "why": "It is the limit of the database column." },
+    { "id": "server", "what": "Only the server checks a comment, so an error shows after sending",
+      "why": "Enough for a first version; the form can check it later." }
+  ],
+  "evidence": [
+    { "id": "page", "proves": ["post"],
       "how": "npm run dev, then with Playwright: sign in as demo, open /articles/1, post two comments, screenshot the comments.",
       "expect": "The two comments under the text, oldest first" },
-    { "id": "empty", "shows": "An empty or too long comment is refused",
+    { "id": "rules", "proves": ["refuse"],
       "how": "npx vitest run tests/comments.test.ts -t refuses",
-      "expect": "Both tests pass; they fail on the base branch" }
+      "expect": "Both tests pass; they fail on the base branch" },
+    { "id": "anon", "proves": ["anonymous"],
+      "how": "npx vitest run tests/article.test.ts -t anonymous",
+      "expect": "The test passes" }
   ],
   "media": [
     { "id": "mockup", "after": "shots/mockup.png" }
   ],
   "diagrams": [
-    { "id": "post", "title": "Posting a comment", "kind": "flow",
+    { "id": "send", "title": "Posting a comment", "kind": "flow",
       "nodes": [
         { "id": "send", "label": "Reader sends", "type": "human" },
         { "id": "check", "label": "Text valid?", "type": "decision", "status": "added" },
@@ -58,9 +85,6 @@ evaluation. Items without an id get one (d1, v1…).
         { "from": "check", "to": "save", "type": "branch", "label": "if valid", "status": "added" },
         { "from": "check", "to": "send", "type": "back", "label": "error shown", "status": "added" }
       ] }
-  ],
-  "notes": [
-    { "title": "Load measured", "text": "The article page takes 40 ms more with 500 comments." }
   ],
   "files": [
     { "title": "Specification", "path": "docs/comments-spec.pdf", "caption": "Agreed with product on 3 May." }
@@ -77,15 +101,15 @@ refuses it otherwise):
       "text": "Both report the same missing check, fixed in 5d6e7f8; tests/cache.test.ts covers it." },
     { "finding": "4.a1.1", "status": "disputed",
       "text": "The cache is per request, so it cannot go stale: see src/cache.ts:12." },
-    { "finding": "coverage:request", "status": "other_fix",
-      "text": "A test, not a screenshot, shows the empty comment refused: the page cannot show it." }
+    { "finding": "coverage:intent", "status": "other_fix",
+      "text": "A criterion now says that a reader edits their comment; a test proves it." }
   ],
   "declined": ["C2"],
   "accepted": ["C3"]
 
   responses[]  one per point the previous round left open, no more: each of its findings (their
                ids are on its page and in lr show), each Acceptance item below 10 (by its item,
-               such as coverage:request), each fix its reviewers judged not_fixed, each dispute
+               such as coverage:intent), each fix its reviewers judged not_fixed, each dispute
                they disagreed with, and each contestation the user refused. finding (required):
                an id, or a list of the ids that report one problem (it answers each); status:
                fixed (as proposed) | other_fix (the problem holds, the proposed fix does not:
@@ -99,23 +123,31 @@ refuses it otherwise):
   accepted[]   the contestations the user accepted: closed, whatever the reviewers said. The
                others close when the reviewers agree, and go on to the next round otherwise.
 
-Who judges what: the deviations and the verifications go to "Acceptance"; diagrams to
-"Architecture" and "Best approach"; notes and files to every agent.
+Who judges what: the acceptance criteria, the invariants, the decisions and the evidence go to
+"Acceptance"; the decisions also to "Architecture" and "Best approach", and the diagrams to them
+alone; files to every agent.
 
 Fields:
   language        the language the user writes in (French, English…): the manifest's sentences
                   are written in it, and the reviewers write in it; English when left out
-  request         text (required, the request as it was made, ${REQUEST_MAX} characters at most), link
-                  (where it was made), media (the id of a picture that came with it, a mockup)
-  deviations[]    required, empty when the change does what was asked: what (required, one
-                  sentence), why (required), agreed (where the requester agreed: a link or
-                  their words; a reason that rests on their agreement needs it, or the user is
-                  asked to confirm the deviation), id
-  verifications[] at least one, the fewest that show the request is met: shows (required, what
-                  of the request it shows works, one sentence), how (required, the steps or
-                  the command, ${HOW_MAX} characters at most), expect (required, what one
-                  should see), id, files (what running it needs: a script, test data; given
-                  to Acceptance, not shown as documents)
+  intent          required: request (required, the request as it was made, ${REQUEST_MAX}
+                  characters at most), why (required, the problem it solves, one or two
+                  sentences), link (where it was made), media (the id of a picture that came
+                  with it, a mockup), context (what helps to judge the change but cannot be
+                  checked in the branch, ${CONTEXT_MAX} characters at most)
+  acceptance_criteria[]  at least one: what (required, one checkable thing the user sees or can
+                  do, one sentence), id
+  invariants[]    required, empty when nothing must keep working: what (required, one sentence),
+                  why, id
+  decisions[]     required, empty when the change does what was asked, as asked: what (required,
+                  one sentence), why (required), departs (true when it departs from the intent),
+                  agreed (where the requester agreed: a link or their words; a departure whose
+                  reason rests on their agreement needs it, or the user is asked to confirm it), id
+  evidence[]      the fewest that prove every criterion and invariant: proves (required, the ids
+                  of the criteria and invariants it proves), how (required, the steps or the
+                  command, ${HOW_MAX} characters at most), expect (required, what one should
+                  see), id, files (what running it needs: a script, test data; given to
+                  Acceptance, not shown as documents)
   media[]      id, title, caption, before and/or after: png, jpg, gif, webp, mp4, webm
   diagrams[]   title and nodes (required), id, description, kind: data | flow | states
                  nodes[]  id (required), label, note,
@@ -123,10 +155,9 @@ Fields:
                           type (flow): step | decision | external | human,
                           initial, final (states): true | false
                  edges[]  from and to (required), label, status, type (flow): next | branch | back
-  notes[]      text (required), id, title: anything else that helps to judge the work
   files[]      path (required), id, title, caption: any document (spec, log, PDF…)
 
-The page is read at a glance: a deviation's what and a verification's shows hold 100 characters
-at most; a why and an expect 160; titles 80, captions 300. Lists hold 30 items at most
-(responses have no limit); files 50 MB at most.
+The page is read at a glance: a criterion's, an invariant's and a decision's what hold 100
+characters at most; a decision's why, an invariant's why and an expect 160; the intent's why 300;
+titles 80, captions 300. Lists hold 30 items at most (responses have no limit); files 50 MB at most.
 `;

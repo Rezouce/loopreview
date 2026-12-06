@@ -15,6 +15,8 @@ let repo: Repo;
 afterEach(() => repo?.cleanup());
 
 const agents = [{ runner: "claude" as const, criteria: ["bugs" as const] }];
+/** The items Acceptance scores of the smallest manifest: each a point when it scores below 10. */
+const ACCEPTANCE_ITEMS = ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"];
 
 describe("rounds", () => {
   it("make the owner answer every point the previous round left, and the reviewers judge each answer", async () => {
@@ -136,47 +138,48 @@ describe("rounds", () => {
     const found = `${first.id}.a2.1`;
 
     // Acceptance's items below 10 are points to answer, by their item.
-    expect(() => round([{ finding: found, status: "fixed", text: "x" }])).toThrow(/no response to coverage:request \[acceptance 6\/10\] The verifications cover the request \(the request\)/);
+    expect(() => round([{ finding: found, status: "fixed", text: "x" }])).toThrow(/no response to coverage:intent \[acceptance 6\/10\] The acceptance criteria cover the intent \(the request\)/);
     const answers = (text: string): ManifestResponse[] => [
       { finding: found, status: "disputed", text },
-      { finding: "coverage:request", status: "other_fix", text: "A test shows it, not a page." },
-      { finding: "verification:doubles", status: "disputed", text: "It shows the request." },
+      { finding: "coverage:intent", status: "other_fix", text: "A test shows it, not a page." },
+      { finding: "acceptance_criterion:doubles", status: "fixed", text: "It shows now." },
+      { finding: "evidence:doubles", status: "disputed", text: "It shows the request." },
     ];
     const second = round(answers("Doubling is the task."));
-    expect(second.responses!.map((r) => [r.finding, r.contest])).toEqual([[found, "C1"], ["coverage:request", "C2"], ["verification:doubles", "C3"]]);
+    expect(second.responses!.map((r) => [r.finding, r.contest])).toEqual([[found, "C1"], ["coverage:intent", "C2"], ["acceptance_criterion:doubles", null], ["evidence:doubles", "C3"]]);
 
     // Acceptance judges the answers to its points, the reviewer those to its own; both disagree.
     const { prompts } = review(evals, second.id, (_, d) => (d ? "disagree" : "not_fixed"));
-    expect(prompts[0]).toContain("- `verdicts`: one entry per open point listed above (coverage:request → acceptance, verification:doubles → acceptance).");
+    expect(prompts[0]).toContain("- `verdicts`: one entry per open point listed above (coverage:intent → acceptance, acceptance_criterion:doubles → acceptance, evidence:doubles → acceptance).");
     expect(prompts[0]).toContain("The owner agrees with the problem but not with the proposed fix, and fixed it another way:");
     expect(prompts[1]).toContain(`listed above (${found} → bugs)`);
     expect(prompts[0]).not.toContain(found);
-    expect(prompts[1]).not.toContain("coverage:request [acceptance");
+    expect(prompts[1]).not.toContain("coverage:intent [acceptance");
     expect(prompts[1]).not.toContain("A test shows it, not a page.");
     // A fix Acceptance did not accept stays on the Request tab, not among the Review's points to fix.
     expect(reviewPoints(evals.get(second.id)).toFix.map((f) => f.id)).toEqual([`${second.id}.a2.1`]);
 
     // A disagreement is not closed: the owner answers it again, and sees what the reviewer answered.
-    expect(() => round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "x" }, { finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }])).toThrow(
+    expect(() => round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "x" }, ...ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "x" }))])).toThrow(
       /no response to 1\.a2\.1 .*: the reviewers did not agree with your dispute, answer their reason or fix it/,
     );
     const third = round([{ finding: `${second.id}.a2.1`, status: "fixed", text: "x" }, ...answers("The request says double.")]);
     expect(third.responses!.find((r) => r.finding === found)).toMatchObject({ reason: "disagreed", objection: "Judged point 1.", contest: "C3" });
     expect(third.settled).toEqual([]);
-    // On the same commit, the verification that passed and did not change is not run again.
-    expect(third.carried).toMatchObject([{ verification: "doubles", result: "pass" }]);
+    // On the same commit, the evidence that passed and did not change is not run again.
+    expect(third.carried).toMatchObject([{ evidence: "doubles", result: "pass" }]);
     const [a3, r3] = evals.brief(third.id, (a) => `lr submit ${third.id} ${a}`);
     const acceptance3 = readFileSync(a3!.prompt, "utf8");
     expect(acceptance3).toContain(
-      "## Verifications already run on this commit\n\nThey passed in the previous round, on this same commit, and have not changed since. Do not run them again: score them from this run.\n\n- verification:doubles: passed\n  Output: Ran doubles.",
+      "## Evidence already run on this commit\n\nThey passed in the previous round, on this same commit, and have not changed since. Do not run them again: score them from this run.\n\n- evidence:doubles: passed\n  Output: Ran doubles.",
     );
-    expect(acceptance3).toContain("- `runs`: one entry per verification (none):");
+    expect(acceptance3).toContain("- `runs`: one entry per evidence item (none):");
     expect(readFileSync(r3!.prompt, "utf8")).toContain("Open because: the owner disputed it, and the reviewers did not agree.\n  What the reviewers answered last:\n  Judged point 1.");
 
     // The user settles it: accepted, it is closed for good, whatever the reviewers said.
     review(evals, third.id, (_, d) => (d ? "disagree" : "fixed"));
     const fourth = round(
-      [{ finding: `${third.id}.a2.1`, status: "fixed", text: "x" }, { finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }],
+      [{ finding: `${third.id}.a2.1`, status: "fixed", text: "x" }, ...ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "x" }))],
       [],
       ["C3"],
     );
@@ -188,7 +191,8 @@ describe("rounds", () => {
     expect(() => round([], [], ["C9"])).toThrow(/has no contestation C9/);
     // Accepted by the user, a contestation of Acceptance's point needs no answer in the next round either.
     const contests = third.responses!.flatMap((r) => (r.contest ? [r.contest] : []));
-    expect(() => round([{ finding: `${third.id}.a2.1`, status: "fixed", text: "x" }], [], contests)).not.toThrow();
+    const fixes: ManifestResponse[] = [`${third.id}.a2.1`, "acceptance_criterion:doubles"].map((finding) => ({ finding, status: "fixed", text: "x" }));
+    expect(() => round(fixes, [], contests)).not.toThrow();
   });
 
   it("list every fix of the rounds before, newest first, with the reviewers' verdicts, on the page and in lr show", async () => {
@@ -206,14 +210,16 @@ describe("rounds", () => {
     const found = `${first.id}.a2.1`;
     const second = round([
       { finding: found, status: "fixed", text: "Commit abc1234: f triples; a test checks f(2)." },
-      { finding: "coverage:request", status: "fixed", text: "A test covers the request." },
-      { finding: "verification:doubles", status: "other_fix", text: "Ran it on 3 instead: 2 hides the bug." },
+      { finding: "coverage:intent", status: "fixed", text: "A criterion covers the request." },
+      { finding: "acceptance_criterion:doubles", status: "fixed", text: "Proved by a test." },
+      { finding: "evidence:doubles", status: "other_fix", text: "Ran it on 3 instead: 2 hides the bug." },
     ]);
-    review(evals, second.id, (f) => (f === "verification:doubles" ? "not_fixed" : "fixed"));
+    review(evals, second.id, (f) => (f === "evidence:doubles" ? "not_fixed" : "fixed"));
     const third = round([
       { finding: `${second.id}.a2.1`, status: "fixed", text: "Commit def5678." },
-      { finding: "coverage:request", status: "fixed", text: "Another test." },
-      { finding: "verification:doubles", status: "fixed", text: "Ran on 3." },
+      { finding: "coverage:intent", status: "fixed", text: "Another criterion." },
+      { finding: "acceptance_criterion:doubles", status: "fixed", text: "Proved again." },
+      { finding: "evidence:doubles", status: "fixed", text: "Ran on 3." },
     ]);
     review(evals, third.id);
 
@@ -224,19 +230,21 @@ describe("rounds", () => {
     const fixed = evals.view(third.id).fixed;
     expect(fixed.map((f) => [f.round, f.response.finding, f.response.status, f.verdicts.map((v) => v.verdict)])).toEqual([
       [3, `${second.id}.a2.1`, "fixed", ["fixed"]],
-      [3, "coverage:request", "fixed", ["fixed"]],
-      [3, "verification:doubles", "fixed", ["fixed"]],
+      [3, "coverage:intent", "fixed", ["fixed"]],
+      [3, "acceptance_criterion:doubles", "fixed", ["fixed"]],
+      [3, "evidence:doubles", "fixed", ["fixed"]],
       [2, found, "fixed", ["fixed"]],
-      [2, "coverage:request", "fixed", ["fixed"]],
+      [2, "coverage:intent", "fixed", ["fixed"]],
+      [2, "acceptance_criterion:doubles", "fixed", ["fixed"]],
     ]);
-    expect(fixed[3]!.response.point).toMatchObject({ title: "Wrong factor", path: "src/a.ts", lineStart: 4, commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    expect(fixed[4]!.response.point).toMatchObject({ title: "Wrong factor", path: "src/a.ts", lineStart: 4, commit: expect.stringMatching(/^[0-9a-f]{40}$/) });
 
     const out = await show(third.id);
     expect(out).toContain("\nFixed over the rounds, newest first:\n");
     expect(out).toContain(`  2/10  ${found} round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a2)\n        Commit abc1234: f triples; a test checks f(2).\n`);
-    expect(out).toContain("  6/10  coverage:request round 3 [Acceptance] The verifications cover the request: fixed as proposed, fix confirmed (a1)\n");
+    expect(out).toContain("  6/10  coverage:intent round 3 [Acceptance] The acceptance criteria cover the intent: fixed as proposed, fix confirmed (a1)\n");
     const page = readPageData(readFileSync(evals.pageFile(third.id), "utf8"));
-    expect(page.view.fixed).toHaveLength(5);
+    expect(page.view.fixed).toHaveLength(7);
   });
 
   it("print as a pull request description what its reader needs, and nothing about the evaluation", async () => {
@@ -245,8 +253,11 @@ describe("rounds", () => {
     const both = [{ runner: "claude" as const, criteria: ["acceptance"] }, ...agents];
     const manifest = {
       ...MANIFEST,
-      request: { text: "Double f.\nKeep it fast.", link: "https://tracker.example/ABC-1" },
-      deviations: [{ what: "Zero stays zero", why: "Callers pass zero.", agreed: "The requester, on the ticket." }],
+      intent: { request: "Double f.\nKeep it fast.", link: "https://tracker.example/ABC-1", why: "Callers need twice the value." },
+      decisions: [
+        { what: "Zero stays zero", why: "Callers pass zero.", agreed: "The requester, on the ticket.", departs: true },
+        { what: "f stays a plain function", why: "Its callers do not change." },
+      ],
     };
     const first = evals.create({ base: "main", head: "feature", agents: both, createdBy: "me", manifest });
     for (const r of evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`)) {
@@ -260,9 +271,9 @@ describe("rounds", () => {
       base: "main", head: "feature", agents: both, createdBy: "me",
       manifest: { ...manifest, responses: [
         { finding: `${first.id}.a2.1`, status: "fixed", text: "Commit abc1234." },
-        { finding: "coverage:request", status: "fixed", text: "A test covers the request." },
-        { finding: "verification:doubles", status: "fixed", text: "Ran it." },
-        { finding: "deviation:d1", status: "fixed", text: "Asked the requester." },
+        ...ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "Done." })),
+        { finding: "decision:d1", status: "fixed", text: "Asked the requester." },
+        { finding: "decision:d2", status: "fixed", text: "Explained." },
       ] },
     });
     review(evals, second.id);
@@ -271,10 +282,10 @@ describe("rounds", () => {
     let md = "";
     await main(["show", String(second.id), "--markdown"], { cwd: repo.dir, env: {}, out: (s) => (md += s), err: () => {}, assets: { js: "", css: "" } });
     expect(md).toBe(
-      "> Double f.\n> Keep it fast.\n>\n> https://tracker.example/ABC-1\n\n" +
+      "> Double f.\n> Keep it fast.\n>\n> https://tracker.example/ABC-1\n\nCallers need twice the value.\n\n" +
         "### Where the change departs from the request\n\n- **Zero stays zero**: Callers pass zero.\n  Agreed: The requester, on the ticket.\n\n" +
-        "### Verifications\n\n- ✅ f of 2 gives 4\n\n" +
-        `### Screenshots\n\n- f of 2 gives 4: ${evals.file(second.id, acceptanceRuns(evals.get(second.id)).get("doubles")!.media[0]!)}\n`,
+        "### Acceptance criteria\n\n- ✅ f of 2 gives 4\n\n" +
+        `### Screenshots\n\n- It prints 4: ${evals.file(second.id, acceptanceRuns(evals.get(second.id)).get("doubles")!.media[0]!)}\n`,
     );
   });
 
@@ -304,7 +315,7 @@ describe("rounds", () => {
     const first = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: MANIFEST });
     const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
     evals.submit(first.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"])));
-    const responses = ["coverage:request", "verification:doubles"].map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
+    const responses = ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
     repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
     let out = "";
     const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
@@ -324,7 +335,7 @@ describe("rounds", () => {
     const second = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: { ...MANIFEST, responses } });
     const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
-    const answers = ["coverage:request", "verification:doubles"].map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
+    const answers = ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
     repo.write("m.json", JSON.stringify({ ...MANIFEST, responses: answers }));
     let out = "";
     await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
@@ -353,7 +364,7 @@ describe("rounds", () => {
     // The next round, at a new commit: the same checkout moves to it, keeping what git ignores.
     repo.write("src/a.ts", "export const a = 3;\n");
     repo.commit("Fix");
-    const second = round([{ finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }]);
+    const second = round(ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "x" })));
     const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     expect(r2).toMatchObject({ checkout: r1!.checkout, reused: true });
     expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: r2!.checkout, encoding: "utf8" }).trim()).toBe(second.headSha);
@@ -367,19 +378,19 @@ describe("rounds", () => {
     evals.sweep();
     expect(existsSync(r1!.checkout)).toBe(false);
   });
-  it("run a verification again when a file it needs changed, even on the same commit", () => {
+  it("run evidence again when a file it needs changed, even on the same commit", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const dir = mkdtempSync(join(tmpdir(), "lr-files-"));
     writeFileSync(join(dir, "run.sh"), "echo 4");
     const only = [{ runner: "claude" as const, criteria: ["acceptance"] }];
     let file = "run.sh";
-    const answers: ManifestResponse[] = [{ finding: "coverage:request", status: "fixed", text: "x" }, { finding: "verification:doubles", status: "fixed", text: "x" }];
+    const answers: ManifestResponse[] = ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed", text: "x" }));
     const round = (responses: ManifestResponse[] = []) =>
-      evals.create({ base: "main", head: "feature", agents: only, createdBy: "me", manifest: { ...MANIFEST, verifications: [{ ...MANIFEST.verifications[0]!, files: [file] }], responses }, manifestDir: dir });
+      evals.create({ base: "main", head: "feature", agents: only, createdBy: "me", manifest: { ...MANIFEST, evidence: [{ ...MANIFEST.evidence[0]!, files: [file] }], responses }, manifestDir: dir });
     review(evals, round().id);
     const second = round(answers);
-    expect(second.carried).toMatchObject([{ verification: "doubles" }]);
+    expect(second.carried).toMatchObject([{ evidence: "doubles" }]);
     review(evals, second.id);
     // Renamed, with the same content: run again.
     writeFileSync(join(dir, "run.ps1"), "echo 4");

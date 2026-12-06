@@ -25,7 +25,7 @@ async function lr(...argv: string[]) {
 const DOCS = `---
 name: Documented
 question: Is the change documented where users look?
-judges: note, file
+judges: decision, file
 ---
 
 Read the README and the help of every command the change touches.
@@ -51,7 +51,7 @@ describe("the criteria", () => {
     for (const id of ["quality", "architecture", "approach", "regressions", "security", "performance", "ux", "docs"]) unlinkSync(join(mine, `${id}.md`));
     writeFileSync(join(mine, "documented.md"), DOCS);
     expect(loadCriteria(repo.dir, home).criteria.map((c) => c.id)).toEqual(["documented", "bugs", "tests"]);
-    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges note, file)\n`);
+    expect((await lr("criteria")).out).toContain(`From ${mine}:\n  documented   Documented: Is the change documented where users look? (judges decision, file)\n`);
 
     // The repository's folder wins, whole.
     mkdirSync(join(repo.dir, ".loopreview", "criteria"), { recursive: true });
@@ -78,7 +78,7 @@ describe("the criteria", () => {
     const prompt = readFileSync(/Read (.+?) and do what it says/.exec(brief.out)![1]!, "utf8");
     expect(prompt).toContain("### docs: Is the change documented where users look?\nRead the README");
     // Its reviewer reads the request it judges the change against.
-    expect(prompt).toContain("### The request\n\nDouble f.");
+    expect(prompt).toContain("### Intent: why the change exists\n\nThe request, as it was made:\n  Double f.");
 
     // A later change of the files leaves the evaluation as it was prepared.
     writeFileSync(join(dir, "docs.md"), DOCS.replace("Documented", "Docs"));
@@ -123,11 +123,11 @@ describe("the criteria", () => {
     expect(bad("Bugs", DOCS)).toThrow(/file name is its id/);
     expect(bad("docs", "No front matter")).toThrow(/front matter/);
     expect(bad("docs", DOCS.replace("name: Documented\n", ""))).toThrow(/needs a name/);
-    expect(bad("docs", DOCS.replace("judges: note, file", "judges: note, vibes"))).toThrow(/judges "vibes", which is no kind of manifest item/);
+    expect(bad("docs", DOCS.replace("judges: decision, file", "judges: decision, vibes"))).toThrow(/judges "vibes", which is no kind of manifest item/);
     expect(bad("docs", DOCS.replace("judges:", "weight: 2\njudges:"))).toThrow(/unknown field "weight"/);
     expect(bad("docs", DOCS.replace(/---\n\n[\s\S]*$/, "---\n"))).toThrow(/what the agent does/);
     // A byte order mark and Windows line ends are fine.
-    expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["note", "file"]);
+    expect(parseCriterion("docs", String.fromCharCode(0xfeff) + DOCS.replace(/\n/g, "\r\n")).criterion.judges).toEqual(["decision", "file"]);
     for (const c of DEFAULT_CRITERIA) expect(parseCriterion(c.id, renderCriterion(c, 1)).criterion).toEqual(c);
   });
 

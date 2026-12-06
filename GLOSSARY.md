@@ -16,42 +16,65 @@ One thing an evaluation checks, with a question for the agent, how to score it a
 items it judges. One Markdown file each, in `.loopreview/criteria/` (repository or user); by
 default LoopReview's ten: code quality, architecture, best approach, no new bugs, no regressions,
 tested, security, performance, UX and accessibility, docs in sync. An evaluation keeps the criteria it was prepared with.
+Not an acceptance criterion: a criterion judges how the change is made, an acceptance criterion
+says what the change must do.
 
 **Acceptance**:
-LoopReview's own check, run before the criteria: whether the owner's deviations from the request
-hold, whether the verifications cover the request, and whether they pass when it runs them. It
-keeps what it saw (outputs, screenshots) as the proof that the change works. It does not judge
-the code. The detailed review (the criteria) waits until the user says it is fine.
+LoopReview's own check, run before the criteria: whether the owner's acceptance criteria cover the
+intent, whether each acceptance criterion and invariant is proved by evidence that passes when it
+runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
+screenshots) as the proof that the change works. It does not judge the code. The detailed review
+(the criteria) waits until the user says it is fine.
 _Avoid_: intent criterion
 _Avoid_: axis, dimension, check
 
 **Intent**:
-What the change is supposed to do, written when the evaluation is created: the manifest's request.
+Why the change exists, the manifest's first section: the request as it was made, the problem it
+solves, and the context that helps to judge it but cannot be checked in the branch (real-use
+volumes, what comes next). Every reviewer reads it. The evaluation keeps the request, with its
+link, as the text of what the change is supposed to do.
 
 **Owner**:
 Who wrote the branch, an agent or a person. They may give a manifest with it.
 
 **Manifest**:
-What the owner provides besides the code to judge the work: the request, the deviations from it,
-the verifications, and optional screenshots, diagrams, notes and documents. Agents check it
+What the owner provides besides the code to judge the work. It answers five questions: the
+intent (why the change exists), the acceptance criteria (how we will know it is done), the
+invariants (what it must not break), the decisions (which choices shaped it) and the evidence
+(what proves it works); then optional screenshots, diagrams and documents. Agents check it
 against the code and score each of its items.
 _Avoid_: brief, description
 
 **Request**:
-What was asked, as it was asked: an issue, a ticket, the first prompt, with its link. Not what
-the branch ended up doing: that is the request and its deviations.
+What was asked, as it was asked: an issue, a ticket, the first prompt, with its link. Part of the
+intent. Not what the branch ended up doing: that is the request and the decisions that depart
+from it.
 _Avoid_: task
 
-**Deviation**:
-A place where the change does not do what the request asks, or does more, declared by the owner
-with why. Acceptance judges whether it holds. When the reason is the requester's agreement,
-Acceptance needs its evidence (a link, their words); without it, the user confirms it.
+**Acceptance criterion**:
+One checkable thing the user sees or can do once the change is done, written by the owner
+(`acceptance_criteria` in the manifest). Together they cover the intent; Acceptance names a
+missing one. Each needs evidence that proves it.
+_Avoid_: criterion alone (a review criterion), requirement
 
-**Verification**:
-How to check that the change works, written by the owner: what it shows, how to run it, what one
-should see. Acceptance runs it; its run (passed, failed or not run, the output and screenshots)
-is the proof. A manifest holds at least one.
-_Avoid_: proof (the run is the proof), check
+**Invariant**:
+Behaviour that must still hold after the change, written by the owner. Each needs evidence, which
+may be a test that already exists: Acceptance judges it from that evidence's run, not by reading
+the code.
+_Avoid_: constraint
+
+**Decision**:
+A choice or a trade-off that shaped the change, declared by the owner with why: a gap the request
+left, a technical choice, something kept as is. One that **departs** from the intent (the request
+asked otherwise) is judged like a departure: when its reason is the requester's agreement,
+Acceptance needs its evidence (a link, their words); without it, the user confirms it.
+_Avoid_: deviation, note
+
+**Evidence**:
+What proves that acceptance criteria or invariants hold, written by the owner: which ones it
+proves, how to run it, what one should see. Acceptance runs it; its run (passed, failed or not
+run, the output and screenshots) is the proof.
+_Avoid_: verification, proof (the run is the proof), check
 
 **Agent** (or reviewer):
 A subagent the owner launches to evaluate the change on one or more criteria, with the model and

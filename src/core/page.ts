@@ -35,13 +35,13 @@ const MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg
 
 /**
  * The screenshots as data URLs, as many as the budget takes: those Acceptance took running the
- * verifications (`runs`) first, then the request's, then the manifest's others. The rest stay links
+ * evidence (`runs`) first, then the request's, then the manifest's others. The rest stay links
  * to files/.
  */
 export function inlineImages(m: Manifest | null | undefined, dir: string, budget = IMAGE_BUDGET, runs: string[] = []): Record<string, string> {
   const res: Record<string, string> = {};
   if (!m && !runs.length) return res;
-  const media = m ? [...m.media.filter((x) => x.id === m.request.media), ...m.media.filter((x) => x.id !== m.request.media)] : [];
+  const media = m ? [...m.media.filter((x) => x.id === m.intent.media), ...m.media.filter((x) => x.id !== m.intent.media)] : [];
   let left = budget;
   for (const name of [...runs, ...media.flatMap((x) => [x.before, x.after])]) {
     if (!name || name in res || !IMAGE_EXT.includes(extOf(name))) continue;

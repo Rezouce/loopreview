@@ -57,9 +57,9 @@ export const verdictsAsked = (prompt: string) =>
       return { finding: finding!, criterion: criterion! };
     });
 
-/** The verifications a prompt asks Acceptance to run. */
+/** The evidence a prompt asks Acceptance to run. */
 export const runsAsked = (prompt: string) =>
-  (/^- `runs`: one entry per verification \((.+?)\):/m.exec(prompt)?.[1] ?? "").split(", ").filter((x) => x && x !== "none");
+  (/^- `runs`: one entry per evidence item \((.+?)\):/m.exec(prompt)?.[1] ?? "").split(", ").filter((x) => x && x !== "none");
 
 /** Whether the owner disputes this point, as the prompt shows the response. */
 const disputed = (prompt: string, finding: string) => {
@@ -80,8 +80,7 @@ export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerd
       const stillAt = v === "not_fixed" && criterion !== "acceptance" ? { file: "src/a.ts", line_start: 4, line_end: 4, version: "head" } : {};
       return { finding, criterion, verdict: v, note: `Judged point ${finding.split(/[.:]/).pop()}.`, ...stillAt };
     }),
-    runs: runsAsked(prompt).map((verification) => ({ verification, result: "pass", output: `Ran ${verification}.`, media: [] })),
-    requirements: [...prompt.matchAll(/^  - acceptance → verification:(.+)$/gm)].map(([, verification]) => ({ asks: `It does what ${verification} shows`, verification, shown: true, note: "" })),
+    runs: runsAsked(prompt).map((evidence) => ({ evidence, result: "pass", output: `Ran ${evidence}.`, media: [] })),
     unconfirmed: [],
   } satisfies Record<keyof AgentResult, unknown>;
 }
@@ -95,9 +94,11 @@ export function review(evals: Evals, id: number, verdict?: FakeVerdict): { promp
   return { prompts, checkouts: ready.map((r) => r.checkout) };
 }
 
-/** The smallest valid manifest: the request, no deviation, and one verification. */
+/** The smallest valid manifest: the intent, one acceptance criterion, no invariant nor decision, and the evidence that proves the criterion. */
 export const MANIFEST = {
-  request: { text: "Double f." },
-  deviations: [],
-  verifications: [{ id: "doubles", shows: "f of 2 gives 4", how: "node -e f(2)", expect: "It prints 4" }],
+  intent: { request: "Double f.", why: "Callers need twice the value." },
+  acceptance_criteria: [{ id: "doubles", what: "f of 2 gives 4" }],
+  invariants: [],
+  decisions: [],
+  evidence: [{ id: "doubles", proves: ["doubles"], how: "node -e f(2)", expect: "It prints 4" }],
 };

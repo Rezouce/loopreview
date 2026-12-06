@@ -17,7 +17,7 @@ export interface Criterion {
   question: string;
   /** What the agent looks at and how it scores. */
   guide: string;
-  /** The kinds of manifest items an agent on this criterion scores (the verifications, the notes…). */
+  /** The kinds of manifest items an agent on this criterion scores (the evidence, the decisions…). */
   judges: ContextKind[];
 }
 
@@ -25,22 +25,25 @@ export interface Criterion {
 export const ACCEPTANCE = "acceptance";
 
 /**
- * Acceptance checks the result only: whether the owner's deviations from the request hold, whether
- * the verifications are the fewest that show the request is met, and whether they pass when it runs them.
- * It scores no part of the code and reports no finding: its verdict is on the Request tab, and the
- * other criteria wait for it.
+ * Acceptance checks the result only: whether the owner's acceptance criteria cover the intent,
+ * whether each criterion and invariant is proved by evidence that passes when it runs it, and
+ * whether the owner's decisions hold for the user. It scores no part of the code and reports no
+ * finding: its verdict is on the Request tab, and the other criteria wait for it.
  */
 export const ACCEPTANCE_CRITERION: Criterion = {
   id: ACCEPTANCE,
   name: "Acceptance",
-  judges: ["deviation", "coverage", "verification"],
-  question: "Does the change do what the request asks, and do the verifications show it working?",
+  judges: ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"],
+  question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
-Check only what the branch can show in your checkout: its code, and what it does when run. The rest of the manifest is context that helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not score it or ask for proof of it.
-- Each deviation the owner declares (deviation:<id>): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A reason that rests on the requester's agreement ("the user asked for it") holds only with its evidence in \`agreed\` (a link, their words): check that the evidence says so. Without it, list the deviation in \`unconfirmed\` and do not score it: the user confirms it. When the evidence does not say so, score it low and say what is missing. A deviation that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a deviation too: it lowers the coverage score and the summary.
-- The verifications as a whole (coverage:request): first split the request into the smallest things one can check ("the list is sorted worst first", "a point shows its fix"), in \`requirements\`. Then score: 10 only when you saw every one working; what no verification shows scores low: name the verification to add. Are the verifications also the fewest that do it?
-- Each verification (verification:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it says. It scores low when it fails, when it shows less than it says, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows nothing the request asks, or what another verification already shows: say to remove it.
-- The summary says whether the request is met: 9 or 10 when the deviations hold, the verifications cover the request and all pass; lower as soon as one does not.`,
+Check only what the branch can show in your checkout: what it does when run. The intent's context helps understand the request: what happens elsewhere, how the change will be used, what comes after. Read it, but do not score it or ask for proof of it.
+- Each decision that departs from the intent (decision:<id>, marked as departing): is it legitimate? It is when the request was wrong or unclear, when the owner found a better way to reach its goal, or when the reason holds for the user. A reason that rests on the requester's agreement ("the user asked for it") holds only with its evidence in \`agreed\` (a link, their words): check that the evidence says so. Without it, list the decision in \`unconfirmed\` and do not score it: the user confirms it. When the evidence does not say so, score it low and say what is missing. A departure that drops what the request asks for without such a reason scores low. A gap between the request and the change that the owner did not declare is a departure too: it lowers the coverage score and the summary.
+- Each other decision (decision:<id>): a choice made inside the intent (a gap the request left, a technical choice, a trade-off, something kept as is). A good reason is enough, no agreement. Does it hold for the user? Score it low when the user loses something the request asks for, or when the reason does not hold.
+- The acceptance criteria as a whole (coverage:intent): together, do they cover the intent? 10 only when every thing the request asks is one of them, and every criterion and invariant has evidence that passed. A thing the request asks that no criterion states scores low: name the criterion to add.
+- Each acceptance criterion (acceptance_criterion:<id>): one thing the user sees or can do. Score it from the runs of the evidence that proves it: 10 only when one of them passed and you saw it show this criterion working. Low when that evidence fails, or shows less than the criterion says.
+- Each invariant (invariant:<id>): behaviour that must still hold after the change. Do not check it by reading the code: score it from the runs of the evidence that proves it, as for a criterion. Evidence that does not exercise the invariant proves nothing: score it low and say what to run.
+- Each evidence item (evidence:<id>): run it as written, in your checkout, and record the run in \`runs\`. It scores 10 when it passes and shows what it proves. It scores low when it fails, when it shows less than it proves, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows only what other evidence already shows: say to remove it.
+- The summary says whether the request is met: 9 or 10 when the decisions hold, the criteria cover the intent, and the evidence of every criterion and invariant passes; lower as soon as one does not.`,
 };
 
 /** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
@@ -48,7 +51,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "quality",
     name: "Code quality",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Is the changed code easy to read and in line with the project's conventions?",
     guide: `Read the changed code as its next maintainer, file by file.
 - Names say what things are; functions do one thing and stay short.
@@ -62,7 +65,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "architecture",
     name: "Architecture",
-    judges: ["diagram", "note", "file"],
+    judges: ["decision", "diagram", "file"],
     question: "Does the code sit in the right place, with dependencies in the right direction?",
     guide: `Judge where the change puts things, and what depends on what.
 - Learn how the project is organised before judging: its folders, the modules around the change, its design docs and decision records, the manifest's diagrams.
@@ -75,7 +78,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "approach",
     name: "Best approach",
-    judges: ["diagram", "note", "file"],
+    judges: ["decision", "diagram", "file"],
     question: "Could a simpler way reach the same result?",
     guide: `Ask whether a simpler or more robust way reaches the same result.
 - Search the project and its dependencies for a helper, a library or a pattern that already does the job. A new dependency must earn its place: could the project's code or an existing dependency do the job?
@@ -86,7 +89,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "bugs",
     name: "No new bugs",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Does the new code misbehave for some input or failure?",
     guide: `Hunt for inputs and situations where the new code misbehaves.
 - Trace the data through each changed function: empty, null, huge, negative, duplicated, unicode, concurrent, failing dependencies.
@@ -99,7 +102,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "regressions",
     name: "No regressions",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Does the change break something that used to work, inside or outside the repository?",
     guide: `Look for what worked on the base and may not work any more, for users inside the repository and outside it.
 - Inside: find every caller of what changed (search the repository): signatures, behaviour, defaults, removed code. Run the whole test suite and the build. When something fails, check out the base commit in your checkout, detached (git checkout --detach with the commit id your instructions give for the base, not the base branch, whose tip may have moved), install again when its dependencies differ, build, and run it again, to tell a regression from an old failure. Then do the same to come back to the head.
@@ -111,7 +114,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "tests",
     name: "Tested",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Would a test fail if someone broke this change?",
     guide: `Judge the tests, not the code: would they catch this change breaking?
 - Find the tests that exercise each change: search by name, run the suite with coverage when the project supports it.
@@ -124,7 +127,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "security",
     name: "Security",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Does the change open a security, privacy or supply-chain risk?",
     guide: `Look at every place where data the code does not control comes in or goes out.
 - Injection (SQL, shell, HTML, paths), missing authorization or validation, secrets in code or logs, unsafe deserialization, SSRF, weak crypto, unsafe defaults.
@@ -136,10 +139,10 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "performance",
     name: "Performance",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Does the change stay fast and light at realistic sizes?",
     guide: `Find what the change puts on a path that runs often or on large data, and measure it.
-- Estimate the sizes it meets in real use, from the manifest's notes, the project's fixtures or its docs. When nothing says, assume ten times the test data.
+- Estimate the sizes it meets in real use, from the intent's context, the project's fixtures or its docs. When nothing says, assume ten times the test data.
 - Look for work that grows faster than the input: a loop inside a loop, a query or a file read per item, a whole file or table loaded to use part of it, a cache that never empties.
 - Look at what runs at startup or on each request, and at memory, disk and network use, not only time.
 - When you suspect a slowdown, measure it: time the base commit (git checkout --detach with the commit id your instructions give for the base) and the head on the same input in your checkout, installing again when the dependencies differ and building each before you time it. Say what you ran and the numbers.
@@ -148,7 +151,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "ux",
     name: "UX and accessibility",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Can every user understand and use what the change shows them, errors included?",
     guide: `Use what the change shows to people: a screen, a command's output, a message.
 - Run it in your checkout. For a screen, open it with a browser tool and try it with the keyboard alone, at phone width, in dark mode when the project has one, and with empty, long and failing data.
@@ -160,7 +163,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
   {
     id: "docs",
     name: "Docs in sync",
-    judges: ["note", "file"],
+    judges: ["file"],
     question: "Do the docs still describe what the code does?",
     guide: `Compare what the docs say with what the code now does.
 - Find every doc that mentions what changed (search by name, flag, command, option): README, help text, docs folder, changelog, glossary, decision records, code comments, examples.
@@ -240,8 +243,8 @@ export interface Finding extends Place {
  * from 1 (e.g. 4.a2.3).
  */
 export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
-/** A point Acceptance leaves is one of its items scored below 10, named by the item (coverage:request). */
-export const ACCEPTANCE_POINT = /^(deviation|coverage|verification):[\w.-]+$/;
+/** A point Acceptance leaves is one of its items scored below 10, named by the item (coverage:intent). */
+export const ACCEPTANCE_POINT = /^(decision|coverage|acceptance_criterion|invariant|evidence):[\w.-]+$/;
 export const findingId =(evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
 
 /**
@@ -269,11 +272,9 @@ export interface AgentResult {
   context?: ContextScore[];
   /** Its verdicts on the owner's responses to the earlier findings of its criteria. */
   verdicts?: ResponseVerdict[];
-  /** Acceptance: its run of each verification. */
-  runs?: VerificationRun[];
-  /** Acceptance: what the request asks, split, and what it saw of each. */
-  requirements?: Requirement[];
-  /** Acceptance: the deviations whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
+  /** Acceptance: its run of each evidence item. */
+  runs?: EvidenceRun[];
+  /** Acceptance: the departing decisions whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
   unconfirmed?: string[];
 }
 
@@ -306,8 +307,8 @@ export interface EvaluationSpec {
   settled?: SettledPoint[];
   /** A fresh start: a new round 1 that answers no earlier round, and leaves them behind. */
   fresh?: boolean;
-  /** Acceptance's passing runs of the previous round, on this same commit, of verifications unchanged since: not run again. */
-  carried?: VerificationRun[];
+  /** Acceptance's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
+  carried?: EvidenceRun[];
 }
 
 export type Agent = AgentSpec & AgentRun;
@@ -393,28 +394,51 @@ export type DiagramKind = "data" | "flow" | "states";
 export type FlowNodeType = "step" | "decision" | "external" | "human";
 export type FlowEdgeType = "next" | "branch" | "back";
 
-/** The request the change answers, as it was made: short, with a link to the issue or ticket when there is one. */
-export interface ManifestRequest {
-  text: string;
+/** Why the change exists: the request as it was made, the problem it solves, and what helps to judge it. */
+export interface ManifestIntent {
+  /** What was asked, as it was asked: short, with a link to the issue or ticket when there is one. */
+  request: string;
   link: string | null;
   /** A media id: a mockup that came with the request. */
   media: string | null;
+  /** The problem it solves, in one or two sentences. */
+  why: string;
+  /** What helps to judge the change but cannot be checked in the branch (real-use volumes, what comes next); "" when none. */
+  context: string;
 }
 
-/** Where the change departs from the request, and why: Acceptance judges whether it holds. */
-export interface ManifestDeviation {
+/** One checkable thing the user sees or can do once the change is done. */
+export interface AcceptanceCriterion {
   id: string;
-  /** What the change does differently, in one plain sentence. */
+  what: string;
+}
+
+/** Behaviour that must still hold after the change. */
+export interface ManifestInvariant {
+  id: string;
+  what: string;
+  why: string | null;
+}
+
+/**
+ * A choice that shaped the change, and why. One that departs from the intent is judged like a
+ * departure from the request: a reason that rests on the requester's agreement needs it in `agreed`.
+ */
+export interface ManifestDecision {
+  id: string;
+  /** What the change does, in one plain sentence. */
   what: string;
   why: string;
-  /** Where the requester agreed to it: a link, or their words. A reason that rests on their agreement needs it. */
+  /** Where the requester agreed to it: a link, or their words. */
   agreed: string | null;
+  departs: boolean;
 }
 
-/** How to check that the change works: what it shows, the steps to run it, and what one should see. Acceptance runs it. */
-export interface ManifestVerification {
+/** What proves that acceptance criteria or invariants hold: the steps to run it, and what one should see. Acceptance runs it. */
+export interface ManifestEvidence {
   id: string;
-  shows: string;
+  /** The ids of the acceptance criteria and invariants it proves. */
+  proves: string[];
   how: string;
   expect: string;
   /** What running it needs (a script, test data): given to Acceptance, not shown as the owner's documents. */
@@ -422,19 +446,9 @@ export interface ManifestVerification {
   givenPaths?: string[];
 }
 
-/** One thing the request asks, as Acceptance splits it: the verification that shows it, and whether Acceptance saw it working. */
-export interface Requirement {
-  asks: string;
-  /** The verification's id, or null when none shows it. */
-  verification: string | null;
-  shown: boolean;
-  /** When not shown: what was missing. */
-  note: string;
-}
-
-/** Acceptance's run of a verification: its result, what it printed, and the screenshots it took (stored file names). */
-export interface VerificationRun {
-  verification: string;
+/** Acceptance's run of an evidence item: its result, what it printed, and the screenshots it took (stored file names). */
+export interface EvidenceRun {
+  evidence: string;
   result: "pass" | "fail" | "not_run";
   output: string;
   media: string[];
@@ -474,13 +488,6 @@ export interface ManifestDiagram {
   kind: DiagramKind;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
-}
-
-/** Anything else that helps to judge the work: a measure, a constraint, a rollout plan… */
-export interface ManifestNote {
-  id: string;
-  title: string;
-  text: string;
 }
 
 /** A document of any type (a spec, a log, a PDF…). Its path is a stored file name once imported. */
@@ -540,14 +547,17 @@ export interface SettledPoint {
 
 export interface Manifest {
   version: 1;
-  request: ManifestRequest;
-  /** Where the change departs from the request; none when it does what was asked. */
-  deviations: ManifestDeviation[];
-  /** At least one: how to check that the change works. Acceptance runs them. */
-  verifications: ManifestVerification[];
+  intent: ManifestIntent;
+  /** At least one: how we will know the change is done. */
+  acceptance_criteria: AcceptanceCriterion[];
+  /** What the change must not break; none when nothing must keep working. */
+  invariants: ManifestInvariant[];
+  /** The choices and trade-offs that shaped the change, those that depart from the intent included. */
+  decisions: ManifestDecision[];
+  /** What proves each criterion and invariant: Acceptance runs it. */
+  evidence: ManifestEvidence[];
   media: ManifestMedia[];
   diagrams: ManifestDiagram[];
-  notes: ManifestNote[];
   files: ManifestFile[];
   /** From the second round on: one response per point the previous round left open. */
   responses: ManifestResponse[];
@@ -560,10 +570,10 @@ export interface Manifest {
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = ["deviation", "coverage", "verification", "diagram", "note", "file"] as const;
+export const CONTEXT_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence", "diagram", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
-/** An agent's score of a manifest item: a deviation that holds, a verification that passes… */
+/** An agent's score of a manifest item: a decision that holds, evidence that passes… */
 export interface ContextScore {
   item: string;
   criterion: CriterionId;

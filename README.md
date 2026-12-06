@@ -8,9 +8,9 @@ reports the problems it finds, scored from 0 to 9, and a page colours the diff f
 problem) to green (nothing found), so you see at a glance where to look. The page is a single HTML file:
 no server runs.
 
-First, always, **Acceptance**: an agent judges whether the owner's deviations from the request
-hold, checks that the owner's verifications are the fewest that show the request is met, and runs
-them, keeping their output and screenshots for the page. It scores no code and reports nothing
+First, always, **Acceptance**: an agent checks that the owner's acceptance criteria cover the
+intent, runs the owner's evidence to see each criterion and invariant hold, keeping its output and
+screenshots for the page, and judges whether the owner's decisions hold for the user. It scores no code and reports nothing
 on the Review tab: its verdict is on the Request tab. The detailed review waits until you say it
 is fine.
 
@@ -53,8 +53,8 @@ The file's name is the criterion's id (`docs.md` is `docs`):
 ---
 name: Documented
 question: Is the change documented where users look?
-# The manifest items it scores: deviation, coverage, verification, diagram, note, file.
-judges: note, file
+# The manifest items it scores: decision, coverage, acceptance_criterion, invariant, evidence, diagram, file.
+judges: decision, file
 order: 8
 ---
 
@@ -77,7 +77,7 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
    path and `file:///` link.
 2. The owner sends you the page's link, with a short summary, before any question: the page
-   holds the request, the deviations from it, and the verifications.
+   holds the intent, the acceptance criteria, the invariants, the decisions and the evidence.
 3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
    you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
    fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
@@ -115,7 +115,7 @@ When you ask for another round:
 4. The reviewers judge each response of their criteria (the fix holds or not; they agree with
    the dispute or not) and the code again. The page shows each point with the owner's response
    and their verdict, and numbers the disputes C1, C2… for you to settle in your next request. On the same commit,
-   Acceptance does not run again a verification that passed and did not change.
+   Acceptance does not run again evidence that passed and did not change.
 
 After the detailed review, you may also ask the owner to iterate until a score ("iterate until
 9"): it runs the next rounds on its own, with Acceptance and the same reviewers, and stops when
@@ -174,16 +174,24 @@ split` gives the plan's format.
 ## What the owner provides: the manifest
 
 Code alone does not show everything there is to judge. Every evaluation needs a manifest from the
-owner: a JSON file with what is not code. It says three things:
+owner: a JSON file with what is not code. It answers five questions:
 
-- the **request**, as it was made (an issue, a ticket, the first prompt), short, with its link;
-- the **deviations**: where the change does not do what the request asks, and why (an empty list
-  when it does what was asked);
-- the **verifications**, at least one: what each shows, how to run it (a command, a test, steps
-  in the app with a screenshot to take), and what one should see. The owner gives no output:
-  Acceptance runs them and the page shows what it saw.
+- the **intent**: why does the change exist? The request as it was made (an issue, a ticket, the
+  first prompt), short, with its link; the problem it solves; and the context that helps to judge
+  it but cannot be checked in the branch (real-use volumes, what comes next);
+- the **acceptance criteria**, at least one: how will we know it is done? Each is one checkable
+  thing the user sees or can do;
+- the **invariants**: what must the change not break? An empty list when nothing must keep
+  working;
+- the **decisions**: which choices and trade-offs shaped it, each with why. One that departs from
+  the intent says so (`departs`), with where the requester agreed when that is its reason; an
+  empty list when the change does what was asked, as asked;
+- the **evidence**: what proves it works. Each item names the criteria and invariants it proves,
+  how to run it (a command, a test, steps in the app with a screenshot to take), and what one
+  should see. Every criterion and invariant needs one. The owner gives no output: Acceptance runs
+  it and the page shows what it saw.
 
-The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Diagrams, notes (a measure, a constraint…) and any document (a spec, a log, a PDF) are optional.
+The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Screenshots, diagrams and any document (a spec, a log, a PDF) are optional.
 Every sentence is written for a user who has not seen the code: `lr prepare` refuses file names,
 ids and lists after a colon in them.
 
@@ -194,8 +202,9 @@ lr help manifest                             # the format, with an example
 
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
-scores the items of its role only: the deviations and the verifications go to "Acceptance", the
-diagrams to "Architecture" and "Best approach", the notes and documents to all.
+scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
+evidence go to "Acceptance"; the decisions also to "Architecture" and "Best approach", and the
+diagrams to them alone; the documents to all.
 
 ## Installation
 
@@ -215,11 +224,14 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **Request**: the request with its link and Acceptance's verdict; the deviations (none, done as
-  requested, or each deviation with why and whether it holds); the verifications, with whether
-  they cover the request, and each one's steps, what to expect, and what Acceptance saw running it (passed,
-  failed or not run, its output and screenshots); the owner's contestations of Acceptance's
-  points; the rest of the manifest (diagrams, notes, files), folded. The page opens on this tab until a review has run.
+- **Request**: the manifest in five sections, in this order. The intent: the request with its
+  link, why and the context, Acceptance's verdict and whether the acceptance criteria cover it.
+  The acceptance criteria and the invariants, each with the evidence that proves it and that
+  evidence's run. The decisions, each with why and whether it holds, those that depart from the
+  request marked. The evidence, each item with what it proves, its steps, and what Acceptance saw
+  running it (passed, failed or not run, its output and screenshots). Then the owner's
+  contestations of Acceptance's points, and the rest of the manifest (screenshots, diagrams,
+  files), folded. The page opens on this tab until a review has run.
 - **Review**: what this round's reviewers found, and nothing of earlier rounds: each reviewer
   checks only the open points of its own criteria, then looks at the whole change again. The points to fix (scored 7 or less; those at 7 on demand), each a line with
   its score, criterion and problem that opens the Code where it is; the fixes of the previous
@@ -283,7 +295,7 @@ they refuse the id of another branch's evaluation; `--other-branch` allows it, f
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints Acceptance's verdict on each deviation and verification, the points to fix with their fix, the minor findings, the contestations, the points fixed over the rounds with the reviewers' verdicts, and the page. `lr show --markdown` prints what a pull request's reader needs: the request with its link, the deviations and why, each verification with its result, and the screenshots to upload; nothing about the evaluation (no score, finding, fixed point or evaluation number).
+`lr show` prints Acceptance's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, the points to fix with their fix, the minor findings, the contestations, the points fixed over the rounds with the reviewers' verdicts, and the page. `lr show --markdown` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, finding, fixed point or evaluation number).
 
 ## How it works
 
@@ -318,7 +330,7 @@ takes any id.
   file the commit of its lines does not hold (a renamed file goes by its name in that commit), and
   says what is wrong.
 - Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
-  page, which shows them under each verification.
+  page, which shows them under each evidence item and the criteria it proves.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
   versioned): the spec with the manifest and the agents, its files, the parts, the prompt and the

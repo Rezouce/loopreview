@@ -113,7 +113,7 @@ describe("the Review tab", () => {
 
   it("says no review has run before the agents are chosen, nor while only Acceptance has", () => {
     expect(review({ id: 1, agents: [] } as unknown as Evaluation, st())).toContain("No review yet");
-    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 7, summary: "One verification fails." }], findings: [], context: [] } }] } as never);
+    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 7, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
     expect(review(job, st())).toContain("Acceptance runs first");
   });
 
@@ -154,7 +154,7 @@ describe("the Review tab", () => {
 
   it("lists the points fixed over the rounds, folded, newest first, with how and the reviewers' verdicts", () => {
     const fixedOne = (round: number, r: OwnerResponse, verdicts: VerdictRef[], acceptedByUser = false): FixedPoint => ({ round, evaluation: round, response: r as FixedPoint["response"], verdicts, acceptedByUser });
-    const acceptance: OwnerResponse = { ...response(4, "fixed", null), finding: "coverage:request", point: { ...point(4, "The verifications cover the request"), id: "coverage:request", criterion: "acceptance", score: 6 } };
+    const acceptance: OwnerResponse = { ...response(4, "fixed", null), finding: "coverage:intent", point: { ...point(4, "The acceptance criteria cover the intent"), id: "coverage:intent", criterion: "acceptance", score: 6 } };
     const fixed = [
       fixedOne(3, response(1, "other_fix", "C1"), []),
       fixedOne(2, response(2, "fixed", null), [{ agent: "a1", verdict: "fixed", note: "Checked f(2)." }]),
@@ -171,7 +171,7 @@ describe("the Review tab", () => {
     expect(open.indexOf("Point 1")).toBeLessThan(open.indexOf("Point 2"));
     expect(open).toMatch(/round 3<\/span>.*Point 1.*not checked.*>Where<\/span><div>a\.ts:2<\/div>.*>Problem<\/span><div>Its detail\.<\/div>.*>Other fix<\/span><div>Answer &lt;1&gt;<\/div>/s);
     expect(open).toMatch(/round 2<\/span>.*Point 2.*fix confirmed.*>Fixed<\/span><div>Answer &lt;2&gt;<\/div>.*>fix confirmed<\/span><div>Checked f\(2\)\.<\/div>/s);
-    expect(open).toMatch(/round 2<\/span>.*The verifications cover the request.*fix confirmed/s);
+    expect(open).toMatch(/round 2<\/span>.*The acceptance criteria cover the intent.*fix confirmed/s);
     const accepted = review(e, st({ fixed: true }), [fixedOne(2, response(1, "other_fix", "C1"), [{ agent: "a1", verdict: "not_fixed", note: "" }], true)]);
     expect(accepted).toMatch(/Point 1.*accepted by the user<\/span><span class="tag bad">not fixed/s);
     // The fixes show before the review has run too.
@@ -196,11 +196,19 @@ describe("the Review tab", () => {
 
 describe("the Request tab", () => {
   const manifest = validateManifest({
-    request: { text: "Let readers <comment>.", link: "https://tracker.example/ABC-1" },
-    deviations: [{ id: "order", what: "Comments are listed oldest first", why: "Product agreed." }],
-    verifications: [
-      { id: "page", shows: "A reader comments under an article", how: "npm run dev\nopen /articles/1", expect: "The comment under the text" },
-      { id: "empty", shows: "An empty comment is refused", how: "npm test", expect: "The test passes" },
+    intent: { request: "Let readers <comment>.", link: "https://tracker.example/ABC-1", why: "Readers write to support instead.", context: "About 300 comments a week." },
+    acceptance_criteria: [
+      { id: "post", what: "A reader comments under an article" },
+      { id: "empty", what: "An empty comment is refused" },
+    ],
+    invariants: [{ id: "anon", what: "A reader who is not signed in still sees the article" }],
+    decisions: [
+      { id: "order", what: "Comments are listed oldest first", why: "Product agreed.", departs: true },
+      { id: "db", what: "Comments go in the existing database", why: "Nothing new to deploy." },
+    ],
+    evidence: [
+      { id: "page", proves: ["post", "anon"], how: "npm run dev\nopen /articles/1", expect: "The comment under the text" },
+      { id: "empty", proves: ["empty"], how: "npm test", expect: "The test passes" },
     ],
   }).manifest!;
   const page = (result: AgentResult | null, over: object = {}): PageData =>
@@ -221,68 +229,79 @@ describe("the Request tab", () => {
     summary: [{ criterion: "acceptance", score: 5, summary: "An empty comment is saved." }],
     findings: [], verdicts: [],
     context: [
-      { item: "deviation:order", criterion: "acceptance", score: 10, note: "" },
-      { item: "coverage:request", criterion: "acceptance", score: 7, note: "Nothing checks a too long comment. Add a test." },
-      { item: "verification:page", criterion: "acceptance", score: 10, note: "" },
-      { item: "verification:empty", criterion: "acceptance", score: 3, note: "The test fails: an empty comment is saved." },
+      { item: "decision:order", criterion: "acceptance", score: 10, note: "" },
+      { item: "decision:db", criterion: "acceptance", score: 10, note: "" },
+      { item: "coverage:intent", criterion: "acceptance", score: 7, note: "Nothing checks a too long comment. Add a criterion." },
+      { item: "acceptance_criterion:post", criterion: "acceptance", score: 10, note: "" },
+      { item: "acceptance_criterion:empty", criterion: "acceptance", score: 3, note: "An empty comment is saved." },
+      { item: "invariant:anon", criterion: "acceptance", score: 10, note: "" },
+      { item: "evidence:page", criterion: "acceptance", score: 10, note: "" },
+      { item: "evidence:empty", criterion: "acceptance", score: 3, note: "The test fails: an empty comment is saved." },
     ],
     runs: [
-      { verification: "page", result: "pass", output: "", media: ["a1-run-1-page.png"] },
-      { verification: "empty", result: "fail", output: "Expected 400, received 201", media: [] },
-    ],
-    requirements: [
-      { asks: "A reader comments under an article", verification: "page", shown: true, note: "" },
-      { asks: "A too long comment is refused", verification: null, shown: false, note: "Nothing tries one." },
+      { evidence: "page", result: "pass", output: "", media: ["a1-run-1-page.png"] },
+      { evidence: "empty", result: "fail", output: "Expected 400, received 201", media: [] },
     ],
   };
 
-  it("shows the request, its deviations and how to verify it, not run before Acceptance", () => {
+  it("shows the intent, the acceptance criteria, the invariants, the decisions and the evidence in this order, not run before Acceptance", () => {
     const html = requestHTML(page(null), new Map());
     expect(html).toContain('<a href="#request" class="on" aria-current="page">Request</a>');
+    const sections = ["Intent", "Acceptance criteria", "Invariants", "Decisions", "Evidence"].map((s) => html.indexOf(`<div class="sect">${s}</div>`));
+    expect(sections.every((at) => at > 0)).toBe(true);
+    expect([...sections].sort((a, b) => a - b)).toEqual(sections);
     expect(html).toContain("Let readers &lt;comment&gt;.");
     expect(html).toContain('From <a href="https://tracker.example/ABC-1"');
+    expect(html).toContain('<span class="lk">Why</span><div>Readers write to support instead.</div>');
+    expect(html).toContain('<span class="lk">Context</span><div>About 300 comments a week.</div>');
     expect(html).toContain("Acceptance · not run yet");
-    expect(html).toContain('<div class="sect">Deviations</div>');
-    expect(html).toMatch(/data-item="deviation:order">\s*<summary><b>Comments are listed oldest first<\/b><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
+    // A decision that departs from the intent is marked; the others are not.
+    expect(html).toMatch(/data-item="decision:order">\s*<summary><b>Comments are listed oldest first<\/b><span class="tag warn">departs from the request<\/span><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
+    expect(html).toMatch(/<b>Comments go in the existing database<\/b><\/summary>/);
+    // Each criterion and invariant shows the evidence that proves it, with its run.
+    expect(html).toMatch(/data-item="invariant:anon">.*?<span class="st claimed">not run yet<\/span><span class="mut">Evidence<\/span><b>The comment under the text<\/b>/s);
     expect(html).toContain('<pre class="how">npm run dev\nopen /articles/1</pre>');
-    expect(html).toContain('<span class="lk">Expect</span><span>The comment under the text</span>');
-    expect(html.match(/<span class="st claimed">not run yet<\/span>/g)).toHaveLength(2);
-    expect(html).not.toContain("Cover the request");
-    // With no deviation, the change does what was asked.
-    expect(requestHTML(page(null, { manifest: { ...manifest, deviations: [] } }), new Map())).toContain("Done as requested: the owner reports no deviation.");
-    // A deviation with the requester's agreement shows it; one Acceptance could not check waits for the user.
-    const agreed = { ...manifest, deviations: [{ ...manifest.deviations[0]!, agreed: "Fine by me, on the ticket" }] };
+    expect(html).toContain('<span class="lk">Proves</span><span>A reader comments under an article<br>A reader who is not signed in still sees the article</span>');
+    expect(html.match(/<span class="st claimed">not run yet<\/span>/g)).toHaveLength(5);
+    expect(html).not.toContain("Criteria cover it");
+    // With no decision, the change does what was asked; with no invariant, nothing must keep working.
+    expect(requestHTML(page(null, { manifest: { ...manifest, decisions: [] } }), new Map())).toContain("Done as requested: the owner reports no decision of their own.");
+    expect(requestHTML(page(null, { manifest: { ...manifest, invariants: [] } }), new Map())).toContain("The owner names nothing the change must keep working.");
+    // A departure with the requester's agreement shows it; one Acceptance could not check waits for the user.
+    const agreed = { ...manifest, decisions: [{ ...manifest.decisions[0]!, agreed: "Fine by me, on the ticket" }] };
     expect(requestHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
     const left = requestHTML(page({ summary: [{ criterion: "acceptance", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
-    expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">to confirm by you</span>');
-    expect(requestHTML(page(null, { manifest: { ...manifest, verifications: [] } }), new Map())).toContain("No verification");
+    expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the request</span><span class="tag warn">to confirm by you</span>');
   });
 
-  it("shows what Acceptance saw running each verification, and says what to fix where it is not 10", () => {
+  it("shows what Acceptance saw running each evidence item, under the criteria it proves too, and says what to fix where it is not 10", () => {
     const html = requestHTML(page(judged), new Map());
     expect(html).toMatch(/<span class="mut">Acceptance<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">5</);
     expect(html).toContain('<span class="tag good">✓ passed</span>');
-    expect(html).toContain('<img src="files/a1-run-1-page.png" alt="A reader comments under an article"');
+    expect(html).toContain('<img src="files/a1-run-1-page.png" alt="The comment under the text"');
     expect(html).toContain('<span class="tag bad">✗ failed</span>');
-    expect(html).toContain('<pre class="out">Expected 400, received 201</pre>');
-    // Below 10 the note is read under the verification, and under the heading for the coverage.
+    // Under the criterion it proves, and in the evidence section.
+    expect(html.match(/<pre class="out">Expected 400, received 201<\/pre>/g)).toHaveLength(2);
+    // Below 10 the note is read under the item, and in the intent for the coverage.
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
-    expect(html).toMatch(/Cover the request<\/span><span class="sc[^"]*"[^>]*>7<\/span><\/span><\/div>\s*<div class="vnote">Nothing checks a too long comment\. Add a test\.<\/div>/);
-    expect(html.match(/class="vnote"/g)).toHaveLength(2);
-    // And under a deviation that does not hold.
-    const weak = { ...judged, context: judged.context!.map((c) => (c.item === "deviation:order" ? { ...c, score: 6, note: "Nothing shows product agreed. Link the ticket." } : c)) };
+    expect(html).toContain('<div class="vnote">An empty comment is saved.</div>');
+    expect(html).toMatch(/Criteria cover it<\/span><span class="sc[^"]*"[^>]*>7<\/span><\/span>/);
+    expect(html).toContain('<div class="vnote">Nothing checks a too long comment. Add a criterion.</div>');
+    expect(html.match(/class="vnote"/g)).toHaveLength(3);
+    // And under a decision that does not hold.
+    const weak = { ...judged, context: judged.context!.map((c) => (c.item === "decision:order" ? { ...c, score: 6, note: "Nothing shows product agreed. Link the ticket." } : c)) };
     expect(requestHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
-    // The list Acceptance split the request into is its working: the page shows only its note.
-    expect(html).not.toContain("A too long comment is refused");
   });
 });
 
 describe("a diagram", () => {
   it("draws every node and edge with its status, and escapes the owner's text", () => {
     const { manifest } = validateManifest({
-      request: { text: "Do it." },
-      deviations: [],
-      verifications: [{ shows: "It works", how: "npm test", expect: "Every test passes" }],
+      intent: { request: "Do it.", why: "It is needed." },
+      acceptance_criteria: [{ what: "It works" }],
+      invariants: [],
+      decisions: [],
+      evidence: [{ proves: ["c1"], how: "npm test", expect: "Every test passes" }],
       diagrams: [
         {
           id: "flow",

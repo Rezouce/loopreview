@@ -1,12 +1,13 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, its deviations, how to verify it), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks: answer every point, record the responses in the manifest, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the intent, the acceptance criteria, the invariants, the decisions and the evidence), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round only when the user asks: answer every point, record the responses in the manifest, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
 
-LoopReview first checks that a branch does what was asked: an agent judges where the change
-departs from the request, checks that your verifications cover it, and runs them. Then, once the
+LoopReview first checks that a branch does what was asked: an agent checks that your acceptance
+criteria cover the request, runs your evidence to see each criterion and invariant hold, and
+judges your decisions. Then, once the
 user says it is fine, agents report the problems they find on the criteria the user picks, each
 scored from 0 to 9, and the page colours the code from red to green: a single HTML file, opened from the disk,
 with no server. You are the owner of the evaluation: you prepare it, the user chooses the agents,
@@ -34,31 +35,43 @@ It goes in rounds:
 `lr` evaluates the commits of the branch, not your working tree: commit everything first.
 
 Write the manifest, a JSON file kept outside the repository (so you don't commit it). Run
-`lr help manifest` for the format and a full example. It says three things, for a user who has
-not seen the code and reads the page in a minute:
+`lr help manifest` for the format and a full example. It answers five questions, for a user who
+has not seen the code and reads the page in a minute:
 
-- `request`: what was asked, as it was asked: the issue, the ticket or the user's first
-  prompt, kept short, with its `link` when there is one, and a `media` picture when one came
-  with it (a mockup). Not what the branch ended up doing, and not the history of the
-  conversation.
+- `intent`: why does the change exist? `request` is what was asked, as it was asked: the issue,
+  the ticket or the user's first prompt, kept short, with its `link` when there is one, and a
+  `media` picture when one came with it (a mockup). Not what the branch ended up doing, and not
+  the history of the conversation. `why` is the problem it solves, in one or two sentences.
+  `context` (optional) is what helps to judge the change but cannot be checked in the branch:
+  real-use volumes, what happens elsewhere, what comes next. Every reviewer reads it.
+- `acceptance_criteria` (at least one): how will we know it is done? Each `what` is one checkable
+  thing the user sees or can do. Together they cover the request: before preparing, split it into
+  the things one can check, one criterion each. Acceptance names a missing one and scores the
+  coverage low.
+- `invariants` (required, an empty list when there is none): what must the change not break?
+  Each `what` is behaviour that must still hold (a reader who is not signed in still sees the
+  article), with an optional `why`.
+- `decisions` (required, an empty list when there is none): which choices and trade-offs shaped
+  the change? A gap the request left ("too long" means 2,000 characters), a technical choice, a
+  trade-off accepted for a first version, something kept as is. `what` says it in one sentence;
+  `why` gives the reason the reviewer will weigh. A decision that departs from the request (it
+  asked otherwise, or the change does more) has `departs: true`: declare every one, Acceptance
+  finds the undeclared ones and scores them low. When a departure's reason is that the user
+  agreed, give where in `agreed` (a link, their words): without it, Acceptance leaves it for the
+  user to confirm.
+- `evidence`: what proves it works. Each item names in `proves` the ids of the criteria and
+  invariants it proves, says how to run it without guessing (`how`: a command, a test that fails
+  on the base, steps in the app with the screenshot to take, with no Playwright version) and what
+  one should see (`expect`), with the `files` running it needs (a script, test data). Every
+  criterion and every invariant needs one; for an invariant, a test that already exists will do.
+  Acceptance runs it: give no output.
 - `language`: the language the user writes in this thread ("French"). Write every sentence of
   the manifest in it, titles, captions and diagram labels included; the reviewers write in it too.
   The commands, code and file names in `how` stay as they are.
-- `deviations` (required, an empty list when there is none): each place where the change does
-  not do what the request asks, or does more. `what` says it in one sentence; `why` gives the
-  reason the reviewer will weigh (the request was wrong, a better way, what the user agreed).
-  When the reason is that the user agreed, give where in `agreed` (a link, their words):
-  without it, Acceptance leaves the deviation for the user to confirm. Declare every one:
-  Acceptance finds the undeclared ones and scores them low.
-- `verifications` (required): the fewest that show the change does what the request asks,
-  deviations included. Each says what it shows (`shows`), how to run it without guessing
-  (`how`: a command, a test that fails on the base, steps in the app with the screenshot to
-  take, with no Playwright version) and what one should see (`expect`), with the `files` running it needs (a script, test data). Acceptance runs them: give no output. Before
-  preparing, split the request into the things one can check, and give each one a verification
-  that shows it: Acceptance does the same split, and scores a thing left without one low.
 - `diagrams` for a change of more than a few files: a data model, a flow with its error paths, or
   states.
-- `notes` and `files`: anything else that helps to judge (a measure, a constraint, a spec, a log).
+- `files`: a document that helps to judge (a spec, a log). A measure goes in evidence, with how it
+  was measured; a constraint is an invariant; a trade-off is a decision; the rest is context.
 
 How to write a sentence the user understands (`lr prepare` refuses what breaks the first three):
 
@@ -66,14 +79,14 @@ How to write a sentence the user understands (`lr prepare` refuses what breaks t
   Not "Short text: limits in the manifest, rules for reviewers",
   but "`lr prepare` refuses a manifest title over 80 characters".
 - Nothing the user cannot open: no file names, no finding or part ids, no evaluation numbers.
-  The steps of a verification (`how`) may name files and commands.
-- Short: a deviation's `what` and a verification's `shows` 100 characters, `why` and
+  The steps of an evidence item (`how`) may name files and commands.
+- Short: the `what` of a criterion, an invariant or a decision 100 characters, a `why` and an
   `expect` 160.
 - The user's words, not the code's: what they see or do, not the function or the field that does it.
   Put a command or a field the user types in backticks.
 
-When the change cannot meet the request as asked, say so in a deviation rather than stretch the
-request: the request stays what was asked.
+When the change cannot meet the request as asked, say so in a departing decision rather than
+stretch the request: the request stays what was asked.
 
 Write only what is true: the agents check every item against the code, and a false claim scores
 low. Paths in the manifest are relative to the manifest file, and may only point inside the
@@ -100,15 +113,15 @@ path and its `file:///` link. Before you ask anything, send the user that link, 
 its own message, with a short summary of the step. Do not display the page in your harness (an
 HTML preview): its navigation does not work there. `lr page --open` opens it in their
 browser. Never put the link inside a question: a question dialog may hide the rest of the
-conversation. The page opens on its Request tab: the request, what was
-done (as asked, or your deviations), and your verifications, the rest of your manifest folded
-below.
+conversation. The page opens on its Request tab: the intent, the acceptance criteria, the
+invariants, the decisions and the evidence, the rest of your manifest folded below.
 
 ## 3. Acceptance
 
 Acceptance is LoopReview's own check, apart from the criteria, and always first. It judges
-whether each deviation holds, whether the verifications cover the request, and runs each
-verification, saving what it saw (its output, its screenshots) for the page. It does not judge
+whether the acceptance criteria cover the intent and whether each decision holds, and runs each
+evidence item, saving what it saw (its output, its screenshots) for the page, to score each
+criterion and invariant from it. It does not judge
 the code: no part of it, no finding on the Review tab. Its verdict is on the Request tab.
 
 **Its agent**, in this order:
@@ -124,15 +137,15 @@ lr brief --acceptance                                # the user's default
 lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
 ```
 
-Acceptance runs the verifications: launch it in a harness where it can install, build, start the
+Acceptance runs the evidence: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
 Launch it as step 5 says. **Acceptance iterates on its own until it scores 10**, without waiting
 for the user: while it scores below 10, run a next round (step 7) with Acceptance alone and the
 same agent. Answer each item below 10: fix it in the code or in the manifest (a missing
-verification, an undeclared deviation), or dispute it with the evidence; commit, `lr prepare`,
+criterion or evidence, an undeclared departure), or dispute it with the evidence; commit, `lr prepare`,
 and run Acceptance again. After each round, write the user one line, not a question:
-`#13 Acceptance: 8/10, fixing: the empty-comment check has no verification`.
+`#13 Acceptance: 8/10, fixing: no evidence proves that an empty comment is refused`.
 
 **An analysis does not iterate.** When the user asks for an analysis ("analysis", "analyse",
 "analyse ma branche") rather than a review, run Acceptance once, fix nothing and commit nothing,
@@ -156,17 +169,17 @@ Stop at the first of these:
 Then send the page's link again (step 2) and write, in the user's language:
 
 ```
-#14 Acceptance: 8/10, no progress in 3 rounds. The request is not met: one verification fails.
-- 5/10 Verification "The Review lists the worst point first": failed, the order is by file
-- 6/10 Cover the request: nothing checks that an empty comment is refused
+#14 Acceptance: 8/10, no progress in 3 rounds. The request is not met: one evidence item fails.
+- 5/10 Criterion "The Review lists the worst point first": its evidence failed, the order is by file
+- 6/10 Cover the intent: no criterion says that an empty comment is refused
 Say when it is fine for the detailed review, or tell me what to do with these points.
 ```
 
 - The first line: the score, and why you stopped (10, no progress in 3 rounds, the
   decision the user must make, a dispute to settle, or an analysis). For a decision, say what it is, its
   consequences, and what you recommend.
-- The deviations, the coverage and the verifications scored below 10, with what keeps them from
-  10 (`lr show` prints them).
+- The decisions, the coverage, the criteria, the invariants and the evidence scored below 10,
+  with what keeps them from 10 (`lr show` prints them).
 - A `Contested:` line, as in step 6, when Acceptance disagrees with a dispute: the user may
   refuse it or accept it.
 - Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
@@ -288,8 +301,8 @@ submit it from the owner workspace if the reviewer's harness cannot write the re
 Submission checks the result and rewrites the page. When they have all
 handed in, run `lr show`. It prints:
 
-- Acceptance: its score, then each deviation, the coverage and each verification with its run,
-  and what keeps those below 10 from 10;
+- Acceptance: its score, then each decision, the coverage, each criterion and invariant, and
+  each evidence item with its run, and what keeps those below 10 from 10;
 - how many points to fix (scored 7 or less) and minor findings, and the score per criterion;
 - the points to fix, worst first, each with its id (`4.a2.3`), its place and the fix; from
   round 2, with them, your fixes the reviewers did not accept;
@@ -365,7 +378,7 @@ the result of step 6 between rounds: only the one-line progress, until the loop 
 3. **Every point the previous round left gets an answer**, whatever its score:
    - each of its findings (`lr show <previous id>` lists them all with their ids, and `--json`
      adds their details under `findings`);
-   - each Acceptance item below 10, by its item (`coverage:request`);
+   - each Acceptance item below 10, by its item (`coverage:intent`, `evidence:page`);
    - each fix its reviewers judged `not_fixed`, and each dispute they disagreed with;
    - each contestation the user refused: it must be fixed now, not disputed again.
 
@@ -377,8 +390,8 @@ the result of step 6 between rounds: only the one-line progress, until the loop 
 4. **Update the manifest**: one entry in `responses` per point (`finding`: its id, or the list
    of the ids that report one problem; `status`: `fixed`, `other_fix` or `disputed`;
    `text`: the commit and how you verified it, or the reason and the evidence), and the
-   contestations the user settled in `declined` and `accepted`. Add the verifications and the
-   deviations the fixes call for. `lr help manifest` has the format.
+   contestations the user settled in `declined` and `accepted`. Add the criteria, invariants,
+   decisions and evidence the fixes call for. `lr help manifest` has the format.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
@@ -443,9 +456,9 @@ one reads. Keep one pull request when the branch does one small thing.
    what you changed, and why.
 6. **Open the pull requests**, once every chunk passes its checks and the review: push each branch and open one pull
    request per chunk into the branch `lr split` printed, the independent ones and the first of
-   each chain first. Each description says what the chunk does, the deviations from the request
-   that concern it, and how it was verified (the verifications and their runs that concern it,
-   from `lr show --markdown`), with no section about the evaluation.
+   each chain first. Each description says what the chunk does, the departures from the request
+   that concern it, and how it was proved (the criteria and invariants that concern it with
+   their evidence's runs, from `lr show --markdown`), with no section about the evaluation.
 7. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
    add `lr split --markdown --chunk <branch>` at the end of each description: the whole split,
    each pull request under the one it comes after, with this one marked. The page shows the
@@ -478,7 +491,7 @@ one reads. Keep one pull request when the branch does one small thing.
    List the pull requests in that order for the user.
 
 For a single pull request, its description starts from `lr show --markdown`: the request with
-its link, the deviations and why, each verification with its result, and the screenshots to
-upload. Add what changed. Add no section about the evaluation (scores, findings, fixes over the
+its link and why, the decisions that depart from it and why, each acceptance criterion and
+invariant with its evidence's result, and the screenshots to upload. Add what changed. Add no section about the evaluation (scores, findings, fixes over the
 rounds, evaluation numbers, reviewers): it helped decide to open the pull request, and tells its
 reader nothing.

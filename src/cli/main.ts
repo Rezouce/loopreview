@@ -37,14 +37,15 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
-      its page, an HTML file to open in a browser: the request, the deviations and the
-      verifications. Then run Acceptance, which judges the deviations, checks that the
-      verifications cover the request and runs them (lr brief --acceptance). In a review, before
+      its page, an HTML file to open in a browser: the intent, the acceptance criteria, the
+      invariants, the decisions and the evidence. Then run Acceptance, which runs the evidence,
+      checks the criteria and invariants and judges the decisions (lr brief --acceptance). In a review, before
       the detailed review, iterate on it alone until it scores 10; in an analysis, run it once and
       fix nothing. Once the user says it is fine, ask which of the criteria to evaluate and with
       which agents. It prints the criteria (see lr criteria).
-        --manifest     required: the request, the deviations from it and how to verify the
-                       change, as JSON (see lr help manifest)
+        --manifest     required: why the change exists, how to know it is done, what it must
+                       not break, the choices that shaped it and what proves it works, as JSON
+                       (see lr help manifest)
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
         --fresh        a new round 1, a fresh start that does not answer the previous round:
                        only when the user asks for one
@@ -75,12 +76,13 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show [<id>] [--json|--markdown]  An evaluation's verdict: Acceptance with the deviations, the coverage
-                              and each verification's run, then the review: the points to fix,
+  lr show [<id>] [--json|--markdown]  An evaluation's verdict: Acceptance with the decisions, the coverage,
+                              the criteria, the invariants and each evidence run, then the review: the points to fix,
                               worst first, each with its id and fix, the minor findings, and the
                               contestations with the reviewers' verdicts.
                               --markdown: a pull request's description, without the evaluation: the
-                              request, the deviations, the verifications and the screenshots' paths.
+                              intent, the departing decisions, the criteria and invariants with
+                              their evidence's runs, and the screenshots' paths.
 
 A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
 not answer every point the previous round left: each finding, each fix the reviewers did not
@@ -144,7 +146,7 @@ function readText(file: string, what: string): string {
 }
 
 function readManifest(io: Io, path: string | undefined): { manifest: unknown; manifestDir: string } {
-  if (!path) throw new LrError("Pass --manifest: a JSON file with the request, its deviations and at least one verification. Run lr help manifest for the format.");
+  if (!path) throw new LrError("Pass --manifest: a JSON file with the intent, the acceptance criteria, the invariants, the decisions and the evidence. Run lr help manifest for the format.");
   const file = resolve(io.cwd, path);
   const text = readText(file, "the manifest");
   try {
@@ -213,28 +215,36 @@ function fixedLine(e: Evaluation, f: FixedPoint): string {
 }
 
 /**
- * A pull request's description, for its reader: the request, the deviations, the verifications
- * with their runs and the screenshots to upload. Nothing about the evaluation itself.
+ * A pull request's description, for its reader: the intent, the decisions that depart from it,
+ * the criteria and invariants with their evidence's runs, and the screenshots to upload. Nothing
+ * about the evaluation itself.
  */
 export function markdownSummary(e: Evaluation, fileOf: (name: string) => string): string {
   const m = e.manifest;
   if (!m) return "";
-  const out = [m.request.text.split("\n").map((l) => `> ${l}`).join("\n") + (m.request.link ? `\n>\n> ${m.request.link}` : "")];
-  if (m.deviations.length) {
+  const out = [m.intent.request.split("\n").map((l) => `> ${l}`).join("\n") + (m.intent.link ? `\n>\n> ${m.intent.link}` : ""), m.intent.why];
+  const departs = m.decisions.filter((d) => d.departs);
+  if (departs.length) {
     out.push(
       "### Where the change departs from the request\n\n" +
-        m.deviations.map((d) => `- **${d.what}**: ${d.why}${d.agreed ? `\n  Agreed: ${d.agreed}` : ""}`).join("\n"),
+        departs.map((d) => `- **${d.what}**: ${d.why}${d.agreed ? `\n  Agreed: ${d.agreed}` : ""}`).join("\n"),
     );
   }
   const runs = acceptanceRuns(e);
-  const mark = { pass: "✅", fail: "❌", not_run: "⏸️" } as const;
-  if (m.verifications.length) {
-    out.push("### Verifications\n\n" + m.verifications.map((v) => `- ${runs.get(v.id) ? mark[runs.get(v.id)!.result] : "⏳"} ${v.shows}`).join("\n"));
-  }
-  const shots = m.verifications.flatMap((v) => (runs.get(v.id)?.media ?? []).map((name) => `- ${v.shows}: ${fileOf(name)}`));
+  // A criterion or an invariant passes when one of its evidence items passed, fails when all ran and none did.
+  const mark = (id: string) => {
+    const results = m.evidence.filter((v) => v.proves.includes(id)).map((v) => runs.get(v.id)?.result);
+    return results.includes("pass") ? "✅" : results.includes("fail") ? "❌" : results.includes("not_run") ? "⏸️" : "⏳";
+  };
+  out.push("### Acceptance criteria\n\n" + m.acceptance_criteria.map((c) => `- ${mark(c.id)} ${c.what}`).join("\n"));
+  if (m.invariants.length) out.push("### Invariants\n\n" + m.invariants.map((x) => `- ${mark(x.id)} ${x.what}`).join("\n"));
+  const shots = m.evidence.flatMap((v) => (runs.get(v.id)?.media ?? []).map((name) => `- ${v.expect}: ${fileOf(name)}`));
   if (shots.length) out.push(`### Screenshots\n\n${shots.join("\n")}`);
   return out.join("\n\n") + "\n";
 }
+
+/** How lr show names each kind of Acceptance item. */
+const ITEM_KIND: Record<string, string> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence" };
 
 function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
@@ -264,10 +274,12 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
         const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
-        const run = t.item.startsWith("verification:") ? runs.get(t.item.slice("verification:".length)) : undefined;
-        const kind = t.item.startsWith("deviation:") ? "Deviation: " : "";
-        if (t.item.startsWith("deviation:") && toConfirm.has(t.item.slice("deviation:".length))) {
-          out(`   ?    Deviation: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
+        const [itemKind = "", id = ""] = t.item.split(":");
+        const run = itemKind === "evidence" ? runs.get(id) : undefined;
+        const departs = itemKind === "decision" && !!e.manifest?.decisions.find((d) => d.id === id)?.departs;
+        const kind = ITEM_KIND[itemKind] ? `${departs ? "Departs" : ITEM_KIND[itemKind]}: ` : "";
+        if (departs && toConfirm.has(id)) {
+          out(`   ?    Departs: ${t.title} (to confirm by the user: no evidence that they agreed)\n`);
           continue;
         }
         out(`${bar(low)}/10  ${kind}${t.title}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
@@ -502,7 +514,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                 : e.fresh
                   ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch, with nothing to answer yet.\n") +
-              `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which judges the deviations, checks that the verifications cover the request and runs them. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
+              `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
               (reviewed
                 ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the last round that had one again, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
                 : `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
