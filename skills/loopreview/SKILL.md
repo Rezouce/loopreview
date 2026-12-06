@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance and iterate on it alone until it scores 10 (stopping when 3 rounds in a row bring no progress, or for a point the user must decide), then ask which criteria and agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round of the detailed review only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview, in rounds. Write the manifest (the request, where the change departs from it, and how to verify it works), prepare the evaluation with lr prepare and send the user its page's link, run Acceptance and iterate on it alone until it scores 10 (stopping when 3 rounds in a row bring no progress, or for a point the user must decide; once only, fixing nothing, when the user asks for an analysis), then ask which criteria and agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. A next round of the detailed review only when the user asks for one: answer every point of the previous round (fix it or dispute it), record the responses in the manifest, and run the reviewers again. When the user asks for the pull request, split a large branch into several, each mergeable on its own (lr split). Use it when the user asks for a review in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -15,15 +15,16 @@ you launch them and show the result.
 It goes in rounds:
 
 - **Acceptance first, until it scores 10** (steps 1 to 3): manifest, Acceptance, and as many
-  rounds as it takes you to bring it to 10, on your own. You stop sooner when 3 rounds in a row bring
-  no progress, or when a point needs the user's decision (step 3).
-- **Then the detailed review is an analysis** (steps 4 to 6), once the user says Acceptance is
-  fine. You fix nothing: the user may want a review of a branch they are not responsible for.
-  Stop after its result.
+  rounds as it takes you to bring it to 10, on your own. You stop sooner when 3 rounds in a
+  row bring no progress, or when a point needs the user's decision (step 3). When the user asks for an
+  **analysis** rather than a review ("analyse ma branche"), Acceptance runs once and you fix
+  nothing: the branch may not be theirs.
+- **Then the detailed review** (steps 4 to 6), once the user says Acceptance is fine. You fix
+  nothing in it: stop after its result.
 - **A next round of the detailed review only when the user asks for one** (step 7): you answer
   every point the previous round left (fix it, or dispute it with a reason), record each answer in
-  the manifest, and the reviewers judge the answers and the code again. Then you show the result and stop again,
-  unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
+  the manifest, and the reviewers judge the answers and the code again. Then you show the
+  result and stop again, unless the user asked you to iterate until a score: then you run rounds on your own, 3 at most
   (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
   pull requests, each mergeable on its own, after the user approves the split.
@@ -133,11 +134,16 @@ verification, an undeclared deviation), or dispute it with the evidence; commit,
 and run Acceptance again. After each round, write the user one line, not a question:
 `#13 Acceptance: 8/10, fixing: the empty-comment check has no verification`.
 
+**An analysis does not iterate.** When the user asks for an analysis ("analysis", "analyse",
+"analyse ma branche") rather than a review, run Acceptance once, fix nothing and commit nothing,
+and show its result as below: the user may be reading a branch they are not responsible for. A
+next round runs only when they ask for one (step 7).
+
 Stop at the first of these:
 
 - Acceptance scores 10;
-- 3 rounds in a row bring no progress: none of the last two beats the best score reached before them. With
-  7, 8, 7 you go on (round 2 beat 7); with 7, 8, 7, 8 or 7, 7, 7 you stop;
+- 3 rounds in a row bring no progress: none of the last two beats the best score reached
+  before them. With 7, 8, 7 you go on (round 2 beat 7); with 7, 8, 7, 8 or 7, 7, 7 you stop;
 - an item is one the user must decide, because of what fixing it would cause: dropping or
   changing part of what was asked, choosing between two readings of the request, deleting or
   migrating data, breaking a behaviour or an interface others rely on, a security trade-off.
@@ -153,9 +159,9 @@ Then send the page's link again (step 2) and write, in the user's language:
 Say when it is fine for the detailed review, or tell me what to do with these points.
 ```
 
-- The first line: the score, and why you stopped (10, no progress in 3 rounds, or the
-  decision the user must make). For a decision, say what it is, its consequences, and what you
-  recommend.
+- The first line: the score, and why you stopped (10, no progress in 3 rounds, the
+  decision the user must make, or an analysis). For a decision, say what it is, its
+  consequences, and what you recommend.
 - The deviations, the coverage and the verifications scored below 10, with what keeps them from
   10 (`lr show` prints them).
 - Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
@@ -280,7 +286,7 @@ next:
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
 
-When the user asks for a new analysis that does not answer the previous round (a fresh start),
+When the user asks for a fresh start that does not answer the previous round,
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
 its points. Its reviewers do not get the rounds before it; the points the user closed stay
 closed.
