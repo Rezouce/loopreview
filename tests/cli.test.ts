@@ -104,7 +104,10 @@ describe("lr", () => {
     const silent = fakeResult(prompt, ["bugs"]);
     writeFileSync(resultFile, JSON.stringify({ ...silent, summary: silent.summary.map((s) => ({ ...s, summary: "" })) }));
     expect((await lr("submit", "1", "a2")).err).toContain("the bugs summary scores below 10 and does not say what keeps it from 10\n");
-    writeFileSync(resultFile, JSON.stringify(fakeResult(prompt, ["bugs"])));
+    // A bugs finding at 8, Bugs' minimum, is minor.
+    const nit = { file: "src/a.ts", line_start: 4, line_end: 4, version: "head", criterion: "bugs", score: 8, title: "Name to sharpen", detail: "Vague.", fix: "Rename it." };
+    const withNit = fakeResult(prompt, ["bugs"]);
+    writeFileSync(resultFile, JSON.stringify({ ...withNit, findings: [...withNit.findings, nit] }));
     expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in: 2 of 3 reviewers of evaluation #1 done.");
     expect((await lr("submit", "1", "a2")).err).toContain("already handed in");
     expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}running/);
@@ -114,7 +117,10 @@ describe("lr", () => {
     expect(again.out).toContain("1 reviewer to launch");
     expect(again.out).not.toContain("a2  ");
     let out = "";
-    repo.write("a3.json", JSON.stringify(fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"])));
+    // A security finding at 9 is below Security's minimum, 10: it is to fix.
+    const sec = fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"]);
+    const hole = { file: "src/a.ts", line_start: 4, line_end: 4, version: "head", criterion: "security", score: 9, title: "Input reaches the shell", detail: "Unquoted.", fix: "Quote it." };
+    repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ criterion: "security", score: 9, summary: "One hole." }], findings: [hole] }));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
     expect(out).toContain("3 of 3 reviewers");
@@ -125,12 +131,13 @@ describe("lr", () => {
 
     const shown = await lr("show", "1");
     expect(shown.out).toContain("Evaluation #1: feature → main (done) · 3 agents (claude, opus, reasoning medium; claude, opus, reasoning max; codex, default model, default reasoning)");
-    expect(shown.out).toContain("Review: 1 to fix · 0 minor\n");
-    expect(shown.out).toContain("bugs 2 · security 10\n  bugs 2: Summary of bugs.\n");
+    expect(shown.out).toContain("Review: 2 to fix · 1 minor\n");
+    expect(shown.out).toContain("bugs 2 · security 9\n  bugs 2: Summary of bugs.\n  security 9: One hole.\n");
+    expect(shown.out).toMatch(/To fix, below their criterion's minimum[^\n]*\n.*Wrong factor[\s\S]*Input reaches the shell[\s\S]*\nMinor, at or above their criterion's minimum[^\n]*\n.*Name to sharpen/);
     expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts:4)\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
-    expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 10 });
+    expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 9 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
     const md = (await lr("show", "1", "--markdown")).out;
     expect(md).toBe("> Double f.\n\n### Verifications\n\n- ✅ f of 2 gives 4\n");
