@@ -7,8 +7,8 @@ description: Get a branch evaluated by LoopReview, in rounds. Round 1 is an anal
 
 LoopReview first checks that a branch does what was asked: an agent judges where the change
 departs from the request, checks that your verifications cover it, and runs them. Then, once the
-user says it is fine, agents score every part of the diff from 0 to 10 on the criteria the user
-picks, and the page colours the code from red to green: a single HTML file, opened from the disk,
+user says it is fine, agents report the problems they find on the criteria the user picks, each
+scored from 0 to 9, and the page colours the code from red to green: a single HTML file, opened from the disk,
 with no server. You are the owner of the evaluation: you prepare it, the user chooses the agents,
 you launch them and show the result.
 
@@ -194,8 +194,8 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ## 5. Launch the agents
 
 `lr brief` records the agents and gets each one ready: its own checkout of the head, and a prompt
-file that holds everything it needs (the change, your manifest, the earlier evaluations, its
-criteria, and how to hand in its result). It prints one line per agent: `Read <prompt> and do
+file that holds what it needs (the request and its deviations, its criteria, its own open
+points with your answers, and how to hand in its result; it reads the diff with git). It prints one line per agent: `Read <prompt> and do
 what it says.`
 
 Launch every reviewer at the same time, each as a **new** subagent (never a fork of you: it must

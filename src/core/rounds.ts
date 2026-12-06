@@ -6,7 +6,7 @@ import { contextItems } from "./manifest.ts";
 import { acceptanceAgents, findings, verdicts } from "./scores.ts";
 
 /** Where a finding points in its evaluation's code: "path:12-14", "path" or "whole change". */
-export type Where = (part: string | null, start?: number | null, end?: number | null) => string;
+export type Where = (part: string | null, start?: number | null, end?: number | null, path?: string | null) => string;
 
 export interface OpenPoint {
   point: FindingSnapshot;
@@ -67,7 +67,7 @@ export function openPoints(prev: Evaluation, rulings: Rulings, where: Where): Op
   const judged = verdicts(prev);
   const responses = prev.responses ?? [];
   const found = findings(prev).map((f): OpenPoint => ({
-    point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, where: where(f.part, f.lineStart, f.lineEnd) },
+    point: { id: f.id, evaluation: prev.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, where: where(f.part, f.lineStart, f.lineEnd, f.path) },
     reason: "finding",
   }));
   // Acceptance scores its items again each round: its own score says whether a point it made still holds.

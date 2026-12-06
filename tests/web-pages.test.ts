@@ -22,7 +22,7 @@ describe("the Code tab", () => {
     parts: parts.map(([p, s]) => ({ part: p, score: s, notes: [note(s)] })),
     score: Math.min(...parts.map(([, s]) => s)),
   });
-  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, title: "T", detail: "", fix: "", ...over });
+  const finding = (over: Partial<FindingRef>): FindingRef => ({ agent: "a1", id: "1.a1.1", path: "a.ts", part: "P1", criterion: "bugs", score: 3, lineStart: null, lineEnd: null, title: "T", detail: "", fix: "", ...over });
   const o = (over: Partial<CodeOptions> = {}): CodeOptions => ({ lens: ALL_CRITERIA, fold: true, foldAt: 9, weakOnly: false, weakAt: 8, shown: new Map(), ...over });
   const f = scored([[part("P1", 1), 10], [part("P2", 10), 9], [part("P3", 20), 5]]);
   const folded = (html: string) => [...html.matchAll(/class="part folded" id="part-(P\d+)"/g)].map((m) => m[1]);
@@ -201,7 +201,7 @@ describe("the Request tab", () => {
     }) as unknown as PageData;
   const judged: AgentResult = {
     summary: [{ criterion: "acceptance", score: 5, summary: "An empty comment is saved." }],
-    parts: [], findings: [], verdicts: [],
+    findings: [], verdicts: [],
     context: [
       { item: "deviation:order", criterion: "acceptance", score: 10, note: "" },
       { item: "coverage:request", criterion: "acceptance", score: 7, note: "Nothing checks a too long comment. Add a test." },
@@ -235,7 +235,7 @@ describe("the Request tab", () => {
     // A deviation with the requester's agreement shows it; one Acceptance could not check waits for the user.
     const agreed = { ...manifest, deviations: [{ ...manifest.deviations[0]!, agreed: "Fine by me, on the ticket" }] };
     expect(requestHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
-    const left = requestHTML(page({ summary: [{ criterion: "acceptance", score: 10, summary: "" }], parts: [], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
+    const left = requestHTML(page({ summary: [{ criterion: "acceptance", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
     expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">to confirm by you</span>');
     expect(requestHTML(page(null, { manifest: { ...manifest, verifications: [] } }), new Map())).toContain("No verification");
   });

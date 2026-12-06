@@ -22,11 +22,13 @@ describe("scores", () => {
     agent({
       result: {
         summary: [{ criterion: "bugs", score: 6, summary: "" }, { criterion: "quality", score: 1, summary: "not asked" }],
-        parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 7, note: "n" }, { criterion: "security", score: 9, note: "" }] }],
-        findings: [{ part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "t", detail: "", fix: "" }],
+        findings: [
+          { path: "a", part: "P1", criterion: "bugs", score: 2, lineStart: 5, lineEnd: 5, title: "t", detail: "", fix: "" },
+          { path: "a", part: "P1", criterion: "security", score: 9, lineStart: 4, lineEnd: 4, title: "s", detail: "", fix: "" },
+        ],
       },
     }),
-    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], parts: [{ part: "P1", scores: [{ criterion: "bugs", score: 8, note: "" }] }], findings: [] } }),
+    agent({ id: "a2", criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "" }], findings: [{ path: "a", part: "P1", criterion: "bugs", score: 7, lineStart: null, lineEnd: null, title: "u", detail: "", fix: "" }] } }),
     agent({ id: "a3", criteria: ["intent"], status: "waiting" }),
   ]);
 
@@ -34,11 +36,13 @@ describe("scores", () => {
     expect(overall(e)).toEqual({ bugs: 4 });
   });
 
-  it("gives a part the lowest score under the lens", () => {
-    const notes = partNotes(e).get("P1");
-    expect(partScore(notes, ALL_CRITERIA)).toBe(7);
-    expect(partScore(notes, "security")).toBe(9);
-    expect(partScore(notes, "intent")).toBeNull();
+  it("gives a part its worst finding under the lens, and 10 where a reviewer that handed in found nothing", () => {
+    const notes = partNotes(e, ["P1", "P2"]);
+    expect(partScore(notes.get("P1"), ALL_CRITERIA)).toBe(2);
+    expect(partScore(notes.get("P1"), "security")).toBe(9);
+    expect(partScore(notes.get("P2"), ALL_CRITERIA)).toBe(10);
+    expect(partScore(notes.get("P2"), "intent")).toBeNull();
+    expect(notes.get("P2")!.map((n) => `${n.agent} ${n.criterion} ${n.score}`)).toEqual(["a1 bugs 10", "a1 security 10", "a2 bugs 10"]);
   });
 
   it("supports criteria named all and constructor", () => {
@@ -46,13 +50,12 @@ describe("scores", () => {
       criteria: ["all", "constructor"],
       result: {
         summary: [{ criterion: "all", score: 9, summary: "" }, { criterion: "constructor", score: 5, summary: "" }],
-        parts: [{ part: "P1", scores: [{ criterion: "all", score: 9, note: "" }, { criterion: "constructor", score: 5, note: "" }] }],
-        findings: [],
+        findings: [{ path: "a", part: "P1", criterion: "constructor", score: 5, lineStart: null, lineEnd: null, title: "c", detail: "", fix: "" }],
       },
     })]);
     expect(overall(custom)).toEqual({ all: 9, constructor: 5 });
-    expect(partScore(partNotes(custom).get("P1"), "all")).toBe(9);
-    expect(partScore(partNotes(custom).get("P1"), ALL_CRITERIA)).toBe(5);
+    expect(partScore(partNotes(custom, ["P1"]).get("P1"), "all")).toBe(10);
+    expect(partScore(partNotes(custom, ["P1"]).get("P1"), ALL_CRITERIA)).toBe(5);
   });
 
   it("lowers the lines a finding points at", () => {

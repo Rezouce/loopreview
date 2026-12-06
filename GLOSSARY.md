@@ -1,6 +1,6 @@
 # LoopReview
 
-Evaluates a branch with AI agents that score each part of its code, and shows the scores as
+Evaluates a branch with AI agents that report the problems in its code, and shows the scores as
 colours on the code.
 
 ## Language
@@ -63,19 +63,21 @@ _Avoid_: bot
 The harness a reviewer runs on: `claude` (Claude Code) or `codex`.
 
 **Part**:
-A piece of the diff scored on its own: a hunk, or a slice of a long one. Parts are numbered
-across the evaluation (`P1`, `P2`…) and stored with it.
+A piece of the diff the page scores on its own: a hunk, or a slice of a long one. Parts are
+numbered across the evaluation (`P1`, `P2`…) and stored with it. Reviewers never see them: lr
+places each finding in a part from its file and lines.
 _Avoid_: chunk, block, hunk (a hunk can hold several parts)
 
 **Score**:
-A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one per part and
-criterion, and one overall per criterion. Where several scores meet, the lowest counts.
+A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one overall per
+criterion and one per finding (0 to 9). A part scores its worst finding, or 10 when it has none.
+Where several scores meet, the lowest counts.
 
 **Finding**:
 A concrete problem an agent reports, with its criterion, a score, a short title, its detail and
 the fix. Scored 7 or less, it is a point to fix; 8 or more, it is minor. Its id
 is `<evaluation>.<agent>.<n>` (`4.a2.3`). It
-points at lines of a part, at a whole part, or at the whole change (a missing test).
+points at lines of a file, at a whole file, or at the whole change (a missing test).
 _Avoid_: issue, comment, remark
 
 **Round**:

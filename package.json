@@ -1,7 +1,7 @@
 {
   "name": "loopreview",
   "version": "0.1.0",
-  "description": "Evaluate a branch with AI agents that score each part of its code: does it do the job, then the criteria you pick among quality, architecture, approach, bugs, regressions, tests, security, performance, UX and docs.",
+  "description": "Evaluate a branch with AI agents that report the problems in its code: does it do the job, then the criteria you pick among quality, architecture, approach, bugs, regressions, tests, security, performance, UX and docs.",
   "keywords": [
     "code-review",
     "review",

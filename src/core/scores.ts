@@ -4,6 +4,8 @@ import { partRange } from "./parts.ts";
 import { findingId, ACCEPTANCE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type VerificationRun } from "./model.ts";
 
 export const MAX_SCORE = 10;
+/** A finding is a problem: it scores below 10. */
+export const FINDING_MAX = MAX_SCORE - 1;
 /** At or above it, a part reads as fine, and a finding is minor. */
 export const GOOD_SCORE = 8;
 /** At or below it, a point to fix shows on the Review page without asking for all of them. */
@@ -44,9 +46,22 @@ function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: 
 
 const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
 
-/** Every score given to each part, by agent and criterion. */
-export const partNotes = (e: Evaluation): Map<string, Note[]> =>
-  byKey(e, (r) => r.parts.flatMap((p) => p.scores.map((s) => ({ ...s, part: p.part }))), (s) => s.part, note);
+/**
+ * Each part's score, by reviewer and criterion: its worst finding in the part, or 10 when the
+ * reviewer, done, found nothing there. Reviewers score only what they find.
+ */
+export function partNotes(e: Evaluation, partIds: string[]): Map<string, Note[]> {
+  const res = new Map<string, Note[]>(partIds.map((id) => [id, []]));
+  for (const a of reviewers(e)) {
+    if (!done(a)) continue;
+    for (const criterion of a.criteria)
+      for (const id of partIds) {
+        const hits = a.result!.findings.filter((f) => f.criterion === criterion && f.part === id).map((f) => f.score);
+        res.get(id)!.push({ agent: a.id, criterion, score: lowest(hits) ?? MAX_SCORE, note: "" });
+      }
+  }
+  return res;
+}
 
 /** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
 export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
@@ -199,7 +214,7 @@ export function reviewPoints(e: Evaluation): ReviewPoints {
     if (!v.length) return [];
     const p = r.point;
     const note = v.map((x) => x.note).filter(Boolean).join(" ");
-    return [{ agent: v[0]!.agent, id: r.finding, part: null, criterion: p.criterion, score: p.score, lineStart: null, lineEnd: null, title: p.title, detail: p.detail, fix: "", notFixed: { where: p.where, note } }];
+    return [{ agent: v[0]!.agent, id: r.finding, path: null, part: null, criterion: p.criterion, score: p.score, lineStart: null, lineEnd: null, title: p.title, detail: p.detail, fix: "", notFixed: { where: p.where, note } }];
   });
   return {
     toFix: [...all.filter((f) => f.score < GOOD_SCORE), ...notFixed].sort((x, y) => x.score - y.score),

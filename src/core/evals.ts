@@ -26,14 +26,13 @@ import {
   type FixedPoint,
   type Manifest,
   type ManifestVerification,
-  type PriorEvaluation,
   type RunnerId,
   type VerificationRun,
 } from "./model.ts";
-import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
+import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, upgradeManifest, validateManifest } from "./manifest.ts";
 import { cutParts, partRange } from "./parts.ts";
 import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
-import { acceptanceRuns, contextNotes, findings as allFindings, GOOD_SCORE, partNotes, summarize } from "./scores.ts";
+import { acceptanceRuns, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, missingScores, parseResult } from "./prompt.ts";
 
 export interface NewAgent {
@@ -365,9 +364,9 @@ ${formatIssues(issues)}`);
   /** Where a finding of an evaluation points, in its code: "path:12-14", "path" or "whole change". */
   private whereIn(x: EvaluationSpec) {
     const parts = new Map(this.diffOf(x).files.flatMap((f) => f.parts.map((p) => [p.id, p] as const)));
-    return (part: string | null, start: number | null = null, end: number | null = null) => {
+    return (part: string | null, start: number | null = null, end: number | null = null, path: string | null = null) => {
       const p = part ? parts.get(part) : undefined;
-      if (!p) return "whole change";
+      if (!p) return path ? `${path}${start ? `:${start}${end && end !== start ? `-${end}` : ""}` : ""}` : "whole change";
       const r = partRange(p);
       const [a, b] = start ? [start, end ?? start] : [r.start, r.end];
       return `${p.path}:${a}${b !== a ? `-${b}` : ""}${r.side === "old" && !start ? " (removed lines)" : ""}`;
@@ -378,23 +377,6 @@ ${formatIssues(issues)}`);
   earlier(e: EvaluationSpec): Evaluation[] {
     if (e.fresh) return [];
     return this.history(e.head, e.base, e.id).filter((x) => x.agents.some((a) => a.status === "done" && a.result));
-  }
-
-  /** What the earlier evaluations of this branch found, for the agents of this one. */
-  prior(e: EvaluationSpec): PriorEvaluation[] {
-    return this.earlier(e).map((x) => {
-      const where = this.whereIn(x);
-      const titles = new Map(x.manifest ? contextItems(x.manifest).map((i) => [i.item, i.title] as const) : []);
-      return {
-        id: x.id,
-        headSha: x.headSha,
-        createdAt: x.createdAt,
-        summaries: x.agents.flatMap((a) => (a.status === "done" ? (a.result?.summary.filter((s) => a.criteria.includes(s.criterion)) ?? []) : [])),
-        findings: allFindings(x).map((f) => ({ id: f.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, where: where(f.part, f.lineStart, f.lineEnd) })),
-        partNotes: [...partNotes(x)].flatMap(([part, notes]) => notes.filter((n) => n.score < GOOD_SCORE && n.note).map((n) => ({ criterion: n.criterion, score: n.score, note: n.note, where: where(part) }))),
-        items: [...contextNotes(x)].flatMap(([item, notes]) => notes.map((n) => ({ item, title: titles.get(item) ?? item, criterion: n.criterion, score: n.score, note: n.note }))),
-      };
-    });
   }
 
   /**
@@ -450,8 +432,7 @@ ${formatIssues(issues)}`);
     this.sweep();
     const e = this.get(id);
     if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`);
-    const { files, commits } = this.diffOf(e);
-    const prior = this.prior(e);
+    const { files } = this.diffOf(e);
     return e.agents
       .filter((a) => a.status !== "done")
       .map((a) => {
@@ -481,26 +462,25 @@ ${formatIssues(issues)}`);
             throw new LrError(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
           }
         }
-        const prompt = buildPrompt(e, a, files, commits, { filesDir: this.filesDir(id), prior, checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reused: r.reused });
+        const prompt = buildPrompt(e, a, files, { filesDir: this.filesDir(id), checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reused: r.reused });
         writeFileSync(r.prompt, prompt);
         return r;
       });
   }
 
-  /** Takes a reviewer's result: refused, with what to fix, unless it scores every part on each of its criteria. */
+  /** Takes a reviewer's result: refused, with what to fix, unless it is complete and readable. */
   submit(id: number, agent: string, text: string): Evaluation {
     const e = this.get(id);
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
     if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
-    const ids = this.diffOf(e).files.flatMap((f) => f.parts.map((p) => p.id));
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), ids, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
+      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const missing = missingScores(result, ids, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification));
+    const missing = missingScores(result, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], (e.carried ?? []).map((c) => c.verification));
     if (missing.length) throw new LrError(`The result is not complete:\n${missing.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
     try {

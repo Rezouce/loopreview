@@ -30,7 +30,7 @@ export interface Io {
   assets?: PageAssets | null;
 }
 
-export const USAGE = `lr: evaluate a branch with agents that score each part of its code.
+export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
@@ -279,7 +279,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       if (s !== undefined && s < GOOD_SCORE && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
     const where = (f: FindingRef) =>
-      f.part ? `${f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
+      f.part || f.path ? `${f.path ?? f.part}${f.lineStart ? ` line ${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `–${f.lineEnd}` : ""}` : ""}` : "whole change";
     if (toFix.length) {
       out("\nTo fix, worst first (a next round answers each one):\n");
       for (const f of toFix) {

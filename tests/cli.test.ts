@@ -40,7 +40,7 @@ describe("lr", () => {
     expect(prepared.code).toBe(0);
     expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
     expect(prepared.out).toContain("  lr brief --acceptance ");
-    expect(prepared.out).toContain("  quality      Code quality: Is each part easy to read");
+    expect(prepared.out).toContain("  quality      Code quality: Is the changed code easy to read");
     expect(prepared.out).not.toMatch(/^ {2}job /m);
     const html = readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");
     expect(html).toContain("/*app*/");
@@ -91,18 +91,19 @@ describe("lr", () => {
     expect(existsSync(join(checkout, "src", "b.ts"))).toBe(true);
     expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
 
-    // A result that leaves parts unscored is refused, with what is missing.
+    // A result whose finding is placed nowhere is refused, with what is wrong.
     const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
-    writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "s" }], parts: [], findings: [], context: [] }));
+    const lost = { file: null, line_start: 3, line_end: 3, criterion: "bugs", score: 5, title: "Lost", detail: "It is lost.", fix: "Place it." };
+    writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [lost], context: [] }));
     const partial = await lr("submit", "1", "a2");
     expect(partial.code).toBe(1);
-    expect(partial.err).toMatch(/not complete:\n- no bugs score for P1, P2/);
+    expect(partial.err).toMatch(/not complete:\n- the bugs finding "Lost" gives lines but no file: give its file/);
 
     writeFileSync(resultFile, JSON.stringify(fakeResult(prompt, ["bugs"])));
     // A score below 10 says what keeps it from 10.
     const silent = fakeResult(prompt, ["bugs"]);
-    writeFileSync(resultFile, JSON.stringify({ ...silent, parts: silent.parts.map((p) => ({ ...p, scores: p.scores.map((s) => ({ ...s, note: "" })) })) }));
-    expect((await lr("submit", "1", "a2")).err).toContain("bugs scores below 10 without a note saying what keeps them from 10, for P1\n");
+    writeFileSync(resultFile, JSON.stringify({ ...silent, summary: silent.summary.map((s) => ({ ...s, summary: "" })) }));
+    expect((await lr("submit", "1", "a2")).err).toContain("the bugs summary scores below 10 and does not say what keeps it from 10\n");
     writeFileSync(resultFile, JSON.stringify(fakeResult(prompt, ["bugs"])));
     expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in: 2 of 3 reviewers of evaluation #1 done.");
     expect((await lr("submit", "1", "a2")).err).toContain("already handed in");
@@ -125,11 +126,11 @@ describe("lr", () => {
     const shown = await lr("show", "1");
     expect(shown.out).toContain("Evaluation #1: feature → main (done) · 3 agents (claude, opus, reasoning medium; claude, opus, reasoning max; codex, default model, default reasoning)");
     expect(shown.out).toContain("Review: 1 to fix · 0 minor\n");
-    expect(shown.out).toContain("bugs 3 · security 10\n  bugs 3: Summary of bugs.\n");
-    expect(shown.out).toContain("[No new bugs] Wrong factor (P1 line 4)\n        → Multiply by 3.\n");
+    expect(shown.out).toContain("bugs 2 · security 10\n  bugs 2: Summary of bugs.\n");
+    expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts line 4)\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
-    expect(json.scores).toEqual({ acceptance: 10, bugs: 3, security: 10 });
+    expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 10 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
     const md = (await lr("show", "1", "--markdown")).out;
     expect(md).toBe("> Double f.\n\n### Verifications\n\n- ✅ f of 2 gives 4\n");
@@ -167,8 +168,8 @@ describe("lr", () => {
     const result = fakeResult(prompt, ["bugs"]);
     writeFileSync(reviewer!.result, JSON.stringify({ ...result, context: result.context.filter((s) => s.criterion !== "bugs") }));
     expect((await lr("submit", "1", "a2")).err).toContain("no bugs score for manifest items");
-    writeFileSync(reviewer!.result, JSON.stringify({ ...result, parts: [...result.parts, result.parts[0]] }));
-    expect((await lr("submit", "1", "a2")).err).toContain("duplicate bugs scores for P1");
+    writeFileSync(reviewer!.result, JSON.stringify({ ...result, context: [...result.context, result.context[0]] }));
+    expect((await lr("submit", "1", "a2")).err).toContain("duplicate bugs scores for manifest items");
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("- note:speed: No slower.");
     const r = await lr("show", "1");

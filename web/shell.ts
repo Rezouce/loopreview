@@ -33,7 +33,7 @@ export interface Scored {
 
 /** The files with each part's score under the lens, and the file's score (its worst part). */
 export function scoreFiles(view: EvaluationView, lens: Lens): Scored[] {
-  const notes = partNotes(view.evaluation);
+  const notes = partNotes(view.evaluation, view.files.flatMap((f) => f.parts.map((p) => p.id)));
   return view.files.map((file, index) => {
     const parts = file.parts.map((part) => {
       const n = notes.get(part.id) ?? [];

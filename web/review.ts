@@ -39,7 +39,7 @@ export function pointRow(p: ReviewPoint): string {
     return `<details class="row2d" ${style}><summary class="row2">${head(p, `<span class="tag bad">fix not accepted</span>`)}</summary>
       <div class="row2b">${block("Where", p.notFixed.where)}${block("Problem", p.detail)}${block("Still", p.notFixed.note)}</div></details>`;
   if (!p.part)
-    return `<details class="row2d" ${style}><summary class="row2">${head(p, `<span class="mut">whole change</span>`)}</summary>
+    return `<details class="row2d" ${style}><summary class="row2">${head(p, `<span class="mut${p.path ? " mono" : ""}">${esc(p.path ? `${p.path}${p.lineStart ? `:${p.lineStart}${p.lineEnd && p.lineEnd !== p.lineStart ? `–${p.lineEnd}` : ""}` : ""}` : "whole change")}</span>`)}</summary>
       <div class="row2b">${block("Problem", p.detail)}${block("Fix", p.fix ?? "")}</div></details>`;
   return `<a class="row2" ${style} href="#finding/${esc(p.id)}">${head(p)}</a>`;
 }
