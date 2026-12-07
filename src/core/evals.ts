@@ -469,6 +469,9 @@ lr help manifest gives the format, with an example.`);
             if (!(err instanceof g.GitError)) throw err;
             valid = false;
           }
+          if (valid && held && held.evaluation > id) {
+            throw new LrError(`The reviewer checkout at ${r.checkout} went to evaluation #${held.evaluation}, a later round: brief that one instead.`);
+          }
           if (valid && !sameOwner(held, owner)) {
             // An earlier reviewer's: moving it detaches it, even from a branch that reviewer left it on.
             try {

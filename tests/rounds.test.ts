@@ -500,6 +500,11 @@ describe("rounds", () => {
     const fourth = round(answers(second.id), [two[0]!]);
     brief(fourth.id);
     expect(() => submit(third.id, b3!)).toThrow(new RegExp(`Your checkout went to reviewer a1 of evaluation #${fourth.id}, a later round`));
+    // Nor can lr brief give it back to that reviewer, while the later round works there.
+    writeFileSync(join(b1!.checkout, "probe.ts"), "probe\n");
+    expect(() => brief(third.id)).toThrow(new RegExp(`went to evaluation #${fourth.id}, a later round: brief that one instead`));
+    expect(existsSync(join(b1!.checkout, "probe.ts"))).toBe(true);
+    rmSync(join(b1!.checkout, "probe.ts"));
 
     // A branch deleted while its reviewers work: the checkout of one still at work stays, at the same
     // place, until it hands in; the one a round left for a later one goes.
