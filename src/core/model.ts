@@ -327,10 +327,14 @@ export interface EvaluationSpec {
   fresh?: boolean;
   /** Acceptance's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
   carried?: EvidenceRun[];
+  /** The latest earlier round whose detailed review ran: from then on, a round runs its reviewers without Acceptance. */
+  reviewedBefore?: number;
+  /** A round of Acceptance's own loop after a detailed review, which the owner asked for (lr prepare --acceptance-loop): it runs Acceptance alone. */
+  acceptanceLoop?: true;
   /**
    * Acceptance's latest result among the earlier rounds of the branch, with its screenshots
-   * copied here: what the page and lr show give while this round has no Acceptance of its own
-   * (a detailed review round). Shown only, never a point to answer.
+   * copied here: what the page and lr show give in a round of the detailed review, which runs no
+   * Acceptance of its own until its series ends. Shown only, never a point to answer.
    */
   priorAcceptance?: PriorAcceptance;
 }

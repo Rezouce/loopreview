@@ -35,7 +35,7 @@ export interface Io {
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
 
-  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--json]
+  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--acceptance-loop] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the intent, the acceptance criteria, the
       invariants, the decisions and the evidence. Then run Acceptance, which runs the evidence,
@@ -51,6 +51,8 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
         --intent       a short text kept with the evaluation, for lr list --json and the
                        reviewers' prompts; the page and lr show keep the manifest's request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
+        --acceptance-loop  a round of Acceptance's own loop after a detailed review, when
+                       Acceptance ended a series below 10: Acceptance alone, no earlier result shown
         --fresh        a new round 1, a fresh start that does not answer the previous round:
                        only when the user asks for one
 
@@ -121,6 +123,7 @@ const CHANGE_OPTIONS = {
   manifest: { type: "string" },
   "worktree-criteria": { type: "boolean" },
   fresh: { type: "boolean" },
+  "acceptance-loop": { type: "boolean" },
 } as const;
 
 /** Criterion ids; whether the evaluation has them is checked when the agents are set. */
@@ -174,13 +177,13 @@ function policyCommit(root: string, base: string): string {
   return (head && g.pickBase(root, ref, head)?.tip) || ref;
 }
 
-function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean; fresh?: boolean }): Evaluation {
+function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean; fresh?: boolean; "acceptance-loop"?: boolean }): Evaluation {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
   // The policy comes from the base commit the diff starts from, unless the user asks for the working tree's.
   const criteria = values["worktree-criteria"] ? loadCriteria(evals.root, home(io)).criteria : (tip: string) => loadCriteria(evals.root, home(io), tip, base).criteria;
-  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), fresh: values.fresh, ...readManifest(io, values.manifest) });
+  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), fresh: values.fresh, acceptanceLoop: values["acceptance-loop"], ...readManifest(io, values.manifest) });
 }
 
 const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);
@@ -300,8 +303,10 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
   }
   if (!reviewers(e).length) {
     out(
-      from
-        ? "\nNo detailed review in this round yet: the branch had one, so run its reviewers, unless this round is one of Acceptance's own loop.\n"
+      e.acceptanceLoop
+        ? "\nNo detailed review in this round: it is one of Acceptance's own loop, which runs Acceptance alone. Once the loop stops, show the result; the next round of the detailed review runs the reviewers of the last round that had them.\n"
+        : e.reviewedBefore
+        ? `\nNo detailed review in this round yet: the branch had one, so run the reviewers of the last round that had them, as they were (${lrLine("show", String(e.reviewedBefore))} ends with them: leave Acceptance's out).\n`
         : !hasAcceptance || acceptance === "done"
         ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
         : "\nNo detailed review yet: it comes after Acceptance.\n",
@@ -367,18 +372,6 @@ const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => bran
 function naming(evals: Evals, e: Evaluation, branch: string | null): string {
   if (branch && latestOf(evals, branch)?.id === e.id) return "";
   return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
-}
-
-/**
- * Whether a round of a branch that had a detailed review is one of Acceptance's own loop: the
- * previous round ran Acceptance below 10, alone or after its reviewers (at the end of a series).
- * Acceptance below 10 before its reviewers is the one the user accepted before the first detailed review.
- */
-function acceptanceLoop(evals: Evals, e: Evaluation): boolean {
-  const prev = e.previous ? evals.get(e.previous) : null;
-  if (!prev || acceptanceStatus(prev) !== "done" || (overall(prev)[ACCEPTANCE] ?? 0) >= MAX_SCORE) return false;
-  const first = prev.agents.findIndex((a) => a.criteria.includes(ACCEPTANCE));
-  return !reviewers(prev).length || prev.agents.slice(0, first).some((a) => !a.criteria.includes(ACCEPTANCE));
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
@@ -533,10 +526,10 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
               (!reviewed
                 ? `, then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n${acceptanceLines(again)}` +
                   `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`
-                : (acceptanceLoop(evals, e)
-                    ? `. Acceptance scored below 10 at the end of the last series of rounds, so this round is one of its own loop: run Acceptance alone, with the same agent, until it is back to 10 or its loop stops:\n${acceptanceLines(again)}The next round of the detailed review runs`
+                : (e.acceptanceLoop
+                    ? `. This round is one of Acceptance's own loop: run Acceptance alone, with the same agent, until it is back to 10 or its loop stops:\n${acceptanceLines(again)}The next round of the detailed review runs`
                     : `. The branch had a detailed review, so this round runs`) +
-                  ` its reviewers without Acceptance: the reviewers of the last round that had them, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. When the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers; below 10, its own loop takes over.\nThis round's criteria:\n`) +
+                  ` its reviewers without Acceptance: the reviewers of the last round that had them, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. When the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers. Below 10, its own loop takes over: prepare each of its rounds with lr prepare --acceptance-loop.\nThis round's criteria:\n`) +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
           );

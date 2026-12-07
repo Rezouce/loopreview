@@ -10,10 +10,11 @@ import { item, lines, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, t
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, critName, esc, flash } from "./util.ts";
 
+type Shown = ReturnType<typeof shownAcceptance>;
+
 /** Acceptance's verdict: not run, at work, or its score with its reason on hover, and the earlier round it comes from when this one ran none. */
-function verdict(data: PageData): string {
-  if (!data.view.evaluation.criteria.some((c) => c.id === ACCEPTANCE)) return "";
-  const { e, from } = shownAcceptance(data.view.evaluation);
+function verdict({ e, from }: Shown): string {
+  if (!e.criteria.some((c) => c.id === ACCEPTANCE)) return "";
   const status = acceptanceStatus(e);
   if (status !== "done") return `<span class="st claimed">Acceptance · ${status === "none" ? "not run yet" : "at work"}</span>`;
   const score = overall(e)[ACCEPTANCE] ?? null;
@@ -35,7 +36,7 @@ function lowNote(v: ManifestView, key: string): string {
 }
 
 /** The intent: the request as it was made, why the change exists, its context; and whether the criteria cover it. The intent alone for an evaluation without a manifest. */
-function intentCard(data: PageData, v: ManifestView): string {
+function intentCard(data: PageData, v: ManifestView, shown: Shown): string {
   const e = data.view.evaluation;
   const intent = e.manifest?.intent;
   const text = intent?.request || e.intent;
@@ -43,7 +44,7 @@ function intentCard(data: PageData, v: ManifestView): string {
   const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = partScore(coverage, ALL_CRITERIA) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
-  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(data)}</div>
+  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(shown)}</div>
     ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
@@ -87,9 +88,9 @@ function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
 }
 
 /** The decisions: each choice with why, those that depart from the intent marked; Acceptance scores whether each holds. */
-function decisionsCard(data: PageData, m: Manifest, v: ManifestView): string {
+function decisionsCard(m: Manifest, v: ManifestView, shown: Shown): string {
   // A departure that rests on an agreement Acceptance could not check waits for the user: it is not scored.
-  const toConfirm = unconfirmed(shownAcceptance(data.view.evaluation).e);
+  const toConfirm = unconfirmed(shown.e);
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
@@ -140,13 +141,13 @@ function contestedCard(data: PageData): string {
 export function requestHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
-  const shown = shownAcceptance(e).e;
-  const v: ManifestView = { notes: contextNotes(shown), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
-  const status = acceptanceStatus(shown);
-  const s: RunState = { runs: acceptanceRuns(shown), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
+  const shown = shownAcceptance(e);
+  const v: ManifestView = { notes: contextNotes(shown.e), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
+  const status = acceptanceStatus(shown.e);
+  const s: RunState = { runs: acceptanceRuns(shown.e), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
   return `${pageHead(data, "request")}<main class="page">
-    ${intentCard(data, v)}
-    ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(data, m, v) + evidenceCard(m, v, s) : ""}
+    ${intentCard(data, v, shown)}
+    ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(m, v, shown) + evidenceCard(m, v, s) : ""}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}
   </main>`;

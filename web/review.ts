@@ -1,6 +1,6 @@
 import { RUNNERS, type EvalFile, type Evaluation, type FixedPoint, type OwnerResponse, type Verdict, type VerdictRef } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { minimumOf, reviewers, reviewPoints, reviewStatus, shownAcceptance, verdicts, type ReviewPoint } from "../src/core/scores.ts";
+import { minimumOf, reviewers, reviewPoints, reviewStatus, verdicts, type ReviewPoint } from "../src/core/scores.ts";
 import { placeText, pointWhere, shownInCode } from "../src/core/places.ts";
 import { pageHead } from "./shell.ts";
 import { REFUSED_TAG, badge, block, critName, esc, plural, refusedHTML, scoreVar } from "./util.ts";
@@ -81,7 +81,9 @@ const minimumsLine = (e: Evaluation) =>
 
 export function reviewHTML(e: Evaluation, st: ReviewState, fixed: FixedPoint[], files: EvalFile[]): string {
   const status = reviewStatus(e);
-  if (status === "draft" && shownAcceptance(e).from)
+  if (status === "draft" && e.acceptanceLoop)
+    return `<section class="banner k-info"><span>No review in this round: it is one of Acceptance's own loop, after a series that ended below 10. Acceptance runs alone, on the Request tab; the next round of the detailed review runs the same reviewers again.</span></section>${fixedSection(e, fixed, st)}`;
+  if (status === "draft" && e.reviewedBefore)
     return `<section class="banner k-info"><span>No review in this round yet. The branch had a detailed review: its reviewers run again on this round, without Acceptance, whose latest result is on the Request tab.</span></section>${fixedSection(e, fixed, st)}`;
   if (status === "draft")
     return `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab shows what they found.</span></section>${fixedSection(e, fixed, st)}`;

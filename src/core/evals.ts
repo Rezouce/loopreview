@@ -59,6 +59,8 @@ export interface NewEvaluation {
   manifestDir?: string;
   /** A new round 1: a fresh start that does not answer the previous round, when the user asks for one. */
   fresh?: boolean;
+  /** A round of Acceptance's own loop after a detailed review: Acceptance alone, with no earlier result shown. */
+  acceptanceLoop?: boolean;
 }
 
 /** A file attached to a manifest is refused above this size. */
@@ -219,6 +221,8 @@ export class Evals {
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const round = this.answer(head, base, manifest.manifest, input.fresh ?? false);
+    const reviewed = this.lastReviewed({ id: Number.MAX_SAFE_INTEGER, head, base, fresh: input.fresh });
+    if (input.acceptanceLoop && !reviewed) throw new LrError("--acceptance-loop is for a round after a detailed review: before the first one, every round runs Acceptance alone already.");
 
     mkdirSync(this.dir, { recursive: true });
     let id = (this.ids()[0] ?? 0) + 1;
@@ -249,7 +253,9 @@ export class Evals {
     };
     const carried = input.fresh ? [] : this.carryRuns(id, headSha, spec.manifest!, round.previous ?? null);
     if (carried.length) spec.carried = carried;
-    const prior = this.priorAcceptance(spec);
+    if (reviewed) spec.reviewedBefore = reviewed.id;
+    if (input.acceptanceLoop) spec.acceptanceLoop = true;
+    const prior = reviewed && !input.acceptanceLoop ? this.priorAcceptance(spec) : null;
     if (prior) spec.priorAcceptance = prior;
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
@@ -295,12 +301,10 @@ export class Evals {
 
   /**
    * Acceptance's latest result among the earlier rounds of the branch, for the page and lr show
-   * of a round that runs none: only once the branch had a detailed review, since the rounds of
-   * Acceptance's loop before it all run their own. Its screenshots are copied into this evaluation
-   * under new names.
+   * of a round of the detailed review, which runs none until its series ends. Its screenshots are
+   * copied into this evaluation under new names.
    */
   private priorAcceptance(spec: EvaluationSpec): PriorAcceptance | null {
-    if (!this.lastReviewed(spec)) return null;
     const last = this.earlier(spec).findLast((x) => {
       const a = acceptanceAgents(x);
       return a.length > 0 && a.every((y) => y.status === "done");

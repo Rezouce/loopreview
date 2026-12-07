@@ -338,9 +338,12 @@ Ask for another round when you want, or to iterate; you may settle a contestatio
 - The contestations line only from round 2, when there are some. One the reviewers agree with
   is closed; one they disagree with goes on to the next round, unless the user settles it.
 
-Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 The first detailed review needs no Acceptance at its end: it ran just before, at 10 or as the
-user accepted it.
+user accepted it. After a next round (step 7), unless the user asked to iterate, that round ends
+the series: run Acceptance first, as **The end of a series of rounds** says below, and show the
+result only then.
+
+Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 
 **When the user asks to iterate** ("iterate", "up to 3 rounds", "iterate until 9"): run next
 rounds (step 7) one after the other, without stopping between them, each with the same
@@ -357,8 +360,11 @@ each with its reason. Stop at the first of these:
 one round or to iterate, run Acceptance once on its last round, after its reviewers, with its
 agent (step 3): `lr brief --acceptance`, or `--agent …=acceptance`. It runs the evidence again
 after the fixes. Then show the result (this step), its score in the Acceptance column, and ask
-the user what to do next. Below 10, its own loop (step 3) takes over first, with rounds of
-Acceptance alone, until it stops; then show the result.
+the user what to do next. Below 10, its own loop (step 3) takes over first: prepare each of its
+rounds with `lr prepare --manifest <file> --acceptance-loop`, which runs Acceptance alone and
+shows no earlier result, until the loop stops; then show the result. When the user then asks for
+a round of the detailed review, prepare it without `--acceptance-loop`: it runs the reviewers
+again, even when the user accepted Acceptance below 10.
 
 When the user asks for a fresh start that does not answer the previous round,
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
@@ -369,7 +375,8 @@ closed.
 
 A next round runs when the user asks for one, or on your own while Acceptance iterates
 (step 3). In that loop, the round has Acceptance alone, and you send neither the page's link nor
-the result of step 6 between rounds: only the one-line progress, until the loop stops.
+the result of step 6 between rounds: only the one-line progress, until the loop stops. After a
+detailed review, prepare each round of that loop with `--acceptance-loop` (step 6).
 
 1. **The agents.** In Acceptance's loop (step 3), the round runs Acceptance alone, with the same
    agent. When your harness can send a new message to the previous round's Acceptance subagent
