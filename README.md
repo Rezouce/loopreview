@@ -113,7 +113,9 @@ When you ask for another round:
    `lr show` give Acceptance's latest result, from the round it ran in. You may settle a contestation of the previous round (C1, C2… on its page): refuse it, or accept it.
 2. The owner answers every point the previous round left, whatever its score: each finding (by
    its id, such as `4.a2.3`), each Acceptance item below 10, each fix the reviewers did not
-   accept, each dispute they disagreed with, each contestation you refused. It fixes the point
+   accept, each dispute they disagreed with, each contestation you refused, and each response
+   to a reviewer's point given in a round of Acceptance's own loop, where no reviewer judged
+   it. It fixes the point
    (as proposed, or another way when the proposed fix is wrong), or disputes it with a reason;
    a refused contestation must be fixed. A dispute goes on from round to round until the
    reviewers agree or you settle it.

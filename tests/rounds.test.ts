@@ -7,7 +7,7 @@ import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
 import type { Evaluation, ManifestResponse } from "../src/core/model.ts";
-import { fixedPoints } from "../src/core/rounds.ts";
+import { fixedPoints, openPoints } from "../src/core/rounds.ts";
 import { acceptanceRuns, reviewPoints, verdicts } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
 
@@ -333,7 +333,7 @@ describe("rounds", () => {
     const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"]);
     evals.submit(first.id, "a1", JSON.stringify(result));
     const responses = result.findings.map((_, i) => ({ finding: `${first.id}.a1.${i + 1}`, status: "fixed" as const, text: "Fixed." }));
-    const second = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: { ...MANIFEST, responses } });
+    const second = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], acceptanceLoop: true, createdBy: "me", manifest: { ...MANIFEST, responses } });
     const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
     const answers = ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
@@ -343,14 +343,35 @@ describe("rounds", () => {
       out = "";
       return main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
     };
-    // No reviewer of No new bugs ran in round 2: the fix given there to its finding is still to be judged, so it is answered again.
+    // Round 2 is one of Acceptance's own loop, so no reviewer ran: the fix given there to its finding is still to be judged, so it is answered again.
     expect(await prepare(answers)).toBe(1);
     expect(out).toContain(`no response to ${first.id}.a1.1 [bugs 2/10] Wrong factor`);
-    expect(out).toContain("no reviewer of its criterion ran in that round to judge your response, give it again");
+    expect(out).toContain("it was answered in a round of Acceptance's own loop, where no reviewer judged your response, give it again");
     expect(await prepare([...answers, ...responses])).toBe(0);
     expect(evals.list()[0]!.responses).toContainEqual(expect.objectContaining({ finding: `${first.id}.a1.1`, reason: "unjudged" }));
+    // Nobody judged the fix given in round 2: it is not among the points fixed.
+    expect(evals.fixed(evals.get(second.id)).map((f) => f.response.finding)).not.toContain(`${first.id}.a1.1`);
     expect(out).toContain("It answers evaluation #2.");
     expect(out).toContain("reviewers of the last round that had them, as they were (lr show 1");
+  });
+  it("close a fix whose criterion the next round no longer has, as before", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
+    review(evals, first.id);
+    const found = `${first.id}.a1.1`;
+    // The user drops No new bugs: round 2 runs another reviewer, and the fix it was given closes the point.
+    const second = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["regressions"] }], createdBy: "me", manifest: { ...MANIFEST, responses: [{ finding: found, status: "fixed", text: "Fixed." }] } });
+    review(evals, second.id);
+    const done = evals.get(second.id);
+    expect(evals.openPoints(done).map((o) => o.point.id)).not.toContain(found);
+    expect(fixedPoints([evals.get(first.id), done]).map((f) => f.response.finding)).toContain(found);
+  });
+  it("keep a refused contestation refused past a round of Acceptance's own loop", () => {
+    const point = { id: "3.a1.1", evaluation: 3, criterion: "bugs", score: 2, title: "Wrong factor", path: "", lineStart: 0, lineEnd: 0 };
+    const loop = { id: 5, agents: [], acceptanceLoop: true, responses: [{ finding: point.id, status: "fixed", text: "Fixed.", point, reason: "declined", contest: null }] } as unknown as Evaluation;
+    const [open] = openPoints(loop, { declined: [], accepted: [] });
+    expect(open).toMatchObject({ point: { id: point.id }, reason: "declined" });
   });
   it("keep Acceptance's checkout for all the rounds of a branch, with what it installed", () => {
     repo = featureRepo();

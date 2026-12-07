@@ -163,6 +163,15 @@ describe("the rounds after a detailed review", () => {
     expect(next.out).toContain("The branch had a detailed review, so this round runs its reviewers without Acceptance");
     expect(next.out).not.toContain("own loop: run Acceptance alone");
     expect(next.e).toMatchObject({ reviewedBefore: second.id, priorAcceptance: { from: second.id } });
+
+    // A fresh start forgets the detailed review: Acceptance comes first again, and no earlier result shows.
+    repo.write("m.json", JSON.stringify(MANIFEST));
+    const fresh = await prepare(evals, "--fresh");
+    expect(fresh.e.reviewedBefore).toBeUndefined();
+    expect(fresh.e.priorAcceptance).toBeUndefined();
+    expect(fresh.out).not.toContain("without Acceptance");
+    expect(requestOf(evals, fresh.e.id)).toContain("Acceptance · not run yet");
+    expect(() => evals.setAgents(fresh.e.id, [agents[0]!])).toThrow(/Acceptance comes first/);
   });
 
   it("show the evidence an earlier Acceptance did not run again, and run Acceptance's loop when the owner asks for it", async () => {
@@ -219,7 +228,7 @@ describe("the rounds after a detailed review", () => {
     expect(next.e.responses).toContainEqual(expect.objectContaining({ finding, reason: "unjudged" }));
     evals.setAgents(next.e.id, [agents[0]!]);
     const [b] = evals.brief(next.e.id, (a) => `lr submit ${next.e.id} ${a}`);
-    expect(readFileSync(b!.prompt, "utf8")).toContain("Open because: the owner answered it in a round no reviewer of its criterion ran in: judge that answer now.");
+    expect(readFileSync(b!.prompt, "utf8")).toContain("Open because: the owner answered it in a round of Acceptance's own loop, where no reviewer ran: judge that answer now.");
   });
 });
 

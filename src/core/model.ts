@@ -561,7 +561,7 @@ export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
   /** "C1", "C2"… for a dispute or another fix: the user may settle one by its number when asking for the next round. */
   contest: string | null;
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response no reviewer of its criterion was there to judge (a round of Acceptance's own loop). */
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response given in a round of Acceptance's own loop, where no reviewer was there to judge it. */
   reason: "finding" | "not_fixed" | "disagreed" | "declined" | "unjudged";
   /** What the reviewers answered to the owner's previous response, when they did not accept it. */
   objection?: string;

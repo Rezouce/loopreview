@@ -297,7 +297,8 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, reviewed: 
           out(`   ?    ${named} (to confirm by the user: no evidence that they agreed)\n`);
           continue;
         }
-        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE && !from ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+        const below = low !== undefined && low < MAX_SCORE;
+        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${below && !from ? ` [${t.item}]` : ""}${below ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
       const answered = openContests(e, true);
       if (answered.length) {
@@ -697,7 +698,6 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const path = page(io, evals, id);
         // The findings with their ids, which a next round's responses name.
         const fixed = evals.fixed(e);
-        // A round of the detailed review gives Acceptance's latest score, from the round it ran in (acceptanceFrom).
         const shown = shownAcceptance(e);
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(shown.e), acceptanceFrom: shown.from, findings: findings(e), fixed }, null, 1) + "\n");
         else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));

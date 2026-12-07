@@ -221,7 +221,7 @@ export class Evals {
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const round = this.answer(head, base, manifest.manifest, input.fresh ?? false);
-    const reviewed = this.lastReviewed({ id: Number.MAX_SAFE_INTEGER, head, base, fresh: input.fresh });
+    const reviewed = this.lastReviewed(head, base, input.fresh ?? false);
     if (input.acceptanceLoop && !reviewed) throw new LrError("--acceptance-loop is for a round after a detailed review: before the first one, every round runs Acceptance alone already.");
 
     mkdirSync(this.dir, { recursive: true });
@@ -400,7 +400,7 @@ lr help manifest gives the format, with an example.`);
   }
 
   /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh start. */
-  earlier(e: Pick<EvaluationSpec, "id" | "head" | "base" | "fresh">): Evaluation[] {
+  earlier(e: EvaluationSpec): Evaluation[] {
     if (e.fresh) return [];
     return this.history(e.head, e.base, e.id).filter((x) => x.agents.some((a) => a.status === "done" && a.result));
   }
@@ -409,8 +409,9 @@ lr help manifest gives the format, with an example.`);
    * The latest earlier round of the branch whose detailed review ran (a reviewer of it handed in),
    * since its first or fresh round: from then on, rounds run their reviewers without Acceptance.
    */
-  private lastReviewed(e: Pick<EvaluationSpec, "id" | "head" | "base" | "fresh">): Evaluation | null {
-    return this.earlier(e).findLast((x) => reviewers(x).some((a) => a.status === "done")) ?? null;
+  private lastReviewed(head: string, base: string, fresh: boolean): Evaluation | null {
+    if (fresh) return null;
+    return this.history(head, base, Number.MAX_SAFE_INTEGER).findLast((x) => reviewers(x).some((a) => a.status === "done" && a.result)) ?? null;
   }
 
   /**

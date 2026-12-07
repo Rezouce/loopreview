@@ -401,7 +401,9 @@ detailed review, prepare each round of that loop with `--acceptance-loop` (step 
      adds their details under `findings`);
    - each Acceptance item below 10, by its item (`coverage:intent`, `evidence:page`);
    - each fix its reviewers judged `not_fixed`, and each dispute they disagreed with;
-   - each contestation the user refused: it must be fixed now, not disputed again.
+   - each contestation the user refused: it must be fixed now, not disputed again;
+   - each response given in a round of Acceptance's own loop to a reviewer's point: no reviewer
+     ran there to judge it, so give it again for this round's reviewers.
 
    For each, decide whether it holds. If it does, fix it as proposed (`fixed`), or another way
    when the proposed fix is wrong (`other_fix`, saying why); commit, and verify the fix. If the
