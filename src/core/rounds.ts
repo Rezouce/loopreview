@@ -49,8 +49,9 @@ const contested = (vs: VerdictRef[]): PointStatus =>
 /**
  * Where an owner's response leaves its point, by the reviewers' verdicts (the user rules on it in
  * the next round). Acceptance scores its items again each round: its own score says whether a
- * point it made still holds. A fix the reviewers did not accept stays open; so does a
- * contestation they did not all accept, or that no reviewer judged.
+ * point it made still holds. A fix the reviewers did not accept stays open, and so does one no
+ * reviewer judged (a round of Acceptance alone, a criterion left out): it is closed only once a
+ * reviewer confirms it. So does a contestation they did not all accept, or that no reviewer judged.
  */
 function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean): { status: PointStatus; open: boolean } {
   const contestation = contests(r);
@@ -59,9 +60,9 @@ function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean): { stat
       ? stillLow
       : contestation
         ? !(vs.length && !vs.some(refuses))
-        : vs.some(refuses);
+        : !vs.length || vs.some(refuses);
   if (contestation) return { open, status: open ? contested(vs) : "contestation accepted" };
-  return { open, status: open ? "not fixed" : "fixed" };
+  return { open, status: !open ? "fixed" : vs.length ? "not fixed" : "fixed, not checked" };
 }
 
 /**
@@ -106,7 +107,7 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
 
 const objection = (vs: VerdictRef[]) => vs.map((v) => v.note).filter(Boolean).join(" ") || undefined;
 
-const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "finding", "not fixed": "not_fixed" };
+const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "finding", "not fixed": "not_fixed", "fixed, not checked": "not_checked", "contested, not checked": "not_checked" };
 
 /**
  * The contestations of a round, which the user may settle by number in the next one: the points
@@ -158,6 +159,7 @@ export function openPoints(prev: Evaluation, rulings: Rulings = NO_RULINGS, list
 const MISSING_HINT: Record<OwnerResponse["reason"], string> = {
   finding: "",
   not_fixed: ": the reviewers judged its fix insufficient",
+  not_checked: ": no reviewer judged your answer yet, give it again",
   disagreed: ": the reviewers did not agree with your dispute, answer their reason or fix it",
   declined: ": the user refused its contestation, fix it",
 };

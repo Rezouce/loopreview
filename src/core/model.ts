@@ -560,8 +560,8 @@ export interface FindingSnapshot {
 export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
   locations: Extract[];
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, or a contestation the user refused. */
-  reason: "finding" | "not_fixed" | "disagreed" | "declined";
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, an answer no reviewer judged, a dispute they disagreed with, or a contestation the user refused. */
+  reason: "finding" | "not_fixed" | "not_checked" | "disagreed" | "declined";
   /** What the reviewers answered to the owner's previous response, when they did not accept it. */
   objection?: string;
 }
@@ -630,7 +630,7 @@ export interface VerdictRef {
  * reviewer agrees); or closed in this round: fixed, a contestation the reviewers accepted, or one
  * the user accepted.
  */
-export const OPEN_STATUSES = ["new", "not fixed", "contested, reviewer disagrees", "contested, reviewer agrees", "contested, not checked"] as const;
+export const OPEN_STATUSES = ["new", "not fixed", "fixed, not checked", "contested, reviewer disagrees", "contested, reviewer agrees", "contested, not checked"] as const;
 export const CLOSED_STATUSES = ["fixed", "contestation accepted", "accepted by the user"] as const;
 export type PointStatus = (typeof OPEN_STATUSES)[number] | (typeof CLOSED_STATUSES)[number];
 

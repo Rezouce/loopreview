@@ -1,5 +1,5 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import type { Evaluation, RoundPoint } from "../src/core/model.ts";
+import type { Evaluation, Extract, RoundPoint } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { badge, esc } from "../src/core/html.ts";
@@ -17,11 +17,13 @@ const overlaps = (l: { lineStart: number; lineEnd: number }, span: Change["headL
  * whose code is all at an older commit (an earlier round's, not answered with code at this head)
  * has lines that cannot be mapped to this head: it counts for every change of its files.
  */
-const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: RoundPoint, c: Change) => {
+const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: RoundPoint, c: Change, headName: (path: string) => string) => {
+  // A change names a renamed file as the head does; a line of the base names it as the base did.
+  const named = (l: Extract) => (l.side === "base" ? headName(l.path) : l.path) === c.file;
   const code = codeOf(p);
   const now = code.filter((l) => l.commit === (l.side === "head" ? e.headSha : e.baseSha));
-  if (!now.length) return code.some((l) => l.path === c.file);
-  return now.some((l) => l.path === c.file && (c.wholeFileReason !== null || overlaps(l, l.side === "head" ? c.headLines : c.baseLines)));
+  if (!now.length) return code.some((l) => headName(l.path) === c.file);
+  return now.some((l) => named(l) && (c.wholeFileReason !== null || overlaps(l, l.side === "head" ? c.headLines : c.baseLines)));
 };
 
 const where = (c: Change) => (c.wholeFileReason ? `whole file, ${c.wholeFileReason}` : c.headLines ? `lines ${c.headLines.start}–${c.headLines.end}` : "");
@@ -50,8 +52,8 @@ interface ChunkView {
 }
 
 /** A chunk with the worst score of the open points that show its code. */
-function chunkView(split: Split, chunk: SplitChunk, depth: number, points: RoundPoint[] | null, e: Evaluation): ChunkView {
-  const scores = (points ?? []).filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c))).map((p) => p.score);
+function chunkView(split: Split, chunk: SplitChunk, depth: number, points: RoundPoint[] | null, e: Evaluation, headName: (path: string) => string): ChunkView {
+  const scores = (points ?? []).filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
   // Once the reviewers have handed in, a chunk no open point touches is clean: 10.
   const clean = !scores.length && !!points && reviewers(e).length > 0;
   return { chunk, depth, clean, worst: scores.length ? Math.min(...scores) : clean ? MAX_SCORE : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
@@ -68,6 +70,8 @@ function chunkCard({ chunk: c, depth, worst, clean, after }: ChunkView): string 
 export function splitHTML(data: PageData): string {
   const split = data.split!;
   const points = data.view.points;
+  const renamed = new Map(data.view.files.filter((f) => f.oldPath && f.oldPath !== f.path).map((f) => [f.oldPath!, f.path] as const));
+  const headName = (path: string) => renamed.get(path) ?? path;
   const chained = split.chunks.filter((c) => c.after).length;
   return `${pageHead(data, "split")}<main class="page">
     <p class="lead">The branch is split into ${plural(split.chunks.length, "pull request")}, each reviewable on its own. ${
@@ -77,7 +81,7 @@ export function splitHTML(data: PageData): string {
           ? `${chained} come after another one: each targets the branch of the one it comes after, and is merged after it.`
           : "Each one can be merged on its own, in any order."
     }</p>
-    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, points, data.view.evaluation))).join("")}
+    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, points, data.view.evaluation, headName))).join("")}
   </main>`;
 }
 

@@ -128,8 +128,9 @@ index in the list: Acceptance's points first, then the reviewers'; in each, the 
 first (the reviewers' to fix before their minor ones), lowest score first, then those closed in
 this round.
 The user names points by number; lr keeps the finding's id to link the rounds, and a point's page
-says what number it had in the previous round. Its **status**: `new`, `not fixed`, `contested`
-(with whether the reviewer agrees) while open; `fixed`, `contestation accepted` or `accepted by
+says what number it had in the previous round. Its **status**: `new`, `not fixed`, `fixed, not
+checked` (no reviewer judged the fix yet: it closes only once one confirms it), `contested` (with
+whether the reviewer agrees) while open; `fixed`, `contestation accepted` or `accepted by
 the user` once closed in this round.
 
 **Response**:

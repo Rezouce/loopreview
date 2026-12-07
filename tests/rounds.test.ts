@@ -386,9 +386,16 @@ describe("rounds", () => {
     const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
     const answers = ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
-    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses: answers }));
-    let out = "";
-    await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    const prepare = async (responses: Response[]) => {
+      repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
+      let out = "";
+      await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+      return out;
+    };
+    // No reviewer judged the fixes in the round of Acceptance alone: they stay open, answered again.
+    expect(evals.points(evals.get(second.id))!.find((p) => p.id === `${first.id}.a1.1`)).toMatchObject({ status: "fixed, not checked", open: true });
+    expect(await prepare(answers)).toContain(`no response to ${first.id}.a1.1 [bugs 2/10] Wrong factor (src/a.ts:4): no reviewer judged your answer yet, give it again`);
+    const out = await prepare([...answers, ...responses]);
     expect(out).toContain("It answers evaluation #2.");
     expect(out).toContain("reviewers of the last round that had one again, as they were (lr show 1");
   });

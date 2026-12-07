@@ -143,6 +143,7 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
 const WHY_OPEN: Record<OwnerResponse["reason"], string> = {
   finding: "a point of the previous round",
   not_fixed: "its fix was judged insufficient in the previous round",
+  not_checked: "the owner answered it, and no reviewer judged the answer yet",
   disagreed: "the owner disputed it, and the reviewers did not agree",
   declined: "the owner disputed it, and the user refused the contestation: it had to be fixed",
 };

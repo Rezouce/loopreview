@@ -243,7 +243,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   its place in the list (Acceptance's points first, so that they keep their numbers when the
   reviewers' join; in each part, open points first, the reviewers' to fix before their minor ones,
   lowest score first, then those closed in this round),
-  and a status: new, not fixed or contested (with whether the reviewer agrees) while open; fixed,
+  and a status: new, not fixed, fixed but not checked (no reviewer judged it yet) or contested
+  (with whether the reviewer agrees) while open; fixed,
   contestation accepted or accepted by the user once closed. The points to fix (scored below
   their criterion's minimum), Acceptance's open points (counted apart, as `lr show` counts them),
   the minor ones, then those closed in this round, each a row that

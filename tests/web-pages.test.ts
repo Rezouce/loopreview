@@ -411,6 +411,14 @@ describe("the Split tab", () => {
     expect(cardOf([baseSide], [change("C1", "a.ts", 30, 31, { start: 2, end: 3 })])).toBe("4");
   });
 
+  it("reads a base line of a renamed file by the name the head gives it", () => {
+    const removed = { ...pointOn(5, 2, 2), locations: [{ ...at("a.ts", 2, 2), side: "base" as const, commit: "b".repeat(40) }] };
+    const data = page({ ...split, chunks: [chunk("split/one", null, [change("C1", "b.ts", 1, 3, { start: 1, end: 3 })])] }, [removed]);
+    const renamed = { ...data, view: { ...data.view, files: [{ path: "b.ts", oldPath: "a.ts", status: "renamed", additions: 1, deletions: 1, skipped: null }] } } as PageData;
+    expect(/class="sc +tip"[^>]*>(\d+)</.exec(splitHTML(renamed))?.[1]).toBe("5");
+    expect(/class="sc +tip"[^>]*>(\d+)</.exec(splitHTML(data))?.[1]).toBeUndefined();
+  });
+
   it("counts a point by where the owner answered it and where a reviewer says it still fails, at this head", () => {
     const cardOf = (points: RoundPoint[]) => {
       const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 30, 31)])] }, points));
