@@ -758,13 +758,13 @@ export function parseResult(
     const f = x as Record<string, unknown>;
     const score = clampScore(f.score);
     const criterion = codeCriteria.find((c) => c === f.criterion);
-    const { locations, issues: placeIssues } = readLocations(f.locations, code);
-    if (!criterion || score === null || !str(f.title) || placeIssues.length)
+    const { locations, issues: locationIssues } = readLocations(f.locations, code);
+    if (!criterion || score === null || !str(f.title) || locationIssues.length)
       return [
         !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
         score === null && "its score is no number",
         !str(f.title) && "it has no title",
-        ...placeIssues,
+        ...locationIssues,
       ].filter((w): w is string => !!w);
     return { criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix), locations };
   };

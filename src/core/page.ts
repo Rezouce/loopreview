@@ -15,7 +15,7 @@ import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 import { acceptanceRuns } from "./scores.ts";
-import { pointPageHTML } from "./point-page.ts";
+import { FINDINGS_DIR, pointHref, pointPageHTML } from "./point-page.ts";
 import type { Split } from "./chunks.ts";
 import { loadSplit } from "./split.ts";
 
@@ -179,10 +179,10 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
 }
 
 /** The folder of the points' pages, next to the evaluation's page. */
-export const findingsDir = (pageFile: string) => join(dirname(pageFile), "findings");
+export const findingsDir = (pageFile: string) => join(dirname(pageFile), FINDINGS_DIR);
 
 /** A point's page, next to the evaluation's page. */
-export const pointFile = (pageFile: string, n: number) => join(findingsDir(pageFile), `${n}.html`);
+export const pointFile = (pageFile: string, n: number) => join(dirname(pageFile), pointHref(n));
 
 /** Writes the page of each point of the round, after emptying the folder: no page of a point that no longer exists is left. */
 function writePointPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
@@ -192,7 +192,7 @@ function writePointPages(pageFile: string, data: PageData, assets: PageAssets | 
   if (!points.length) return;
   mkdirSync(folder, { recursive: true });
   const ctx = { project: data.project, evaluation: data.view.evaluation, count: points.length, ...inlined(assets) };
-  for (const p of points) writeFileSync(join(folder, `${p.number}.html`), pointPageHTML(p, ctx));
+  for (const p of points) writeFileSync(pointFile(pageFile, p.number), pointPageHTML(p, ctx));
 }
 
 /** A path as a link a browser opens. */

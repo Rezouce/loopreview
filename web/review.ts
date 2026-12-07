@@ -1,4 +1,5 @@
-import { RUNNERS, type Evaluation, type RoundPoint } from "../src/core/model.ts";
+import { ACCEPTANCE, RUNNERS, type Evaluation, type RoundPoint } from "../src/core/model.ts";
+import { pointHref, statusTone } from "../src/core/point-page.ts";
 import type { PageData } from "../src/core/page.ts";
 import { contestations } from "../src/core/rounds.ts";
 import { blocks, reviewers, reviewStatus } from "../src/core/scores.ts";
@@ -20,8 +21,8 @@ export function agentsLine(e: Evaluation): string {
 
 /** A point: a row that links to its own page, with its number, score, criterion, title and status. */
 export function pointRow(p: RoundPoint): string {
-  const status = `<span class="tag ${p.open ? (p.status === "new" ? "" : "bad") : "ok"}">${esc(p.status)}</span>`;
-  return `<a class="row2" style="${scoreVar(p.score, p.minimum)}" href="findings/${p.number}.html"><span class="pn mono">${p.number}</span>${badge(p.score, "s", undefined, p.minimum)}<span class="chip">${esc(critName(p.criterion))}</span><span class="rt">${esc(p.title)}</span>${status}<span class="go" aria-hidden="true">›</span></a>`;
+  const status = `<span class="tag ${statusTone(p)}">${esc(p.status)}</span>`;
+  return `<a class="row2" style="${scoreVar(p.score, p.minimum)}" href="${pointHref(p.number)}"><span class="pn mono">${p.number}</span>${badge(p.score, "s", undefined, p.minimum)}<span class="chip">${esc(critName(p.criterion))}</span><span class="rt">${esc(p.title)}</span>${status}<span class="go" aria-hidden="true">›</span></a>`;
 }
 
 const listCard = (title: string, hint: string, list: RoundPoint[], empty = "") =>
@@ -38,7 +39,9 @@ const minimumsLine = (e: Evaluation) =>
 export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const status = reviewStatus(e);
   const list = points ?? [];
-  const open = list.filter((p) => p.open);
+  // Acceptance's points are counted apart, as lr show counts them: to fix and minor are the reviewers'.
+  const open = list.filter((p) => p.open && p.criterion !== ACCEPTANCE);
+  const acceptance = list.filter((p) => p.open && p.criterion === ACCEPTANCE);
   const toFix = open.filter((p) => blocks(e, p));
   const minor = open.filter((p) => !blocks(e, p));
   const closed = list.filter((p) => !p.open);
@@ -57,7 +60,7 @@ export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const contest = settle.length
     ? `<p class="mut hint">You may settle a contestation when you ask for the next round, by its number (${settle.map((p) => p.number).join(", ")}): refuse it (the owner fixes it) or accept it (it is closed).</p>`
     : "";
-  return `${banner}${fix}${contest}${listCard("Minor", "at or above their criterion's minimum, optional to fix", minor)}${listCard("Closed in this round", "fixed, or a contestation accepted", closed)}`;
+  return `${banner}${fix}${contest}${listCard("Acceptance", "below 10: the Request tab shows what Acceptance saw", acceptance)}${listCard("Minor", "at or above their criterion's minimum, optional to fix", minor)}${listCard("Closed in this round", "fixed, or a contestation accepted", closed)}`;
 }
 
 export function renderReview(app: HTMLElement, data: PageData) {

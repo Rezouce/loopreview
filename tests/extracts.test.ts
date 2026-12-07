@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { citedPath, extract, extractText, locationText, readLocations, whereText } from "../src/core/extracts.ts";
+import { citedPath, extract, extractText, locationText, parseLocation, readLocations, whereText } from "../src/core/extracts.ts";
 import type { Extract, Location } from "../src/core/model.ts";
 import { makeRepo, repoCode, type Repo } from "./helpers.ts";
 
@@ -107,9 +107,9 @@ describe("the locations a reviewer gives", () => {
   });
 
   it("take the side and role an owner's response sets", () => {
-    const { code } = change();
-    const { locations } = readLocations([given({ side: undefined, role: undefined })], code, { side: "head", role: "change" });
-    expect(locations[0]).toMatchObject({ side: "head", role: "change" });
+    expect(parseLocation(given({ side: undefined, role: undefined }), { side: "head", role: "change" })).toEqual({
+      location: { path: "src/a.ts", lineStart: 2, lineEnd: 3, side: "head", role: "change", note: "The new lines." },
+    });
   });
 });
 

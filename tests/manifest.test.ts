@@ -271,12 +271,11 @@ describe("validateManifest", () => {
     expect(issues([{ finding: "1.a1.1", status: "disputed", text: "No." }, { finding: "coverage:intent", status: "fixed", text: "A criterion." }])).toEqual([]);
     expect(issues([{ finding: "1.a1.1", status: "fixed", text: "Done.", locations: [{ path: "src/a.ts", line_start: 0, note: "x", side: "base" }] }])).toEqual([
       "responses[0].locations[0].side unknown field (known: path, line_start, line_end, note)",
-      "responses[0].locations[0].line_start is required: a line number of the new head, from 1",
-      "responses[0].locations[0].line_end is required: a line number of the new head, from 1",
+      "responses[0].locations[0] its line_start 0 is not a line number: give a JSON number, whole and from 1; its line_end null is not a line number: give a JSON number, whole and from 1",
     ]);
-    expect(issues([{ finding: "1.a1.1", status: "fixed", text: "Done.", locations: [{ line_start: 1, line_end: 1 }] }])).toEqual([
-      "responses[0].locations[0].path is required",
-      "responses[0].locations[0].note is required",
+    // The rules of a reviewer's locations: a note of one sentence, up to the same length.
+    expect(issues([{ finding: "1.a1.1", status: "fixed", text: "Done.", locations: [{ line_start: 1, line_end: 1, note: "x".repeat(241) }] }])).toEqual([
+      "responses[0].locations[0] its note is longer than 240 characters; it has no path",
     ]);
     const { manifest } = validateManifest({ ...ONE, responses: [{ finding: "1.a2.1", status: "disputed", text: "No.", locations: [{ path: "src/b.ts", line_start: 2, line_end: 2, note: "Per request." }] }] });
     expect(manifest!.responses[0]!.locations).toEqual([{ path: "src/b.ts", lineStart: 2, lineEnd: 2, side: "head", role: "context", note: "Per request." }]);

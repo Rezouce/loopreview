@@ -3,10 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentResult } from "../src/core/model.ts";
-import type { Evals } from "../src/core/evals.ts";
+import { Evals } from "../src/core/evals.ts";
 import type { CodeSource } from "../src/core/extracts.ts";
-import { parseDiff } from "../src/core/diff.ts";
-import * as g from "../src/core/git.ts";
 
 export interface Repo {
   dir: string;
@@ -116,12 +114,4 @@ export const MANIFEST = {
 export const NO_CODE: CodeSource = { commit: (side) => (side === "head" ? "b" : "a").repeat(40), read: () => null, diff: [] };
 
 /** The code of a repository's change from one commit to another, as lr reads a location's code. */
-export function repoCode(dir: string, baseSha: string, headSha: string, checkout?: string): CodeSource {
-  const sha = (side: "base" | "head") => (side === "base" ? baseSha : headSha);
-  return {
-    commit: sha,
-    checkout,
-    diff: parseDiff(g.diff(dir, baseSha, headSha)),
-    read: (path, side) => (g.trackedPaths(dir, sha(side)).has(path) ? g.fileAt(dir, sha(side), path) : null),
-  };
-}
+export const repoCode = (dir: string, baseSha: string, headSha: string, checkout?: string): CodeSource => new Evals(dir).code({ baseSha, headSha }, checkout);

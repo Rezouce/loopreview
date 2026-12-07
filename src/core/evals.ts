@@ -27,6 +27,8 @@ import {
   type FileDiff,
   type Manifest,
   type ManifestEvidence,
+  type RoundPoint,
+  type Rulings,
   type RunnerId,
   type EvidenceRun,
   type Side,
@@ -36,7 +38,6 @@ import { branchName, NO_RULINGS, openPoints, resolveRound, roundPoints, type Ope
 import { acceptanceRuns, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
 import type { CodeSource } from "./extracts.ts";
-import type { Rulings } from "./model.ts";
 
 export interface NewAgent {
   runner: RunnerId;
@@ -179,7 +180,7 @@ export class Evals {
   }
 
   /** The points of an evaluation's round, numbered, with their numbers in the round before (see rounds.ts); null while reviewers are at work. */
-  points(e: Evaluation): ReturnType<typeof roundPoints> {
+  points(e: Evaluation): RoundPoint[] | null {
     const prev = e.previous != null ? this.find(e.previous) : null;
     return roundPoints(e, prev ? roundPoints(prev) : null);
   }
@@ -199,7 +200,7 @@ export class Evals {
    * Where lr reads the code of a location: the files of the change's base and head, each read once,
    * and its diff for the marks. `checkout` is where a reviewer's absolute paths start.
    */
-  private code(spec: Pick<EvaluationSpec, "baseSha" | "headSha">, checkout?: string): CodeSource {
+  code(spec: Pick<EvaluationSpec, "baseSha" | "headSha">, checkout?: string): CodeSource {
     const root = this.root;
     const shaOf = (side: Side) => (side === "base" ? spec.baseSha : spec.headSha);
     const tracked = new Map<string, Set<string>>();

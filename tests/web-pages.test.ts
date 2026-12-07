@@ -84,10 +84,22 @@ describe("the Review tab", () => {
     expect(html).toContain('<span class="n m">2</span>closed');
     expect(html).toMatch(/<span class="pn mono">1<\/span>.*Point 2.*not fixed/s);
     expect(html).toMatch(/<span class="pn mono">2<\/span>.*Point 3.*contested, reviewer disagrees/s);
-    expect(html).toMatch(/Closed in this round.*Point 1.*fixed.*Point 4.*fixed/s);
+    expect(html).toMatch(/Closed in this round.*Point 1.*fixed.*Point 4.*contestation accepted/s);
     expect(html).toContain("You may settle a contestation when you ask for the next round, by its number (2, 4)");
     // A point closed in an earlier round is not shown again.
     expect(html).not.toContain("Point 9");
+  });
+
+  it("counts Acceptance's open points apart from the points to fix, as lr show does", () => {
+    const e = evaluation([{ score: 4, title: "Bad" }], {
+      agents: [
+        { id: "a0", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 6, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Missing." }] } },
+        evaluation([{ score: 4, title: "Bad" }]).agents[0]!,
+      ],
+    } as never);
+    const html = review(e);
+    expect(html).toContain('<span class="n r">1</span>to fix');
+    expect(html).toMatch(/<h2>Acceptance<\/h2>.*coverage:intent/s);
   });
 
   it("groups identical reviewers in one line", () => {
@@ -219,6 +231,19 @@ describe("the Request tab", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("shows the owner's open contestations of Acceptance's points, each linking to its point's page", () => {
+    const point = { id: "coverage:intent", evaluation: 2, criterion: "acceptance", score: 7, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", fix: "", locations: [] };
+    const contested: RoundPoint = {
+      ...point, number: 4, previous: 2, minimum: 10, status: "contested, reviewer disagrees", open: true,
+      response: { finding: point.id, status: "disputed", text: "The limit is the column's.", point, reason: "finding", locations: [] },
+      verdicts: [{ agent: "a1", verdict: "disagree", note: "Nothing says so." }],
+    };
+    const data = page(judged);
+    const html = requestHTML({ ...data, view: { ...data.view, points: [contested] } }, new Map());
+    expect(html).toMatch(/Contested by the owner.*<a class="pill k-warn" href="findings\/4\.html">Point 4<\/a>.*The limit is the column&#39;s\..*Acceptance disagrees.*Nothing says so\./s);
+    expect(requestHTML(data, new Map())).not.toContain("Contested by the owner");
+  });
 });
 
 describe("the link from a criterion to its evidence", () => {
@@ -305,7 +330,7 @@ describe("the Split tab", () => {
   const scoredBy = (first: number, second: number) => [pointOn(first, 1, 2), pointOn(second, 20, 21)];
   const page = (split: Split | null, points: RoundPoint[] | null = null): PageData => {
     const evaluation: Evaluation = {
-      id: 3, base: "main", head: "f", baseSha: "b", headSha: "h", intent: "", createdAt: new Date().toISOString(), createdBy: "me",
+      id: 3, base: "main", head: "f", baseSha: "b".repeat(40), headSha: "h".repeat(40), intent: "", createdAt: new Date().toISOString(), createdBy: "me",
       criteria: DEFAULT_CRITERIA, manifest: null, agents: [],
     };
     return {
@@ -346,6 +371,19 @@ describe("the Split tab", () => {
     const kept = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)], "https://me:s3cret@github.com/o/r/pull/7")] }));
     expect(kept).not.toContain("s3cret");
     expect(kept).toContain(">invalid address</span>");
+  });
+
+  it("reads a point's lines at this evaluation's commits, and a deleted file's points at the base", () => {
+    const cardOf = (points: RoundPoint[], changes: Change[]) => {
+      const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, changes)] }, points));
+      return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
+    };
+    const old = { ...pointOn(2, 1, 2), locations: [{ ...at("a.ts", 1, 2), commit: "o".repeat(40) }] };
+    // An earlier round's lines are at an older commit: they say nothing of this one's changes.
+    expect(cardOf([old], [change("C1", "a.ts", 1, 2)])).toBeNull();
+    const removed = { ...pointOn(3, 5, 5), locations: [{ ...at("a.ts", 5, 5), side: "base" as const, commit: "b".repeat(40) }] };
+    const deleted: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "deleted" };
+    expect(cardOf([removed], [deleted])).toBe("3");
   });
 
   it("shows the lines each change and each chunk removes", () => {

@@ -243,7 +243,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   its place in the list (open points first, lowest score first, then those closed in this round),
   and a status: new, not fixed or contested (with whether the reviewer agrees) while open; fixed,
   contestation accepted or accepted by the user once closed. The points to fix (scored below
-  their criterion's minimum), the minor ones, then those closed in this round, each a row that
+  their criterion's minimum), Acceptance's open points (counted apart, as `lr show` counts them),
+  the minor ones, then those closed in this round, each a row that
   opens the point's page. You settle a contestation by its number. The page opens on this tab
   once a review has run.
 - **The page of a point**, `findings/<n>.html` next to `index.html`: its number, score, criterion,

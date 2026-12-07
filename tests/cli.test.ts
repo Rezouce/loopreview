@@ -143,6 +143,7 @@ describe("lr", () => {
     expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 9 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
     expect(json.points[0]).toMatchObject({ number: 1, id: "1.a2.1", status: "new", open: true });
+    expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
     const table = (await lr("show", "1", "--markdown")).out;
     expect(table.startsWith("| Id | Score | Criterion | Title | Status |\n|---|---|---|---|---|\n| [1](file:///")).toBe(true);
     expect(table).toMatch(/evals\/1\/findings\/1\.html\) \| 2 \| No new bugs \| Wrong factor \| new \|/);

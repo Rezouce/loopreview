@@ -31,23 +31,30 @@ function acceptancePoints(e: Evaluation): FindingSnapshot[] {
     .map((c) => ({ id: c.item, evaluation: e.id, criterion: ACCEPTANCE, score: c.score, title: titles.get(c.item) ?? c.item, detail: c.note, fix: "", locations: [] }));
 }
 
+/** Whether a point is a contestation: the owner disputed it, or fixed it another way than proposed. */
+export const isContestation = (p: Pick<RoundPoint, "response">) => !!p.response && p.response.status !== "fixed";
+
+/** A verdict that refuses the owner's contestation: a dispute the reviewer disagrees with, or another fix it judges insufficient. */
+const refuses = (v: VerdictRef) => v.verdict === "disagree" || v.verdict === "not_fixed";
+
 const contested = (vs: VerdictRef[]): PointStatus =>
-  vs.some((v) => v.verdict === "disagree") ? "contested, reviewer disagrees" : vs.length ? "contested, reviewer agrees" : "contested, not checked";
+  vs.some(refuses) ? "contested, reviewer disagrees" : vs.length ? "contested, reviewer agrees" : "contested, not checked";
 
 /**
  * Where an owner's response leaves its point, by the reviewers' verdicts (the user rules on it in
  * the next round). Acceptance scores its items again each round: its own score says whether a
- * point it made still holds. A fix the reviewers did not accept stays open; so does a dispute
- * they did not all agree with.
+ * point it made still holds. A fix the reviewers did not accept stays open; so does a
+ * contestation they did not all accept, or that no reviewer judged.
  */
 function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean): { status: PointStatus; open: boolean } {
+  const contestation = r.status !== "fixed";
   const open =
     r.point.criterion === ACCEPTANCE
       ? stillLow
-      : r.status === "disputed"
-        ? !(vs.length && vs.every((v) => v.verdict === "agree"))
-        : vs.some((v) => v.verdict === "not_fixed");
-  if (r.status === "disputed") return { open, status: open ? contested(vs) : "contestation accepted" };
+      : contestation
+        ? !(vs.length && !vs.some(refuses))
+        : vs.some(refuses);
+  if (contestation) return { open, status: open ? contested(vs) : "contestation accepted" };
   return { open, status: open ? "not fixed" : "fixed" };
 }
 
@@ -73,7 +80,8 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
     rows.push({ id: r.finding, criterion: p.criterion, score: now?.score ?? p.score, title: p.title, detail: now?.detail ?? p.detail, fix: p.fix, ...answered(r, vs, !!now), locations: p.locations, response: r, verdicts: vs });
   }
   for (const s of e.settled ?? []) {
-    if (!s.byUser || s.evaluation !== e.previous) continue;
+    // Acceptance scores its items again: one it raised again in this round is a new point, listed once.
+    if (!s.byUser || s.evaluation !== e.previous || rows.some((p) => p.id === s.response.point.id)) continue;
     const p = s.response.point;
     rows.push({ id: p.id, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: p.fix, status: "accepted by the user", open: false, locations: p.locations, response: s.response, verdicts: [] });
   }
@@ -91,7 +99,7 @@ const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "fi
  * answered by a dispute or another fix, whether the reviewers agreed or not, but those the user
  * already accepted.
  */
-export const contestations = (list: RoundPoint[]) => list.filter((p) => p.response && p.response.status !== "fixed" && p.status !== "accepted by the user");
+export const contestations = (list: RoundPoint[]) => list.filter((p) => isContestation(p) && p.status !== "accepted by the user");
 
 /** The user's rulings on the previous round's contestations, by number, as the points' ids. */
 export function rulingsOf(prev: Evaluation, list: RoundPoint[], m: Pick<Manifest, "declined" | "accepted">): Rulings {

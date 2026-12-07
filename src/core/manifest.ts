@@ -25,6 +25,7 @@ import type {
   ResponseStatus,
 } from "./model.ts";
 import { ACCEPTANCE_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
+import { parseLocation } from "./extracts.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
@@ -184,24 +185,16 @@ const LOCATION_FIELDS = ["path", "line_start", "line_end", "note"];
  * backs a dispute. lr reads their code at the head when it prepares the round.
  */
 function readResponseLocations(r: Reader, o: Obj, path: string, status: ResponseStatus): Location[] {
-  return r.list(o, "locations", `${path}.locations`, Infinity).map((x, j) => {
+  return r.list(o, "locations", `${path}.locations`, Infinity).flatMap((x, j) => {
     const at = `${path}.locations[${j}]`;
     r.known(x, at, LOCATION_FIELDS);
-    const line = (key: string) => {
-      const v = x[key];
-      if (typeof v === "number" && Number.isInteger(v) && v > 0) return v;
-      r.fail(`${at}.${key}`, "is required: a line number of the new head, from 1");
-      return 1;
-    };
-    const [start, end] = [line("line_start"), line("line_end")];
-    return {
-      path: r.str(x, "path", at, { required: true, max: 500 }),
-      lineStart: Math.min(start, end),
-      lineEnd: Math.max(start, end),
-      side: "head",
-      role: status === "disputed" ? "context" : "change",
-      note: r.str(x, "note", at, { required: true, max: LINE_MAX }),
-    };
+    // The rules of a reviewer's locations, at the new head, the role set by the answer.
+    const read = parseLocation(x, { side: "head", role: status === "disputed" ? "context" : "change" });
+    if (read.issues) {
+      r.fail(at, read.issues.join("; "));
+      return [];
+    }
+    return [read.location];
   });
 }
 

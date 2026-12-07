@@ -139,8 +139,9 @@ point's criterion gives it a verdict: fixed or not_fixed, agree or disagree.
 
 **Contestation**:
 A response that disputes the problem or the proposed fix (`disputed` or `other_fix`): contested
-is a status of its point, which keeps its number. The reviewers agree, and it is closed for good;
-or they disagree, and the owner answers again in the next round, until they agree. The user may
+is a status of its point, which keeps its number. The reviewers agree with the dispute or accept
+the other fix, and it is closed for good; or they do not, or no reviewer judged it, and the owner
+answers again in the next round. The user may
 settle one by its number when asking for the next round: refused, the owner fixes the point;
 accepted, it is closed.
 _Avoid_: objection, appeal, C1

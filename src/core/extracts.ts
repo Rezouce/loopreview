@@ -45,6 +45,9 @@ export const fileLines = (text: string): string[] => {
   return lines;
 };
 
+/** The head line after a hunk's last line: a hunk of removals only sits after its new start. */
+const lineAfter = (h: FileDiff["hunks"][number]) => (h.newCount ? h.newStart + h.newCount : h.newStart + 1);
+
 /** The lines the change removed from a file, by the head line that follows them. */
 function removedBefore(f: FileDiff): Map<number, DiffLine[]> {
   const res = new Map<number, DiffLine[]>();
@@ -57,8 +60,7 @@ function removedBefore(f: FileDiff): Map<number, DiffLine[]> {
         pending = [];
       }
     }
-    // A hunk of removals only sits after its new start; others end before the line after their last one.
-    if (pending.length) res.set(h.newCount ? h.newStart + h.newCount : h.newStart + 1, pending);
+    if (pending.length) res.set(lineAfter(h), pending);
   }
   return res;
 }
@@ -103,10 +105,31 @@ export interface LocationRules {
 }
 
 /**
- * The locations given as JSON (`path`, `line_start`, `line_end`, `side`, `role`, `note`), each with
- * its code, or all that keeps lr from reading them, at once.
+ * A location given as JSON (`path`, `line_start`, `line_end`, `side`, `role`, `note`), its path as
+ * written, or all that is wrong with its fields, at once. Reviewers' and owners' locations are
+ * read by these same rules.
  */
-export function readLocations(raw: unknown, src: CodeSource, rules: LocationRules = {}): { locations: Extract[]; issues: string[] } {
+export function parseLocation(o: Record<string, unknown>, rules: LocationRules = {}): { location: Location; issues?: undefined } | { issues: string[] } {
+  const own: string[] = [];
+  const first = asLineNumber(o.line_start);
+  const last = asLineNumber(o.line_end);
+  for (const k of ["line_start", "line_end"] as const)
+    if (asLineNumber(o[k]) === null) own.push(`its ${k} ${JSON.stringify(o[k] ?? null)} is not a line number: give a JSON number, whole and from 1`);
+  const side = rules.side ?? SIDES.find((s) => s === o.side);
+  if (!side) own.push(`its side ${JSON.stringify(o.side ?? null)} is neither head nor base`);
+  const role = rules.role ?? LOCATION_ROLES.find((r) => r === o.role);
+  if (!role) own.push(`its role ${JSON.stringify(o.role ?? null)} is none of ${LOCATION_ROLES.join(", ")}`);
+  const note = typeof o.note === "string" ? o.note.trim() : "";
+  if (!note) own.push("it has no note: say in one sentence why this place is shown");
+  if (note.length > LOCATION_NOTE_MAX) own.push(`its note is longer than ${LOCATION_NOTE_MAX} characters`);
+  const given = typeof o.path === "string" && o.path.trim() ? o.path : null;
+  if (!given) own.push("it has no path");
+  if (own.length || !given || first === null || last === null || !side || !role) return { issues: own };
+  return { location: { path: given, lineStart: Math.min(first, last), lineEnd: Math.max(first, last), side, role, note } };
+}
+
+/** The locations given as JSON, each with its code, or all that keeps lr from reading them, at once. */
+export function readLocations(raw: unknown, src: CodeSource): { locations: Extract[]; issues: string[] } {
   if (raw === undefined || raw === null) return { locations: [], issues: [] };
   if (!Array.isArray(raw)) return { locations: [], issues: ["its locations are no list"] };
   const locations: Extract[] = [];
@@ -114,24 +137,10 @@ export function readLocations(raw: unknown, src: CodeSource, rules: LocationRule
   raw.forEach((x, i) => {
     const at = `location ${i + 1}`;
     if (!x || typeof x !== "object") return void issues.push(`${at} is no object`);
-    const o = x as Record<string, unknown>;
-    const own: string[] = [];
-    const first = asLineNumber(o.line_start);
-    const last = asLineNumber(o.line_end);
-    for (const k of ["line_start", "line_end"] as const)
-      if (asLineNumber(o[k]) === null) own.push(`its ${k} ${JSON.stringify(o[k] ?? null)} is not a line number: give a JSON number, whole and from 1`);
-    const side = rules.side ?? SIDES.find((s) => s === o.side);
-    if (!side) own.push(`its side ${JSON.stringify(o.side ?? null)} is neither head nor base`);
-    const role = rules.role ?? LOCATION_ROLES.find((r) => r === o.role);
-    if (!role) own.push(`its role ${JSON.stringify(o.role ?? null)} is none of ${LOCATION_ROLES.join(", ")}`);
-    const note = typeof o.note === "string" ? o.note.trim() : "";
-    if (!note) own.push("it has no note: say in one sentence why this place is shown");
-    if (note.length > LOCATION_NOTE_MAX) own.push(`its note is longer than ${LOCATION_NOTE_MAX} characters`);
-    const given = typeof o.path === "string" && o.path.trim() ? o.path : null;
-    if (!given) own.push("it has no path");
-    if (own.length || !given || first === null || last === null || !side || !role) return void issues.push(`${at}: ${own.join("; ")}`);
-    const loc: Location = { path: citedPath(given, side, src), lineStart: Math.min(first, last), lineEnd: Math.max(first, last), side, role, note };
-    const read = extract(loc, src);
+    const parsed = parseLocation(x as Record<string, unknown>);
+    if (parsed.issues) return void issues.push(`${at}: ${parsed.issues.join("; ")}`);
+    const loc = parsed.location;
+    const read = extract({ ...loc, path: citedPath(loc.path, loc.side, src) }, src);
     if (typeof read === "string") issues.push(`${at}: ${read}`);
     else locations.push(read);
   });

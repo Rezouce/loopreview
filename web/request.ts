@@ -5,6 +5,7 @@ import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
+import { pointHref } from "../src/core/point-page.ts";
 import { acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall } from "../src/core/scores.ts";
 import { item, lines, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
@@ -126,7 +127,7 @@ function contestedCard(data: PageData): string {
   const contest = (p: (typeof list)[number]) => {
     const vs = p.verdicts ?? [];
     const answer = vs.length ? vs.map((x) => `<div class="crow"><span class="lk">Acceptance ${VERDICT[x.verdict]}</span><div>${rich(x.note)}</div></div>`).join("") : `<div class="crow"><span class="lk">Acceptance</span><div class="mut">not checked yet</div></div>`;
-    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="findings/${p.number}.html">Point ${p.number}</a><b>${rich(p.title)}</b></div>
+    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${pointHref(p.number)}">Point ${p.number}</a><b>${rich(p.title)}</b></div>
       ${row("Point", p.detail)}
       ${row("The owner", p.response!.text)}${answer}</div>`;
   };

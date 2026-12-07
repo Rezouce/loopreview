@@ -1,13 +1,11 @@
 import type { Criterion } from "../src/core/model.ts";
-import { scoreHue } from "../src/core/scores.ts";
+export { badge, esc, scoreVar } from "../src/core/html.ts";
 
 /** The names of the page's criteria: a page shows one evaluation, whose criteria are set once as it loads. */
 const names = new Map<string, string>();
 export const useCriteria = (list: Criterion[]) => list.forEach((c) => names.set(c.id, c.name));
 export const critName = (id: string) => names.get(id) ?? id;
 
-export const esc = (s: unknown) =>
-  String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 /**
  * Flashes the element the reader was taken to (the .flash animation). A second jump to it before
@@ -33,11 +31,6 @@ export function ago(isoDate: string): string {
 
 
 /** The CSS variable that colours an element by score; grey when not scored. A point passes its criterion's minimum as `good`. */
-export const scoreVar = (score: number | null, good?: number) => (score === null ? "--h:0;--sat:0%" : `--h:${Math.round(scoreHue(score, good))}`);
-
-/** A score in its colour; `tip`, shown on hover, says why. Without one, hovering shows nothing: the score is already in sight. */
-export const badge = (score: number | null, extra = "", tip?: string, good?: number) =>
-  `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score, good)}"${tip || score === null ? ` title="${esc(tip ?? "Not scored yet")}"` : ""}>${score === null ? "–" : score}</span>`;
 
 export function topbar(crumbs: string[]): string {
   return `<header class="top"><a class="brand" href="#/"><span class="logo"></span>LoopReview</a>${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</header>`;

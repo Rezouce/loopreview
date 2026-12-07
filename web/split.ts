@@ -1,12 +1,20 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import type { RoundPoint } from "../src/core/model.ts";
+import type { Evaluation, RoundPoint } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { badge, esc, plural } from "./util.ts";
 
-/** Whether a point shows code of a change: a line of the head it covers, or its file for a change of a whole file. */
-const touches = (p: RoundPoint, c: Change) =>
-  p.locations.some((l) => l.side === "head" && l.path === c.file && (!c.headLines || (l.lineStart <= c.headLines.end && l.lineEnd >= c.headLines.start)));
+/**
+ * Whether a point shows code of a change, read at this evaluation's commits (a point answered from
+ * an earlier round has its lines at an older commit): a line of the head it covers, or its file
+ * for a change of a whole file, at the head or, for a file the change deletes, at the base.
+ */
+const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: RoundPoint, c: Change) =>
+  p.locations.some((l) => {
+    if (l.path !== c.file || l.commit !== (l.side === "head" ? e.headSha : e.baseSha)) return false;
+    if (!c.headLines) return true;
+    return l.side === "head" && l.lineStart <= c.headLines.end && l.lineEnd >= c.headLines.start;
+  });
 
 const where = (c: Change) => (c.wholeFileReason ? `whole file, ${c.wholeFileReason}` : c.headLines ? `lines ${c.headLines.start}–${c.headLines.end}` : "");
 
@@ -32,8 +40,8 @@ interface ChunkView {
 }
 
 /** A chunk with the worst score of the open points that show its code. */
-function chunkView(split: Split, chunk: SplitChunk, depth: number, points: RoundPoint[]): ChunkView {
-  const scores = points.filter((p) => p.open && chunk.changes.some((c) => touches(p, c))).map((p) => p.score);
+function chunkView(split: Split, chunk: SplitChunk, depth: number, points: RoundPoint[], e: Evaluation): ChunkView {
+  const scores = points.filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c))).map((p) => p.score);
   return { chunk, depth, worst: scores.length ? Math.min(...scores) : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
 }
 
@@ -56,7 +64,7 @@ export function splitHTML(data: PageData): string {
           ? `${chained} come after another one: each targets the branch of the one it comes after, and is merged after it.`
           : "Each one can be merged on its own, in any order."
     }</p>
-    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, points))).join("")}
+    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, points, data.view.evaluation))).join("")}
   </main>`;
 }
 

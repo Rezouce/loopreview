@@ -196,11 +196,14 @@ describe("rounds", () => {
     expect(evals.points(evals.get(second.id))!.map((p) => [p.number, p.id, p.status])).toEqual([
       [1, `${second.id}.a2.1`, "new"],
       [2, found, "contested, reviewer disagrees"],
-      [3, "coverage:intent", "not fixed"],
+      [3, "coverage:intent", "contested, reviewer disagrees"],
       [4, "acceptance_criterion:doubles", "not fixed"],
       [5, "evidence:doubles", "contested, reviewer disagrees"],
     ]);
-    expect(await show(repo.dir, second.id)).toContain("by number: 2, 3, 5.");
+    const shown = await show(repo.dir, second.id);
+    expect(shown).toContain("by number: 2, 3, 5.");
+    // A point to fix shows what the reviewers still say of the owner's answer.
+    expect(shown).toContain(`· contested, reviewer disagrees · ${found}\n        Judged point 1.\n`);
 
     // A disagreement is not closed: the owner answers it again, and sees what the reviewer answered.
     expect(() => round([fix(`${second.id}.a2.1`), ...acceptanceFixes()])).toThrow(/no response to 1\.a2\.1 .*: the reviewers did not agree with your dispute, answer their reason or fix it/);
@@ -224,7 +227,7 @@ describe("rounds", () => {
     expect(third3.map((p) => [p.number, p.id, p.status])).toEqual([
       [1, `${third.id}.a2.1`, "new"],
       [2, found, "contested, reviewer disagrees"],
-      [3, "coverage:intent", "not fixed"],
+      [3, "coverage:intent", "contested, reviewer agrees"],
       [4, "acceptance_criterion:doubles", "not fixed"],
       [5, "evidence:doubles", "contested, reviewer disagrees"],
       [6, `${second.id}.a2.1`, "fixed"],

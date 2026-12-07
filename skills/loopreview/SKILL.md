@@ -122,7 +122,8 @@ Acceptance is LoopReview's own check, apart from the criteria, and always first.
 whether the acceptance criteria cover the intent and whether each decision holds, and runs each
 evidence item, saving what it saw (its output, its screenshots) for the page, to score each
 criterion and invariant from it. It does not judge
-the code: no part of it, no finding on the Review tab. Its verdict is on the Request tab.
+the code: it raises no finding. Its verdict is on the Request tab; its items below 10 are points
+too, listed apart on the Review tab and not counted among the points to fix.
 
 **Its agent**, in this order:
 

@@ -5,7 +5,7 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { branchName, contestations } from "../core/rounds.ts";
+import { branchName, contestations, isContestation } from "../core/rounds.ts";
 import { whereText } from "../core/extracts.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type RoundPoint, type RunnerId } from "../core/model.ts";
 import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
@@ -259,12 +259,13 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
   const notes = contextNotes(e);
   const numbered = new Map((points ?? []).map((p) => [p.id, p] as const));
-  /** A point in a line: its score, number, criterion, title, where it is, status and id; then its fix, or what the reviewers still say of the owner's answer. */
-  const pointLines = (p: RoundPoint, withFix: boolean) => {
+  const pointLine = (p: RoundPoint) =>
     out(`${bar(p.score)}/10  ${`${p.number}.`.padEnd(4)} [${name(p.criterion)}] ${p.title} (${whereText(p.locations, p.criterion === ACCEPTANCE)}) · ${p.status} · ${p.id}\n`);
+  /** What the owner does next for a point to fix: answer what the reviewers still say of the previous answer, else apply the fix. */
+  const nextStepLine = (p: RoundPoint) => {
     const said = (p.verdicts ?? []).filter((v) => v.verdict === "not_fixed" || v.verdict === "disagree").map((v) => v.note).filter(Boolean).join(" ");
-    if (withFix && said) out(`        ${said}\n`);
-    else if (withFix && p.fix) out(`        → ${p.fix}\n`);
+    if (said) out(`        ${said}\n`);
+    else if (p.fix) out(`        → ${p.fix}\n`);
   };
   const acceptance = acceptanceStatus(e);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
@@ -308,7 +309,7 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
     const open = points.filter((p) => p.open && p.criterion !== ACCEPTANCE);
     const toFix = open.filter((p) => blocks(e, p));
     const minor = open.filter((p) => !blocks(e, p));
-    const contested = open.filter((p) => p.status.startsWith("contested"));
+    const contested = open.filter(isContestation);
     out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
     const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
     out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
@@ -319,17 +320,20 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
     }
     if (toFix.length) {
       out("\nTo fix, below their criterion's minimum, worst first (a next round answers each one):\n");
-      for (const p of toFix) pointLines(p, true);
+      for (const p of toFix) {
+        pointLine(p);
+        nextStepLine(p);
+      }
     }
     if (minor.length) {
       out("\nMinor, at or above their criterion's minimum (a next round answers them too; fixing them is optional):\n");
-      for (const p of minor) pointLines(p, false);
+      for (const p of minor) pointLine(p);
     }
   }
   const closed = (points ?? []).filter((p) => !p.open);
   if (closed.length) {
     out("\nClosed in this round:\n");
-    for (const p of closed) pointLines(p, false);
+    for (const p of closed) pointLine(p);
   }
   const settle = contestations(points ?? []);
   if (settle.length)
