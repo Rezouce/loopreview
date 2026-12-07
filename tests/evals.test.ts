@@ -110,10 +110,22 @@ describe("the rounds after a detailed review", () => {
     review(evals, second.id);
     expect(shownAcceptance(evals.get(second.id)).from).toBeNull();
     expect(evals.get(second.id).agents.map((a) => a.criteria)).toEqual([["bugs"], ["acceptance"]]);
+    const ended = requestHTML({ project: "p", view: evals.view(second.id), writtenAt: "", split: null }, new Map());
+    expect(ended).toMatch(/<span class="mut">Acceptance<\/span>.*10<\/span>/s);
+    expect(ended).not.toContain(`from #${first.id}`);
+    out = "";
+    await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("\nAcceptance: 10/10\n");
 
     // A fresh start is a new round 1: Acceptance comes first again, and no earlier result is shown.
     const fresh = evals.create({ base: "main", head: "feature", createdBy: "me", fresh: true, manifest: MANIFEST });
     expect(fresh.priorAcceptance).toBeUndefined();
+    const restarted = requestHTML({ project: "p", view: evals.view(fresh.id), writtenAt: "", split: null }, new Map());
+    expect(restarted).toContain("Acceptance · not run yet");
+    expect(restarted).not.toContain("from #");
+    out = "";
+    await main(["show", String(fresh.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain("Acceptance: not run yet. Run it first");
     expect(() => evals.setAgents(fresh.id, [agents[0]!])).toThrow(/Acceptance comes first/);
   });
 });
