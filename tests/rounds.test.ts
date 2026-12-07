@@ -302,7 +302,7 @@ describe("rounds", () => {
     let out = "";
     const code = await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
     expect(out).toContain("It answers evaluation #1.");
-    expect(out).toContain("this round runs its reviewers without Acceptance: run the reviewers of the last round that had them again, as they were (lr show 1");
+    expect(out).toContain("this round runs its reviewers without Acceptance: the reviewers of the last round that had them, as they were (lr show 1");
     expect(out).toContain("When the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round");
     expect(out).not.toContain("ask for each criterion");
     expect(code).toBe(0);
@@ -341,7 +341,7 @@ describe("rounds", () => {
     let out = "";
     await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
     expect(out).toContain("It answers evaluation #2.");
-    expect(out).toContain("reviewers of the last round that had them again, as they were (lr show 1");
+    expect(out).toContain("reviewers of the last round that had them, as they were (lr show 1");
   });
   it("keep Acceptance's checkout for all the rounds of a branch, with what it installed", () => {
     repo = featureRepo();

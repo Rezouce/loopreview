@@ -18,7 +18,7 @@ function verdict(data: PageData): string {
   if (status !== "done") return `<span class="st claimed">Acceptance · ${status === "none" ? "not run yet" : "at work"}</span>`;
   const score = overall(e)[ACCEPTANCE] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(ACCEPTANCE) ? (a.result?.summary.filter((s) => s.criterion === ACCEPTANCE) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
-  const earlier = from ? `<span class="mut" title="This round runs the reviewers only: Acceptance runs again when the series of rounds ends.">from #${from}</span>` : "";
+  const earlier = from ? `<span class="mut">from #${from}, an earlier round: this one has not run Acceptance</span>` : "";
   return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}${earlier}</span>`;
 }
 

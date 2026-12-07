@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { main } from "../src/cli/main.ts";
-import { overall, shownAcceptance } from "../src/core/scores.ts";
+import { acceptanceRuns, overall, shownAcceptance } from "../src/core/scores.ts";
 import { requestHTML } from "../web/request.ts";
+import { reviewHTML, type ReviewState } from "../web/review.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -73,60 +74,100 @@ describe("the rounds after a detailed review", () => {
   it("run the reviewers without Acceptance, show its latest result, and run it once when the series ends", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const first = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
-    evals.setAgents(first.id, [{ runner: "claude", criteria: ["acceptance"] }]);
-    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
-    mkdirSync(join(r!.checkout, ".lr-runs"));
-    writeFileSync(join(r!.checkout, ".lr-runs", "shot.png"), "png");
-    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
-    evals.submit(first.id, "a1", JSON.stringify({ ...result, runs: result.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] })) }));
-    evals.setAgents(first.id, [agents[0]!]);
-    review(evals, first.id);
+    const show = async (id: number) => {
+      let out = "";
+      await main(["show", String(id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+      return out;
+    };
+    const request = (id: number) => requestHTML({ project: "p", view: evals.view(id), writtenAt: "", split: null }, new Map());
+    /** Runs Acceptance on a round with the overall score given, its runs with a screenshot. */
+    const acceptance = (id: number, score: number) => {
+      evals.setAgents(id, [{ runner: "claude", criteria: ["acceptance"] }]);
+      const [r] = evals.brief(id, (a) => `lr submit ${id} ${a}`);
+      mkdirSync(join(r!.checkout, ".lr-runs"), { recursive: true });
+      writeFileSync(join(r!.checkout, ".lr-runs", "shot.png"), "png");
+      const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+      const runs = result.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] }));
+      evals.submit(id, r!.agent, JSON.stringify({ ...result, runs, summary: [{ criterion: "acceptance", score, summary: "Verdict." }] }));
+      return result.context.map((c) => c.item);
+    };
+    const answers = (points: string[]) => points.map((finding) => ({ finding, status: "fixed", text: "Fixed." }));
 
-    // The next round answers both, and runs its reviewers without Acceptance.
-    const responses = [...result.context.map((c) => c.item), `${first.id}.a2.1`].map((finding) => ({ finding, status: "fixed", text: "Fixed." }));
-    const second = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses } });
+    // Acceptance's loop, before the first detailed review: each round runs its own Acceptance first, and shows no earlier one.
+    const first = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
+    const items = acceptance(first.id, 7);
+    const loop = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses: answers(items) } });
+    expect(loop.priorAcceptance).toBeUndefined();
+    expect(request(loop.id)).toContain("Acceptance · not run yet");
+    expect(await show(loop.id)).toContain("Acceptance: not run yet. Run it first");
+    expect(() => evals.setAgents(loop.id, [agents[0]!])).toThrow(/Acceptance comes first/);
+    acceptance(loop.id, 10);
+    evals.setAgents(loop.id, [agents[0]!]);
+    review(evals, loop.id);
+
+    // The next round runs its reviewers without Acceptance.
+    const second = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses: answers([...items, `${loop.id}.a2.1`]) } });
+    expect(reviewHTML(evals.get(second.id), {} as ReviewState, [], [])).toContain("No review in this round yet. The branch had a detailed review");
     evals.setAgents(second.id, [agents[0]!]);
     review(evals, second.id);
     expect(evals.get(second.id).agents.map((a) => a.criteria)).toEqual([["bugs"]]);
 
-    // Its page and lr show give Acceptance's latest result, from the round it ran in, with its screenshot.
-    const shot = `prior-${first.id}-a1-run-1-shot.png`;
+    // Its page and lr show give Acceptance's latest result (10, not the 7 of the first round), with its screenshot, and ask no answer to its points.
+    const shot = `prior-${loop.id}-a1-run-1-shot.png`;
     expect(readFileSync(evals.file(second.id, shot), "utf8")).toBe("png");
     const shown = shownAcceptance(evals.get(second.id));
-    expect(shown.from).toBe(first.id);
+    expect(shown.from).toBe(loop.id);
     expect(overall(shown.e).acceptance).toBe(10);
-    const html = requestHTML({ project: "p", view: evals.view(second.id), writtenAt: "", split: null }, new Map());
-    expect(html).toContain(`from #${first.id}`);
-    expect(html).toContain(shot);
+    const html = request(second.id);
+    expect(html).toContain(`from #${loop.id}, an earlier round: this one has not run Acceptance`);
+    expect(html).toContain("a1-run-1-shot.png");
     expect(html).not.toContain("not run yet");
-    let out = "";
-    await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
-    expect(out).toContain(`Acceptance: 10/10 (from evaluation #${first.id}: this round runs the reviewers only`);
+    const out = await show(second.id);
+    expect(out).toContain(`Acceptance: 10/10 (from evaluation #${loop.id}: this round has not run Acceptance; its points below need no answer)`);
     expect(out).toContain("Checked coverage intent.");
+    expect(out).not.toContain("[coverage:intent]");
 
-    // When the series ends, Acceptance runs once more, after the reviewers: its own result is shown then.
+    // When the series ends, Acceptance runs once more, after the reviewers. A round prepared while it is at work shows the one before.
     evals.setAgents(second.id, [{ runner: "claude", criteria: ["acceptance"] }]);
+    const pending = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses: answers([...items, `${loop.id}.a2.1`]) } });
+    expect(pending.priorAcceptance?.from).toBe(loop.id);
     review(evals, second.id);
     expect(shownAcceptance(evals.get(second.id)).from).toBeNull();
     expect(evals.get(second.id).agents.map((a) => a.criteria)).toEqual([["bugs"], ["acceptance"]]);
-    const ended = requestHTML({ project: "p", view: evals.view(second.id), writtenAt: "", split: null }, new Map());
-    expect(ended).toMatch(/<span class="mut">Acceptance<\/span>.*10<\/span>/s);
-    expect(ended).not.toContain(`from #${first.id}`);
-    out = "";
-    await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
-    expect(out).toContain("\nAcceptance: 10/10\n");
+    expect(request(second.id)).not.toContain(`from #${loop.id}`);
+    expect(await show(second.id)).toContain("\nAcceptance: 10/10\n");
+  });
 
-    // A fresh start is a new round 1: Acceptance comes first again, and no earlier result is shown.
-    const fresh = evals.create({ base: "main", head: "feature", createdBy: "me", fresh: true, manifest: MANIFEST });
-    expect(fresh.priorAcceptance).toBeUndefined();
-    const restarted = requestHTML({ project: "p", view: evals.view(fresh.id), writtenAt: "", split: null }, new Map());
-    expect(restarted).toContain("Acceptance · not run yet");
-    expect(restarted).not.toContain("from #");
-    out = "";
-    await main(["show", String(fresh.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
-    expect(out).toContain("Acceptance: not run yet. Run it first");
-    expect(() => evals.setAgents(fresh.id, [agents[0]!])).toThrow(/Acceptance comes first/);
+  it("show the evidence an earlier Acceptance did not run again, and hand over to Acceptance's loop below 10", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }, agents[0]!], createdBy: "me", manifest: MANIFEST });
+    review(evals, first.id);
+    const items = ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"];
+    // Same commit: the evidence that passed is carried, and the end-of-series Acceptance does not run it again.
+    const second = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses: [...items, `${first.id}.a2.1`].map((finding) => ({ finding, status: "fixed", text: "Fixed." })) } });
+    expect(second.carried?.map((c) => c.evidence)).toEqual(["doubles"]);
+    evals.setAgents(second.id, [agents[0]!]);
+    review(evals, second.id);
+    evals.setAgents(second.id, [{ runner: "claude", criteria: ["acceptance"] }]);
+    const [r] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+    expect(result.runs).toEqual([]);
+    evals.submit(second.id, r!.agent, JSON.stringify({ ...result, summary: [{ criterion: "acceptance", score: 8, summary: "Almost." }] }));
+
+    // On a new commit, the next round carries nothing itself: the evidence shows passed from the earlier Acceptance.
+    repo.write("src/c.ts", "export const c = 3;\n");
+    repo.commit("More");
+    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses: [...items, `${second.id}.a1.1`].map((finding) => ({ finding, status: "fixed", text: "Fixed." })) }));
+    let out = "";
+    expect(await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } })).toBe(0);
+    const third = evals.list()[0]!;
+    expect(third.carried).toBeUndefined();
+    const shown = shownAcceptance(third);
+    expect(shown.from).toBe(second.id);
+    expect(acceptanceRuns(shown.e).get("doubles")?.result).toBe("pass");
+    // Acceptance ended the series below 10: this round is one of its own loop.
+    expect(out).toContain("this round is one of its own loop: run Acceptance alone");
   });
 });
 

@@ -261,7 +261,6 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
     }
     out("Not agreed: the owner answers again next round, unless the user settles it in that request: refused or accepted.\n");
   };
-  // A detailed review round runs no Acceptance: the latest one of the earlier rounds is shown.
   const { e: shown, from } = shownAcceptance(e);
   const acceptance = acceptanceStatus(shown);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
@@ -271,7 +270,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
     else {
       const s = overall(shown)[ACCEPTANCE];
       const summary = criterionSummary(shown, ACCEPTANCE);
-      const earlier = from ? ` (from evaluation #${from}: this round runs the reviewers only, and Acceptance runs again when the series of rounds ends)` : "";
+      const earlier = from ? ` (from evaluation #${from}: this round has not run Acceptance; its points below need no answer)` : "";
       out(`\nAcceptance: ${s ?? "–"}/10${earlier}${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
       const runs = acceptanceRuns(shown);
       const toConfirm = unconfirmed(shown);
@@ -290,7 +289,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
           out(`   ?    ${named} (to confirm by the user: no evidence that they agreed)\n`);
           continue;
         }
-        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE && !from ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
       const answered = openContests(e, true);
       if (answered.length) {
@@ -301,7 +300,9 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
   }
   if (!reviewers(e).length) {
     out(
-      !hasAcceptance || acceptance === "done"
+      from
+        ? "\nNo detailed review in this round yet: the branch had one, so run its reviewers, unless this round is one of Acceptance's own loop.\n"
+        : !hasAcceptance || acceptance === "done"
         ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
         : "\nNo detailed review yet: it comes after Acceptance.\n",
     );
@@ -368,15 +369,16 @@ function naming(evals: Evals, e: Evaluation, branch: string | null): string {
   return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
 }
 
-/** The latest earlier round of e's chain whose detailed review ran, back to its first or fresh round. */
-function lastReviewed(evals: Evals, e: Evaluation): Evaluation | null {
-  for (let id = e.previous; id; ) {
-    const p = evals.get(id);
-    if (p.agents.some((a) => a.criteria.some((c) => c !== ACCEPTANCE))) return p;
-    if (p.fresh) return null;
-    id = p.previous;
-  }
-  return null;
+/**
+ * Whether a round of a branch that had a detailed review is one of Acceptance's own loop: the
+ * previous round ran Acceptance below 10, alone or after its reviewers (at the end of a series).
+ * Acceptance below 10 before its reviewers is the one the user accepted before the first detailed review.
+ */
+function acceptanceLoop(evals: Evals, e: Evaluation): boolean {
+  const prev = e.previous ? evals.get(e.previous) : null;
+  if (!prev || acceptanceStatus(prev) !== "done" || (overall(prev)[ACCEPTANCE] ?? 0) >= MAX_SCORE) return false;
+  const first = prev.agents.findIndex((a) => a.criteria.includes(ACCEPTANCE));
+  return !reviewers(prev).length || prev.agents.slice(0, first).some((a) => !a.criteria.includes(ACCEPTANCE));
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
@@ -511,7 +513,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
-        const reviewed = lastReviewed(evals, e);
+        const reviewed = evals.lastReviewed(e);
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
         if (heavy.length)
@@ -527,10 +529,14 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                 : e.fresh
                   ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch, with nothing to answer yet.\n") +
-              (reviewed
-                ? `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds). The branch had a detailed review, so this round runs its reviewers without Acceptance: run the reviewers of the last round that had them again, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. When the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers; below 10, its own loop takes over, with rounds of Acceptance alone (as in this round, when it is one of them):\n${acceptanceLines(again)}This round's criteria:\n`
-                : `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n${acceptanceLines(again)}` +
-                  `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
+              `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds)` +
+              (!reviewed
+                ? `, then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n${acceptanceLines(again)}` +
+                  `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`
+                : (acceptanceLoop(evals, e)
+                    ? `. Acceptance scored below 10 at the end of the last series of rounds, so this round is one of its own loop: run Acceptance alone, with the same agent, until it is back to 10 or its loop stops:\n${acceptanceLines(again)}The next round of the detailed review runs`
+                    : `. The branch had a detailed review, so this round runs`) +
+                  ` its reviewers without Acceptance: the reviewers of the last round that had them, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. When the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers; below 10, its own loop takes over.\nThis round's criteria:\n`) +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
           );

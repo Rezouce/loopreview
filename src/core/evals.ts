@@ -249,7 +249,7 @@ export class Evals {
     };
     const carried = input.fresh ? [] : this.carryRuns(id, headSha, spec.manifest!, round.previous ?? null);
     if (carried.length) spec.carried = carried;
-    const prior = input.fresh ? null : this.priorAcceptance(id, head, base);
+    const prior = this.priorAcceptance(spec);
     if (prior) spec.priorAcceptance = prior;
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
@@ -277,31 +277,36 @@ export class Evals {
       const before = prev.manifest!.evidence.find((b) => b.id === x.id);
       const run = runs.get(x.id);
       if (!before || !unchanged(before, x) || run?.result !== "pass") return [];
-      for (const name of run.media) {
-        mkdirSync(this.filesDir(id), { recursive: true });
-        copyFileSync(join(this.filesDir(previous), name), join(this.filesDir(id), name));
-      }
-      return [run];
+      return [this.copyRun(previous, id, run)];
     });
+  }
+
+  /** A run of Acceptance in another evaluation, its screenshots copied into this one, their names prefixed when given. */
+  private copyRun(from: number, to: number, run: EvidenceRun, prefix = ""): EvidenceRun {
+    return {
+      ...run,
+      media: run.media.map((name) => {
+        mkdirSync(this.filesDir(to), { recursive: true });
+        copyFileSync(join(this.filesDir(from), name), join(this.filesDir(to), prefix + name));
+        return prefix + name;
+      }),
+    };
   }
 
   /**
    * Acceptance's latest result among the earlier rounds of the branch, for the page and lr show
-   * of a round that runs none. Its screenshots are copied into this evaluation under new names.
+   * of a round that runs none: only once the branch had a detailed review, since the rounds of
+   * Acceptance's loop before it all run their own. Its screenshots are copied into this evaluation
+   * under new names.
    */
-  private priorAcceptance(id: number, head: string, base: string): PriorAcceptance | null {
-    const last = this.history(head, base, id).findLast((x) => {
+  private priorAcceptance(spec: EvaluationSpec): PriorAcceptance | null {
+    if (!this.lastReviewed(spec)) return null;
+    const last = this.earlier(spec).findLast((x) => {
       const a = acceptanceAgents(x);
       return a.length > 0 && a.every((y) => y.status === "done");
     });
     if (!last) return null;
-    const copy = (name: string) => {
-      const to = `prior-${last.id}-${name}`;
-      mkdirSync(this.filesDir(id), { recursive: true });
-      copyFileSync(join(this.filesDir(last.id), name), join(this.filesDir(id), to));
-      return to;
-    };
-    const moved = (r: EvidenceRun): EvidenceRun => ({ ...r, media: r.media.map(copy) });
+    const moved = (r: EvidenceRun): EvidenceRun => this.copyRun(last.id, spec.id, r, `prior-${last.id}-`);
     const agents = acceptanceAgents(last).map((a) => ({ ...a, result: a.result && { ...a.result, runs: a.result.runs?.map(moved) } }));
     return { from: last.id, agents, ...(last.carried?.length ? { carried: last.carried.map(moved) } : {}) };
   }
@@ -391,9 +396,17 @@ lr help manifest gives the format, with an example.`);
   }
 
   /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh start. */
-  earlier(e: EvaluationSpec): Evaluation[] {
+  earlier(e: Pick<EvaluationSpec, "id" | "head" | "base" | "fresh">): Evaluation[] {
     if (e.fresh) return [];
     return this.history(e.head, e.base, e.id).filter((x) => x.agents.some((a) => a.status === "done" && a.result));
+  }
+
+  /**
+   * The latest earlier round of the branch whose detailed review ran (a reviewer of it handed in),
+   * since its first or fresh round: from then on, rounds run their reviewers without Acceptance.
+   */
+  lastReviewed(e: Pick<EvaluationSpec, "id" | "head" | "base" | "fresh">): Evaluation | null {
+    return this.earlier(e).findLast((x) => reviewers(x).some((a) => a.status === "done")) ?? null;
   }
 
   /**
@@ -410,7 +423,7 @@ lr help manifest gives the format, with an example.`);
     if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
     if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: brief it on its own.");
     const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
-    if (!acceptance && hasAcceptance && !acceptanceAgents(e).length && !this.earlier(e).some((x) => reviewers(x).some((a) => a.status === "done")))
+    if (!acceptance && hasAcceptance && !acceptanceAgents(e).length && !this.lastReviewed(e))
       throw new LrError(`Acceptance comes first: run it (lr brief ${id} --acceptance), show the user its verdict, and run the other criteria once they say it is fine.`);
     const taken = new Set(e.agents.flatMap((a) => a.criteria));
     const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
