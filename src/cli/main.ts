@@ -5,8 +5,7 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { branchName, contestations, isContestation, refuses, sortPoints } from "../core/rounds.ts";
-import { whereText } from "../core/extracts.ts";
+import { branchName, contestations, isContestation, pointWhere, refuses, sortPoints } from "../core/rounds.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type RoundPoint, type RunnerId } from "../core/model.ts";
 import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
@@ -260,7 +259,7 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
   const notes = contextNotes(e);
   const numbered = new Map((points ?? []).map((p) => [p.id, p] as const));
   const pointLine = (p: RoundPoint) =>
-    out(`${bar(p.score)}/10  ${`${p.number}.`.padEnd(4)} [${name(p.criterion)}] ${p.title} (${whereText(p.locations, p.criterion === ACCEPTANCE)}) · ${p.status} · ${p.id}\n`);
+    out(`${bar(p.score)}/10  ${`${p.number}.`.padEnd(4)} [${name(p.criterion)}] ${p.title} (${pointWhere(p)}) · ${p.status} · ${p.id}\n`);
   /** What the owner does next for a point to fix: answer what the reviewers still say of the previous answer, else apply the fix. */
   const nextStepLine = (p: RoundPoint) => {
     const said = (p.verdicts ?? []).filter(refuses).map((v) => v.note).filter(Boolean).join(" ");
@@ -297,7 +296,6 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
           out(`${bar(low)}/10  ${named}${ran}\n`);
           continue;
         }
-        // Below 10: the point's number, the item's id and its status, then what Acceptance said.
         const point = numbered.get(t.item);
         const ref = [point && `point ${point.number}`, t.item, point && point.status !== "new" && point.status].filter(Boolean).join(", ");
         out(`${bar(low)}/10  ${named}${ran} [${ref}]\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
@@ -335,12 +333,12 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
       for (const p of minor) pointLine(p);
     }
   }
-  const closed = (points ?? []).filter((p) => !p.open);
+  const { closed } = sortPoints(e, points ?? []);
   if (closed.length) {
     out("\nClosed in this round:\n");
     for (const p of closed) pointLine(p);
   }
-  const settle = contestations(points ?? []);
+  const settle = contestations(e, points ?? []);
   if (settle.length)
     out(`\nContestations the user may settle when asking for the next round, by number: ${settle.map((p) => p.number).join(", ")}. Refused, the owner fixes it; accepted, it is closed. Not settled, the owner answers again.\n`);
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent "${agentSpec(a)}"`).join(" ")}\n`);

@@ -74,6 +74,9 @@ describe("lr split", () => {
       { start: 1, end: 6 },
       { start: 33, end: 39 },
     ]);
+    // The lines of the base each change replaces: none for an added file.
+    expect(all.find((c) => c.file === "src/parser.ts")!.baseLines).toBeNull();
+    expect(all.find((c) => c.file === "schema.sql")!.baseLines).not.toBeNull();
     const reason = (file: string) => all.find((c) => c.file === file)!.wholeFileReason;
     expect([reason("src/parser.ts"), reason("old.txt"), reason("logo.bin")]).toEqual(["added", "deleted", "binary"]);
     // A removed SQL comment starts with "---" in the diff, like a file header: it is still a removed line.

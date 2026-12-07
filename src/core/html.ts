@@ -1,6 +1,7 @@
 // The HTML helpers the evaluation page and the points' pages share: escaping, the owner's and
 // reviewers' text, and a score in its colour.
 
+import type { RoundPoint } from "./model.ts";
 import { scoreHue } from "./scores.ts";
 
 export const esc = (s: unknown) =>
@@ -17,3 +18,13 @@ export const scoreVar = (score: number | null, good?: number) => (score === null
 /** A score in its colour; `tip`, shown on hover, says why. Without one, hovering shows nothing: the score is already in sight. */
 export const badge = (score: number | null, extra = "", tip?: string, good?: number) =>
   `<span class="sc ${extra}${tip ? " tip" : ""}" style="${scoreVar(score, good)}"${tip || score === null ? ` title="${esc(tip ?? "Not scored yet")}"` : ""}>${score === null ? "–" : score}</span>`;
+
+/** The bar at the top of a page: the brand, linking to `home`, then the crumbs, which share one ellipsis on a narrow screen. */
+export const topbar = (crumbs: string[], home: string) =>
+  `<header class="top"><a class="brand" href="${home}"><span class="logo"></span>LoopReview</a><span class="crumbs">${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</span></header>`;
+
+/** The colour of a point's status, the same in the Review tab and on its page: none while new, red while open, green once closed. */
+export const statusTone = (p: Pick<RoundPoint, "open" | "status">) => (!p.open ? "ok" : p.status === "new" ? "" : "bad");
+
+/** A point's status as a tag in its colour. */
+export const statusTag = (p: Pick<RoundPoint, "open" | "status">) => `<span class="tag ${statusTone(p)}">${esc(p.status)}</span>`;

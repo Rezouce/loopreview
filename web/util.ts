@@ -28,7 +28,3 @@ export function ago(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-US", { day: "numeric", month: "short" });
 }
 
-
-export function topbar(crumbs: string[]): string {
-  return `<header class="top"><a class="brand" href="#/"><span class="logo"></span>LoopReview</a>${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</header>`;
-}

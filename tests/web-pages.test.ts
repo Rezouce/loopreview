@@ -334,8 +334,8 @@ describe("a diagram", () => {
 });
 
 describe("the Split tab", () => {
-  const change = (id: string, file: string, start: number, end: number): Change => ({
-    id, file, headLines: { start, end }, added: 1, removed: 0, wholeFileReason: null, firstChangedLine: "",
+  const change = (id: string, file: string, start: number, end: number, baseLines: Change["baseLines"] = null): Change => ({
+    id, file, headLines: { start, end }, baseLines, added: 1, removed: 0, wholeFileReason: null, firstChangedLine: "",
   });
   const chunk = (branch: string, after: string | null, changes: Change[], pullRequestUrl: string | null = null, sharedChangeIds: string[] = []): SplitChunk => ({
     branch, title: `Title of ${branch}`, after, pullRequestBase: after ?? "main", sha: "s", changes, sharedChangeIds, added: changes.length, removed: 0, pullRequestUrl,
@@ -346,10 +346,10 @@ describe("the Split tab", () => {
   });
   /** Two points: one on lines 1-2, one on lines 20-21. */
   const scoredBy = (first: number, second: number) => [pointOn(first, 1, 2), pointOn(second, 20, 21)];
-  const page = (split: Split | null, points: RoundPoint[] | null = null): PageData => {
+  const page = (split: Split | null, points: RoundPoint[] | null = null, agents: Agent[] = []): PageData => {
     const evaluation: Evaluation = {
       id: 3, base: "main", head: "f", baseSha: "b".repeat(40), headSha: "h".repeat(40), intent: "", createdAt: new Date().toISOString(), createdBy: "me",
-      criteria: DEFAULT_CRITERIA, manifest: null, agents: [],
+      criteria: DEFAULT_CRITERIA, manifest: null, agents,
     };
     return {
       project: "p", writtenAt: "", split,
@@ -396,15 +396,19 @@ describe("the Split tab", () => {
       const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, changes)] }, points));
       return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
     };
+    // An earlier round's lines are at an older commit: they cannot be mapped to this head, so the
+    // point counts for every change of its file, and for none of another file.
     const old = { ...pointOn(2, 1, 2), locations: [{ ...at("a.ts", 1, 2), commit: "o".repeat(40) }] };
-    // An earlier round's lines are at an older commit: they say nothing of this one's changes.
-    expect(cardOf([old], [change("C1", "a.ts", 1, 2)])).toBeNull();
+    expect(cardOf([old], [change("C1", "a.ts", 40, 41)])).toBe("2");
+    expect(cardOf([old], [change("C1", "b.ts", 1, 2)])).toBeNull();
     const removed = { ...pointOn(3, 5, 5), locations: [{ ...at("a.ts", 5, 5), side: "base" as const, commit: "b".repeat(40) }] };
     const deleted: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "deleted" };
     expect(cardOf([removed], [deleted])).toBe("3");
-    // A base line of a modified file is no line of the head: the change at the same numbers is not its.
+    // A base line of a modified file counts for the change that replaces it, read from its hunk's
+    // base lines, not for the change at the same numbers of the head.
     const baseSide = { ...pointOn(4, 1, 2), locations: [{ ...at("a.ts", 1, 2), side: "base" as const, commit: "b".repeat(40) }] };
-    expect(cardOf([baseSide], [change("C1", "a.ts", 1, 2)])).toBeNull();
+    expect(cardOf([baseSide], [change("C1", "a.ts", 1, 2, { start: 7, end: 9 })])).toBeNull();
+    expect(cardOf([baseSide], [change("C1", "a.ts", 30, 31, { start: 2, end: 3 })])).toBe("4");
   });
 
   it("counts a point by where the owner answered it and where a reviewer says it still fails, at this head", () => {
@@ -412,7 +416,8 @@ describe("the Split tab", () => {
       const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 30, 31)])] }, points));
       return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
     };
-    const earlier = { ...pointOn(4, 1, 2), locations: [{ ...at("a.ts", 1, 2), commit: "o".repeat(40) }] };
+    // Its code at an older commit is in a file the head renamed: alone, it touches no change here.
+    const earlier = { ...pointOn(4, 1, 2), locations: [{ ...at("old.ts", 1, 2), commit: "o".repeat(40) }] };
     expect(cardOf([earlier])).toBeNull();
     const answered = { ...earlier, response: { finding: earlier.id, status: "other_fix" as const, text: "Moved.", point: { ...earlier, evaluation: 1 }, reason: "finding" as const, locations: [{ ...at("a.ts", 30, 30), role: "change" as const }] } };
     expect(cardOf([answered])).toBe("4");
@@ -436,6 +441,14 @@ describe("the Split tab", () => {
     expect(worstOf(3, 20)).toBe("3");
     expect(worstOf(2, 19)).toBe("9");
     expect(worstOf(3, 19)).toBeNull();
+  });
+
+  it("scores 10 a chunk no open point touches once the reviewers have handed in, and nothing before", () => {
+    const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null } as unknown as Agent;
+    const head = (html: string) => html.slice(0, html.indexOf("Title of split/one"));
+    const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
+    expect(head(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toMatch(/title="No open point shows its code">10</);
+    expect(head(splitHTML(page(one, null, [reviewer])))).toMatch(/title="Not reviewed yet">–</);
   });
 
   it("leaves out of a chunk's score the points closed in the round", () => {

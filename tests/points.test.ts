@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, ACCEPTANCE_CRITERION, type Agent, type AgentResult, type Evaluation, type Extract, type FindingSnapshot, type OwnerResponse, type ResponseVerdict } from "../src/core/model.ts";
 import { contestations, openPoints, roundPoints, rulingsOf, sortPoints } from "../src/core/rounds.ts";
-import { extractHTML, FOLD_LINES, pointPageHTML, statusTone } from "../src/core/point-page.ts";
+import { extractHTML, FOLD_LINES, pointPageHTML } from "../src/core/point-page.ts";
+import { statusTone } from "../src/core/html.ts";
 import { pointsTable } from "../src/cli/main.ts";
 
 const at = (line: number, note = "Here.", commit = "b".repeat(40)): Extract => ({ path: "src/a.ts", lineStart: line, lineEnd: line, side: "head", role: "problem", note, commit, lines: [{ t: "+", o: null, n: line, text: `line ${line}` }] });
@@ -45,7 +46,7 @@ describe("the points of a round", () => {
     const e = round2({ agents: [agent(["bugs"], {})], settled: [accepted], responses: [answer(snapshot("1.a1.2"), "disputed")] });
     const list = roundPoints(e)!;
     expect(list.map((p) => [p.number, p.status])).toEqual([[1, "contested, not checked"], [2, "accepted by the user"]]);
-    expect(contestations(list).map((p) => p.number)).toEqual([1]);
+    expect(contestations(e, list).map((p) => p.number)).toEqual([1]);
     expect(() => rulingsOf(e, list, { declined: [2], accepted: [] })).toThrow(/Point 2 of evaluation #2 is no contestation the user may settle \(its contestations: 1\)/);
   });
 
@@ -70,6 +71,22 @@ describe("the sorting of a round's points", () => {
     expect(list.map((p) => [p.number, p.criterion, p.score])).toEqual([[1, "acceptance", 6], [2, "bugs", 2], [3, "bugs", 9]]);
     const sorted = sortPoints(e, list);
     expect(Object.fromEntries(Object.entries(sorted).map(([k, v]) => [k, v.map((p) => p.number)]))).toEqual({ acceptance: [1], toFix: [2], minor: [3], closed: [] });
+  });
+
+  it("numbers the reviewers' points to fix before their minor ones, whatever their scores", () => {
+    const security = agent(["security"], { findings: [{ criterion: "security", score: 9, title: "Leak", detail: "", fix: "", locations: [at(4)] }] });
+    const bugs = agent(["bugs"], { findings: [{ criterion: "bugs", score: 8, title: "Edge", detail: "", fix: "", locations: [at(5)] }] });
+    // Security 9 is below its minimum of 10: to fix, before bugs 8, at its minimum.
+    expect(roundPoints(round2({ agents: [bugs, security], previous: undefined }))!.map((p) => [p.number, p.criterion, p.score])).toEqual([[1, "security", 9], [2, "bugs", 8]]);
+  });
+
+  it("offers in a round of Acceptance alone only Acceptance's contestations to settle", () => {
+    const responses = [answer(snapshot("1.a1.1"), "disputed"), answer(snapshot("coverage:intent", "acceptance", 6), "disputed")];
+    const low = agent(["acceptance"], { context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Still missing." }] });
+    const alone = round2({ agents: [low], responses });
+    expect(contestations(alone, roundPoints(alone)!).map((p) => p.id)).toEqual(["coverage:intent"]);
+    const reviewed = round2({ agents: [low, agent(["bugs"], {})], responses });
+    expect(contestations(reviewed, roundPoints(reviewed)!).map((p) => p.id)).toEqual(["coverage:intent", "1.a1.1"]);
   });
 });
 

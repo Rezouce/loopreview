@@ -221,9 +221,9 @@ describe("validateManifest", () => {
     const issues = (what: string) => validateManifest({ ...ONE, decisions: [{ what, why: "Asked." }] }).issues.map((i) => i.message.split(".")[0]);
     expect(issues("Short text: limits, rules")).toEqual(["is a heading followed by a list: write one sentence that says what the reader sees"]);
     expect(issues("Fixes the page of #9")).toEqual(["names a number, such as #12, that the reader cannot open: say what it is"]);
-    expect(issues("Answers 9.a1.2 on P64")).toEqual(["names a finding, a part or an item by its id: say what it is"]);
-    expect(issues("Covers evidence:t and decision:d1")).toEqual(["names a finding, a part or an item by its id: say what it is"]);
-    expect(issues("Meets acceptance_criterion:c1 and invariant:i1")).toEqual(["names a finding, a part or an item by its id: say what it is"]);
+    expect(issues("Answers 9.a1.2")).toEqual(["names a finding or an item by its id: say what it is"]);
+    expect(issues("Covers evidence:t and decision:d1")).toEqual(["names a finding or an item by its id: say what it is"]);
+    expect(issues("Meets acceptance_criterion:c1 and invariant:i1")).toEqual(["names a finding or an item by its id: say what it is"]);
     expect(issues("Rewrites web/what.ts")).toEqual(["names a file: say what the reader sees, and list the files in files"]);
     expect(issues("Moves main.ts")).toEqual(["names a file: say what the reader sees, and list the files in files"]);
     // Backticks hold a command or a field as it is; before/after and Node.js are words.
@@ -233,7 +233,7 @@ describe("validateManifest", () => {
     // The criteria, the invariants and the intent's why are read by the same user.
     expect(validateManifest({ ...ONE, acceptance_criteria: [{ id: "c1", what: "Fixes #9" }] }).issues.map((i) => i.path)).toEqual(["acceptance_criteria[0].what"]);
     expect(validateManifest({ ...ONE, acceptance_criteria: [{ id: "c1", what: "It shows media:shot" }] }).issues.map((i) => `${i.path} ${i.message}`)).toEqual([
-      "acceptance_criteria[0].what names a finding, a part or an item by its id: say what it is. Write it for a user who has not seen the code",
+      "acceptance_criteria[0].what names a finding or an item by its id: say what it is. Write it for a user who has not seen the code",
     ]);
     expect(validateManifest({ ...ONE, intent: { request: "Do it.", why: "See src/a.ts" } }).issues.map((i) => i.path)).toEqual(["intent.why"]);
   });

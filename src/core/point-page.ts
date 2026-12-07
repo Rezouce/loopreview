@@ -4,8 +4,8 @@
 // neighbours and back by relative paths with no anchor: it works opened from a file:/// link.
 
 import { ACCEPTANCE, type Evaluation, type Extract, type ResponseStatus, type RoundPoint, type Verdict } from "./model.ts";
-import { lineNumber, locationText } from "./extracts.ts";
-import { badge, esc, lines } from "./html.ts";
+import { locationText } from "./extracts.ts";
+import { badge, esc, lines, statusTag, topbar } from "./html.ts";
 
 /** An extract longer than this is folded: the reader opens it. */
 export const FOLD_LINES = 30;
@@ -15,9 +15,6 @@ export const FINDINGS_DIR = "findings";
 
 /** A point's page, from the evaluation's page. */
 export const pointHref = (n: number) => `${FINDINGS_DIR}/${n}.html`;
-
-/** The colour of a point's status, the same in the Review tab and on its page: none while new, red while open, green once closed. */
-export const statusTone = (p: Pick<RoundPoint, "open" | "status">) => (!p.open ? "ok" : p.status === "new" ? "" : "bad");
 
 const block = (label: string, body: string) => (body ? `<div class="blk"><span class="k">${esc(label)}</span><div>${lines(body)}</div></div>` : "");
 
@@ -36,8 +33,7 @@ function codeRows(x: Extract): string {
 /** An extract: its role, where it is, at which commit, why it is shown, and its code, folded when long. */
 export function extractHTML(x: Extract, roles = ROLE): string {
   const head = `<div class="ext-h"><span class="pill k-info">${roles[x.role]}</span><span class="mono">${esc(locationText(x))}</span><span class="mut mono">${esc(x.commit.slice(0, 10))}</span></div>${x.note ? `<div class="ext-n">${lines(x.note)}</div>` : ""}`;
-  const shown = x.lines.filter((l) => lineNumber(l) !== null).length;
-  const code = x.lines.length > FOLD_LINES ? `<details class="ext-f"><summary>Show the ${shown} lines</summary>${codeRows(x)}</details>` : codeRows(x);
+  const code = x.lines.length > FOLD_LINES ? `<details class="ext-f"><summary>Show the ${x.lines.length} lines</summary>${codeRows(x)}</details>` : codeRows(x);
   return `<div class="ext">${head}${code}</div>`;
 }
 
@@ -80,12 +76,12 @@ export function pointPageHTML(p: RoundPoint, ctx: PointPageContext): string {
   const criterion = e.criteria.find((c) => c.id === p.criterion)?.name ?? p.criterion;
   const link = (n: number, label: string) => (n >= 1 && n <= ctx.count ? `<a class="btn sm" href="${n}.html">${label}</a>` : `<span class="btn sm" aria-disabled="true">${label}</span>`);
   const nav = `<nav class="pnav hrow" aria-label="Points">${link(p.number - 1, "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(p.number + 1, "Next →")}<span class="sp"></span><span class="mut">Point ${p.number} of ${ctx.count}</span></nav>`;
-  const status = `<span class="tag ${statusTone(p)}">${esc(p.status)}</span>`;
+  const status = statusTag(p);
   const before = p.previous !== null ? `<span class="mut">Point ${p.previous} in the previous round</span>` : "";
   const where = p.criterion === ACCEPTANCE
     ? `<section class="card"><h2>Where</h2><p class="mut">On the request: the Request tab of the <a href="../index.html">review</a> shows the item and what Acceptance saw.</p></section>`
     : extractsHTML(p.response ? "Before: where the point was" : "Where", p.locations, "No code: the point is about the change as a whole.");
-  const title = `${p.number}. ${p.title} · #${e.id} ${e.head} · ${ctx.project} · LoopReview`.replace(/[<&]/g, "");
+  const title = `${p.number}. ${p.title} · #${e.id} ${e.head} · ${ctx.project} · LoopReview`;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -96,7 +92,7 @@ export function pointPageHTML(p: RoundPoint, ctx: PointPageContext): string {
   <style>${ctx.css}</style>
 </head>
 <body>
-  <header class="top"><a class="brand" href="../index.html"><span class="logo"></span>LoopReview</a><span class="crumbs"><span class="crumb-sep">/</span>${esc(ctx.project)}<span class="crumb-sep">/</span>Evaluation #${e.id}<span class="crumb-sep">/</span>Point ${p.number}</span></header>
+  ${topbar([esc(ctx.project), `Evaluation #${e.id}`, `Point ${p.number}`], "../index.html")}
   <main class="page narrow">
     ${nav}
     <section class="card">

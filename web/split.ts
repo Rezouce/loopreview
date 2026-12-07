@@ -3,22 +3,26 @@ import type { Evaluation, RoundPoint } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { badge, esc } from "../src/core/html.ts";
+import { MAX_SCORE, reviewers } from "../src/core/scores.ts";
 import { plural } from "./util.ts";
 
 /** The code a point names: where it was found, where the owner answered it, and where a reviewer says it still fails. */
 const codeOf = (p: RoundPoint) => [...p.locations, ...(p.response?.locations ?? []), ...(p.verdicts ?? []).flatMap((v) => v.locations ?? [])];
 
+const overlaps = (l: { lineStart: number; lineEnd: number }, span: Change["headLines"]) => !!span && l.lineStart <= span.end && l.lineEnd >= span.start;
+
 /**
- * Whether a point shows code of a change, read at this evaluation's commits (a point answered from
- * an earlier round has its lines at an older commit): a line of the head it covers, or its file
- * for a change of a whole file, at the head or, for a file the change deletes, at the base.
+ * Whether a point shows code of a change. Its lines are read at this evaluation's commits: a line
+ * of the head or of the base the change covers, or its file for a change of a whole file. A point
+ * whose code is all at an older commit (an earlier round's, not answered with code at this head)
+ * has lines that cannot be mapped to this head: it counts for every change of its files.
  */
-const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: RoundPoint, c: Change) =>
-  codeOf(p).some((l) => {
-    if (l.path !== c.file || l.commit !== (l.side === "head" ? e.headSha : e.baseSha)) return false;
-    if (!c.headLines) return true;
-    return l.side === "head" && l.lineStart <= c.headLines.end && l.lineEnd >= c.headLines.start;
-  });
+const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: RoundPoint, c: Change) => {
+  const code = codeOf(p);
+  const now = code.filter((l) => l.commit === (l.side === "head" ? e.headSha : e.baseSha));
+  if (!now.length) return code.some((l) => l.path === c.file);
+  return now.some((l) => l.path === c.file && (c.wholeFileReason !== null || overlaps(l, l.side === "head" ? c.headLines : c.baseLines)));
+};
 
 const where = (c: Change) => (c.wholeFileReason ? `whole file, ${c.wholeFileReason}` : c.headLines ? `lines ${c.headLines.start}–${c.headLines.end}` : "");
 
@@ -40,25 +44,30 @@ interface ChunkView {
   chunk: SplitChunk;
   depth: number;
   worst: number | null;
+  /** Whether no open point of a finished review shows its code. */
+  clean: boolean;
   after: SplitChunk | undefined;
 }
 
 /** A chunk with the worst score of the open points that show its code. */
-function chunkView(split: Split, chunk: SplitChunk, depth: number, points: RoundPoint[], e: Evaluation): ChunkView {
-  const scores = points.filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c))).map((p) => p.score);
-  return { chunk, depth, worst: scores.length ? Math.min(...scores) : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
+function chunkView(split: Split, chunk: SplitChunk, depth: number, points: RoundPoint[] | null, e: Evaluation): ChunkView {
+  const scores = (points ?? []).filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c))).map((p) => p.score);
+  // Once the reviewers have handed in, a chunk no open point touches is clean: 10.
+  const clean = !scores.length && !!points && reviewers(e).length > 0;
+  return { chunk, depth, clean, worst: scores.length ? Math.min(...scores) : clean ? MAX_SCORE : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
 }
 
-function chunkCard({ chunk: c, depth, worst, after }: ChunkView): string {
+function chunkCard({ chunk: c, depth, worst, clean, after }: ChunkView): string {
+  const tip = clean ? "No open point shows its code" : worst === null ? "Not reviewed yet" : "The worst score of the open points on its code";
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
-    <div class="hrow wrap">${badge(worst, "", worst === null ? "No open point shows its code" : "The worst score of the open points on its code")}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
+    <div class="hrow wrap">${badge(worst, "", tip)}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
     <div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
 
 export function splitHTML(data: PageData): string {
   const split = data.split!;
-  const points = data.view.points ?? [];
+  const points = data.view.points;
   const chained = split.chunks.filter((c) => c.after).length;
   return `${pageHead(data, "split")}<main class="page">
     <p class="lead">The branch is split into ${plural(split.chunks.length, "pull request")}, each reviewable on its own. ${

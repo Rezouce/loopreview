@@ -8,7 +8,6 @@ import { diagramSVG } from "./diagram.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { critName } from "./util.ts";
 
-
 export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` : "");
 
 export interface ManifestView {

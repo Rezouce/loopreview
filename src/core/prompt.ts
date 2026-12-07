@@ -24,8 +24,8 @@ import {
   SIDES,
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
-import { extractText, readLocations, whereText, type CodeSource } from "./extracts.ts";
-import { pointLine } from "./rounds.ts";
+import { extractText, readLocations, type CodeSource } from "./extracts.ts";
+import { pointLine, pointWhere, refuses } from "./rounds.ts";
 import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -174,7 +174,7 @@ export function renderResponses(responses: OwnerResponse[]): string {
 }
 
 export const renderSettledPoints = (settled: SettledPoint[]) =>
-  settled.map(({ response: { point: p } }) => `- [${p.criterion}] ${p.title} (${whereText(p.locations, p.criterion === ACCEPTANCE)})`).join("\n");
+  settled.map(({ response: { point: p } }) => `- [${p.criterion}] ${p.title} (${pointWhere(p)})`).join("\n");
 
 export interface PromptOptions {
   /** Where the manifest's files are stored. */
@@ -669,7 +669,7 @@ export function resultIssues(
     }
     const found = r.findings.filter((x) => x.criterion === c);
     const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: responses.find((x) => x.finding === v.finding)?.point }));
-    const stillOpen = judged.filter(({ v }) => v.verdict === "not_fixed" || v.verdict === "disagree").flatMap(({ point }) => point ?? []);
+    const stillOpen = judged.filter(({ v }) => refuses(v)).flatMap(({ point }) => point ?? []);
     const problems = [...found, ...stillOpen].map((p) => p.score);
     if (problems.length && c !== ACCEPTANCE) {
       const worst = Math.min(...problems);

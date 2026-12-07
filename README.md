@@ -167,8 +167,8 @@ owner looks for the best compromise between their number, their size and how eas
    or the child's pull request shows the parent's changes again.
 
 The evaluation page of the split head gets a **Split** tab: each chunk with its pull
-request, the branch it targets, its changes (linked to the Code) and the worst score of the code
-it holds, each under the one it comes after.
+request, the branch it targets, its changes (file names as plain text) and the worst score of the
+open points on its code, each under the one it comes after.
 
 `lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
 after it, or makes chunks depend on each other in a circle, and makes no branch then. It never
@@ -241,7 +241,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 - **Review**: the round's points, once its last reviewer has handed in: the findings, Acceptance's
   items below 10 and the earlier points the owner answered in this round. Each has a plain number,
   its place in the list (Acceptance's points first, so that they keep their numbers when the
-  reviewers' join; in each part, open points first, lowest score first, then those closed in this round),
+  reviewers' join; in each part, open points first, the reviewers' to fix before their minor ones,
+  lowest score first, then those closed in this round),
   and a status: new, not fixed or contested (with whether the reviewer agrees) while open; fixed,
   contestation accepted or accepted by the user once closed. The points to fix (scored below
   their criterion's minimum), Acceptance's open points (counted apart, as `lr show` counts them),
@@ -258,7 +259,9 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   lr writes `findings/` again whole after each result.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
   changes (file names as plain text) and the worst score of the open points that show its code,
-  each under the one it comes after.
+  or 10 once the reviewers found none there, each under the one it comes after. A point's line
+  counts for the change that holds it in the head, or that replaces it in the base; a point whose
+  code is all at an earlier round's commit counts for every change of its files.
 
 ## For agents
 

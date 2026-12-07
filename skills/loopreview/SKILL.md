@@ -78,7 +78,7 @@ How to write a sentence the user understands (`lr prepare` refuses what breaks t
 - One statement with a verb, not a heading and a list after a colon.
   Not "Short text: limits in the manifest, rules for reviewers",
   but "`lr prepare` refuses a manifest title over 80 characters".
-- Nothing the user cannot open: no file names, no finding or part ids, no evaluation numbers.
+- Nothing the user cannot open: no file names, no finding ids, no evaluation numbers.
   The steps of an evidence item (`how`) may name files and commands.
 - Short: the `what` of a criterion, an invariant or a decision 100 characters, the intent's
   `why` 300, any other `why` and an `expect` 160.

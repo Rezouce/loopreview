@@ -99,7 +99,7 @@ describe("the points to fix", () => {
     expect(scoreHue(9, 7)).toBeGreaterThan(scoreHue(7, 7));
     expect(scoreHue(10, 10)).toBe(green);
     expect(scoreHue(0, 0)).toBe(50);
-    expect(roundPoints(e)!.map((p) => p.minimum)).toEqual([7, 7, 10]);
+    expect(roundPoints(e)!.map((p) => p.minimum)).toEqual([7, 10, 7]);
   });
 
   it("read the minimum the evaluation was prepared with", () => {

@@ -316,7 +316,7 @@ describe("resultIssues", () => {
       ],
     };
     expect(resultIssues(bad, ["bugs"])).toEqual([
-      "the bugs summary names a finding, a part or an item by its id: say what it is",
+      "the bugs summary names a finding or an item by its id: say what it is",
       "the bugs finding \"Total wrong in src/a.ts\" names a file: say what the reader sees, and list the files in files",
       "the fix of the bugs finding \"Total wrong in src/a.ts\" is longer than 200 characters",
       "the detail of the bugs finding \"Total wrong in src/a.ts\" has a sentence of more than 25 words (\"word word word word word word …\"): split it",

@@ -5,9 +5,12 @@
 import { ACCEPTANCE, LrError, type Evaluation, type EvaluationSpec, type Extract, type FindingSnapshot, type Manifest, type OwnerResponse, type PointStatus, type RoundPoint, type Rulings, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
 import { readAt, whereText, type CodeSource } from "./extracts.ts";
-import { acceptanceAgents, blocks, findings, minimumOf, verdicts } from "./scores.ts";
+import { acceptanceAgents, blocks, findings, minimumOf, reviewers, verdicts } from "./scores.ts";
 
-export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${whereText(p.locations, p.criterion === ACCEPTANCE)})`;
+/** Where a point is, as lr show and the prompts write it: an Acceptance point is on the request. */
+export const pointWhere = (p: Pick<FindingSnapshot, "locations" | "criterion">) => whereText(p.locations, p.criterion === ACCEPTANCE);
+
+export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${pointWhere(p)})`;
 
 export interface OpenPoint {
   point: FindingSnapshot;
@@ -64,9 +67,10 @@ function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean): { stat
 /**
  * The points of a round, numbered, once every reviewer handed in (null before): its findings and
  * Acceptance's items below 10, the earlier points the owner answered in it, and the contestations
- * the user accepted for it. Open points come first, then those closed in this round, each lowest
- * score first; a point's number is its index in that list. `previous` gives the numbers of the
- * round before.
+ * the user accepted for it. Acceptance's points come first, then the reviewers': in each, the open
+ * points (the reviewers' to fix before their minor ones), then those closed in this round, each
+ * lowest score first. A point's number is its index in that list. `previous` gives the numbers of
+ * the round before.
  */
 export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null): RoundPoint[] | null {
   if (!e.agents.length || e.agents.some((a) => a.status !== "done")) return null;
@@ -91,7 +95,12 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
   const before = new Map((previous ?? []).map((p) => [p.id, p.number] as const));
   // Acceptance's points first: Acceptance hands in before the reviewers, so its points keep the
   // numbers the user saw at its stage when the detailed review joins the round.
-  const ordered = [...rows].sort((a, b) => Number(a.criterion !== ACCEPTANCE) - Number(b.criterion !== ACCEPTANCE) || Number(b.open) - Number(a.open) || a.score - b.score);
+  // The reviewers' points to fix before their minor ones, as the Review tab lists them.
+  const rank = (p: Row) => [Number(p.criterion !== ACCEPTANCE), Number(!p.open), Number(!blocks(e, p)), p.score];
+  const ordered = [...rows].sort((a, b) => {
+    const [x, y] = [rank(a), rank(b)];
+    return x.reduce((d, v, i) => d || v - y[i]!, 0);
+  });
   return ordered.map((p, i) => ({ ...p, number: i + 1, previous: before.get(p.id) ?? null, minimum: minimumOf(e, p.criterion) }));
 }
 
@@ -102,13 +111,15 @@ const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "fi
 /**
  * The contestations of a round, which the user may settle by number in the next one: the points
  * answered by a dispute or another fix, whether the reviewers agreed or not, but those the user
- * already accepted.
+ * already accepted. A round of Acceptance alone offers only Acceptance's: the reviewers' have not
+ * been judged, and their numbers change once they are.
  */
-export const contestations = (list: RoundPoint[]) => list.filter((p) => isContestation(p) && p.status !== "accepted by the user");
+export const contestations = (e: Evaluation, list: RoundPoint[]) =>
+  list.filter((p) => isContestation(p) && p.status !== "accepted by the user" && (p.criterion === ACCEPTANCE || reviewers(e).length > 0));
 
 /** The user's rulings on the previous round's contestations, by number, as the points' ids. */
 export function rulingsOf(prev: Evaluation, list: RoundPoint[], m: Pick<Manifest, "declined" | "accepted">): Rulings {
-  const open = contestations(list);
+  const open = contestations(prev, list);
   const idOf = (n: number) => {
     const p = open.find((x) => x.number === n);
     if (p) return p.id;

@@ -636,7 +636,7 @@ export type PointStatus = (typeof OPEN_STATUSES)[number] | (typeof CLOSED_STATUS
 
 /** A point of a round: a finding, an Acceptance item below 10, or an earlier point the owner answered in this round. */
 export interface RoundPoint {
-  /** Its index in the round's list, from 1: Acceptance's points first, then the reviewers'; in each, open points first, lowest score first, then those closed in this round. */
+  /** Its index in the round's list, from 1: Acceptance's points first, then the reviewers'; in each, open points first (the reviewers' to fix before their minor ones), lowest score first, then those closed in this round. */
   number: number;
   /** Its stable id, which links the rounds (4.a2.3, coverage:intent). */
   id: string;

@@ -2,10 +2,10 @@
 // page is a file: everything comes from its data.
 
 import type { PageData } from "../src/core/page.ts";
-import { esc } from "../src/core/html.ts";
+import { esc, topbar } from "../src/core/html.ts";
 import { sortPoints } from "../src/core/rounds.ts";
 import { reviewStatus } from "../src/core/scores.ts";
-import { ago, plural, topbar } from "./util.ts";
+import { ago, plural } from "./util.ts";
 
 export const store = {
   get: (k: string, d: string) => {
@@ -46,7 +46,7 @@ export function pageHead(data: PageData, tab: Tab): string {
   const adds = view.files.reduce((n, f) => n + f.additions, 0);
   const dels = view.files.reduce((n, f) => n + f.deletions, 0);
   const link = (t: Tab, label: string, extra = "") => `<a href="#${t}"${tab === t ? ' class="on" aria-current="page"' : ""}>${label}${extra}</a>`;
-  return `${topbar([esc(data.project), `Evaluation #${e.id}`])}
+  return `${topbar([esc(data.project), `Evaluation #${e.id}`], "#/")}
     <div class="evhead">
       <div class="hrow wrap"><h1><span class="br">${esc(e.head)}</span> <span class="mut">→</span> <span class="br">${esc(e.base)}</span></h1><span class="sp"></span>
         <span class="mut">${plural(view.commits.length, "commit")} · ${plural(view.files.length, "file")} · <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · ${esc(e.createdBy)}, ${ago(e.createdAt)}</span></div>

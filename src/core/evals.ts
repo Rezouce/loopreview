@@ -28,13 +28,12 @@ import {
   type Manifest,
   type ManifestEvidence,
   type RoundPoint,
-  type Rulings,
   type RunnerId,
   type EvidenceRun,
   type Side,
 } from "./model.ts";
 import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provedTexts, requestText, validateManifest } from "./manifest.ts";
-import { branchName, NO_RULINGS, openPoints, resolveRound, roundPoints, type OpenPoint } from "./rounds.ts";
+import { branchName, resolveRound, roundPoints } from "./rounds.ts";
 import { acceptanceRuns, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
 import type { CodeSource } from "./extracts.ts";
@@ -375,11 +374,6 @@ lr help manifest gives the format, with an example.`);
   /** The previous round of a branch: its latest evaluation whose reviewers all handed in their result. */
   previous(head: string, base: string, before = Number.MAX_SAFE_INTEGER): Evaluation | null {
     return this.history(head, base, before).findLast((x) => x.agents.length > 0 && x.agents.every((a) => a.status === "done")) ?? null;
-  }
-
-  /** The points a round leaves to the next one (see rounds.ts). */
-  openPoints(prev: Evaluation, rulings: Rulings = NO_RULINGS): OpenPoint[] {
-    return openPoints(prev, rulings);
   }
 
   /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh start. */

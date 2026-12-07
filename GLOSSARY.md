@@ -125,7 +125,8 @@ only read): Acceptance runs once, and the owner fixes nothing until the user ask
 What a round's list holds once its last reviewer has handed in: a finding, an Acceptance item
 below 10, or an earlier point the owner answered in this round. Each has a plain **number**, its
 index in the list: Acceptance's points first, then the reviewers'; in each, the open points
-first, lowest score first, then those closed in this round.
+first (the reviewers' to fix before their minor ones), lowest score first, then those closed in
+this round.
 The user names points by number; lr keeps the finding's id to link the rounds, and a point's page
 says what number it had in the previous round. Its **status**: `new`, `not fixed`, `contested`
 (with whether the reviewer agrees) while open; `fixed`, `contestation accepted` or `accepted by

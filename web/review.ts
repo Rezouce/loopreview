@@ -1,6 +1,6 @@
 import { RUNNERS, type Evaluation, type RoundPoint } from "../src/core/model.ts";
-import { badge, esc, scoreVar } from "../src/core/html.ts";
-import { pointHref, statusTone } from "../src/core/point-page.ts";
+import { badge, esc, scoreVar, statusTag } from "../src/core/html.ts";
+import { pointHref } from "../src/core/point-page.ts";
 import type { PageData } from "../src/core/page.ts";
 import { contestations, sortPoints } from "../src/core/rounds.ts";
 import { reviewers, reviewStatus } from "../src/core/scores.ts";
@@ -22,8 +22,7 @@ export function agentsLine(e: Evaluation): string {
 
 /** A point: a row that links to its own page, with its number, score, criterion, title and status. */
 export function pointRow(p: RoundPoint): string {
-  const status = `<span class="tag ${statusTone(p)}">${esc(p.status)}</span>`;
-  return `<a class="row2" style="${scoreVar(p.score, p.minimum)}" href="${pointHref(p.number)}"><span class="pn mono">${p.number}</span>${badge(p.score, "s", undefined, p.minimum)}<span class="chip">${esc(critName(p.criterion))}</span><span class="rt">${esc(p.title)}</span>${status}<span class="go" aria-hidden="true">›</span></a>`;
+  return `<a class="row2" style="${scoreVar(p.score, p.minimum)}" href="${pointHref(p.number)}"><span class="pn mono">${p.number}</span>${badge(p.score, "s", undefined, p.minimum)}<span class="chip">${esc(critName(p.criterion))}</span><span class="rt">${esc(p.title)}</span>${statusTag(p)}<span class="go" aria-hidden="true">›</span></a>`;
 }
 
 const listCard = (title: string, hint: string, list: RoundPoint[], empty = "") =>
@@ -41,7 +40,7 @@ export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const status = reviewStatus(e);
   const list = points ?? [];
   const { acceptance, toFix, minor, closed } = sortPoints(e, list);
-  const settle = contestations(list);
+  const settle = contestations(e, list);
   const banner =
     status === "draft"
       ? `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab lists what they found.</span></section>`

@@ -73,6 +73,14 @@ function headLineSpan(lines: string[]): Change["headLines"] {
   return { start: firstHeadLine, end: Math.max(firstHeadLine, lastHeadLine) };
 }
 
+/** The lines of the base a change replaces, from its hunks' headers: none when it only adds lines. */
+function baseLineSpan(lines: string[]): Change["baseLines"] {
+  const headers = lines.map(hunkCoordinates).filter((h) => h !== null && h.oldCount > 0);
+  if (!headers.length) return null;
+  const last = headers.at(-1)!;
+  return { start: headers[0]!.oldStart, end: last.oldStart + last.oldCount - 1 };
+}
+
 const countChangedLines = (patchBody: string[]) => ({
   added: patchBody.filter((l) => l.startsWith("+")).length,
   removed: patchBody.filter((l) => l.startsWith("-")).length,
@@ -97,6 +105,7 @@ function describeChange(id: string, file: string, patchLines: string[], reason: 
     id,
     file,
     headLines: reason === "deleted" || reason === "binary" ? null : headLineSpan(patchLines),
+    baseLines: reason === "added" || reason === "binary" ? null : baseLineSpan(patchLines),
     ...countChangedLines(patchLines),
     wholeFileReason: reason,
     firstChangedLine: firstAddedElseRemovedLine(patchLines),
