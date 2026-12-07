@@ -5,12 +5,12 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { branchName, contestations, isContestation } from "../core/rounds.ts";
+import { branchName, contestations, isContestation, refuses, sortPoints } from "../core/rounds.ts";
 import { whereText } from "../core/extracts.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type RoundPoint, type RunnerId } from "../core/model.ts";
 import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, blocks, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, overall, reviewers, summarize } from "../core/scores.ts";
+import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, overall, reviewers, summarize } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -263,7 +263,7 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
     out(`${bar(p.score)}/10  ${`${p.number}.`.padEnd(4)} [${name(p.criterion)}] ${p.title} (${whereText(p.locations, p.criterion === ACCEPTANCE)}) · ${p.status} · ${p.id}\n`);
   /** What the owner does next for a point to fix: answer what the reviewers still say of the previous answer, else apply the fix. */
   const nextStepLine = (p: RoundPoint) => {
-    const said = (p.verdicts ?? []).filter((v) => v.verdict === "not_fixed" || v.verdict === "disagree").map((v) => v.note).filter(Boolean).join(" ");
+    const said = (p.verdicts ?? []).filter(refuses).map((v) => v.note).filter(Boolean).join(" ");
     if (said) out(`        ${said}\n`);
     else if (p.fix) out(`        → ${p.fix}\n`);
   };
@@ -292,9 +292,15 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
           out(`   ?    ${named} (to confirm by the user: no evidence that they agreed)\n`);
           continue;
         }
+        const ran = run ? ` (${RUN[run.result]})` : "";
+        if (low === undefined || low >= MAX_SCORE) {
+          out(`${bar(low)}/10  ${named}${ran}\n`);
+          continue;
+        }
+        // Below 10: the point's number, the item's id and its status, then what Acceptance said.
         const point = numbered.get(t.item);
-        const below = low !== undefined && low < MAX_SCORE;
-        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${below ? ` [${point ? `point ${point.number}, ` : ""}${t.item}${point && point.status !== "new" ? `, ${point.status}` : ""}]` : ""}${below ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
+        const ref = [point && `point ${point.number}`, t.item, point && point.status !== "new" && point.status].filter(Boolean).join(", ");
+        out(`${bar(low)}/10  ${named}${ran} [${ref}]\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
       }
     }
   }
@@ -306,9 +312,8 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
     );
   } else if (!points) out("\nReview: the reviewers are at work.\n");
   else {
-    const open = points.filter((p) => p.open && p.criterion !== ACCEPTANCE);
-    const toFix = open.filter((p) => blocks(e, p));
-    const minor = open.filter((p) => !blocks(e, p));
+    const { toFix, minor } = sortPoints(e, points);
+    const open = [...toFix, ...minor];
     const contested = open.filter(isContestation);
     out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
     const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));

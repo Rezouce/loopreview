@@ -2,8 +2,10 @@
 // page is a file: everything comes from its data.
 
 import type { PageData } from "../src/core/page.ts";
-import { blocks, reviewStatus } from "../src/core/scores.ts";
-import { ago, esc, plural, topbar } from "./util.ts";
+import { esc } from "../src/core/html.ts";
+import { sortPoints } from "../src/core/rounds.ts";
+import { reviewStatus } from "../src/core/scores.ts";
+import { ago, plural, topbar } from "./util.ts";
 
 export const store = {
   get: (k: string, d: string) => {
@@ -34,7 +36,7 @@ function reviewState(data: PageData): string {
   const status = reviewStatus(e);
   if (status === "draft") return ` <span class="cnt">not run</span>`;
   if (status === "running") return ` <span class="cnt">at work</span>`;
-  return (data.view.points ?? []).some((p) => p.open && blocks(e, p)) ? ` <span class="dot" title="Points to fix"></span>` : "";
+  return sortPoints(e, data.view.points ?? []).toFix.length ? ` <span class="dot" title="Points to fix"></span>` : "";
 }
 
 /** The top of every tab: the topbar, the branches and the tabs. */

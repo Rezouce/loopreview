@@ -342,8 +342,6 @@ export interface EvaluationSpec {
   responses?: OwnerResponse[];
   /** The contestations of earlier rounds the user did not refuse: closed for good. */
   settled?: SettledPoint[];
-  /** What the user decided on the previous round's contestations. */
-  rulings?: Rulings;
   /** A fresh start: a new round 1 that answers no earlier round, and leaves them behind. */
   fresh?: boolean;
   /** Acceptance's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
@@ -638,7 +636,7 @@ export type PointStatus = (typeof OPEN_STATUSES)[number] | (typeof CLOSED_STATUS
 
 /** A point of a round: a finding, an Acceptance item below 10, or an earlier point the owner answered in this round. */
 export interface RoundPoint {
-  /** Its index in the round's list, from 1: open points first, lowest score first, then those closed in this round. */
+  /** Its index in the round's list, from 1: Acceptance's points first, then the reviewers'; in each, open points first, lowest score first, then those closed in this round. */
   number: number;
   /** Its stable id, which links the rounds (4.a2.3, coverage:intent). */
   id: string;

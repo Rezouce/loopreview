@@ -142,11 +142,13 @@ describe("lr", () => {
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 9 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
-    expect(json.points[0]).toMatchObject({ number: 1, id: "1.a2.1", status: "new", open: true });
+    // Acceptance's points come first, so that they keep their numbers when the reviewers' join.
+    expect(json.points[0]).toMatchObject({ number: 1, id: "coverage:intent", status: "new", open: true });
+    expect(json.points.find((p: { id: string }) => p.id === "1.a2.1")).toMatchObject({ status: "new", open: true });
     expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
     const table = (await lr("show", "1", "--markdown")).out;
     expect(table.startsWith("| Id | Score | Criterion | Title | Status |\n|---|---|---|---|---|\n| [1](file:///")).toBe(true);
-    expect(table).toMatch(/evals\/1\/findings\/1\.html\) \| 2 \| No new bugs \| Wrong factor \| new \|/);
+    expect(table).toMatch(/evals\/1\/findings\/4\.html\) \| 2 \| No new bugs \| Wrong factor \| new \|/);
     const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
@@ -228,7 +230,7 @@ describe("lr", () => {
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [point 4, evidence:e1]");
+    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [point 3, evidence:e1]");
     expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 

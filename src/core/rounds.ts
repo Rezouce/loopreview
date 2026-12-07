@@ -4,8 +4,8 @@
 
 import { ACCEPTANCE, LrError, type Evaluation, type EvaluationSpec, type Extract, type FindingSnapshot, type Manifest, type OwnerResponse, type PointStatus, type RoundPoint, type Rulings, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
-import { citedPath, extract, whereText, type CodeSource } from "./extracts.ts";
-import { acceptanceAgents, findings, minimumOf, verdicts } from "./scores.ts";
+import { readAt, whereText, type CodeSource } from "./extracts.ts";
+import { acceptanceAgents, blocks, findings, minimumOf, verdicts } from "./scores.ts";
 
 export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${whereText(p.locations, p.criterion === ACCEPTANCE)})`;
 
@@ -18,7 +18,7 @@ export interface OpenPoint {
 
 export const NO_RULINGS: Rulings = { declined: [], accepted: [] };
 
-export type Round = Pick<EvaluationSpec, "previous" | "responses" | "settled" | "rulings">;
+export type Round = Pick<EvaluationSpec, "previous" | "responses" | "settled">;
 
 /** A target branch's name, however it was spelled: main, refs/heads/main and origin/main are one target. */
 export const branchName = (base: string) => base.trim().replace(/^refs\/heads\//, "").replace(/^(refs\/remotes\/)?origin\//, "");
@@ -31,11 +31,14 @@ function acceptancePoints(e: Evaluation): FindingSnapshot[] {
     .map((c) => ({ id: c.item, evaluation: e.id, criterion: ACCEPTANCE, score: c.score, title: titles.get(c.item) ?? c.item, detail: c.note, fix: "", locations: [] }));
 }
 
-/** Whether a point is a contestation: the owner disputed it, or fixed it another way than proposed. */
-export const isContestation = (p: Pick<RoundPoint, "response">) => !!p.response && p.response.status !== "fixed";
+/** Whether a response contests the point: it disputes it, or fixes it another way than proposed. */
+const contests = (r: Pick<OwnerResponse, "status">) => r.status !== "fixed";
 
-/** A verdict that refuses the owner's contestation: a dispute the reviewer disagrees with, or another fix it judges insufficient. */
-const refuses = (v: VerdictRef) => v.verdict === "disagree" || v.verdict === "not_fixed";
+/** Whether a point is a contestation: the owner disputed it, or fixed it another way than proposed. */
+export const isContestation = (p: Pick<RoundPoint, "response">) => !!p.response && contests(p.response);
+
+/** A verdict that refuses the owner's answer: a fix not accepted, or a dispute the reviewer disagrees with. */
+export const refuses = (v: Pick<VerdictRef, "verdict">) => v.verdict === "disagree" || v.verdict === "not_fixed";
 
 const contested = (vs: VerdictRef[]): PointStatus =>
   vs.some(refuses) ? "contested, reviewer disagrees" : vs.length ? "contested, reviewer agrees" : "contested, not checked";
@@ -47,7 +50,7 @@ const contested = (vs: VerdictRef[]): PointStatus =>
  * contestation they did not all accept, or that no reviewer judged.
  */
 function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean): { status: PointStatus; open: boolean } {
-  const contestation = r.status !== "fixed";
+  const contestation = contests(r);
   const open =
     r.point.criterion === ACCEPTANCE
       ? stillLow
@@ -86,7 +89,9 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
     rows.push({ id: p.id, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: p.fix, status: "accepted by the user", open: false, locations: p.locations, response: s.response, verdicts: [] });
   }
   const before = new Map((previous ?? []).map((p) => [p.id, p.number] as const));
-  const ordered = [...rows].sort((a, b) => Number(b.open) - Number(a.open) || a.score - b.score);
+  // Acceptance's points first: Acceptance hands in before the reviewers, so its points keep the
+  // numbers the user saw at its stage when the detailed review joins the round.
+  const ordered = [...rows].sort((a, b) => Number(a.criterion !== ACCEPTANCE) - Number(b.criterion !== ACCEPTANCE) || Number(b.open) - Number(a.open) || a.score - b.score);
   return ordered.map((p, i) => ({ ...p, number: i + 1, previous: before.get(p.id) ?? null, minimum: minimumOf(e, p.criterion) }));
 }
 
@@ -134,7 +139,7 @@ export function openPoints(prev: Evaluation, rulings: Rulings = NO_RULINGS, list
         fix: p.fix,
         locations: stillAt(p),
       };
-      const against = objection((p.verdicts ?? []).filter((v) => v.verdict !== "fixed" && v.verdict !== "agree"));
+      const against = objection((p.verdicts ?? []).filter(refuses));
       return { point, reason: rulings.declined.includes(p.id) ? "declined" : (REASON[p.status] ?? "disagreed"), ...(against ? { objection: against } : {}) };
     });
 }
@@ -169,7 +174,7 @@ function ownerExtracts(m: Manifest, code: CodeSource): { byPoint: Map<string, Ex
   const byPoint = new Map<string, Extract[]>();
   const issues: string[] = [];
   for (const r of m.responses) {
-    const read = r.locations.map((loc) => extract({ ...loc, path: citedPath(loc.path, "head", code) }, code));
+    const read = r.locations.map((loc) => readAt(loc, code));
     read.forEach((x, i) => typeof x === "string" && issues.push(`the response to ${r.finding}, location ${i + 1}: ${x}`));
     byPoint.set(r.finding, read.filter((x): x is Extract => typeof x !== "string"));
   }
@@ -189,7 +194,7 @@ export function resolveRound(prev: Evaluation | null, m: Manifest, fresh: boolea
           ? "A fresh start answers no earlier round: remove responses, declined and accepted from the manifest."
           : "This is the first round of this branch: there is no earlier point to respond to. Remove responses, declined and accepted from the manifest.",
       );
-    return { previous: null, responses: [], settled: prev?.settled ?? [], rulings: NO_RULINGS };
+    return { previous: null, responses: [], settled: prev?.settled ?? [] };
   }
   const list = roundPoints(prev) ?? [];
   const rulings = rulingsOf(prev, list, m);
@@ -209,5 +214,16 @@ ${[...answers, ...issues].map((i) => `- ${i}`).join("\n")}`);
     reason,
     ...(objection ? { objection } : {}),
   }));
-  return { previous: prev.id, responses, settled: settledAfter(prev, list, rulings), rulings };
+  return { previous: prev.id, responses, settled: settledAfter(prev, list, rulings) };
+}
+
+/** A round's points as the Review tab and lr show sort them: Acceptance's open points apart, the reviewers' open points to fix (below their criterion's minimum) and minor, and those closed in the round. */
+export function sortPoints(e: Pick<Evaluation, "criteria">, list: RoundPoint[]) {
+  const open = list.filter((p) => p.open && p.criterion !== ACCEPTANCE);
+  return {
+    acceptance: list.filter((p) => p.open && p.criterion === ACCEPTANCE),
+    toFix: open.filter((p) => blocks(e, p)),
+    minor: open.filter((p) => !blocks(e, p)),
+    closed: list.filter((p) => !p.open),
+  };
 }

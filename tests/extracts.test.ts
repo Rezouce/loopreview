@@ -55,6 +55,18 @@ describe("an extract", () => {
     expect(extract(at("src/gone.ts", 1, 1), code)).toBe('"src/gone.ts" is no file of the head: give its path from the root of the repository, as the head names it');
     expect(extract(at("src/new.ts", 1, 1, "base"), code)).toBe('"src/new.ts" is no file of the base: give its path from the root of the repository, as the base names it');
     expect(extract(at("src/a.ts", 4, 9), code)).toBe('lines 4-9 of "src/a.ts" fall outside the file, which has 5 lines in the head');
+    // One line past the end is outside too; the last line is not.
+    expect(extract(at("src/a.ts", 6, 6), code)).toBe('lines 6-6 of "src/a.ts" fall outside the file, which has 5 lines in the head');
+    expect(extract(at("src/a.ts", 5, 5), code)).not.toBeTypeOf("string");
+  });
+
+  it("refuses a binary file: it has no lines to show", () => {
+    repo = makeRepo();
+    repo.write("src/a.ts", "a\n");
+    const base = repo.commit("Base");
+    repo.write("img.bin", "PNG\0\0data\n");
+    const head = repo.commit("Head");
+    expect(extract(at("img.bin", 1, 1), repoCode(repo.dir, base, head, "C:/work/checkout"))).toBe('"img.bin" is a binary file: point at a text file');
   });
 });
 

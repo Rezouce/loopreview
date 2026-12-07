@@ -188,7 +188,6 @@ function readResponseLocations(r: Reader, o: Obj, path: string, status: Response
   return r.list(o, "locations", `${path}.locations`, Infinity).flatMap((x, j) => {
     const at = `${path}.locations[${j}]`;
     r.known(x, at, LOCATION_FIELDS);
-    // The rules of a reviewer's locations, at the new head, the role set by the answer.
     const read = parseLocation(x, { side: "head", role: status === "disputed" ? "context" : "change" });
     if (read.issues) {
       r.fail(at, read.issues.join("; "));

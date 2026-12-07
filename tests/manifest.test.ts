@@ -258,6 +258,7 @@ describe("validateManifest", () => {
     for (const finding of ["acceptance_criterion:c1", "invariant:i1", "decision:d1", "evidence:e1"]) expect(issues([{ finding, status: "fixed", text: "x" }])).toEqual([]);
     expect(issues([{ finding: "note:n1", status: "fixed", text: "x" }])).toHaveLength(1);
     expect(validateManifest({ ...ONE, declined: [1], accepted: [1] }).issues.map((i) => i.message)).toEqual(["1 is both declined and accepted"]);
+    expect(validateManifest({ ...ONE, declined: [2, 2] }).issues.map((i) => `${i.path} ${i.message}`)).toEqual(["declined lists a point twice"]);
     expect(validateManifest({ ...ONE, declined: ["C1"], accepted: [0] }).issues.map((i) => `${i.path} ${i.message}`)).toEqual([
       "declined must be a list of point numbers, as the previous round's page numbers its points, such as [3, 7]",
       "accepted must be a list of point numbers, as the previous round's page numbers its points, such as [3, 7]",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, ACCEPTANCE_CRITERION, type Agent, type AgentResult, type Evaluation, type Extract, type FindingSnapshot, type OwnerResponse, type ResponseVerdict } from "../src/core/model.ts";
-import { contestations, openPoints, roundPoints, rulingsOf } from "../src/core/rounds.ts";
-import { extractHTML, FOLD_LINES, pointPageHTML } from "../src/core/point-page.ts";
+import { contestations, openPoints, roundPoints, rulingsOf, sortPoints } from "../src/core/rounds.ts";
+import { extractHTML, FOLD_LINES, pointPageHTML, statusTone } from "../src/core/point-page.ts";
 import { pointsTable } from "../src/cli/main.ts";
 
 const at = (line: number, note = "Here.", commit = "b".repeat(40)): Extract => ({ path: "src/a.ts", lineStart: line, lineEnd: line, side: "head", role: "problem", note, commit, lines: [{ t: "+", o: null, n: line, text: `line ${line}` }] });
@@ -57,6 +57,29 @@ describe("the points of a round", () => {
     const page = pointPageHTML(roundPoints(e)![0]!, { project: "p", evaluation: e, count: 1, css: "", icon: "" });
     expect(page).toContain("Before: where the point was");
     expect(page).toMatch(/not fixed<\/span><span class="mut">abugs<\/span>.*Still doubles\..*line 9/s);
+  });
+});
+
+describe("the sorting of a round's points", () => {
+  it("numbers Acceptance's points first, and sets them apart from the reviewers' to fix and minor", () => {
+    const low = agent(["acceptance"], { context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Missing." }] });
+    const bugs = agent(["bugs"], { findings: [{ criterion: "bugs", score: 2, title: "Bad", detail: "", fix: "", locations: [at(4)] }, { criterion: "bugs", score: 9, title: "Name", detail: "", fix: "", locations: [at(5)] }] });
+    const e = round2({ agents: [bugs, low], previous: undefined });
+    const list = roundPoints(e)!;
+    // Acceptance's point keeps number 1, though the reviewers' worst point scores lower.
+    expect(list.map((p) => [p.number, p.criterion, p.score])).toEqual([[1, "acceptance", 6], [2, "bugs", 2], [3, "bugs", 9]]);
+    const sorted = sortPoints(e, list);
+    expect(Object.fromEntries(Object.entries(sorted).map(([k, v]) => [k, v.map((p) => p.number)]))).toEqual({ acceptance: [1], toFix: [2], minor: [3], closed: [] });
+  });
+});
+
+describe("a point's status colour", () => {
+  it("is none while new, red while open, green once closed", () => {
+    expect(statusTone({ open: true, status: "new" })).toBe("");
+    expect(statusTone({ open: true, status: "not fixed" })).toBe("bad");
+    expect(statusTone({ open: true, status: "contested, not checked" })).toBe("bad");
+    expect(statusTone({ open: false, status: "fixed" })).toBe("ok");
+    expect(statusTone({ open: false, status: "accepted by the user" })).toBe("ok");
   });
 });
 

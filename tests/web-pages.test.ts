@@ -3,6 +3,7 @@ import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML } from "../web/review.ts";
 import { followEvidenceLink, renderRequest, requestHTML } from "../web/request.ts";
 import { splitHTML } from "../web/split.ts";
+import { pageHead } from "../web/shell.ts";
 import { parseRoute, showRoute } from "../web/route.ts";
 import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
@@ -100,6 +101,19 @@ describe("the Review tab", () => {
     const html = review(e);
     expect(html).toContain('<span class="n r">1</span>to fix');
     expect(html).toMatch(/<h2>Acceptance<\/h2>.*coverage:intent/s);
+    // A closed Acceptance point is listed among the closed ones, not in Acceptance's card.
+    const closed: RoundPoint = { id: "coverage:intent", criterion: "acceptance", score: 6, title: "Covered now", detail: "", fix: "", locations: [], number: 1, previous: 1, minimum: 10, status: "fixed", open: false };
+    const shown = reviewHTML(e, [closed]);
+    expect(shown).not.toContain("<h2>Acceptance</h2>");
+    expect(shown).toMatch(/<h2>Closed in this round<\/h2>.*Covered now/s);
+  });
+
+  it("puts no dot on the Review tab for Acceptance's points alone", () => {
+    const acceptance: RoundPoint = { id: "coverage:intent", criterion: "acceptance", score: 6, title: "Missing", detail: "", fix: "", locations: [], number: 1, previous: null, minimum: 10, status: "new", open: true };
+    const e = evaluation([{ score: 9, title: "Fine" }]);
+    const data = (points: RoundPoint[]) => ({ project: "p", writtenAt: "", view: { evaluation: e, files: [], commits: [], earlier: [], points } }) as unknown as PageData;
+    expect(pageHead(data([acceptance]), "review")).not.toContain('class="dot"');
+    expect(pageHead(data(roundPoints(evaluation([{ score: 2, title: "Bad" }]))!), "review")).toContain('class="dot"');
   });
 
   it("groups identical reviewers in one line", () => {
@@ -243,6 +257,10 @@ describe("the Request tab", () => {
     const html = requestHTML({ ...data, view: { ...data.view, points: [contested] } }, new Map());
     expect(html).toMatch(/Contested by the owner.*<a class="pill k-warn" href="findings\/4\.html">Point 4<\/a>.*The limit is the column&#39;s\..*Acceptance disagrees.*Nothing says so\./s);
     expect(requestHTML(data, new Map())).not.toContain("Contested by the owner");
+    // A plain fix, and a contestation closed in the round, are no open contestations.
+    const fixed: RoundPoint = { ...contested, status: "not fixed", response: { ...contested.response!, status: "fixed" } };
+    const closed: RoundPoint = { ...contested, status: "contestation accepted", open: false };
+    expect(requestHTML({ ...data, view: { ...data.view, points: [fixed, closed] } }, new Map())).not.toContain("Contested by the owner");
   });
 });
 
@@ -384,6 +402,22 @@ describe("the Split tab", () => {
     const removed = { ...pointOn(3, 5, 5), locations: [{ ...at("a.ts", 5, 5), side: "base" as const, commit: "b".repeat(40) }] };
     const deleted: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "deleted" };
     expect(cardOf([removed], [deleted])).toBe("3");
+    // A base line of a modified file is no line of the head: the change at the same numbers is not its.
+    const baseSide = { ...pointOn(4, 1, 2), locations: [{ ...at("a.ts", 1, 2), side: "base" as const, commit: "b".repeat(40) }] };
+    expect(cardOf([baseSide], [change("C1", "a.ts", 1, 2)])).toBeNull();
+  });
+
+  it("counts a point by where the owner answered it and where a reviewer says it still fails, at this head", () => {
+    const cardOf = (points: RoundPoint[]) => {
+      const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 30, 31)])] }, points));
+      return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
+    };
+    const earlier = { ...pointOn(4, 1, 2), locations: [{ ...at("a.ts", 1, 2), commit: "o".repeat(40) }] };
+    expect(cardOf([earlier])).toBeNull();
+    const answered = { ...earlier, response: { finding: earlier.id, status: "other_fix" as const, text: "Moved.", point: { ...earlier, evaluation: 1 }, reason: "finding" as const, locations: [{ ...at("a.ts", 30, 30), role: "change" as const }] } };
+    expect(cardOf([answered])).toBe("4");
+    const refused = { ...earlier, verdicts: [{ agent: "a1", verdict: "not_fixed" as const, note: "Still here.", locations: [at("a.ts", 31, 31)] }] };
+    expect(cardOf([refused])).toBe("4");
   });
 
   it("shows the lines each change and each chunk removes", () => {

@@ -3,7 +3,7 @@
 
 import dagre from "@dagrejs/dagre";
 import type { DiagramEdge, DiagramKind, DiagramNode, ManifestDiagram } from "../src/core/model.ts";
-import { esc } from "./util.ts";
+import { esc } from "../src/core/html.ts";
 
 const PAD = 14;
 const LABEL_CH = 7.4;

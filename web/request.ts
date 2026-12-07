@@ -4,12 +4,14 @@
 import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
+import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { pointHref } from "../src/core/point-page.ts";
 import { acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall } from "../src/core/scores.ts";
-import { item, lines, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
+import { isContestation } from "../src/core/rounds.ts";
+import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
-import { badge, critName, esc, flash } from "./util.ts";
+import { critName, flash } from "./util.ts";
 
 /** Acceptance's verdict: not run, at work, or its score with its reason on hover. */
 function verdict(data: PageData): string {
@@ -122,7 +124,7 @@ const VERDICT: Record<string, string> = { fixed: "fix accepted", not_fixed: "not
 
 /** The owner's contestations of Acceptance's points still open: the owner's reason and Acceptance's answer, each by its point's number. */
 function contestedCard(data: PageData): string {
-  const list = (data.view.points ?? []).filter((p) => p.criterion === ACCEPTANCE && p.open && p.response && p.response.status !== "fixed");
+  const list = (data.view.points ?? []).filter((p) => p.criterion === ACCEPTANCE && p.open && isContestation(p));
   if (!list.length) return "";
   const contest = (p: (typeof list)[number]) => {
     const vs = p.verdicts ?? [];

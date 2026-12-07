@@ -5,10 +5,9 @@ import type { Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
 import { GOOD_SCORE, lowestScore, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
-import { lines, rich } from "../src/core/html.ts";
-import { badge, critName, esc } from "./util.ts";
+import { badge, esc, lines, rich } from "../src/core/html.ts";
+import { critName } from "./util.ts";
 
-export { lines, rich } from "../src/core/html.ts";
 
 export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` : "");
 

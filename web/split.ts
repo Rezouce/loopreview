@@ -2,7 +2,11 @@ import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split,
 import type { Evaluation, RoundPoint } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
-import { badge, esc, plural } from "./util.ts";
+import { badge, esc } from "../src/core/html.ts";
+import { plural } from "./util.ts";
+
+/** The code a point names: where it was found, where the owner answered it, and where a reviewer says it still fails. */
+const codeOf = (p: RoundPoint) => [...p.locations, ...(p.response?.locations ?? []), ...(p.verdicts ?? []).flatMap((v) => v.locations ?? [])];
 
 /**
  * Whether a point shows code of a change, read at this evaluation's commits (a point answered from
@@ -10,7 +14,7 @@ import { badge, esc, plural } from "./util.ts";
  * for a change of a whole file, at the head or, for a file the change deletes, at the base.
  */
 const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: RoundPoint, c: Change) =>
-  p.locations.some((l) => {
+  codeOf(p).some((l) => {
     if (l.path !== c.file || l.commit !== (l.side === "head" ? e.headSha : e.baseSha)) return false;
     if (!c.headLines) return true;
     return l.side === "head" && l.lineStart <= c.headLines.end && l.lineEnd >= c.headLines.start;

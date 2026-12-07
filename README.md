@@ -240,7 +240,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   files), folded. The page opens on this tab until a review has run.
 - **Review**: the round's points, once its last reviewer has handed in: the findings, Acceptance's
   items below 10 and the earlier points the owner answered in this round. Each has a plain number,
-  its place in the list (open points first, lowest score first, then those closed in this round),
+  its place in the list (Acceptance's points first, so that they keep their numbers when the
+  reviewers' join; in each part, open points first, lowest score first, then those closed in this round),
   and a status: new, not fixed or contested (with whether the reviewer agrees) while open; fixed,
   contestation accepted or accepted by the user once closed. The points to fix (scored below
   their criterion's minimum), Acceptance's open points (counted apart, as `lr show` counts them),

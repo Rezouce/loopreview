@@ -108,6 +108,9 @@ kbd { font-family: var(--font-mono); font-size: 0.8333rem; line-height: 1.1667re
 .brand { display: inline-flex; gap: 0.5rem; align-items: center; font-weight: 700; }
 .brand:hover { text-decoration: none !important; }
 .crumb-sep { color: var(--muted); }
+/* A point's page holds its crumbs in one span, so that they share the ellipsis: the topbar's gap does not reach inside it. */
+.crumbs .crumb-sep { margin: 0 0.6667rem; }
+.crumbs .crumb-sep:first-child { margin-left: 0; }
 .top > :last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .page { max-width: 70rem; margin: 0 auto; padding: 1.6667rem 1.3333rem 4rem; }

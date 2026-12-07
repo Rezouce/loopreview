@@ -1,5 +1,4 @@
 import type { Criterion } from "../src/core/model.ts";
-export { badge, esc, scoreVar } from "../src/core/html.ts";
 
 /** The names of the page's criteria: a page shows one evaluation, whose criteria are set once as it loads. */
 const names = new Map<string, string>();
@@ -29,8 +28,6 @@ export function ago(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-US", { day: "numeric", month: "short" });
 }
 
-
-/** The CSS variable that colours an element by score; grey when not scored. A point passes its criterion's minimum as `good`. */
 
 export function topbar(crumbs: string[]): string {
   return `<header class="top"><a class="brand" href="#/"><span class="logo"></span>LoopReview</a>${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</header>`;

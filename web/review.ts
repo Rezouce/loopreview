@@ -1,10 +1,11 @@
-import { ACCEPTANCE, RUNNERS, type Evaluation, type RoundPoint } from "../src/core/model.ts";
+import { RUNNERS, type Evaluation, type RoundPoint } from "../src/core/model.ts";
+import { badge, esc, scoreVar } from "../src/core/html.ts";
 import { pointHref, statusTone } from "../src/core/point-page.ts";
 import type { PageData } from "../src/core/page.ts";
-import { contestations } from "../src/core/rounds.ts";
-import { blocks, reviewers, reviewStatus } from "../src/core/scores.ts";
+import { contestations, sortPoints } from "../src/core/rounds.ts";
+import { reviewers, reviewStatus } from "../src/core/scores.ts";
 import { pageHead } from "./shell.ts";
-import { badge, critName, esc, plural, scoreVar } from "./util.ts";
+import { critName, plural } from "./util.ts";
 
 /** The reviewers of the detailed review in a line, identical ones grouped: "7 agents · Claude Code · opus · reasoning low". */
 export function agentsLine(e: Evaluation): string {
@@ -39,12 +40,7 @@ const minimumsLine = (e: Evaluation) =>
 export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const status = reviewStatus(e);
   const list = points ?? [];
-  // Acceptance's points are counted apart, as lr show counts them: to fix and minor are the reviewers'.
-  const open = list.filter((p) => p.open && p.criterion !== ACCEPTANCE);
-  const acceptance = list.filter((p) => p.open && p.criterion === ACCEPTANCE);
-  const toFix = open.filter((p) => blocks(e, p));
-  const minor = open.filter((p) => !blocks(e, p));
-  const closed = list.filter((p) => !p.open);
+  const { acceptance, toFix, minor, closed } = sortPoints(e, list);
   const settle = contestations(list);
   const banner =
     status === "draft"
@@ -60,7 +56,7 @@ export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const contest = settle.length
     ? `<p class="mut hint">You may settle a contestation when you ask for the next round, by its number (${settle.map((p) => p.number).join(", ")}): refuse it (the owner fixes it) or accept it (it is closed).</p>`
     : "";
-  return `${banner}${fix}${contest}${listCard("Acceptance", "below 10: the Request tab shows what Acceptance saw", acceptance)}${listCard("Minor", "at or above their criterion's minimum, optional to fix", minor)}${listCard("Closed in this round", "fixed, or a contestation accepted", closed)}`;
+  return `${banner}${fix}${contest}${listCard("Acceptance", "below 10: the Request tab shows what Acceptance saw", acceptance)}${listCard("Minor", "at or above their criterion's minimum, optional to fix", minor)}${listCard("Closed in this round", "fixed, or a contestation the reviewer or the user accepted", closed)}`;
 }
 
 export function renderReview(app: HTMLElement, data: PageData) {

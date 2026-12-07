@@ -139,13 +139,15 @@ export function readLocations(raw: unknown, src: CodeSource): { locations: Extra
     if (!x || typeof x !== "object") return void issues.push(`${at} is no object`);
     const parsed = parseLocation(x as Record<string, unknown>);
     if (parsed.issues) return void issues.push(`${at}: ${parsed.issues.join("; ")}`);
-    const loc = parsed.location;
-    const read = extract({ ...loc, path: citedPath(loc.path, loc.side, src) }, src);
+    const read = readAt(parsed.location, src);
     if (typeof read === "string") issues.push(`${at}: ${read}`);
     else locations.push(read);
   });
   return { locations, issues };
 }
+
+/** A location's code, its path read as the side of its lines names the file: see citedPath. */
+export const readAt = (loc: Location, src: CodeSource) => extract({ ...loc, path: citedPath(loc.path, loc.side, src) }, src);
 
 /** Where a location is, as lr show and the prompts write it: path and lines, and "before the change" at the base. */
 export const locationText = (l: Pick<Location, "path" | "lineStart" | "lineEnd" | "side">) =>
