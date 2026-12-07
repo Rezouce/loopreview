@@ -137,7 +137,7 @@ const WHY_OPEN: Record<OwnerResponse["reason"], string> = {
   not_fixed: "its fix was judged insufficient in the previous round",
   disagreed: "the owner disputed it, and the reviewers did not agree",
   declined: "the owner disputed it, and the user refused the contestation: it had to be fixed",
-  unjudged: "the owner answered it in a round of Acceptance's own loop, where no reviewer ran: judge that answer now",
+  unjudged: "the owner answered it in a round no reviewer ran in, such as one of Acceptance's own loop: judge that answer now",
 };
 
 const OWNER: Record<OwnerResponse["status"], string> = {

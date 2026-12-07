@@ -4,7 +4,7 @@
 import { ACCEPTANCE, ACCEPTANCE_POINT, LrError, NO_PLACE, type Evaluation, type EvaluationSpec, type FindingSnapshot, type FixedPoint, type Manifest, type OwnerResponse, type Place, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
 import { placeWithCommit } from "./places.ts";
-import { acceptanceAgents, findings, firstLocatedRefusal, verdicts } from "./scores.ts";
+import { acceptanceAgents, findings, firstLocatedRefusal, reviewers, verdicts } from "./scores.ts";
 
 export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${placeWithCommit(p)})`;
 
@@ -38,22 +38,23 @@ function checkRulings(prev: Evaluation, { declined, accepted }: Rulings): void {
 const objection = (vs: VerdictRef[]) => vs.map((v) => v.note).filter(Boolean).join(" ") || undefined;
 
 /**
- * Whether the reviewers could judge the round's responses to their points: not in a round of
- * Acceptance's own loop, which runs none. A round that runs reviewers judges them, even one whose
- * policy dropped a point's criterion: no later round could judge that one either.
+ * Whether the reviewers could judge the round's responses to their points: only when one of them
+ * handed in, which none does in a round of Acceptance's own loop, nor in one that ran Acceptance
+ * alone. A round whose reviewers ran judges them, even one whose policy dropped a point's
+ * criterion: no later round could judge that one either.
  */
-const judgedIn = (e: Evaluation) => !e.acceptanceLoop;
+const judgedIn = (e: Evaluation) => reviewers(e).some((a) => a.status === "done");
 
 /**
  * Why a response leaves its point open, or null when it closes it. The user's ruling comes first.
- * A response given in a round of Acceptance's own loop stays open, for the next round's reviewers
- * to judge. A fix the reviewers did not accept stays open; so does a dispute they did not agree with:
+ * A response given in a round no reviewer ran in stays open, for the next round's reviewers to
+ * judge. A fix the reviewers did not accept stays open; so does a dispute they did not agree with:
  * the owner and the reviewers argue it again, until they agree or the user settles it.
  */
 function stillOpen(r: OwnerResponse, judged: VerdictRef[], rulings: Rulings, judging: boolean): OwnerResponse["reason"] | null {
   if (r.contest && rulings.declined.includes(r.contest)) return "declined";
   if (r.contest && rulings.accepted.includes(r.contest)) return null;
-  // A response given in Acceptance's loop to a point whose contestation the user refused keeps that reason: it must be fixed, not disputed again.
+  // A response no reviewer judged, to a point whose contestation the user refused, keeps that reason: it must be fixed, not disputed again.
   if (!judging) return r.reason === "declined" ? "declined" : "unjudged";
   if (r.status === "disputed") return judged.length && judged.every((v) => v.verdict === "agree") ? null : "disagreed";
   return judged.some((v) => v.verdict === "not_fixed") ? "not_fixed" : null;
@@ -108,7 +109,7 @@ const MISSING_HINT: Record<OwnerResponse["reason"], string> = {
   not_fixed: ": the reviewers judged its fix insufficient",
   disagreed: ": the reviewers did not agree with your dispute, answer their reason or fix it",
   declined: ": the user refused its contestation, fix it",
-  unjudged: ": it was answered in a round of Acceptance's own loop, where no reviewer judged your response, give it again",
+  unjudged: ": it was answered in a round no reviewer ran in, such as one of Acceptance's own loop, so give your response again",
 };
 
 /** What the manifest gets wrong in answering the open points: one line each, none when it answers them all. */

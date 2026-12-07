@@ -228,7 +228,7 @@ describe("the rounds after a detailed review", () => {
     expect(next.e.responses).toContainEqual(expect.objectContaining({ finding, reason: "unjudged" }));
     evals.setAgents(next.e.id, [agents[0]!]);
     const [b] = evals.brief(next.e.id, (a) => `lr submit ${next.e.id} ${a}`);
-    expect(readFileSync(b!.prompt, "utf8")).toContain("Open because: the owner answered it in a round of Acceptance's own loop, where no reviewer ran: judge that answer now.");
+    expect(readFileSync(b!.prompt, "utf8")).toContain("Open because: the owner answered it in a round no reviewer ran in, such as one of Acceptance's own loop: judge that answer now.");
   });
 });
 

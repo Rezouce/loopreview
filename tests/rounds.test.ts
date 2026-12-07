@@ -346,7 +346,7 @@ describe("rounds", () => {
     // Round 2 is one of Acceptance's own loop, so no reviewer ran: the fix given there to its finding is still to be judged, so it is answered again.
     expect(await prepare(answers)).toBe(1);
     expect(out).toContain(`no response to ${first.id}.a1.1 [bugs 2/10] Wrong factor`);
-    expect(out).toContain("it was answered in a round of Acceptance's own loop, where no reviewer judged your response, give it again");
+    expect(out).toContain("it was answered in a round no reviewer ran in, such as one of Acceptance's own loop, so give your response again");
     expect(await prepare([...answers, ...responses])).toBe(0);
     expect(evals.list()[0]!.responses).toContainEqual(expect.objectContaining({ finding: `${first.id}.a1.1`, reason: "unjudged" }));
     // Nobody judged the fix given in round 2: it is not among the points fixed.
@@ -366,6 +366,19 @@ describe("rounds", () => {
     const done = evals.get(second.id);
     expect(evals.openPoints(done).map((o) => o.point.id)).not.toContain(found);
     expect(fixedPoints([evals.get(first.id), done]).map((f) => f.response.finding)).toContain(found);
+  });
+  it("keep open a fix given in a round that ran Acceptance alone, even without --acceptance-loop", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: MANIFEST });
+    review(evals, first.id);
+    const found = `${first.id}.a1.1`;
+    // The owner forgot --acceptance-loop, and ran only Acceptance: nobody judged the fix.
+    const second = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude" as const, criteria: ["acceptance"] }], createdBy: "me", manifest: { ...MANIFEST, responses: [{ finding: found, status: "fixed", text: "Fixed." }] } });
+    review(evals, second.id);
+    const done = evals.get(second.id);
+    expect(evals.openPoints(done)).toContainEqual(expect.objectContaining({ point: expect.objectContaining({ id: found }), reason: "unjudged" }));
+    expect(evals.fixed(done).map((f) => f.response.finding)).not.toContain(found);
   });
   it("keep a refused contestation refused past a round of Acceptance's own loop", () => {
     const point = { id: "3.a1.1", evaluation: 3, criterion: "bugs", score: 2, title: "Wrong factor", path: "", lineStart: 0, lineEnd: 0 };
