@@ -346,11 +346,16 @@ lr help manifest gives the format, with an example.`);
    */
   private history(head: string, base: string, before: number): Evaluation[] {
     if (!g.revParse(this.root, `refs/heads/${head}`)) return [];
-    const target = branchName(base);
-    const all = this.list()
-      .filter((x) => x.id < before && x.head === head && branchName(x.base) === target)
-      .sort((a, b) => a.id - b.id);
+    const all = this.ofHead(head, base).filter((x) => x.id < before);
     return all.slice(Math.max(0, all.findLastIndex((x) => x.fresh)));
+  }
+
+  /** Every evaluation of a head against a target, oldest first, however the target is spelled. */
+  private ofHead(head: string, base: string): Evaluation[] {
+    const target = branchName(base);
+    return this.list()
+      .filter((x) => x.head === head && branchName(x.base) === target)
+      .sort((a, b) => a.id - b.id);
   }
 
   /** The previous round of a branch: its latest evaluation whose reviewers all handed in their result. */
@@ -406,9 +411,18 @@ lr help manifest gives the format, with an example.`);
     return this.get(id);
   }
 
-  /** The first evaluation of a branch's rounds: each reviewer slot keeps one checkout from it on. */
+  /**
+   * The first evaluation of a branch's rounds, back along the rounds each one answered: each
+   * reviewer slot keeps one checkout from it on, even once the branch is deleted.
+   */
   private roundsStart(e: Evaluation): number {
-    return this.history(e.head, e.base, e.id + 1)[0]?.id ?? e.id;
+    let start = e;
+    for (let prev = e.previous; prev != null; prev = start.previous) {
+      const x = this.find(prev);
+      if (!x) break;
+      start = x;
+    }
+    return start.id;
   }
 
   /** A reviewer's slot: `acceptance`, else `r<n>` for the n-th other reviewer of its evaluation. */
@@ -443,26 +457,37 @@ lr help manifest gives the format, with an example.`);
       .filter((a) => a.status !== "done")
       .map((a) => {
         const r = this.reviewer(id, a.id);
-        const owner = `${id} ${a.id}`;
+        const owner = { evaluation: id, agent: a.id };
         if (existsSync(r.checkout)) {
+          let held: CheckoutOwner | null = null;
           let valid = false;
           try {
             const repo = g.repoIdentity(r.checkout);
             valid = realpathSync(repo.root) === realpathSync(r.checkout) && realpathSync(repo.common) === realpathSync(this.common);
-            const held = valid ? checkoutOwner(r.checkout) : null;
-            if (valid && held?.owner !== owner) {
-              // An earlier reviewer's: moving it detaches it, even from a branch that reviewer left it on.
-              const from = g.revParse(r.checkout, "HEAD") ?? e.headSha;
-              g.moveWorktree(r.checkout, e.headSha);
-              setCheckoutOwner(r.checkout, { owner, from });
-              r.reusedFrom = from;
-            } else if (valid) {
-              valid = g.currentBranch(r.checkout) === null && g.revParse(r.checkout, "HEAD") === e.headSha;
-              r.reusedFrom = held?.from ?? undefined;
-            }
+            held = valid ? checkoutOwner(r.checkout) : null;
           } catch (err) {
             if (!(err instanceof g.GitError)) throw err;
             valid = false;
+          }
+          if (valid && !sameOwner(held, owner)) {
+            // An earlier reviewer's: moving it detaches it, even from a branch that reviewer left it on.
+            try {
+              const from = g.revParse(r.checkout, "HEAD") ?? e.headSha;
+              g.moveWorktree(r.checkout, e.headSha);
+              setCheckoutOwner(r.checkout, { ...owner, from });
+              r.reusedFrom = from;
+            } catch (err) {
+              if (!(err instanceof g.GitError)) throw err;
+              throw new LrError(`Could not clean the reviewer checkout at ${r.checkout} and move it to ${e.headSha.slice(0, 10)}: ${err.message.trim()}\nFix what git says (a process still using a file, a leftover lock) and run lr brief again: the checkout keeps what it installed.`);
+            }
+          } else if (valid) {
+            try {
+              valid = g.currentBranch(r.checkout) === null && g.revParse(r.checkout, "HEAD") === e.headSha;
+            } catch (err) {
+              if (!(err instanceof g.GitError)) throw err;
+              valid = false;
+            }
+            r.reusedFrom = held?.from ?? undefined;
           }
           if (!valid) throw new LrError(`The reviewer checkout at ${r.checkout} is not a detached checkout of the expected commit. Move it aside and run lr brief again.`);
         } else {
@@ -471,7 +496,7 @@ lr help manifest gives the format, with an example.`);
           } catch (err) {
             throw new LrError(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
           }
-          setCheckoutOwner(r.checkout, { owner, from: null });
+          setCheckoutOwner(r.checkout, { ...owner, from: null });
         }
         const prompt = buildPrompt(e, a, files, { filesDir: this.filesDir(id), checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reusedFrom: r.reusedFrom });
         writeFileSync(r.prompt, prompt);
@@ -485,10 +510,9 @@ lr help manifest gives the format, with an example.`);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
     if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
     const checkout = this.reviewer(id, agent).checkout;
-    const holder = existsSync(checkout) ? checkoutOwner(checkout)?.owner : null;
-    if (holder && holder !== `${id} ${agent}`) {
-      const [later, other] = holder.split(" ");
-      throw new LrError(`Your checkout went to reviewer ${other} of evaluation #${later}, a later round: your result can no longer be taken.`);
+    const holder = existsSync(checkout) ? checkoutOwner(checkout) : null;
+    if (holder && !sameOwner(holder, { evaluation: id, agent })) {
+      throw new LrError(`Your checkout went to reviewer ${holder.agent} of evaluation #${holder.evaluation}, a later round: your result can no longer be taken.`);
     }
     const held = this.heldPaths(e);
     let result: AgentResult;
@@ -552,20 +576,23 @@ lr help manifest gives the format, with an example.`);
   }
 
   /**
+   * Whether a checkout's reviewer has not handed in yet, in an evaluation no later one replaced:
+   * a later evaluation of its branch, or of its very commit when its head is no local branch.
+   */
+  private atWork(dir: string): boolean {
+    const holder = checkoutOwner(dir);
+    const e = holder ? this.find(holder.evaluation) : null;
+    if (!e || e.agents.find((a) => a.id === holder!.agent)?.status === "done") return false;
+    const branch = g.revParse(this.root, `refs/heads/${e.head}`) !== null;
+    return !this.ofHead(e.head, e.base).some((x) => x.id > e.id && (branch || x.headSha === e.headSha));
+  }
+
+  /**
    * Removes the reviewers' checkouts whose rounds are no longer the branch's latest (a fresh start,
    * a branch gone, a head that is no local branch), but the one lr runs in (a reviewer runs lr
    * submit from its checkout: a later owner command removes it), and one whose reviewer is still at
-   * work in the latest evaluation of its head. Each slot's checkout lasts for all the rounds of a branch.
+   * work. Each slot's checkout lasts for all the rounds of a branch.
    */
-  /** Whether a checkout's reviewer has not handed in yet, in the latest evaluation of its head. */
-  private atWork(dir: string): boolean {
-    const [id, agent] = checkoutOwner(dir)?.owner.split(" ") ?? [];
-    const e = id ? this.find(Number(id)) : null;
-    if (!e || e.agents.find((a) => a.id === agent)?.status === "done") return false;
-    const target = branchName(e.base);
-    return !this.list().some((x) => x.id > e.id && x.head === e.head && branchName(x.base) === target);
-  }
-
   sweep(): void {
     if (!existsSync(this.worktrees())) return;
     for (const name of readdirSync(this.worktrees())) {
@@ -574,7 +601,8 @@ lr help manifest gives the format, with an example.`);
       const m = /^(\d+)-(acceptance|r\d+)$/.exec(name);
       if (!m) continue;
       const start = this.find(Number(m[1]));
-      if (start && this.history(start.head, start.base, Number.MAX_SAFE_INTEGER)[0]?.id === start.id) continue;
+      const latest = start ? this.history(start.head, start.base, Number.MAX_SAFE_INTEGER).at(-1) : undefined;
+      if (latest && this.roundsStart(latest) === start!.id) continue;
       if (this.atWork(dir)) continue;
       g.removeWorktree(this.root, dir);
     }
@@ -583,8 +611,13 @@ lr help manifest gives the format, with an example.`);
 
 /** The reviewer a checkout was last briefed for, and the commit it was at before (null when it was new). */
 interface CheckoutOwner {
-  owner: string;
+  evaluation: number;
+  agent: string;
   from: string | null;
+}
+
+function sameOwner(held: CheckoutOwner | null, reviewer: { evaluation: number; agent: string }): boolean {
+  return held?.evaluation === reviewer.evaluation && held.agent === reviewer.agent;
 }
 
 /** Kept in the checkout's git directory: it goes with the checkout. */
