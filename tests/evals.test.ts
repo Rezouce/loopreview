@@ -6,8 +6,8 @@ import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
 import { acceptanceRuns, overall, shownAcceptance } from "../src/core/scores.ts";
 import { requestHTML } from "../web/request.ts";
-import { reviewHTML, type ReviewState } from "../web/review.ts";
-import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
+import { reviewHTML } from "../web/review.ts";
+import { fakeResult, featureRepo, FIX_AT, MANIFEST, review, type Repo } from "./helpers.ts";
 
 let repo: Repo;
 afterEach(() => repo?.cleanup());
@@ -86,7 +86,8 @@ async function prepare(evals: Evals, ...args: string[]) {
 }
 
 const requestOf = (evals: Evals, id: number) => requestHTML({ project: "p", view: evals.view(id), writtenAt: "", split: null }, new Map());
-const answers = (points: string[]) => points.map((finding) => ({ finding, status: "fixed", text: "Fixed." }));
+// A fix of a finding names where it is; an Acceptance item needs no location.
+const answers = (points: string[]) => points.map((finding) => ({ finding, status: "fixed", text: "Fixed.", ...(/\.a\d+\./.test(finding) ? { locations: [FIX_AT] } : {}) }));
 
 /** Runs Acceptance on a round with the overall score given, its runs with a screenshot; gives the items it scored. */
 function runAcceptance(evals: Evals, id: number, score: number): string[] {
@@ -123,7 +124,7 @@ describe("the rounds after a detailed review", () => {
     repo.commit("More");
     const second = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses: answers([...items, `${loop.id}.a2.1`]) } });
     expect(second.carried).toBeUndefined();
-    expect(reviewHTML(evals.get(second.id), {} as ReviewState, [], [])).toContain("No review in this round yet. The branch had a detailed review");
+    expect(reviewHTML(evals.get(second.id), null)).toContain("No review in this round yet. The branch had a detailed review");
     expect((await lr("show", String(second.id))).out).toContain(`No detailed review in this round yet: the branch had one, so run the reviewers of the last round that had them, as they were (lr show ${loop.id} ends with them`);
     evals.setAgents(second.id, [agents[0]!]);
     review(evals, second.id);
@@ -145,7 +146,7 @@ describe("the rounds after a detailed review", () => {
     expect(out).not.toContain("[coverage:intent]");
     expect(readPageData(readFileSync(evals.pageFile(second.id), "utf8")).images?.[shot]).toMatch(/^data:image\/png;base64,/);
     expect(JSON.parse((await lr("show", String(second.id), "--json")).out)).toMatchObject({ scores: { acceptance: 10 }, acceptanceFrom: loop.id });
-    expect((await lr("show", String(second.id), "--markdown")).out).toContain("- ✅ f of 2 gives 4");
+    expect((await lr("show", String(second.id), "--pr")).out).toContain("- ✅ f of 2 gives 4");
 
     // When the series ends, Acceptance runs once more, after the reviewers. A round prepared while it is at work shows the one before.
     evals.setAgents(second.id, [{ runner: "claude", criteria: ["acceptance"] }]);
@@ -211,7 +212,7 @@ describe("the rounds after a detailed review", () => {
     expect(loop.e).toMatchObject({ acceptanceLoop: true, reviewedBefore: second.id });
     expect(loop.e.priorAcceptance).toBeUndefined();
     expect(requestOf(evals, loop.e.id)).toContain("Acceptance · not run yet");
-    expect(reviewHTML(loop.e, {} as ReviewState, [], [])).toContain("No review in this round: it is one of Acceptance's own loop");
+    expect(reviewHTML(loop.e, null)).toContain("No review in this round: it is one of Acceptance's own loop");
     const shownLoop = (await lr("show", String(loop.e.id))).out;
     expect(shownLoop).toContain("Acceptance: not run yet. Run it first");
     expect(shownLoop).toContain("No detailed review in this round: it is one of Acceptance's own loop");
@@ -245,7 +246,9 @@ describe("the reviewers", () => {
     const done = evals.get(e.id);
     expect(done.agents.map((a) => a.status)).toEqual(["done", "done"]);
     expect(overall(done)).toEqual({ bugs: 2, quality: 10, security: 10 });
-    expect(done.agents[0]!.result!.findings[0]).toMatchObject({ path: "src/a.ts", lineStart: 4 });
+    expect(done.agents[0]!.result!.findings[0]!.locations).toEqual([
+      { path: "src/a.ts", lineStart: 4, lineEnd: 4, side: "head", role: "problem", note: "The factor.", commit: done.headSha, lines: [{ t: "+", o: null, n: 4, text: "  return x * 2;" }] },
+    ]);
     const view = evals.view(e.id);
     expect(view.files.map((f) => [f.path, f.skipped])).toEqual([
       ["package-lock.json", "generated"],

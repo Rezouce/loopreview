@@ -3,21 +3,15 @@
 
 import type { Manifest } from "../src/core/model.ts";
 import { extOf, IMAGE_EXT } from "../src/core/manifest.ts";
-import { ALL_CRITERIA, GOOD_SCORE, partScore, type Lens, type Note } from "../src/core/scores.ts";
+import { GOOD_SCORE, lowestScore, type Note } from "../src/core/scores.ts";
 import { diagramSVG } from "./diagram.ts";
-import { badge, critName, esc } from "./util.ts";
-
-/** A short text the owner wrote, with `code` in backticks shown as code. */
-export const rich = (s: string) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
-
-/** A text the owner wrote on several lines, kept on several lines. */
-export const lines = (s: string) => rich(s).replace(/\n/g, "<br>");
+import { badge, esc, lines, rich } from "../src/core/html.ts";
+import { critName } from "./util.ts";
 
 export const text = (s: string) => (s ? `<div class="mtext">${lines(s)}</div>` : "");
 
 export interface ManifestView {
   notes: Map<string, Note[]>;
-  lens: Lens;
   fileUrl: (name: string) => string;
   /** Items the reader opened or closed by hand, kept across redraws. */
   open: Map<string, boolean>;
@@ -36,14 +30,14 @@ export function notesTip(list: Note[]): string {
 
 /** An item's score, the lowest its agents gave, with their reasons on hover; nothing before an agent scored it. */
 export function scoreBadge(list: Note[]): string {
-  const score = partScore(list, ALL_CRITERIA);
+  const score = lowestScore(list);
   return score === null ? "" : badge(score, "s", notesTip(list));
 }
 
-/** One item: its score under the lens (none before an agent scored it, the reasons on hover), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
+/** One item: its score (none before an agent scored it, the reasons on hover), its title, and its body with the agents' notes, folded unless it scores low. `lead` goes before the score (a change's kind). */
 export function item(v: ManifestView, key: string, title: string, tags: string, body: string, lead = ""): string {
-  const list = (v.notes.get(key) ?? []).filter((n) => v.lens === ALL_CRITERIA || n.criterion === v.lens);
-  const score = partScore(list, ALL_CRITERIA);
+  const list = v.notes.get(key) ?? [];
+  const score = lowestScore(list);
   const open = v.open.get(key) ?? (score !== null && score < GOOD_SCORE);
   return `<details class="mitem" data-item="${esc(key)}"${open ? " open data-open" : ""}>
     <summary>${lead}${scoreBadge(list)}<b>${rich(title)}</b>${tags}</summary>

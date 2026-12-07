@@ -136,7 +136,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - A mutation no test catches is a finding: say what you changed and the test that would catch it.
 - Each behaviour is tested at the right level: logic in unit tests, the wiring between modules in integration tests, a user flow end to end when the project has such tests. A flow tested only through mocks of the project's own modules counts as untested.
 - New behaviour needs its main path, its edge cases and its error paths. A bug fix needs a test that fails without the fix: revert the fix in your checkout and run it.
-- Below 7 only when a surviving mutation in logic that decides what users see or keep (a score, a placement, a refusal) breaks its main path or its error path. A missing edge case, a display detail, a message: 7 to 9. A missing test with no line to point at is a finding with file null.`,
+- Below 7 only when a surviving mutation in logic that decides what users see or keep (a score, a placement, a refusal) breaks its main path or its error path. A missing edge case, a display detail, a message: 7 to 9. A missing test points at the code it should cover.`,
   },
   {
     id: "security",
@@ -228,32 +228,51 @@ export interface CriterionSummary {
   summary: string;
 }
 
-/** The version of a file that a reviewer's line numbers count in: the base the change starts from, or its head. */
-export const LINE_VERSIONS = ["base", "head"] as const;
-export type LineVersion = (typeof LINE_VERSIONS)[number];
+/** The commit a location's lines count in: the head of the change, or its base for code the change removed. */
+export const SIDES = ["head", "base"] as const;
+export type Side = (typeof SIDES)[number];
 
-/** Where a reviewer says a problem is: a file of the repository and lines in one version of it. */
-export interface Place {
-  /** The file, from the root of the repository, by its name in the version its lines count in; null for the change as a whole (a missing test). */
-  path: string | null;
-  lineStart: number | null;
-  lineEnd: number | null;
-  /** Null when no line is given. */
-  version: LineVersion | null;
+/**
+ * Why a reviewer shows a place: where the defect is (problem), code needed to understand it, such
+ * as the caller the change breaks (context), or a place outside the diff that must change too (change).
+ */
+export const LOCATION_ROLES = ["problem", "context", "change"] as const;
+export type LocationRole = (typeof LOCATION_ROLES)[number];
+
+/** Lines of a file of the repository that a point is about, as a reviewer or the owner gives them: never the code itself. */
+export interface Location {
+  /** From the root of the repository, as the commit of its side names it. */
+  path: string;
+  lineStart: number;
+  lineEnd: number;
+  side: Side;
+  role: LocationRole;
+  /** One sentence on why this place is shown. */
+  note: string;
 }
 
-/** The change as a whole. */
-export const NO_PLACE: Place = { path: null, lineStart: null, lineEnd: null, version: null };
+/**
+ * A location with its code, as lr read it with git at the commit of its side when it took the
+ * result: stored with the evaluation, so that the page stays right once the branch moves. A line
+ * the change adds or removes keeps its mark; a head extract shows the lines the change removed
+ * among its own.
+ */
+export interface Extract extends Location {
+  commit: string;
+  lines: DiffLine[];
+}
 
-export interface Finding extends Place {
+export interface Finding {
   criterion: CriterionId;
   score: number;
   /** A short title: the problem in a few words. */
   title: string;
   /** What goes wrong, in which case. */
   detail: string;
-  /** What to do instead, in a sentence or two ("" in results of before it was asked). */
+  /** What to do instead, in a sentence or two. */
   fix: string;
+  /** The code it is about: none for a problem with no code to show. */
+  locations: Extract[];
 }
 
 /**
@@ -279,7 +298,7 @@ export interface ResponseVerdict {
   verdict: Verdict;
   note: string;
   /** On a fix not accepted, where the problem still is in this round's code. */
-  place?: Place;
+  locations?: Extract[];
 }
 
 /** What an agent returns: its overall view per criterion, and the problems it found. */
@@ -377,33 +396,25 @@ export interface FileDiff {
   hunks: Hunk[];
 }
 
-/** A piece of the diff that the page scores on its own, from the findings lr places in it: a hunk, or a slice of a long one. */
-export interface Part {
-  id: string;
-  path: string;
-  lines: DiffLine[];
-}
-
 export interface EvalFile {
   path: string;
   oldPath: string;
   status: FileDiff["status"];
   additions: number;
   deletions: number;
-  /** Not scored: binary, generated (lockfiles, built files), or deleted (no code left to score). */
+  /** Binary, generated (lockfiles, built files), or deleted: agents get its name and size, and read it with git when they need to. */
   skipped: "binary" | "generated" | "deleted" | null;
-  parts: Part[];
 }
 
-/** What the evaluation page needs: the evaluation and its diff cut into parts. */
+/** What the evaluation page needs: the evaluation, the files it changes, and the points of its round. */
 export interface EvaluationView {
   evaluation: Evaluation;
   files: EvalFile[];
   commits: { sha: string; subject: string }[];
   /** The earlier evaluations of the same branch, which the page lists. */
   earlier: EvaluationSummary[];
-  /** The points fixed over the rounds that led to this one, newest round first. */
-  fixed: FixedPoint[];
+  /** The round's points, numbered, once every reviewer handed in; null before. */
+  points: RoundPoint[] | null;
 }
 
 export interface EvaluationSummary {
@@ -537,44 +548,51 @@ export interface ManifestFile {
 export type ResponseStatus = "fixed" | "other_fix" | "disputed";
 
 export interface ManifestResponse {
-  /** The point's finding id (4.a2.3). */
+  /** The point's id (4.a2.3, coverage:intent). */
   finding: string;
   status: ResponseStatus;
   /** Fixed: the commit and how the fix was verified. Other fix: that, and why the proposed fix is wrong. Disputed: the reason, with the evidence. */
   text: string;
+  /** Lines of the new head: where the fix is (required for a fix of the code), or the code that backs a dispute. Their role is change for a fix, context for a dispute. */
+  locations: Location[];
 }
 
 /** A point of a round as a later round refers to it. */
-export interface FindingSnapshot extends Place {
+export interface FindingSnapshot {
   id: string;
   evaluation: number;
   criterion: CriterionId;
   score: number;
   title: string;
   detail: string;
-  /** The commit its lines count in, when it gives lines. */
-  commit?: string;
+  fix: string;
+  /** Its code, as stored when it was raised, or where the reviewers last said it still is. */
+  locations: Extract[];
 }
 
-/** An owner's response, as its evaluation stores it: with the point it answers. */
+/** An owner's response, as its evaluation stores it: with the point it answers, and its locations' code. */
 export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
-  /** "C1", "C2"… for a dispute or another fix: the user may settle one by its number when asking for the next round. */
-  contest: string | null;
+  locations: Extract[];
   /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response given in a round no reviewer ran in (such as one of Acceptance's own loop), so none judged it. */
   reason: "finding" | "not_fixed" | "disagreed" | "declined" | "unjudged";
   /** What the reviewers answered to the owner's previous response, when they did not accept it. */
   objection?: string;
 }
 
-/** A contestation the reviewers agreed with, or the user accepted: the point is closed. */
+/** A contestation (a dispute or another fix) the reviewers agreed with, or the user accepted: the point is closed for good. */
 export interface SettledPoint {
-  /** The evaluation whose page numbered it, and its number there. */
+  /** The round of the response that closed it. */
   evaluation: number;
-  contest: string;
-  point: FindingSnapshot;
-  /** The owner's reason. */
-  text: string;
+  response: OwnerResponse;
+  /** The user accepted it, whatever the reviewers said. */
+  byUser: boolean;
+}
+
+/** What the user decided on the contestations of the previous round, by the points' ids. */
+export interface Rulings {
+  declined: string[];
+  accepted: string[];
 }
 
 export interface Manifest {
@@ -593,10 +611,10 @@ export interface Manifest {
   files: ManifestFile[];
   /** From the second round on: one response per point the previous round left open. */
   responses: ManifestResponse[];
-  /** The contestations of the previous round ("C2") the user refused: the owner fixes them. */
-  declined: string[];
-  /** The contestations of the previous round the user accepted: closed, whatever the reviewers said. */
-  accepted: string[];
+  /** The contestations of the previous round the user refused, by their point's number on its page: the owner fixes them. */
+  declined: number[];
+  /** The contestations of the previous round the user accepted, by number: closed, whatever the reviewers said. */
+  accepted: number[];
   /** The language of the user's thread, which the manifest and the reviewers write in. */
   language: string;
 }
@@ -617,17 +635,40 @@ export interface VerdictRef {
   agent: string;
   verdict: Verdict;
   note: string;
-  place?: ResponseVerdict["place"];
+  locations?: Extract[];
 }
 
-/** A point the owner fixed in a round of the branch, and the verdicts of that round's reviewers on the fix. */
-export interface FixedPoint {
-  /** The round it was fixed in: 2 for the first round that answers points. */
-  round: number;
-  evaluation: number;
-  response: OwnerResponse & { status: Exclude<OwnerResponse["status"], "disputed"> };
-  /** None while no reviewer judged it. */
-  verdicts: VerdictRef[];
-  /** The user accepted its contestation, whatever the reviewers said. */
-  acceptedByUser: boolean;
+/**
+ * Where a point of a round stands once its reviewers handed in: raised in this round (new), a fix
+ * the reviewers did not accept (not fixed), a dispute still open (contested, with whether the
+ * reviewer agrees); or closed in this round: fixed, a contestation the reviewers accepted, or one
+ * the user accepted.
+ */
+export const OPEN_STATUSES = ["new", "not fixed", "fixed, not checked", "contested, reviewer disagrees", "contested, reviewer agrees", "contested, not checked"] as const;
+export const CLOSED_STATUSES = ["fixed", "contestation accepted", "accepted by the user"] as const;
+export type PointStatus = (typeof OPEN_STATUSES)[number] | (typeof CLOSED_STATUSES)[number];
+
+/** A point of a round: a finding, an Acceptance item below 10, or an earlier point the owner answered in this round. */
+export interface RoundPoint {
+  /** Its index in the round's list, from 1: the points of the agents that handed in first come first, Acceptance's or the reviewers'; in each, open points first (the reviewers' to fix before their minor ones), lowest score first, then those closed in this round. */
+  number: number;
+  /** Its stable id, which links the rounds (4.a2.3, coverage:intent). */
+  id: string;
+  /** Its number in the previous round's list, when it was there. */
+  previous: number | null;
+  criterion: CriterionId;
+  score: number;
+  /** Its criterion's minimum, which its colour is read against. */
+  minimum: number;
+  title: string;
+  detail: string;
+  fix: string;
+  status: PointStatus;
+  open: boolean;
+  /** Its code: where it is, or for an earlier point, where it was before the owner's answer. */
+  locations: Extract[];
+  /** The owner's answer in this round, for an earlier point. */
+  response?: OwnerResponse;
+  /** The reviewers' verdicts on that answer. */
+  verdicts?: VerdictRef[];
 }

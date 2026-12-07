@@ -9,8 +9,8 @@ LoopReview first checks that a branch does what was asked: an agent checks that 
 criteria cover the request, runs your evidence to see each criterion and invariant hold, and
 judges your decisions. Then, once the
 user says it is fine, agents report the problems they find on the criteria the user picks, each
-scored from 0 to 9, and the page colours the code from red to green: a single HTML file, opened from the disk,
-with no server. You are the owner of the evaluation: you prepare it, the user chooses the agents,
+scored from 0 to 9, each with the code it is about, and the page lists them, each on its own
+page with that code: HTML files opened from the disk, with no server. You are the owner of the evaluation: you prepare it, the user chooses the agents,
 you launch them and show the result.
 
 It goes in rounds:
@@ -79,7 +79,7 @@ How to write a sentence the user understands (`lr prepare` refuses what breaks t
 - One statement with a verb, not a heading and a list after a colon.
   Not "Short text: limits in the manifest, rules for reviewers",
   but "`lr prepare` refuses a manifest title over 80 characters".
-- Nothing the user cannot open: no file names, no finding or part ids, no evaluation numbers.
+- Nothing the user cannot open: no file names, no finding ids, no evaluation numbers.
   The steps of an evidence item (`how`) may name files and commands.
 - Short: the `what` of a criterion, an invariant or a decision 100 characters, the intent's
   `why` 300, any other `why` and an `expect` 160.
@@ -124,7 +124,8 @@ then once at the end of each series of its rounds (step 6). It judges
 whether the acceptance criteria cover the intent and whether each decision holds, and runs each
 evidence item, saving what it saw (its output, its screenshots) for the page, to score each
 criterion and invariant from it. It does not judge
-the code: no part of it, no finding on the Review tab. Its verdict is on the Request tab.
+the code: it raises no finding. Its verdict is on the Request tab; its items below 10 are points
+too, listed apart on the Review tab and not counted among the points to fix.
 
 **Its agent**, in this order:
 
@@ -182,8 +183,8 @@ Say when it is fine for the detailed review, or tell me what to do with these po
   consequences, and what you recommend.
 - The decisions, the coverage, the criteria, the invariants and the evidence scored below 10,
   with what keeps them from 10 (`lr show` prints them).
-- A `Contested:` line, as in step 6, when Acceptance disagrees with a dispute: the user may
-  refuse it or accept it.
+- When Acceptance disagrees with a dispute, say so with the point's number (`lr show` lists
+  the contestations to settle by number): the user may refuse it or accept it.
 - Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
   answer the decision or ask for more rounds, iterate again the same way: the count of rounds
   without progress starts over.
@@ -309,36 +310,45 @@ handed in, run `lr show`. It prints:
 - Acceptance: its score, then each decision, the coverage, each criterion and invariant, and
   each evidence item with its run, and what keeps those below 10 from 10;
 - how many points to fix (scored below their criterion's minimum, which blocks the change) and
-  minor findings (at the minimum or above: nitpicks), and the score per criterion;
-- the points to fix, worst first, each with its id (`4.a2.3`), its place and the fix; from
-  round 2, with them, your fixes the reviewers did not accept on a point below its minimum;
-- the minor findings, and your fixes not accepted on a minor point;
-- from round 2: the contestations (C1, C2…) with the reviewers' verdicts, Acceptance's included;
-- from round 2: the points fixed over the rounds, newest first, with the reviewers' verdicts;
+  minor ones (at the minimum or above: nitpicks), and the score per criterion;
+- the points to fix, worst first, each with its number, where it is, its status (new, not fixed,
+  contested), its id (`4.a2.3`, which your responses name) and the fix;
+- the minor points, then the points closed in this round (fixed, contestation accepted, accepted
+  by the user);
+- the contestations the user may settle, by number;
 - the page.
+
+Each point has a plain number, its place in the round's list, and its own page next to the
+evaluation's (`findings/<n>.html`) with the code it is about. The user names points by number;
+you answer them by id.
 
 A reviewer that stopped without handing in: `lr brief` gets the reviewers still waiting
 ready again; launch them again.
 
 ## 6. Show the result of the detailed review, and stop
 
-Send the user the page's link again (step 2): it opens on its Review tab. Then write, in the user's
-language and in this shape, nothing more:
+Send the user the page's link again (step 2): it opens on its Review tab. Then write, in the
+user's language, a first line, the table `lr show --markdown` prints, copied as it is, and a last
+line. Nothing more:
 
 ```
 #9: 3 to fix, 12 minor. Weakest: Security (6).
-acceptance 9 · quality 8 · approach 8 · bugs 9 · regressions 9 · security 6 · tests 8
-To fix:
-- 9.a6.1 Submit does not check which reviewer hands in
-- 9.a6.2 A short Git ref can change which criteria apply
-- 9.a1.1 lr show --json has no finding ids
-Contested: C1 (reviewer agrees), C2 (reviewer disagrees).
-Ask for another round when you want, or to iterate; you may settle a contestation in it: refuse it or accept it.
+
+| Id | Score | Criterion | Title | Status |
+|---|---|---|---|---|
+| [3](file:///…/findings/3.html) | 5 | Security | Submit does not check which reviewer hands in | new |
+| [7](file:///…/findings/7.html) | 7 | Best approach | Extracts are stored instead of read from git | contested, reviewer disagrees |
+| [11](file:///…/findings/11.html) | 6 | Code quality | Location check accepts paths outside the repo | fixed |
+
+Ask for another round when you want, or to iterate; you may settle a contestation in it by its number: refuse it or accept it.
 ```
 
-- The points to fix: the five worst at most, by id and title; the page has the others.
-- The contestations line only from round 2, when there are some. One the reviewers agree with
-  is closed; one they disagree with goes on to the next round, unless the user settles it.
+- The first line: the evaluation, how many points to fix and minor, and the weakest criterion.
+- The table holds every point still open, minor ones included, then those closed in this round;
+  each number links to the point's page. Copy it as is: do not shorten it, translate it or
+  reorder it.
+- A contested point the reviewers agree with is closed; one they disagree with goes on to the
+  next round, unless the user settles it by its number.
 
 The first detailed review needs no Acceptance at its end: it ran just before, at 10 or as the
 user accepted it. After a next round (step 7), unless the user asked to iterate, that round ends
@@ -395,9 +405,9 @@ detailed review, prepare each round of that loop with `--acceptance-loop` (step 
    there are none to reuse: ask with the table of step 4, as `lr prepare` says. Leave out, and
    name with its reason, a criterion the fixes left with nothing to find (step 4), unless one of
    your responses is on one of its points: only its reviewer judges them.
-2. **The contestations the user settles** are those they named in their request (C1, C2… of the
-   previous round's page): refused ones go in `declined`, accepted ones in `accepted`. Do not
-   ask about the others.
+2. **The contestations the user settles** are those they named in their request, by their
+   point's number on the previous round's page: refused ones go in `declined`, accepted ones in
+   `accepted`, as numbers. Do not ask about the others.
 3. **Every point the previous round left gets an answer**, whatever its score:
    - each of its findings (`lr show <previous id>` lists them all with their ids, and `--json`
      adds their details under `findings`);
@@ -405,7 +415,8 @@ detailed review, prepare each round of that loop with `--acceptance-loop` (step 
    - each fix its reviewers judged `not_fixed`, and each dispute they disagreed with;
    - each contestation the user refused: it must be fixed now, not disputed again;
    - each response to a reviewer's point given in a round no reviewer ran in (one of
-     Acceptance's own loop): nobody judged it, so give it again for this round's reviewers.
+     Acceptance's own loop, shown as `fixed, not checked` or `contested, not checked`): nobody
+     judged it, so give it again for this round's reviewers.
 
    For each, decide whether it holds. If it does, fix it as proposed (`fixed`), or another way
    when the proposed fix is wrong (`other_fix`, saying why); commit, and verify the fix. If the
@@ -414,8 +425,9 @@ detailed review, prepare each round of that loop with `--acceptance-loop` (step 
    point is about.
 4. **Update the manifest**: one entry in `responses` per point (`finding`: its id, or the list
    of the ids that report one problem; `status`: `fixed`, `other_fix` or `disputed`;
-   `text`: the commit and how you verified it, or the reason and the evidence), and the
-   contestations the user settled in `declined` and `accepted`. Add the criteria, invariants,
+   `text`: the commit and how you verified it, or the reason and the evidence; `locations`: the
+   lines of the new head where the fix is, required for a fix of a finding, or the code that
+   backs a dispute), and the contestations the user settled in `declined` and `accepted`. Add the criteria, invariants,
    decisions and evidence the fixes call for. `lr help manifest` has the format.
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
@@ -424,7 +436,8 @@ detailed review, prepare each round of that loop with `--acceptance-loop` (step 
    on with the next round when you iterate; at the end of the series, run Acceptance (step 6).
    In Acceptance's loop, run Acceptance alone and send neither the link nor the result (above).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
-   agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
+   agree with a dispute or not. Each point's page shows its code before and the code your answer
+   points at after.
 
 ## 8. Split: prepare the pull requests
 
@@ -483,7 +496,7 @@ one reads. Keep one pull request when the branch does one small thing.
    request per chunk into the branch `lr split` printed, the independent ones and the first of
    each chain first. Each description says what the chunk does, the departures from the request
    that concern it, and how it was proved (the criteria and invariants that concern it with
-   their evidence's runs, from `lr show --markdown`), with no section about the evaluation.
+   their evidence's runs, from `lr show --pr`), with no section about the evaluation.
 7. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link BRANCH=URL …]`, then
    add `lr split --markdown --chunk <branch>` at the end of each description: the whole split,
    each pull request under the one it comes after, with this one marked. The page shows the
@@ -515,7 +528,7 @@ one reads. Keep one pull request when the branch does one small thing.
 
    List the pull requests in that order for the user.
 
-For a single pull request, its description starts from `lr show --markdown`: the request with
+For a single pull request, its description starts from `lr show --pr`: the request with
 its link and why, the decisions that depart from it and why, each acceptance criterion and
 invariant with its evidence's result, and the screenshots to upload. Add what changed. Add no section about the evaluation (scores, findings, fixes over the
 rounds, evaluation numbers, reviewers): it helped decide to open the pull request, and tells its

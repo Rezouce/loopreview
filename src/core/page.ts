@@ -1,10 +1,11 @@
 // The page of an evaluation: one self-contained HTML file written next to its data, with the
 // evaluation embedded (gzipped JSON, in base64) and the UI's script and styles inlined. It opens from the disk
 // (file://), so no server has to run; the manifest's files sit next to it, in files/, and its
-// screenshots are inlined too, as far as the page stays small.
+// screenshots are inlined too, as far as the page stays small. Each point of the round gets its
+// own static page next to it, in findings/.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -14,6 +15,7 @@ import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 import { acceptanceRuns, shownAcceptance } from "./scores.ts";
+import { FINDINGS_DIR, pointHref, pointPageHTML } from "./point-page.ts";
 import type { Split } from "./chunks.ts";
 import { loadSplit } from "./split.ts";
 
@@ -103,11 +105,15 @@ export function readPageData(html: string): PageData {
   return JSON.parse(m[1] === GZIP_TYPE ? gunzipSync(Buffer.from(m[2]!, "base64")).toString("utf8") : m[2]!) as PageData;
 }
 
+/** The styles and the logo a page inlines: it stands alone, so the logo goes in as a data URL. */
+function inlined(assets: PageAssets | null): { css: string; icon: string } {
+  const icon = assets?.icon ? `data:image/svg+xml;base64,${Buffer.from(assets.icon).toString("base64")}` : "";
+  return { icon, css: (assets?.css ?? "").replace(/url\(icon\.svg\)/g, icon ? `url("${icon}")` : "none") };
+}
+
 export function pageHTML(data: PageData, assets: PageAssets | null, compress = true): string {
   const e = data.view.evaluation;
-  // The page stands alone: the logo goes in as a data URL.
-  const icon = assets?.icon ? `data:image/svg+xml;base64,${Buffer.from(assets.icon).toString("base64")}` : "";
-  const css = (assets?.css ?? "").replace(/url\(icon\.svg\)/g, icon ? `url("${icon}")` : "none");
+  const { icon, css } = inlined(assets);
   const title = `#${e.id} ${e.head} · ${data.project} · LoopReview`.replace(/[<&]/g, "");
   const body = assets
     ? `<div id="app"></div>
@@ -164,9 +170,29 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
     // snapshot was rendering, retry so this writer cannot leave its older page behind.
     const latest = evals.get(id);
     const snapshot = view.evaluation.agents;
-    if (latest.agents.length === snapshot.length && latest.agents.every((a, i) => a.status === snapshot[i]?.status)) break;
+    if (latest.agents.length === snapshot.length && latest.agents.every((a, i) => a.status === snapshot[i]?.status)) {
+      writePointPages(file, data, assets);
+      break;
+    }
   }
   return file;
+}
+
+/** The folder of the points' pages, next to the evaluation's page. */
+export const findingsDir = (pageFile: string) => join(dirname(pageFile), FINDINGS_DIR);
+
+/** A point's page, next to the evaluation's page. */
+export const pointFile = (pageFile: string, n: number) => join(dirname(pageFile), pointHref(n));
+
+/** Writes the page of each point of the round, after emptying the folder: no page of a point that no longer exists is left. */
+function writePointPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
+  const folder = findingsDir(pageFile);
+  rmSync(folder, { recursive: true, force: true });
+  const points = data.view.points ?? [];
+  if (!points.length) return;
+  mkdirSync(folder, { recursive: true });
+  const ctx = { project: data.project, evaluation: data.view.evaluation, count: points.length, ...inlined(assets) };
+  for (const p of points) writeFileSync(pointFile(pageFile, p.number), pointPageHTML(p, ctx));
 }
 
 /** A path as a link a browser opens. */

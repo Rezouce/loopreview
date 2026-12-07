@@ -21,8 +21,11 @@ import type {
   ManifestInvariant,
   ManifestMedia,
   ManifestResponse,
+  Location,
+  ResponseStatus,
 } from "./model.ts";
 import { ACCEPTANCE_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
+import { parseLocation } from "./extracts.ts";
 
 export const OUTPUT_MAX = 4000;
 export const TEXT_MAX = 4000;
@@ -167,12 +170,30 @@ const ITEM_IN_TEXT = new RegExp(`\\b(${[...CONTEXT_KINDS, "media"].join("|")}):[
 export function unclearIn(text: string, sentence: boolean, files = true): string {
   const t = text.replace(/`[^`]*`/g, "x");
   if (/(^|\s)#\d+\b/.test(t)) return "names a number, such as #12, that the reader cannot open: say what it is";
-  if (/\b\d+\.a\d+\.\d+\b/.test(t) || /\bP\d+\b/.test(t) || ITEM_IN_TEXT.test(t))
-    return "names a finding, a part or an item by its id: say what it is";
+  if (/\b\d+\.a\d+\.\d+\b/.test(t) || ITEM_IN_TEXT.test(t)) return "names a finding or an item by its id: say what it is";
   if (files && /\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
     return "names a file: say what the reader sees, and list the files in files";
   if (sentence && /:\s/.test(t)) return "is a heading followed by a list: write one sentence that says what the reader sees";
   return "";
+}
+
+const LOCATION_FIELDS = ["path", "line_start", "line_end", "note"];
+
+/**
+ * The lines of the new head an owner's response points at: where the fix is, or the code that
+ * backs a dispute. lr reads their code at the head when it prepares the round.
+ */
+function readResponseLocations(r: Reader, o: Obj, path: string, status: ResponseStatus): Location[] {
+  return r.list(o, "locations", `${path}.locations`, Infinity).flatMap((x, j) => {
+    const at = `${path}.locations[${j}]`;
+    r.known(x, at, LOCATION_FIELDS);
+    const read = parseLocation(x, { side: "head", role: status === "disputed" ? "context" : "change" });
+    if (read.issues) {
+      r.fail(at, read.issues.join("; "));
+      return [];
+    }
+    return [read.location];
+  });
 }
 
 const STATUS: ChangeStatus[] = ["added", "modified", "removed", "unchanged"];
@@ -350,23 +371,31 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const answered = new Set<string>();
   const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).flatMap((o, i) => {
     const path = `responses[${i}]`;
+    r.known(o, path, ["finding", "status", "text", "locations"]);
     const ids = Array.isArray(o.finding) ? o.finding : [o.finding];
     if (!ids.length || ids.some((id) => typeof id !== "string" || !(FINDING_ID.test(id) || ACCEPTANCE_POINT.test(id))))
       r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:intent, or a list of them");
     const status = r.oneOf(o, "status", path, ["fixed", "other_fix", "disputed"] as const, null);
     if (!status) r.fail(`${path}.status`, "is required: fixed, other_fix or disputed");
     const text = r.str(o, "text", path, { required: true });
+    const locations = readResponseLocations(r, o, path, status ?? "fixed");
+    const ofCode = ids.some((id) => typeof id === "string" && FINDING_ID.test(id));
+    if (ofCode && status !== "disputed" && !locations.length && !r.issues.some((x) => x.path.startsWith(`${path}.locations`)))
+      r.fail(`${path}.locations`, "is required for a fix: the lines of the new head where the fix is");
     return ids.filter((id): id is string => typeof id === "string").map((finding) => {
       if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
       answered.add(finding);
-      return { finding, status: status ?? "fixed", text };
+      return { finding, status: status ?? "fixed", text, locations };
     });
   });
   const contests = (key: "declined" | "accepted") => {
-    const list = r.strings(raw, key, "");
-    for (const c of list) if (!/^C\d+$/.test(c)) r.fail(key, `"${c}" is not a contestation number, such as C2`);
-    if (new Set(list).size !== list.length) r.fail(key, "lists a contestation twice");
-    return list;
+    const v = raw[key];
+    if (v === undefined || v === null) return [];
+    const list = Array.isArray(v) ? v : [v];
+    const numbers = list.filter((x): x is number => Number.isInteger(x) && (x as number) > 0);
+    if (numbers.length !== list.length) r.fail(key, "must be a list of point numbers, as the previous round's page numbers its points, such as [3, 7]");
+    if (new Set(numbers).size !== numbers.length) r.fail(key, "lists a point twice");
+    return numbers;
   };
   const declined = contests("declined");
   const accepted = contests("accepted");

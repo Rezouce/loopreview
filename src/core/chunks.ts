@@ -6,6 +6,8 @@ export interface Change {
   file: string;
   /** None for a deleted or binary file. */
   headLines: { start: number; end: number } | null;
+  /** The lines of the base it replaces: none for an added or binary file, or a hunk that only adds. */
+  baseLines: { start: number; end: number } | null;
   added: number;
   removed: number;
   wholeFileReason: "added" | "deleted" | "renamed" | "binary" | "mode" | null;

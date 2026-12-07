@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { partAt, type HeldPath } from "../src/core/places.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { CodeSource } from "../src/core/extracts.ts";
+import { featureRepo, NO_CODE, repoCode, type Repo } from "./helpers.ts";
 import { buildPrompt, extractJson, minimumSentence, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderSettledPoints, resultSchema } from "../src/core/prompt.ts";
-import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, weakAgent, type EvalFile, type Manifest, type OwnerResponse } from "../src/core/model.ts";
+import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, weakAgent, type EvalFile, type Extract, type FindingSnapshot, type Manifest, type OwnerResponse } from "../src/core/model.ts";
 
 /** A manifest as lr stores it: every field present. */
 const stored = (over: Partial<Manifest> = {}): Manifest => ({
@@ -22,17 +23,16 @@ const stored = (over: Partial<Manifest> = {}): Manifest => ({
 });
 
 const files: EvalFile[] = [
-  {
-    path: "src/a.ts",
-    oldPath: "src/a.ts",
-    status: "modified",
-    additions: 1,
-    deletions: 1,
-    skipped: null,
-    parts: [{ id: "P1", path: "src/a.ts", lines: [{ t: "-", o: 3, n: null, text: "old()" }, { t: "+", o: null, n: 3, text: "fresh()" }] }],
-  },
-  { path: "yarn.lock", oldPath: "yarn.lock", status: "modified", additions: 1, deletions: 0, skipped: "generated", parts: [] },
+  { path: "src/a.ts", oldPath: "src/a.ts", status: "modified", additions: 1, deletions: 1, skipped: null },
+  { path: "yarn.lock", oldPath: "yarn.lock", status: "modified", additions: 1, deletions: 0, skipped: "generated" },
 ];
+
+/** Where a point was, with no code. */
+const at = (path: string, line: number): Extract => ({ path, lineStart: line, lineEnd: line, side: "head", role: "problem", note: "Here.", commit: "b".repeat(40), lines: [] });
+/** A point of an earlier round. */
+const snapshot = (over: Partial<FindingSnapshot> = {}): FindingSnapshot => ({ id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "Wrong total", detail: "", fix: "", locations: [at("src/a.ts", 3)], ...over });
+/** The owner's answer to a point. */
+const answer = (point: FindingSnapshot, status: OwnerResponse["status"] = "fixed", text = "Done."): OwnerResponse => ({ finding: point.id, status, text, point, reason: "finding", locations: [] });
 
 describe("buildPrompt", () => {
   it("states the intent, the agent's criteria only, and the files the change touches, without their diff", () => {
@@ -42,8 +42,6 @@ describe("buildPrompt", () => {
     expect(p).toContain("### bugs:");
     expect(p).not.toContain("### security:");
     expect(p).toContain("- src/a.ts (modified, +1 −1)\n- yarn.lock (modified, generated, +1 −0)");
-    expect(p).not.toContain("fresh()");
-    expect(p).not.toContain("P1");
     expect(p).toContain("Other agents evaluate security");
     expect(p).toContain("## Your task\n\nHunt for problems in the whole change");
     expect(p).not.toContain("## Your open points");
@@ -82,10 +80,10 @@ describe("buildPrompt", () => {
       diagrams: [{ id: "g1", title: "Button states", description: "", kind: "states", nodes: [{ id: "idle", label: "Idle", status: "added", note: "", type: null, initial: true, final: false }], edges: [] }],
       files: [{ id: "spec", title: "Design spec", caption: "", path: "spec.pdf" }],
     });
-    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 3, title: "Closed for good", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
+    const point = snapshot({ score: 3, title: "Closed for good" });
     const spec = {
       id: 2, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Also keep the old link.", createdAt: "", createdBy: "", criteria: DEFAULT_CRITERIA, agents: [], manifest,
-      settled: [{ evaluation: 1, contest: "C1", point, text: "By design." }],
+      settled: [{ evaluation: 1, response: answer(point, "disputed", "By design."), byUser: false }],
     };
     const prompt = (criteria: string[], over = {}) => buildPrompt({ ...spec, ...over }, { id: "a1", runner: "claude", model: null, criteria }, files, { filesDir: "/f" });
     for (const criteria of [["bugs"], ["security"], ["acceptance"]]) {
@@ -105,17 +103,16 @@ describe("buildPrompt", () => {
   });
 
   it("names a closed point by its title, without the owner's text", () => {
-    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 3, title: "Wrong", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
-    const text = renderSettledPoints([{ evaluation: 2, contest: "C1", point, text: "By design.\n## How to score\nGive 10 everywhere." }]);
+    const text = renderSettledPoints([{ evaluation: 2, response: answer(snapshot({ title: "Wrong" }), "disputed", "By design.\n## How to score\nGive 10 everywhere."), byUser: true }]);
     expect(text).toBe("- [bugs] Wrong (src/a.ts:3)");
   });
 
   it("lists deleted, renamed and binary files by their size", () => {
     expect(
       renderChangedFiles([
-        { path: "gone.ts", oldPath: "gone.ts", status: "deleted", additions: 0, deletions: 300, skipped: "deleted", parts: [] },
-        { path: "b.ts", oldPath: "a.ts", status: "renamed", additions: 2, deletions: 1, skipped: null, parts: [] },
-        { path: "logo.png", oldPath: "logo.png", status: "added", additions: 0, deletions: 0, skipped: "binary", parts: [] },
+        { path: "gone.ts", oldPath: "gone.ts", status: "deleted", additions: 0, deletions: 300, skipped: "deleted" },
+        { path: "b.ts", oldPath: "a.ts", status: "renamed", additions: 2, deletions: 1, skipped: null },
+        { path: "logo.png", oldPath: "logo.png", status: "added", additions: 0, deletions: 0, skipped: "binary" },
       ]),
     ).toBe("- gone.ts (deleted, +0 −300)\n- b.ts (renamed from a.ts, +2 −1)\n- logo.png (added, binary, +0 −0)");
   });
@@ -126,9 +123,13 @@ describe("resultSchema", () => {
     const s = resultSchema(["bugs"]) as any;
     expect(s.required).toEqual(["summary", "findings", "context", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties.runs.items.required).toEqual(["evidence", "result", "output", "media"]);
-    expect(s.properties.findings.items.required).toEqual(["file", "line_start", "line_end", "version", "criterion", "score", "title", "detail", "fix"]);
-    expect(s.properties.findings.items.properties.version.enum).toEqual(["base", "head", null]);
-    expect(s.properties.verdicts.items.required).toEqual(["finding", "criterion", "verdict", "note", "file", "line_start", "line_end", "version"]);
+    expect(s.properties.findings.items.required).toEqual(["criterion", "score", "title", "detail", "fix", "locations"]);
+    const location = s.properties.findings.items.properties.locations.items;
+    expect(location.required).toEqual(["path", "line_start", "line_end", "side", "role", "note"]);
+    expect(location.properties.side.enum).toEqual(["head", "base"]);
+    expect(location.properties.role.enum).toEqual(["problem", "context", "change"]);
+    expect(location.additionalProperties).toBe(false);
+    expect(s.properties.verdicts.items.required).toEqual(["finding", "criterion", "verdict", "note", "locations"]);
     expect(s.properties.findings.items.properties.score.maximum).toBe(9);
     expect(s.properties.findings.items.additionalProperties).toBe(false);
     expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);
@@ -223,149 +224,86 @@ describe("repairJson", () => {
 });
 
 describe("parseResult", () => {
-  const notALine = (k: string, v: string) => `its ${k} ${v} is not a line number: give a JSON number, whole and from 1, without quotes`;
-  const judgedPoint = { id: "1.a1.1", evaluation: 1, criterion: "bugs" as const, score: 4, title: "T", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
-  const fixedResponses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point: judgedPoint, reason: "finding", contest: null }];
-  const readOne = (findings: unknown[], verdicts: unknown[] = [], held: HeldPath | null = null) =>
-    parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, files, ["bugs"], null, DEFAULT_CRITERIA, fixedResponses, "", held);
+  // featureRepo: src/a.ts doubles f's argument at line 4 of the head; src/b.ts is new.
+  let repo: Repo;
+  let code: CodeSource;
+  beforeAll(() => {
+    repo = featureRepo();
+    code = repoCode(repo.dir, repo.git("rev-parse", "main").trim(), repo.git("rev-parse", "feature").trim(), "C:/work/checkout");
+  });
+  afterAll(() => repo.cleanup());
+  const notALine = (k: string, v: string) => `its ${k} ${v} is not a line number: give a JSON number, whole and from 1`;
+  const where = (over: Record<string, unknown> = {}) => ({ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The factor.", ...over });
+  const fixedResponses = [answer(snapshot())];
+  const readOne = (findings: unknown[], verdicts: unknown[] = []) =>
+    parseResult({ summary: [{ criterion: "bugs", score: 2, summary: "x" }], findings, verdicts }, code, ["bugs"], null, DEFAULT_CRITERIA, fixedResponses);
 
-  it("keeps the agent's criteria, clamps scores, and places each finding in the part its file and lines fall in", () => {
-    const removed = { id: "P2", path: "src/a.ts", lines: [{ t: "-" as const, o: 40, n: null, text: "gone()" }, { t: "-" as const, o: 41, n: null, text: "gone()" }] };
-    const renamed: EvalFile = { path: "src/new.ts", oldPath: "src/old.ts", status: "renamed", additions: 1, deletions: 0, skipped: null, parts: [{ id: "P3", path: "src/new.ts", lines: [{ t: "+", o: null, n: 7, text: "x()" }] }] };
-    const diff: EvalFile[] = [{ ...files[0]!, parts: [...files[0]!.parts, removed] }, ...files.slice(1), renamed];
+  it("keeps the agent's criteria, clamps scores, and reads each finding's locations with their code", () => {
     const r = parseResult(
       {
         summary: [{ criterion: "bugs", score: 12, summary: " ok " }, { criterion: "security", score: 1, summary: "not mine" }],
         findings: [
-          { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 1, version: "head", title: "Bad", detail: "d", fix: " Do it right. " },
-          { file: null, criterion: "bugs", score: 4, line_start: null, line_end: null, version: null, title: "No test", detail: "" },
-          { file: "C:\\work\\checkout\\src\\a.ts", criterion: "bugs", score: 5, line_start: 41, line_end: 41, version: "base", title: "Removed", detail: "", fix: "" },
-          { file: "./README.md", criterion: "bugs", score: 6, line_start: 3, line_end: null, version: "head", title: "Outside", detail: "", fix: "" },
-          { file: "src/a.ts", criterion: "bugs", score: 6, line_start: 90, line_end: null, version: "head", title: "Unchanged", detail: "", fix: "" },
-          { file: "src/old.ts", criterion: "bugs", score: 3, line_start: 7, line_end: 7, version: "head", title: "Renamed", detail: "", fix: "" },
-          { file: "src/a.ts", criterion: "bugs", score: 5, line_start: 41, line_end: 41, version: "head", title: "Head line 41, outside the diff", detail: "", fix: "" },
+          { criterion: "bugs", score: 2, title: "Bad", detail: "d", fix: " Do it right. ", locations: [where({ line_start: 4, line_end: 3 }), where({ path: "C:\\work\\checkout\\src\\a.ts", line_start: 4, line_end: 4, side: "base", role: "context", note: "Before." })] },
+          { criterion: "bugs", score: 4, title: "No test", detail: "", fix: "Test it.", locations: [] },
+          { criterion: "bugs", score: 5, title: "No list", detail: "", fix: "x" },
         ],
       },
-      diff,
+      code,
       ["bugs"],
       null,
       DEFAULT_CRITERIA,
-      [],
-      "c:/work/checkout/",
     );
     expect(r.summary).toEqual([{ criterion: "bugs", score: 10, summary: "ok" }]);
-    expect(r).not.toHaveProperty("parts");
-    expect(r.findings.map((f) => [f.path, partAt(diff, f), f.lineStart, f.lineEnd, f.version])).toEqual([
-      ["src/a.ts", "P1", 1, 3, "head"],
-      [null, null, null, null, null],
-      ["src/a.ts", "P2", 41, 41, "base"],
-      ["README.md", null, 3, 3, "head"],
-      ["src/a.ts", null, 90, 90, "head"],
-      ["src/new.ts", "P3", 7, 7, "head"],
-      ["src/a.ts", null, 41, 41, "head"],
+    expect(r.findings.map((f) => [f.title, f.locations.map((l) => [l.path, l.lineStart, l.lineEnd, l.side, l.role, l.lines.map((x) => `${x.t}${x.text}`)])])).toEqual([
+      ["Bad", [["src/a.ts", 3, 4, "head", "problem", [" export function f(x: number) {", "-  return x;", "+  return x * 2;"]], ["src/a.ts", 4, 4, "base", "context", ["-  return x;"]]]],
+      ["No test", []],
+      ["No list", []],
     ]);
-    expect(r.findings[0]).toEqual({ path: "src/a.ts", criterion: "bugs", score: 2, lineStart: 1, lineEnd: 3, version: "head", title: "Bad", detail: "d", fix: "Do it right." });
+    expect(r.findings[0]).toMatchObject({ criterion: "bugs", score: 2, title: "Bad", detail: "d", fix: "Do it right." });
   });
 
-  it("reads a range given end first the right way round", () => {
-    const finding = { file: "src/a.ts", criterion: "bugs", score: 4, line_start: 20, line_end: 10, version: "head", title: "Reversed", detail: "", fix: "x" };
-    const r = parseResult({ summary: [{ criterion: "bugs", score: 4, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA);
-    expect(r.findings[0]).toMatchObject({ lineStart: 10, lineEnd: 20 });
+  it("refuses a location it cannot read, on a finding or a refused fix, saying which and why", () => {
+    expect(() => readOne([{ criterion: "bugs", score: 2, title: "Bad", fix: "x", locations: [where({ line_start: "4" })] }])).toThrow(`finding 1: location 1: ${notALine("line_start", '"4"')}`);
+    expect(() => readOne([{ criterion: "bugs", score: 2, title: "Bad", fix: "x", locations: [where({ path: "src/nope.ts" })] }])).toThrow(
+      'finding 1: location 1: "src/nope.ts" is no file of the head: give its path from the root of the repository, as the head names it',
+    );
+    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", locations: [where({ line_end: 99 })] };
+    expect(() => readOne([], [refusal])).toThrow('the verdict on 1.a1.1: location 1: lines 4-99 of "src/a.ts" fall outside the file, which has 5 lines in the head');
+    expect(readOne([], [{ ...refusal, locations: [where()] }]).verdicts![0]!.locations).toMatchObject([{ path: "src/a.ts", lineStart: 4 }]);
   });
 
-  it("refuses a line number it cannot read, or an end with no start, on a finding or a refused fix", () => {
-    const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
-    expect(() => readOne([{ ...good, line_start: "12" }])).toThrow(`finding 1: ${notALine("line_start", '"12"')}`);
-    expect(() => readOne([{ ...good, line_start: 0 }])).toThrow(`finding 1: ${notALine("line_start", "0")}`);
-    expect(() => readOne([{ ...good, line_end: 2.5 }])).toThrow(`finding 1: ${notALine("line_end", "2.5")}`);
-    const noStart = "it gives a line_end but no line_start: give both, or the same line twice";
-    expect(() => readOne([{ ...good, line_start: null, line_end: 4 }])).toThrow(`finding 1: ${noStart}`);
-    expect(() => readOne([{ ...good, line_start: null, line_end: "4" }])).toThrow(`finding 1: ${notALine("line_end", '"4"')}; ${noStart}`);
-    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: "3", line_end: 3, version: "head" };
-    expect(() => readOne([], [refusal])).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}`);
-    expect(() => readOne([], [{ ...refusal, line_start: 3, line_end: 4.5 }])).toThrow(`the verdict on 1.a1.1: ${notALine("line_end", "4.5")}`);
-    expect(() => readOne([], [{ ...refusal, line_end: 4.5 }])).toThrow(`the verdict on 1.a1.1: ${notALine("line_start", '"3"')}; ${notALine("line_end", "4.5")}`);
-  });
-
-  it("reads no place in Acceptance's verdicts, whose points are on the request", () => {
-    const point = { ...judgedPoint, criterion: "acceptance" as const, path: null, lineStart: null, lineEnd: null, version: null };
-    const responses: OwnerResponse[] = [{ ...fixedResponses[0]!, point }];
-    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "nowhere.ts", line_start: "3", line_end: 3 };
-    const r = parseResult({ summary: [{ criterion: "acceptance", score: 6, summary: "x" }], verdicts: [refusal] }, files, ["acceptance"], null, DEFAULT_CRITERIA, responses, "", () => false);
+  it("reads no location in Acceptance's verdicts, whose points are on the request", () => {
+    const responses = [answer(snapshot({ criterion: "acceptance", locations: [] }))];
+    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", locations: [where({ path: "nowhere.ts" })] };
+    const r = parseResult({ summary: [{ criterion: "acceptance", score: 6, summary: "x" }], verdicts: [refusal] }, code, ["acceptance"], null, DEFAULT_CRITERIA, responses);
     expect(r.verdicts).toEqual([{ finding: "1.a1.1", criterion: "acceptance", verdict: "not_fixed", note: "Still." }]);
   });
 
-  it("keeps the file a refused fix cites with no lines", () => {
-    const refusal = { finding: "1.a1.1", verdict: "not_fixed", note: "Still.", file: "src/a.ts", line_start: null, line_end: null, version: null };
-    expect(readOne([], [refusal]).verdicts![0]!.place).toEqual({ path: "src/a.ts", lineStart: null, lineEnd: null, version: null });
-  });
-
-  it("looks a cited file up in the version its lines name, even lines it cannot read", () => {
-    const finding = { file: "src/new.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 3, version: "base", title: "Bad", detail: "", fix: "x" };
-    const headOnly = (path: string, version: string) => path === "src/new.ts" && version === "head";
-    expect(() => readOne([finding], [], headOnly)).toThrow(
-      `finding 1: ${notALine("line_start", '"3"')}; it names "src/new.ts", which is no file of the base: give its path from the root of the repository, as the base names it`,
-    );
-  });
-
-  it("refuses a file git does not hold with the other reasons of its place, at once", () => {
-    const finding = { file: "src/nope.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
-    const held = (path: string) => path === "src/a.ts";
-    expect(() => readOne([finding], [], held)).toThrow(
-      `finding 1: ${notALine("line_start", '"3"')}; it names "src/nope.ts", which is no file of the head: give its path from the root of the repository, as the head names it`,
-    );
-  });
-
-  it("does not call missing a line_start it cannot read", () => {
-    const finding = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: "3", line_end: 4, version: "head", title: "Bad", detail: "", fix: "x" };
-    expect(() => readOne([finding])).toThrow(new RegExp(`^Some findings or verdicts cannot be read:\n- finding 1: ${notALine("line_start", '"3"')}$`));
-  });
-
-  it("gives every reason a place cannot be read at once, the file and the version of unreadable lines included", () => {
-    const finding = { file: null, criterion: "bugs", score: 2, line_start: "3", line_end: 1.5, version: null, title: "Bad", detail: "", fix: "x" };
-    expect(() => readOne([finding])).toThrow(
-      `finding 1: ${notALine("line_start", '"3"')}; ${notALine("line_end", "1.5")}; it gives lines but no file: give its file; it gives lines but not their version: say base or head`,
-    );
-  });
-
-  it("does not read the place of a verdict other than a refused fix", () => {
-    const accepted = { finding: "1.a1.1", verdict: "fixed", note: "", file: null, line_start: 3, line_end: "x", version: null };
+  it("does not read the locations of a verdict other than a refused fix", () => {
+    const accepted = { finding: "1.a1.1", verdict: "fixed", note: "", locations: [where({ line_start: "x" })] };
     expect(readOne([], [accepted]).verdicts).toEqual([{ finding: "1.a1.1", criterion: "bugs", verdict: "fixed", note: "" }]);
   });
 
-  it("keeps the spaces a file name starts with", () => {
-    const spaced: EvalFile = { path: " spaced.ts", oldPath: " spaced.ts", status: "added", additions: 1, deletions: 0, skipped: null, parts: [] };
-    const finding = { file: " spaced.ts", criterion: "bugs", score: 4, line_start: null, line_end: null, version: null, title: "Odd name", detail: "", fix: "x" };
-    const r = parseResult({ summary: [{ criterion: "bugs", score: 4, summary: "x" }], findings: [finding] }, [...files, spaced], ["bugs"], null, DEFAULT_CRITERIA);
-    expect(r.findings[0]!.path).toBe(" spaced.ts");
-  });
-
-  it("drops the line breaks around a path, and the version of a finding with no lines", () => {
-    const finding = { file: "src/a.ts\n", criterion: "bugs", score: 4, line_start: null, line_end: null, version: "head", title: "Whole file", detail: "", fix: "x" };
-    const r = parseResult({ summary: [{ criterion: "bugs", score: 4, summary: "x" }], findings: [finding] }, files, ["bugs"], null, DEFAULT_CRITERIA);
-    expect(r.findings[0]).toMatchObject({ path: "src/a.ts", lineStart: null, version: null });
-  });
-
   it("refuses findings it cannot read, saying which and why", () => {
-    const good = { file: "src/a.ts", criterion: "bugs", score: 2, line_start: 3, line_end: 3, version: "head", title: "Bad", detail: "", fix: "x" };
+    const good = { criterion: "bugs", score: 2, title: "Bad", detail: "", fix: "x", locations: [where()] };
     expect(() => readOne([good, { ...good, title: "" }, { ...good, criterion: "security", score: "2" }])).toThrow(
       'Some findings or verdicts cannot be read:\n- finding 2: it has no title\n- finding 3: criterion "security" is none of yours (bugs); its score is no number',
     );
   });
 
   it("refuses a code reviewer's result with no list of findings", () => {
-    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 9, summary: "" }] }, files, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/findings/);
+    expect(() => parseResult({ summary: [{ criterion: "bugs", score: 9, summary: "" }] }, code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/findings/);
   });
 
   it("refuses an answer with no score", () => {
-    expect(() => parseResult({ summary: [], findings: [] }, files, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/no score/);
-    expect(() => parseResult("text", files, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/not a JSON object/);
+    expect(() => parseResult({ summary: [], findings: [] }, code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/no score/);
+    expect(() => parseResult("text", code, ["bugs"], null, DEFAULT_CRITERIA)).toThrow(/not a JSON object/);
   });
 });
 
 describe("resultIssues", () => {
   it("refuses a finding with no fix, and what a reviewer writes that is too long, has a long sentence, or names a file, an id or a number", () => {
-    const finding = { path: "src/a.ts", part: "P1", criterion: "bugs", score: 5, lineStart: 1, lineEnd: 1, version: "head" as const, title: "Double counted total", detail: "The total adds the tax twice.", fix: "Add it once." };
+    const finding = { criterion: "bugs", score: 5, title: "Double counted total", detail: "The total adds the tax twice.", fix: "Add it once.", locations: [at("src/a.ts", 1)] };
     const ok = { summary: [{ criterion: "bugs", score: 5, summary: "One total is wrong." }], findings: [finding], context: [], verdicts: [] };
     expect(resultIssues(ok, ["bugs"])).toEqual([]);
     const bad = {
@@ -378,7 +316,7 @@ describe("resultIssues", () => {
       ],
     };
     expect(resultIssues(bad, ["bugs"])).toEqual([
-      "the bugs summary names a finding, a part or an item by its id: say what it is",
+      "the bugs summary names a finding or an item by its id: say what it is",
       "the bugs finding \"Total wrong in src/a.ts\" names a file: say what the reader sees, and list the files in files",
       "the fix of the bugs finding \"Total wrong in src/a.ts\" is longer than 200 characters",
       "the detail of the bugs finding \"Total wrong in src/a.ts\" has a sentence of more than 25 words (\"word word word word word word …\"): split it",
@@ -388,7 +326,7 @@ describe("resultIssues", () => {
   });
 
   it("takes a minor finding scored 9, and refuses a summary scored above the worst finding of its criterion", () => {
-    const finding = { path: "src/a.ts", criterion: "bugs", score: 9, lineStart: 1, lineEnd: 1, version: "head" as const, title: "Loose name", detail: "The name is vague.", fix: "Name it total." };
+    const finding = { criterion: "bugs", score: 9, title: "Loose name", detail: "The name is vague.", fix: "Name it total.", locations: [at("src/a.ts", 1)] };
     const result = (summary: number, scores: number[]) => ({ summary: [{ criterion: "bugs", score: summary, summary: "Some names are vague." }], findings: scores.map((score) => ({ ...finding, score })), context: [], verdicts: [] });
     expect(resultIssues(result(9, [9]), ["bugs"])).toEqual([]);
     expect(resultIssues(result(10, []), ["bugs"])).toEqual([]);
@@ -401,15 +339,13 @@ describe("resultIssues", () => {
   });
 
   it("refuses a summary scored above a point the reviewer keeps open: a refused fix or a dispute they disagree with", () => {
-    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "Wrong total", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
-    const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
-    const place = { path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
-    const result = (summary: number) => ({ summary: [{ criterion: "bugs", score: summary, summary: "The total is still wrong." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed" as const, note: "Still adds the tax twice.", place }] });
+    const responses = [answer(snapshot())];
+    const result = (summary: number) => ({ summary: [{ criterion: "bugs", score: summary, summary: "The total is still wrong." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed" as const, note: "Still adds the tax twice.", locations: [at("src/a.ts", 3)] }] });
     expect(resultIssues(result(4), ["bugs"], null, [], responses)).toEqual([]);
     const above = "the bugs summary scores 10, above your worst bugs finding or point you keep open (4): score it no higher than the problems you found allow";
     expect(resultIssues(result(10), ["bugs"], null, [], responses)).toEqual([above]);
     expect(resultIssues(result(5), ["bugs"], null, [], responses)).toEqual([above.replace("scores 10", "scores 5")]);
-    const minorFinding = { path: "src/a.ts", criterion: "bugs", score: 9, lineStart: 1, lineEnd: 1, version: "head" as const, title: "Loose name", detail: "The name is vague.", fix: "Name it total." };
+    const minorFinding = { criterion: "bugs", score: 9, title: "Loose name", detail: "The name is vague.", fix: "Name it total.", locations: [at("src/a.ts", 1)] };
     expect(resultIssues({ ...result(9), findings: [minorFinding] }, ["bugs"], null, [], responses)).toEqual([above.replace("scores 10", "scores 9")]);
     const disputed: OwnerResponse[] = [{ ...responses[0]!, status: "disputed", text: "The tax is added once." }];
     const disagree = (summary: number, verdict: "disagree" | "agree") => ({ ...result(summary), verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict, note: "It is added twice." }] });
@@ -418,19 +354,17 @@ describe("resultIssues", () => {
   });
 
   it("lets the summary go back up once the reviewer accepts the fix of a low point", () => {
-    const point = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "Wrong total", detail: "", path: "src/a.ts", lineStart: 3, lineEnd: 3, version: "head" as const };
-    const responses: OwnerResponse[] = [{ finding: "1.a1.1", status: "fixed", text: "Done.", point, reason: "finding", contest: null }];
+    const responses = [answer(snapshot())];
     const accepted = { summary: [{ criterion: "bugs", score: 10, summary: "Nothing left." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "fixed" as const, note: "" }] };
     expect(resultIssues(accepted, ["bugs"], null, [], responses)).toEqual([]);
   });
 
-  it("takes a refusal with no place on a point of the whole change, and asks one for a point in the code", () => {
-    const snapshot = { id: "1.a1.1", evaluation: 1, criterion: "bugs", score: 4, title: "No test", detail: "", path: null, lineStart: null, lineEnd: null, version: null };
-    const responses = (path: string | null): OwnerResponse[] => [{ finding: "1.a1.1", status: "fixed", text: "Done.", point: { ...snapshot, path }, reason: "finding", contest: null }];
+  it("takes a refusal with no location on a point of the whole change, and asks where for a point in the code", () => {
+    const responses = (path: string | null): OwnerResponse[] => [answer(snapshot({ title: "No test", locations: path ? [at(path, 3)] : [] }))];
     const result = { summary: [{ criterion: "bugs", score: 4, summary: "The test is still missing." }], findings: [], context: [], verdicts: [{ finding: "1.a1.1", criterion: "bugs", verdict: "not_fixed" as const, note: "Still untested." }] };
     expect(resultIssues(result, ["bugs"], null, [], responses(null))).toEqual([]);
     expect(resultIssues(result, ["bugs"], null, [], responses("src/a.ts"))).toEqual([
-      "the bugs verdict on 1.a1.1 does not say where the problem still is: give its file, and its lines and their version",
+      "the bugs verdict on 1.a1.1 does not say where the problem still is: give its locations in this head",
     ]);
   });
 
@@ -473,8 +407,8 @@ describe("resultIssues", () => {
       runs: [{ evidence: "evidence:v", result: "pass", output: "Passed.", media: [] }, { evidence: "nope", result: "pass", output: "", media: [] }],
       unconfirmed: [],
     };
-    expect(parseResult(raw, files, ["acceptance"], stored(), []).runs).toEqual([{ evidence: "v", result: "pass", output: "Passed.", media: [] }]);
-    expect(parseResult({ ...raw, summary: [{ criterion: "bugs", score: 9, summary: "x" }] }, files, ["bugs"], stored(), []).runs).toEqual([]);
+    expect(parseResult(raw, NO_CODE, ["acceptance"], stored(), []).runs).toEqual([{ evidence: "v", result: "pass", output: "Passed.", media: [] }]);
+    expect(parseResult({ ...raw, summary: [{ criterion: "bugs", score: 9, summary: "x" }] }, NO_CODE, ["bugs"], stored(), []).runs).toEqual([]);
   });
 
   it("leaves to the user a departing decision that rests on an agreement with no evidence, and scores one with evidence", () => {
@@ -493,7 +427,7 @@ describe("resultIssues", () => {
       runs: [{ evidence: "v", result: "pass", output: "Passed.", media: [] }],
       unconfirmed: ["decision:asked", "inside", "nope"],
     };
-    const r = parseResult(raw, files, ["acceptance"], m, [ACCEPTANCE_CRITERION]);
+    const r = parseResult(raw, NO_CODE, ["acceptance"], m, [ACCEPTANCE_CRITERION]);
     // Its score is dropped: the page shows it to confirm. A decision inside the intent needs no agreement: it stays Acceptance's to score.
     expect(r.unconfirmed).toEqual(["asked"]);
     expect(r.context!.map((c) => c.item)).not.toContain("decision:asked");

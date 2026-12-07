@@ -79,6 +79,16 @@ export function trackedPaths(cwd: string, sha: string): Set<string> {
   return new Set((tryGit(cwd, ["ls-tree", "-r", "-z", "--name-only", sha]) ?? "").split("\0").filter(Boolean));
 }
 
+/** A file's text at a commit, or null when the commit holds no such file (a folder, a submodule). */
+export function fileAt(cwd: string, sha: string, path: string): string | null {
+  try {
+    return git(cwd, ["cat-file", "blob", `${sha}:${path}`]);
+  } catch (e) {
+    if (e instanceof GitError && e.status !== null) return null;
+    throw e;
+  }
+}
+
 export function revParse(cwd: string, ref: string): string | null {
   if (!ref || ref.startsWith("-")) return null;
   const out = tryGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);

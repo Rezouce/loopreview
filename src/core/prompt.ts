@@ -19,12 +19,13 @@ import {
   ACCEPTANCE_CRITERION,
   VERDICTS,
   type EvidenceRun,
-  LINE_VERSIONS,
-  NO_PLACE,
+  type Extract,
+  LOCATION_ROLES,
+  SIDES,
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
-import { placeWithCommit, readPlace, type HeldPath } from "./places.ts";
-import { pointLine } from "./rounds.ts";
+import { extractText, readLocations, type CodeSource } from "./extracts.ts";
+import { pointLine, pointWhere, refuses } from "./rounds.ts";
 import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -34,22 +35,29 @@ export function resultSchema(criteria: CriterionId[]) {
   const crit = { type: "string", enum: criteria };
   const score = { type: "integer", minimum: 0, maximum: MAX_SCORE };
   const obj = (properties: Record<string, unknown>) => ({ type: "object", properties, required: Object.keys(properties), additionalProperties: false });
-  const place = {
-    file: { type: ["string", "null"] },
-    line_start: { type: ["integer", "null"] },
-    line_end: { type: ["integer", "null"] },
-    version: { type: ["string", "null"], enum: [...LINE_VERSIONS, null] },
+  const locations = {
+    locations: {
+      type: "array",
+      items: obj({
+        path: { type: "string" },
+        line_start: { type: "integer", minimum: 1 },
+        line_end: { type: "integer", minimum: 1 },
+        side: { type: "string", enum: SIDES },
+        role: { type: "string", enum: LOCATION_ROLES },
+        note: { type: "string" },
+      }),
+    },
   };
   const code = criteria.includes(ACCEPTANCE) ? {} : {
     findings: {
       type: "array",
       items: obj({
-        ...place,
         criterion: crit,
         score: { type: "integer", minimum: 0, maximum: FINDING_MAX },
         title: { type: "string" },
         detail: { type: "string" },
         fix: { type: "string" },
+        ...locations,
       }),
     },
   };
@@ -59,7 +67,7 @@ export function resultSchema(criteria: CriterionId[]) {
     context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
     verdicts: {
       type: "array",
-      items: obj({ finding: { type: "string" }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed] }, note: { type: "string" }, ...place }),
+      items: obj({ finding: { type: "string" }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed] }, note: { type: "string" }, ...locations }),
     },
     runs: {
       type: "array",
@@ -146,7 +154,9 @@ const OWNER: Record<OwnerResponse["status"], string> = {
   disputed: "disputes the problem",
 };
 
-/** The owner's responses to the points the previous round left, as the reviewers judge them. */
+const extracts = (title: string, list: Extract[]) => (list.length ? [`  ${title}:`, ...list.map((x) => indent(extractText(x), "    "))] : []);
+
+/** The owner's responses to the points the previous round left, as the reviewers judge them: each point with its stored code, and the code of the owner's answer at this head. */
 export function renderResponses(responses: OwnerResponse[]): string {
   return responses
     .map((r) => {
@@ -154,15 +164,18 @@ export function renderResponses(responses: OwnerResponse[]): string {
       return [
         `- ${pointLine(p)}`,
         ...(p.detail ? [`  The point: ${cut(p.detail, DETAIL_MAX)}`] : []),
+        ...extracts("Its code, as stored when it was raised", p.locations),
         `  Open because: ${WHY_OPEN[r.reason]}.`,
         ...(r.objection ? [`  What the reviewers answered last:${block(cut(r.objection, DETAIL_MAX))}`] : []),
         `  The owner ${OWNER[r.status]}:${block(r.text)}`,
+        ...extracts("The code the owner points at, in this head", r.locations),
       ].join("\n");
     })
     .join("\n");
 }
 
-export const renderSettledPoints = (settled: SettledPoint[]) => settled.map((s) => `- [${s.point.criterion}] ${s.point.title} (${placeWithCommit(s.point)})`).join("\n");
+export const renderSettledPoints = (settled: SettledPoint[]) =>
+  settled.map(({ response: { point: p } }) => `- [${p.criterion}] ${p.title} (${pointWhere(p)})`).join("\n");
 
 export interface PromptOptions {
   /** Where the manifest's files are stored. */
@@ -242,7 +255,7 @@ ${renderChangedFiles(files) || "(none)"}`,
 
 /** How to judge the owner's answers; a code reviewer also says where a refused fix's problem still is. */
 const verdictGuide = (inCode: boolean) => `- a fix, as proposed or another way: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails${
-  inCode ? ", and \`file\`, \`line_start\`, \`line_end\` and \`version\` say where it still is in this head, as for a finding" : ""
+  inCode ? ", and \`locations\` say where it still is in this head, as for a finding" : ""
 }). For another way, weigh the owner's reason against the proposed fix.
 - a dispute of the problem: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: the owner reads it and answers again in the next round, until you agree or the user settles it. Agree when the owner is right, even against the earlier point.
 Check fixes in the code and with the tests, not on the owner's word.`;
@@ -251,7 +264,7 @@ function openPointsSection(mine: OwnerResponse[], verdictGuide = ""): string {
   if (!mine.length) return "";
   return section(
     "Your open points",
-    `An earlier round raised these points on your criteria, and the owner answered each: fixed (with the commit and how it was verified), fixed another way (and why the proposed fix is wrong), or disputed (with the reason). Each place gives the commit its lines count in: read it there with \`git show <commit>:<file>\`.
+    `An earlier round raised these points on your criteria, and the owner answered each: fixed (with the commit and how it was verified), fixed another way (and why the proposed fix is wrong), or disputed (with the reason). Each point shows its code as it was stored when it was raised, and the code the owner points at in this head (where the fix is, or what backs the dispute). Each extract gives the commit its lines count in: read more there with \`git show <commit>:<file>\`.
 
 ${renderResponses(mine)}${verdictGuide}`,
   );
@@ -285,7 +298,7 @@ function criteriaSection(crits: Criterion[], others: CriterionId[]): string {
 export const SUMMARY_MAX = 400;
 export const NOTE_MAX = 240;
 const TITLE_WORDS = 8;
-/** A finding's fix and detail, read beside the code on the Code tab. */
+/** A finding's fix and detail, read beside its code on its page. */
 export const FIX_MAX = 200;
 export const FINDING_DETAIL_MAX = 300;
 /** The longest sentence a reviewer may write: a longer one is read twice. */
@@ -357,7 +370,7 @@ function returnSection(crits: Criterion[], context: string, mine: OwnerResponse[
   return section(
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: below 10, what keeps it from 10; at 10, that there is nothing to say. Not what you read or ran.
-- \`findings\`: each problem you found, one entry each. \`file\`: its path from the root of the repository, or null for a problem of the change as a whole (a missing test, a missing case). \`line_start\`/\`line_end\`: its lines, or null for the whole file. \`version\`: the version of the file they count in, \`head\` (the code as it is now) or \`base\` (the code before the change, for lines it removes); null without lines. lr places the finding in the diff from them. \`criterion\`, and \`score\` from 0 to ${FINDING_MAX}. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. An empty list when you found nothing.
+- \`findings\`: each problem you found, one entry each. \`criterion\`, and \`score\` from 0 to ${FINDING_MAX}. \`title\`: the problem in a few plain words, eight at most, that a reader understands without the code ("Submit does not check which reviewer hands in"). \`detail\`: what goes wrong and in which case, in two or three sentences. \`fix\`: what to do instead, in one sentence. \`locations\`: the code the finding is about, as ranges of lines, each one a place the reader needs; give no code: lr reads it with git and shows it next to the finding. Each has \`path\` (from the root of the repository), \`line_start\` and \`line_end\` (both required, from 1), \`side\` (\`head\` for the code as it is now, \`base\` for the code before the change, such as lines it removed), \`role\` (\`problem\`: where the defect is; \`context\`: code needed to understand it, such as a caller the change breaks; \`change\`: a place outside the diff that must change too) and \`note\` (one sentence on why this place is shown). A missing test points at the code it should cover. Point outside the diff only when the change makes that code wrong, or when that code must change because of it: a problem that was there before the branch is no finding. An empty list when you found nothing.
 - \`context\`: ${context}
 - \`verdicts\`: ${verdictsAsk(mine)}
 - \`runs\` and \`unconfirmed\`: empty lists.
@@ -400,7 +413,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
     intentSection(spec),
     manifestSection(m, filesDir),
     openPointsSection(mine, `\n\nJudge the owner's answer to each, one verdict each in \`verdicts\`:\n${verdictGuide(false)}`),
-    settledSection((spec.settled ?? []).filter((s) => s.point.criterion === ACCEPTANCE)),
+    settledSection((spec.settled ?? []).filter((s) => s.response.point.criterion === ACCEPTANCE)),
     section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
     section(
       "Evidence already run on this commit",
@@ -452,7 +465,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
     manifestSection(m, filesDir),
     criteriaSection(crits, others),
     openPointsSection(mine),
-    settledSection((spec.settled ?? []).filter((s) => agent.criteria.includes(s.point.criterion))),
+    settledSection((spec.settled ?? []).filter((s) => agent.criteria.includes(s.response.point.criterion))),
     tasksSection(mine),
     findingScoring(crits),
     WRITING,
@@ -667,7 +680,7 @@ export function resultIssues(
     }
     const found = r.findings.filter((x) => x.criterion === c);
     const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: responses.find((x) => x.finding === v.finding)?.point }));
-    const stillOpen = judged.filter(({ v }) => v.verdict === "not_fixed" || v.verdict === "disagree").flatMap(({ point }) => point ?? []);
+    const stillOpen = judged.filter(({ v }) => refuses(v)).flatMap(({ point }) => point ?? []);
     const problems = [...found, ...stillOpen].map((p) => p.score);
     if (problems.length && c !== ACCEPTANCE) {
       const worst = Math.min(...problems);
@@ -687,8 +700,8 @@ export function resultIssues(
     for (const { v, point } of judged) {
       const why = unplain(v.note, NOTE_MAX);
       if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
-      if (v.verdict === "not_fixed" && !v.place && point?.path)
-        out.push(`the ${c} verdict on ${v.finding} does not say where the problem still is: give its file, and its lines and their version`);
+      if (v.verdict === "not_fixed" && !v.locations?.length && point?.locations.length)
+        out.push(`the ${c} verdict on ${v.finding} does not say where the problem still is: give its locations in this head`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
     const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
@@ -729,16 +742,14 @@ export function resultIssues(
   });
 }
 
-/** `checkout` is where the agent's absolute paths start; `held`, when given, says whether git holds a path in a version. */
+/** `code` reads the code of each location the agent gives, at the commit of its side. */
 export function parseResult(
   raw: unknown,
-  files: EvalFile[],
+  code: CodeSource,
   criteria: CriterionId[],
   manifest: Manifest | null,
   defs: Criterion[],
   responses: OwnerResponse[] = [],
-  checkout = "",
-  held: HeldPath | null = null,
 ): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
@@ -746,7 +757,6 @@ export function parseResult(
   const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
   const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
   if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
-  const placeOf = (x: Record<string, unknown>) => readPlace(x, files, checkout, held);
 
   const summary = arr(r.summary).flatMap((s) => {
     const score = clampScore(s.score);
@@ -759,15 +769,15 @@ export function parseResult(
     const f = x as Record<string, unknown>;
     const score = clampScore(f.score);
     const criterion = codeCriteria.find((c) => c === f.criterion);
-    const { place, issues: placeIssues } = placeOf(f);
-    if (!criterion || score === null || !str(f.title) || placeIssues.length)
+    const { locations, issues: locationIssues } = readLocations(f.locations, code);
+    if (!criterion || score === null || !str(f.title) || locationIssues.length)
       return [
         !criterion && `criterion ${JSON.stringify(f.criterion)} is none of yours (${codeCriteria.join(", ")})`,
         score === null && "its score is no number",
         !str(f.title) && "it has no title",
-        ...placeIssues,
+        ...locationIssues,
       ].filter((w): w is string => !!w);
-    return { ...place, criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix) };
+    return { criterion, score, title: str(f.title), detail: str(f.detail), fix: str(f.fix), locations };
   };
   (Array.isArray(r.findings) ? (r.findings as unknown[]) : []).forEach((x, i) => {
     const read = readFinding(x);
@@ -787,14 +797,13 @@ export function parseResult(
     const allowedForStatus = VERDICTS[resp.status] as readonly string[];
     const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
-    // Acceptance's points are on the request, not the code: lr reads no place in its verdicts.
-    const { place, issues } = verdict === "not_fixed" && resp.point.criterion !== ACCEPTANCE ? placeOf(v) : { place: NO_PLACE, issues: [] };
+    // Acceptance's points are on the request, not the code: lr reads no location in its verdicts.
+    const { locations, issues } = verdict === "not_fixed" && resp.point.criterion !== ACCEPTANCE ? readLocations(v.locations, code) : { locations: [], issues: [] };
     if (issues.length) {
       unreadable.push(`the verdict on ${resp.finding}: ${issues.join("; ")}`);
       continue;
     }
-    const stillThere = place.path || place.lineStart !== null ? { place } : {};
-    verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...stillThere });
+    verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
   }
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
   // The runs of the evidence: Acceptance's only, of the evidence the manifest has.
