@@ -303,6 +303,12 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pa
     }
   }
   if (!reviewers(e).length) {
+    // The reviewers' points the owner answered wait for a detailed review: each is answered again.
+    const waiting = (points ?? []).filter((p) => p.open && p.criterion !== ACCEPTANCE);
+    if (waiting.length) {
+      out("\nWaiting for a reviewer's verdict (answer each one again in the next round):\n");
+      for (const p of waiting) pointLine(p);
+    }
     out(
       !hasAcceptance || acceptance === "done"
         ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"

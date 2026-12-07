@@ -395,6 +395,8 @@ the result of step 6 between rounds: only the one-line progress, until the loop 
      adds their details under `findings`);
    - each Acceptance item below 10, by its item (`coverage:intent`, `evidence:page`);
    - each fix its reviewers judged `not_fixed`, and each dispute they disagreed with;
+   - each answer no reviewer judged yet (`fixed, not checked`, `contested, not checked`), as
+     after a round of Acceptance alone: give it again;
    - each contestation the user refused: it must be fixed now, not disputed again.
 
    For each, decide whether it holds. If it does, fix it as proposed (`fixed`), or another way

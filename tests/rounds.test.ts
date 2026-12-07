@@ -394,6 +394,7 @@ describe("rounds", () => {
     };
     // No reviewer judged the fixes in the round of Acceptance alone: they stay open, answered again.
     expect(evals.points(evals.get(second.id))!.find((p) => p.id === `${first.id}.a1.1`)).toMatchObject({ status: "fixed, not checked", open: true });
+    expect(await show(repo.dir, second.id)).toContain(`Waiting for a reviewer's verdict (answer each one again in the next round):\n  2/10  `);
     expect(await prepare(answers)).toContain(`no response to ${first.id}.a1.1 [bugs 2/10] Wrong factor (src/a.ts:4): no reviewer judged your answer yet, give it again`);
     const out = await prepare([...answers, ...responses]);
     expect(out).toContain("It answers evaluation #2.");
