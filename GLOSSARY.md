@@ -1,7 +1,7 @@
 # LoopReview
 
-Evaluates a branch with AI agents that report the problems in its code, and shows the scores as
-colours on the code.
+Evaluates a branch with AI agents that report the problems in its code, and shows each problem
+with the code it is about.
 
 ## Language
 
@@ -91,27 +91,26 @@ _Avoid_: bot
 **Runner**:
 The harness a reviewer runs on: `claude` (Claude Code) or `codex`.
 
-**Part**:
-A piece of the diff the page scores on its own: a hunk, or a slice of a long one. Parts are
-numbered across the evaluation (`P1`, `P2`…) and stored with it. Reviewers never see them: lr
-places each finding in a part from its file and lines.
-_Avoid_: chunk, block, hunk (a hunk can hold several parts)
-
 **Score**:
 A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one overall per
-criterion and one per finding (0 to 9). A part scores its worst point there (a finding, or a fix the reviewers did not
-accept, with its score of the round before), or 10 when it has none; a point whose lines span
-several parts lowers each of them.
-Where several scores meet, the lowest counts.
+criterion and one per finding (0 to 9). Where several scores meet, the lowest counts.
 
 **Finding**:
-A concrete problem an agent reports, with its criterion, a score, a short title, its detail and
-the fix. Scored below its criterion's minimum, it is a point to fix, which blocks the change;
-at the minimum or above, it is minor (a nitpick the owner may leave). Its id
-is `<evaluation>.<agent>.<n>` (`4.a2.3`). It
-points at lines of a file, at a whole file, or at the whole change (a missing test). Its lines
-count in the head, or in the base for code the change removed.
+A concrete problem an agent reports, with its criterion, a score, a short title, its detail, the
+fix and its locations. Scored below its criterion's minimum, it is a point to fix, which blocks
+the change; at the minimum or above, it is minor (a nitpick the owner may leave). Its id is
+`<evaluation>.<agent>.<n>` (`4.a2.3`): it links the rounds, the user does not type it.
 _Avoid_: issue, comment, remark
+
+**Location**:
+Lines of a file a finding, a refused fix or an owner's response is about: a path, a line range,
+a side (`head`, or `base` for code the change removed), a role (`problem`: where the defect is;
+`context`: code needed to understand it; `change`: a place outside the diff that must change
+too) and a note on why it is shown. It may be outside the diff only when the change makes that
+code wrong or must change it. The agent gives ranges, never code: lr reads the code with git at
+the commit of its side and stores it with the evaluation (an **extract**), the lines the change
+adds or removes marked, so that the page stays right once the branch moves.
+_Avoid_: place, part
 
 **Round**:
 One evaluation of the branch in a sequence. Each next round answers every point the previous one
@@ -122,19 +121,29 @@ scores 10; the rounds of the detailed review wait for the user to ask.
 What the user asks for instead of a review when the owner must not touch the branch (one they
 only read): Acceptance runs once, and the owner fixes nothing until the user asks for a round.
 
+**Point**:
+What a round's list holds once its last reviewer has handed in: a finding, an Acceptance item
+below 10, or an earlier point the owner answered in this round. Each has a plain **number**, its
+index in the list: the open points first, lowest score first, then those closed in this round.
+The user names points by number; lr keeps the finding's id to link the rounds, and a point's page
+says what number it had in the previous round. Its **status**: `new`, `not fixed`, `contested`
+(with whether the reviewer agrees) while open; `fixed`, `contestation accepted` or `accepted by
+the user` once closed in this round.
+
 **Response**:
 The owner's answer to a point the previous round left: `fixed` (with the commit and how it was
 verified), `other_fix` (the problem holds but the proposed fix does not: fixed another way) or
-`disputed` (the problem does not hold, with the reason). A point is a finding or an Acceptance
-item below 10. A reviewer of the point's criterion gives it a verdict: fixed or not_fixed, agree
-or disagree.
+`disputed` (the problem does not hold, with the reason), with locations at the new head: where
+the fix is (required for a fix of a finding), or the code that backs a dispute. A reviewer of the
+point's criterion gives it a verdict: fixed or not_fixed, agree or disagree.
 
 **Contestation**:
-A response that disputes the problem or the proposed fix, numbered on its evaluation's page (C1,
-C2…). The reviewers agree, and it is closed for good; or they disagree, and the owner answers
-again in the next round, until they agree. The user may settle one when asking for the next
-round: refused, the owner fixes the point; accepted, it is closed.
-_Avoid_: objection, appeal
+A response that disputes the problem or the proposed fix (`disputed` or `other_fix`): contested
+is a status of its point, which keeps its number. The reviewers agree, and it is closed for good;
+or they disagree, and the owner answers again in the next round, until they agree. The user may
+settle one by its number when asking for the next round: refused, the owner fixes the point;
+accepted, it is closed.
+_Avoid_: objection, appeal, C1
 
 **Split**:
 The last step, when the user asks for the pull request: the branch's changes are grouped into
@@ -143,15 +152,17 @@ chunks, each made into its own branch and pull request. The branch itself stays 
 **Chunk**:
 A group of the branch's changes that becomes one pull request, about one thing and mergeable on
 its own. One that cannot stand without another comes after it: its pull request targets that
-chunk's branch instead of the base. Two independent chunks may share a change. Not a part: a
-chunk groups hunks or whole files.
+chunk's branch instead of the base. Two independent chunks may share a change. A chunk groups
+hunks or whole files.
 _Avoid_: slice, sub-PR
-
-**Lens**:
-Which scores colour the code: one criterion, or all of them (the lowest).
 
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
-**Request** (what was asked, where the change departs from it, and whether it works), **Review**
-(what this round's reviewers found) and **Code** (the diff coloured by score), plus **Split**
-once the head is split.
+**Request** (what was asked, where the change departs from it, and whether it works),
+**Review** (the round's points, each row linking to the point's page), plus **Split** once the
+head is split. Next to it, one static page per point (`findings/<n>.html`): its number, score,
+criterion, title and status, the problem, the fix, its extracts, and for an earlier point the
+owner's answer with its code and the reviewers' verdicts; Previous and Next links, and a link back,
+all relative with no anchor, so that it opens from a `file:///` link. lr rewrites `findings/`
+whole each time.
+_Avoid_: Code tab, lens

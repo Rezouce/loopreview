@@ -97,16 +97,19 @@ refuses it otherwise):
 
   "responses": [
     { "finding": "4.a2.3", "status": "fixed",
-      "text": "Fixed in 1a2b3c4: the parser escapes quotes; tests/parse.test.ts covers O'Brien." },
+      "text": "Fixed in 1a2b3c4: the parser escapes quotes; tests/parse.test.ts covers O'Brien.",
+      "locations": [{ "path": "src/parse.ts", "line_start": 40, "line_end": 52, "note": "The quotes are escaped here." }] },
     { "finding": ["4.a1.2", "4.a3.1"], "status": "fixed",
-      "text": "Both report the same missing check, fixed in 5d6e7f8; tests/cache.test.ts covers it." },
+      "text": "Both report the same missing check, fixed in 5d6e7f8; tests/cache.test.ts covers it.",
+      "locations": [{ "path": "src/cache.ts", "line_start": 18, "line_end": 22, "note": "The new check." }] },
     { "finding": "4.a1.1", "status": "disputed",
-      "text": "The cache is per request, so it cannot go stale: see src/cache.ts:12." },
+      "text": "The cache is per request, so it cannot go stale.",
+      "locations": [{ "path": "src/cache.ts", "line_start": 12, "line_end": 12, "note": "Created per request." }] },
     { "finding": "coverage:intent", "status": "other_fix",
       "text": "A criterion now says that a reader edits their comment; a test proves it." }
   ],
-  "declined": ["C2"],
-  "accepted": ["C3"]
+  "declined": [2],
+  "accepted": [3]
 
   responses[]  one per point the previous round left open, no more: each of its findings (their
                ids are on its page and in lr show), each Acceptance item below 10 (by its item,
@@ -116,13 +119,19 @@ refuses it otherwise):
                fixed (as proposed) | other_fix (the problem holds, the proposed fix does not:
                fixed another way) | disputed (the problem does not hold); text (required): the
                commit and how you verified it, why the proposed fix is wrong, or the reason and
-               the evidence. A dispute the reviewers disagreed with is answered again: reply to
-               their reason, or fix it. other_fix and disputed are contestations (C1, C2…):
-               they close when the reviewers agree.
-  declined[]   the contestations of the previous round (C1, C2… on its page) the user refused
-               when asking for this round: their points must be fixed.
-  accepted[]   the contestations the user accepted: closed, whatever the reviewers said. The
-               others close when the reviewers agree, and go on to the next round otherwise.
+               the evidence; locations: lines of the new head, each { path, line_start,
+               line_end, note }, required for a fix of a finding (where the fix is), optional
+               for a dispute (the code that backs it) and for an Acceptance item. lr reads their
+               code at the head: the reviewers and the point's page show it beside the point's.
+               A dispute the reviewers disagreed with is answered again: reply to their reason,
+               or fix it. other_fix and disputed are contestations: they close when the
+               reviewers agree.
+  declined[]   the contestations of the previous round the user refused when asking for this
+               round, by their point's number on its page (lr show lists them): their points
+               must be fixed.
+  accepted[]   the contestations the user accepted, by number: closed, whatever the reviewers
+               said. The others close when the reviewers agree, and go on to the next round
+               otherwise.
 
 Who judges what: the acceptance criteria, the invariants, the decisions and the evidence go to
 "Acceptance"; the decisions also to "Architecture" and "Best approach", and the diagrams to them

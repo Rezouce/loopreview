@@ -1,17 +1,12 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { changesLineOf, placeCovers, pointWhere } from "./places.ts";
-import { findingId, ACCEPTANCE, DEFAULT_MINIMUM, NO_PLACE, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type DiffLine, type OwnerResponse, type Part, type VerdictRef, type EvidenceRun, type Manifest } from "./model.ts";
+import { findingId, ACCEPTANCE, DEFAULT_MINIMUM, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type VerdictRef, type EvidenceRun, type Manifest } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
 export const MAX_SCORE = 10;
 export const FINDING_MAX = MAX_SCORE - 1;
 /** At or above it, a score reads as fine on the page (its colour, its label). Whether a finding blocks is its criterion's minimum. */
 export const GOOD_SCORE = 8;
-
-/** The aggregate lens uses an ID that cannot be a criterion filename. */
-export const ALL_CRITERIA = "*";
-export type Lens = CriterionId | typeof ALL_CRITERIA;
 
 export interface CriterionScore {
   criterion: CriterionId;
@@ -47,13 +42,6 @@ function byKey<T extends { criterion: CriterionId }, R>(e: Evaluation, entries: 
 
 const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string }): Note => ({ agent: a.id, criterion: x.criterion, score: x.score, note: x.note });
 
-/** Each part's score per criterion the finished reviewers scored: its worst point, else 10. */
-export function partScores(e: Evaluation, byPart: Map<string, Finding[]>, partIds: string[]): Map<string, CriterionScore[]> {
-  const criteria = [...new Set(reviewers(e).filter(done).flatMap((a) => a.criteria))];
-  const worst = (id: string, criterion: CriterionId) => lowest((byPart.get(id) ?? []).filter((p) => p.criterion === criterion).map((p) => p.score)) ?? MAX_SCORE;
-  return new Map(partIds.map((id) => [id, criteria.map((criterion) => ({ criterion, score: worst(id, criterion) }))]));
-}
-
 /** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
 export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
 
@@ -66,9 +54,10 @@ export function findings(e: Evaluation): FindingRef[] {
 
 /** The reviewers' verdicts on each of the owner's responses, by finding id. */
 export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
-  byKey(e, (r) => r.verdicts ?? [], (v) => v.finding, (a, v) => ({ agent: a.id, verdict: v.verdict, note: v.note, ...(v.place ? { place: v.place } : {}) }));
+  byKey(e, (r) => r.verdicts ?? [], (v) => v.finding, (a, v) => ({ agent: a.id, verdict: v.verdict, note: v.note, ...(v.locations?.length ? { locations: v.locations } : {}) }));
 
-const lowest = (scores: number[]) => (scores.length ? Math.min(...scores) : null);
+/** The lowest of the scores given to something, null when nobody scored it yet. */
+export const lowestScore = (list: { score: number }[]): number | null => (list.length ? Math.min(...list.map((x) => x.score)) : null);
 
 /** Acceptance's agents, and the reviewers of the other criteria (the detailed review). */
 export const acceptanceAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(ACCEPTANCE));
@@ -100,33 +89,6 @@ export function acceptanceStatus(e: Evaluation): "none" | "running" | "done" {
 export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {
   const a = reviewers(e);
   return !a.length ? "draft" : a.every((x) => x.status === "done") ? "done" : "running";
-}
-
-/** The criteria the lens looks at, among those the detailed review asked for (Acceptance scores no code). */
-export function lensCriteria(e: Evaluation, lens: Lens): CriterionId[] {
-  const asked = [...new Set(reviewers(e).flatMap((a) => a.criteria))];
-  return lens === ALL_CRITERIA ? asked : asked.filter((c) => c === lens);
-}
-
-export const inLens = (x: { criterion: CriterionId }, lens: Lens) => lens === ALL_CRITERIA || x.criterion === lens;
-
-/** A part's score under a lens: the lowest of its scores, null when nobody scored it yet. */
-export function partScore(scores: CriterionScore[] | undefined, lens: Lens): number | null {
-  return lowest((scores ?? []).filter((n) => inLens(n, lens)).map((n) => n.score));
-}
-
-export const firstLocatedRefusal = (vs: VerdictRef[]) => vs.find((v) => v.verdict === "not_fixed" && v.place);
-
-/** The score of a part's changed lines before the points on some of them: the worst point of the part on none of its changed lines, else 10. */
-export function partBackground(part: Part, points: Finding[]): number {
-  const onNoChangedLine = points.filter((p) => !changesLineOf(part, p));
-  return Math.min(MAX_SCORE, ...onNoChangedLine.map((p) => p.score));
-}
-
-/** A line's score: its part's, lowered by the part's points that point at it. */
-export function lineScore(base: number | null, line: DiffLine, pointsInLens: Finding[]): number | null {
-  const hits = pointsInLens.filter((f) => placeCovers(f, line)).map((f) => f.score);
-  return lowest([...(base === null ? [] : [base]), ...hits]);
 }
 
 /** The agents' overall score per criterion, the lowest when several agents scored it. */
@@ -176,56 +138,3 @@ export const minimumOf = (e: Pick<Evaluation, "criteria">, criterion: CriterionI
 
 /** The points that do not block are nitpicks the owner may leave. */
 export const blocks = (e: Pick<Evaluation, "criteria">, p: { criterion: CriterionId; score: number }) => p.score < minimumOf(e, p.criterion);
-
-/** A point: a finding of this round, or a fix of the previous round its reviewers did not accept. */
-export interface ReviewPoint extends FindingRef {
-  /** Its criterion's minimum, which its colour is read against. */
-  minimum: number;
-  /** Set for a fix not accepted: where the point was, in the code of its round, and what still fails. */
-  notFixed?: { where: string; note: string };
-}
-
-/** The contestations still open: those the reviewers did not all accept (agree, or fixed). A closed one is not shown to the user. */
-export function openContests(e: Evaluation, acceptance: boolean): OwnerResponse[] {
-  const judged = verdicts(e);
-  return (e.responses ?? []).filter((r) => {
-    if (!r.contest || (r.point.criterion === ACCEPTANCE) !== acceptance) return false;
-    const vs = judged.get(r.finding) ?? [];
-    return !vs.length || vs.some((v) => v.verdict === "disagree" || v.verdict === "not_fixed");
-  });
-}
-
-/** What the Review page and lr show list: this round's points below their criterion's minimum (to fix), the others (minor), and the contestations. */
-export interface ReviewPoints {
-  toFix: ReviewPoint[];
-  minor: ReviewPoint[];
-  /** The owner's disputes of this round (C1, C2…) still open, for the user to accept or refuse. */
-  contested: OwnerResponse[];
-}
-
-/** The fixes of the previous round the reviewers did not accept, placed where a reviewer says the problem still is. Acceptance's are on the Request tab. */
-export function notFixedPoints(e: Evaluation): Omit<ReviewPoint, "minimum">[] {
-  const judged = verdicts(e);
-  return (e.responses ?? []).flatMap((r) => {
-    if (r.point.criterion === ACCEPTANCE) return [];
-    const v = (judged.get(r.finding) ?? []).filter((x) => x.verdict === "not_fixed");
-    if (!v.length) return [];
-    const p = r.point;
-    const note = v.map((x) => x.note).filter(Boolean).join(" ");
-    const placed = firstLocatedRefusal(v);
-    const place = placed?.place ?? NO_PLACE;
-    return [{ agent: (placed ?? v[0]!).agent, id: r.finding, ...place, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: "", notFixed: { where: pointWhere(p), note } }];
-  });
-}
-
-export const codePoints = (e: Evaluation): ReviewPoint[] => [...findings(e), ...notFixedPoints(e)].map((p) => ({ ...p, minimum: minimumOf(e, p.criterion) }));
-
-export function reviewPoints(e: Evaluation): ReviewPoints {
-  const all = codePoints(e).sort((x, y) => x.score - y.score);
-  return {
-    toFix: all.filter((p) => blocks(e, p)),
-    minor: all.filter((p) => !blocks(e, p)),
-    contested: openContests(e, false),
-  };
-}
-

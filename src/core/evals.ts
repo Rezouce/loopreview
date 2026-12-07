@@ -23,18 +23,20 @@ import {
   type Evaluation,
   type EvaluationSpec,
   type EvaluationView,
-  type FixedPoint,
+  type EvalFile,
+  type FileDiff,
   type Manifest,
   type ManifestEvidence,
   type RunnerId,
   type EvidenceRun,
+  type Side,
 } from "./model.ts";
 import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provedTexts, requestText, validateManifest } from "./manifest.ts";
-import { cutParts } from "./parts.ts";
-import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
+import { branchName, NO_RULINGS, openPoints, resolveRound, roundPoints, type OpenPoint } from "./rounds.ts";
 import { acceptanceRuns, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
-import type { HeldPath } from "./places.ts";
+import type { CodeSource } from "./extracts.ts";
+import type { Rulings } from "./model.ts";
 
 export interface NewAgent {
   runner: RunnerId;
@@ -173,29 +175,51 @@ export class Evals {
 
   view(id: number): EvaluationView {
     const evaluation = this.get(id);
-    return { evaluation, ...this.diffOf(evaluation), earlier: this.earlier(evaluation).map(summarize), fixed: this.fixed(evaluation) };
+    return { evaluation, ...this.diffOf(evaluation), earlier: this.earlier(evaluation).map(summarize), points: this.points(evaluation) };
   }
 
-  /** The points fixed over the rounds that led to an evaluation, itself included (see scores.ts). */
-  fixed(e: Evaluation): FixedPoint[] {
-    const rounds = [e];
-    for (let prev = e.previous; prev != null; prev = rounds[0]!.previous) {
-      const p = this.find(prev);
-      if (!p) break;
-      rounds.unshift(p);
-    }
-    return fixedPoints(rounds);
+  /** The points of an evaluation's round, numbered, with their numbers in the round before (see rounds.ts); null while reviewers are at work. */
+  points(e: Evaluation): ReturnType<typeof roundPoints> {
+    const prev = e.previous != null ? this.find(e.previous) : null;
+    return roundPoints(e, prev ? roundPoints(prev) : null);
   }
 
-  /** The diff cut into parts: stored at creation, so the findings lr placed in them keep pointing at the same code. */
+  /** The files the change touches: stored at creation, with its commits. */
   private diffOf(spec: EvaluationSpec): Pick<EvaluationView, "files" | "commits"> {
     const file = join(this.evalDir(spec.id), "diff.json");
     const stored = readJson<Pick<EvaluationView, "files" | "commits">>(file);
     if (stored) return stored;
-    const files = cutParts(parseDiff(g.diff(this.root, spec.baseSha, spec.headSha)), isGenerated);
+    const files = parseDiff(g.diff(this.root, spec.baseSha, spec.headSha)).map(fileOfDiff);
     const commits = g.commitsBetween(this.root, spec.baseSha, spec.headSha);
     writeJson(file, { files, commits });
     return { files, commits };
+  }
+
+  /**
+   * Where lr reads the code of a location: the files of the change's base and head, each read once,
+   * and its diff for the marks. `checkout` is where a reviewer's absolute paths start.
+   */
+  private code(spec: Pick<EvaluationSpec, "baseSha" | "headSha">, checkout?: string): CodeSource {
+    const root = this.root;
+    const shaOf = (side: Side) => (side === "base" ? spec.baseSha : spec.headSha);
+    const tracked = new Map<string, Set<string>>();
+    const texts = new Map<string, string | null>();
+    let diff: FileDiff[] | null = null;
+    return {
+      commit: shaOf,
+      checkout,
+      get diff() {
+        return (diff ??= parseDiff(g.diff(root, spec.baseSha, spec.headSha)));
+      },
+      read(path, side) {
+        const sha = shaOf(side);
+        if (!tracked.has(sha)) tracked.set(sha, g.trackedPaths(root, sha));
+        if (!tracked.get(sha)!.has(path)) return null;
+        const key = `${sha}:${path}`;
+        if (!texts.has(key)) texts.set(key, g.fileAt(root, sha, path));
+        return texts.get(key)!;
+      },
+    };
   }
 
   create(input: NewEvaluation): Evaluation {
@@ -217,7 +241,7 @@ export class Evals {
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
-    const round = this.answer(head, base, manifest.manifest, input.fresh ?? false);
+    const round = resolveRound(this.previous(head, base), manifest.manifest, input.fresh ?? false, this.code({ baseSha, headSha }));
 
     mkdirSync(this.dir, { recursive: true });
     let id = (this.ids()[0] ?? 0) + 1;
@@ -353,17 +377,8 @@ lr help manifest gives the format, with an example.`);
   }
 
   /** The points a round leaves to the next one (see rounds.ts). */
-  openPoints(prev: Evaluation, rulings: Rulings = { declined: [], accepted: [] }): OpenPoint[] {
+  openPoints(prev: Evaluation, rulings: Rulings = NO_RULINGS): OpenPoint[] {
     return openPoints(prev, rulings);
-  }
-
-  /**
-   * Checks that the manifest answers every point the previous round left, and resolves the
-   * answers: what the new evaluation stores (none on a first round).
-   */
-  private answer(head: string, base: string, m: Manifest, fresh: boolean): Round {
-    const prev = this.previous(head, base);
-    return resolveRound(prev, m, fresh);
   }
 
   /** The earlier evaluations of the branch that agents finished, oldest first: none for a fresh start. */
@@ -466,10 +481,9 @@ lr help manifest gives the format, with an example.`);
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
     if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
-    const held = this.heldPaths(e);
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], this.reviewer(id, agent).checkout, held);
+      result = parseResult(extractJson(text), this.code(e, this.reviewer(id, agent).checkout), a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
@@ -483,16 +497,6 @@ lr help manifest gives the format, with an example.`);
       throw err;
     }
     return this.get(id);
-  }
-
-  /** Whether git holds a path in the base or the head of an evaluation: it reads each commit's files once. */
-  private heldPaths(e: EvaluationSpec): HeldPath {
-    const tracked = new Map<string, Set<string>>();
-    return (path, version) => {
-      const sha = version === "base" ? e.baseSha : e.headSha;
-      if (!tracked.has(sha)) tracked.set(sha, g.trackedPaths(this.root, sha));
-      return tracked.get(sha)!.has(path);
-    };
   }
 
   /**
@@ -569,6 +573,12 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
   });
 }
 
+
+/** A file of the diff as the evaluation keeps it: deleted, binary and generated files are named, not read. */
+function fileOfDiff(f: FileDiff): EvalFile {
+  const skipped = f.binary ? "binary" : f.status === "deleted" ? "deleted" : isGenerated(f.path) ? "generated" : null;
+  return { path: f.path, oldPath: f.oldPath, status: f.status, additions: f.additions, deletions: f.deletions, skipped };
+}
 
 /** `run.sh`, then `run-2.sh`: Windows sees `Run.sh` as the same file. */
 function freeNameIgnoringCase(name: string, taken: Set<string>): string {

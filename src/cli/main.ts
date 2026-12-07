@@ -5,12 +5,12 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { branchName } from "../core/rounds.ts";
-import { placeText } from "../core/places.ts";
-import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
-import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
+import { branchName, contestations } from "../core/rounds.ts";
+import { whereText } from "../core/extracts.ts";
+import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type RoundPoint, type RunnerId } from "../core/model.ts";
+import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
+import { MAX_SCORE, blocks, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, overall, reviewers, summarize } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -78,11 +78,15 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show [<id>] [--json|--markdown]  An evaluation's verdict: Acceptance with the decisions, the coverage,
-                              the criteria, the invariants and each evidence run, then the review: the points to fix,
-                              worst first, each with its id and fix, the minor findings, and the
-                              contestations with the reviewers' verdicts.
-                              --markdown: a pull request's description, without the evaluation: the
+  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: Acceptance with the decisions, the coverage,
+                              the criteria, the invariants and each evidence run, then the review: the
+                              points to fix, worst first, each with its number, status, id and fix, the
+                              minor ones, the points closed in this round, and the contestations the
+                              user may settle by number.
+                              --markdown: the round's points as a table to send the user as is: each
+                              open point (minor ones included) and each point closed in this round,
+                              its number linking to the point's page.
+                              --pr: a pull request's description, without the evaluation: the
                               intent, the departing decisions, the criteria and invariants with
                               their evidence's runs, and the screenshots' paths.
 
@@ -206,14 +210,18 @@ export function agentsLine(e: Evaluation): string {
 
 const criterionName = (e: Evaluation, c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
 
-const HOW_FIXED: Record<FixedPoint["response"]["status"], string> = { fixed: "fixed as proposed", other_fix: "fixed another way" };
+/** A cell of a Markdown table: on one line, its pipes escaped. */
+const cell = (s: string) => s.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
 
-/** A fixed point in a line: "round 2 [No new bugs] Wrong factor: fixed as proposed, fix confirmed (a1)". */
-function fixedLine(e: Evaluation, f: FixedPoint): string {
-  const p = f.response.point;
-  const confirmed = f.verdicts.filter((v) => v.verdict === "fixed").map((v) => v.agent);
-  const verdict = f.acceptedByUser ? "accepted by the user" : confirmed.length ? `fix confirmed (${confirmed.join(", ")})` : "not checked";
-  return `round ${f.round} [${criterionName(e, p.criterion)}] ${p.title}: ${HOW_FIXED[f.response.status]}, ${verdict}`;
+/**
+ * The round's points as a Markdown table, to send the user as is: every point still open, minor
+ * ones included, then those closed in this round, each number linking to the point's page.
+ */
+export function pointsTable(e: Evaluation, points: RoundPoint[] | null, link: (n: number) => string): string {
+  if (!points) return "No points yet: the reviewers are still at work.\n";
+  if (!points.length) return "No points: the reviewers found nothing.\n";
+  const rows = points.map((p) => `| [${p.number}](${link(p.number)}) | ${p.score} | ${cell(criterionName(e, p.criterion))} | ${cell(p.title)} | ${p.status} |`);
+  return ["| Id | Score | Criterion | Title | Status |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
 
 /**
@@ -245,18 +253,18 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
 /** How lr show names each kind of Acceptance item. */
 const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
-function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: string, out: (s: string) => void) {
+function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
   const name = (c: CriterionId) => criterionName(e, c);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
   const notes = contextNotes(e);
-  const judged = verdicts(e);
-  const contestLines = (list: OwnerResponse[]) => {
-    for (const r of list) {
-      const v = judged.get(r.finding) ?? [];
-      out(`  ${r.contest!.padEnd(4)}${r.finding} [${name(r.point.criterion)}] ${r.point.title}: ${v.length ? v.map((x) => `${x.verdict} (${x.agent})`).join(", ") : "not checked"}\n`);
-    }
-    out("Not agreed: the owner answers again next round, unless the user settles it in that request: refused or accepted.\n");
+  const numbered = new Map((points ?? []).map((p) => [p.id, p] as const));
+  /** A point in a line: its score, number, criterion, title, where it is, status and id; then its fix, or what the reviewers still say of the owner's answer. */
+  const pointLines = (p: RoundPoint, withFix: boolean) => {
+    out(`${bar(p.score)}/10  ${`${p.number}.`.padEnd(4)} [${name(p.criterion)}] ${p.title} (${whereText(p.locations, p.criterion === ACCEPTANCE)}) · ${p.status} · ${p.id}\n`);
+    const said = (p.verdicts ?? []).filter((v) => v.verdict === "not_fixed" || v.verdict === "disagree").map((v) => v.note).filter(Boolean).join(" ");
+    if (withFix && said) out(`        ${said}\n`);
+    else if (withFix && p.fix) out(`        → ${p.fix}\n`);
   };
   const acceptance = acceptanceStatus(e);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
@@ -283,12 +291,9 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
           out(`   ?    ${named} (to confirm by the user: no evidence that they agreed)\n`);
           continue;
         }
-        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${low !== undefined && low < MAX_SCORE ? ` [${t.item}]` : ""}${low !== undefined && low < MAX_SCORE ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
-      }
-      const answered = openContests(e, true);
-      if (answered.length) {
-        out("Contested by the owner, with Acceptance's verdicts:\n");
-        contestLines(answered);
+        const point = numbered.get(t.item);
+        const below = low !== undefined && low < MAX_SCORE;
+        out(`${bar(low)}/10  ${named}${run ? ` (${RUN[run.result]})` : ""}${below ? ` [${point ? `point ${point.number}, ` : ""}${t.item}${point && point.status !== "new" ? `, ${point.status}` : ""}]` : ""}${below ? `\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}` : ""}\n`);
       }
     }
   }
@@ -298,8 +303,12 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
         ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
         : "\nNo detailed review yet: it comes after Acceptance.\n",
     );
-  } else {
-    const { toFix, minor, contested } = reviewPoints(e);
+  } else if (!points) out("\nReview: the reviewers are at work.\n");
+  else {
+    const open = points.filter((p) => p.open && p.criterion !== ACCEPTANCE);
+    const toFix = open.filter((p) => blocks(e, p));
+    const minor = open.filter((p) => !blocks(e, p));
+    const contested = open.filter((p) => p.status.startsWith("contested"));
     out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
     const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
     out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
@@ -308,32 +317,23 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       const summary = criterionSummary(e, c.id);
       if (s !== undefined && s < minimumOf(e, c.id) && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
-    const point = (f: (typeof toFix)[number], withFix: boolean) => {
-      if (f.notFixed) {
-        out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (was at ${f.notFixed.where}${f.path ? `, still at ${placeText(f)}` : ""}): fix not accepted\n`);
-        if (withFix && f.notFixed.note) out(`        ${f.notFixed.note}\n`);
-      } else {
-        out(`${bar(f.score)}/10  ${f.id} [${name(f.criterion)}] ${f.title} (${placeText(f)})\n`);
-        if (withFix && f.fix) out(`        → ${f.fix}\n`);
-      }
-    };
     if (toFix.length) {
       out("\nTo fix, below their criterion's minimum, worst first (a next round answers each one):\n");
-      for (const f of toFix) point(f, true);
+      for (const p of toFix) pointLines(p, true);
     }
     if (minor.length) {
       out("\nMinor, at or above their criterion's minimum (a next round answers them too; fixing them is optional):\n");
-      for (const f of minor) point(f, false);
-    }
-    if (contested.length) {
-      out(`\nContested by the owner, with the reviewers' verdicts:\n`);
-      contestLines(contested);
+      for (const p of minor) pointLines(p, false);
     }
   }
-  if (fixed.length) {
-    out("\nFixed over the rounds, newest first:\n");
-    for (const f of fixed) out(`${bar(f.response.point.score)}/10  ${f.response.finding} ${fixedLine(e, f)}\n        ${f.response.text}\n`);
+  const closed = (points ?? []).filter((p) => !p.open);
+  if (closed.length) {
+    out("\nClosed in this round:\n");
+    for (const p of closed) pointLines(p, false);
   }
+  const settle = contestations(points ?? []);
+  if (settle.length)
+    out(`\nContestations the user may settle when asking for the next round, by number: ${settle.map((p) => p.number).join(", ")}. Refused, the owner fixes it; accepted, it is closed. Not settled, the owner answers again.\n`);
   if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent "${agentSpec(a)}"`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
@@ -660,19 +660,24 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         return 0;
       }
       case "show": {
-        const { values, positionals } = parseArgs({ args: rest, options: { json: { type: "boolean" }, markdown: { type: "boolean" }, "other-branch": { type: "boolean" } }, allowPositionals: true });
-        const usage = "lr show [<id>] [--json|--markdown] [--other-branch]";
-        if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
+        const { values, positionals } = parseArgs({
+          args: rest,
+          options: { json: { type: "boolean" }, markdown: { type: "boolean" }, pr: { type: "boolean" }, "other-branch": { type: "boolean" } },
+          allowPositionals: true,
+        });
+        const usage = "lr show [<id>] [--json|--markdown|--pr] [--other-branch]";
+        if (positionals.length > 1 || [values.json, values.markdown, values.pr].filter(Boolean).length > 1) throw new LrError(`Usage: ${usage}`);
         const evals = new Evals(io.cwd);
-        const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json || values.markdown ? io.err : io.out);
+        const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json || values.markdown || values.pr ? io.err : io.out);
         evals.sweep();
         const e = evals.get(id);
         const path = page(io, evals, id);
-        // The findings with their ids, which a next round's responses name.
-        const fixed = evals.fixed(e);
-        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e), fixed }, null, 1) + "\n");
-        else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
-        else printEval(e, fixed, again, path, io.out);
+        const points = evals.points(e);
+        // The findings with their ids, which a next round's responses name, and the round's numbered points.
+        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e), points }, null, 1) + "\n");
+        else if (values.markdown) io.out(pointsTable(e, points, (n) => fileLink(pointFile(path, n))));
+        else if (values.pr) io.out(markdownSummary(e, (name) => evals.file(id, name)));
+        else printEval(e, points, again, path, io.out);
         return 0;
       }
       case "split": {

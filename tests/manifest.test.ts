@@ -6,7 +6,7 @@ import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { contextNotes, proofOf } from "../src/core/scores.ts";
-import { fakeResult, featureRepo, review, type Repo } from "./helpers.ts";
+import { fakeResult, featureRepo, NO_CODE, review, type Repo } from "./helpers.ts";
 
 const full = {
   version: 1,
@@ -239,23 +239,47 @@ describe("validateManifest", () => {
   });
 
   it("lets one response answer the findings that report the same problem, one each", () => {
-    const { manifest } = validateManifest({ ...ONE, responses: [{ finding: ["1.a1.2", "1.a3.1"], status: "fixed", text: "Same problem." }, { finding: "1.a2.1", status: "disputed", text: "No." }] });
+    const at = [{ path: "src/a.ts", line_start: 9, line_end: 7, note: "The check." }];
+    const { manifest } = validateManifest({ ...ONE, responses: [{ finding: ["1.a1.2", "1.a3.1"], status: "fixed", text: "Same problem.", locations: at }, { finding: "1.a2.1", status: "disputed", text: "No." }] });
+    const fixedAt = [{ path: "src/a.ts", lineStart: 7, lineEnd: 9, side: "head", role: "change", note: "The check." }];
     expect(manifest!.responses).toEqual([
-      { finding: "1.a1.2", status: "fixed", text: "Same problem." },
-      { finding: "1.a3.1", status: "fixed", text: "Same problem." },
-      { finding: "1.a2.1", status: "disputed", text: "No." },
+      { finding: "1.a1.2", status: "fixed", text: "Same problem.", locations: fixedAt },
+      { finding: "1.a3.1", status: "fixed", text: "Same problem.", locations: fixedAt },
+      { finding: "1.a2.1", status: "disputed", text: "No.", locations: [] },
     ]);
     const issues = (responses: unknown) => validateManifest({ ...ONE, responses }).issues.map((i) => `${i.path} ${i.message}`);
-    expect(issues([{ finding: ["1.a1.1", "1.a1.2"], status: "fixed", text: "x" }, { finding: "1.a1.2", status: "fixed", text: "y" }])).toEqual(['responses[1].finding "1.a1.2" is answered twice']);
-    expect(issues([{ finding: [], status: "fixed", text: "x" }, { finding: ["1.a1.1", "x"], status: "fixed", text: "x" }])).toEqual([
+    expect(issues([{ finding: ["1.a1.1", "1.a1.2"], status: "fixed", text: "x", locations: at }, { finding: "1.a1.2", status: "fixed", text: "y", locations: at }])).toEqual(['responses[1].finding "1.a1.2" is answered twice']);
+    expect(issues([{ finding: [], status: "fixed", text: "x" }, { finding: ["1.a1.1", "x"], status: "fixed", text: "x", locations: at }])).toEqual([
       "responses[0].finding must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:intent, or a list of them",
       "responses[1].finding must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:intent, or a list of them",
     ]);
     // An Acceptance item is a point too; other_fix says the problem holds but the proposed fix does not.
-    expect(validateManifest({ ...ONE, responses: [{ finding: "coverage:intent", status: "other_fix", text: "A test shows it." }], declined: ["C1"], accepted: ["C2"] }).issues).toEqual([]);
+    expect(validateManifest({ ...ONE, responses: [{ finding: "coverage:intent", status: "other_fix", text: "A test shows it." }], declined: [1], accepted: [2] }).issues).toEqual([]);
     for (const finding of ["acceptance_criterion:c1", "invariant:i1", "decision:d1", "evidence:e1"]) expect(issues([{ finding, status: "fixed", text: "x" }])).toEqual([]);
     expect(issues([{ finding: "note:n1", status: "fixed", text: "x" }])).toHaveLength(1);
-    expect(validateManifest({ ...ONE, declined: ["C1"], accepted: ["C1"] }).issues.map((i) => i.message)).toEqual(["C1 is both declined and accepted"]);
+    expect(validateManifest({ ...ONE, declined: [1], accepted: [1] }).issues.map((i) => i.message)).toEqual(["1 is both declined and accepted"]);
+    expect(validateManifest({ ...ONE, declined: ["C1"], accepted: [0] }).issues.map((i) => `${i.path} ${i.message}`)).toEqual([
+      "declined must be a list of point numbers, as the previous round's page numbers its points, such as [3, 7]",
+      "accepted must be a list of point numbers, as the previous round's page numbers its points, such as [3, 7]",
+    ]);
+  });
+
+  it("asks a fix of a finding where it is in the new head, and reads each location the owner gives", () => {
+    const issues = (responses: unknown) => validateManifest({ ...ONE, responses }).issues.map((i) => `${i.path} ${i.message}`);
+    for (const status of ["fixed", "other_fix"]) expect(issues([{ finding: "1.a1.1", status, text: "Done." }])).toEqual(["responses[0].locations is required for a fix: the lines of the new head where the fix is"]);
+    // A dispute may show the code that backs it; a fix of Acceptance's point may be in the manifest alone.
+    expect(issues([{ finding: "1.a1.1", status: "disputed", text: "No." }, { finding: "coverage:intent", status: "fixed", text: "A criterion." }])).toEqual([]);
+    expect(issues([{ finding: "1.a1.1", status: "fixed", text: "Done.", locations: [{ path: "src/a.ts", line_start: 0, note: "x", side: "base" }] }])).toEqual([
+      "responses[0].locations[0].side unknown field (known: path, line_start, line_end, note)",
+      "responses[0].locations[0].line_start is required: a line number of the new head, from 1",
+      "responses[0].locations[0].line_end is required: a line number of the new head, from 1",
+    ]);
+    expect(issues([{ finding: "1.a1.1", status: "fixed", text: "Done.", locations: [{ line_start: 1, line_end: 1 }] }])).toEqual([
+      "responses[0].locations[0].path is required",
+      "responses[0].locations[0].note is required",
+    ]);
+    const { manifest } = validateManifest({ ...ONE, responses: [{ finding: "1.a2.1", status: "disputed", text: "No.", locations: [{ path: "src/b.ts", line_start: 2, line_end: 2, note: "Per request." }] }] });
+    expect(manifest!.responses[0]!.locations).toEqual([{ path: "src/b.ts", lineStart: 2, lineEnd: 2, side: "head", role: "context", note: "Per request." }]);
   });
 });
 
@@ -432,7 +456,7 @@ describe("prompt without a manifest", () => {
         context: [{ item: "file:x", criterion: "bugs", score: 3, note: "false" }, { item: "file:y", criterion: "bugs", score: 1, note: "" }, { item: "evidence:e1", criterion: "bugs", score: 1, note: "not mine" }],
         runs: [{ evidence: "e1", result: "pass", output: "Not mine to run.", media: [] }],
       },
-      [],
+      NO_CODE,
       ["bugs"],
       m,
       DEFAULT_CRITERIA,

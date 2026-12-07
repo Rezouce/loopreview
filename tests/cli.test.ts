@@ -70,9 +70,9 @@ describe("lr", () => {
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
     expect(judged).toContain("Acceptance: 10/10\n");
-    expect(judged).toContain("  6/10  The acceptance criteria cover the intent [coverage:intent]\n        Checked coverage intent.\n");
-    expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [acceptance_criterion:doubles]\n        Checked acceptance_criterion doubles.\n");
-    expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [evidence:doubles]\n        Checked evidence doubles.\n");
+    expect(judged).toContain("  6/10  The acceptance criteria cover the intent [point 1, coverage:intent]\n        Checked coverage intent.\n");
+    expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [point 2, acceptance_criterion:doubles]\n        Checked acceptance_criterion doubles.\n");
+    expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [point 3, evidence:doubles]\n        Checked evidence doubles.\n");
     expect(judged).toContain("No detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone");
     expect(judged).toContain("Once the user says Acceptance is fine");
     expect((await lr("config", "acceptance", "--unset")).out).toContain("no default agent any more");
@@ -93,11 +93,11 @@ describe("lr", () => {
     expect((await lr("brief", "2", "--agent", "claude=bugs")).err).toContain("not found");
 
     const resultFile = /JSON object to (.+?), following/.exec(prompt)![1]!;
-    const linesWithoutFile = { file: null, line_start: 3, line_end: 3, version: "head", criterion: "bugs", score: 5, title: "Lines without a file", detail: "It is lost.", fix: "Place it." };
+    const linesWithoutFile = { criterion: "bugs", score: 5, title: "Lines without a file", detail: "It is lost.", fix: "Place it.", locations: [{ path: null, line_start: 3, line_end: 3, side: "head", role: "problem", note: "Lost." }] };
     writeFileSync(resultFile, JSON.stringify({ summary: [{ criterion: "bugs", score: 5, summary: "One problem." }], findings: [linesWithoutFile], context: [] }));
     const partial = await lr("submit", "1", "a2");
     expect(partial.code).toBe(1);
-    expect(partial.err).toMatch(/not valid: Some findings or verdicts cannot be read:\n- finding 1: it gives lines but no file: give its file/);
+    expect(partial.err).toMatch(/not valid: Some findings or verdicts cannot be read:\n- finding 1: location 1: it has no path/);
 
     writeFileSync(resultFile, JSON.stringify(fakeResult(prompt, ["bugs"])));
     // A score below 10 says what keeps it from 10.
@@ -105,7 +105,7 @@ describe("lr", () => {
     writeFileSync(resultFile, JSON.stringify({ ...silent, summary: silent.summary.map((s) => ({ ...s, summary: "" })) }));
     expect((await lr("submit", "1", "a2")).err).toContain("the bugs summary scores below 10 and does not say what keeps it from 10\n");
     // A bugs finding at 8, Bugs' minimum, is minor.
-    const nit = { file: "src/a.ts", line_start: 4, line_end: 4, version: "head", criterion: "bugs", score: 8, title: "Name to sharpen", detail: "Vague.", fix: "Rename it." };
+    const nit = { criterion: "bugs", score: 8, title: "Name to sharpen", detail: "Vague.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
     const withNit = fakeResult(prompt, ["bugs"]);
     writeFileSync(resultFile, JSON.stringify({ ...withNit, findings: [...withNit.findings, nit] }));
     expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in: 2 of 3 reviewers of evaluation #1 done.");
@@ -119,7 +119,7 @@ describe("lr", () => {
     let out = "";
     // A security finding at 9 is below Security's minimum, 10: it is to fix.
     const sec = fakeResult(readFileSync(prompts[1]!, "utf8"), ["security"]);
-    const hole = { file: "src/a.ts", line_start: 4, line_end: 4, version: "head", criterion: "security", score: 9, title: "Input reaches the shell", detail: "Unquoted.", fix: "Quote it." };
+    const hole = { criterion: "security", score: 9, title: "Input reaches the shell", detail: "Unquoted.", fix: "Quote it.", locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The eval." }] };
     repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ criterion: "security", score: 9, summary: "One hole." }], findings: [hole] }));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
@@ -134,15 +134,19 @@ describe("lr", () => {
     expect(shown.out).toContain("Review: 2 to fix · 1 minor\n");
     expect(shown.out).toContain("bugs 2 (minimum 8) · security 9 (minimum 10)\n  bugs 2: Summary of bugs.\n  security 9: One hole.\n");
     // A minor point shows no fix: fixing it is optional.
-    expect(shown.out).toContain("Name to sharpen (src/a.ts:4)\n");
+    expect(shown.out).toContain("Name to sharpen (src/a.ts:4) · new · 1.a2.2\n");
     expect(shown.out).not.toContain("→ Rename it.");
     expect(shown.out).toMatch(/To fix, below their criterion's minimum[^\n]*\n.*Wrong factor[\s\S]*Input reaches the shell[\s\S]*\nMinor, at or above their criterion's minimum[^\n]*\n.*Name to sharpen/);
-    expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts:4)\n        → Multiply by 3.\n");
+    expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts:4) · new · 1.a2.1\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 9 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
-    const md = (await lr("show", "1", "--markdown")).out;
+    expect(json.points[0]).toMatchObject({ number: 1, id: "1.a2.1", status: "new", open: true });
+    const table = (await lr("show", "1", "--markdown")).out;
+    expect(table.startsWith("| Id | Score | Criterion | Title | Status |\n|---|---|---|---|---|\n| [1](file:///")).toBe(true);
+    expect(table).toMatch(/evals\/1\/findings\/1\.html\) \| 2 \| No new bugs \| Wrong factor \| new \|/);
+    const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
   });
@@ -164,7 +168,7 @@ describe("lr", () => {
     );
     expect((await lr("prepare", "--manifest", "manifest.json")).code).toBe(0);
     // Before Acceptance has run anything, each item waits.
-    expect((await lr("show", "1", "--markdown")).out).toContain("### Acceptance criteria\n\n- ⏳ f of 2 gives 4\n\n### Invariants\n\n- ⏳ f of 3 still gives 6\n");
+    expect((await lr("show", "1", "--pr")).out).toContain("### Acceptance criteria\n\n- ⏳ f of 2 gives 4\n\n### Invariants\n\n- ⏳ f of 3 still gives 6\n");
     const prompt = readFileSync(/Read (.+?) and do what it says\./.exec((await lr("brief", "1", "--agent", "claude=acceptance")).out)![1]!, "utf8");
     const result = fakeResult(prompt, ["acceptance"]);
     // The criterion's second evidence fails while its first passes; the invariant's is not run; the requester's agreement to "asked" cannot be checked.
@@ -177,10 +181,10 @@ describe("lr", () => {
     expect(shown).toContain("   ?    Departs: f rounds down (to confirm by the user: no evidence that they agreed)\n");
     expect(shown).toContain(" 10/10  Departs: f takes no string\n");
     expect(shown).toContain(" 10/10  Decision: f stays one line\n");
-    expect(shown).toContain("  6/10  Invariant: f of 3 still gives 6 [invariant:three]\n");
-    expect(shown).toContain("  6/10  Evidence expects: It prints 4 cold (failed) [evidence:cold]\n");
+    expect(shown).toContain("  6/10  Invariant: f of 3 still gives 6 [point 3, invariant:three]\n");
+    expect(shown).toContain("  6/10  Evidence expects: It prints 4 cold (failed) [point 5, evidence:cold]\n");
     // One failed evidence item fails the criterion, whatever the others did.
-    expect((await lr("show", "1", "--markdown")).out).toBe(
+    expect((await lr("show", "1", "--pr")).out).toBe(
       "> Double f.\n\nCallers need twice the value.\n\n### Where the change departs from the request\n\n" +
         "- **f rounds down**: The user asked for it.\n- **f takes no string**: The requester agreed.\n  Agreed: Fine, on the ticket\n\n" +
         "### Acceptance criteria\n\n- ❌ f of 2 gives 4\n\n### Invariants\n\n- ⏸️ f of 3 still gives 6\n",
@@ -223,7 +227,7 @@ describe("lr", () => {
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [evidence:e1]");
+    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [point 4, evidence:e1]");
     expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 

@@ -5,7 +5,7 @@ import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
-import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
+import { acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall } from "../src/core/scores.ts";
 import { item, lines, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, critName, esc, flash } from "./util.ts";
@@ -26,7 +26,7 @@ const row = (label: string, text: string) => `<div class="crow"><span class="lk"
 /** Below 10, the notes say what to fix: they are read on the page, not on hover, each with the criterion that wrote it when several score the item (a decision). */
 function lowNote(v: ManifestView, key: string): string {
   const notes = v.notes.get(key) ?? [];
-  const score = partScore(notes, ALL_CRITERIA);
+  const score = lowestScore(notes);
   const several = new Set(notes.map((n) => n.criterion)).size > 1;
   const why = score !== null && score < MAX_SCORE ? notes.filter((n) => n.note) : [];
   const said = (n: (typeof notes)[number]) => `${several ? `<b>${esc(critName(n.criterion))}</b>: ` : ""}${rich(n.note)}`;
@@ -41,7 +41,7 @@ function intentCard(data: PageData, v: ManifestView): string {
   const link = intent?.link ? (/^https?:\/\//.test(intent.link) ? `<a href="${esc(intent.link)}" target="_blank" rel="noopener">${esc(intent.link)}</a>` : `<span class="mono">${esc(intent.link)}</span>`) : "";
   const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
-  const covered = partScore(coverage, ALL_CRITERIA) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
+  const covered = lowestScore(coverage) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
   return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(data)}</div>
     ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
@@ -119,18 +119,16 @@ function evidenceCard(m: Manifest, v: ManifestView, s: RunState): string {
 
 const VERDICT: Record<string, string> = { fixed: "fix accepted", not_fixed: "not fixed", agree: "agrees", disagree: "disagrees" };
 
-/** The owner's contestations of Acceptance's points: the owner's reason and Acceptance's answer. Agreed ones are closed; the others go on. */
+/** The owner's contestations of Acceptance's points still open: the owner's reason and Acceptance's answer, each by its point's number. */
 function contestedCard(data: PageData): string {
-  const e = data.view.evaluation;
-  const list = openContests(e, true);
+  const list = (data.view.points ?? []).filter((p) => p.criterion === ACCEPTANCE && p.open && p.response && p.response.status !== "fixed");
   if (!list.length) return "";
-  const judged = verdicts(e);
-  const contest = (r: (typeof list)[number]) => {
-    const vs = judged.get(r.finding) ?? [];
+  const contest = (p: (typeof list)[number]) => {
+    const vs = p.verdicts ?? [];
     const answer = vs.length ? vs.map((x) => `<div class="crow"><span class="lk">Acceptance ${VERDICT[x.verdict]}</span><div>${rich(x.note)}</div></div>`).join("") : `<div class="crow"><span class="lk">Acceptance</span><div class="mut">not checked yet</div></div>`;
-    return `<div class="contest"><div class="proof-h"><span class="pill k-warn">${esc(r.contest!)}</span><b>${rich(r.point.title)}</b></div>
-      ${row("Point", r.point.detail)}
-      ${row("The owner", r.text)}${answer}</div>`;
+    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="findings/${p.number}.html">Point ${p.number}</a><b>${rich(p.title)}</b></div>
+      ${row("Point", p.detail)}
+      ${row("The owner", p.response!.text)}${answer}</div>`;
   };
   return `<section class="card"><div class="sect">Contested by the owner</div>${list.map(contest).join("")}
     <p class="mut hint">Acceptance did not agree: the owner answers again in the next round, unless you settle it when you ask for it: refuse it (the owner fixes it) or accept it.</p></section>`;
@@ -139,7 +137,7 @@ function contestedCard(data: PageData): string {
 export function requestHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
-  const v: ManifestView = { notes: contextNotes(e), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
+  const v: ManifestView = { notes: contextNotes(e), open, fileUrl: fileUrl(data) };
   const status = acceptanceStatus(e);
   const s: RunState = { runs: acceptanceRuns(e), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
   return `${pageHead(data, "request")}<main class="page">
