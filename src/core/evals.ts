@@ -93,10 +93,16 @@ function readAttachment(a: Attachment): Buffer {
 /** Where a reviewer works, what it reads and where it writes its result. */
 export interface Reviewer {
   agent: string;
-  /** Its own checkout of the head, removed once it handed in its result; Acceptance keeps one for all the rounds of a branch. */
+  /**
+   * Its checkout of the head. Each reviewer slot (Acceptance, then the others by their place among
+   * the round's reviewers) keeps one for all the rounds of a branch, cleaned and moved to each new head.
+   */
   checkout: string;
-  /** The checkout of an earlier round, moved to this one's commit. */
-  reused?: boolean;
+  /**
+   * The commit of a checkout an earlier reviewer had, before lr moved it: what git ignores
+   * (installed dependencies, builds) is still there.
+   */
+  reusedFrom?: string;
   prompt: string;
   result: string;
 }
@@ -373,11 +379,16 @@ lr help manifest gives the format, with an example.`);
    */
   private history(head: string, base: string, before: number): Evaluation[] {
     if (!g.revParse(this.root, `refs/heads/${head}`)) return [];
-    const target = branchName(base);
-    const all = this.list()
-      .filter((x) => x.id < before && x.head === head && branchName(x.base) === target)
-      .sort((a, b) => a.id - b.id);
+    const all = this.ofHead(head, base).filter((x) => x.id < before);
     return all.slice(Math.max(0, all.findLastIndex((x) => x.fresh)));
+  }
+
+  /** Every evaluation of a head against a target, oldest first, however the target is spelled. */
+  private ofHead(head: string, base: string): Evaluation[] {
+    const target = branchName(base);
+    return this.list()
+      .filter((x) => x.head === head && branchName(x.base) === target)
+      .sort((a, b) => a.id - b.id);
   }
 
   /** The previous round of a branch: its latest evaluation whose reviewers all handed in their result. */
@@ -446,17 +457,33 @@ lr help manifest gives the format, with an example.`);
     return this.get(id);
   }
 
-  /** The first evaluation of a branch's rounds: Acceptance keeps one checkout from it on. */
+  /**
+   * The first evaluation of a branch's rounds, back along the rounds each one answered: each
+   * reviewer slot keeps one checkout from it on, even once the branch is deleted.
+   */
   private roundsStart(e: Evaluation): number {
-    return this.history(e.head, e.base, e.id + 1)[0]?.id ?? e.id;
+    let start = e;
+    for (let prev = e.previous; prev != null; prev = start.previous) {
+      const x = this.find(prev);
+      if (!x) break;
+      start = x;
+    }
+    return start.id;
+  }
+
+  /** A reviewer's slot: `acceptance`, else `r<n>` for the n-th other reviewer of its evaluation. */
+  private slot(e: Evaluation, agent: string): string {
+    const a = e.agents.find((x) => x.id === agent);
+    if (!a) throw new LrError(`Evaluation #${e.id} has no agent ${agent}.`);
+    if (a.criteria.includes(ACCEPTANCE)) return "acceptance";
+    return `r${e.agents.filter((x) => !x.criteria.includes(ACCEPTANCE)).indexOf(a) + 1}`;
   }
 
   reviewer = (id: number, agent: string): Reviewer => {
     const e = this.get(id);
-    const acceptance = e.agents.find((a) => a.id === agent)?.criteria.includes(ACCEPTANCE);
     return {
       agent,
-      checkout: join(this.worktrees(), acceptance ? `${this.roundsStart(e)}-acceptance` : `${id}-${agent}`),
+      checkout: join(this.worktrees(), `${this.roundsStart(e)}-${this.slot(e, agent)}`),
     prompt: join(this.evalDir(id), "agents", `${agent}.prompt.md`),
       result: join(this.evalDir(id), "agents", `${agent}.result.json`),
     };
@@ -476,22 +503,40 @@ lr help manifest gives the format, with an example.`);
       .filter((a) => a.status !== "done")
       .map((a) => {
         const r = this.reviewer(id, a.id);
+        const owner = { evaluation: id, agent: a.id };
         if (existsSync(r.checkout)) {
+          let held: CheckoutOwner | null = null;
           let valid = false;
           try {
             const repo = g.repoIdentity(r.checkout);
-            valid = realpathSync(repo.root) === realpathSync(r.checkout) &&
-              realpathSync(repo.common) === realpathSync(this.common) &&
-              g.currentBranch(r.checkout) === null;
-            // Acceptance's checkout of an earlier round moves to this one's commit, keeping what it installed.
-            if (valid && g.revParse(r.checkout, "HEAD") !== e.headSha) {
-              if (a.criteria.includes(ACCEPTANCE)) {
-                g.moveWorktree(r.checkout, e.headSha);
-                r.reused = true;
-              } else valid = false;
-            }
+            valid = realpathSync(repo.root) === realpathSync(r.checkout) && realpathSync(repo.common) === realpathSync(this.common);
+            held = valid ? checkoutOwner(r.checkout) : null;
           } catch (err) {
             if (!(err instanceof g.GitError)) throw err;
+            valid = false;
+          }
+          if (valid && held && held.evaluation > id) {
+            throw new LrError(`The reviewer checkout at ${r.checkout} went to evaluation #${held.evaluation}, a later round: brief that one instead.`);
+          }
+          if (valid && !sameOwner(held, owner)) {
+            // An earlier reviewer's: moving it detaches it, even from a branch that reviewer left it on.
+            try {
+              const from = g.revParse(r.checkout, "HEAD") ?? e.headSha;
+              g.moveWorktree(r.checkout, e.headSha);
+              setCheckoutOwner(r.checkout, { ...owner, from });
+              r.reusedFrom = from;
+            } catch (err) {
+              if (!(err instanceof g.GitError)) throw err;
+              throw new LrError(`Could not clean the reviewer checkout at ${r.checkout} and move it to ${e.headSha.slice(0, 10)}: ${err.message.trim()}\nFix what git says (a process still using a file, a leftover lock) and run lr brief again: the checkout keeps what it installed.`);
+            }
+          } else if (valid) {
+            try {
+              valid = g.currentBranch(r.checkout) === null && g.revParse(r.checkout, "HEAD") === e.headSha;
+            } catch (err) {
+              if (!(err instanceof g.GitError)) throw err;
+              valid = false;
+            }
+            r.reusedFrom = held?.from ?? undefined;
           }
           if (!valid) throw new LrError(`The reviewer checkout at ${r.checkout} is not a detached checkout of the expected commit. Move it aside and run lr brief again.`);
         } else {
@@ -500,8 +545,9 @@ lr help manifest gives the format, with an example.`);
           } catch (err) {
             throw new LrError(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
           }
+          setCheckoutOwner(r.checkout, { ...owner, from: null });
         }
-        const prompt = buildPrompt(e, a, files, { filesDir: this.filesDir(id), checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reused: r.reused });
+        const prompt = buildPrompt(e, a, files, { filesDir: this.filesDir(id), checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reusedFrom: r.reusedFrom });
         writeFileSync(r.prompt, prompt);
         return r;
       });
@@ -512,10 +558,15 @@ lr help manifest gives the format, with an example.`);
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
     if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
+    const checkout = this.reviewer(id, agent).checkout;
+    const holder = existsSync(checkout) ? checkoutOwner(checkout) : null;
+    if (holder && !sameOwner(holder, { evaluation: id, agent })) {
+      throw new LrError(`Your checkout went to reviewer ${holder.agent} of evaluation #${holder.evaluation}, a later round: your result can no longer be taken.`);
+    }
     const held = this.heldPaths(e);
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], this.reviewer(id, agent).checkout, held);
+      result = parseResult(extractJson(text), this.diffOf(e).files, a.criteria, e.manifest ?? null, e.criteria, e.responses ?? [], checkout, held);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
@@ -543,7 +594,7 @@ lr help manifest gives the format, with an example.`);
 
   /**
    * Copies the screenshots Acceptance took while running the evidence into the evaluation,
-   * as it does the manifest's files: the page shows them, and the reviewer's checkout goes away.
+   * as it does the manifest's files: the page shows them, and the next reviewer of the slot gets the checkout cleaned.
    * Only files of that checkout are taken.
    */
   private storeRunMedia(id: number, agent: string, runs: EvidenceRun[]): EvidenceRun[] {
@@ -574,27 +625,66 @@ lr help manifest gives the format, with an example.`);
   }
 
   /**
-   * Removes the checkouts of the reviewers that handed in their result, but the one lr runs in
-   * (a reviewer runs lr submit from its checkout: a later owner command removes it). Acceptance's
-   * lasts while its rounds are the branch's latest.
+   * Whether a checkout's reviewer has not handed in yet, in an evaluation no later one replaced:
+   * a later evaluation of its branch or of its rounds, or of its very commit when its head is no local branch.
+   */
+  private atWork(dir: string): boolean {
+    const holder = checkoutOwner(dir);
+    const e = holder ? this.find(holder.evaluation) : null;
+    if (!e || e.agents.find((a) => a.id === holder!.agent)?.status === "done") return false;
+    const branch = g.revParse(this.root, `refs/heads/${e.head}`) !== null;
+    return !this.ofHead(e.head, e.base).some((x) => x.id > e.id && (branch || x.headSha === e.headSha || this.roundsStart(x) === this.roundsStart(e)));
+  }
+
+  /**
+   * Removes the reviewers' checkouts whose rounds are no longer the branch's latest (a fresh start,
+   * a branch gone, a head that is no local branch), but the one lr runs in (a reviewer runs lr
+   * submit from its checkout: a later owner command removes it), and one whose reviewer is still at
+   * work. Each slot's checkout lasts for all the rounds of a branch.
    */
   sweep(): void {
     if (!existsSync(this.worktrees())) return;
     for (const name of readdirSync(this.worktrees())) {
       const dir = join(this.worktrees(), name);
       if (resolve(dir) === resolve(this.root)) continue;
-      const kept = /^(\d+)-acceptance$/.exec(name);
-      if (kept) {
-        const start = this.find(Number(kept[1]));
-        if (!start || this.history(start.head, start.base, Number.MAX_SAFE_INTEGER)[0]?.id !== start.id) g.removeWorktree(this.root, dir);
-        continue;
-      }
-      const m = /^(\d+)-(a\d+)$/.exec(name);
+      const m = /^(\d+)-(acceptance|r\d+)$/.exec(name);
       if (!m) continue;
-      const a = this.find(Number(m[1]))?.agents.find((x) => x.id === m[2]);
-      if (!a || a.status === "done") g.removeWorktree(this.root, dir);
+      const start = this.find(Number(m[1]));
+      const latest = start ? this.history(start.head, start.base, Number.MAX_SAFE_INTEGER).at(-1) : undefined;
+      if (latest && this.roundsStart(latest) === start!.id) continue;
+      if (this.atWork(dir)) continue;
+      g.removeWorktree(this.root, dir);
     }
   }
+}
+
+/** The reviewer a checkout was last briefed for, and the commit it was at before (null when it was new). */
+interface CheckoutOwner {
+  evaluation: number;
+  agent: string;
+  from: string | null;
+}
+
+function sameOwner(held: CheckoutOwner | null, reviewer: { evaluation: number; agent: string }): boolean {
+  return held?.evaluation === reviewer.evaluation && held.agent === reviewer.agent;
+}
+
+/** Kept in the checkout's git directory: it goes with the checkout. */
+function ownerFile(checkout: string): string {
+  return join(g.git(checkout, ["rev-parse", "--absolute-git-dir"]).trim(), "lr-owner.json");
+}
+
+function checkoutOwner(checkout: string): CheckoutOwner | null {
+  try {
+    return readJson<CheckoutOwner>(ownerFile(checkout));
+  } catch (err) {
+    if (err instanceof g.GitError) return null;
+    throw err;
+  }
+}
+
+function setCheckoutOwner(checkout: string, owner: CheckoutOwner): void {
+  writeJson(ownerFile(checkout), owner);
 }
 
 /** Checks the reviewers chosen; their ids follow those of the `from` reviewers the evaluation has already. */

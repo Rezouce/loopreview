@@ -322,8 +322,16 @@ takes any id.
   not accept) in every part whose changed lines its file and lines touch, else in the part whose
   lines cover it, and a part scores its worst point there, 10 when it has none.
 - Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
-  head, which `lr brief` makes and the next `lr` command after its result removes. Checkouts share
-  Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
+  head, which `lr brief` makes. Each reviewer slot (Acceptance, then the others by their place in
+  the round) keeps its checkout for all the rounds of a branch: the next round's reviewer gets it
+  at the new head, cleaned of what the previous one changed (`git checkout --force`, `git clean -fd`),
+  with what git ignores (installed dependencies, builds) still there. A fresh start or a deleted
+  branch ends the rounds, and the next `lr` command removes their checkouts, once their reviewers
+  have handed in or a later evaluation of the branch replaced their round. A reviewer whose round
+  was left for a later one cannot hand in from the checkout the later round took, and `lr brief`
+  refuses to give its checkout back to it. Checkouts share
+  Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` by its earlier
+  versions: delete them by hand from `.git/loopreview/worktrees/` (`git worktree remove --force`). A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
 - A reviewer's prompt is short. It holds the owner's whole manifest (without Acceptance's verdict and runs), its

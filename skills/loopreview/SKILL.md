@@ -284,7 +284,9 @@ had a detailed review.
 
 ## 5. Launch the agents
 
-`lr brief` records the agents and gets each one ready: its own checkout of the head, and a prompt
+`lr brief` records the agents and gets each one ready: its own checkout of the head (from the
+second round, the checkout its slot had in the previous round, cleaned and moved to the new head,
+with the dependencies it installed), and a prompt
 file that holds what it needs (your whole manifest, its criteria, its own open
 points with your answers, and how to hand in its result; it reads the diff with git). It prints one line per agent: `Read <prompt> and do
 what it says.`
