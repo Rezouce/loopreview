@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
@@ -370,7 +370,7 @@ describe("rounds", () => {
     expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: r2!.checkout, encoding: "utf8" }).trim()).toBe(second.headSha);
     expect(readFileSync(join(r2!.checkout, "deps", "kept.txt"), "utf8")).toBe("installed");
     expect(existsSync(join(r2!.checkout, ".lr-runs"))).toBe(false);
-    expect(readFileSync(r2!.prompt, "utf8")).toContain("Your checkout is the previous round's, moved to this commit");
+    expect(readFileSync(r2!.prompt, "utf8")).toContain("An earlier reviewer of this branch used your checkout");
 
     // A fresh start starts new rounds: the old checkout goes.
     evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
@@ -378,6 +378,69 @@ describe("rounds", () => {
     evals.sweep();
     expect(existsSync(r1!.checkout)).toBe(false);
   });
+  it("keep each reviewer slot's checkout for all the rounds of a branch, cleaned of what the previous reviewer changed", () => {
+    repo = featureRepo();
+    repo.write(".gitignore", "deps/\n");
+    repo.commit("Ignore the dependencies");
+    const evals = new Evals(repo.dir);
+    const two = [{ runner: "claude" as const, criteria: ["bugs"] }, { runner: "claude" as const, criteria: ["tests"] }];
+    const round = (responses: ManifestResponse[] = [], fresh = false) =>
+      evals.create({ base: "main", head: "feature", agents: two, createdBy: "me", manifest: { ...MANIFEST, responses }, fresh });
+    const brief = (id: number) => evals.brief(id, (a) => `lr submit ${id} ${a}`);
+    const submitAll = (id: number, ready: { agent: string; prompt: string }[]) => {
+      const e = evals.get(id);
+      for (const r of ready) evals.submit(id, r.agent, JSON.stringify(fakeResult(readFileSync(r.prompt, "utf8"), e.agents.find((a) => a.id === r.agent)!.criteria)));
+    };
+    const answers = (id: number) => evals.openPoints(evals.get(id)).map((p) => ({ finding: p.point.id, status: "fixed" as const, text: "x" }));
+
+    const first = round();
+    const [r1, r2] = brief(first.id);
+    submitAll(first.id, [r1!, r2!]);
+    expect([r1!.checkout, r2!.checkout].map((c) => basename(c))).toEqual([`${first.id}-r1`, `${first.id}-r2`]);
+    // The bugs reviewer installed, changed a tracked file and left a file of its own.
+    mkdirSync(join(r1!.checkout, "deps"));
+    writeFileSync(join(r1!.checkout, "deps", "kept.txt"), "installed");
+    writeFileSync(join(r1!.checkout, "src", "a.ts"), "broken\n");
+    writeFileSync(join(r1!.checkout, "probe.ts"), "probe\n");
+    evals.sweep();
+    expect(existsSync(r1!.checkout)).toBe(true);
+
+    // The next round, on the same commit: the slot's checkout comes back clean, with what git ignores.
+    const second = round(answers(first.id));
+    const ready2 = brief(second.id);
+    const bugs2 = ready2[0]!;
+    expect(bugs2).toMatchObject({ checkout: r1!.checkout, reused: true });
+    expect(readFileSync(join(r1!.checkout, "deps", "kept.txt"), "utf8")).toBe("installed");
+    expect(readFileSync(join(r1!.checkout, "src", "a.ts"), "utf8")).not.toBe("broken\n");
+    expect(existsSync(join(r1!.checkout, "probe.ts"))).toBe(false);
+    expect(readFileSync(bugs2.prompt, "utf8")).toContain(`Your own checkout of the head of the change is ${r1!.checkout}`);
+    expect(readFileSync(bugs2.prompt, "utf8")).toContain("An earlier reviewer of this branch used your checkout");
+    // Briefed again before it hands in, the same reviewer keeps what it did.
+    writeFileSync(join(r1!.checkout, "probe.ts"), "probe\n");
+    expect(brief(second.id).find((r) => r.agent === bugs2.agent)!.checkout).toBe(r1!.checkout);
+    expect(existsSync(join(r1!.checkout, "probe.ts"))).toBe(true);
+    submitAll(second.id, ready2);
+
+    // At a new commit, the checkout moves to it.
+    repo.write("src/a.ts", "export const a = 3;\n");
+    repo.commit("Fix");
+    const third = round(answers(second.id));
+    const ready3 = brief(third.id);
+    expect(ready3.filter((r) => r.checkout === r1!.checkout || r.checkout === r2!.checkout)).toHaveLength(2);
+    expect(execFileSync("git", ["rev-parse", "HEAD"], { cwd: r1!.checkout, encoding: "utf8" }).trim()).toBe(third.headSha);
+    expect(existsSync(join(r1!.checkout, "probe.ts"))).toBe(false);
+    expect(readFileSync(join(r1!.checkout, "deps", "kept.txt"), "utf8")).toBe("installed");
+    submitAll(third.id, ready3);
+
+    // A fresh start gets new checkouts, and the old ones go.
+    const fresh = round([], true);
+    evals.sweep();
+    expect(existsSync(r1!.checkout)).toBe(false);
+    expect(existsSync(r2!.checkout)).toBe(false);
+    const ready4 = brief(fresh.id);
+    expect(ready4.every((r) => !r.reused && r.checkout.includes(`${fresh.id}-`))).toBe(true);
+  });
+
   it("run evidence again when a file it needs changed, even on the same commit", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);

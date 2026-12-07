@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { overall } from "../src/core/scores.ts";
@@ -76,9 +76,7 @@ describe("the reviewers", () => {
     expect(prompts).toHaveLength(2);
     expect(prompts[0]).toContain("- src/a.ts (modified, +2 −2)");
     expect(prompts[1]).toContain('"enum":["quality","security"]');
-    // An owner command cleans up after submission so reviewers cannot remove each other's cwd.
-    evals.sweep();
-    expect(checkouts.filter(existsSync)).toEqual([]);
+    expect(checkouts.map((c) => basename(c))).toEqual([`${e.id}-r1`, `${e.id}-r2`]);
     const done = evals.get(e.id);
     expect(done.agents.map((a) => a.status)).toEqual(["done", "done"]);
     expect(overall(done)).toEqual({ bugs: 2, quality: 10, security: 10 });
@@ -98,6 +96,9 @@ describe("the reviewers", () => {
     const e = evals.create({ base: "main", head: "feature", agents: [agents[0]!], createdBy: "me", manifest: MANIFEST });
     const [r] = evals.brief(e.id, () => "lr submit");
     new Evals(r!.checkout).submit(e.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
+    // A fresh start ends the branch's rounds: lr removes their checkouts, but not the one it runs in.
+    evals.create({ base: "main", head: "feature", createdBy: "me", fresh: true, manifest: MANIFEST });
+    new Evals(r!.checkout).sweep();
     expect(existsSync(r!.checkout)).toBe(true);
     evals.sweep();
     expect(existsSync(r!.checkout)).toBe(false);
