@@ -171,8 +171,8 @@ export interface PromptOptions {
   /** Where it writes its result, and the command that hands it in. */
   resultFile?: string;
   submit?: string;
-  /** A checkout an earlier reviewer had, cleaned and moved to this commit. */
-  reused?: boolean;
+  /** The commit of a checkout an earlier reviewer had, before lr cleaned it and moved it to this one. */
+  reusedFrom?: string;
 }
 
 /** A section of the prompt, left out when it has nothing to say. */
@@ -180,7 +180,8 @@ const section = (title: string, body: string) => (body ? `## ${title}\n\n${body}
 
 const DIFF_FLAGS = SAFE_DIFF_OPTIONS.join(" ");
 
-function introSection(spec: EvaluationSpec, checkout: string, runs = false, reused = false): string {
+function introSection(spec: EvaluationSpec, checkout: string, opts: { runs?: boolean; reusedFrom?: string } = {}): string {
+  const { runs = false, reusedFrom } = opts;
   const base = spec.baseSha.slice(0, 10);
   return `You evaluate a code change for a code review.
 
@@ -201,12 +202,12 @@ when your criteria need it.`
   } Use no credentials or services you do not need,
 change nothing outside your checkout, and do not commit or push.
 ${
-    reused
+    reusedFrom
       ? `
-An earlier reviewer of this branch used your checkout: it is now at this commit, with what git
-ignores still there (installed dependencies, builds). Build again before you run anything. Install
-again when the branch changes a lockfile or a list of dependencies, or when a run fails on a
-missing dependency.
+An earlier reviewer of this branch used your checkout, at ${reusedFrom.slice(0, 10)}: it is now at this
+commit, with what git ignores still there (installed dependencies, builds). Build again before you
+run anything. Install again only when \`git diff ${DIFF_FLAGS} --stat ${reusedFrom.slice(0, 10)} HEAD\` shows a
+lockfile or a list of dependencies changed, or when a run fails on a missing dependency.
 `
       : ""
   }
@@ -394,7 +395,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
   const at = (name: string) => (filesDir ? `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}` : name);
   const ran = carried.map((c) => `- evidence:${c.evidence}: passed${c.output ? `\n  Output: ${c.output}` : ""}${c.media.length ? `\n  Screenshots: ${c.media.map(at).join(", ")}` : ""}`);
   return [
-    introSection(spec, checkout, true, opts.reused),
+    introSection(spec, checkout, { runs: true, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
     openPointsSection(mine, `\n\nJudge the owner's answer to each, one verdict each in \`verdicts\`:\n${verdictGuide(false)}`),
@@ -445,7 +446,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
   const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => c !== ACCEPTANCE && !agent.criteria.includes(c));
   const mine = (spec.responses ?? []).filter((r) => agent.criteria.includes(r.point.criterion));
   return [
-    introSection(spec, checkout, false, opts.reused),
+    introSection(spec, checkout, { reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
     criteriaSection(crits, others),
