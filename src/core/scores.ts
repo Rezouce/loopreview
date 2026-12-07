@@ -90,6 +90,17 @@ export function proofOf(m: Manifest, id: string, runs: ReadonlyMap<string, Pick<
 export const unconfirmed = (e: Evaluation): Set<string> => new Set(acceptanceAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
 export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(ACCEPTANCE));
 
+/**
+ * The evaluation as its Acceptance is shown: with its own Acceptance when it has one, else with
+ * the latest one of the earlier rounds (a detailed review round runs no Acceptance). `from` is the
+ * evaluation that Acceptance ran in, null when it is this one or none ran yet.
+ */
+export function shownAcceptance(e: Evaluation): { e: Evaluation; from: number | null } {
+  const prior = e.priorAcceptance;
+  if (acceptanceAgents(e).length || !prior) return { e, from: null };
+  return { e: { ...e, agents: [...prior.agents, ...e.agents], carried: [...(prior.carried ?? []), ...(e.carried ?? [])] }, from: prior.from };
+}
+
 /** Where Acceptance is: not run, at work, or done. */
 export function acceptanceStatus(e: Evaluation): "none" | "running" | "done" {
   const a = acceptanceAgents(e);

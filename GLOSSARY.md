@@ -26,7 +26,8 @@ With 10, every finding blocks. Rounds the owner runs on their own stop once no f
 its minimum.
 
 **Acceptance**:
-LoopReview's own check, run before the criteria: whether the owner's acceptance criteria cover the
+LoopReview's own check, run before the criteria until the first detailed review, then once at the
+end of each series of rounds: whether the owner's acceptance criteria cover the
 intent, whether each acceptance criterion and invariant is proved by evidence that passes when it
 runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
 screenshots) as the proof that the change works. It does not judge the code. The detailed review
@@ -116,7 +117,8 @@ _Avoid_: issue, comment, remark
 **Round**:
 One evaluation of the branch in a sequence. Each next round answers every point the previous one
 left before the reviewers run again. The owner runs Acceptance's rounds on its own until it
-scores 10; the rounds of the detailed review wait for the user to ask.
+scores 10; the rounds of the detailed review wait for the user to ask, run the reviewers without
+Acceptance, and Acceptance runs once when their series ends.
 
 **Analysis**:
 What the user asks for instead of a review when the owner must not touch the branch (one they

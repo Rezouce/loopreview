@@ -327,6 +327,20 @@ export interface EvaluationSpec {
   fresh?: boolean;
   /** Acceptance's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
   carried?: EvidenceRun[];
+  /** The latest earlier round whose detailed review ran: from then on, a round runs its reviewers without Acceptance. */
+  reviewedBefore?: number;
+  /** A round of Acceptance's own loop after a detailed review, which the owner asked for (lr prepare --acceptance-loop): it runs Acceptance alone. */
+  acceptanceLoop?: true;
+  /** Acceptance's latest result, for a round of the detailed review to show (see Evals.priorAcceptance): never a point to answer. */
+  priorAcceptance?: PriorAcceptance;
+}
+
+/** Acceptance as an earlier round left it. */
+export interface PriorAcceptance {
+  /** The evaluation it ran in. */
+  from: number;
+  agents: Agent[];
+  carried?: EvidenceRun[];
 }
 
 export type Agent = AgentSpec & AgentRun;
@@ -547,8 +561,8 @@ export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
   /** "C1", "C2"… for a dispute or another fix: the user may settle one by its number when asking for the next round. */
   contest: string | null;
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, or a contestation the user refused. */
-  reason: "finding" | "not_fixed" | "disagreed" | "declined";
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response given in a round no reviewer ran in (such as one of Acceptance's own loop), so none judged it. */
+  reason: "finding" | "not_fixed" | "disagreed" | "declined" | "unjudged";
   /** What the reviewers answered to the owner's previous response, when they did not accept it. */
   objection?: string;
 }

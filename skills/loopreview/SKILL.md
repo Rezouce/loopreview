@@ -26,7 +26,8 @@ It goes in rounds:
   every point the previous round left (fix it, or dispute it with a reason), record each answer in
   the manifest, and the reviewers judge the answers and the code again. Then you show the
   result and stop again, unless the user asked you to iterate: then you run rounds on your
-  own until nothing blocks the change, 3 at most (step 6).
+  own until nothing blocks the change, 3 at most (step 6). These rounds run the reviewers
+  without Acceptance; it runs once when the series of rounds ends (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
   pull requests, each mergeable on its own, after the user approves the split.
 
@@ -118,7 +119,8 @@ invariants, the decisions and the evidence, the rest of your manifest folded bel
 
 ## 3. Acceptance
 
-Acceptance is LoopReview's own check, apart from the criteria, and always first. It judges
+Acceptance is LoopReview's own check, apart from the criteria: first, before the detailed review,
+then once at the end of each series of its rounds (step 6). It judges
 whether the acceptance criteria cover the intent and whether each decision holds, and runs each
 evidence item, saving what it saw (its output, its screenshots) for the page, to score each
 criterion and invariant from it. It does not judge
@@ -277,7 +279,8 @@ are not evaluated.
 lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
-`lr brief` refuses the criteria while Acceptance has not handed in its result.
+`lr brief` refuses the criteria while Acceptance has not handed in its result, until the branch
+had a detailed review.
 
 ## 5. Launch the agents
 
@@ -337,21 +340,33 @@ Ask for another round when you want, or to iterate; you may settle a contestatio
 - The contestations line only from round 2, when there are some. One the reviewers agree with
   is closed; one they disagree with goes on to the next round, unless the user settles it.
 
+The first detailed review needs no Acceptance at its end: it ran just before, at 10 or as the
+user accepted it. After a next round (step 7), unless the user asked to iterate, that round ends
+the series: run Acceptance first, as **The end of a series of rounds** says below, and show the
+result only then.
+
 Then stop. Do not fix anything, and do not start another round, until the user asks for one.
 
 **When the user asks to iterate** ("iterate", "up to 3 rounds", "iterate until 9"): run next
-rounds (step 7) one after the other, without stopping between them, each with Acceptance and the
-same reviewers, minus the criteria step 7 leaves out: name those in the result, each with its
-reason. Stop at the first of these, show the result (this step), and ask the user what to do
-next:
+rounds (step 7) one after the other, without stopping between them, each with the same
+reviewers and without Acceptance, minus the criteria step 7 leaves out: name those in the result,
+each with its reason. Stop at the first of these:
 
 - nothing blocks the change: `lr show` lists no point to fix (no finding below its criterion's
-  minimum). Acceptance is aside: when it fell below 10 in these rounds, run its own loop (step 3)
-  until it is back to 10 before you stop. The minor findings left do not count: you answered
-  them, and fixing them was a bonus. When the user gave a score ("until 9"), every criterion must
-  also reach it;
+  minimum). The minor findings left do not count: you answered them, and fixing them was a
+  bonus. When the user gave a score ("until 9"), every criterion must also reach it;
 - 3 rounds are done;
 - a contestation the reviewers disagree with waits for the user to settle it.
+
+**The end of a series of rounds**: once a series of next rounds stops, whether the user asked for
+one round or to iterate, run Acceptance once on its last round, after its reviewers, with its
+agent (step 3): `lr brief --acceptance`, or `--agent …=acceptance`. It runs the evidence again
+after the fixes. Then show the result (this step), its score in the Acceptance column, and ask
+the user what to do next. Below 10, its own loop (step 3) takes over first: prepare each of its
+rounds with `lr prepare --manifest <file> --acceptance-loop`, which runs Acceptance alone and
+shows no earlier result, until the loop stops; then show the result. When the user then asks for
+a round of the detailed review, prepare it without `--acceptance-loop`: it runs the reviewers
+again, even when the user accepted Acceptance below 10.
 
 When the user asks for a fresh start that does not answer the previous round,
 run steps 1 to 6 again with `lr prepare --fresh`: it is a new round 1, and the next round answers
@@ -362,18 +377,19 @@ closed.
 
 A next round runs when the user asks for one, or on your own while Acceptance iterates
 (step 3). In that loop, the round has Acceptance alone, and you send neither the page's link nor
-the result of step 6 between rounds: only the one-line progress, until the loop stops.
+the result of step 6 between rounds: only the one-line progress, until the loop stops. After a
+detailed review, prepare each round of that loop with `--acceptance-loop` (step 6).
 
-1. **The agents.** Acceptance runs first again, with the same agent (step 3). When your harness
-   can send a new message to the previous round's Acceptance subagent (Claude Code: `SendMessage`
-   to its id), continue it with its new prompt instead of launching a new one: it knows the branch
-   and its checkout already has what it installed. The detailed
-   review follows when the user says it is fine, or at once when they asked for the round with
-   its reviewers. They are the reviewers of the last round that had a detailed review, as they
+1. **The agents.** In Acceptance's loop (step 3), the round runs Acceptance alone, with the same
+   agent. When your harness can send a new message to the previous round's Acceptance subagent
+   (Claude Code: `SendMessage` to its id), continue it with its new prompt instead of launching a
+   new one: it knows the branch and its checkout already has what it installed. A round of the
+   detailed review runs its reviewers only, together, without Acceptance: Acceptance runs once
+   when the series of rounds ends (step 6), and the page and `lr show` give its latest result
+   until then. They are the reviewers of the last round that had a detailed review, as they
    were: the `lr show` command `lr prepare` printed (with `--other-branch` when it needs one) ends
-   with their `--agent` specs; Acceptance's runs alone first, the others together once it has
-   handed in. Take out of a spec a criterion this round no longer has (`lr prepare` lists this
-   round's criteria), and the spec itself when none is left. Do not ask with the table of step 4:
+   with their `--agent` specs; leave Acceptance's out. Take out of a spec a criterion this round
+   no longer has (`lr prepare` lists this round's criteria), and the spec itself when none is left. Do not ask with the table of step 4:
    the user names a change in words when they want one ("bugs on Opus xhigh this time"), and may
    drop or add criteria. When no round since the first (or the fresh one) had a detailed review,
    there are none to reuse: ask with the table of step 4, as `lr prepare` says. Leave out, and
@@ -387,7 +403,9 @@ the result of step 6 between rounds: only the one-line progress, until the loop 
      adds their details under `findings`);
    - each Acceptance item below 10, by its item (`coverage:intent`, `evidence:page`);
    - each fix its reviewers judged `not_fixed`, and each dispute they disagreed with;
-   - each contestation the user refused: it must be fixed now, not disputed again.
+   - each contestation the user refused: it must be fixed now, not disputed again;
+   - each response to a reviewer's point given in a round no reviewer ran in (one of
+     Acceptance's own loop): nobody judged it, so give it again for this round's reviewers.
 
    For each, decide whether it holds. If it does, fix it as proposed (`fixed`), or another way
    when the proposed fix is wrong (`other_fix`, saying why); commit, and verify the fix. If the
@@ -402,9 +420,9 @@ the result of step 6 between rounds: only the one-line progress, until the loop 
 5. **Prepare the round**: `lr prepare --manifest <file>`, same target branch. It refuses a
    manifest that leaves a point unanswered, names a point that is not open, or disputes a
    refused contestation, and lists what to change: fix the manifest and run it again.
-6. Send the page's link, run Acceptance and the reviewers (steps 2 to 5), and show the result
-   (step 6). In Acceptance's loop, run Acceptance alone and send neither the link nor the
-   result (above).
+6. Send the page's link, run the reviewers (steps 2 and 5), and show the result (step 6), or go
+   on with the next round when you iterate; at the end of the series, run Acceptance (step 6).
+   In Acceptance's loop, run Acceptance alone and send neither the link nor the result (above).
    The reviewers give a verdict on each response of their criteria: a fix holds or not, they
    agree with a dispute or not. The page numbers your disputes C1, C2… for the user.
 
