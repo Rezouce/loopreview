@@ -580,14 +580,14 @@ lr help manifest gives the format, with an example.`);
 
   /**
    * Whether a checkout's reviewer has not handed in yet, in an evaluation no later one replaced:
-   * a later evaluation of its branch, or of its very commit when its head is no local branch.
+   * a later evaluation of its branch or of its rounds, or of its very commit when its head is no local branch.
    */
   private atWork(dir: string): boolean {
     const holder = checkoutOwner(dir);
     const e = holder ? this.find(holder.evaluation) : null;
     if (!e || e.agents.find((a) => a.id === holder!.agent)?.status === "done") return false;
     const branch = g.revParse(this.root, `refs/heads/${e.head}`) !== null;
-    return !this.ofHead(e.head, e.base).some((x) => x.id > e.id && (branch || x.headSha === e.headSha));
+    return !this.ofHead(e.head, e.base).some((x) => x.id > e.id && (branch || x.headSha === e.headSha || this.roundsStart(x) === this.roundsStart(e)));
   }
 
   /**

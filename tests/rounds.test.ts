@@ -497,6 +497,8 @@ describe("rounds", () => {
 
     // A reviewer whose round was left for a later one cannot hand in from the checkout the later round took.
     const [b3] = brief(third.id);
+    repo.write("src/a.ts", "export const a = 6;\n");
+    repo.commit("Fix once more");
     const fourth = round(answers(second.id), [two[0]!]);
     brief(fourth.id);
     expect(() => submit(third.id, b3!)).toThrow(new RegExp(`Your checkout went to reviewer a1 of evaluation #${fourth.id}, a later round`));
