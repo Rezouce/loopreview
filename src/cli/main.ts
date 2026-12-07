@@ -10,7 +10,7 @@ import { placeText } from "../core/places.ts";
 import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type FixedPoint, type OwnerResponse, type RunnerId } from "../core/model.ts";
 import { fileLink, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, summarize, verdicts } from "../core/scores.ts";
+import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, openContests, overall, reviewers, reviewPoints, shownAcceptance, summarize, verdicts } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -42,7 +42,9 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
       checks the criteria and invariants and judges the decisions (lr brief --acceptance). In a review, before
       the detailed review, iterate on it alone until it scores 10; in an analysis, run it once and
       fix nothing. Once the user says it is fine, ask which of the criteria to evaluate and with
-      which agents. It prints the criteria (see lr criteria).
+      which agents. It prints the criteria (see lr criteria). Once the branch had a detailed
+      review, a round runs its reviewers without Acceptance, and Acceptance runs once when a
+      series of rounds ends.
         --manifest     required: why the change exists, how to know it is done, what it must
                        not break, the choices that shaped it and what proves it works, as JSON
                        (see lr help manifest)
@@ -56,7 +58,9 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
       Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
       checkout of the head and a prompt each. Launch one new subagent per reviewer, on its model
       and reasoning level, and give it only: Read <its prompt> and do what it says.
-      Acceptance runs first, alone (--acceptance, or --agent SPEC=acceptance); the other criteria once it has.
+      Acceptance runs alone (--acceptance, or --agent SPEC=acceptance): first, until the branch had a
+      detailed review, and the other criteria once it has; then the rounds run the other criteria
+      without it, and it runs once, after them, when a series of rounds ends.
         --acceptance   Acceptance, with the user's default agent (lr config acceptance)
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
@@ -232,7 +236,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
         departs.map((d) => `- **${d.what}**: ${d.why}${d.agreed ? `\n  Agreed: ${d.agreed}` : ""}`).join("\n"),
     );
   }
-  const runs = acceptanceRuns(e);
+  const runs = acceptanceRuns(shownAcceptance(e).e);
   const MARK = { pass: "✅", fail: "❌", not_run: "⏸️", waiting: "⏳" } as const;
   const mark = (id: string) => MARK[proofOf(m, id, runs)];
   out.push("### Acceptance criteria\n\n" + m.acceptance_criteria.map((c) => `- ${mark(c.id)} ${c.what}`).join("\n"));
@@ -249,7 +253,6 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
   const scores = overall(e);
   const name = (c: CriterionId) => criterionName(e, c);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
-  const notes = contextNotes(e);
   const judged = verdicts(e);
   const contestLines = (list: OwnerResponse[]) => {
     for (const r of list) {
@@ -258,17 +261,21 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
     }
     out("Not agreed: the owner answers again next round, unless the user settles it in that request: refused or accepted.\n");
   };
-  const acceptance = acceptanceStatus(e);
+  // A detailed review round runs no Acceptance: the latest one of the earlier rounds is shown.
+  const { e: shown, from } = shownAcceptance(e);
+  const acceptance = acceptanceStatus(shown);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
   if (hasAcceptance) {
     if (acceptance === "none") out(`\nAcceptance: not run yet. Run it first: ${lrLine("brief", again, "--acceptance")} (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
     else if (acceptance === "running") out("\nAcceptance: at work.\n");
     else {
-      const s = scores[ACCEPTANCE];
-      const summary = criterionSummary(e, ACCEPTANCE);
-      out(`\nAcceptance: ${s ?? "–"}/10${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
-      const runs = acceptanceRuns(e);
-      const toConfirm = unconfirmed(e);
+      const s = overall(shown)[ACCEPTANCE];
+      const summary = criterionSummary(shown, ACCEPTANCE);
+      const earlier = from ? ` (from evaluation #${from}: this round runs the reviewers only, and Acceptance runs again when the series of rounds ends)` : "";
+      out(`\nAcceptance: ${s ?? "–"}/10${earlier}${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      const runs = acceptanceRuns(shown);
+      const toConfirm = unconfirmed(shown);
+      const notes = contextNotes(shown);
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
       for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
         const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
@@ -373,6 +380,10 @@ function lastReviewed(evals: Evals, e: Evaluation): Evaluation | null {
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
+
+/** The two ways to brief Acceptance, as lr prepare prints them. */
+const acceptanceLines = (again: string) =>
+  `  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n`;
 
 interface Target {
   id: number;
@@ -516,10 +527,10 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                 : e.fresh
                   ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch, with nothing to answer yet.\n") +
-              `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n` +
               (reviewed
-                ? `\nOnce the user says Acceptance is fine, run the detailed review's reviewers of the last round that had one again, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them, Acceptance's first: leave it out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n`
-                : `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
+                ? `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds). The branch had a detailed review, so this round runs its reviewers without Acceptance: run the reviewers of the last round that had them again, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. When the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers; below 10, its own loop takes over, with rounds of Acceptance alone (as in this round, when it is one of them):\n${acceptanceLines(again)}This round's criteria:\n`
+                : `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds), then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n${acceptanceLines(again)}` +
+                  `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`) +
               e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
               `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
           );

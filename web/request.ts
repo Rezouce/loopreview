@@ -5,20 +5,21 @@ import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
-import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, verdicts } from "../src/core/scores.ts";
+import { acceptanceRuns, acceptanceStatus, unconfirmed, ALL_CRITERIA, contextNotes, MAX_SCORE, openContests, overall, partScore, shownAcceptance, verdicts } from "../src/core/scores.ts";
 import { item, lines, mediaFile, mediaPair, ownerExtrasHTML, rich, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { badge, critName, esc, flash } from "./util.ts";
 
-/** Acceptance's verdict: not run, at work, or its score with its reason on hover. */
+/** Acceptance's verdict: not run, at work, or its score with its reason on hover, and the earlier round it comes from when this one ran none. */
 function verdict(data: PageData): string {
-  const e = data.view.evaluation;
-  if (!e.criteria.some((c) => c.id === ACCEPTANCE)) return "";
+  if (!data.view.evaluation.criteria.some((c) => c.id === ACCEPTANCE)) return "";
+  const { e, from } = shownAcceptance(data.view.evaluation);
   const status = acceptanceStatus(e);
   if (status !== "done") return `<span class="st claimed">Acceptance · ${status === "none" ? "not run yet" : "at work"}</span>`;
   const score = overall(e)[ACCEPTANCE] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(ACCEPTANCE) ? (a.result?.summary.filter((s) => s.criterion === ACCEPTANCE) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
-  return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}</span>`;
+  const earlier = from ? `<span class="mut" title="This round runs the reviewers only: Acceptance runs again when the series of rounds ends.">from #${from}</span>` : "";
+  return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}${earlier}</span>`;
 }
 
 const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${lines(text)}</div></div>`;
@@ -88,7 +89,7 @@ function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
 /** The decisions: each choice with why, those that depart from the intent marked; Acceptance scores whether each holds. */
 function decisionsCard(data: PageData, m: Manifest, v: ManifestView): string {
   // A departure that rests on an agreement Acceptance could not check waits for the user: it is not scored.
-  const toConfirm = unconfirmed(data.view.evaluation);
+  const toConfirm = unconfirmed(shownAcceptance(data.view.evaluation).e);
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
@@ -139,9 +140,10 @@ function contestedCard(data: PageData): string {
 export function requestHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
-  const v: ManifestView = { notes: contextNotes(e), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
-  const status = acceptanceStatus(e);
-  const s: RunState = { runs: acceptanceRuns(e), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
+  const shown = shownAcceptance(e).e;
+  const v: ManifestView = { notes: contextNotes(shown), lens: ALL_CRITERIA, open, fileUrl: fileUrl(data) };
+  const status = acceptanceStatus(shown);
+  const s: RunState = { runs: acceptanceRuns(shown), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
   return `${pageHead(data, "request")}<main class="page">
     ${intentCard(data, v)}
     ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(data, m, v) + evidenceCard(m, v, s) : ""}

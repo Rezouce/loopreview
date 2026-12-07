@@ -1,8 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
-import { overall } from "../src/core/scores.ts";
+import { main } from "../src/cli/main.ts";
+import { overall, shownAcceptance } from "../src/core/scores.ts";
+import { requestHTML } from "../web/request.ts";
 import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -64,6 +66,55 @@ describe("a prepared evaluation", () => {
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/still at work/);
     review(evals, e.id);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/already evaluated bugs/);
+  });
+});
+
+describe("the rounds after a detailed review", () => {
+  it("run the reviewers without Acceptance, show its latest result, and run it once when the series ends", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
+    evals.setAgents(first.id, [{ runner: "claude", criteria: ["acceptance"] }]);
+    const [r] = evals.brief(first.id, (a) => `lr submit ${first.id} ${a}`);
+    mkdirSync(join(r!.checkout, ".lr-runs"));
+    writeFileSync(join(r!.checkout, ".lr-runs", "shot.png"), "png");
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+    evals.submit(first.id, "a1", JSON.stringify({ ...result, runs: result.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] })) }));
+    evals.setAgents(first.id, [agents[0]!]);
+    review(evals, first.id);
+
+    // The next round answers both, and runs its reviewers without Acceptance.
+    const responses = [...result.context.map((c) => c.item), `${first.id}.a2.1`].map((finding) => ({ finding, status: "fixed", text: "Fixed." }));
+    const second = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses } });
+    evals.setAgents(second.id, [agents[0]!]);
+    review(evals, second.id);
+    expect(evals.get(second.id).agents.map((a) => a.criteria)).toEqual([["bugs"]]);
+
+    // Its page and lr show give Acceptance's latest result, from the round it ran in, with its screenshot.
+    const shot = `prior-${first.id}-a1-run-1-shot.png`;
+    expect(readFileSync(evals.file(second.id, shot), "utf8")).toBe("png");
+    const shown = shownAcceptance(evals.get(second.id));
+    expect(shown.from).toBe(first.id);
+    expect(overall(shown.e).acceptance).toBe(10);
+    const html = requestHTML({ project: "p", view: evals.view(second.id), writtenAt: "", split: null }, new Map());
+    expect(html).toContain(`from #${first.id}`);
+    expect(html).toContain(shot);
+    expect(html).not.toContain("not run yet");
+    let out = "";
+    await main(["show", String(second.id)], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    expect(out).toContain(`Acceptance: 10/10 (from evaluation #${first.id}: this round runs the reviewers only`);
+    expect(out).toContain("Checked coverage intent.");
+
+    // When the series ends, Acceptance runs once more, after the reviewers: its own result is shown then.
+    evals.setAgents(second.id, [{ runner: "claude", criteria: ["acceptance"] }]);
+    review(evals, second.id);
+    expect(shownAcceptance(evals.get(second.id)).from).toBeNull();
+    expect(evals.get(second.id).agents.map((a) => a.criteria)).toEqual([["bugs"], ["acceptance"]]);
+
+    // A fresh start is a new round 1: Acceptance comes first again, and no earlier result is shown.
+    const fresh = evals.create({ base: "main", head: "feature", createdBy: "me", fresh: true, manifest: MANIFEST });
+    expect(fresh.priorAcceptance).toBeUndefined();
+    expect(() => evals.setAgents(fresh.id, [agents[0]!])).toThrow(/Acceptance comes first/);
   });
 });
 

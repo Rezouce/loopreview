@@ -327,6 +327,20 @@ export interface EvaluationSpec {
   fresh?: boolean;
   /** Acceptance's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
   carried?: EvidenceRun[];
+  /**
+   * Acceptance's latest result among the earlier rounds of the branch, with its screenshots
+   * copied here: what the page and lr show give while this round has no Acceptance of its own
+   * (a detailed review round). Shown only, never a point to answer.
+   */
+  priorAcceptance?: PriorAcceptance;
+}
+
+/** Acceptance as an earlier round left it. */
+export interface PriorAcceptance {
+  /** The evaluation it ran in. */
+  from: number;
+  agents: Agent[];
+  carried?: EvidenceRun[];
 }
 
 export type Agent = AgentSpec & AgentRun;

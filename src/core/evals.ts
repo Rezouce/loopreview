@@ -26,13 +26,14 @@ import {
   type FixedPoint,
   type Manifest,
   type ManifestEvidence,
+  type PriorAcceptance,
   type RunnerId,
   type EvidenceRun,
 } from "./model.ts";
 import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provedTexts, requestText, validateManifest } from "./manifest.ts";
 import { cutParts } from "./parts.ts";
 import { branchName, fixedPoints, openPoints, resolveRound, type OpenPoint, type Round, type Rulings } from "./rounds.ts";
-import { acceptanceRuns, summarize } from "./scores.ts";
+import { acceptanceAgents, acceptanceRuns, reviewers, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
 import type { HeldPath } from "./places.ts";
 
@@ -248,6 +249,8 @@ export class Evals {
     };
     const carried = input.fresh ? [] : this.carryRuns(id, headSha, spec.manifest!, round.previous ?? null);
     if (carried.length) spec.carried = carried;
+    const prior = input.fresh ? null : this.priorAcceptance(id, head, base);
+    if (prior) spec.priorAcceptance = prior;
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
     writeJson(join(this.evalDir(id), "spec.json"), spec);
@@ -280,6 +283,27 @@ export class Evals {
       }
       return [run];
     });
+  }
+
+  /**
+   * Acceptance's latest result among the earlier rounds of the branch, for the page and lr show
+   * of a round that runs none. Its screenshots are copied into this evaluation under new names.
+   */
+  private priorAcceptance(id: number, head: string, base: string): PriorAcceptance | null {
+    const last = this.history(head, base, id).findLast((x) => {
+      const a = acceptanceAgents(x);
+      return a.length > 0 && a.every((y) => y.status === "done");
+    });
+    if (!last) return null;
+    const copy = (name: string) => {
+      const to = `prior-${last.id}-${name}`;
+      mkdirSync(this.filesDir(id), { recursive: true });
+      copyFileSync(join(this.filesDir(last.id), name), join(this.filesDir(id), to));
+      return to;
+    };
+    const moved = (r: EvidenceRun): EvidenceRun => ({ ...r, media: r.media.map(copy) });
+    const agents = acceptanceAgents(last).map((a) => ({ ...a, result: a.result && { ...a.result, runs: a.result.runs?.map(moved) } }));
+    return { from: last.id, agents, ...(last.carried?.length ? { carried: last.carried.map(moved) } : {}) };
   }
 
   private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
@@ -373,18 +397,20 @@ lr help manifest gives the format, with an example.`);
   }
 
   /**
-   * Adds reviewers to a prepared evaluation, in two waves: Acceptance alone first, then, once it
-   * has handed in, the reviewers of the other criteria. A wave waits for the one before it, and
-   * two lr brief at the same time cannot both add one.
+   * Adds reviewers to a prepared evaluation, in waves: until the branch had a detailed review,
+   * Acceptance alone first, then, once it has handed in, the reviewers of the other criteria. From
+   * then on a round runs the reviewers without Acceptance, which runs once when a series of rounds
+   * ends, in a wave of its own after them. A wave waits for the one before it, and two lr brief at
+   * the same time cannot both add one.
    */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
     const chosen = validateAgents(agents, e.criteria, e.agents.length);
     const acceptance = chosen.some((a) => a.criteria.includes(ACCEPTANCE));
     if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
-    if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: brief it on its own.");
+    if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: brief it on its own.");
     const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
-    if (!acceptance && hasAcceptance && !e.agents.some((a) => a.criteria.includes(ACCEPTANCE)))
+    if (!acceptance && hasAcceptance && !acceptanceAgents(e).length && !this.earlier(e).some((x) => reviewers(x).some((a) => a.status === "done")))
       throw new LrError(`Acceptance comes first: run it (lr brief ${id} --acceptance), show the user its verdict, and run the other criteria once they say it is fine.`);
     const taken = new Set(e.agents.flatMap((a) => a.criteria));
     const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
@@ -564,7 +590,7 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: give it an agent of its own.");
+    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: give it an agent of its own.");
     return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
 }
