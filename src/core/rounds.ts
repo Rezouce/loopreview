@@ -37,14 +37,19 @@ function checkRulings(prev: Evaluation, { declined, accepted }: Rulings): void {
 
 const objection = (vs: VerdictRef[]) => vs.map((v) => v.note).filter(Boolean).join(" ") || undefined;
 
+/** Whether a reviewer of the point's criterion handed in, in the round that holds the response: none does in a round of Acceptance's own loop. */
+const judgedIn = (e: Evaluation, r: OwnerResponse) => e.agents.some((a) => a.status === "done" && a.criteria.includes(r.point.criterion));
+
 /**
  * Why a response leaves its point open, or null when it closes it. The user's ruling comes first.
- * A fix the reviewers did not accept stays open; so does a dispute they did not agree with: the
- * owner and the reviewers argue it again, until they agree or the user settles it.
+ * A response no reviewer of its criterion could judge stays open, for the next round that runs
+ * one. A fix the reviewers did not accept stays open; so does a dispute they did not agree with:
+ * the owner and the reviewers argue it again, until they agree or the user settles it.
  */
-function stillOpen(r: OwnerResponse, judged: VerdictRef[], rulings: Rulings): OwnerResponse["reason"] | null {
+function stillOpen(r: OwnerResponse, judged: VerdictRef[], rulings: Rulings, judging: boolean): OwnerResponse["reason"] | null {
   if (r.contest && rulings.declined.includes(r.contest)) return "declined";
   if (r.contest && rulings.accepted.includes(r.contest)) return null;
+  if (!judging) return "unjudged";
   if (r.status === "disputed") return judged.length && judged.every((v) => v.verdict === "agree") ? null : "disagreed";
   return judged.some((v) => v.verdict === "not_fixed") ? "not_fixed" : null;
 }
@@ -83,8 +88,9 @@ export function openPoints(prev: Evaluation, rulings: Rulings): OpenPoint[] {
     .filter((r) => !ACCEPTANCE_POINT.test(r.finding))
     .flatMap((r): OpenPoint[] => {
       const vs = judged.get(r.finding) ?? [];
-      const reason = stillOpen(r, vs, rulings);
+      const reason = stillOpen(r, vs, rulings, judgedIn(prev, r));
       if (!reason) return [];
+      if (reason === "unjudged") return [{ point: r.point, reason, ...(r.objection ? { objection: r.objection } : {}) }];
       const stillAt = reason === "not_fixed" ? firstLocatedRefusal(vs)?.place : undefined;
       const point = stillAt ? { ...r.point, ...located(stillAt) } : r.point;
       return [{ point, reason, objection: objection(vs.filter((v) => v.verdict !== "fixed" && v.verdict !== "agree")) }];
@@ -97,6 +103,7 @@ const MISSING_HINT: Record<OwnerResponse["reason"], string> = {
   not_fixed: ": the reviewers judged its fix insufficient",
   disagreed: ": the reviewers did not agree with your dispute, answer their reason or fix it",
   declined: ": the user refused its contestation, fix it",
+  unjudged: ": no reviewer of its criterion ran in that round to judge your response, give it again",
 };
 
 /** What the manifest gets wrong in answering the open points: one line each, none when it answers them all. */
@@ -115,7 +122,7 @@ export function answerIssues(prevId: number, open: OpenPoint[], m: Manifest): st
 export function settledAfter(prev: Evaluation, rulings: Rulings): SettledPoint[] {
   const judged = verdicts(prev);
   const closed = contestations(prev).filter(
-    (r) => !rulings.declined.includes(r.contest!) && (rulings.accepted.includes(r.contest!) || (r.status === "disputed" && stillOpen(r, judged.get(r.finding) ?? [], rulings) === null)),
+    (r) => !rulings.declined.includes(r.contest!) && (rulings.accepted.includes(r.contest!) || (r.status === "disputed" && stillOpen(r, judged.get(r.finding) ?? [], rulings, judgedIn(prev, r)) === null)),
   );
   return [...(prev.settled ?? []), ...closed.map((r) => ({ evaluation: prev.id, contest: r.contest!, point: r.point, text: r.text }))];
 }
@@ -163,7 +170,7 @@ export function fixedPoints(rounds: Evaluation[]): FixedPoint[] {
       const rulings = rounds[i + 1]?.manifest ?? NO_RULINGS;
       return (e.responses ?? []).flatMap((response): FixedPoint[] => {
         const vs = judged.get(response.finding) ?? [];
-        if (response.status === "disputed" || stillOpen(response, vs, rulings)) return [];
+        if (response.status === "disputed" || stillOpen(response, vs, rulings, judgedIn(e, response))) return [];
         return [{ round: i + 1, evaluation: e.id, response: { ...response, status: response.status }, verdicts: vs, acceptedByUser: !!response.contest && rulings.accepted.includes(response.contest) }];
       });
     })

@@ -331,11 +331,7 @@ export interface EvaluationSpec {
   reviewedBefore?: number;
   /** A round of Acceptance's own loop after a detailed review, which the owner asked for (lr prepare --acceptance-loop): it runs Acceptance alone. */
   acceptanceLoop?: true;
-  /**
-   * Acceptance's latest result among the earlier rounds of the branch, with its screenshots
-   * copied here: what the page and lr show give in a round of the detailed review, which runs no
-   * Acceptance of its own until its series ends. Shown only, never a point to answer.
-   */
+  /** Acceptance's latest result, for a round of the detailed review to show (see Evals.priorAcceptance): never a point to answer. */
   priorAcceptance?: PriorAcceptance;
 }
 
@@ -565,8 +561,8 @@ export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
   /** "C1", "C2"… for a dispute or another fix: the user may settle one by its number when asking for the next round. */
   contest: string | null;
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, or a contestation the user refused. */
-  reason: "finding" | "not_fixed" | "disagreed" | "declined";
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response no reviewer of its criterion was there to judge (a round of Acceptance's own loop). */
+  reason: "finding" | "not_fixed" | "disagreed" | "declined" | "unjudged";
   /** What the reviewers answered to the owner's previous response, when they did not accept it. */
   objection?: string;
 }

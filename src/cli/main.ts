@@ -252,7 +252,12 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
 /** How lr show names each kind of Acceptance item. */
 const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
-function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: string, out: (s: string) => void) {
+/** lr show and lr prepare name the last round that had a detailed review by the command that shows it, which ends with its reviewers. */
+function showReviewed(evals: Evals, e: Evaluation, branch: string | null): string {
+  return e.reviewedBefore ? lrLine("show", naming(evals, evals.get(e.reviewedBefore), branch) || String(e.reviewedBefore)) : "";
+}
+
+function printEval(e: Evaluation, fixed: FixedPoint[], again: string, reviewed: string, pagePath: string, out: (s: string) => void) {
   const scores = overall(e);
   const name = (c: CriterionId) => criterionName(e, c);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
@@ -306,7 +311,7 @@ function printEval(e: Evaluation, fixed: FixedPoint[], again: string, pagePath: 
       e.acceptanceLoop
         ? "\nNo detailed review in this round: it is one of Acceptance's own loop, which runs Acceptance alone. Once the loop stops, show the result; the next round of the detailed review runs the reviewers of the last round that had them.\n"
         : e.reviewedBefore
-        ? `\nNo detailed review in this round yet: the branch had one, so run the reviewers of the last round that had them, as they were (${lrLine("show", String(e.reviewedBefore))} ends with them: leave Acceptance's out).\n`
+        ? `\nNo detailed review in this round yet: the branch had one, so run the reviewers of the last round that had them, as they were (${reviewed} ends with them: leave Acceptance's out).\n`
         : !hasAcceptance || acceptance === "done"
         ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
         : "\nNo detailed review yet: it comes after Acceptance.\n",
@@ -375,6 +380,28 @@ function naming(evals: Evals, e: Evaluation, branch: string | null): string {
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
+
+/** What lr prepare tells the owner to do next: in Acceptance's loop before the first detailed review, in a round of the detailed review, or in a round of Acceptance's own loop after one. */
+function nextSteps(evals: Evals, e: Evaluation, again: string, branch: string | null): string {
+  const send = "\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds).";
+  const criteria = e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("");
+  const brief = `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`;
+  if (!e.reviewedBefore)
+    return (
+      `${send} Then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n${acceptanceLines(again)}` +
+      `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n${criteria}${brief}`
+    );
+  const show = showReviewed(evals, e, branch);
+  if (e.acceptanceLoop)
+    return (
+      `${send} This round is one of Acceptance's own loop: run Acceptance alone, with the same agent:\n${acceptanceLines(again)}` +
+      `Iterate until it is back to 10 or its loop stops (step 3 of the skill), each round prepared with lr prepare --acceptance-loop, then show the result. The next round of the detailed review, prepared without --acceptance-loop, runs the reviewers of the last round that had them (${show} ends with them).\n`
+    );
+  return (
+    `${send} The branch had a detailed review, so this round runs its reviewers without Acceptance: the reviewers of the last round that had them, as they were (${show} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n${criteria}${brief}` +
+    `\nWhen the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers:\n${acceptanceLines(again)}Below 10, its own loop takes over: prepare each of its rounds with lr prepare --acceptance-loop.\n`
+  );
+}
 
 /** The two ways to brief Acceptance, as lr prepare prints them. */
 const acceptanceLines = (again: string) =>
@@ -506,7 +533,6 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
-        const reviewed = evals.lastReviewed(e);
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
         if (heavy.length)
@@ -522,16 +548,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
                 : e.fresh
                   ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
                   : "\nFirst round of this branch, with nothing to answer yet.\n") +
-              `\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds)` +
-              (!reviewed
-                ? `, then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n${acceptanceLines(again)}` +
-                  `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n`
-                : (e.acceptanceLoop
-                    ? `. This round is one of Acceptance's own loop: run Acceptance alone, with the same agent, until it is back to 10 or its loop stops:\n${acceptanceLines(again)}The next round of the detailed review runs`
-                    : `. The branch had a detailed review, so this round runs`) +
-                  ` its reviewers without Acceptance: the reviewers of the last round that had them, as they were (${lrLine("show", naming(evals, reviewed, g.currentBranch(io.cwd)) || String(reviewed.id))} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. When the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers. Below 10, its own loop takes over: prepare each of its rounds with lr prepare --acceptance-loop.\nThis round's criteria:\n`) +
-              e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("") +
-              `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`,
+              nextSteps(evals, e, again, g.currentBranch(io.cwd)),
           );
         return 0;
       }
@@ -680,9 +697,11 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const path = page(io, evals, id);
         // The findings with their ids, which a next round's responses name.
         const fixed = evals.fixed(e);
-        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(e), findings: findings(e), fixed }, null, 1) + "\n");
+        // A round of the detailed review gives Acceptance's latest score, from the round it ran in (acceptanceFrom).
+        const shown = shownAcceptance(e);
+        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(shown.e), acceptanceFrom: shown.from, findings: findings(e), fixed }, null, 1) + "\n");
         else if (values.markdown) io.out(markdownSummary(e, (name) => evals.file(id, name)));
-        else printEval(e, fixed, again, path, io.out);
+        else printEval(e, fixed, again, showReviewed(evals, e, g.currentBranch(io.cwd)), path, io.out);
         return 0;
       }
       case "split": {

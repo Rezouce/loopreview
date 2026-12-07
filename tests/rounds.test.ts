@@ -337,9 +337,18 @@ describe("rounds", () => {
     const [r2] = evals.brief(second.id, (a) => `lr submit ${second.id} ${a}`);
     evals.submit(second.id, "a1", JSON.stringify(fakeResult(readFileSync(r2!.prompt, "utf8"), ["acceptance"])));
     const answers = ACCEPTANCE_ITEMS.map((finding) => ({ finding, status: "fixed" as const, text: "Fixed." }));
-    repo.write("m.json", JSON.stringify({ ...MANIFEST, responses: answers }));
     let out = "";
-    await main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    const prepare = async (responses: object[]) => {
+      repo.write("m.json", JSON.stringify({ ...MANIFEST, responses }));
+      out = "";
+      return main(["prepare", "--manifest", "m.json"], { cwd: repo.dir, env: {}, out: (s) => (out += s), err: (s) => (out += s), assets: { js: "", css: "" } });
+    };
+    // No reviewer of No new bugs ran in round 2: the fix given there to its finding is still to be judged, so it is answered again.
+    expect(await prepare(answers)).toBe(1);
+    expect(out).toContain(`no response to ${first.id}.a1.1 [bugs 2/10] Wrong factor`);
+    expect(out).toContain("no reviewer of its criterion ran in that round to judge your response, give it again");
+    expect(await prepare([...answers, ...responses])).toBe(0);
+    expect(evals.list()[0]!.responses).toContainEqual(expect.objectContaining({ finding: `${first.id}.a1.1`, reason: "unjudged" }));
     expect(out).toContain("It answers evaluation #2.");
     expect(out).toContain("reviewers of the last round that had them, as they were (lr show 1");
   });

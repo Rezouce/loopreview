@@ -409,7 +409,7 @@ lr help manifest gives the format, with an example.`);
    * The latest earlier round of the branch whose detailed review ran (a reviewer of it handed in),
    * since its first or fresh round: from then on, rounds run their reviewers without Acceptance.
    */
-  lastReviewed(e: Pick<EvaluationSpec, "id" | "head" | "base" | "fresh">): Evaluation | null {
+  private lastReviewed(e: Pick<EvaluationSpec, "id" | "head" | "base" | "fresh">): Evaluation | null {
     return this.earlier(e).findLast((x) => reviewers(x).some((a) => a.status === "done")) ?? null;
   }
 
@@ -427,7 +427,9 @@ lr help manifest gives the format, with an example.`);
     if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
     if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: brief it on its own.");
     const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
-    if (!acceptance && hasAcceptance && !acceptanceAgents(e).length && !this.lastReviewed(e))
+    if (!acceptance && e.acceptanceLoop)
+      throw new LrError(`Evaluation #${id} is a round of Acceptance's own loop (lr prepare --acceptance-loop): it runs Acceptance alone. Its reviewers run in the next round of the detailed review, prepared without --acceptance-loop.`);
+    if (!acceptance && hasAcceptance && !acceptanceAgents(e).length && !e.reviewedBefore)
       throw new LrError(`Acceptance comes first: run it (lr brief ${id} --acceptance), show the user its verdict, and run the other criteria once they say it is fine.`);
     const taken = new Set(e.agents.flatMap((a) => a.criteria));
     const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
