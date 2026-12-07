@@ -319,7 +319,8 @@ takes any id.
   at the new head, cleaned of what the previous one changed (`git checkout --force`, `git clean -fd`),
   with what git ignores (installed dependencies, builds) still there. A fresh start or a deleted
   branch ends the rounds, and the next `lr` command removes their checkouts. Checkouts share
-  Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
+  Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` by its earlier
+  versions: delete them by hand from `.git/loopreview/worktrees/` (`git worktree remove --force`). A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
 - A reviewer's prompt is short. It holds the owner's whole manifest (without Acceptance's verdict and runs), its

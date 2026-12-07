@@ -384,8 +384,8 @@ describe("rounds", () => {
     repo.commit("Ignore the dependencies");
     const evals = new Evals(repo.dir);
     const two = [{ runner: "claude" as const, criteria: ["bugs"] }, { runner: "claude" as const, criteria: ["tests"] }];
-    const round = (responses: ManifestResponse[] = [], fresh = false) =>
-      evals.create({ base: "main", head: "feature", agents: two, createdBy: "me", manifest: { ...MANIFEST, responses }, fresh });
+    const round = (responses: ManifestResponse[] = [], fresh = false, agents = two) =>
+      evals.create({ base: "main", head: "feature", agents, createdBy: "me", manifest: { ...MANIFEST, responses }, fresh });
     const brief = (id: number) => evals.brief(id, (a) => `lr submit ${id} ${a}`);
     const submitAll = (id: number, ready: { agent: string; prompt: string }[]) => {
       const e = evals.get(id);
@@ -405,11 +405,16 @@ describe("rounds", () => {
     evals.sweep();
     expect(existsSync(r1!.checkout)).toBe(true);
 
-    // The next round, on the same commit: the slot's checkout comes back clean, with what git ignores.
-    const second = round(answers(first.id));
+    // The next round, on the same commit, with one reviewer more: the slot's checkout comes back
+    // clean, with what git ignores, and the new slot gets a new checkout.
+    const second = round(answers(first.id), false, [...two, { runner: "claude" as const, criteria: ["quality"] }]);
     const ready2 = brief(second.id);
     const bugs2 = ready2[0]!;
     expect(bugs2).toMatchObject({ checkout: r1!.checkout, reused: true });
+    expect(ready2[1]).toMatchObject({ checkout: r2!.checkout, reused: true });
+    expect(basename(ready2[2]!.checkout)).toBe(`${first.id}-r3`);
+    expect(ready2[2]!.reused).toBeUndefined();
+    expect(readFileSync(ready2[2]!.prompt, "utf8")).not.toContain("An earlier reviewer of this branch used your checkout");
     expect(readFileSync(join(r1!.checkout, "deps", "kept.txt"), "utf8")).toBe("installed");
     expect(readFileSync(join(r1!.checkout, "src", "a.ts"), "utf8")).not.toBe("broken\n");
     expect(existsSync(join(r1!.checkout, "probe.ts"))).toBe(false);
