@@ -67,7 +67,7 @@ describe("the criteria", () => {
     writeFileSync(join(dir, "docs.md"), DOCS);
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     const prepared = await lr("prepare", "--manifest", "manifest.json");
-    expect(prepared.out).toContain("ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n  docs         Documented: Is the change documented where users look?\nthen:");
+    expect(prepared.out).toContain("A reviewer evaluates the code on the criteria the user picks, each pass on the branch's head:\n  docs         Documented: Is the change documented where users look?\n");
     expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("Unknown criterion: bugs. This evaluation's criteria: acceptance, docs.");
     // Acceptance first, then the policy's criteria.
     const job = await lr("brief", "1", "--agent", "claude=acceptance");

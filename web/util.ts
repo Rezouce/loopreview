@@ -17,7 +17,7 @@ export function flash(el: HTMLElement): void {
   el.addEventListener("animationend", () => el.classList.remove("flash"), { once: true });
 }
 
-export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 export function ago(isoDate: string): string {
   const s = (Date.now() - new Date(isoDate).getTime()) / 1000;

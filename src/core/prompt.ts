@@ -12,11 +12,12 @@ import {
   type Finding,
   type Manifest,
   type ManifestEvidence,
-  type OwnerResponse,
+  type Remark,
+  type RemarkState,
   type ResponseVerdict,
-  type SettledPoint,
   ACCEPTANCE,
   ACCEPTANCE_CRITERION,
+  STATE_LABEL,
   VERDICTS,
   type EvidenceRun,
   type Extract,
@@ -25,10 +26,13 @@ import {
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
-import { pointLine, pointWhere, refuses } from "./rounds.ts";
+import { lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
 import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
+
+/** The verdicts that leave a remark open: a fix refused, a dispute refused, a remark that still holds. */
+const KEEPS_OPEN: readonly string[] = ["not_fixed", "disagree", "holds"];
 
 /** The JSON schema of an agent's answer. Strict: every property required, nulls instead of optional fields. */
 export function resultSchema(criteria: CriterionId[]) {
@@ -67,7 +71,7 @@ export function resultSchema(criteria: CriterionId[]) {
     context: { type: "array", items: obj({ item: { type: "string" }, criterion: crit, score, note: { type: "string" } }) },
     verdicts: {
       type: "array",
-      items: obj({ finding: { type: "string" }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed] }, note: { type: "string" }, ...locations }),
+      items: obj({ remark: { type: "integer", minimum: 1 }, criterion: crit, verdict: { type: "string", enum: [...VERDICTS.fixed, ...VERDICTS.disputed, ...VERDICTS.unanswered] }, note: { type: "string" }, ...locations }),
     },
     runs: {
       type: "array",
@@ -140,42 +144,40 @@ export function renderChangedFiles(files: EvalFile[]): string {
 const DETAIL_MAX = 600;
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 
-const WHY_OPEN: Record<OwnerResponse["reason"], string> = {
-  finding: "a point of the previous round",
-  not_fixed: "its fix was judged insufficient in the previous round",
-  disagreed: "the owner disputed it, and the reviewers did not agree",
-  declined: "the owner disputed it, and the user refused the contestation: it had to be fixed",
-  unjudged: "the owner answered it in a round no reviewer ran in, such as one of Acceptance's own loop: judge that answer now",
+/** Where an open remark stands, as its reviewer reads it. */
+const WHERE_IT_STANDS: Partial<Record<RemarkState, string>> = {
+  new: "the owner has not answered it yet: say whether it still holds",
+  fixed: "the owner says it is fixed: judge the fix",
+  fix_refused: "a reviewer refused the owner's fix, and the owner has not answered again yet: say whether it still holds",
+  disputed: "the owner says the remark is wrong: judge the dispute",
+  dispute_refused: "a reviewer refused the owner's dispute, and the user refused it too: the owner must fix it, and has not answered yet. Say whether it still holds",
 };
 
-const OWNER: Record<OwnerResponse["status"], string> = {
-  fixed: "fixed it",
-  other_fix: "agrees with the problem but not with the proposed fix, and fixed it another way",
-  disputed: "disputes the problem",
-};
+const OWNER_SAID = { fixed: "The owner says it is fixed", disputed: "The owner disputes the remark" } as const;
 
 const extracts = (title: string, list: Extract[]) => (list.length ? [`  ${title}:`, ...list.map((x) => indent(extractText(x), "    "))] : []);
 
-/** The owner's responses to the points the previous round left, as the reviewers judge them: each point with its stored code, and the code of the owner's answer at this head. */
-export function renderResponses(responses: OwnerResponse[]): string {
-  return responses
+/** The remarks a reviewer judges: each with its stored code, where it stands, what the reviewers said last and the owner's answer with its code. */
+export function renderRemarks(remarks: Remark[]): string {
+  return remarks
     .map((r) => {
-      const p = r.point;
+      const answer = lastResponse(r);
+      const answered = r.state === "fixed" || r.state === "disputed";
+      const objection = r.history.findLast((h) => h.action === "not_fixed" || h.action === "disagree" || h.action === "holds");
       return [
-        `- ${pointLine(p)}`,
-        ...(p.detail ? [`  The point: ${cut(p.detail, DETAIL_MAX)}`] : []),
-        ...extracts("Its code, as stored when it was raised", p.locations),
-        `  Open because: ${WHY_OPEN[r.reason]}.`,
-        ...(r.objection ? [`  What the reviewers answered last:${block(cut(r.objection, DETAIL_MAX))}`] : []),
-        `  The owner ${OWNER[r.status]}:${block(r.text)}`,
-        ...extracts("The code the owner points at, in this head", r.locations),
+        `- ${remarkLine(r)}`,
+        ...(r.detail ? [`  The remark: ${cut(r.detail, DETAIL_MAX)}`] : []),
+        ...extracts("Its code, as stored when it was raised", r.locations),
+        `  Where it stands: ${STATE_LABEL[r.state]}: ${WHERE_IT_STANDS[r.state] ?? ""}.`,
+        ...(objection?.text ? [`  What a reviewer said last:${block(cut(objection.text, DETAIL_MAX))}`] : []),
+        ...(answered && answer ? [`  ${OWNER_SAID[answer.action as "fixed" | "disputed"]}:${block(answer.text)}`, ...extracts(`The code the owner points at, at ${answer.commit.slice(0, 10)}`, answer.locations)] : []),
       ].join("\n");
     })
     .join("\n");
 }
 
-export const renderSettledPoints = (settled: SettledPoint[]) =>
-  settled.map(({ response: { point: p } }) => `- [${p.criterion}] ${p.title} (${pointWhere(p)})`).join("\n");
+/** The disputes accepted on a reviewer's criteria: closed for good, not to be raised again. */
+export const renderAccepted = (remarks: Remark[]) => remarks.map((r) => `- [${r.criterion}] ${r.title} (${remarkWhere(r)})`).join("\n");
 
 export interface PromptOptions {
   /** Where the manifest's files are stored. */
@@ -194,14 +196,14 @@ const section = (title: string, body: string) => (body ? `## ${title}\n\n${body}
 
 const DIFF_FLAGS = SAFE_DIFF_OPTIONS.join(" ");
 
-function introSection(spec: EvaluationSpec, checkout: string, opts: { runs?: boolean; reusedFrom?: string } = {}): string {
+function introSection(spec: EvaluationSpec, agent: AgentSpec, checkout: string, opts: { runs?: boolean; reusedFrom?: string } = {}): string {
   const { runs = false, reusedFrom } = opts;
-  const base = spec.baseSha.slice(0, 10);
+  const base = agent.baseSha.slice(0, 10);
   return `You evaluate a code change for a code review.
 
 Your own checkout of the head of the change is ${checkout}: run every command there, with a cd
 into it in each, and read its files. The change goes from
-${spec.base} (${base}) to ${spec.head} (${spec.headSha.slice(0, 10)}). Read it with git
+${spec.base} (${base}) to ${spec.head} (${agent.headSha.slice(0, 10)}). Read it with git
 (\`git diff ${DIFF_FLAGS} ${base} HEAD --\`, \`git log ${base}..HEAD\`, \`git show ${DIFF_FLAGS}\`) and read any file you need: the callers of
 changed code, the tests, the conventions of the project. Keep \`${DIFF_FLAGS}\` on
 every git command that shows a diff: the branch's attributes must not choose a program to run, and
@@ -253,37 +255,38 @@ ${renderChangedFiles(files) || "(none)"}`,
   );
 }
 
-/** How to judge the owner's answers; a code reviewer also says where a refused fix's problem still is. */
-const verdictGuide = (inCode: boolean) => `- a fix, as proposed or another way: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails${
+/** How to judge the open remarks; a code reviewer also says where a problem still is. */
+const verdictGuide = (inCode: boolean) => `- a fix the owner recorded: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails${
   inCode ? ", and \`locations\` say where it still is in this head, as for a finding" : ""
-}). For another way, weigh the owner's reason against the proposed fix.
-- a dispute of the problem: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: the owner reads it and answers again in the next round, until you agree or the user settles it. Agree when the owner is right, even against the earlier point.
+}). When the owner fixed it another way than proposed, weigh their reason against the proposed fix.
+- a dispute of the remark: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: refused, the user settles it. Agree when the owner is right, even against the earlier remark.
+- a remark the owner has not answered: \`holds\` when the problem is still there (the note says what still fails${inCode ? ", and \`locations\` where" : ""}), \`gone\` when the change no longer has it.
 Check fixes in the code and with the tests, not on the owner's word.`;
 
-function openPointsSection(mine: OwnerResponse[], verdictGuide = ""): string {
+function openRemarksSection(mine: Remark[], verdictGuide = ""): string {
   if (!mine.length) return "";
   return section(
-    "Your open points",
-    `An earlier round raised these points on your criteria, and the owner answered each: fixed (with the commit and how it was verified), fixed another way (and why the proposed fix is wrong), or disputed (with the reason). Each point shows its code as it was stored when it was raised, and the code the owner points at in this head (where the fix is, or what backs the dispute). Each extract gives the commit its lines count in: read more there with \`git show <commit>:<file>\`.
+    "Your open remarks",
+    `Earlier passes raised these remarks on your criteria. The owner may have answered one: fixed (with the commit and how it was verified) or disputed (with the reason). Each remark shows its code as it was stored when it was raised, and the code the owner points at (where the fix is, or what backs the dispute). Each extract gives the commit its lines count in: read more there with \`git show <commit>:<file>\`.
 
-${renderResponses(mine)}${verdictGuide}`,
+${renderRemarks(mine)}${verdictGuide}`,
   );
 }
 
-function settledSection(settled: SettledPoint[]): string {
-  if (!settled.length) return "";
-  return section("Points closed for good", `The owner disputed these, and the dispute was accepted: do not report them again.\n\n${renderSettledPoints(settled)}`);
+function acceptedSection(accepted: Remark[]): string {
+  if (!accepted.length) return "";
+  return section("Remarks closed for good", `The owner disputed these, and the dispute was accepted: do not report them again.\n\n${renderAccepted(accepted)}`);
 }
 
 const HUNT = `Hunt for problems in the whole change through your criteria, as if this were its first review. Read every changed file, the code no one criticised before included, and follow the changed code into its callers and its tests. A finding needs a concrete reason you can state; prove a suspected bug by running it when you can. Report each problem you find, and nothing that is fine.`;
 
-function tasksSection(mine: OwnerResponse[]): string {
+function tasksSection(mine: Remark[]): string {
   if (!mine.length) return section("Your task", HUNT);
   return section(
     "Your two tasks, in this order",
-    `1. Check the owner's answer to each of your open points above, one verdict each in \`verdicts\`:
+    `1. Check each of your open remarks above, one verdict each in \`verdicts\`:
 ${indent(verdictGuide(true), "   ")}
-2. Then, with the verdicts done, start over. ${HUNT} Do not report an open point again as a finding: its verdict covers it.`,
+2. Then, with the verdicts done, start over. ${HUNT} Do not report an open remark again as a finding: its verdict covers it.`,
   );
 }
 
@@ -323,7 +326,7 @@ const findingScoring = (crits: Criterion[]) =>
     `You score only the problems you find. Each finding scores 0 to ${FINDING_MAX}, by how bad it is.
 ${crits.map((c) => `- ${minimumSentence(c)}`).join("\n")}
 Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine. Do not lower a score without a concrete reason you can state.
-The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open point, and no higher than your worst finding or than the score of an open point you keep open (a fix you do not accept, a dispute you disagree with).`,
+The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open remark, and no higher than your worst finding or than the score of an open remark you keep open (a fix you do not accept, a dispute you disagree with, a remark that still holds).`,
   );
 
 /** How Acceptance scores the items it checks. */
@@ -363,10 +366,12 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
   return `a score for each item of the owner's below, through your criteria, with a note of one sentence (required below 10: what keeps it from 10): ${questions.join("; ")}. A false claim scores low. One entry per line:\n\n${assignments.join("\n")}`;
 }
 
-const verdictsAsk = (mine: OwnerResponse[]) =>
-  mine.length ? `one entry per open point listed above (${mine.map((r) => `${r.finding} → ${r.point.criterion}`).join(", ")}).` : "an empty list.";
+const verdictsAsk = (mine: Remark[]) =>
+  mine.length
+    ? `one entry per open remark listed above (${mine.map((r) => `${r.number} → ${r.criterion}`).join(", ")}): \`remark\` its number, \`verdict\` one of ${[...new Set(mine.map((r) => verdictsFor(r).join("/")))].join(", ")} as its state allows.`
+    : "an empty list.";
 
-function returnSection(crits: Criterion[], context: string, mine: OwnerResponse[], language: string): string {
+function returnSection(crits: Criterion[], context: string, mine: Remark[], language: string): string {
   return section(
     "What to return",
     `- \`summary\`: one entry per criterion (${crits.map((c) => c.id).join(", ")}): your overall score for the whole change and one or two sentences on why: below 10, what keeps it from 10; at 10, that there is nothing to say. Not what you read or ran.
@@ -398,29 +403,20 @@ and run it again, until it takes it. Then end with one line saying it is handed 
  * Acceptance's prompt: the intent, the owner's criteria, invariants, decisions and evidence, and how to run the evidence.
  * No code to score and no finding: other reviewers judge the code.
  */
-function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions): string {
+function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], remarks: Remark[], opts: PromptOptions): string {
   const { filesDir = "", checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
   const acceptance = spec.criteria.find((c) => c.id === ACCEPTANCE) ?? ACCEPTANCE_CRITERION;
   const items = m ? contextItems(m, { criteria: [ACCEPTANCE], defs: spec.criteria }).map((x) => x.item) : [];
-  const carried = spec.carried ?? [];
-  const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
-  const mine = (spec.responses ?? []).filter((r) => r.point.criterion === ACCEPTANCE);
-  const at = (name: string) => (filesDir ? `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}` : name);
-  const ran = carried.map((c) => `- evidence:${c.evidence}: passed${c.output ? `\n  Output: ${c.output}` : ""}${c.media.length ? `\n  Screenshots: ${c.media.map(at).join(", ")}` : ""}`);
+  const ids = m?.evidence.map((x) => x.id) ?? [];
+  const mine = remarks.filter((r) => agent.asked.includes(r.number) && verdictsFor(r).length);
   return [
-    introSection(spec, checkout, { runs: true, reusedFrom: opts.reusedFrom }),
+    introSection(spec, agent, checkout, { runs: true, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
-    openPointsSection(mine, `\n\nJudge the owner's answer to each, one verdict each in \`verdicts\`:\n${verdictGuide(false)}`),
-    settledSection((spec.settled ?? []).filter((s) => s.response.point.criterion === ACCEPTANCE)),
+    openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you score below 10 that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}`),
+    acceptedSection(remarks.filter((r) => r.criterion === ACCEPTANCE && r.state === "dispute_accepted")),
     section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
-    section(
-      "Evidence already run on this commit",
-      ran.length
-        ? `They passed in the previous round, on this same commit, and have not changed since. Do not run them again: score them from this run.\n\n${ran.join("\n")}`
-        : "",
-    ),
     section(
       "How to run the evidence",
       `Run each evidence item in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. Run the ones that do not depend on each other at the same time, in one command. For a browser step, use the browser skill or tools you have; install no browser when you have one, and ignore a Playwright version an evidence item names. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the evidence passed or failed.
@@ -450,22 +446,23 @@ function intentSection(spec: EvaluationSpec): string {
   return section("What the change is supposed to do", intent || "(not stated: infer it from the commits and the code)");
 }
 
-export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions = {}): string {
-  if (agent.criteria.includes(ACCEPTANCE)) return buildAcceptancePrompt(spec, agent, files, opts);
+/** A reviewer's prompt. `remarks` are the evaluation's: it gets those of its criteria it was asked about, and the disputes accepted on them. */
+export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], remarks: Remark[] = [], opts: PromptOptions = {}): string {
+  if (agent.criteria.includes(ACCEPTANCE)) return buildAcceptancePrompt(spec, agent, files, remarks, opts);
   const { filesDir = "", checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
   const items = m ? contextItems(m, { criteria: agent.criteria, defs: spec.criteria }).map((x) => x.item) : [];
   const assignments = items.flatMap((item) => judgingCriteria(item, agent.criteria, spec.criteria).map((criterion) => `  - ${criterion} → ${item}`));
   const crits = spec.criteria.filter((c) => agent.criteria.includes(c.id));
   const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => c !== ACCEPTANCE && !agent.criteria.includes(c));
-  const mine = (spec.responses ?? []).filter((r) => agent.criteria.includes(r.point.criterion));
+  const mine = remarks.filter((r) => agent.asked.includes(r.number) && agent.criteria.includes(r.criterion) && verdictsFor(r).length);
   return [
-    introSection(spec, checkout, { reusedFrom: opts.reusedFrom }),
+    introSection(spec, agent, checkout, { reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
     criteriaSection(crits, others),
-    openPointsSection(mine),
-    settledSection((spec.settled ?? []).filter((s) => agent.criteria.includes(s.response.point.criterion))),
+    openRemarksSection(mine),
+    acceptedSection(remarks.filter((r) => agent.criteria.includes(r.criterion) && r.state === "dispute_accepted")),
     tasksSection(mine),
     findingScoring(crits),
     WRITING,
@@ -654,11 +651,10 @@ export function resultIssues(
   criteria: CriterionId[],
   manifest: Manifest | null = null,
   defs: Criterion[] = [],
-  responses: OwnerResponse[] = [],
-  carried: string[] = [],
+  asked: Remark[] = [],
 ): string[] {
   const context = counts((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
-  const verdicts = counts((r.verdicts ?? []).map((v) => v.finding));
+  const verdicts = counts((r.verdicts ?? []).map((v) => String(v.remark)));
   const items = manifest ? contextItems(manifest) : [];
   return criteria.flatMap((c) => {
     const out: string[] = [];
@@ -679,13 +675,13 @@ export function resultIssues(
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
     const found = r.findings.filter((x) => x.criterion === c);
-    const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: responses.find((x) => x.finding === v.finding)?.point }));
-    const stillOpen = judged.filter(({ v }) => refuses(v)).flatMap(({ point }) => point ?? []);
+    const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: asked.find((x) => x.number === v.remark) }));
+    const stillOpen = judged.filter(({ v }) => KEEPS_OPEN.includes(v.verdict)).flatMap(({ point }) => point ?? []);
     const problems = [...found, ...stillOpen].map((p) => p.score);
     if (problems.length && c !== ACCEPTANCE) {
       const worst = Math.min(...problems);
       for (const s of r.summary.filter((x) => x.criterion === c && x.score > worst))
-        out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding or point you keep open (${worst}): score it no higher than the problems you found allow`);
+        out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding or remark you keep open (${worst}): score it no higher than the problems you found allow`);
     }
     for (const f of found) {
       if (f.score > FINDING_MAX) out.push(`the ${c} finding "${f.title}" scores ${MAX_SCORE}: a finding is a problem, scored 0 to ${FINDING_MAX}; drop it when nothing is wrong`);
@@ -699,9 +695,9 @@ export function resultIssues(
     }
     for (const { v, point } of judged) {
       const why = unplain(v.note, NOTE_MAX);
-      if (why) out.push(`the ${c} verdict note on ${v.finding} ${why}`);
-      if (v.verdict === "not_fixed" && !v.locations?.length && point?.locations.length)
-        out.push(`the ${c} verdict on ${v.finding} does not say where the problem still is: give its locations in this head`);
+      if (why) out.push(`the ${c} verdict note on remark ${v.remark} ${why}`);
+      if ((v.verdict === "not_fixed" || v.verdict === "holds") && !v.locations?.length && point?.locations.length)
+        out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
     const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));
@@ -711,7 +707,7 @@ export function resultIssues(
     if (twice.length) out.push(`duplicate ${c} scores for manifest items ${list(twice.map(({ item }) => item))}`);
     if (c === ACCEPTANCE && manifest) {
       const ran = counts((r.runs ?? []).map((x) => x.evidence));
-      const left = manifest.evidence.filter((x) => !ran.has(x.id) && !carried.includes(x.id)).map((x) => x.id);
+      const left = manifest.evidence.filter((x) => !ran.has(x.id)).map((x) => x.id);
       const proven = (r.unconfirmed ?? []).filter((id) => manifest.decisions.find((d) => d.id === id)?.agreed);
       if (proven.length) out.push(`the decisions ${list(proven)} give where the requester agreed: score them, low when the evidence does not say so`);
       if (left.length) out.push(`no run for the evidence ${list(left)}`);
@@ -724,7 +720,7 @@ export function resultIssues(
         if (odd.length) out.push(`the run of ${x.evidence} gives media that is no image or video (${odd.join(", ")}): ${MEDIA_EXT.join(", ")}`);
       }
       // A criterion or an invariant holds only through its evidence's runs: a 10 without them is not earned.
-      const results = new Map<string, Pick<EvidenceRun, "result">>(carried.map((id) => [id, { result: "pass" }]));
+      const results = new Map<string, Pick<EvidenceRun, "result">>();
       for (const x of r.runs ?? []) results.set(x.evidence, x);
       const unproven = provables(manifest).filter(({ id }) => proofOf(manifest, id, results) !== "pass");
       const tens = new Set((r.context ?? []).filter((x) => x.criterion === ACCEPTANCE && x.score >= MAX_SCORE).map((x) => x.item));
@@ -733,11 +729,11 @@ export function resultIssues(
       if (unproven.length && tens.has("coverage:intent"))
         out.push(`coverage:intent scores 10 while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
     }
-    const mine = responses.filter((x) => x.point.criterion === c);
-    const unanswered = mine.filter((x) => !verdicts.has(x.finding));
-    if (unanswered.length) out.push(`no verdict on the owner's responses ${list(unanswered.map((x) => x.finding))}`);
-    const judgedTwice = mine.filter((x) => verdicts.get(x.finding)! > 1);
-    if (judgedTwice.length) out.push(`several verdicts on the owner's responses ${list(judgedTwice.map((x) => x.finding))}`);
+    const mine = asked.filter((x) => x.criterion === c);
+    const unanswered = mine.filter((x) => !verdicts.has(String(x.number)));
+    if (unanswered.length) out.push(`no verdict on the open remarks ${list(unanswered.map((x) => String(x.number)))}`);
+    const judgedTwice = mine.filter((x) => verdicts.get(String(x.number))! > 1);
+    if (judgedTwice.length) out.push(`several verdicts on the remarks ${list(judgedTwice.map((x) => String(x.number)))}`);
     return out;
   });
 }
@@ -749,7 +745,7 @@ export function parseResult(
   criteria: CriterionId[],
   manifest: Manifest | null,
   defs: Criterion[],
-  responses: OwnerResponse[] = [],
+  asked: Remark[] = [],
 ): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
@@ -792,18 +788,21 @@ export function parseResult(
   });
   const verdicts: ResponseVerdict[] = [];
   for (const v of arr(r.verdicts)) {
-    const resp = responses.find((x) => x.finding === str(v.finding));
-    if (!resp || !isCrit(resp.point.criterion)) continue;
-    const allowedForStatus = VERDICTS[resp.status] as readonly string[];
-    const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
-    if (!verdict) continue;
-    // Acceptance's points are on the request, not the code: lr reads no location in its verdicts.
-    const { locations, issues } = verdict === "not_fixed" && resp.point.criterion !== ACCEPTANCE ? readLocations(v.locations, code) : { locations: [], issues: [] };
-    if (issues.length) {
-      unreadable.push(`the verdict on ${resp.finding}: ${issues.join("; ")}`);
+    const remark = asked.find((x) => x.number === Number(v.remark));
+    if (!remark || !isCrit(remark.criterion)) continue;
+    const allowed = verdictsFor(remark) as readonly string[];
+    const verdict = allowed.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
+    if (!verdict) {
+      unreadable.push(`the verdict on remark ${remark.number}: it is ${STATE_LABEL[remark.state]}, so its verdict is ${allowed.join(" or ")}`);
       continue;
     }
-    verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
+    // Acceptance's remarks are on the request, not the code: lr reads no location in its verdicts.
+    const { locations, issues } = (verdict === "not_fixed" || verdict === "holds") && remark.criterion !== ACCEPTANCE ? readLocations(v.locations, code) : { locations: [], issues: [] };
+    if (issues.length) {
+      unreadable.push(`the verdict on remark ${remark.number}: ${issues.join("; ")}`);
+      continue;
+    }
+    verdicts.push({ remark: remark.number, criterion: remark.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
   }
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
   // The runs of the evidence: Acceptance's only, of the evidence the manifest has.

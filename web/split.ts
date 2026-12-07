@@ -1,23 +1,23 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import type { Evaluation, Extract, RoundPoint } from "../src/core/model.ts";
+import type { Evaluation, Extract, Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { badge, esc } from "../src/core/html.ts";
 import { MAX_SCORE, reviewers } from "../src/core/scores.ts";
 import { plural } from "./util.ts";
 
-/** The code a point names: where it was found, where the owner answered it, and where a reviewer says it still fails. */
-const codeOf = (p: RoundPoint) => [...p.locations, ...(p.response?.locations ?? []), ...(p.verdicts ?? []).flatMap((v) => v.locations ?? [])];
+/** The code a remark names: where it was raised, where the owner answered it, and where a reviewer says it still fails. */
+const codeOf = (r: Remark) => [...r.locations, ...r.history.flatMap((h) => h.locations)];
 
 const overlaps = (l: { lineStart: number; lineEnd: number }, span: Change["headLines"]) => !!span && l.lineStart <= span.end && l.lineEnd >= span.start;
 
 /**
- * Whether a point shows code of a change. Its lines are read at this evaluation's commits: a line
- * of the head or of the base the change covers, or its file for a change of a whole file. A point
- * whose code is all at an older commit (an earlier round's, not answered with code at this head)
+ * Whether a remark shows code of a change. Its lines are read at this evaluation's commits: a line
+ * of the head or of the base the change covers, or its file for a change of a whole file. A remark
+ * whose code is all at an older commit (an earlier pass's, not answered with code at this head)
  * has lines that cannot be mapped to this head: it counts for every change of its files.
  */
-const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: RoundPoint, c: Change, headName: (path: string) => string) => {
+const touches = (e: Pick<Evaluation, "baseSha" | "headSha">, p: Remark, c: Change, headName: (path: string) => string) => {
   // A change names a renamed file as the head does; a line of the base names it as the base did.
   const named = (l: Extract) => (l.side === "base" ? headName(l.path) : l.path) === c.file;
   const code = codeOf(p);
@@ -46,21 +46,21 @@ interface ChunkView {
   chunk: SplitChunk;
   depth: number;
   worst: number | null;
-  /** Whether no open point of a finished review shows its code. */
+  /** Whether no open remark of a finished review shows its code. */
   clean: boolean;
   after: SplitChunk | undefined;
 }
 
-/** A chunk with the worst score of the open points that show its code. */
-function chunkView(split: Split, chunk: SplitChunk, depth: number, points: RoundPoint[] | null, e: Evaluation, headName: (path: string) => string): ChunkView {
-  const scores = (points ?? []).filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
-  // Once the reviewers have handed in, a chunk no open point touches is clean: 10.
-  const clean = !scores.length && !!points && reviewers(e).length > 0;
+/** A chunk with the worst score of the open remarks that show its code. */
+function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Remark[], e: Evaluation, headName: (path: string) => string): ChunkView {
+  const scores = remarks.filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
+  // Once a reviewer has handed in, a chunk no open remark touches is clean: 10.
+  const clean = !scores.length && reviewers(e).some((a) => a.status === "done");
   return { chunk, depth, clean, worst: scores.length ? Math.min(...scores) : clean ? MAX_SCORE : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
 }
 
 function chunkCard({ chunk: c, depth, worst, clean, after }: ChunkView): string {
-  const tip = clean ? "No open point shows its code" : worst === null ? "Not reviewed yet" : "The worst score of the open points on its code";
+  const tip = clean ? "No open remark shows its code" : worst === null ? "Not reviewed yet" : "The worst score of the open remarks on its code";
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
     <div class="hrow wrap">${badge(worst, "", tip)}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
@@ -69,7 +69,7 @@ function chunkCard({ chunk: c, depth, worst, clean, after }: ChunkView): string 
 
 export function splitHTML(data: PageData): string {
   const split = data.split!;
-  const points = data.view.points;
+  const remarks = data.view.remarks;
   const renamed = new Map(data.view.files.filter((f) => f.oldPath && f.oldPath !== f.path).map((f) => [f.oldPath!, f.path] as const));
   const headName = (path: string) => renamed.get(path) ?? path;
   const chained = split.chunks.filter((c) => c.after).length;
@@ -81,7 +81,7 @@ export function splitHTML(data: PageData): string {
           ? `${chained} come after another one: each targets the branch of the one it comes after, and is merged after it.`
           : "Each one can be merged on its own, in any order."
     }</p>
-    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, points, data.view.evaluation, headName))).join("")}
+    ${chunksDepthFirst(split).map(({ chunk, depth }) => chunkCard(chunkView(split, chunk, depth, remarks, data.view.evaluation, headName))).join("")}
   </main>`;
 }
 

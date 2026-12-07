@@ -47,8 +47,7 @@ describe("lr", () => {
     expect(readPageData(html).view.evaluation.agents).toEqual([]);
     expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
 
-    // Acceptance comes first, alone, with the user's default agent or the one they name.
-    expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("Acceptance comes first");
+    // Acceptance runs alone, with the user's default agent or the one they name.
     expect((await lr("brief", "1", "--acceptance")).err).toContain("No default agent for Acceptance");
     expect((await lr("brief", "1", "--agent", "claude=acceptance,bugs")).err).toContain("Acceptance runs alone");
     expect((await lr("config")).out).toContain("acceptance  not set");
@@ -63,18 +62,17 @@ describe("lr", () => {
     expect(jobPrompt).toContain("- `runs`: one entry per evidence item (doubles):");
     expect(jobPrompt).not.toContain("`parts`: one entry");
     expect(jobPrompt).not.toContain("`requirements`");
-    expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("still at work");
+    expect((await lr("brief", "1", "--agent", "codex=acceptance")).err).toContain("still at work");
     expect((await lr("show", "1")).out).toContain("Acceptance: at work.");
     const jobFile = /JSON object to (.+?), following/.exec(jobPrompt)![1]!;
     writeFileSync(jobFile, JSON.stringify(fakeResult(jobPrompt, ["acceptance"])));
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
-    expect(judged).toContain("Acceptance: 10/10\n");
-    expect(judged).toContain("  6/10  The acceptance criteria cover the intent [point 1, coverage:intent]\n        Checked coverage intent.\n");
-    expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [point 2, acceptance_criterion:doubles]\n        Checked acceptance_criterion doubles.\n");
-    expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [point 3, evidence:doubles]\n        Checked evidence doubles.\n");
-    expect(judged).toContain("No detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone");
-    expect(judged).toContain("Once the user says Acceptance is fine");
+    expect(judged).toContain("Acceptance: 10/10 (pass a1 at ");
+    expect(judged).toContain("  6/10  The acceptance criteria cover the intent [remark 1, new]\n        Checked coverage intent.\n");
+    expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [remark 2, new]\n        Checked acceptance_criterion doubles.\n");
+    expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [remark 3, new]\n        Checked evidence doubles.\n");
+    expect(judged).toContain("No detailed review yet: no reviewer of the code has run on this branch.");
     expect((await lr("config", "acceptance", "--unset")).out).toContain("no default agent any more");
 
     const brief = await lr("brief", "1", "--agent", "claude:opus@max=bugs", "--agent", "codex=security");
@@ -108,7 +106,7 @@ describe("lr", () => {
     const nit = { criterion: "bugs", score: 8, title: "Name to sharpen", detail: "Vague.", fix: "Rename it.", locations: [{ path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The name." }] };
     const withNit = fakeResult(prompt, ["bugs"]);
     writeFileSync(resultFile, JSON.stringify({ ...withNit, findings: [...withNit.findings, nit] }));
-    expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in: 2 of 3 reviewers of evaluation #1 done.");
+    expect((await lr("submit", "1", "a2")).out).toContain("Result of a2 handed in. 1 pass is still at work on evaluation #1.");
     expect((await lr("submit", "1", "a2")).err).toContain("already handed in");
     expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}running/);
 
@@ -123,32 +121,32 @@ describe("lr", () => {
     repo.write("a3.json", JSON.stringify({ ...sec, summary: [{ criterion: "security", score: 9, summary: "One hole." }], findings: [hole] }));
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
-    expect(out).toContain("3 of 3 reviewers");
-    // The reviewer's slot keeps its checkout for the branch's next round.
+    expect(out).toContain("Result of a3 handed in.\n");
+    // The reviewer's slot keeps its checkout for the branch's next pass.
     expect(existsSync(checkout)).toBe(true);
     const finalPage = readPageData(readFileSync(new Evals(repo.dir).pageFile(1), "utf8"));
     expect(finalPage.view.evaluation.agents.map((a) => a.status)).toEqual(["done", "done", "done"]);
     expect((await lr("brief", "1")).out).toContain("Every reviewer of evaluation #1 handed in its result");
 
     const shown = await lr("show", "1");
-    expect(shown.out).toContain("Evaluation #1: feature → main (done) · 3 agents (claude, opus, reasoning medium; claude, opus, reasoning max; codex, default model, default reasoning)");
-    expect(shown.out).toContain("Review: 2 to fix · 1 minor\n");
+    expect(shown.out).toMatch(/Evaluation #1: feature → main at \w{10} \(done\) · 3 passes \(claude, opus, reasoning medium; claude, opus, reasoning max; codex, default model, default reasoning\)/);
+    expect(shown.out).toContain("Remarks: 2 to fix · 1 minor");
+    expect(shown.out).not.toMatch(/round/i);
     expect(shown.out).toContain("bugs 2 (minimum 8) · security 9 (minimum 10)\n  bugs 2: Summary of bugs.\n  security 9: One hole.\n");
-    // A minor point shows no fix: fixing it is optional.
-    expect(shown.out).toContain("Name to sharpen (src/a.ts:4) · new · 1.a2.2\n");
+    // A minor remark shows no fix: fixing it is optional.
+    expect(shown.out).toContain("5.   [No new bugs] Name to sharpen (src/a.ts:4) · new\n");
     expect(shown.out).not.toContain("→ Rename it.");
     expect(shown.out).toMatch(/To fix, below their criterion's minimum[^\n]*\n.*Wrong factor[\s\S]*Input reaches the shell[\s\S]*\nMinor, at or above their criterion's minimum[^\n]*\n.*Name to sharpen/);
-    expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts:4) · new · 1.a2.1\n        → Multiply by 3.\n");
+    expect(shown.out).toContain("4.   [No new bugs] Wrong factor (src/a.ts:4) · new\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 9 });
-    expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
-    // Acceptance's points come first, so that they keep their numbers when the reviewers' join.
-    expect(json.points[0]).toMatchObject({ number: 1, id: "coverage:intent", status: "new", open: true });
-    expect(json.points.find((p: { id: string }) => p.id === "1.a2.1")).toMatchObject({ status: "new", open: true });
+    // Remarks keep the number they were raised with: Acceptance's first, as it handed in first.
+    expect(json.remarks[0]).toMatchObject({ number: 1, criterion: "acceptance", item: "coverage:intent", state: "new", open: true });
+    expect(json.remarks[3]).toMatchObject({ number: 4, agent: "a2", criterion: "bugs", title: "Wrong factor", state: "new", open: true });
     expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
     const table = (await lr("show", "1", "--markdown")).out;
-    expect(table.startsWith("| Id | Score | Criterion | Title | Status |\n|---|---|---|---|---|\n| [1](file:///")).toBe(true);
+    expect(table.startsWith("| Id | Score | Criterion | Title | State |\n|---|---|---|---|---|\n| [4](file:///")).toBe(true);
     expect(table).toMatch(/evals\/1\/findings\/4\.html\) \| 2 \| No new bugs \| Wrong factor \| new \|/);
     const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
@@ -185,8 +183,8 @@ describe("lr", () => {
     expect(shown).toContain("   ?    Departs: f rounds down (to confirm by the user: no evidence that they agreed)\n");
     expect(shown).toContain(" 10/10  Departs: f takes no string\n");
     expect(shown).toContain(" 10/10  Decision: f stays one line\n");
-    expect(shown).toContain("  6/10  Invariant: f of 3 still gives 6 [point 3, invariant:three]\n");
-    expect(shown).toContain("  6/10  Evidence expects: It prints 4 cold (failed) [point 5, evidence:cold]\n");
+    expect(shown).toContain("  6/10  Invariant: f of 3 still gives 6 [remark 3, new]\n");
+    expect(shown).toContain("  6/10  Evidence expects: It prints 4 cold (failed) [remark 5, new]\n");
     // One failed evidence item fails the criterion, whatever the others did.
     expect((await lr("show", "1", "--pr")).out).toBe(
       "> Double f.\n\nCallers need twice the value.\n\n### Where the change departs from the request\n\n" +
@@ -231,7 +229,7 @@ describe("lr", () => {
     const { prompts } = review(evals, 1);
     expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
     const r = await lr("show", "1");
-    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [point 3, evidence:e1]");
+    expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [remark 3, new]");
     expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
   });
 
@@ -300,12 +298,12 @@ describe("the evaluation a command acts on", () => {
     const evals = await twoBranches();
     const brief = await lr("brief", "--agent", "claude=acceptance");
     expect(brief.code).toBe(0);
-    expect(brief.out).toContain("Evaluation #1: the latest of branch feature.\n");
+    expect(brief.out).toContain("Evaluation #1: the one of branch feature.\n");
     expect(evals.get(1).agents).toHaveLength(1);
     expect(evals.get(2).agents).toEqual([]);
     const json = await lr("show", "--json");
     expect(JSON.parse(json.out).id).toBe(1);
-    expect(json.err).toContain("Evaluation #1: the latest of branch feature.");
+    expect(json.err).toContain("Evaluation #1: the one of branch feature.");
     expect((await lr("page")).out).toMatch(/evals[\\/]1[\\/]index\.html/);
   });
 
@@ -313,7 +311,7 @@ describe("the evaluation a command acts on", () => {
     const evals = await twoBranches();
     const refused = await lr("brief", "2", "--agent", "claude=acceptance");
     expect(refused.code).toBe(1);
-    expect(refused.err).toContain("Evaluation #2 is of branch other, and this checkout is on feature, whose latest evaluation is #1");
+    expect(refused.err).toContain("Evaluation #2 is of branch other, and this checkout is on feature, whose evaluation is #1");
     expect(refused.err).toContain("--other-branch");
     expect(evals.get(2).agents).toEqual([]);
     expect(readdirSync(join(evals.dir, "2", "agents"))).toEqual([]);
@@ -341,7 +339,7 @@ describe("the evaluation a command acts on", () => {
     let out = "";
     const io = { env: {}, home, out: (s: string) => (out += s), err: (s: string) => (out += s), assets: ASSETS };
     expect(await main(["submit", "2", a1!.id], { ...io, cwd: r.checkout })).toBe(0);
-    expect(out).toContain("1 of 1 reviewers of evaluation #2 done");
+    expect(out).toContain("Result of a1 handed in.\n");
     expect(await main(["show"], { ...io, cwd: r.checkout })).toBe(1);
     expect(out).toContain("No current branch (detached HEAD): name the evaluation.");
   });
@@ -356,11 +354,11 @@ describe("the evaluation a command acts on", () => {
     }
 
     const own = await lr("submit", "a1");
-    expect(own.out).toContain("Evaluation #1: the latest of branch feature.\n");
-    expect(own.out).toContain("1 of 1 reviewers of evaluation #1 done");
+    expect(own.out).toContain("Evaluation #1: the one of branch feature.\n");
+    expect(own.out).toContain("Result of a1 handed in.\n");
 
     const elsewhere = await lr("submit", "2", "a1", "--repo", repo.dir);
     expect(elsewhere.code).toBe(0);
-    expect(elsewhere.out).toContain("1 of 1 reviewers of evaluation #2 done");
+    expect(elsewhere.out).toContain("Result of a1 handed in.\n");
   });
 });

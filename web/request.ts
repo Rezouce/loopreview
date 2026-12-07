@@ -7,23 +7,23 @@ import { ACCEPTANCE } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { pointHref } from "../src/core/point-page.ts";
-import { acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, shownAcceptance } from "../src/core/scores.ts";
-import { isContestation } from "../src/core/rounds.ts";
+import { acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
+import { lastResponse } from "../src/core/remarks.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { critName, flash } from "./util.ts";
 
-type Shown = ReturnType<typeof shownAcceptance>;
+/** The evaluation as its latest pass of each criterion leaves it. */
+type Shown = { e: ReturnType<typeof latest> };
 
-/** Acceptance's verdict: not run, at work, or its score with its reason on hover, and the earlier round it comes from when this one ran none. */
-function verdict({ e, from }: Shown): string {
+/** Acceptance's verdict: not run, at work, or its latest pass's score with its reason on hover. */
+function verdict({ e }: Shown): string {
   if (!e.criteria.some((c) => c.id === ACCEPTANCE)) return "";
   const status = acceptanceStatus(e);
   if (status !== "done") return `<span class="st claimed">Acceptance · ${status === "none" ? "not run yet" : "at work"}</span>`;
   const score = overall(e)[ACCEPTANCE] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(ACCEPTANCE) ? (a.result?.summary.filter((s) => s.criterion === ACCEPTANCE) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
-  const earlier = from ? `<span class="mut">from #${from}, an earlier round: this one has not run Acceptance</span>` : "";
-  return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}${earlier}</span>`;
+  return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}</span>`;
 }
 
 const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${lines(text)}</div></div>`;
@@ -122,27 +122,28 @@ function evidenceCard(m: Manifest, v: ManifestView, s: RunState): string {
   return `<section class="card"><div class="sect">Evidence</div><div class="proofs">${m.evidence.map((x) => evidenceHTML(m, x, v, s)).join("")}</div></section>`;
 }
 
-const VERDICT: Record<string, string> = { fixed: "fix accepted", not_fixed: "not fixed", agree: "agrees", disagree: "disagrees" };
-
-/** The owner's contestations of Acceptance's points still open: the owner's reason and Acceptance's answer, each by its point's number. */
+/** The owner's open disputes of Acceptance's remarks: the owner's reason and Acceptance's answer, each by its remark's number. */
 function contestedCard(data: PageData): string {
-  const list = (data.view.points ?? []).filter((p) => p.criterion === ACCEPTANCE && p.open && isContestation(p));
+  const list = data.view.remarks.filter((r) => r.criterion === ACCEPTANCE && (r.state === "disputed" || r.state === "dispute_refused"));
   if (!list.length) return "";
-  const contest = (p: (typeof list)[number]) => {
-    const vs = p.verdicts ?? [];
-    const answer = vs.length ? vs.map((x) => `<div class="crow"><span class="lk">Acceptance ${VERDICT[x.verdict]}</span><div>${rich(x.note)}</div></div>`).join("") : `<div class="crow"><span class="lk">Acceptance</span><div class="mut">not checked yet</div></div>`;
-    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${pointHref(p.number)}">Point ${p.number}</a><b>${rich(p.title)}</b></div>
-      ${row("Point", p.detail)}
-      ${row("The owner", p.response!.text)}${answer}</div>`;
+  const contest = (r: (typeof list)[number]) => {
+    const said = lastResponse(r);
+    const refused = r.state === "dispute_refused" ? r.history.findLast((h) => h.action === "disagree") : undefined;
+    const answer = refused
+      ? `<div class="crow"><span class="lk">Acceptance disagrees</span><div>${rich(refused.text)}</div></div>`
+      : `<div class="crow"><span class="lk">Acceptance</span><div class="mut">not checked yet</div></div>`;
+    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${pointHref(r.number)}">Remark ${r.number}</a><b>${rich(r.title)}</b></div>
+      ${row("Remark", r.detail)}
+      ${said ? row("The owner", said.text) : ""}${answer}</div>`;
   };
-  return `<section class="card"><div class="sect">Contested by the owner</div>${list.map(contest).join("")}
-    <p class="mut hint">Acceptance did not agree: the owner answers again in the next round, unless you settle it when you ask for it: refuse it (the owner fixes it) or accept it.</p></section>`;
+  return `<section class="card"><div class="sect">Disputed by the owner</div>${list.map(contest).join("")}
+    <p class="mut hint">A dispute Acceptance refuses waits for you: accept it (the remark is closed) or refuse it (the owner fixes it), by its number.</p></section>`;
 }
 
 export function requestHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
-  const shown = shownAcceptance(e);
+  const shown: Shown = { e: latest(e) };
   const v: ManifestView = { notes: contextNotes(shown.e), open, fileUrl: fileUrl(data) };
   const status = acceptanceStatus(shown.e);
   const s: RunState = { runs: acceptanceRuns(shown.e), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };

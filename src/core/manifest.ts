@@ -20,11 +20,11 @@ import type {
   ManifestIntent,
   ManifestInvariant,
   ManifestMedia,
-  ManifestResponse,
   Location,
-  ResponseStatus,
+  OwnerResponse,
+  ResponseKind,
 } from "./model.ts";
-import { ACCEPTANCE_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
+import { CONTEXT_KINDS, RESPONSE_KINDS } from "./model.ts";
 import { parseLocation } from "./extracts.ts";
 
 export const OUTPUT_MAX = 4000;
@@ -180,10 +180,10 @@ export function unclearIn(text: string, sentence: boolean, files = true): string
 const LOCATION_FIELDS = ["path", "line_start", "line_end", "note"];
 
 /**
- * The lines of the new head an owner's response points at: where the fix is, or the code that
- * backs a dispute. lr reads their code at the head when it prepares the round.
+ * The lines of the branch's head an owner's response points at: where the fix is, or the code that
+ * backs a dispute. lr reads their code at the head when it records the response.
  */
-function readResponseLocations(r: Reader, o: Obj, path: string, status: ResponseStatus): Location[] {
+function readResponseLocations(r: Reader, o: Obj, path: string, status: ResponseKind): Location[] {
   return r.list(o, "locations", `${path}.locations`, Infinity).flatMap((x, j) => {
     const at = `${path}.locations[${j}]`;
     r.known(x, at, LOCATION_FIELDS);
@@ -315,7 +315,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  r.known(raw, "", ["version", "intent", "acceptance_criteria", "invariants", "decisions", "evidence", "media", "diagrams", "files", "responses", "declined", "accepted", "language"]);
+  r.known(raw, "", ["version", "intent", "acceptance_criteria", "invariants", "decisions", "evidence", "media", "diagrams", "files", "language"]);
 
   const media: ManifestMedia[] = r.list(raw, "media").map((o, i) => {
     const path = `media[${i}]`;
@@ -366,45 +366,38 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     return { id: r.id(o, "files", i, "f"), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
   });
 
-  // As many responses as the previous round left points: no limit. One response may answer
-  // several findings (the same problem found by several reviewers): it stands for one each.
-  const answered = new Set<string>();
-  const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).flatMap((o, i) => {
-    const path = `responses[${i}]`;
-    r.known(o, path, ["finding", "status", "text", "locations"]);
-    const ids = Array.isArray(o.finding) ? o.finding : [o.finding];
-    if (!ids.length || ids.some((id) => typeof id !== "string" || !(FINDING_ID.test(id) || ACCEPTANCE_POINT.test(id))))
-      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:intent, or a list of them");
-    const status = r.oneOf(o, "status", path, ["fixed", "other_fix", "disputed"] as const, null);
-    if (!status) r.fail(`${path}.status`, "is required: fixed, other_fix or disputed");
-    const text = r.str(o, "text", path, { required: true });
-    const locations = readResponseLocations(r, o, path, status ?? "fixed");
-    const ofCode = ids.some((id) => typeof id === "string" && FINDING_ID.test(id));
-    if (ofCode && status !== "disputed" && !locations.length && !r.issues.some((x) => x.path.startsWith(`${path}.locations`)))
-      r.fail(`${path}.locations`, "is required for a fix: the lines of the new head where the fix is");
-    return ids.filter((id): id is string => typeof id === "string").map((finding) => {
-      if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
-      answered.add(finding);
-      return { finding, status: status ?? "fixed", text, locations };
-    });
-  });
-  const contests = (key: "declined" | "accepted") => {
-    const v = raw[key];
-    if (v === undefined || v === null) return [];
-    const list = Array.isArray(v) ? v : [v];
-    const numbers = list.filter((x): x is number => Number.isInteger(x) && (x as number) > 0);
-    if (numbers.length !== list.length) r.fail(key, "must be a list of point numbers, as the previous round's page numbers its points, such as [3, 7]");
-    if (new Set(numbers).size !== numbers.length) r.fail(key, "lists a point twice");
-    return numbers;
-  };
-  const declined = contests("declined");
-  const accepted = contests("accepted");
-  for (const c of declined.filter((x) => accepted.includes(x))) r.fail("accepted", `${c} is both declined and accepted`);
-
   const language = r.str(raw, "language", "", { max: 40 }) || "English";
-  const manifest: Manifest = { version: 1, intent, acceptance_criteria: acceptanceCriteria, invariants, decisions, evidence, media, diagrams, files, responses, declined, accepted, language };
+  const manifest: Manifest = { version: 1, intent, acceptance_criteria: acceptanceCriteria, invariants, decisions, evidence, media, diagrams, files, language };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
+}
+
+/**
+ * Checks the owner's answers to remarks, as lr respond takes them: a list of { remark, status, text,
+ * locations }. One answer may name several remarks (the same problem raised twice): it answers each.
+ */
+export function validateResponses(raw: unknown): { responses: OwnerResponse[] | null; issues: ManifestIssue[] } {
+  const r = new Reader();
+  const list = Array.isArray(raw) ? raw : isObj(raw) && Array.isArray(raw.responses) ? raw.responses : null;
+  if (!list) return { responses: null, issues: [{ path: "(root)", message: "must be a list of responses, each { remark, status, text, locations }" }] };
+  const answered = new Set<number>();
+  const responses = r.list({ responses: list }, "responses", "responses", Infinity).flatMap((o, i) => {
+    const path = `responses[${i}]`;
+    r.known(o, path, ["remark", "status", "text", "locations"]);
+    const ids = Array.isArray(o.remark) ? o.remark : [o.remark];
+    if (!ids.length || ids.some((id) => !Number.isInteger(id) || (id as number) < 1)) r.fail(`${path}.remark`, "must be a remark's number, such as 3, or a list of them");
+    const status = r.oneOf(o, "status", path, RESPONSE_KINDS, null);
+    if (o.status === undefined || o.status === null) r.fail(`${path}.status`, `is required: ${RESPONSE_KINDS.join(" or ")}`);
+    const text = r.str(o, "text", path, { required: true });
+    const locations = readResponseLocations(r, o, path, status ?? "fixed");
+    return ids.filter((id): id is number => Number.isInteger(id) && id > 0).map((remark) => {
+      if (answered.has(remark)) r.fail(`${path}.remark`, `${remark} is answered twice`);
+      answered.add(remark);
+      return { remark, status: status ?? "fixed", text, locations };
+    });
+  });
+  for (const i of r.issues) i.path = i.path.replace(/^\./, "");
+  return { responses: r.issues.length ? null : responses, issues: r.issues };
 }
 
 export const itemKind = (item: string) => item.split(":")[0] as ContextKind;

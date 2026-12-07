@@ -1,4 +1,4 @@
-// The code a point is about: the locations a reviewer or the owner gives (ranges, never code), read
+// The code a remark is about: the locations a reviewer or the owner gives (ranges, never code), read
 // back and checked, and the code lr extracts for each with git at the commit of its side.
 
 import { LOCATION_ROLES, SIDES, type DiffLine, type Extract, type FileDiff, type Location, type LocationRole, type Side } from "./model.ts";
@@ -153,7 +153,7 @@ export const readAt = (loc: Location, src: CodeSource) => extract({ ...loc, path
 export const locationText = (l: Pick<Location, "path" | "lineStart" | "lineEnd" | "side">) =>
   `${l.path}:${l.lineStart}${l.lineEnd !== l.lineStart ? `-${l.lineEnd}` : ""}${l.side === "base" ? " before the change" : ""}`;
 
-/** Where a point is, in a few words: its first problem location, else its first one, else the whole change. */
+/** Where a remark is, in a few words: its first problem location, else its first one, else the whole change. */
 export function whereText(locations: Location[], acceptance = false): string {
   if (acceptance) return "the request";
   const first = locations.find((l) => l.role === "problem") ?? locations[0];

@@ -1,7 +1,7 @@
-// The HTML helpers the evaluation page and the points' pages share: escaping, the owner's and
+// The HTML helpers the evaluation page and the remarks' pages share: escaping, the owner's and
 // reviewers' text, and a score in its colour.
 
-import type { RoundPoint } from "./model.ts";
+import { STATE_LABEL, type Remark } from "./model.ts";
 import { scoreHue } from "./scores.ts";
 
 export const esc = (s: unknown) =>
@@ -23,8 +23,9 @@ export const badge = (score: number | null, extra = "", tip?: string, good?: num
 export const topbar = (crumbs: string[], home: string) =>
   `<header class="top"><a class="brand" href="${home}"><span class="logo"></span>LoopReview</a><span class="crumbs">${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</span></header>`;
 
-/** The colour of a point's status, the same in the Review tab and on its page: none while new, red while open, green once closed. */
-export const statusTone = (p: Pick<RoundPoint, "open" | "status">) => (!p.open ? "ok" : p.status === "new" ? "" : "bad");
+/** The colour of a remark's state, the same in the Review tab and on its page: none while new, amber while its reviewer or the user is to judge it, red when refused, green once closed. */
+export const statusTone = (r: Pick<Remark, "open" | "state">) =>
+  !r.open ? "ok" : r.state === "new" ? "" : r.state === "fixed" || r.state === "disputed" ? "warn" : "bad";
 
-/** A point's status as a tag in its colour. */
-export const statusTag = (p: Pick<RoundPoint, "open" | "status">) => `<span class="tag ${statusTone(p)}">${esc(p.status)}</span>`;
+/** A remark's state as a tag in its colour. */
+export const statusTag = (r: Pick<Remark, "open" | "state">) => `<span class="tag ${statusTone(r)}">${esc(STATE_LABEL[r.state])}</span>`;
