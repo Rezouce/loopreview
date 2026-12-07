@@ -25,15 +25,15 @@ when absent). At the minimum or above, a finding is minor. Its guide says what g
 With 10, every finding blocks. Rounds the owner runs on their own stop once no finding is below
 its minimum.
 
-**Acceptance**:
-LoopReview's own check, run before the criteria until the first detailed review, then once at the
-end of each series of rounds: whether the owner's acceptance criteria cover the
+**Verify**:
+LoopReview's own check that the change does what was asked (`lr brief --verify`), run before
+the criteria until the first detailed review, then once at the end of each series of rounds: whether the owner's acceptance criteria cover the
 intent, whether each acceptance criterion and invariant is proved by evidence that passes when it
 runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
 screenshots) as the proof that the change works. It does not judge the code. The detailed review
 (the criteria) waits until the user says it is fine.
-_Avoid_: intent criterion
-_Avoid_: axis, dimension, check
+_Avoid_: Acceptance (its former name: it reads like a step of the review), validate (the user
+validates), intent criterion, axis, dimension, check
 
 **Intent**:
 Why the change exists, the manifest's first section: the request as it was made, the problem it
@@ -60,13 +60,13 @@ _Avoid_: task
 
 **Acceptance criterion**:
 One checkable thing the user sees or can do once the change is done, written by the owner
-(`acceptance_criteria` in the manifest). Together they cover the intent; Acceptance names a
+(`acceptance_criteria` in the manifest). Together they cover the intent; verify names a
 missing one. Each needs evidence that proves it.
 _Avoid_: criterion alone (a review criterion), requirement
 
 **Invariant**:
 Behaviour that must still hold after the change, written by the owner. Each needs evidence, which
-may be a test that already exists: Acceptance judges it from that evidence's run, not by reading
+may be a test that already exists: Verify judges it from that evidence's run, not by reading
 the code.
 _Avoid_: constraint
 
@@ -74,12 +74,12 @@ _Avoid_: constraint
 A choice or a trade-off that shaped the change, declared by the owner with why: a gap the request
 left, a technical choice, something kept as is. One that **departs** from the intent (the request
 asked otherwise) is judged like a departure: when its reason is the requester's agreement,
-Acceptance needs its evidence (a link, their words); without it, the user confirms it.
+verify needs its evidence (a link, their words); without it, the user confirms it.
 _Avoid_: deviation, note
 
 **Evidence**:
 What proves that acceptance criteria or invariants hold, written by the owner: which ones it
-proves, how to run it, what one should see. Acceptance runs it; its run (passed, failed or not
+proves, how to run it, what one should see. Verify runs it; its run (passed, failed or not
 run, the output and screenshots) is the proof.
 _Avoid_: verification, proof (the run is the proof), check
 
@@ -115,19 +115,21 @@ _Avoid_: place, part
 
 **Round**:
 One evaluation of the branch in a sequence. Each next round answers every point the previous one
-left before the reviewers run again. The owner runs Acceptance's rounds on its own until it
+left before the reviewers run again. The owner runs verify's rounds on its own until it
 scores 10; the rounds of the detailed review wait for the user to ask, run the reviewers without
-Acceptance, and Acceptance runs once when their series ends.
+verify, and verify runs once when their series ends.
 
 **Analysis**:
-What the user asks for instead of a review when the owner must not touch the branch (one they
-only read): Acceptance runs once, and the owner fixes nothing until the user asks for a round.
+The manifest as the page shows it, on its **Analysis** tab: what was asked and how to see it is
+done, with verify's verdicts. Also what the user asks for instead of a review when the owner must
+not touch the branch (one they only read): verify runs once, and the owner fixes nothing until
+the user asks for a round.
 
 **Point**:
-What a round's list holds once its last reviewer has handed in: a finding, an Acceptance item
+What a round's list holds once its last reviewer has handed in: a finding, a verify item
 below 10, or an earlier point the owner answered in this round. Each has a plain **number**, its
-index in the list: the points of the agents that handed in first come first (Acceptance's before
-the first detailed review, the reviewers' when Acceptance runs after them); in each, the open points
+index in the list: the points of the agents that handed in first come first (verify's before
+the first detailed review, the reviewers' when verify runs after them); in each, the open points
 first (the reviewers' to fix before their minor ones), lowest score first, then those closed in
 this round.
 The user names points by number; lr keeps the finding's id to link the rounds, and a point's page
@@ -165,7 +167,7 @@ _Avoid_: slice, sub-PR
 
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
-**Request** (what was asked, where the change departs from it, and whether it works),
+**Analysis** (what was asked, where the change departs from it, and whether it works),
 **Review** (the round's points, each row linking to the point's page), plus **Split** once the
 head is split. Next to it, one static page per point (`findings/<n>.html`): its number, score,
 criterion, title and status, the problem, the fix, its extracts, and for an earlier point the

@@ -1,29 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CRITERIA, ACCEPTANCE_CRITERION, type Agent, type AgentResult, type Evaluation, type Extract, type FindingSnapshot, type OwnerResponse, type ResponseVerdict } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, VERIFY_CRITERION, type Agent, type AgentResult, type Evaluation, type Extract, type FindingSnapshot, type OwnerResponse, type ResponseVerdict } from "../src/core/model.ts";
 import { contestations, openPoints, roundPoints, rulingsOf, sortPoints } from "../src/core/rounds.ts";
 import { extractHTML, FOLD_LINES, pointPageHTML } from "../src/core/point-page.ts";
 import { statusTone } from "../src/core/html.ts";
 import { pointsTable } from "../src/cli/main.ts";
 
 const at = (line: number, note = "Here.", commit = "b".repeat(40)): Extract => ({ path: "src/a.ts", lineStart: line, lineEnd: line, side: "head", role: "problem", note, commit, lines: [{ t: "+", o: null, n: line, text: `line ${line}` }] });
-const snapshot = (id: string, criterion = "bugs", score = 4): FindingSnapshot => ({ id, evaluation: 1, criterion, score, title: `Point ${id}`, detail: "", fix: "", locations: criterion === "acceptance" ? [] : [at(4)] });
+const snapshot = (id: string, criterion = "bugs", score = 4): FindingSnapshot => ({ id, evaluation: 1, criterion, score, title: `Point ${id}`, detail: "", fix: "", locations: criterion === "verify" ? [] : [at(4)] });
 const answer = (point: FindingSnapshot, status: OwnerResponse["status"]): OwnerResponse => ({ finding: point.id, status, text: "Answer.", point, reason: "finding", locations: [] });
 const agent = (criteria: string[], result: Partial<AgentResult>): Agent => ({ id: `a${criteria[0]}`, runner: "claude", model: null, criteria, status: "done", submittedAt: null, result: { summary: [], findings: [], context: [], verdicts: [], ...result } });
 /** Round 2 of a branch, which answers round 1. */
 const round2 = (over: Partial<Evaluation>): Evaluation =>
-  ({ id: 2, previous: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", criteria: [ACCEPTANCE_CRITERION, ...DEFAULT_CRITERIA], agents: [], ...over }) as Evaluation;
+  ({ id: 2, previous: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", criteria: [VERIFY_CRITERION, ...DEFAULT_CRITERIA], agents: [], ...over }) as Evaluation;
 const verdict = (finding: string, v: ResponseVerdict["verdict"], over: Partial<ResponseVerdict> = {}): ResponseVerdict => ({ finding, criterion: "bugs", verdict: v, note: `Verdict on ${finding}.`, ...over });
 const rows = (e: Evaluation) => roundPoints(e)!.map((p) => [p.number, p.id, p.status, p.open]);
 
 describe("the points of a round", () => {
-  it("list once an Acceptance item the user accepted that Acceptance raises again, as a new point", () => {
-    const accepted = { evaluation: 1, response: answer(snapshot("coverage:intent", "acceptance", 6), "disputed"), byUser: true };
-    const low = agent(["acceptance"], { context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Still missing." }] });
+  it("list once a verify item the user accepted that verify raises again, as a new point", () => {
+    const accepted = { evaluation: 1, response: answer(snapshot("coverage:intent", "verify", 6), "disputed"), byUser: true };
+    const low = agent(["verify"], { context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Still missing." }] });
     expect(rows(round2({ agents: [low], settled: [accepted] }))).toEqual([[1, "coverage:intent", "new", true]]);
-    // Acceptance scores it 10: it is the user's accepted contestation, closed.
-    expect(rows(round2({ agents: [agent(["acceptance"], {})], settled: [accepted] }))).toEqual([[1, "coverage:intent", "accepted by the user", false]]);
+    // Verify scores it 10: it is the user's accepted contestation, closed.
+    expect(rows(round2({ agents: [agent(["verify"], {})], settled: [accepted] }))).toEqual([[1, "coverage:intent", "accepted by the user", false]]);
     // The round after lists it no more: it was closed in the round before.
-    expect(rows(round2({ id: 3, previous: 2, agents: [agent(["acceptance"], {})], settled: [accepted] }))).toEqual([]);
+    expect(rows(round2({ id: 3, previous: 2, agents: [agent(["verify"], {})], settled: [accepted] }))).toEqual([]);
   });
 
   it("keep open a contestation no reviewer judged, and give another fix the statuses of a contestation", () => {
@@ -62,17 +62,17 @@ describe("the points of a round", () => {
 });
 
 describe("the sorting of a round's points", () => {
-  it("numbers first the points of the agents that handed in first, and sets Acceptance's apart from the reviewers' to fix and minor", () => {
-    const low = agent(["acceptance"], { context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Missing." }] });
+  it("numbers first the points of the agents that handed in first, and sets verify's apart from the reviewers' to fix and minor", () => {
+    const low = agent(["verify"], { context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Missing." }] });
     const bugs = agent(["bugs"], { findings: [{ criterion: "bugs", score: 2, title: "Bad", detail: "", fix: "", locations: [at(4)] }, { criterion: "bugs", score: 9, title: "Name", detail: "", fix: "", locations: [at(5)] }] });
     const e = round2({ agents: [low, bugs], previous: undefined });
     const list = roundPoints(e)!;
-    // Acceptance ran first: its point keeps number 1, though the reviewers' worst point scores lower.
-    expect(list.map((p) => [p.number, p.criterion, p.score])).toEqual([[1, "acceptance", 6], [2, "bugs", 2], [3, "bugs", 9]]);
-    // Acceptance ran after the reviewers, at the end of a series: the reviewers' points keep their numbers.
-    expect(roundPoints(round2({ agents: [bugs, low], previous: undefined }))!.map((p) => [p.number, p.criterion])).toEqual([[1, "bugs"], [2, "bugs"], [3, "acceptance"]]);
+    // Verify ran first: its point keeps number 1, though the reviewers' worst point scores lower.
+    expect(list.map((p) => [p.number, p.criterion, p.score])).toEqual([[1, "verify", 6], [2, "bugs", 2], [3, "bugs", 9]]);
+    // Verify ran after the reviewers, at the end of a series: the reviewers' points keep their numbers.
+    expect(roundPoints(round2({ agents: [bugs, low], previous: undefined }))!.map((p) => [p.number, p.criterion])).toEqual([[1, "bugs"], [2, "bugs"], [3, "verify"]]);
     const sorted = sortPoints(e, list);
-    expect(Object.fromEntries(Object.entries(sorted).map(([k, v]) => [k, v.map((p) => p.number)]))).toEqual({ acceptance: [1], toFix: [2], minor: [3], closed: [] });
+    expect(Object.fromEntries(Object.entries(sorted).map(([k, v]) => [k, v.map((p) => p.number)]))).toEqual({ verify: [1], toFix: [2], minor: [3], closed: [] });
   });
 
   it("numbers the reviewers' points to fix before their minor ones, whatever their scores", () => {
@@ -82,9 +82,9 @@ describe("the sorting of a round's points", () => {
     expect(roundPoints(round2({ agents: [bugs, security], previous: undefined }))!.map((p) => [p.number, p.criterion, p.score])).toEqual([[1, "security", 9], [2, "bugs", 8]]);
   });
 
-  it("offers in a round of Acceptance alone only Acceptance's contestations to settle", () => {
-    const responses = [answer(snapshot("1.a1.1"), "disputed"), answer(snapshot("coverage:intent", "acceptance", 6), "disputed")];
-    const low = agent(["acceptance"], { context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Still missing." }] });
+  it("offers in a round of verify alone only verify's contestations to settle", () => {
+    const responses = [answer(snapshot("1.a1.1"), "disputed"), answer(snapshot("coverage:intent", "verify", 6), "disputed")];
+    const low = agent(["verify"], { context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Still missing." }] });
     const alone = round2({ agents: [low], responses });
     expect(contestations(alone, roundPoints(alone)!).map((p) => p.id)).toEqual(["coverage:intent"]);
     const reviewed = round2({ agents: [low, agent(["bugs"], {})], responses });
@@ -103,10 +103,10 @@ describe("a point's status colour", () => {
 });
 
 describe("a point's page", () => {
-  it("sends to the Request tab for a point of Acceptance, which has no code", () => {
-    const e = round2({ agents: [agent(["acceptance"], { context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Missing." }] })] });
+  it("sends to the Analysis tab for a point of verify, which has no code", () => {
+    const e = round2({ agents: [agent(["verify"], { context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Missing." }] })] });
     const page = pointPageHTML(roundPoints(e)![0]!, { project: "p", evaluation: e, count: 1, css: "", icon: "" });
-    expect(page).toContain("On the request: the Request tab of the");
+    expect(page).toContain("On the request: the Analysis tab of the");
     expect(page).not.toContain("Before: where the point was");
   });
 

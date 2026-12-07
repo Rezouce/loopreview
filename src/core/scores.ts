@@ -1,6 +1,6 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { findingId, ACCEPTANCE, DEFAULT_MINIMUM, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type VerdictRef, type EvidenceRun, type Manifest } from "./model.ts";
+import { findingId, VERIFY, DEFAULT_MINIMUM, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type VerdictRef, type EvidenceRun, type Manifest } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
 export const MAX_SCORE = 10;
@@ -59,12 +59,12 @@ export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
 /** The lowest of the scores given to something, null when nobody scored it yet. */
 export const lowestScore = (list: { score: number }[]): number | null => (list.length ? Math.min(...list.map((x) => x.score)) : null);
 
-/** Acceptance's agents, and the reviewers of the other criteria (the detailed review). */
-export const acceptanceAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(ACCEPTANCE));
+/** Verify's agents, and the reviewers of the other criteria (the detailed review). */
+export const verifyAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(VERIFY));
 
-/** Acceptance's run of each evidence item: its own, or the one carried from the previous round on the same commit. */
-export const acceptanceRuns = (e: Evaluation): Map<string, EvidenceRun> =>
-  new Map([...(e.carried ?? []), ...acceptanceAgents(e).flatMap((a) => a.result?.runs ?? [])].map((r) => [r.evidence, r] as const));
+/** Verify's run of each evidence item: its own, or the one carried from the previous round on the same commit. */
+export const verifyRuns = (e: Evaluation): Map<string, EvidenceRun> =>
+  new Map([...(e.carried ?? []), ...verifyAgents(e).flatMap((a) => a.result?.runs ?? [])].map((r) => [r.evidence, r] as const));
 
 /**
  * Whether an acceptance criterion or an invariant holds, from the runs of its evidence: failed as
@@ -75,24 +75,24 @@ export function proofOf(m: Manifest, id: string, runs: ReadonlyMap<string, Pick<
   return results.includes("fail") ? "fail" : results.includes("pass") ? "pass" : results.includes("not_run") ? "not_run" : "waiting";
 }
 
-/** The departing decisions Acceptance left to the user: their reason rests on an agreement it could not check. */
-export const unconfirmed = (e: Evaluation): Set<string> => new Set(acceptanceAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
-export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(ACCEPTANCE));
+/** The departing decisions verify left to the user: their reason rests on an agreement it could not check. */
+export const unconfirmed = (e: Evaluation): Set<string> => new Set(verifyAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
+export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(VERIFY));
 
 /**
- * The evaluation as its Acceptance is shown: with its own Acceptance when it has one, else with
- * the latest one of the earlier rounds (a detailed review round runs no Acceptance). `from` is the
- * evaluation that Acceptance ran in, null when it is this one or none ran yet.
+ * The evaluation as its verify is shown: with its own verify when it has one, else with
+ * the latest one of the earlier rounds (a detailed review round runs no verify). `from` is the
+ * evaluation that verify ran in, null when it is this one or none ran yet.
  */
-export function shownAcceptance(e: Evaluation): { e: Evaluation; from: number | null } {
-  const prior = e.priorAcceptance;
-  if (acceptanceAgents(e).length || !prior) return { e, from: null };
+export function shownVerify(e: Evaluation): { e: Evaluation; from: number | null } {
+  const prior = e.priorVerify;
+  if (verifyAgents(e).length || !prior) return { e, from: null };
   return { e: { ...e, agents: [...prior.agents, ...e.agents], carried: [...(prior.carried ?? []), ...(e.carried ?? [])] }, from: prior.from };
 }
 
-/** Where Acceptance is: not run, at work, or done. */
-export function acceptanceStatus(e: Evaluation): "none" | "running" | "done" {
-  const a = acceptanceAgents(e);
+/** Where verify is: not run, at work, or done. */
+export function verifyStatus(e: Evaluation): "none" | "running" | "done" {
+  const a = verifyAgents(e);
   return !a.length ? "none" : a.every((x) => x.status === "done") ? "done" : "running";
 }
 

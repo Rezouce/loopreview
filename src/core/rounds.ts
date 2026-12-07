@@ -2,13 +2,13 @@
 // and how the owner's manifest answers it. Pure: Evals finds the previous round and stores what
 // this resolves.
 
-import { ACCEPTANCE, LrError, type Evaluation, type EvaluationSpec, type Extract, type FindingSnapshot, type Manifest, type OwnerResponse, type PointStatus, type RoundPoint, type Rulings, type SettledPoint, type VerdictRef } from "./model.ts";
+import { VERIFY, LrError, type Evaluation, type EvaluationSpec, type Extract, type FindingSnapshot, type Manifest, type OwnerResponse, type PointStatus, type RoundPoint, type Rulings, type SettledPoint, type VerdictRef } from "./model.ts";
 import { contextItems } from "./manifest.ts";
 import { readAt, whereText, type CodeSource } from "./extracts.ts";
-import { acceptanceAgents, blocks, findings, minimumOf, reviewers, verdicts } from "./scores.ts";
+import { verifyAgents, blocks, findings, minimumOf, reviewers, verdicts } from "./scores.ts";
 
-/** Where a point is, as lr show and the prompts write it: an Acceptance point is on the request. */
-export const pointWhere = (p: Pick<FindingSnapshot, "locations" | "criterion">) => whereText(p.locations, p.criterion === ACCEPTANCE);
+/** Where a point is, as lr show and the prompts write it: a verify point is on the request. */
+export const pointWhere = (p: Pick<FindingSnapshot, "locations" | "criterion">) => whereText(p.locations, p.criterion === VERIFY);
 
 export const pointLine = (p: FindingSnapshot) => `${p.id} [${p.criterion} ${p.score}/10] ${p.title} (${pointWhere(p)})`;
 
@@ -26,12 +26,12 @@ export type Round = Pick<EvaluationSpec, "previous" | "responses" | "settled">;
 /** A target branch's name, however it was spelled: main, refs/heads/main and origin/main are one target. */
 export const branchName = (base: string) => base.trim().replace(/^refs\/heads\//, "").replace(/^(refs\/remotes\/)?origin\//, "");
 
-/** Acceptance's items below 10: each is a point, named by its item. */
-function acceptancePoints(e: Evaluation): FindingSnapshot[] {
+/** Verify's items below 10: each is a point, named by its item. */
+function verifyPoints(e: Evaluation): FindingSnapshot[] {
   const titles = new Map((e.manifest ? contextItems(e.manifest) : []).map((x) => [x.item, x.title] as const));
-  return acceptanceAgents(e)
-    .flatMap((a) => (a.result?.context ?? []).filter((c) => c.criterion === ACCEPTANCE && c.score < 10))
-    .map((c) => ({ id: c.item, evaluation: e.id, criterion: ACCEPTANCE, score: c.score, title: titles.get(c.item) ?? c.item, detail: c.note, fix: "", locations: [] }));
+  return verifyAgents(e)
+    .flatMap((a) => (a.result?.context ?? []).filter((c) => c.criterion === VERIFY && c.score < 10))
+    .map((c) => ({ id: c.item, evaluation: e.id, criterion: VERIFY, score: c.score, title: titles.get(c.item) ?? c.item, detail: c.note, fix: "", locations: [] }));
 }
 
 /** Whether a response contests the point: it disputes it, or fixes it another way than proposed. */
@@ -45,7 +45,7 @@ export const refuses = (v: Pick<VerdictRef, "verdict">) => v.verdict === "disagr
 
 /**
  * Whether the reviewers could judge the round's responses to their points: only when one of them
- * handed in, which none does in a round of Acceptance's own loop, nor in one that ran Acceptance
+ * handed in, which none does in a round of verify's own loop, nor in one that ran verify
  * alone. A round whose reviewers ran judges them, even one whose policy dropped a point's
  * criterion: no later round could judge that one either.
  */
@@ -56,15 +56,15 @@ const contested = (vs: VerdictRef[]): PointStatus =>
 
 /**
  * Where an owner's response leaves its point, by the reviewers' verdicts (the user rules on it in
- * the next round). Acceptance scores its items again each round: its own score says whether a
- * point it made still holds. A response given in a round no reviewer ran in (Acceptance's own loop,
- * a round of Acceptance alone) stays open, for the next round's reviewers to judge. A fix the
+ * the next round). Verify scores its items again each round: its own score says whether a
+ * point it made still holds. A response given in a round no reviewer ran in (verify's own loop,
+ * a round of verify alone) stays open, for the next round's reviewers to judge. A fix the
  * reviewers did not accept stays open; so does a contestation they did not all accept.
  */
 function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean, judging: boolean): { status: PointStatus; open: boolean } {
   const contestation = contests(r);
   const open =
-    r.point.criterion === ACCEPTANCE
+    r.point.criterion === VERIFY
       ? stillLow
       : !judging || (contestation ? !(vs.length && !vs.some(refuses)) : vs.some(refuses));
   if (contestation) return { open, status: open ? contested(vs) : "contestation accepted" };
@@ -73,8 +73,8 @@ function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean, judging
 
 /**
  * The points of a round, numbered, once every reviewer handed in (null before): its findings and
- * Acceptance's items below 10, the earlier points the owner answered in it, and the contestations
- * the user accepted for it. Acceptance's points come first, then the reviewers': in each, the open
+ * Verify's items below 10, the earlier points the owner answered in it, and the contestations
+ * the user accepted for it. Verify's points come first, then the reviewers': in each, the open
  * points (the reviewers' to fix before their minor ones), then those closed in this round, each
  * lowest score first. A point's number is its index in that list. `previous` gives the numbers of
  * the round before.
@@ -83,7 +83,7 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
   if (!e.agents.length || e.agents.some((a) => a.status !== "done")) return null;
   const judged = verdicts(e);
   const responses = e.responses ?? [];
-  const low = new Map(acceptancePoints(e).map((p) => [p.id, p] as const));
+  const low = new Map(verifyPoints(e).map((p) => [p.id, p] as const));
   type Row = Omit<RoundPoint, "number" | "previous" | "minimum">;
   const rows: Row[] = findings(e).map((f) => ({ id: f.id, criterion: f.criterion, score: f.score, title: f.title, detail: f.detail, fix: f.fix, status: "new", open: true, locations: f.locations }));
   for (const p of low.values()) if (!responses.some((r) => r.finding === p.id)) rows.push({ ...p, status: "new", open: true });
@@ -94,18 +94,18 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
     rows.push({ id: r.finding, criterion: p.criterion, score: now?.score ?? p.score, title: p.title, detail: now?.detail ?? p.detail, fix: p.fix, ...answered(r, vs, !!now, judgedIn(e)), locations: p.locations, response: r, verdicts: vs });
   }
   for (const s of e.settled ?? []) {
-    // Acceptance scores its items again: one it raised again in this round is a new point, listed once.
+    // Verify scores its items again: one it raised again in this round is a new point, listed once.
     if (!s.byUser || s.evaluation !== e.previous || rows.some((p) => p.id === s.response.point.id)) continue;
     const p = s.response.point;
     rows.push({ id: p.id, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: p.fix, status: "accepted by the user", open: false, locations: p.locations, response: s.response, verdicts: [] });
   }
   const before = new Map((previous ?? []).map((p) => [p.id, p.number] as const));
   // The points of the wave that handed in first come first, so that they keep the numbers the user
-  // saw when the next wave joins the round: Acceptance's before the first detailed review, the
-  // reviewers' when Acceptance runs after them, at the end of a series. Agents are listed in the
+  // saw when the next wave joins the round: Verify's before the first detailed review, the
+  // reviewers' when verify runs after them, at the end of a series. Agents are listed in the
   // order they were added. The reviewers' points to fix come before their minor ones.
-  const acceptanceFirst = e.agents.findIndex((a) => a.criteria.includes(ACCEPTANCE)) <= Math.max(0, e.agents.findIndex((a) => !a.criteria.includes(ACCEPTANCE)));
-  const rank = (p: Row) => [Number((p.criterion === ACCEPTANCE) !== acceptanceFirst), Number(!p.open), Number(!blocks(e, p)), p.score];
+  const verifyFirst = e.agents.findIndex((a) => a.criteria.includes(VERIFY)) <= Math.max(0, e.agents.findIndex((a) => !a.criteria.includes(VERIFY)));
+  const rank = (p: Row) => [Number((p.criterion === VERIFY) !== verifyFirst), Number(!p.open), Number(!blocks(e, p)), p.score];
   const ordered = [...rows].sort((a, b) => {
     const [x, y] = [rank(a), rank(b)];
     return x.reduce((d, v, i) => d || v - y[i]!, 0);
@@ -120,11 +120,11 @@ const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "fi
 /**
  * The contestations of a round, which the user may settle by number in the next one: the points
  * answered by a dispute or another fix, whether the reviewers agreed or not, but those the user
- * already accepted. A round of Acceptance alone offers only Acceptance's: the reviewers' have not
+ * already accepted. A round of verify alone offers only verify's: the reviewers' have not
  * been judged, and their numbers change once they are.
  */
 export const contestations = (e: Evaluation, list: RoundPoint[]) =>
-  list.filter((p) => isContestation(p) && p.status !== "accepted by the user" && (p.criterion === ACCEPTANCE || judgedIn(e)));
+  list.filter((p) => isContestation(p) && p.status !== "accepted by the user" && (p.criterion === VERIFY || judgedIn(e)));
 
 /** The user's rulings on the previous round's contestations, by number, as the points' ids. */
 export function rulingsOf(prev: Evaluation, list: RoundPoint[], m: Pick<Manifest, "declined" | "accepted">): Rulings {
@@ -160,7 +160,7 @@ export function openPoints(prev: Evaluation, rulings: Rulings = NO_RULINGS, list
         locations: stillAt(p),
       };
       // An answer no reviewer could judge keeps its reason and objection: a refused contestation must still be fixed.
-      const unjudged = !!p.response && p.criterion !== ACCEPTANCE && !judgedIn(prev);
+      const unjudged = !!p.response && p.criterion !== VERIFY && !judgedIn(prev);
       const against = unjudged ? p.response!.objection : objection((p.verdicts ?? []).filter(refuses));
       const reason = rulings.declined.includes(p.id) || (unjudged && p.response!.reason === "declined") ? "declined" : unjudged ? "unjudged" : (REASON[p.status] ?? "disagreed");
       return { point, reason, ...(against ? { objection: against } : {}) };
@@ -172,7 +172,7 @@ const MISSING_HINT: Record<OwnerResponse["reason"], string> = {
   not_fixed: ": the reviewers judged its fix insufficient",
   disagreed: ": the reviewers did not agree with your dispute, answer their reason or fix it",
   declined: ": the user refused its contestation, fix it",
-  unjudged: ": it was answered in a round no reviewer ran in, such as one of Acceptance's own loop, so give your response again",
+  unjudged: ": it was answered in a round no reviewer ran in, such as one of verify's own loop, so give your response again",
 };
 
 /** What the manifest gets wrong in answering the open points: one line each, none when it answers them all. */
@@ -241,11 +241,11 @@ ${[...answers, ...issues].map((i) => `- ${i}`).join("\n")}`);
   return { previous: prev.id, responses, settled: settledAfter(prev, list, rulings) };
 }
 
-/** A round's points as the Review tab and lr show sort them: Acceptance's open points apart, the reviewers' open points to fix (below their criterion's minimum) and minor, and those closed in the round. */
+/** A round's points as the Review tab and lr show sort them: Verify's open points apart, the reviewers' open points to fix (below their criterion's minimum) and minor, and those closed in the round. */
 export function sortPoints(e: Pick<Evaluation, "criteria">, list: RoundPoint[]) {
-  const open = list.filter((p) => p.open && p.criterion !== ACCEPTANCE);
+  const open = list.filter((p) => p.open && p.criterion !== VERIFY);
   return {
-    acceptance: list.filter((p) => p.open && p.criterion === ACCEPTANCE),
+    verify: list.filter((p) => p.open && p.criterion === VERIFY),
     toFix: open.filter((p) => blocks(e, p)),
     minor: open.filter((p) => !blocks(e, p)),
     closed: list.filter((p) => !p.open),

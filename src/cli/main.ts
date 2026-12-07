@@ -6,11 +6,11 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { branchName, contestations, isContestation, pointWhere, refuses, sortPoints } from "../core/rounds.ts";
-import { EFFORTS, ACCEPTANCE, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type RoundPoint, type RunnerId } from "../core/model.ts";
+import { EFFORTS, VERIFY, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type RoundPoint, type RunnerId } from "../core/model.ts";
 import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, acceptanceStatus, overall, reviewers, shownAcceptance, summarize } from "../core/scores.ts";
-import { acceptanceItems } from "../core/manifest.ts";
+import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, verifyStatus, overall, reviewers, shownVerify, summarize } from "../core/scores.ts";
+import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
@@ -34,15 +34,15 @@ export interface Io {
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
 
-  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--acceptance-loop] [--json]
+  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--verify-loop] [--json]
       Prepares an evaluation of H (the current branch) against B (the default branch) and writes
       its page, an HTML file to open in a browser: the intent, the acceptance criteria, the
-      invariants, the decisions and the evidence. Then run Acceptance, which runs the evidence,
-      checks the criteria and invariants and judges the decisions (lr brief --acceptance). In a review, before
+      invariants, the decisions and the evidence. Then run verify, which runs the evidence,
+      checks the criteria and invariants and judges the decisions (lr brief --verify). In a review, before
       the detailed review, iterate on it alone until it scores 10; in an analysis, run it once and
       fix nothing. Once the user says it is fine, ask which of the criteria to evaluate and with
       which agents. It prints the criteria (see lr criteria). Once the branch had a detailed
-      review, a round runs its reviewers without Acceptance, and Acceptance runs once when a
+      review, a round runs its reviewers without verify, and verify runs once when a
       series of rounds ends.
         --manifest     required: why the change exists, how to know it is done, what it must
                        not break, the choices that shaped it and what proves it works, as JSON
@@ -50,19 +50,19 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
         --intent       a short text kept with the evaluation, for lr list --json and the
                        reviewers' prompts; the page and lr show keep the manifest's request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
-        --acceptance-loop  a round of Acceptance's own loop after a detailed review, when
-                       Acceptance ended a series below 10: Acceptance alone, no earlier result shown
+        --verify-loop  a round of verify's own loop after a detailed review, when
+                       verify ended a series below 10: verify alone, no earlier result shown
         --fresh        a new round 1, a fresh start that does not answer the previous round:
                        only when the user asks for one
 
-  lr brief [<id>] [--acceptance | --agent SPEC …] [--json]
+  lr brief [<id>] [--verify | --agent SPEC …] [--json]
       Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
       checkout of the head and a prompt each. Launch one new subagent per reviewer, on its model
       and reasoning level, and give it only: Read <its prompt> and do what it says.
-      Acceptance runs alone (--acceptance, or --agent SPEC=acceptance): first, until the branch had a
+      Verify runs alone (--verify, or --agent SPEC=verify): first, until the branch had a
       detailed review, and the other criteria once it has; then the rounds run the other criteria
       without it, and it runs once, after them, when a series of rounds ends.
-        --acceptance   Acceptance, with the user's default agent (lr config acceptance)
+        --verify       verify, with the user's default agent (lr config verify)
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
@@ -78,12 +78,12 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
   lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
                               repository's), one Markdown file each, to edit, remove or add to.
                               The base branch's folder wins over yours; with neither, LoopReview's apply.
-  lr config [acceptance SPEC | acceptance --unset]
-                              The user's settings: the agent that runs Acceptance when the
+  lr config [verify SPEC | verify --unset]
+                              The user's settings: the agent that runs verify when the
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: Acceptance with the decisions, the coverage,
+  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: Verify with the decisions, the coverage,
                               the criteria, the invariants and each evidence run, then the review: the
                               points to fix, worst first, each with its number, status, id and fix, the
                               minor ones, the points closed in this round, and the contestations the
@@ -126,7 +126,7 @@ const CHANGE_OPTIONS = {
   manifest: { type: "string" },
   "worktree-criteria": { type: "boolean" },
   fresh: { type: "boolean" },
-  "acceptance-loop": { type: "boolean" },
+  "verify-loop": { type: "boolean" },
 } as const;
 
 /** Criterion ids; whether the evaluation has them is checked when the agents are set. */
@@ -180,13 +180,13 @@ function policyCommit(root: string, base: string): string {
   return (head && g.pickBase(root, ref, head)?.tip) || ref;
 }
 
-function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean; fresh?: boolean; "acceptance-loop"?: boolean }): Evaluation {
+function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean; fresh?: boolean; "verify-loop"?: boolean }): Evaluation {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
   // The policy comes from the base commit the diff starts from, unless the user asks for the working tree's.
   const criteria = values["worktree-criteria"] ? loadCriteria(evals.root, home(io)).criteria : (tip: string) => loadCriteria(evals.root, home(io), tip, base).criteria;
-  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), fresh: values.fresh, acceptanceLoop: values["acceptance-loop"], ...readManifest(io, values.manifest) });
+  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), fresh: values.fresh, verifyLoop: values["verify-loop"], ...readManifest(io, values.manifest) });
 }
 
 const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);
@@ -246,7 +246,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
         departs.map((d) => `- **${d.what}**: ${d.why}${d.agreed ? `\n  Agreed: ${d.agreed}` : ""}`).join("\n"),
     );
   }
-  const runs = acceptanceRuns(shownAcceptance(e).e);
+  const runs = verifyRuns(shownVerify(e).e);
   const MARK = { pass: "✅", fail: "❌", not_run: "⏸️", waiting: "⏳" } as const;
   const mark = (id: string) => MARK[proofOf(m, id, runs)];
   out.push("### Acceptance criteria\n\n" + m.acceptance_criteria.map((c) => `- ${mark(c.id)} ${c.what}`).join("\n"));
@@ -256,7 +256,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
   return out.join("\n\n") + "\n";
 }
 
-/** How lr show names each kind of Acceptance item. */
+/** How lr show names each kind of verify item. */
 const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
 /** lr show and lr prepare name the last round that had a detailed review by the command that shows it, which ends with its reviewers. */
@@ -277,23 +277,23 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, re
     if (said) out(`        ${said}\n`);
     else if (p.fix) out(`        → ${p.fix}\n`);
   };
-  const { e: shown, from } = shownAcceptance(e);
-  const acceptance = acceptanceStatus(shown);
-  const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
-  if (hasAcceptance) {
-    if (acceptance === "none") out(`\nAcceptance: not run yet. Run it first: ${lrLine("brief", again, "--acceptance")} (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
-    else if (acceptance === "running") out("\nAcceptance: at work.\n");
+  const { e: shown, from } = shownVerify(e);
+  const verify = verifyStatus(shown);
+  const hasVerify = e.criteria.some((c) => c.id === VERIFY);
+  if (hasVerify) {
+    if (verify === "none") out(`\nVerify: not run yet. Run it first: ${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify).\n`);
+    else if (verify === "running") out("\nVerify: at work.\n");
     else {
-      const s = overall(shown)[ACCEPTANCE];
-      const summary = criterionSummary(shown, ACCEPTANCE);
-      const earlier = from ? ` (from evaluation #${from}: this round has not run Acceptance; its points below need no answer)` : "";
-      out(`\nAcceptance: ${s ?? "–"}/10${earlier}${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
-      const runs = acceptanceRuns(shown);
+      const s = overall(shown)[VERIFY];
+      const summary = criterionSummary(shown, VERIFY);
+      const earlier = from ? ` (from evaluation #${from}: this round has not run verify; its points below need no answer)` : "";
+      out(`\nVerify: ${s ?? "–"}/10${earlier}${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      const runs = verifyRuns(shown);
       const toConfirm = unconfirmed(shown);
       const notes = contextNotes(shown);
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
-      for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
-        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
+      for (const t of e.manifest ? verifyItems(e.manifest) : []) {
+        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === VERIFY);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
         const kind = itemKind(t.item);
         const id = t.item.slice(kind.length + 1);
@@ -310,7 +310,7 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, re
           out(`${bar(low)}/10  ${named}${ran}\n`);
           continue;
         }
-        // An earlier round's Acceptance shows its notes, but its items are no points of this round.
+        // An earlier round's verify shows its notes, but its items are no points of this round.
         const point = numbered.get(t.item);
         const ref = from ? "" : ` [${[point && `point ${point.number}`, t.item, point && point.status !== "new" && point.status].filter(Boolean).join(", ")}]`;
         out(`${bar(low)}/10  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
@@ -319,19 +319,19 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, re
   }
   if (!reviewers(e).length) {
     // The reviewers' points the owner answered wait for a detailed review: each is answered again.
-    const waiting = (points ?? []).filter((p) => p.open && p.criterion !== ACCEPTANCE);
+    const waiting = (points ?? []).filter((p) => p.open && p.criterion !== VERIFY);
     if (waiting.length) {
       out("\nWaiting for a reviewer's verdict (answer each one again in the next round):\n");
       for (const p of waiting) pointLine(p);
     }
     out(
-      e.acceptanceLoop
-        ? "\nNo detailed review in this round: it is one of Acceptance's own loop, which runs Acceptance alone. Once the loop stops, show the result; the next round of the detailed review runs the reviewers of the last round that had them.\n"
+      e.verifyLoop
+        ? "\nNo detailed review in this round: it is one of verify's own loop, which runs verify alone. Once the loop stops, show the result; the next round of the detailed review runs the reviewers of the last round that had them.\n"
         : e.reviewedBefore
-        ? `\nNo detailed review in this round yet: the branch had one, so run the reviewers of the last round that had them, as they were (${reviewed} ends with them: leave Acceptance's out).\n`
-        : !hasAcceptance || acceptance === "done"
-        ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects); in an analysis, stop here. Once the user says Acceptance is fine, ask which criteria and agents to run, then lr brief.\n"
-        : "\nNo detailed review yet: it comes after Acceptance.\n",
+        ? `\nNo detailed review in this round yet: the branch had one, so run the reviewers of the last round that had them, as they were (${reviewed} ends with them: leave verify's out).\n`
+        : !hasVerify || verify === "done"
+        ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of verify alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute verify rejects); in an analysis, stop here. Once the user says verify is fine, ask which criteria and agents to run, then lr brief.\n"
+        : "\nNo detailed review yet: it comes after verify.\n",
     );
   } else if (!points) out("\nReview: the reviewers are at work.\n");
   else {
@@ -339,7 +339,7 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, re
     const open = [...toFix, ...minor];
     const contested = open.filter(isContestation);
     out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
-    const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
+    const asked = e.criteria.filter((c) => c.id !== VERIFY && reviewers(e).some((a) => a.criteria.includes(c.id)));
     out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
     for (const c of asked) {
       const s = scores[c.id];
@@ -395,31 +395,31 @@ function naming(evals: Evals, e: Evaluation, branch: string | null): string {
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
 
-/** What lr prepare tells the owner to do next: in Acceptance's loop before the first detailed review, in a round of the detailed review, or in a round of Acceptance's own loop after one. */
+/** What lr prepare tells the owner to do next: in verify's loop before the first detailed review, in a round of the detailed review, or in a round of verify's own loop after one. */
 function nextSteps(evals: Evals, e: Evaluation, again: string, branch: string | null): string {
-  const send = "\nSend the user the page's link with a short summary (do not display the page inline; in Acceptance's loop, send it at its first round and when it stops, not between its rounds).";
-  const criteria = e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("");
+  const send = "\nSend the user the page's link with a short summary (do not display the page inline; in verify's loop, send it at its first round and when it stops, not between its rounds).";
+  const criteria = e.criteria.filter((c) => c.id !== VERIFY).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("");
   const brief = `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`;
   if (!e.reviewedBefore)
     return (
-      `${send} Then run Acceptance, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute Acceptance rejects; in an analysis, run it once and fix nothing:\n${acceptanceLines(again)}` +
-      `\nOnce the user says Acceptance is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n${criteria}${brief}`
+      `${send} Then run verify, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute verify rejects; in an analysis, run it once and fix nothing:\n${verifyLines(again)}` +
+      `\nOnce the user says verify is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n${criteria}${brief}`
     );
   const show = showReviewed(evals, e, branch);
-  if (e.acceptanceLoop)
+  if (e.verifyLoop)
     return (
-      `${send} This round is one of Acceptance's own loop: run Acceptance alone, with the same agent:\n${acceptanceLines(again)}` +
-      `Iterate until it is back to 10 or its loop stops (step 3 of the skill), each round prepared with lr prepare --acceptance-loop, then show the result. The next round of the detailed review, prepared without --acceptance-loop, runs the reviewers of the last round that had them (${show} ends with them).\n`
+      `${send} This round is one of verify's own loop: run verify alone, with the same agent:\n${verifyLines(again)}` +
+      `Iterate until it is back to 10 or its loop stops (step 3 of the skill), each round prepared with lr prepare --verify-loop, then show the result. The next round of the detailed review, prepared without --verify-loop, runs the reviewers of the last round that had them (${show} ends with them).\n`
     );
   return (
-    `${send} The branch had a detailed review, so this round runs its reviewers without Acceptance: the reviewers of the last round that had them, as they were (${show} ends with them: leave Acceptance's out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n${criteria}${brief}` +
-    `\nWhen the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run Acceptance once on its last round, after its reviewers:\n${acceptanceLines(again)}Below 10, its own loop takes over: prepare each of its rounds with lr prepare --acceptance-loop.\n`
+    `${send} The branch had a detailed review, so this round runs its reviewers without verify: the reviewers of the last round that had them, as they were (${show} ends with them: leave verify's out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n${criteria}${brief}` +
+    `\nWhen the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run verify once on its last round, after its reviewers:\n${verifyLines(again)}Below 10, its own loop takes over: prepare each of its rounds with lr prepare --verify-loop.\n`
   );
 }
 
-/** The two ways to brief Acceptance, as lr prepare prints them. */
-const acceptanceLines = (again: string) =>
-  `  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n`;
+/** The two ways to brief verify, as lr prepare prints them. */
+const verifyLines = (again: string) =>
+  `  ${lrLine("brief", again, "--verify")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}   (the agent the user names)\n`;
 
 interface Target {
   id: number;
@@ -569,21 +569,21 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "brief": {
         const { values, positionals } = parseArgs({
           args: rest,
-          options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
+          options: { agent: { type: "string", multiple: true }, verify: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
           allowPositionals: true,
         });
-        const usage = "lr brief [<id>] [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--other-branch]";
+        const usage = "lr brief [<id>] [--verify | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--other-branch]";
         if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
-        if (values.acceptance && values.agent?.length) throw new LrError("--acceptance runs Acceptance alone: give the other criteria in a later lr brief.");
+        if (values.verify && values.agent?.length) throw new LrError("--verify runs verify alone: give the other criteria in a later lr brief.");
         const evals = new Evals(io.cwd);
         const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json ? io.err : io.out);
-        if (values.acceptance) {
-          const spec = readConfig(home(io)).acceptance;
+        if (values.verify) {
+          const spec = readConfig(home(io)).verify;
           if (!spec)
             throw new LrError(
-              `No default agent for Acceptance. Ask the user which agent runs it, then ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}; to keep it as their default: lr config acceptance RUNNER[:MODEL][@EFFORT].`,
+              `No default agent for verify. Ask the user which agent runs it, then ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}; to keep it as their default: lr config verify RUNNER[:MODEL][@EFFORT].`,
             );
-          evals.setAgents(id, [parseAgent(`${spec}=${ACCEPTANCE}`)]);
+          evals.setAgents(id, [parseAgent(`${spec}=${VERIFY}`)]);
         } else if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
         const self = io.self ?? "lr";
         const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`);
@@ -653,19 +653,19 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const { values, positionals } = parseArgs({ args: rest, options: { unset: { type: "boolean" } }, allowPositionals: true });
         const config = readConfig(home(io));
         if (!positionals.length) {
-          io.out(`acceptance  ${config.acceptance ?? "not set: lr brief --acceptance asks for an agent"}  (the agent that runs Acceptance)\n`);
+          io.out(`verify  ${config.verify ?? "not set: lr brief --verify asks for an agent"}  (the agent that runs verify)\n`);
           return 0;
         }
-        if (positionals[0] !== "acceptance" || (values.unset ? positionals.length !== 1 : positionals.length !== 2))
-          throw new LrError("Usage: lr config [acceptance RUNNER[:MODEL][@EFFORT] | acceptance --unset]");
-        if (values.unset) delete config.acceptance;
+        if (positionals[0] !== "verify" || (values.unset ? positionals.length !== 1 : positionals.length !== 2))
+          throw new LrError("Usage: lr config [verify RUNNER[:MODEL][@EFFORT] | verify --unset]");
+        if (values.unset) delete config.verify;
         else {
           const spec = positionals[1]!;
-          parseAgent(`${spec}=${ACCEPTANCE}`);
-          config.acceptance = spec;
+          parseAgent(`${spec}=${VERIFY}`);
+          config.verify = spec;
         }
         const file = writeConfig(home(io), config);
-        io.out(values.unset ? `Acceptance has no default agent any more (${file}).\n` : `Acceptance runs with ${config.acceptance} when the user names no agent (${file}).\n`);
+        io.out(values.unset ? `Verify has no default agent any more (${file}).\n` : `Verify runs with ${config.verify} when the user names no agent (${file}).\n`);
         return 0;
       }
       case "page": {
@@ -714,9 +714,9 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const e = evals.get(id);
         const path = page(io, evals, id);
         const points = evals.points(e);
-        const shown = shownAcceptance(e);
+        const shown = shownVerify(e);
         // The findings with their ids, which a next round's responses name, and the round's numbered points.
-        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(shown.e), acceptanceFrom: shown.from, findings: findings(e), points }, null, 1) + "\n");
+        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(shown.e), verifyFrom: shown.from, findings: findings(e), points }, null, 1) + "\n");
         else if (values.markdown) io.out(pointsTable(e, points, (n) => fileLink(pointFile(path, n))));
         else if (values.pr) io.out(markdownSummary(e, (name) => evals.file(id, name)));
         else printEval(e, points, again, showReviewed(evals, e, g.currentBranch(io.cwd)), path, io.out);

@@ -15,8 +15,8 @@ import {
   type OwnerResponse,
   type ResponseVerdict,
   type SettledPoint,
-  ACCEPTANCE,
-  ACCEPTANCE_CRITERION,
+  VERIFY,
+  VERIFY_CRITERION,
   VERDICTS,
   type EvidenceRun,
   type Extract,
@@ -48,7 +48,7 @@ export function resultSchema(criteria: CriterionId[]) {
       }),
     },
   };
-  const code = criteria.includes(ACCEPTANCE) ? {} : {
+  const code = criteria.includes(VERIFY) ? {} : {
     findings: {
       type: "array",
       items: obj({
@@ -145,7 +145,7 @@ const WHY_OPEN: Record<OwnerResponse["reason"], string> = {
   not_fixed: "its fix was judged insufficient in the previous round",
   disagreed: "the owner disputed it, and the reviewers did not agree",
   declined: "the owner disputed it, and the user refused the contestation: it had to be fixed",
-  unjudged: "the owner answered it in a round no reviewer ran in, such as one of Acceptance's own loop: judge that answer now",
+  unjudged: "the owner answered it in a round no reviewer ran in, such as one of verify's own loop: judge that answer now",
 };
 
 const OWNER: Record<OwnerResponse["status"], string> = {
@@ -304,8 +304,8 @@ export const FINDING_DETAIL_MAX = 300;
 /** The longest sentence a reviewer may write: a longer one is read twice. */
 export const SENTENCE_WORDS = 25;
 
-/** How Acceptance scores the items it checks, which are no findings. */
-const ACCEPTANCE_SCALE = "8–9: minor. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).";
+/** How verify scores the items it checks, which are no findings. */
+const VERIFY_SCALE = "8–9: minor. 5–7: a real problem to look at. 3–4: a problem that must be fixed. 0–2: a serious problem (a bug that will hit users, a security hole, the wrong feature).";
 
 /** What a criterion's minimum means for the findings a reviewer scores on it. */
 export function minimumSentence(c: Pick<Criterion, "id" | "minimum">): string {
@@ -326,11 +326,11 @@ Code where you find nothing counts as ${MAX_SCORE}: do not list what is fine. Do
 The summary gives your overall score per criterion, from 0 to ${MAX_SCORE}: ${MAX_SCORE} only when you found nothing and closed every open point, and no higher than your worst finding or than the score of an open point you keep open (a fix you do not accept, a dispute you disagree with).`,
   );
 
-/** How Acceptance scores the items it checks. */
+/** How verify scores the items it checks. */
 const itemScoring = () =>
   section(
     "How to score",
-    `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${ACCEPTANCE_SCALE}
+    `Scores go from 0 to ${MAX_SCORE}. ${MAX_SCORE}: nothing to say. ${VERIFY_SCALE}
 Be calibrated. Do not lower a score without a concrete reason you can state.
 Every score below ${MAX_SCORE} comes with what keeps it from ${MAX_SCORE}, precise enough for the owner to reach ${MAX_SCORE}. lr submit refuses a score below ${MAX_SCORE} without it.`,
   );
@@ -395,17 +395,17 @@ and run it again, until it takes it. Then end with one line saying it is handed 
 }
 
 /**
- * Acceptance's prompt: the intent, the owner's criteria, invariants, decisions and evidence, and how to run the evidence.
+ * Verify's prompt: the intent, the owner's criteria, invariants, decisions and evidence, and how to run the evidence.
  * No code to score and no finding: other reviewers judge the code.
  */
-function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions): string {
+function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions): string {
   const { filesDir = "", checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
-  const acceptance = spec.criteria.find((c) => c.id === ACCEPTANCE) ?? ACCEPTANCE_CRITERION;
-  const items = m ? contextItems(m, { criteria: [ACCEPTANCE], defs: spec.criteria }).map((x) => x.item) : [];
+  const verify = spec.criteria.find((c) => c.id === VERIFY) ?? VERIFY_CRITERION;
+  const items = m ? contextItems(m, { criteria: [VERIFY], defs: spec.criteria }).map((x) => x.item) : [];
   const carried = spec.carried ?? [];
   const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
-  const mine = (spec.responses ?? []).filter((r) => r.point.criterion === ACCEPTANCE);
+  const mine = (spec.responses ?? []).filter((r) => r.point.criterion === VERIFY);
   const at = (name: string) => (filesDir ? `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}` : name);
   const ran = carried.map((c) => `- evidence:${c.evidence}: passed${c.output ? `\n  Output: ${c.output}` : ""}${c.media.length ? `\n  Screenshots: ${c.media.map(at).join(", ")}` : ""}`);
   return [
@@ -413,8 +413,8 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
     intentSection(spec),
     manifestSection(m, filesDir),
     openPointsSection(mine, `\n\nJudge the owner's answer to each, one verdict each in \`verdicts\`:\n${verdictGuide(false)}`),
-    settledSection((spec.settled ?? []).filter((s) => s.response.point.criterion === ACCEPTANCE)),
-    section(`Your check: ${acceptance.name}`, `${acceptance.question}\n\n${acceptance.guide}`),
+    settledSection((spec.settled ?? []).filter((s) => s.response.point.criterion === VERIFY)),
+    section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
     section(
       "Evidence already run on this commit",
       ran.length
@@ -431,14 +431,14 @@ Follow the steps as written. When they leave something out, do what a reader wou
     WRITING,
     section(
       "What to return",
-      `- \`summary\`: one entry, criterion ${ACCEPTANCE}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
-- \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${ACCEPTANCE} → ${item}`))}
+      `- \`summary\`: one entry, criterion ${VERIFY}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
+- \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${VERIFY} → ${item}`))}
 - \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
 - \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
 - \`verdicts\`: ${verdictsAsk(mine)}
 Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
     ),
-    handInSection([ACCEPTANCE], resultFile, submit),
+    handInSection([VERIFY], resultFile, submit),
     filesSection(files),
   ].join("").trimEnd() + "\n";
 }
@@ -451,13 +451,13 @@ function intentSection(spec: EvaluationSpec): string {
 }
 
 export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFile[], opts: PromptOptions = {}): string {
-  if (agent.criteria.includes(ACCEPTANCE)) return buildAcceptancePrompt(spec, agent, files, opts);
+  if (agent.criteria.includes(VERIFY)) return buildVerifyPrompt(spec, agent, files, opts);
   const { filesDir = "", checkout = ".", resultFile = "result.json", submit = `lr submit ${spec.id} ${agent.id}` } = opts;
   const m = spec.manifest ?? null;
   const items = m ? contextItems(m, { criteria: agent.criteria, defs: spec.criteria }).map((x) => x.item) : [];
   const assignments = items.flatMap((item) => judgingCriteria(item, agent.criteria, spec.criteria).map((criterion) => `  - ${criterion} → ${item}`));
   const crits = spec.criteria.filter((c) => agent.criteria.includes(c.id));
-  const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => c !== ACCEPTANCE && !agent.criteria.includes(c));
+  const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => c !== VERIFY && !agent.criteria.includes(c));
   const mine = (spec.responses ?? []).filter((r) => agent.criteria.includes(r.point.criterion));
   return [
     introSection(spec, checkout, { reusedFrom: opts.reusedFrom }),
@@ -682,7 +682,7 @@ export function resultIssues(
     const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: responses.find((x) => x.finding === v.finding)?.point }));
     const stillOpen = judged.filter(({ v }) => refuses(v)).flatMap(({ point }) => point ?? []);
     const problems = [...found, ...stillOpen].map((p) => p.score);
-    if (problems.length && c !== ACCEPTANCE) {
+    if (problems.length && c !== VERIFY) {
       const worst = Math.min(...problems);
       for (const s of r.summary.filter((x) => x.criterion === c && x.score > worst))
         out.push(`the ${c} summary scores ${s.score}, above your worst ${c} finding or point you keep open (${worst}): score it no higher than the problems you found allow`);
@@ -709,7 +709,7 @@ export function resultIssues(
     if (unjudged.length) out.push(`no ${c} score for manifest items ${list(unjudged.map(({ item }) => item))}`);
     const twice = judges.filter(({ item }) => context.get(`${item}\0${c}`)! > 1);
     if (twice.length) out.push(`duplicate ${c} scores for manifest items ${list(twice.map(({ item }) => item))}`);
-    if (c === ACCEPTANCE && manifest) {
+    if (c === VERIFY && manifest) {
       const ran = counts((r.runs ?? []).map((x) => x.evidence));
       const left = manifest.evidence.filter((x) => !ran.has(x.id) && !carried.includes(x.id)).map((x) => x.id);
       const proven = (r.unconfirmed ?? []).filter((id) => manifest.decisions.find((d) => d.id === id)?.agreed);
@@ -727,7 +727,7 @@ export function resultIssues(
       const results = new Map<string, Pick<EvidenceRun, "result">>(carried.map((id) => [id, { result: "pass" }]));
       for (const x of r.runs ?? []) results.set(x.evidence, x);
       const unproven = provables(manifest).filter(({ id }) => proofOf(manifest, id, results) !== "pass");
-      const tens = new Set((r.context ?? []).filter((x) => x.criterion === ACCEPTANCE && x.score >= MAX_SCORE).map((x) => x.item));
+      const tens = new Set((r.context ?? []).filter((x) => x.criterion === VERIFY && x.score >= MAX_SCORE).map((x) => x.item));
       const unearned = unproven.filter(({ item }) => tens.has(item)).map(({ item }) => item);
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: score ${unearned.length === 1 ? "it" : "them"} below 10`);
       if (unproven.length && tens.has("coverage:intent"))
@@ -755,7 +755,7 @@ export function parseResult(
   const r = raw as Record<string, unknown>;
   const isCrit = (c: unknown): c is CriterionId => typeof c === "string" && (criteria as string[]).includes(c);
   const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
-  const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
+  const codeCriteria = criteria.filter((c) => c !== VERIFY);
   if (codeCriteria.length && !Array.isArray(r.findings)) throw new Error("The answer has no `findings` list: give an empty list when you found nothing.");
 
   const summary = arr(r.summary).flatMap((s) => {
@@ -797,8 +797,8 @@ export function parseResult(
     const allowedForStatus = VERDICTS[resp.status] as readonly string[];
     const verdict = allowedForStatus.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;
     if (!verdict) continue;
-    // Acceptance's points are on the request, not the code: lr reads no location in its verdicts.
-    const { locations, issues } = verdict === "not_fixed" && resp.point.criterion !== ACCEPTANCE ? readLocations(v.locations, code) : { locations: [], issues: [] };
+    // Verify's points are on the request, not the code: lr reads no location in its verdicts.
+    const { locations, issues } = verdict === "not_fixed" && resp.point.criterion !== VERIFY ? readLocations(v.locations, code) : { locations: [], issues: [] };
     if (issues.length) {
       unreadable.push(`the verdict on ${resp.finding}: ${issues.join("; ")}`);
       continue;
@@ -806,8 +806,8 @@ export function parseResult(
     verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
   }
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
-  // The runs of the evidence: Acceptance's only, of the evidence the manifest has.
-  const knownEvidence = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.evidence.map((x) => x.id) ?? []) : []);
+  // The runs of the evidence: Verify's only, of the evidence the manifest has.
+  const knownEvidence = new Set(criteria.includes(VERIFY) ? (manifest?.evidence.map((x) => x.id) ?? []) : []);
   const runs: EvidenceRun[] = arr(r.runs).flatMap((x) => {
     const evidence = str(x.evidence).replace(/^evidence:/, "");
     const result = RUN_RESULTS.find((v) => v === str(x.result));
@@ -815,8 +815,8 @@ export function parseResult(
     const media = Array.isArray(x.media) ? x.media.filter((p): p is string => typeof p === "string" && !!p.trim()).map((p) => p.trim()) : [];
     return [{ evidence, result, output: str(x.output), media }];
   });
-  // The departing decisions Acceptance leaves to the user: those of the manifest only, by their id.
-  const departing = new Set(criteria.includes(ACCEPTANCE) ? (manifest?.decisions.filter((d) => d.departs).map((d) => d.id) ?? []) : []);
+  // The departing decisions verify leaves to the user: those of the manifest only, by their id.
+  const departing = new Set(criteria.includes(VERIFY) ? (manifest?.decisions.filter((d) => d.departs).map((d) => d.id) ?? []) : []);
   const unconfirmed = [
     ...new Set(
       (Array.isArray(r.unconfirmed) ? r.unconfirmed : [])

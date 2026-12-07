@@ -39,13 +39,13 @@ const minimumsLine = (e: Evaluation) =>
 export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const status = reviewStatus(e);
   const list = points ?? [];
-  const { acceptance, toFix, minor, closed } = sortPoints(e, list);
+  const { verify, toFix, minor, closed } = sortPoints(e, list);
   const settle = contestations(e, list);
-  const draft = e.acceptanceLoop
-    ? "No review in this round: it is one of Acceptance's own loop, after a series that ended below 10. Acceptance runs alone, on the Request tab; the next round of the detailed review runs the same reviewers again."
+  const draft = e.verifyLoop
+    ? "No review in this round: it is one of verify's own loop, after a series that ended below 10. Verify runs alone, on the Analysis tab; the next round of the detailed review runs the same reviewers again."
     : e.reviewedBefore
-      ? "No review in this round yet. The branch had a detailed review: its reviewers run again on this round, without Acceptance, whose latest result is on the Request tab."
-      : "No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab lists what they found.";
+      ? "No review in this round yet. The branch had a detailed review: its reviewers run again on this round, without verify, whose latest result is on the Analysis tab."
+      : "No review yet. Verify runs first, on the Analysis tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab lists what they found.";
   const banner =
     status === "draft"
       ? `<section class="banner k-info"><span>${draft}</span></section>`
@@ -60,7 +60,7 @@ export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const contest = settle.length
     ? `<p class="mut hint">You may settle a contestation when you ask for the next round, by its number (${settle.map((p) => p.number).join(", ")}): refuse it (the owner fixes it) or accept it (it is closed).</p>`
     : "";
-  return `${banner}${fix}${contest}${listCard("Acceptance", "below 10: the Request tab shows what Acceptance saw", acceptance)}${listCard("Minor", "at or above their criterion's minimum, optional to fix", minor)}${listCard("Closed in this round", "fixed, or a contestation the reviewer or the user accepted", closed)}`;
+  return `${banner}${fix}${contest}${listCard("Verify", "below 10: the Analysis tab shows what verify saw", verify)}${listCard("Minor", "at or above their criterion's minimum, optional to fix", minor)}${listCard("Closed in this round", "fixed, or a contestation the reviewer or the user accepted", closed)}`;
 }
 
 export function renderReview(app: HTMLElement, data: PageData) {

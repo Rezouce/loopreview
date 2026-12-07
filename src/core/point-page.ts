@@ -3,7 +3,7 @@
 // the reviewers' verdicts. It holds that point only, without the page's app, and links to its
 // neighbours and back by relative paths with no anchor: it works opened from a file:/// link.
 
-import { ACCEPTANCE, type Evaluation, type Extract, type ResponseStatus, type RoundPoint, type Verdict } from "./model.ts";
+import { VERIFY, type Evaluation, type Extract, type ResponseStatus, type RoundPoint, type Verdict } from "./model.ts";
 import { locationText } from "./extracts.ts";
 import { badge, esc, lines, statusTag, topbar } from "./html.ts";
 
@@ -78,8 +78,8 @@ export function pointPageHTML(p: RoundPoint, ctx: PointPageContext): string {
   const nav = `<nav class="pnav hrow" aria-label="Points">${link(p.number - 1, "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(p.number + 1, "Next →")}<span class="sp"></span><span class="mut">Point ${p.number} of ${ctx.count}</span></nav>`;
   const status = statusTag(p);
   const before = p.previous !== null ? `<span class="mut">Point ${p.previous} in the previous round</span>` : "";
-  const where = p.criterion === ACCEPTANCE
-    ? `<section class="card"><h2>Where</h2><p class="mut">On the request: the Request tab of the <a href="../index.html">review</a> shows the item and what Acceptance saw.</p></section>`
+  const where = p.criterion === VERIFY
+    ? `<section class="card"><h2>Where</h2><p class="mut">On the request: the Analysis tab of the <a href="../index.html">review</a> shows the item and what verify saw.</p></section>`
     : extractsHTML(p.response ? "Before: where the point was" : "Where", p.locations, "No code: the point is about the change as a whole.");
   const title = `${p.number}. ${p.title} · #${e.id} ${e.head} · ${ctx.project} · LoopReview`;
   return `<!doctype html>

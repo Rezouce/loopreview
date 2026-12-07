@@ -25,22 +25,22 @@ export interface Criterion {
 
 export const DEFAULT_MINIMUM = 8;
 
-/** Acceptance: LoopReview's own check, apart from the criteria, and run before them. */
-export const ACCEPTANCE = "acceptance";
+/** Verify: LoopReview's own check, apart from the criteria, and run before them. */
+export const VERIFY = "verify";
 
-/** The kinds of manifest item Acceptance scores. */
-export const ACCEPTANCE_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
+/** The kinds of manifest item verify scores. */
+export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
 
 /**
- * Acceptance checks the result only: whether the owner's acceptance criteria cover the intent,
+ * Verify checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and
  * whether the owner's decisions hold for the user. It scores no part of the code and reports no
- * finding: its verdict is on the Request tab, and the other criteria wait for it.
+ * finding: its verdict is on the Analysis tab, and the other criteria wait for it.
  */
-export const ACCEPTANCE_CRITERION: Criterion = {
-  id: ACCEPTANCE,
-  name: "Acceptance",
-  judges: [...ACCEPTANCE_KINDS],
+export const VERIFY_CRITERION: Criterion = {
+  id: VERIFY,
+  name: "Verify",
+  judges: [...VERIFY_KINDS],
   minimum: 10,
   question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
@@ -280,8 +280,8 @@ export interface Finding {
  * from 1 (e.g. 4.a2.3).
  */
 export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
-/** A point Acceptance leaves is one of its items scored below 10, named by the item (coverage:intent). */
-export const ACCEPTANCE_POINT = new RegExp(`^(${ACCEPTANCE_KINDS.join("|")}):[\\w.-]+$`);
+/** A point verify leaves is one of its items scored below 10, named by the item (coverage:intent). */
+export const VERIFY_POINT = new RegExp(`^(${VERIFY_KINDS.join("|")}):[\\w.-]+$`);
 export const findingId =(evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
 
 /**
@@ -309,9 +309,9 @@ export interface AgentResult {
   context?: ContextScore[];
   /** Its verdicts on the owner's responses to the earlier findings of its criteria. */
   verdicts?: ResponseVerdict[];
-  /** Acceptance: its run of each evidence item. */
+  /** Verify: its run of each evidence item. */
   runs?: EvidenceRun[];
-  /** Acceptance: the departing decisions whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
+  /** Verify: the departing decisions whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
   unconfirmed?: string[];
 }
 
@@ -344,18 +344,18 @@ export interface EvaluationSpec {
   settled?: SettledPoint[];
   /** A fresh start: a new round 1 that answers no earlier round, and leaves them behind. */
   fresh?: boolean;
-  /** Acceptance's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
+  /** Verify's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
   carried?: EvidenceRun[];
-  /** The latest earlier round whose detailed review ran: from then on, a round runs its reviewers without Acceptance. */
+  /** The latest earlier round whose detailed review ran: from then on, a round runs its reviewers without verify. */
   reviewedBefore?: number;
-  /** A round of Acceptance's own loop after a detailed review, which the owner asked for (lr prepare --acceptance-loop): it runs Acceptance alone. */
-  acceptanceLoop?: true;
-  /** Acceptance's latest result, for a round of the detailed review to show (see Evals.priorAcceptance): never a point to answer. */
-  priorAcceptance?: PriorAcceptance;
+  /** A round of verify's own loop after a detailed review, which the owner asked for (lr prepare --verify-loop): it runs verify alone. */
+  verifyLoop?: true;
+  /** Verify's latest result, for a round of the detailed review to show (see Evals.priorVerify): never a point to answer. */
+  priorVerify?: PriorVerify;
 }
 
-/** Acceptance as an earlier round left it. */
-export interface PriorAcceptance {
+/** Verify as an earlier round left it. */
+export interface PriorVerify {
   /** The evaluation it ran in. */
   from: number;
   agents: Agent[];
@@ -477,19 +477,19 @@ export interface ManifestDecision {
   departs: boolean;
 }
 
-/** What proves that acceptance criteria or invariants hold: the steps to run it, and what one should see. Acceptance runs it. */
+/** What proves that acceptance criteria or invariants hold: the steps to run it, and what one should see. Verify runs it. */
 export interface ManifestEvidence {
   id: string;
   /** The ids of the acceptance criteria and invariants it proves. */
   proves: string[];
   how: string;
   expect: string;
-  /** What running it needs (a script, test data): given to Acceptance, not shown as the owner's documents. */
+  /** What running it needs (a script, test data): given to verify, not shown as the owner's documents. */
   files: string[];
   givenPaths?: string[];
 }
 
-/** Acceptance's run of an evidence item: its result, what it printed, and the screenshots it took (stored file names). */
+/** Verify's run of an evidence item: its result, what it printed, and the screenshots it took (stored file names). */
 export interface EvidenceRun {
   evidence: string;
   result: "pass" | "fail" | "not_run";
@@ -574,7 +574,7 @@ export interface FindingSnapshot {
 export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
   locations: Extract[];
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response given in a round no reviewer ran in (such as one of Acceptance's own loop), so none judged it. */
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response given in a round no reviewer ran in (such as one of verify's own loop), so none judged it. */
   reason: "finding" | "not_fixed" | "disagreed" | "declined" | "unjudged";
   /** What the reviewers answered to the owner's previous response, when they did not accept it. */
   objection?: string;
@@ -604,7 +604,7 @@ export interface Manifest {
   invariants: ManifestInvariant[];
   /** The choices and trade-offs that shaped the change, those that depart from the intent included. */
   decisions: ManifestDecision[];
-  /** What proves each criterion and invariant: Acceptance runs it. */
+  /** What proves each criterion and invariant: Verify runs it. */
   evidence: ManifestEvidence[];
   media: ManifestMedia[];
   diagrams: ManifestDiagram[];
@@ -620,7 +620,7 @@ export interface Manifest {
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = [...ACCEPTANCE_KINDS, "diagram", "file"] as const;
+export const CONTEXT_KINDS = [...VERIFY_KINDS, "diagram", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
 /** An agent's score of a manifest item: a decision that holds, evidence that passes… */
@@ -648,9 +648,9 @@ export const OPEN_STATUSES = ["new", "not fixed", "fixed, not checked", "contest
 export const CLOSED_STATUSES = ["fixed", "contestation accepted", "accepted by the user"] as const;
 export type PointStatus = (typeof OPEN_STATUSES)[number] | (typeof CLOSED_STATUSES)[number];
 
-/** A point of a round: a finding, an Acceptance item below 10, or an earlier point the owner answered in this round. */
+/** A point of a round: a finding, a verify item below 10, or an earlier point the owner answered in this round. */
 export interface RoundPoint {
-  /** Its index in the round's list, from 1: the points of the agents that handed in first come first, Acceptance's or the reviewers'; in each, open points first (the reviewers' to fix before their minor ones), lowest score first, then those closed in this round. */
+  /** Its index in the round's list, from 1: the points of the agents that handed in first come first, verify's or the reviewers'; in each, open points first (the reviewers' to fix before their minor ones), lowest score first, then those closed in this round. */
   number: number;
   /** Its stable id, which links the rounds (4.a2.3, coverage:intent). */
   id: string;

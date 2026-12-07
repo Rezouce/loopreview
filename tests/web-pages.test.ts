@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { diagramSVG } from "../web/diagram.ts";
 import { agentsLine, reviewHTML } from "../web/review.ts";
-import { followEvidenceLink, renderRequest, requestHTML } from "../web/request.ts";
+import { followEvidenceLink, renderAnalysis, analysisHTML } from "../web/analysis.ts";
 import { splitHTML } from "../web/split.ts";
 import { pageHead } from "../web/shell.ts";
 import { parseRoute, showRoute } from "../web/route.ts";
 import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
-import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
+import { VERIFY_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, Evaluation, Extract, Finding, FindingSnapshot, OwnerResponse, RoundPoint } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
@@ -46,10 +46,10 @@ describe("the Review tab", () => {
     finding: `1.a1.${n}`, status, text: `Answer <${n}>`, point: point(n, `Point ${n}`), reason: "finding", locations: [],
   });
 
-  it("says no review has run before the agents are chosen, nor while only Acceptance has", () => {
+  it("says no review has run before the agents are chosen, nor while only verify has", () => {
     expect(reviewHTML({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, null)).toContain("No review yet");
-    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 7, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
-    expect(review(job)).toContain("Acceptance runs first");
+    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result: { summary: [{ criterion: "verify", score: 7, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
+    expect(review(job)).toContain("Verify runs first");
   });
 
   it("colours a point against its criterion's minimum: a bugs point at 8 under a minimum of 10 is not green", () => {
@@ -91,28 +91,28 @@ describe("the Review tab", () => {
     expect(html).not.toContain("Point 9");
   });
 
-  it("counts Acceptance's open points apart from the points to fix, as lr show does", () => {
+  it("counts verify's open points apart from the points to fix, as lr show does", () => {
     const e = evaluation([{ score: 4, title: "Bad" }], {
       agents: [
-        { id: "a0", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: { summary: [{ criterion: "acceptance", score: 6, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Missing." }] } },
+        { id: "a0", runner: "claude", model: null, criteria: ["verify"], status: "done", result: { summary: [{ criterion: "verify", score: 6, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Missing." }] } },
         evaluation([{ score: 4, title: "Bad" }]).agents[0]!,
       ],
     } as never);
     const html = review(e);
     expect(html).toContain('<span class="n r">1</span>to fix');
-    expect(html).toMatch(/<h2>Acceptance<\/h2>.*coverage:intent/s);
-    // A closed Acceptance point is listed among the closed ones, not in Acceptance's card.
-    const closed: RoundPoint = { id: "coverage:intent", criterion: "acceptance", score: 6, title: "Covered now", detail: "", fix: "", locations: [], number: 1, previous: 1, minimum: 10, status: "fixed", open: false };
+    expect(html).toMatch(/<h2>Verify<\/h2>.*coverage:intent/s);
+    // A closed verify point is listed among the closed ones, not in verify's card.
+    const closed: RoundPoint = { id: "coverage:intent", criterion: "verify", score: 6, title: "Covered now", detail: "", fix: "", locations: [], number: 1, previous: 1, minimum: 10, status: "fixed", open: false };
     const shown = reviewHTML(e, [closed]);
-    expect(shown).not.toContain("<h2>Acceptance</h2>");
+    expect(shown).not.toContain("<h2>Verify</h2>");
     expect(shown).toMatch(/<h2>Closed in this round<\/h2>.*Covered now/s);
   });
 
-  it("puts no dot on the Review tab for Acceptance's points alone", () => {
-    const acceptance: RoundPoint = { id: "coverage:intent", criterion: "acceptance", score: 6, title: "Missing", detail: "", fix: "", locations: [], number: 1, previous: null, minimum: 10, status: "new", open: true };
+  it("puts no dot on the Review tab for verify's points alone", () => {
+    const verify: RoundPoint = { id: "coverage:intent", criterion: "verify", score: 6, title: "Missing", detail: "", fix: "", locations: [], number: 1, previous: null, minimum: 10, status: "new", open: true };
     const e = evaluation([{ score: 9, title: "Fine" }]);
     const data = (points: RoundPoint[]) => ({ project: "p", writtenAt: "", view: { evaluation: e, files: [], commits: [], earlier: [], points } }) as unknown as PageData;
-    expect(pageHead(data([acceptance]), "review")).not.toContain('class="dot"');
+    expect(pageHead(data([verify]), "review")).not.toContain('class="dot"');
     expect(pageHead(data(roundPoints(evaluation([{ score: 2, title: "Bad" }]))!), "review")).toContain('class="dot"');
   });
 
@@ -124,7 +124,7 @@ describe("the Review tab", () => {
   });
 });
 
-describe("the Request tab", () => {
+describe("the Analysis tab", () => {
   const manifest = validateManifest({
     intent: { request: "Let readers <comment>.", link: "https://tracker.example/ABC-1", why: "Readers write to support instead.", context: "About 300 comments a week." },
     acceptance_criteria: [
@@ -148,25 +148,25 @@ describe("the Request tab", () => {
       view: {
         evaluation: {
           id: 3, base: "main", head: "f", intent: "", createdAt: new Date().toISOString(), createdBy: "me",
-          criteria: [ACCEPTANCE_CRITERION, ...DEFAULT_CRITERIA], manifest,
-          agents: result ? [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result }] : [],
+          criteria: [VERIFY_CRITERION, ...DEFAULT_CRITERIA], manifest,
+          agents: result ? [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result }] : [],
           ...over,
         },
         files: [], commits: [], earlier: [],
       },
     }) as unknown as PageData;
   const judged: AgentResult = {
-    summary: [{ criterion: "acceptance", score: 5, summary: "An empty comment is saved." }],
+    summary: [{ criterion: "verify", score: 5, summary: "An empty comment is saved." }],
     findings: [], verdicts: [],
     context: [
-      { item: "decision:order", criterion: "acceptance", score: 10, note: "" },
-      { item: "decision:db", criterion: "acceptance", score: 10, note: "" },
-      { item: "coverage:intent", criterion: "acceptance", score: 7, note: "Nothing checks a too long comment. Add a criterion." },
-      { item: "acceptance_criterion:post", criterion: "acceptance", score: 10, note: "" },
-      { item: "acceptance_criterion:empty", criterion: "acceptance", score: 3, note: "An empty comment is saved." },
-      { item: "invariant:anon", criterion: "acceptance", score: 10, note: "" },
-      { item: "evidence:page", criterion: "acceptance", score: 10, note: "" },
-      { item: "evidence:empty", criterion: "acceptance", score: 3, note: "The test fails: an empty comment is saved." },
+      { item: "decision:order", criterion: "verify", score: 10, note: "" },
+      { item: "decision:db", criterion: "verify", score: 10, note: "" },
+      { item: "coverage:intent", criterion: "verify", score: 7, note: "Nothing checks a too long comment. Add a criterion." },
+      { item: "acceptance_criterion:post", criterion: "verify", score: 10, note: "" },
+      { item: "acceptance_criterion:empty", criterion: "verify", score: 3, note: "An empty comment is saved." },
+      { item: "invariant:anon", criterion: "verify", score: 10, note: "" },
+      { item: "evidence:page", criterion: "verify", score: 10, note: "" },
+      { item: "evidence:empty", criterion: "verify", score: 3, note: "The test fails: an empty comment is saved." },
     ],
     runs: [
       { evidence: "page", result: "pass", output: "", media: ["a1-run-1-page.png"] },
@@ -174,9 +174,9 @@ describe("the Request tab", () => {
     ],
   };
 
-  it("shows the intent, the acceptance criteria, the invariants, the decisions and the evidence in this order, not run before Acceptance", () => {
-    const html = requestHTML(page(null), new Map());
-    expect(html).toContain('<a href="#request" class="on" aria-current="page">Request</a>');
+  it("shows the intent, the acceptance criteria, the invariants, the decisions and the evidence in this order, not run before verify", () => {
+    const html = analysisHTML(page(null), new Map());
+    expect(html).toContain('<a href="#analysis" class="on" aria-current="page">Analysis</a>');
     const sections = ["Intent", "Acceptance criteria", "Invariants", "Decisions", "Evidence"].map((s) => html.indexOf(`<div class="sect">${s}</div>`));
     expect(sections.every((at) => at > 0)).toBe(true);
     expect([...sections].sort((a, b) => a - b)).toEqual(sections);
@@ -184,12 +184,12 @@ describe("the Request tab", () => {
     expect(html).toContain('From <a href="https://tracker.example/ABC-1"');
     expect(html).toContain('<span class="lk">Why</span><div>Readers write to support instead.</div>');
     expect(html).toContain('<span class="lk">Context</span><div>About 300 comments a week.</div>');
-    expect(html).toContain("Acceptance · not run yet");
+    expect(html).toContain("Verify · not run yet");
     // A decision that departs from the intent is marked; the others are not.
     expect(html).toMatch(/data-item="decision:order">\s*<summary><b>Comments are listed oldest first<\/b><span class="tag warn">departs from the intent<\/span><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
     expect(html).toMatch(/<b>Comments go in the existing database<\/b><\/summary>/);
     // Each criterion and invariant shows the evidence that proves it, with its run.
-    expect(html).toMatch(/data-item="invariant:anon">.*?<span class="lk">Why<\/span><div>Most readers never sign in\.<\/div><\/div><div class="proofs"><div class="proof"><div class="proof-h"><span class="st claimed">not run yet<\/span><span class="mut">Evidence expects<\/span><a href="#request" data-goto="evidence-page"><b>The comment under the text<\/b><\/a>/s);
+    expect(html).toMatch(/data-item="invariant:anon">.*?<span class="lk">Why<\/span><div>Most readers never sign in\.<\/div><\/div><div class="proofs"><div class="proof"><div class="proof-h"><span class="st claimed">not run yet<\/span><span class="mut">Evidence expects<\/span><a href="#analysis" data-goto="evidence-page"><b>The comment under the text<\/b><\/a>/s);
     // It leads to that evidence item, further down the tab.
     expect(html).toContain('<div class="proof" id="evidence-page"><div class="proof-h"><span class="st claimed">not run yet</span><span class="mut">Expects</span><b>The comment under the text</b>');
     expect(html).toContain('<pre class="how">npm run dev\nopen /articles/1</pre>');
@@ -197,25 +197,25 @@ describe("the Request tab", () => {
     expect(html.match(/<span class="st claimed">not run yet<\/span>/g)).toHaveLength(5);
     expect(html).not.toContain("Criteria cover it");
     // With no decision, the change does what was asked; with no invariant, nothing must keep working.
-    expect(requestHTML(page(null, { manifest: { ...manifest, decisions: [] } }), new Map())).toContain("Done as requested: the owner reports no decision of their own.");
-    expect(requestHTML(page(null, { manifest: { ...manifest, invariants: [] } }), new Map())).toContain("The owner names nothing the change must keep working.");
-    // A departure with the requester's agreement shows it; one Acceptance could not check waits for the user.
+    expect(analysisHTML(page(null, { manifest: { ...manifest, decisions: [] } }), new Map())).toContain("Done as requested: the owner reports no decision of their own.");
+    expect(analysisHTML(page(null, { manifest: { ...manifest, invariants: [] } }), new Map())).toContain("The owner names nothing the change must keep working.");
+    // A departure with the requester's agreement shows it; one verify could not check waits for the user.
     const agreed = { ...manifest, decisions: [{ ...manifest.decisions[0]!, agreed: "Fine by me, on the ticket" }] };
-    expect(requestHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
-    const left = requestHTML(page({ summary: [{ criterion: "acceptance", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
+    expect(analysisHTML(page(null, { manifest: agreed }), new Map())).toContain('<span class="lk">Agreed</span><div>Fine by me, on the ticket</div>');
+    const left = analysisHTML(page({ summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [], verdicts: [], context: [], unconfirmed: ["order"] }), new Map());
     expect(left).toContain('<b>Comments are listed oldest first</b><span class="tag warn">departs from the intent</span><span class="tag warn">to confirm by you</span>');
   });
 
-  it("shows what Acceptance saw running each evidence item once, its result under the criteria it proves, and says what to fix where it is not 10", () => {
-    const html = requestHTML(page(judged), new Map());
-    expect(html).toMatch(/<span class="mut">Acceptance<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">5</);
+  it("shows what verify saw running each evidence item once, its result under the criteria it proves, and says what to fix where it is not 10", () => {
+    const html = analysisHTML(page(judged), new Map());
+    expect(html).toMatch(/<span class="mut">Verify<\/span><span class="sc[^"]*" [^>]*title="An empty comment is saved\.">5</);
     expect(html).toContain('<span class="tag good">✓ passed</span>');
     expect(html).toContain('<img src="files/a1-run-1-page.png" alt="The comment under the text"');
     expect(html).toContain('<span class="tag bad">✗ failed</span>');
     // Its output and screenshots once, in the evidence section; its result under the criterion it proves too.
     expect(html.match(/<pre class="out">Expected 400, received 201<\/pre>/g)).toHaveLength(1);
     expect(html.match(/<img src="files\/a1-run-1-page\.png"/g)).toHaveLength(1);
-    expect(html).toMatch(/data-item="acceptance_criterion:empty".*?<span class="tag bad">✗ failed<\/span><span class="mut">Evidence expects<\/span><a href="#request" data-goto="evidence-empty"><b>The test passes<\/b><\/a><\/div><\/div><\/div>/s);
+    expect(html).toMatch(/data-item="acceptance_criterion:empty".*?<span class="tag bad">✗ failed<\/span><span class="mut">Evidence expects<\/span><a href="#analysis" data-goto="evidence-empty"><b>The test passes<\/b><\/a><\/div><\/div><\/div>/s);
     // Below 10 the note is read under the item, and in the intent for the coverage.
     expect(html).toContain('<div class="vnote">The test fails: an empty comment is saved.</div>');
     expect(html).toContain('<div class="vnote">An empty comment is saved.</div>');
@@ -224,14 +224,14 @@ describe("the Request tab", () => {
     expect(html.match(/class="vnote"/g)).toHaveLength(3);
     // And under a decision that does not hold.
     const weak = { ...judged, context: judged.context!.map((c) => (c.item === "decision:order" ? { ...c, score: 6, note: "Nothing shows product agreed. Link the ticket." } : c)) };
-    expect(requestHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
+    expect(analysisHTML(page(weak), new Map())).toContain('<div class="mbody"><div class="vnote">Nothing shows product agreed. Link the ticket.</div>');
     // Several criteria score a decision: each note says which one wrote it.
     const two = { ...weak, context: [...weak.context!, { item: "decision:order", criterion: "architecture", score: 7, note: "The order belongs to the query." }] };
     const architect = { id: "a2", runner: "claude", model: null, criteria: ["architecture"], status: "done", result: two };
-    expect(requestHTML(page(weak, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], status: "done", result: weak }, architect] }), new Map())).toContain('<div class="vnote"><b>acceptance</b>: Nothing shows product agreed. Link the ticket.<br><b>architecture</b>: The order belongs to the query.</div>');
+    expect(analysisHTML(page(weak, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result: weak }, architect] }), new Map())).toContain('<div class="vnote"><b>verify</b>: Nothing shows product agreed. Link the ticket.<br><b>architecture</b>: The order belongs to the query.</div>');
     // And under an invariant that does not hold, before why it must.
     const broken = { ...judged, context: judged.context!.map((c) => (c.item === "invariant:anon" ? { ...c, score: 4, note: "A signed-out reader gets a login page." } : c)) };
-    expect(requestHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
+    expect(analysisHTML(page(broken), new Map())).toMatch(/data-item="invariant:anon".*?<div class="vnote">A signed-out reader gets a login page\.<\/div><div class="crow"><span class="lk">Why<\/span>/s);
   });
 
   it("follows a criterion's link to its evidence on a click", () => {
@@ -239,28 +239,28 @@ describe("the Request tab", () => {
     vi.stubGlobal("document", { title: "" });
     vi.stubGlobal("window", { scrollTo: () => {} });
     try {
-      renderRequest(app as unknown as HTMLElement, page(null));
+      renderAnalysis(app as unknown as HTMLElement, page(null));
       expect(app.onclick).toBe(followEvidenceLink);
     } finally {
       vi.unstubAllGlobals();
     }
   });
 
-  it("shows the owner's open contestations of Acceptance's points, each linking to its point's page", () => {
-    const point = { id: "coverage:intent", evaluation: 2, criterion: "acceptance", score: 7, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", fix: "", locations: [] };
+  it("shows the owner's open contestations of verify's points, each linking to its point's page", () => {
+    const point = { id: "coverage:intent", evaluation: 2, criterion: "verify", score: 7, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", fix: "", locations: [] };
     const contested: RoundPoint = {
       ...point, number: 4, previous: 2, minimum: 10, status: "contested, reviewer disagrees", open: true,
       response: { finding: point.id, status: "disputed", text: "The limit is the column's.", point, reason: "finding", locations: [] },
       verdicts: [{ agent: "a1", verdict: "disagree", note: "Nothing says so." }],
     };
     const data = page(judged);
-    const html = requestHTML({ ...data, view: { ...data.view, points: [contested] } }, new Map());
-    expect(html).toMatch(/Contested by the owner.*<a class="pill k-warn" href="findings\/4\.html">Point 4<\/a>.*The limit is the column&#39;s\..*Acceptance disagrees.*Nothing says so\./s);
-    expect(requestHTML(data, new Map())).not.toContain("Contested by the owner");
+    const html = analysisHTML({ ...data, view: { ...data.view, points: [contested] } }, new Map());
+    expect(html).toMatch(/Contested by the owner.*<a class="pill k-warn" href="findings\/4\.html">Point 4<\/a>.*The limit is the column&#39;s\..*Verify disagrees.*Nothing says so\./s);
+    expect(analysisHTML(data, new Map())).not.toContain("Contested by the owner");
     // A plain fix, and a contestation closed in the round, are no open contestations.
     const fixed: RoundPoint = { ...contested, status: "not fixed", response: { ...contested.response!, status: "fixed" } };
     const closed: RoundPoint = { ...contested, status: "contestation accepted", open: false };
-    expect(requestHTML({ ...data, view: { ...data.view, points: [fixed, closed] } }, new Map())).not.toContain("Contested by the owner");
+    expect(analysisHTML({ ...data, view: { ...data.view, points: [fixed, closed] } }, new Map())).not.toContain("Contested by the owner");
   });
 });
 
@@ -366,8 +366,8 @@ describe("the Split tab", () => {
   };
 
   it("shows only once the head is split", () => {
-    expect(requestHTML(page(null), new Map())).not.toContain("#split");
-    expect(requestHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">3</span></a>');
+    expect(analysisHTML(page(null), new Map())).not.toContain("#split");
+    expect(analysisHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">3</span></a>');
   });
 
   it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {
@@ -521,7 +521,7 @@ describe("the Split tab", () => {
       expect(app.innerHTML).toContain('<a href="#split" class="on" aria-current="page">Split');
       expect(app.innerHTML).toContain("Title of split/three");
 
-      location.hash = "#request";
+      location.hash = "#analysis";
       listeners.get("hashchange")!();
       expect(app.innerHTML).not.toContain("Title of split/three");
       location.hash = "#split";
@@ -545,7 +545,7 @@ describe("the Split tab", () => {
       expect(app.innerHTML).toContain("Title of split/two");
       expect(document.title).toBe("#3 f · split · p · LoopReview");
       showRoute(app, page(null), "#split");
-      expect(app.innerHTML).toContain('<a href="#request" class="on"');
+      expect(app.innerHTML).toContain('<a href="#analysis" class="on"');
     } finally {
       vi.unstubAllGlobals();
     }

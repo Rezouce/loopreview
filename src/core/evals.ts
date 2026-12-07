@@ -11,8 +11,8 @@ import * as g from "./git.ts";
 import {
   DEFAULT_CRITERIA,
   EFFORTS,
-  ACCEPTANCE,
-  ACCEPTANCE_CRITERION,
+  VERIFY,
+  VERIFY_CRITERION,
   LrError,
   RUNNERS,
   type AgentResult,
@@ -28,14 +28,14 @@ import {
   type Manifest,
   type ManifestEvidence,
   type RoundPoint,
-  type PriorAcceptance,
+  type PriorVerify,
   type RunnerId,
   type EvidenceRun,
   type Side,
 } from "./model.ts";
 import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provedTexts, requestText, validateManifest } from "./manifest.ts";
 import { branchName, resolveRound, roundPoints } from "./rounds.ts";
-import { acceptanceAgents, acceptanceRuns, reviewers, summarize } from "./scores.ts";
+import { verifyAgents, verifyRuns, reviewers, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
 import type { CodeSource } from "./extracts.ts";
 
@@ -61,8 +61,8 @@ export interface NewEvaluation {
   manifestDir?: string;
   /** A new round 1: a fresh start that does not answer the previous round, when the user asks for one. */
   fresh?: boolean;
-  /** A round of Acceptance's own loop after a detailed review: Acceptance alone, with no earlier result shown. */
-  acceptanceLoop?: boolean;
+  /** A round of verify's own loop after a detailed review: Verify alone, with no earlier result shown. */
+  verifyLoop?: boolean;
 }
 
 /** A file attached to a manifest is refused above this size. */
@@ -96,7 +96,7 @@ function readAttachment(a: Attachment): Buffer {
 export interface Reviewer {
   agent: string;
   /**
-   * Its checkout of the head. Each reviewer slot (Acceptance, then the others by their place among
+   * Its checkout of the head. Each reviewer slot (verify, then the others by their place among
    * the round's reviewers) keeps one for all the rounds of a branch, cleaned and moved to each new head.
    */
   checkout: string;
@@ -243,16 +243,16 @@ export class Evals {
     if (!picked) throw new LrError(`${head} and ${base} share no history.`);
     const baseSha = picked.sha;
     if (baseSha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
-    // Acceptance comes with every evaluation, before the criteria of the policy.
+    // Verify comes with every evaluation, before the criteria of the policy.
     const policy = typeof input.criteria === "function" ? input.criteria(picked.tip) : (input.criteria ?? DEFAULT_CRITERIA);
-    const criteria = [ACCEPTANCE_CRITERION, ...policy.filter((c) => c.id !== ACCEPTANCE)];
+    const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
     const agents = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const round = resolveRound(this.previous(head, base), manifest.manifest, input.fresh ?? false, this.code({ baseSha, headSha }));
     const reviewed = this.lastReviewed(head, base, input.fresh ?? false);
-    if (input.acceptanceLoop && !reviewed) throw new LrError("--acceptance-loop is for a round after a detailed review: before the first one, every round runs Acceptance alone already.");
+    if (input.verifyLoop && !reviewed) throw new LrError("--verify-loop is for a round after a detailed review: before the first one, every round runs verify alone already.");
 
     mkdirSync(this.dir, { recursive: true });
     let id = (this.ids()[0] ?? 0) + 1;
@@ -284,9 +284,9 @@ export class Evals {
     const carried = input.fresh ? [] : this.carryRuns(id, headSha, spec.manifest!, round.previous ?? null);
     if (carried.length) spec.carried = carried;
     if (reviewed) spec.reviewedBefore = reviewed.id;
-    if (input.acceptanceLoop) spec.acceptanceLoop = true;
-    const prior = reviewed && !input.acceptanceLoop ? this.priorAcceptance(spec) : null;
-    if (prior) spec.priorAcceptance = prior;
+    if (input.verifyLoop) spec.verifyLoop = true;
+    const prior = reviewed && !input.verifyLoop ? this.priorVerify(spec) : null;
+    if (prior) spec.priorVerify = prior;
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
     writeJson(join(this.evalDir(id), "spec.json"), spec);
@@ -294,14 +294,14 @@ export class Evals {
   }
 
   /**
-   * The evidence Acceptance need not run again: that which passed in the previous round, on
+   * The evidence verify does not need to run again: that which passed in the previous round, on
    * this same commit, and that the owner did not change since. Their screenshots come along.
    */
   private carryRuns(id: number, headSha: string, m: Manifest, previous: number | null): EvidenceRun[] {
     if (previous === null) return [];
     const prev = this.get(previous);
     if (prev.headSha !== headSha || !prev.manifest) return [];
-    const runs = acceptanceRuns(prev);
+    const runs = verifyRuns(prev);
     const content = (evalId: number, name: string) => readFileSync(join(this.filesDir(evalId), name)).toString("base64");
     const unchanged = (a: ManifestEvidence, b: ManifestEvidence) => {
       const sameClaims = a.proves.join(" ") === b.proves.join(" ") && provedTexts(prev.manifest!, a).join("\n") === provedTexts(m, b).join("\n");
@@ -317,7 +317,7 @@ export class Evals {
     });
   }
 
-  /** A run of Acceptance in another evaluation, its screenshots copied into this one, their names prefixed when given. */
+  /** A run of verify in another evaluation, its screenshots copied into this one, their names prefixed when given. */
   private copyRun(from: number, to: number, run: EvidenceRun, prefix = ""): EvidenceRun {
     return {
       ...run,
@@ -330,18 +330,18 @@ export class Evals {
   }
 
   /**
-   * Acceptance's latest result among the earlier rounds of the branch, for the page and lr show
+   * Verify's latest result among the earlier rounds of the branch, for the page and lr show
    * of a round of the detailed review, which runs none until its series ends. Its screenshots are
    * copied into this evaluation under new names.
    */
-  private priorAcceptance(spec: EvaluationSpec): PriorAcceptance | null {
+  private priorVerify(spec: EvaluationSpec): PriorVerify | null {
     const last = this.earlier(spec).findLast((x) => {
-      const a = acceptanceAgents(x);
+      const a = verifyAgents(x);
       return a.length > 0 && a.every((y) => y.status === "done");
     });
     if (!last) return null;
     const moved = (r: EvidenceRun): EvidenceRun => this.copyRun(last.id, spec.id, r, `prior-${last.id}-`);
-    const agents = acceptanceAgents(last).map((a) => ({ ...a, result: a.result && { ...a.result, runs: a.result.runs?.map(moved) } }));
+    const agents = verifyAgents(last).map((a) => ({ ...a, result: a.result && { ...a.result, runs: a.result.runs?.map(moved) } }));
     return { from: last.id, agents, ...(last.carried?.length ? { carried: last.carried.map(moved) } : {}) };
   }
 
@@ -428,7 +428,7 @@ lr help manifest gives the format, with an example.`);
 
   /**
    * The latest earlier round of the branch whose detailed review ran (a reviewer of it handed in),
-   * since its first or fresh round: from then on, rounds run their reviewers without Acceptance.
+   * since its first or fresh round: from then on, rounds run their reviewers without verify.
    */
   private lastReviewed(head: string, base: string, fresh: boolean): Evaluation | null {
     if (fresh) return null;
@@ -437,22 +437,22 @@ lr help manifest gives the format, with an example.`);
 
   /**
    * Adds reviewers to a prepared evaluation, in waves: until the branch had a detailed review,
-   * Acceptance alone first, then, once it has handed in, the reviewers of the other criteria. From
-   * then on a round runs the reviewers without Acceptance, which runs once when a series of rounds
+   * verify alone first, then, once it has handed in, the reviewers of the other criteria. From
+   * then on a round runs the reviewers without verify, which runs once when a series of rounds
    * ends, in a wave of its own after them. A wave waits for the one before it, and two lr brief at
    * the same time cannot both add one.
    */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
     const chosen = validateAgents(agents, e.criteria, e.agents.length);
-    const acceptance = chosen.some((a) => a.criteria.includes(ACCEPTANCE));
+    const verify = chosen.some((a) => a.criteria.includes(VERIFY));
     if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
-    if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: brief it on its own.");
-    const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
-    if (!acceptance && e.acceptanceLoop)
-      throw new LrError(`Evaluation #${id} is a round of Acceptance's own loop (lr prepare --acceptance-loop): it runs Acceptance alone. Its reviewers run in the next round of the detailed review, prepared without --acceptance-loop.`);
-    if (!acceptance && hasAcceptance && !acceptanceAgents(e).length && !e.reviewedBefore)
-      throw new LrError(`Acceptance comes first: run it (lr brief ${id} --acceptance), show the user its verdict, and run the other criteria once they say it is fine.`);
+    if (verify && chosen.length > 1) throw new LrError("Verify runs alone, apart from the other criteria: brief it on its own.");
+    const hasVerify = e.criteria.some((c) => c.id === VERIFY);
+    if (!verify && e.verifyLoop)
+      throw new LrError(`Evaluation #${id} is a round of verify's own loop (lr prepare --verify-loop): it runs verify alone. Its reviewers run in the next round of the detailed review, prepared without --verify-loop.`);
+    if (!verify && hasVerify && !verifyAgents(e).length && !e.reviewedBefore)
+      throw new LrError(`Verify comes first: run it (lr brief ${id} --verify), show the user its verdict, and run the other criteria once they say it is fine.`);
     const taken = new Set(e.agents.flatMap((a) => a.criteria));
     const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
     if (again.length) throw new LrError(`Evaluation #${id} already evaluated ${[...new Set(again)].join(", ")}: for another look at a newer commit, run lr prepare again.`);
@@ -481,12 +481,12 @@ lr help manifest gives the format, with an example.`);
     return start.id;
   }
 
-  /** A reviewer's slot: `acceptance`, else `r<n>` for the n-th other reviewer of its evaluation. */
+  /** A reviewer's slot: `verify`, else `r<n>` for the n-th other reviewer of its evaluation. */
   private slot(e: Evaluation, agent: string): string {
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${e.id} has no agent ${agent}.`);
-    if (a.criteria.includes(ACCEPTANCE)) return "acceptance";
-    return `r${e.agents.filter((x) => !x.criteria.includes(ACCEPTANCE)).indexOf(a) + 1}`;
+    if (a.criteria.includes(VERIFY)) return "verify";
+    return `r${e.agents.filter((x) => !x.criteria.includes(VERIFY)).indexOf(a) + 1}`;
   }
 
   reviewer = (id: number, agent: string): Reviewer => {
@@ -592,7 +592,7 @@ lr help manifest gives the format, with an example.`);
   }
 
   /**
-   * Copies the screenshots Acceptance took while running the evidence into the evaluation,
+   * Copies the screenshots verify took while running the evidence into the evaluation,
    * as it does the manifest's files: the page shows them, and the next reviewer of the slot gets the checkout cleaned.
    * Only files of that checkout are taken.
    */
@@ -646,7 +646,7 @@ lr help manifest gives the format, with an example.`);
     for (const name of readdirSync(this.worktrees())) {
       const dir = join(this.worktrees(), name);
       if (resolve(dir) === resolve(this.root)) continue;
-      const m = /^(\d+)-(acceptance|r\d+)$/.exec(name);
+      const m = /^(\d+)-(verify|r\d+)$/.exec(name);
       if (!m) continue;
       const start = this.find(Number(m[1]));
       const latest = start ? this.history(start.head, start.base, Number.MAX_SAFE_INTEGER).at(-1) : undefined;
@@ -699,7 +699,7 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: give it an agent of its own.");
+    if (criteria.includes(VERIFY) && criteria.length > 1) throw new LrError("Verify runs alone, apart from the other criteria: give it an agent of its own.");
     return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
 }

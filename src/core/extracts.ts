@@ -154,8 +154,8 @@ export const locationText = (l: Pick<Location, "path" | "lineStart" | "lineEnd" 
   `${l.path}:${l.lineStart}${l.lineEnd !== l.lineStart ? `-${l.lineEnd}` : ""}${l.side === "base" ? " before the change" : ""}`;
 
 /** Where a point is, in a few words: its first problem location, else its first one, else the whole change. */
-export function whereText(locations: Location[], acceptance = false): string {
-  if (acceptance) return "the request";
+export function whereText(locations: Location[], verify = false): string {
+  if (verify) return "the request";
   const first = locations.find((l) => l.role === "problem") ?? locations[0];
   if (!first) return "whole change";
   const more = locations.length - 1;
