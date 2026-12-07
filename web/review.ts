@@ -41,9 +41,14 @@ export function reviewHTML(e: Evaluation, points: RoundPoint[] | null): string {
   const list = points ?? [];
   const { acceptance, toFix, minor, closed } = sortPoints(e, list);
   const settle = contestations(e, list);
+  const draft = e.acceptanceLoop
+    ? "No review in this round: it is one of Acceptance's own loop, after a series that ended below 10. Acceptance runs alone, on the Request tab; the next round of the detailed review runs the same reviewers again."
+    : e.reviewedBefore
+      ? "No review in this round yet. The branch had a detailed review: its reviewers run again on this round, without Acceptance, whose latest result is on the Request tab."
+      : "No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab lists what they found.";
   const banner =
     status === "draft"
-      ? `<section class="banner k-info"><span>No review yet. Acceptance runs first, on the Request tab; once you say it is fine, the agent that prepared this evaluation asks you which criteria and agents to run, and this tab lists what they found.</span></section>`
+      ? `<section class="banner k-info"><span>${draft}</span></section>`
       : `<section class="card"><div class="verdict2">
       <span><span class="n r">${toFix.length}</span>to fix</span>
       <span class="mut"><span class="n m">${minor.length}</span>minor</span>

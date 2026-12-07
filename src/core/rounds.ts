@@ -43,24 +43,30 @@ export const isContestation = (p: Pick<RoundPoint, "response">) => !!p.response 
 /** A verdict that refuses the owner's answer: a fix not accepted, or a dispute the reviewer disagrees with. */
 export const refuses = (v: Pick<VerdictRef, "verdict">) => v.verdict === "disagree" || v.verdict === "not_fixed";
 
+/**
+ * Whether the reviewers could judge the round's responses to their points: only when one of them
+ * handed in, which none does in a round of Acceptance's own loop, nor in one that ran Acceptance
+ * alone. A round whose reviewers ran judges them, even one whose policy dropped a point's
+ * criterion: no later round could judge that one either.
+ */
+const judgedIn = (e: Evaluation) => reviewers(e).some((a) => a.status === "done");
+
 const contested = (vs: VerdictRef[]): PointStatus =>
   vs.some(refuses) ? "contested, reviewer disagrees" : vs.length ? "contested, reviewer agrees" : "contested, not checked";
 
 /**
  * Where an owner's response leaves its point, by the reviewers' verdicts (the user rules on it in
  * the next round). Acceptance scores its items again each round: its own score says whether a
- * point it made still holds. A fix the reviewers did not accept stays open, and so does one no
- * reviewer judged (a round of Acceptance alone, a criterion left out): it is closed only once a
- * reviewer confirms it. So does a contestation they did not all accept, or that no reviewer judged.
+ * point it made still holds. A response given in a round no reviewer ran in (Acceptance's own loop,
+ * a round of Acceptance alone) stays open, for the next round's reviewers to judge. A fix the
+ * reviewers did not accept stays open; so does a contestation they did not all accept.
  */
-function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean): { status: PointStatus; open: boolean } {
+function answered(r: OwnerResponse, vs: VerdictRef[], stillLow: boolean, judging: boolean): { status: PointStatus; open: boolean } {
   const contestation = contests(r);
   const open =
     r.point.criterion === ACCEPTANCE
       ? stillLow
-      : contestation
-        ? !(vs.length && !vs.some(refuses))
-        : !vs.length || vs.some(refuses);
+      : !judging || (contestation ? !(vs.length && !vs.some(refuses)) : vs.some(refuses));
   if (contestation) return { open, status: open ? contested(vs) : "contestation accepted" };
   return { open, status: !open ? "fixed" : vs.length ? "not fixed" : "fixed, not checked" };
 }
@@ -85,7 +91,7 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
     const vs = judged.get(r.finding) ?? [];
     const now = low.get(r.finding);
     const p = r.point;
-    rows.push({ id: r.finding, criterion: p.criterion, score: now?.score ?? p.score, title: p.title, detail: now?.detail ?? p.detail, fix: p.fix, ...answered(r, vs, !!now), locations: p.locations, response: r, verdicts: vs });
+    rows.push({ id: r.finding, criterion: p.criterion, score: now?.score ?? p.score, title: p.title, detail: now?.detail ?? p.detail, fix: p.fix, ...answered(r, vs, !!now, judgedIn(e)), locations: p.locations, response: r, verdicts: vs });
   }
   for (const s of e.settled ?? []) {
     // Acceptance scores its items again: one it raised again in this round is a new point, listed once.
@@ -94,10 +100,12 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
     rows.push({ id: p.id, criterion: p.criterion, score: p.score, title: p.title, detail: p.detail, fix: p.fix, status: "accepted by the user", open: false, locations: p.locations, response: s.response, verdicts: [] });
   }
   const before = new Map((previous ?? []).map((p) => [p.id, p.number] as const));
-  // Acceptance's points first: Acceptance hands in before the reviewers, so its points keep the
-  // numbers the user saw at its stage when the detailed review joins the round.
-  // The reviewers' points to fix before their minor ones, as the Review tab lists them.
-  const rank = (p: Row) => [Number(p.criterion !== ACCEPTANCE), Number(!p.open), Number(!blocks(e, p)), p.score];
+  // The points of the wave that handed in first come first, so that they keep the numbers the user
+  // saw when the next wave joins the round: Acceptance's before the first detailed review, the
+  // reviewers' when Acceptance runs after them, at the end of a series. Agents are listed in the
+  // order they were added. The reviewers' points to fix come before their minor ones.
+  const acceptanceFirst = e.agents.findIndex((a) => a.criteria.includes(ACCEPTANCE)) <= Math.max(0, e.agents.findIndex((a) => !a.criteria.includes(ACCEPTANCE)));
+  const rank = (p: Row) => [Number((p.criterion === ACCEPTANCE) !== acceptanceFirst), Number(!p.open), Number(!blocks(e, p)), p.score];
   const ordered = [...rows].sort((a, b) => {
     const [x, y] = [rank(a), rank(b)];
     return x.reduce((d, v, i) => d || v - y[i]!, 0);
@@ -107,7 +115,7 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
 
 const objection = (vs: VerdictRef[]) => vs.map((v) => v.note).filter(Boolean).join(" ") || undefined;
 
-const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "finding", "not fixed": "not_fixed", "fixed, not checked": "not_checked", "contested, not checked": "not_checked" };
+const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "finding", "not fixed": "not_fixed" };
 
 /**
  * The contestations of a round, which the user may settle by number in the next one: the points
@@ -116,7 +124,7 @@ const REASON: Partial<Record<PointStatus, OwnerResponse["reason"]>> = { new: "fi
  * been judged, and their numbers change once they are.
  */
 export const contestations = (e: Evaluation, list: RoundPoint[]) =>
-  list.filter((p) => isContestation(p) && p.status !== "accepted by the user" && (p.criterion === ACCEPTANCE || reviewers(e).length > 0));
+  list.filter((p) => isContestation(p) && p.status !== "accepted by the user" && (p.criterion === ACCEPTANCE || judgedIn(e)));
 
 /** The user's rulings on the previous round's contestations, by number, as the points' ids. */
 export function rulingsOf(prev: Evaluation, list: RoundPoint[], m: Pick<Manifest, "declined" | "accepted">): Rulings {
@@ -151,17 +159,20 @@ export function openPoints(prev: Evaluation, rulings: Rulings = NO_RULINGS, list
         fix: p.fix,
         locations: stillAt(p),
       };
-      const against = objection((p.verdicts ?? []).filter(refuses));
-      return { point, reason: rulings.declined.includes(p.id) ? "declined" : (REASON[p.status] ?? "disagreed"), ...(against ? { objection: against } : {}) };
+      // An answer no reviewer could judge keeps its reason and objection: a refused contestation must still be fixed.
+      const unjudged = !!p.response && p.criterion !== ACCEPTANCE && !judgedIn(prev);
+      const against = unjudged ? p.response!.objection : objection((p.verdicts ?? []).filter(refuses));
+      const reason = rulings.declined.includes(p.id) || (unjudged && p.response!.reason === "declined") ? "declined" : unjudged ? "unjudged" : (REASON[p.status] ?? "disagreed");
+      return { point, reason, ...(against ? { objection: against } : {}) };
     });
 }
 
 const MISSING_HINT: Record<OwnerResponse["reason"], string> = {
   finding: "",
   not_fixed: ": the reviewers judged its fix insufficient",
-  not_checked: ": no reviewer judged your answer yet, give it again",
   disagreed: ": the reviewers did not agree with your dispute, answer their reason or fix it",
   declined: ": the user refused its contestation, fix it",
+  unjudged: ": it was answered in a round no reviewer ran in, such as one of Acceptance's own loop, so give your response again",
 };
 
 /** What the manifest gets wrong in answering the open points: one line each, none when it answers them all. */

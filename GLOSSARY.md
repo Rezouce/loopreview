@@ -26,7 +26,8 @@ With 10, every finding blocks. Rounds the owner runs on their own stop once no f
 its minimum.
 
 **Acceptance**:
-LoopReview's own check, run before the criteria: whether the owner's acceptance criteria cover the
+LoopReview's own check, run before the criteria until the first detailed review, then once at the
+end of each series of rounds: whether the owner's acceptance criteria cover the
 intent, whether each acceptance criterion and invariant is proved by evidence that passes when it
 runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
 screenshots) as the proof that the change works. It does not judge the code. The detailed review
@@ -115,7 +116,8 @@ _Avoid_: place, part
 **Round**:
 One evaluation of the branch in a sequence. Each next round answers every point the previous one
 left before the reviewers run again. The owner runs Acceptance's rounds on its own until it
-scores 10; the rounds of the detailed review wait for the user to ask.
+scores 10; the rounds of the detailed review wait for the user to ask, run the reviewers without
+Acceptance, and Acceptance runs once when their series ends.
 
 **Analysis**:
 What the user asks for instead of a review when the owner must not touch the branch (one they
@@ -124,7 +126,8 @@ only read): Acceptance runs once, and the owner fixes nothing until the user ask
 **Point**:
 What a round's list holds once its last reviewer has handed in: a finding, an Acceptance item
 below 10, or an earlier point the owner answered in this round. Each has a plain **number**, its
-index in the list: Acceptance's points first, then the reviewers'; in each, the open points
+index in the list: the points of the agents that handed in first come first (Acceptance's before
+the first detailed review, the reviewers' when Acceptance runs after them); in each, the open points
 first (the reviewers' to fix before their minor ones), lowest score first, then those closed in
 this round.
 The user names points by number; lr keeps the finding's id to link the rounds, and a point's page

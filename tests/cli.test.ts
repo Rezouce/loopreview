@@ -124,7 +124,8 @@ describe("lr", () => {
     const elsewhere = await main(["submit", "1", "a3", join(repo.dir, "a3.json"), "--repo", repo.dir], { cwd: home, env: {}, out: (t) => (out += t), err: (t) => (out += t), assets: ASSETS });
     expect(elsewhere).toBe(0);
     expect(out).toContain("3 of 3 reviewers");
-    expect(existsSync(checkout)).toBe(false);
+    // The reviewer's slot keeps its checkout for the branch's next round.
+    expect(existsSync(checkout)).toBe(true);
     const finalPage = readPageData(readFileSync(new Evals(repo.dir).pageFile(1), "utf8"));
     expect(finalPage.view.evaluation.agents.map((a) => a.status)).toEqual(["done", "done", "done"]);
     expect((await lr("brief", "1")).out).toContain("Every reviewer of evaluation #1 handed in its result");

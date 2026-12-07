@@ -346,6 +346,20 @@ export interface EvaluationSpec {
   fresh?: boolean;
   /** Acceptance's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
   carried?: EvidenceRun[];
+  /** The latest earlier round whose detailed review ran: from then on, a round runs its reviewers without Acceptance. */
+  reviewedBefore?: number;
+  /** A round of Acceptance's own loop after a detailed review, which the owner asked for (lr prepare --acceptance-loop): it runs Acceptance alone. */
+  acceptanceLoop?: true;
+  /** Acceptance's latest result, for a round of the detailed review to show (see Evals.priorAcceptance): never a point to answer. */
+  priorAcceptance?: PriorAcceptance;
+}
+
+/** Acceptance as an earlier round left it. */
+export interface PriorAcceptance {
+  /** The evaluation it ran in. */
+  from: number;
+  agents: Agent[];
+  carried?: EvidenceRun[];
 }
 
 export type Agent = AgentSpec & AgentRun;
@@ -560,8 +574,8 @@ export interface FindingSnapshot {
 export interface OwnerResponse extends ManifestResponse {
   point: FindingSnapshot;
   locations: Extract[];
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, an answer no reviewer judged, a dispute they disagreed with, or a contestation the user refused. */
-  reason: "finding" | "not_fixed" | "not_checked" | "disagreed" | "declined";
+  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response given in a round no reviewer ran in (such as one of Acceptance's own loop), so none judged it. */
+  reason: "finding" | "not_fixed" | "disagreed" | "declined" | "unjudged";
   /** What the reviewers answered to the owner's previous response, when they did not accept it. */
   objection?: string;
 }
@@ -636,7 +650,7 @@ export type PointStatus = (typeof OPEN_STATUSES)[number] | (typeof CLOSED_STATUS
 
 /** A point of a round: a finding, an Acceptance item below 10, or an earlier point the owner answered in this round. */
 export interface RoundPoint {
-  /** Its index in the round's list, from 1: Acceptance's points first, then the reviewers'; in each, open points first (the reviewers' to fix before their minor ones), lowest score first, then those closed in this round. */
+  /** Its index in the round's list, from 1: the points of the agents that handed in first come first, Acceptance's or the reviewers'; in each, open points first (the reviewers' to fix before their minor ones), lowest score first, then those closed in this round. */
   number: number;
   /** Its stable id, which links the rounds (4.a2.3, coverage:intent). */
   id: string;

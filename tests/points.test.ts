@@ -62,13 +62,15 @@ describe("the points of a round", () => {
 });
 
 describe("the sorting of a round's points", () => {
-  it("numbers Acceptance's points first, and sets them apart from the reviewers' to fix and minor", () => {
+  it("numbers first the points of the agents that handed in first, and sets Acceptance's apart from the reviewers' to fix and minor", () => {
     const low = agent(["acceptance"], { context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "Missing." }] });
     const bugs = agent(["bugs"], { findings: [{ criterion: "bugs", score: 2, title: "Bad", detail: "", fix: "", locations: [at(4)] }, { criterion: "bugs", score: 9, title: "Name", detail: "", fix: "", locations: [at(5)] }] });
-    const e = round2({ agents: [bugs, low], previous: undefined });
+    const e = round2({ agents: [low, bugs], previous: undefined });
     const list = roundPoints(e)!;
-    // Acceptance's point keeps number 1, though the reviewers' worst point scores lower.
+    // Acceptance ran first: its point keeps number 1, though the reviewers' worst point scores lower.
     expect(list.map((p) => [p.number, p.criterion, p.score])).toEqual([[1, "acceptance", 6], [2, "bugs", 2], [3, "bugs", 9]]);
+    // Acceptance ran after the reviewers, at the end of a series: the reviewers' points keep their numbers.
+    expect(roundPoints(round2({ agents: [bugs, low], previous: undefined }))!.map((p) => [p.number, p.criterion])).toEqual([[1, "bugs"], [2, "bugs"], [3, "acceptance"]]);
     const sorted = sortPoints(e, list);
     expect(Object.fromEntries(Object.entries(sorted).map(([k, v]) => [k, v.map((p) => p.number)]))).toEqual({ acceptance: [1], toFix: [2], minor: [3], closed: [] });
   });

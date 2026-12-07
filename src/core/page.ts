@@ -14,7 +14,7 @@ import { extOf, IMAGE_EXT } from "./manifest.ts";
 import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
-import { acceptanceRuns } from "./scores.ts";
+import { acceptanceRuns, shownAcceptance } from "./scores.ts";
 import { FINDINGS_DIR, pointHref, pointPageHTML } from "./point-page.ts";
 import type { Split } from "./chunks.ts";
 import { loadSplit } from "./split.ts";
@@ -145,7 +145,7 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
     const data: PageData = { project, view, writtenAt: new Date().toISOString(), split: loadSplit(evals.common, view.evaluation.headSha) };
     const withoutImages = pageHTML(data, assets);
     const budget = Math.max(0, PREVIEW_BUDGET - Buffer.byteLength(withoutImages));
-    const runs = [...acceptanceRuns(view.evaluation).values()].flatMap((r) => r.media);
+    const runs = [...acceptanceRuns(shownAcceptance(view.evaluation).e).values()].flatMap((r) => r.media);
     const images = inlineImages(view.evaluation.manifest, evals.filesDir(id), budget, runs);
     const names = Object.keys(images);
     let html = names.length ? pageHTML({ ...data, images }, assets) : withoutImages;

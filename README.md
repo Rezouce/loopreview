@@ -12,7 +12,8 @@ First, always, **Acceptance**: an agent checks that the owner's acceptance crite
 intent, runs the owner's evidence to see each criterion and invariant hold, keeping its output and
 screenshots for the page, and judges whether the owner's decisions hold for the user. It scores no code and reports nothing
 on the Review tab: its verdict is on the Request tab. The detailed review waits until you say it
-is fine.
+is fine. From then on, the rounds run the reviewers without Acceptance, and Acceptance runs once
+when a series of rounds ends.
 
 Then, what the detailed review can evaluate, by default:
 
@@ -107,11 +108,15 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 When you ask for another round:
 
-1. The previous round's reviewers run again, as they were; to change one, say it in words ("bugs
-   on Opus xhigh this time"), or drop or add a criterion. You may settle a contestation of the previous round by its point's number: refuse it, or accept it.
+1. The previous round's reviewers run again, as they were, without Acceptance; to change one,
+   say it in words ("bugs on Opus xhigh this time"), or drop or add a criterion. The page and
+   `lr show` give Acceptance's latest result, from the round it ran in. You may settle a
+   contestation of the previous round by its point's number: refuse it, or accept it.
 2. The owner answers every point the previous round left, whatever its score: each finding (by
    its id, such as `4.a2.3`), each Acceptance item below 10, each fix the reviewers did not
-   accept, each dispute they disagreed with, each contestation you refused. It fixes the point
+   accept, each dispute they disagreed with, each contestation you refused, and each response
+   to a reviewer's point given in a round no reviewer ran in (one of Acceptance's own loop),
+   where nobody judged it. It fixes the point
    (as proposed, or another way when the proposed fix is wrong), or disputes it with a reason;
    a refused contestation must be fixed. A fix names the lines of the new head where it is. A dispute goes on from round to round until the
    reviewers agree or you settle it.
@@ -123,10 +128,14 @@ When you ask for another round:
    Acceptance does not run again evidence that passed and did not change.
 
 After the detailed review, you may also ask the owner to iterate: it runs the next rounds on its
-own, with Acceptance and the same reviewers, and stops when nothing blocks the change (no finding
-below its criterion's minimum), when every criterion reaches the score you gave ("iterate until
-9"), after 3 rounds, or when a dispute waits for you to settle it. Acceptance is aside: when it
-falls below 10 in these rounds, the owner brings it back to 10 in its own loop before stopping.
+own, with the same reviewers, and stops when nothing blocks the change (no finding below its
+criterion's minimum), when every criterion reaches the score you gave ("iterate until 9"), after 3
+rounds, or when a dispute waits for you to settle it.
+
+When a series of rounds ends, the one round you asked for or the rounds of an iteration, the owner
+runs Acceptance once on its last round, after its reviewers, so that the evidence runs again after
+the fixes. Below 10, the owner brings it back to 10 in its own loop (`lr prepare --acceptance-loop`)
+before showing you the result.
 
 ## Split: one branch, several pull requests
 
@@ -240,8 +249,9 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   files), folded. The page opens on this tab until a review has run.
 - **Review**: the round's points, once its last reviewer has handed in: the findings, Acceptance's
   items below 10 and the earlier points the owner answered in this round. Each has a plain number,
-  its place in the list (Acceptance's points first, so that they keep their numbers when the
-  reviewers' join; in each part, open points first, the reviewers' to fix before their minor ones,
+  its place in the list (the points of the agents that handed in first come first, so that they
+  keep their numbers when the others join: Acceptance's before the first detailed review, the
+  reviewers' when Acceptance runs after them at the end of a series; in each part, open points first, the reviewers' to fix before their minor ones,
   lowest score first, then those closed in this round),
   and a status: new, not fixed, fixed but not checked (no reviewer judged it yet) or contested
   (with whether the reviewer agrees) while open; fixed,
@@ -316,8 +326,16 @@ takes any id.
   once the branch moves; lines the change adds or removes keep their marks. A location may be
   outside the diff only when the change makes that code wrong or must change it.
 - Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
-  head, which `lr brief` makes and the next `lr` command after its result removes. Checkouts share
-  Git and evaluation data. A reviewer may run the branch's code in its checkout when its criteria
+  head, which `lr brief` makes. Each reviewer slot (Acceptance, then the others by their place in
+  the round) keeps its checkout for all the rounds of a branch: the next round's reviewer gets it
+  at the new head, cleaned of what the previous one changed (`git checkout --force`, `git clean -fd`),
+  with what git ignores (installed dependencies, builds) still there. A fresh start or a deleted
+  branch ends the rounds, and the next `lr` command removes their checkouts, once their reviewers
+  have handed in or a later evaluation of the branch replaced their round. A reviewer whose round
+  was left for a later one cannot hand in from the checkout the later round took, and `lr brief`
+  refuses to give its checkout back to it. Checkouts share
+  Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` by its earlier
+  versions: delete them by hand from `.git/loopreview/worktrees/` (`git worktree remove --force`). A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
 - A reviewer's prompt is short. It holds the owner's whole manifest (without Acceptance's verdict and runs), its

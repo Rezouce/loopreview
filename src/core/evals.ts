@@ -28,13 +28,14 @@ import {
   type Manifest,
   type ManifestEvidence,
   type RoundPoint,
+  type PriorAcceptance,
   type RunnerId,
   type EvidenceRun,
   type Side,
 } from "./model.ts";
 import { formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, provedTexts, requestText, validateManifest } from "./manifest.ts";
 import { branchName, resolveRound, roundPoints } from "./rounds.ts";
-import { acceptanceRuns, summarize } from "./scores.ts";
+import { acceptanceAgents, acceptanceRuns, reviewers, summarize } from "./scores.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
 import type { CodeSource } from "./extracts.ts";
 
@@ -60,6 +61,8 @@ export interface NewEvaluation {
   manifestDir?: string;
   /** A new round 1: a fresh start that does not answer the previous round, when the user asks for one. */
   fresh?: boolean;
+  /** A round of Acceptance's own loop after a detailed review: Acceptance alone, with no earlier result shown. */
+  acceptanceLoop?: boolean;
 }
 
 /** A file attached to a manifest is refused above this size. */
@@ -92,10 +95,16 @@ function readAttachment(a: Attachment): Buffer {
 /** Where a reviewer works, what it reads and where it writes its result. */
 export interface Reviewer {
   agent: string;
-  /** Its own checkout of the head, removed once it handed in its result; Acceptance keeps one for all the rounds of a branch. */
+  /**
+   * Its checkout of the head. Each reviewer slot (Acceptance, then the others by their place among
+   * the round's reviewers) keeps one for all the rounds of a branch, cleaned and moved to each new head.
+   */
   checkout: string;
-  /** The checkout of an earlier round, moved to this one's commit. */
-  reused?: boolean;
+  /**
+   * The commit of a checkout an earlier reviewer had, before lr moved it: what git ignores
+   * (installed dependencies, builds) is still there.
+   */
+  reusedFrom?: string;
   prompt: string;
   result: string;
 }
@@ -242,6 +251,8 @@ export class Evals {
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const round = resolveRound(this.previous(head, base), manifest.manifest, input.fresh ?? false, this.code({ baseSha, headSha }));
+    const reviewed = this.lastReviewed(head, base, input.fresh ?? false);
+    if (input.acceptanceLoop && !reviewed) throw new LrError("--acceptance-loop is for a round after a detailed review: before the first one, every round runs Acceptance alone already.");
 
     mkdirSync(this.dir, { recursive: true });
     let id = (this.ids()[0] ?? 0) + 1;
@@ -272,6 +283,10 @@ export class Evals {
     };
     const carried = input.fresh ? [] : this.carryRuns(id, headSha, spec.manifest!, round.previous ?? null);
     if (carried.length) spec.carried = carried;
+    if (reviewed) spec.reviewedBefore = reviewed.id;
+    if (input.acceptanceLoop) spec.acceptanceLoop = true;
+    const prior = reviewed && !input.acceptanceLoop ? this.priorAcceptance(spec) : null;
+    if (prior) spec.priorAcceptance = prior;
     mkdirSync(join(this.evalDir(id), "agents"));
     this.diffOf(spec);
     writeJson(join(this.evalDir(id), "spec.json"), spec);
@@ -298,12 +313,36 @@ export class Evals {
       const before = prev.manifest!.evidence.find((b) => b.id === x.id);
       const run = runs.get(x.id);
       if (!before || !unchanged(before, x) || run?.result !== "pass") return [];
-      for (const name of run.media) {
-        mkdirSync(this.filesDir(id), { recursive: true });
-        copyFileSync(join(this.filesDir(previous), name), join(this.filesDir(id), name));
-      }
-      return [run];
+      return [this.copyRun(previous, id, run)];
     });
+  }
+
+  /** A run of Acceptance in another evaluation, its screenshots copied into this one, their names prefixed when given. */
+  private copyRun(from: number, to: number, run: EvidenceRun, prefix = ""): EvidenceRun {
+    return {
+      ...run,
+      media: run.media.map((name) => {
+        mkdirSync(this.filesDir(to), { recursive: true });
+        copyFileSync(join(this.filesDir(from), name), join(this.filesDir(to), prefix + name));
+        return prefix + name;
+      }),
+    };
+  }
+
+  /**
+   * Acceptance's latest result among the earlier rounds of the branch, for the page and lr show
+   * of a round of the detailed review, which runs none until its series ends. Its screenshots are
+   * copied into this evaluation under new names.
+   */
+  private priorAcceptance(spec: EvaluationSpec): PriorAcceptance | null {
+    const last = this.earlier(spec).findLast((x) => {
+      const a = acceptanceAgents(x);
+      return a.length > 0 && a.every((y) => y.status === "done");
+    });
+    if (!last) return null;
+    const moved = (r: EvidenceRun): EvidenceRun => this.copyRun(last.id, spec.id, r, `prior-${last.id}-`);
+    const agents = acceptanceAgents(last).map((a) => ({ ...a, result: a.result && { ...a.result, runs: a.result.runs?.map(moved) } }));
+    return { from: last.id, agents, ...(last.carried?.length ? { carried: last.carried.map(moved) } : {}) };
   }
 
   private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
@@ -364,11 +403,16 @@ lr help manifest gives the format, with an example.`);
    */
   private history(head: string, base: string, before: number): Evaluation[] {
     if (!g.revParse(this.root, `refs/heads/${head}`)) return [];
-    const target = branchName(base);
-    const all = this.list()
-      .filter((x) => x.id < before && x.head === head && branchName(x.base) === target)
-      .sort((a, b) => a.id - b.id);
+    const all = this.ofHead(head, base).filter((x) => x.id < before);
     return all.slice(Math.max(0, all.findLastIndex((x) => x.fresh)));
+  }
+
+  /** Every evaluation of a head against a target, oldest first, however the target is spelled. */
+  private ofHead(head: string, base: string): Evaluation[] {
+    const target = branchName(base);
+    return this.list()
+      .filter((x) => x.head === head && branchName(x.base) === target)
+      .sort((a, b) => a.id - b.id);
   }
 
   /** The previous round of a branch: its latest evaluation whose reviewers all handed in their result. */
@@ -383,18 +427,31 @@ lr help manifest gives the format, with an example.`);
   }
 
   /**
-   * Adds reviewers to a prepared evaluation, in two waves: Acceptance alone first, then, once it
-   * has handed in, the reviewers of the other criteria. A wave waits for the one before it, and
-   * two lr brief at the same time cannot both add one.
+   * The latest earlier round of the branch whose detailed review ran (a reviewer of it handed in),
+   * since its first or fresh round: from then on, rounds run their reviewers without Acceptance.
+   */
+  private lastReviewed(head: string, base: string, fresh: boolean): Evaluation | null {
+    if (fresh) return null;
+    return this.history(head, base, Number.MAX_SAFE_INTEGER).findLast((x) => reviewers(x).some((a) => a.status === "done" && a.result)) ?? null;
+  }
+
+  /**
+   * Adds reviewers to a prepared evaluation, in waves: until the branch had a detailed review,
+   * Acceptance alone first, then, once it has handed in, the reviewers of the other criteria. From
+   * then on a round runs the reviewers without Acceptance, which runs once when a series of rounds
+   * ends, in a wave of its own after them. A wave waits for the one before it, and two lr brief at
+   * the same time cannot both add one.
    */
   setAgents(id: number, agents: NewAgent[]): Evaluation {
     const e = this.get(id);
     const chosen = validateAgents(agents, e.criteria, e.agents.length);
     const acceptance = chosen.some((a) => a.criteria.includes(ACCEPTANCE));
     if (e.agents.some((a) => a.status !== "done")) throw new LrError(`Evaluation #${id} has reviewers still at work: wait for their results first.`);
-    if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: brief it on its own.");
+    if (acceptance && chosen.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: brief it on its own.");
     const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
-    if (!acceptance && hasAcceptance && !e.agents.some((a) => a.criteria.includes(ACCEPTANCE)))
+    if (!acceptance && e.acceptanceLoop)
+      throw new LrError(`Evaluation #${id} is a round of Acceptance's own loop (lr prepare --acceptance-loop): it runs Acceptance alone. Its reviewers run in the next round of the detailed review, prepared without --acceptance-loop.`);
+    if (!acceptance && hasAcceptance && !acceptanceAgents(e).length && !e.reviewedBefore)
       throw new LrError(`Acceptance comes first: run it (lr brief ${id} --acceptance), show the user its verdict, and run the other criteria once they say it is fine.`);
     const taken = new Set(e.agents.flatMap((a) => a.criteria));
     const again = chosen.flatMap((a) => a.criteria).filter((c) => taken.has(c));
@@ -410,17 +467,33 @@ lr help manifest gives the format, with an example.`);
     return this.get(id);
   }
 
-  /** The first evaluation of a branch's rounds: Acceptance keeps one checkout from it on. */
+  /**
+   * The first evaluation of a branch's rounds, back along the rounds each one answered: each
+   * reviewer slot keeps one checkout from it on, even once the branch is deleted.
+   */
   private roundsStart(e: Evaluation): number {
-    return this.history(e.head, e.base, e.id + 1)[0]?.id ?? e.id;
+    let start = e;
+    for (let prev = e.previous; prev != null; prev = start.previous) {
+      const x = this.find(prev);
+      if (!x) break;
+      start = x;
+    }
+    return start.id;
+  }
+
+  /** A reviewer's slot: `acceptance`, else `r<n>` for the n-th other reviewer of its evaluation. */
+  private slot(e: Evaluation, agent: string): string {
+    const a = e.agents.find((x) => x.id === agent);
+    if (!a) throw new LrError(`Evaluation #${e.id} has no agent ${agent}.`);
+    if (a.criteria.includes(ACCEPTANCE)) return "acceptance";
+    return `r${e.agents.filter((x) => !x.criteria.includes(ACCEPTANCE)).indexOf(a) + 1}`;
   }
 
   reviewer = (id: number, agent: string): Reviewer => {
     const e = this.get(id);
-    const acceptance = e.agents.find((a) => a.id === agent)?.criteria.includes(ACCEPTANCE);
     return {
       agent,
-      checkout: join(this.worktrees(), acceptance ? `${this.roundsStart(e)}-acceptance` : `${id}-${agent}`),
+      checkout: join(this.worktrees(), `${this.roundsStart(e)}-${this.slot(e, agent)}`),
     prompt: join(this.evalDir(id), "agents", `${agent}.prompt.md`),
       result: join(this.evalDir(id), "agents", `${agent}.result.json`),
     };
@@ -440,22 +513,40 @@ lr help manifest gives the format, with an example.`);
       .filter((a) => a.status !== "done")
       .map((a) => {
         const r = this.reviewer(id, a.id);
+        const owner = { evaluation: id, agent: a.id };
         if (existsSync(r.checkout)) {
+          let held: CheckoutOwner | null = null;
           let valid = false;
           try {
             const repo = g.repoIdentity(r.checkout);
-            valid = realpathSync(repo.root) === realpathSync(r.checkout) &&
-              realpathSync(repo.common) === realpathSync(this.common) &&
-              g.currentBranch(r.checkout) === null;
-            // Acceptance's checkout of an earlier round moves to this one's commit, keeping what it installed.
-            if (valid && g.revParse(r.checkout, "HEAD") !== e.headSha) {
-              if (a.criteria.includes(ACCEPTANCE)) {
-                g.moveWorktree(r.checkout, e.headSha);
-                r.reused = true;
-              } else valid = false;
-            }
+            valid = realpathSync(repo.root) === realpathSync(r.checkout) && realpathSync(repo.common) === realpathSync(this.common);
+            held = valid ? checkoutOwner(r.checkout) : null;
           } catch (err) {
             if (!(err instanceof g.GitError)) throw err;
+            valid = false;
+          }
+          if (valid && held && held.evaluation > id) {
+            throw new LrError(`The reviewer checkout at ${r.checkout} went to evaluation #${held.evaluation}, a later round: brief that one instead.`);
+          }
+          if (valid && !sameOwner(held, owner)) {
+            // An earlier reviewer's: moving it detaches it, even from a branch that reviewer left it on.
+            try {
+              const from = g.revParse(r.checkout, "HEAD") ?? e.headSha;
+              g.moveWorktree(r.checkout, e.headSha);
+              setCheckoutOwner(r.checkout, { ...owner, from });
+              r.reusedFrom = from;
+            } catch (err) {
+              if (!(err instanceof g.GitError)) throw err;
+              throw new LrError(`Could not clean the reviewer checkout at ${r.checkout} and move it to ${e.headSha.slice(0, 10)}: ${err.message.trim()}\nFix what git says (a process still using a file, a leftover lock) and run lr brief again: the checkout keeps what it installed.`);
+            }
+          } else if (valid) {
+            try {
+              valid = g.currentBranch(r.checkout) === null && g.revParse(r.checkout, "HEAD") === e.headSha;
+            } catch (err) {
+              if (!(err instanceof g.GitError)) throw err;
+              valid = false;
+            }
+            r.reusedFrom = held?.from ?? undefined;
           }
           if (!valid) throw new LrError(`The reviewer checkout at ${r.checkout} is not a detached checkout of the expected commit. Move it aside and run lr brief again.`);
         } else {
@@ -464,8 +555,9 @@ lr help manifest gives the format, with an example.`);
           } catch (err) {
             throw new LrError(`Could not check out ${e.headSha.slice(0, 10)}: ${(err as Error).message}`);
           }
+          setCheckoutOwner(r.checkout, { ...owner, from: null });
         }
-        const prompt = buildPrompt(e, a, files, { filesDir: this.filesDir(id), checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reused: r.reused });
+        const prompt = buildPrompt(e, a, files, { filesDir: this.filesDir(id), checkout: r.checkout, resultFile: r.result, submit: submit(a.id), reusedFrom: r.reusedFrom });
         writeFileSync(r.prompt, prompt);
         return r;
       });
@@ -476,9 +568,14 @@ lr help manifest gives the format, with an example.`);
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
     if (a.status === "done") throw new LrError(`Agent ${agent} already handed in its result.`);
+    const checkout = this.reviewer(id, agent).checkout;
+    const holder = existsSync(checkout) ? checkoutOwner(checkout) : null;
+    if (holder && !sameOwner(holder, { evaluation: id, agent })) {
+      throw new LrError(`Your checkout went to reviewer ${holder.agent} of evaluation #${holder.evaluation}, a later round: your result can no longer be taken.`);
+    }
     let result: AgentResult;
     try {
-      result = parseResult(extractJson(text), this.code(e, this.reviewer(id, agent).checkout), a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
+      result = parseResult(extractJson(text), this.code(e, checkout), a.criteria, e.manifest ?? null, e.criteria, e.responses ?? []);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
@@ -496,7 +593,7 @@ lr help manifest gives the format, with an example.`);
 
   /**
    * Copies the screenshots Acceptance took while running the evidence into the evaluation,
-   * as it does the manifest's files: the page shows them, and the reviewer's checkout goes away.
+   * as it does the manifest's files: the page shows them, and the next reviewer of the slot gets the checkout cleaned.
    * Only files of that checkout are taken.
    */
   private storeRunMedia(id: number, agent: string, runs: EvidenceRun[]): EvidenceRun[] {
@@ -527,27 +624,66 @@ lr help manifest gives the format, with an example.`);
   }
 
   /**
-   * Removes the checkouts of the reviewers that handed in their result, but the one lr runs in
-   * (a reviewer runs lr submit from its checkout: a later owner command removes it). Acceptance's
-   * lasts while its rounds are the branch's latest.
+   * Whether a checkout's reviewer has not handed in yet, in an evaluation no later one replaced:
+   * a later evaluation of its branch or of its rounds, or of its very commit when its head is no local branch.
+   */
+  private atWork(dir: string): boolean {
+    const holder = checkoutOwner(dir);
+    const e = holder ? this.find(holder.evaluation) : null;
+    if (!e || e.agents.find((a) => a.id === holder!.agent)?.status === "done") return false;
+    const branch = g.revParse(this.root, `refs/heads/${e.head}`) !== null;
+    return !this.ofHead(e.head, e.base).some((x) => x.id > e.id && (branch || x.headSha === e.headSha || this.roundsStart(x) === this.roundsStart(e)));
+  }
+
+  /**
+   * Removes the reviewers' checkouts whose rounds are no longer the branch's latest (a fresh start,
+   * a branch gone, a head that is no local branch), but the one lr runs in (a reviewer runs lr
+   * submit from its checkout: a later owner command removes it), and one whose reviewer is still at
+   * work. Each slot's checkout lasts for all the rounds of a branch.
    */
   sweep(): void {
     if (!existsSync(this.worktrees())) return;
     for (const name of readdirSync(this.worktrees())) {
       const dir = join(this.worktrees(), name);
       if (resolve(dir) === resolve(this.root)) continue;
-      const kept = /^(\d+)-acceptance$/.exec(name);
-      if (kept) {
-        const start = this.find(Number(kept[1]));
-        if (!start || this.history(start.head, start.base, Number.MAX_SAFE_INTEGER)[0]?.id !== start.id) g.removeWorktree(this.root, dir);
-        continue;
-      }
-      const m = /^(\d+)-(a\d+)$/.exec(name);
+      const m = /^(\d+)-(acceptance|r\d+)$/.exec(name);
       if (!m) continue;
-      const a = this.find(Number(m[1]))?.agents.find((x) => x.id === m[2]);
-      if (!a || a.status === "done") g.removeWorktree(this.root, dir);
+      const start = this.find(Number(m[1]));
+      const latest = start ? this.history(start.head, start.base, Number.MAX_SAFE_INTEGER).at(-1) : undefined;
+      if (latest && this.roundsStart(latest) === start!.id) continue;
+      if (this.atWork(dir)) continue;
+      g.removeWorktree(this.root, dir);
     }
   }
+}
+
+/** The reviewer a checkout was last briefed for, and the commit it was at before (null when it was new). */
+interface CheckoutOwner {
+  evaluation: number;
+  agent: string;
+  from: string | null;
+}
+
+function sameOwner(held: CheckoutOwner | null, reviewer: { evaluation: number; agent: string }): boolean {
+  return held?.evaluation === reviewer.evaluation && held.agent === reviewer.agent;
+}
+
+/** Kept in the checkout's git directory: it goes with the checkout. */
+function ownerFile(checkout: string): string {
+  return join(g.git(checkout, ["rev-parse", "--absolute-git-dir"]).trim(), "lr-owner.json");
+}
+
+function checkoutOwner(checkout: string): CheckoutOwner | null {
+  try {
+    return readJson<CheckoutOwner>(ownerFile(checkout));
+  } catch (err) {
+    if (err instanceof g.GitError) return null;
+    throw err;
+  }
+}
+
+function setCheckoutOwner(checkout: string, owner: CheckoutOwner): void {
+  writeJson(ownerFile(checkout), owner);
 }
 
 /** Checks the reviewers chosen; their ids follow those of the `from` reviewers the evaluation has already. */
@@ -563,7 +699,7 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, before the other criteria: give it an agent of its own.");
+    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: give it an agent of its own.");
     return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
 }
