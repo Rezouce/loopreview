@@ -47,8 +47,8 @@ export interface NewAgent {
   model?: string | null;
   effort?: string | null;
   criteria: CriterionId[];
-  /** Its reviewer reads the code and runs none of it (a pull request that may not be the user's). */
-  readOnly?: boolean;
+  /** Its reviewer may run the code of a fetched pull request, which it otherwise only reads: the user trusts it. */
+  run?: boolean;
 }
 
 export interface NewEvaluation {
@@ -407,19 +407,26 @@ export class Evals {
   }
 
   /**
-   * The branch's evaluation against a target, for lr review: the one it has, with or without an
-   * analysis, else a new one without, its reviewers' passes written with it (checked first: a
-   * criterion it does not have leaves no evaluation behind). Its reviewers judge the code against
-   * the base alone. `created` says whether the passes were added; when not, add them with setAgents.
+   * Adds lr review's passes to the branch's evaluation against a target: the one it has, with or
+   * without an analysis, else a new one without, written with its passes (checked first: a
+   * criterion it does not have leaves no evaluation behind), whose reviewers judge the code against
+   * the base alone. `replace` is setAgents's.
    */
-  forReview(input: Omit<NewEvaluation, "manifest" | "manifestDir">): { evaluation: Evaluation; created: boolean } {
+  forReview(input: Omit<NewEvaluation, "manifest" | "manifestDir"> & { agents: NewAgent[] }, replace = false): { evaluation: Evaluation; created: boolean } & ReturnType<Evals["setAgents"]> {
     const existing = this.ofBranch(input.head.trim(), input.base.trim());
-    if (!existing) {
-      const { evaluation, created } = this.write(input, null);
-      return { evaluation, created };
-    }
-    this.noteLast(existing.head, existing.id);
-    return { evaluation: existing, created: false };
+    const written = existing ? null : this.write(input, null);
+    if (written?.created) return { evaluation: written.evaluation, created: true, added: written.evaluation.agents.map((a) => a.id), dropped: [] };
+    // The branch's evaluation, or the one another command made first meanwhile.
+    const e = existing ?? written!.evaluation;
+    this.noteLast(e.head, e.id);
+    const passes = this.setAgents(e.id, input.agents, replace);
+    return { evaluation: this.get(e.id), created: false, ...passes };
+  }
+
+  /** Whether each pass's reviewer must leave the code alone: on a fetched pull request, unless the user lets it run it. */
+  private access<T extends object>(head: string, agents: NewAgent[], chosen: T[]): (T & { readOnly?: true })[] {
+    const fetched = g.isPullRequestBranch(this.root, head);
+    return chosen.map((a, i) => (fetched && !agents[i]!.run ? { ...a, readOnly: true as const } : a));
   }
 
   /** Notes the evaluation a branch was last prepared or reviewed for: commands without a number take it. */
@@ -436,7 +443,7 @@ export class Evals {
     // Verify comes with every evaluation, before the criteria of the policy.
     const policy = typeof input.criteria === "function" ? input.criteria(tip) : (input.criteria ?? DEFAULT_CRITERIA);
     const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
-    const chosen = input.agents?.length ? validateAgents(input.agents, criteria) : [];
+    const chosen = input.agents?.length ? this.access(head, input.agents, validateAgents(input.agents, criteria)) : [];
     const now = new Date().toISOString();
     const existing = this.ofBranch(head, base);
     const id = existing?.id ?? this.newId();
@@ -584,7 +591,7 @@ lr help manifest gives the format, with an example.`);
    */
   setAgents(id: number, agents: NewAgent[], replace = false): { added: string[]; dropped: { id: string; criteria: CriterionId[] }[] } {
     const before = this.publishStored(this.advance(id));
-    const chosen = validateAgents(agents, before.criteria, before.agents.length);
+    const chosen = this.access(before.head, agents, validateAgents(agents, before.criteria, before.agents.length));
     const busy = before.agents.filter((a) => a.status === "waiting" && a.criteria.some((c) => chosen.some((x) => x.criteria.includes(c))));
     if (busy.length && !replace)
       throw new LrError(
@@ -998,7 +1005,7 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
     if (criteria.includes(VERIFY) && criteria.length > 1) throw new LrError("Verify runs alone, apart from the other criteria: give it an agent of its own.");
-    return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)), ...(a.readOnly ? { readOnly: true } : {}) };
+    return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
   const twice = chosen.flatMap((a) => a.criteria).filter((c, i, all) => all.indexOf(c) !== i);
   if (twice.length) throw new LrError(`${[...new Set(twice)].join(", ")} is given to two reviewers: one pass per criterion at a time.`);

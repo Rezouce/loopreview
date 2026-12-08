@@ -7,7 +7,7 @@ import { VERIFY } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
-import { NO_ANALYSIS, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
+import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
 import { lastResponse, waitingFor } from "../src/core/remarks.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
@@ -16,9 +16,8 @@ import { critName, flash } from "./util.ts";
 /** Verify's verdict on the latest analysis and commits: not run, at work, or its latest pass's score with its reason on hover. */
 function verdict(all: Evaluation): string {
   if (!all.criteria.some((c) => c.id === VERIFY)) return "";
-  const status = verifyStatus(all);
-  if (status === "none" && !all.manifest) return `<span class="st claimed">Verify · ${NO_ANALYSIS}</span>`;
-  if (status !== "done") return `<span class="st claimed">Verify · ${VERIFY_WAITING[status]}</span>`;
+  const waiting = verifyWaiting(all);
+  if (waiting) return `<span class="st claimed">Verify · ${waiting}</span>`;
   const e = latest(all);
   const score = overall(e)[VERIFY] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(VERIFY) ? (a.result?.summary.filter((s) => s.criterion === VERIFY) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;

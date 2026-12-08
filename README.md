@@ -203,8 +203,7 @@ split` gives the plan's format.
 ## What the owner provides: the manifest
 
 Code alone does not show everything there is to judge. An analysis needs a manifest from the
-owner: a JSON file with what is not code. Without one, `lr review` still runs a reviewer, which
-judges the changes against the base alone. It answers five questions:
+owner: a JSON file with what is not code. The manifest answers five questions:
 
 - the **intent**: why does the change exist? The request as it was made (an issue, a ticket, the
   first prompt), short, with its link; the problem it solves; and the context that helps to judge
@@ -235,6 +234,9 @@ next to the page. The agents read the manifest as a claim to check against the c
 scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
 evidence go to "Verify"; the decisions also to "Architecture" and "Best approach", and the
 diagrams to them alone; the documents to all.
+
+Without a manifest, `lr review` still runs a reviewer, which judges the changes against the base
+alone.
 
 ## Installation
 
@@ -328,7 +330,7 @@ lr split --link split/a=URL --markdown --chunk split/a
 ```
 
 Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
-the current branch, and say which: the one `lr prepare` last wrote for it, when the branch has
+the current branch, and say which: the one `lr prepare` or `lr review` last used, when the branch has
 several, and they name the others (each target has its own evaluation, with its own remarks; a
 branch deleted and made again under the same name gets new ones, and the earlier branch's are left
 out; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
@@ -385,7 +387,7 @@ takes any id.
   and the extracts of its locations), the changed files, the events (`events/`, one file each: a
   pass handed in, the owner's answers, your rulings), the page and the remarks' pages. The
   remarks and their states are replayed from the passes and these events. A branch's claim on
-  its evaluation, and the one it was last prepared for, are in `.git/loopreview/branches/`.
+  its evaluation, and the one it was last prepared or reviewed for, are in `.git/loopreview/branches/`.
 
 ## Development
 

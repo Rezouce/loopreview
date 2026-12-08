@@ -9,9 +9,10 @@ import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type 
 import { EFFORTS, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, VERIFY_WAITING, NO_ANALYSIS, overall, reviewers, latest, summarize } from "../core/scores.ts";
+import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
+import { parsePullRequest, pullRequestNumber } from "../core/chunks.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
@@ -67,7 +68,7 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
-  lr review --criterion ID[,ID…] [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL [--run]] [--base B]
+  lr review --criterion ID[,ID…] [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B]
             [--worktree-criteria] [--replace] [--json]
       One pass of one reviewer on these criteria, on the current branch or on a GitHub pull
       request. It takes the branch's evaluation, or makes one: with an analysis, the reviewer
@@ -77,11 +78,12 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
         --agent    the reviewer's agent; by default the user's (lr config verify)
         --base     the target; by default the one the branch was last evaluated against, else
                    the default branch; for a pull request, the branch it goes into (gh reads it)
-        --pr       a pull request: its head is fetched into the branch lr/pr-N, unless one of
-                   your branches evaluated against the same target is at its commit (then that
-                   branch is reviewed, with its analysis)
+        --pr       a GitHub pull request: its head is fetched into the branch lr/pr-N, unless
+                   one of your branches evaluated against the same target is at its commit
+                   (then that branch is reviewed, with its analysis)
         --run      lets the reviewer of a fetched pull request run its code (install, build,
-                   tests): only for one you trust. Without it, the reviewer reads the code only
+                   tests): only for one you trust. Without it, every reviewer of a fetched pull
+                   request, lr brief's included, reads the code only
         --worktree-criteria  use the working tree's criteria instead of the base's
 
   lr submit [<id>] <agent> [FILE] [--repo DIR]
@@ -306,9 +308,8 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const verify = verifyStatus(e);
   const hasVerify = e.criteria.some((c) => c.id === VERIFY);
   if (hasVerify) {
-    if (verify === "none" && !e.manifest) out(`\nVerify: ${NO_ANALYSIS}: lr prepare writes one.\n`);
-    else if (verify === "none" || verify === "outdated")
-      out(`\nVerify: ${VERIFY_WAITING[verify]}: ${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify).\n`);
+    if (verify === "none" || verify === "outdated")
+      out(`\nVerify: ${verifyWaiting(e)}: ${e.manifest ? `${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify)` : "lr prepare writes one"}.\n`);
     else if (verify === "running") out("\nVerify: at work.\n");
     else {
       const s = scores[VERIFY];
@@ -438,7 +439,7 @@ function target(io: Io, evals: Evals, arg: string | undefined, otherBranch: bool
     if (!found) throw new LrError(`No evaluation of branch ${branch}: run lr prepare, or name the evaluation. Usage: ${usage}`);
     const { evaluation: e, others } = found;
     const also = others.length ? ` The branch has others: ${others.map((x) => `#${x.id} (against ${x.base})`).join(", ")}; give a number to use one.` : "";
-    say(`Evaluation #${e.id}: the one branch ${branch} was last prepared for, against ${e.base}.${also}\n`);
+    say(`Evaluation #${e.id}: the one branch ${branch} was last prepared or reviewed for, against ${e.base}.${also}\n`);
     return { id: e.id, again: "" };
   }
   const e = evals.get(idArg(arg, usage));
@@ -563,40 +564,40 @@ function printBriefed(io: Io, evals: Evals, id: number, again: string, added: Re
   );
 }
 
+/** What lr review evaluates on the current branch: --base, else the target it was last evaluated against, else the default branch. */
+function branchTarget(io: Io, evals: Evals, base: string | undefined): { head: string; base: string } {
+  const head = g.currentBranch(io.cwd);
+  if (!head) throw new LrError("No current branch (detached HEAD): run lr review from the branch to review, or give --pr.");
+  const target = base ?? evals.forBranch(head)?.evaluation.base ?? g.defaultBase(evals.root);
+  if (!target) throw new LrError("No default branch found: pass --base.");
+  return { head, base: target };
+}
+
 /**
- * What lr review evaluates: the current branch, against --base, else the target of its latest
- * evaluation, else the default branch; or a pull request, against the branch it goes into (--base,
- * else read with gh), fetched from its remote. The pull request's head goes into a branch of its
- * own (lr/pr-N), whose reviewers run none of its code, unless a local branch evaluated against the
- * same target is at the same commit: that is the user's own branch, reviewed with its analysis.
+ * What lr review evaluates of a pull request: the user's own branch when one, evaluated against the
+ * same target, is at its commit (reviewed with its analysis); else its head, fetched into lr/pr-N.
  */
-function reviewTarget(io: Io, evals: Evals, values: { pr?: string; base?: string }): { head: string; base: string; pr: string | null; fetched: boolean } {
+function pullRequestTarget(io: Io, evals: Evals, pr: string, base: string | undefined): { head: string; base: string; number: number } {
+  const ref = parsePullRequest(pr);
+  if (!ref)
+    throw new LrError(`--pr takes a GitHub pull request: its number or its link (…/owner/repo/pull/N), not ${pr}.${pullRequestNumber(pr) ? " GitLab merge requests are not supported yet." : ""}`);
   const root = evals.root;
-  if (values.pr === undefined) {
-    const head = g.currentBranch(io.cwd);
-    if (!head) throw new LrError("No current branch (detached HEAD): run lr review from the branch to review, or give --pr.");
-    const base = values.base ?? evals.forBranch(head)?.evaluation.base ?? g.defaultBase(root);
-    if (!base) throw new LrError("No default branch found: pass --base.");
-    return { head, base, pr: null, fetched: false };
-  }
-  const ref = g.parsePullRequest(values.pr);
-  if (!ref) throw new LrError(`--pr takes a pull request's number or URL, not ${values.pr}.`);
-  const remote = g.pullRequestRemote(root, ref);
+  const remote = g.pullRequestRemote(root, ref.repo);
   let head: string;
-  let base: string;
+  let target: string;
   try {
     head = g.fetchPullRequest(root, remote, ref.number);
-    const target = values.base ?? io.pullRequestBase?.(root, values.pr);
-    if (!target) throw new LrError(`Pass --base: the branch pull request ${ref.number} goes into.`);
-    base = g.fetchRemoteBranch(root, remote, target.startsWith(`${remote}/`) ? target.slice(remote.length + 1) : target);
+    const into = base ?? io.pullRequestBase?.(root, pr);
+    if (!into) throw new LrError(`Pass --base: the branch pull request ${ref.number} goes into.`);
+    target = g.fetchRemoteBranch(root, remote, into.startsWith(`${remote}/`) ? into.slice(remote.length + 1) : into);
   } catch (err) {
     if (!(err instanceof g.GitError)) throw err;
     throw new LrError(`Could not fetch pull request ${ref.number} or the branch it goes into from ${remote}: ${err.message.trim()}`);
   }
   const sha = g.revParse(root, head);
-  const same = (b: string) => g.targetName(root, b) === g.targetName(root, base);
-  const own = evals.list().find((e) => e.head !== head && same(e.base) && g.revParse(root, `refs/heads/${e.head}`) === sha);
-  return own ? { head: own.head, base: own.base, pr: `#${ref.number}`, fetched: false } : { head, base, pr: `#${ref.number}`, fetched: true };
+  const sameTarget = (b: string) => g.targetName(root, b) === g.targetName(root, target);
+  const own = evals.list().find((e) => !g.isPullRequestBranch(root, e.head) && sameTarget(e.base) && g.revParse(root, `refs/heads/${e.head}`) === sha);
+  return own ? { head: own.head, base: own.base, number: ref.number } : { head, base: target, number: ref.number };
 }
 
 export async function main(argv: string[], terminal: Io): Promise<number> {
@@ -672,28 +673,29 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           },
           allowPositionals: true,
         });
-        const usage = "lr review --criterion ID[,ID…] [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL [--run]] [--base B] [--worktree-criteria] [--replace] [--json]";
+        const usage = "lr review --criterion ID[,ID…] [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B] [--worktree-criteria] [--replace] [--json]";
         if (positionals.length || !values.criterion) throw new LrError(`Usage: ${usage}`);
-        if (values.run && values.pr === undefined) throw new LrError("--run is for a pull request (--pr): on your own branch, the reviewer may run the code already.");
         const criteria = parseCriteria(values.criterion);
         if (!criteria.length) throw new LrError(`Usage: ${usage}`);
         if (criteria.includes(VERIFY)) throw new LrError(`lr review runs a reviewer of the code; verify judges the analysis: ${lrLine("brief", "--verify")}.`);
         const spec = values.agent ?? readConfig(home(io)).verify;
         if (!spec) throw new LrError("Name the reviewer's agent: --agent RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@high), the one the user asks for.");
         if (spec.includes("=")) throw new LrError(`--agent takes RUNNER[:MODEL][@EFFORT] alone: the criteria go in --criterion.`);
+        const agent = { ...parseAgent(`${spec}=${criteria.join(",")}`), run: values.run };
         const evals = new Evals(io.cwd);
         evals.sweep();
-        const { head, base, pr, fetched } = reviewTarget(io, evals, values);
-        const agent = { ...parseAgent(`${spec}=${criteria.join(",")}`), readOnly: fetched && !values.run };
-        const { evaluation: e, created } = evals.forReview({ base, head, criteria: policyOf(io, evals.root, base, values["worktree-criteria"]), agents: [agent], createdBy: g.userName(evals.root) });
-        const again = naming(evals, e, g.currentBranch(io.cwd));
+        const pr = values.pr === undefined ? null : pullRequestTarget(io, evals, values.pr, values.base);
+        const { head, base } = pr ?? branchTarget(io, evals, values.base);
+        const criteriaOf = policyOf(io, evals.root, base, values["worktree-criteria"]);
+        const passes = evals.forReview({ base, head, criteria: criteriaOf, agents: [agent], createdBy: g.userName(evals.root) }, values.replace);
+        const e = passes.evaluation;
+        const readOnly = e.agents.some((a) => passes.added.includes(a.id) && a.readOnly);
         (values.json ? io.err : io.out)(
-          `Evaluation #${e.id}${pr ? ` of pull request ${pr} (branch ${head})` : ""}, ${head} → ${e.base}: ${created ? "new" : "kept, with its passes and remarks"}, ${
+          `Evaluation #${e.id}${pr ? ` of pull request #${pr.number} (branch ${head})` : ""}, ${head} → ${e.base}: ${passes.created ? "new" : "kept, with its passes and remarks"}, ${
             e.manifest ? "with its analysis: the reviewer reads the intent and the decisions" : "without an analysis: the reviewer judges the changes against the base alone"
-          }.${agent.readOnly ? " The reviewer reads the pull request's code and runs none of it (--run lets it)." : ""}\n`,
+          }.${readOnly ? " The reviewer reads the pull request's code and runs none of it (--run lets it)." : ""}\n`,
         );
-        const added = created ? { added: e.agents.map((a) => a.id), dropped: [] } : evals.setAgents(e.id, [agent], values.replace);
-        printBriefed(io, evals, e.id, again, added, values.json);
+        printBriefed(io, evals, e.id, naming(evals, e, g.currentBranch(io.cwd)), passes, values.json);
         return 0;
       }
       case "submit": {

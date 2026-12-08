@@ -37,10 +37,9 @@ const remark = (over: Partial<Remark> = {}, state: RemarkState = "new", text = "
 const agent = (criteria: string[], asked: number[] = []): AgentSpec => ({ id: "a1", runner: "claude", model: null, criteria, baseSha: "a".repeat(40), headSha: "b".repeat(40), asked, analysis: 1, seen: 0 });
 
 describe("buildPrompt", () => {
-  it("states the intent, the agent's criteria only, and the files the change touches, without their diff", () => {
+  it("says a change without an analysis is judged against its base, and gives the agent's criteria only and the files the change touches, without their diff", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [{ ...agent(["security"]), id: "a2", runner: "codex" as const }] };
     const p = buildPrompt(spec, agent(["bugs"]), files);
-    // Without an analysis, the change is judged against its base alone.
     expect(p).toContain("No analysis was written for this change");
     expect(p).toContain("### bugs:");
     expect(p).not.toContain("### security:");

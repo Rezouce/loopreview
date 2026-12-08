@@ -968,7 +968,7 @@ describe("what a command reads while others write", () => {
     await lr("prepare", "--manifest", "m.json", "--base", "main");
     await lr("prepare", "--manifest", "m.json", "--base", "develop");
     const shown = (await lr("show")).out;
-    expect(shown).toContain("Evaluation #1: the one branch feature was last prepared for, against develop. The branch has others: #2 (against main); give a number to use one.");
+    expect(shown).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against develop. The branch has others: #2 (against main); give a number to use one.");
     expect(shown).toContain("Evaluation #1: feature → develop");
   });
 

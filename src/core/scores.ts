@@ -92,8 +92,15 @@ export function verifyStatus(e: Evaluation): "none" | "outdated" | "running" | "
 /** What lr show and the page say of verify when it has no score on the latest analysis and commits. */
 export const VERIFY_WAITING = { none: "not run yet", outdated: "not run on the latest commit and analysis", running: "at work" } as const;
 
-/** What lr show and the page say of verify on a branch reviewed without an analysis: it has nothing to judge. */
-export const NO_ANALYSIS = "no analysis to verify";
+/**
+ * What lr show and the page say of verify when it has no score on the latest analysis and commits:
+ * on a branch reviewed without an analysis, that it has nothing to judge.
+ */
+export function verifyWaiting(e: Evaluation): string | null {
+  const status = verifyStatus(e);
+  if (status === "done") return null;
+  return status === "none" && !e.manifest ? "no analysis to verify" : VERIFY_WAITING[status];
+}
 
 /** Where the detailed review is: not asked yet (draft), at work, or done. */
 export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {
