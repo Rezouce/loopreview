@@ -1,4 +1,4 @@
-// The user's settings, kept in ~/.loopreview/config.json: for now, the agent that runs Acceptance
+// The user's settings, kept in ~/.loopreview/config.json: for now, the agent that runs verify
 // when the user names none.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -6,8 +6,8 @@ import { dirname, join } from "node:path";
 import { LrError } from "./model.ts";
 
 export interface Config {
-  /** Acceptance's agent, as RUNNER[:MODEL][@EFFORT]. */
-  acceptance?: string;
+  /** Verify's agent, as RUNNER[:MODEL][@EFFORT]. */
+  verify?: string;
 }
 
 export const configFile = (home: string) => join(home, ".loopreview", "config.json");
@@ -18,8 +18,8 @@ export function readConfig(home: string): Config {
   try {
     const raw = JSON.parse(readFileSync(file, "utf8")) as unknown;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("not an object");
-    const acceptance = (raw as Record<string, unknown>).acceptance;
-    return typeof acceptance === "string" && acceptance ? { acceptance } : {};
+    const verify = (raw as Record<string, unknown>).verify;
+    return typeof verify === "string" && verify ? { verify } : {};
   } catch (e) {
     throw new LrError(`Cannot read ${file}: ${(e as Error).message}. Fix it or remove it.`);
   }

@@ -1,4 +1,4 @@
-// The manifest on the Request tab: what the owner provided besides the code, each item with the
+// The manifest on the Analysis tab: what the owner provided besides the code, each item with the
 // scores the agents gave it.
 
 import type { Manifest } from "../src/core/model.ts";

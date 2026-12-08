@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { CodeSource } from "../src/core/extracts.ts";
 import { featureRepo, NO_CODE, repoCode, type Repo } from "./helpers.ts";
 import { buildPrompt, extractJson, minimumSentence, resultIssues, parseResult, jsonError, renderChangedFiles, repairJson, renderAccepted, resultSchema } from "../src/core/prompt.ts";
-import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, weakAgent, type AgentSpec, type EvalFile, type Extract, type Manifest, type Remark, type RemarkState } from "../src/core/model.ts";
+import { VERIFY_CRITERION, DEFAULT_CRITERIA, weakAgent, type AgentSpec, type EvalFile, type Extract, type Manifest, type Remark, type RemarkState } from "../src/core/model.ts";
 
 /** A manifest as lr stores it: every field present. */
 const stored = (over: Partial<Manifest> = {}): Manifest => ({
@@ -68,7 +68,7 @@ describe("buildPrompt", () => {
   it("has the reviewers write in the language of the user's thread", () => {
     const manifest = stored({ intent: { request: "Doubler f.", link: null, media: null, why: "Les appelants veulent le double.", context: "" }, language: "French" });
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
-    for (const criteria of [["bugs"], ["acceptance"]] as const) expect(buildPrompt(spec, agent([...criteria]), files)).toContain("Write everything in French, plainly.");
+    for (const criteria of [["bugs"], ["verify"]] as const) expect(buildPrompt(spec, agent([...criteria]), files)).toContain("Write everything in French, plainly.");
   });
 
   it("gives every reviewer the whole manifest, the intent given to lr prepare, and the disputes accepted on its own criteria only", () => {
@@ -84,7 +84,7 @@ describe("buildPrompt", () => {
     const closed = remark({ score: 3, title: "Closed for good" }, "dispute_accepted");
     const spec = { id: 2, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Also keep the old link.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
     const prompt = (criteria: string[], over = {}) => buildPrompt({ ...spec, ...over }, agent(criteria), files, [closed], { filesDir: "/f" });
-    for (const criteria of [["bugs"], ["security"], ["acceptance"]]) {
+    for (const criteria of [["bugs"], ["security"], ["verify"]]) {
       expect(prompt(criteria)).toContain('It came with the media "mock" below.');
       expect(prompt(criteria)).toContain("After: /f/mock.png");
       expect(prompt(criteria)).toContain("Context that cannot be checked in the branch:\n  Only on the settings page.");
@@ -147,8 +147,8 @@ describe("resultSchema", () => {
     expect(s.properties.summary.items.properties.criterion.enum).toEqual(["bugs"]);
   });
 
-  it("gives Acceptance no findings: it scores the request, not the code", () => {
-    const s = resultSchema(["acceptance"]) as any;
+  it("gives verify no findings: it scores the request, not the code", () => {
+    const s = resultSchema(["verify"]) as any;
     expect(s.required).toEqual(["summary", "context", "verdicts", "runs", "unconfirmed"]);
     expect(s.properties).not.toHaveProperty("findings");
   });
@@ -285,11 +285,11 @@ describe("parseResult", () => {
     expect(readOne([], [{ ...refusal, locations: [where()] }]).verdicts![0]!.locations).toMatchObject([{ path: "src/a.ts", lineStart: 4 }]);
   });
 
-  it("reads no location in Acceptance's verdicts, whose remarks are on the request", () => {
-    const remarks = [remark({ criterion: "acceptance", locations: [] }, "fixed")];
+  it("reads no location in verify's verdicts, whose remarks are on the request", () => {
+    const remarks = [remark({ criterion: "verify", locations: [] }, "fixed")];
     const refusal = { remark: 1, verdict: "not_fixed", note: "Still.", locations: [where({ path: "nowhere.ts" })] };
-    const r = parseResult({ summary: [{ criterion: "acceptance", score: 6, summary: "x" }], verdicts: [refusal] }, code, ["acceptance"], null, DEFAULT_CRITERIA, remarks);
-    expect(r.verdicts).toEqual([{ remark: 1, criterion: "acceptance", verdict: "not_fixed", note: "Still." }]);
+    const r = parseResult({ summary: [{ criterion: "verify", score: 6, summary: "x" }], verdicts: [refusal] }, code, ["verify"], null, DEFAULT_CRITERIA, remarks);
+    expect(r.verdicts).toEqual([{ remark: 1, criterion: "verify", verdict: "not_fixed", note: "Still." }]);
   });
 
   it("does not read the locations of a verdict that closes the remark", () => {
@@ -401,9 +401,9 @@ describe("resultIssues", () => {
       ],
     });
     const result = (scores: Record<string, number>, runs: { evidence: string; result: "pass" | "fail" | "not_run" }[]) => ({
-      summary: [{ criterion: "acceptance", score: 6, summary: "The page is slow." }],
+      summary: [{ criterion: "verify", score: 6, summary: "The page is slow." }],
       findings: [],
-      context: ["coverage:intent", "acceptance_criterion:sorted", "invariant:fast", "evidence:v", "evidence:w", "evidence:x"].map((item) => ({ item, criterion: "acceptance", score: scores[item] ?? 10, note: (scores[item] ?? 10) < 10 ? "It fails." : "" })),
+      context: ["coverage:intent", "acceptance_criterion:sorted", "invariant:fast", "evidence:v", "evidence:w", "evidence:x"].map((item) => ({ item, criterion: "verify", score: scores[item] ?? 10, note: (scores[item] ?? 10) < 10 ? "It fails." : "" })),
       verdicts: [],
       runs: runs.map((r) => ({ ...r, output: "Ran it.", media: [] })),
       unconfirmed: [],
@@ -411,24 +411,24 @@ describe("resultIssues", () => {
     const passed = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "pass" as const }, { evidence: "x", result: "pass" as const }];
     // One of the invariant's two evidence items fails: the other passing does not prove it.
     const slow = [{ evidence: "v", result: "pass" as const }, { evidence: "w", result: "pass" as const }, { evidence: "x", result: "fail" as const }];
-    expect(resultIssues(result({}, passed), ["acceptance"], m)).toEqual([]);
-    expect(resultIssues(result({ "evidence:x": 3, "invariant:fast": 3, "coverage:intent": 3 }, slow), ["acceptance"], m)).toEqual([]);
-    expect(resultIssues(result({ "evidence:x": 3 }, slow), ["acceptance"], m)).toEqual([
+    expect(resultIssues(result({}, passed), ["verify"], m)).toEqual([]);
+    expect(resultIssues(result({ "evidence:x": 3, "invariant:fast": 3, "coverage:intent": 3 }, slow), ["verify"], m)).toEqual([]);
+    expect(resultIssues(result({ "evidence:x": 3 }, slow), ["verify"], m)).toEqual([
       "the evidence that proves invariant:fast did not pass: score it below 10",
       "coverage:intent scores 10 while the evidence that proves invariant:fast did not pass",
     ]);
   });
 
-  it("reads Acceptance's runs by the evidence's id, its own only", () => {
+  it("reads verify's runs by the evidence's id, its own only", () => {
     const raw = {
-      summary: [{ criterion: "acceptance", score: 10, summary: "" }],
+      summary: [{ criterion: "verify", score: 10, summary: "" }],
       findings: [],
       context: [],
       verdicts: [],
       runs: [{ evidence: "evidence:v", result: "pass", output: "Passed.", media: [] }, { evidence: "nope", result: "pass", output: "", media: [] }],
       unconfirmed: [],
     };
-    expect(parseResult(raw, NO_CODE, ["acceptance"], stored(), []).runs).toEqual([{ evidence: "v", result: "pass", output: "Passed.", media: [] }]);
+    expect(parseResult(raw, NO_CODE, ["verify"], stored(), []).runs).toEqual([{ evidence: "v", result: "pass", output: "Passed.", media: [] }]);
     expect(parseResult({ ...raw, summary: [{ criterion: "bugs", score: 9, summary: "x" }] }, NO_CODE, ["bugs"], stored(), []).runs).toEqual([]);
   });
 
@@ -441,22 +441,22 @@ describe("resultIssues", () => {
       ],
     });
     const raw = {
-      summary: [{ criterion: "acceptance", score: 10, summary: "" }],
+      summary: [{ criterion: "verify", score: 10, summary: "" }],
       findings: [],
-      context: ["decision:asked", "decision:quoted", "decision:inside", "coverage:intent", "acceptance_criterion:sorted", "evidence:v"].map((item) => ({ item, criterion: "acceptance", score: 10, note: "" })),
+      context: ["decision:asked", "decision:quoted", "decision:inside", "coverage:intent", "acceptance_criterion:sorted", "evidence:v"].map((item) => ({ item, criterion: "verify", score: 10, note: "" })),
       verdicts: [],
       runs: [{ evidence: "v", result: "pass", output: "Passed.", media: [] }],
       unconfirmed: ["decision:asked", "inside", "nope"],
     };
-    const r = parseResult(raw, NO_CODE, ["acceptance"], m, [ACCEPTANCE_CRITERION]);
-    // Its score is dropped: the page shows it to confirm. A decision inside the intent needs no agreement: it stays Acceptance's to score.
+    const r = parseResult(raw, NO_CODE, ["verify"], m, [VERIFY_CRITERION]);
+    // Its score is dropped: the page shows it to confirm. A decision inside the intent needs no agreement: it stays verify's to score.
     expect(r.unconfirmed).toEqual(["asked"]);
     expect(r.context!.map((c) => c.item)).not.toContain("decision:asked");
     expect(r.context!.map((c) => c.item)).toContain("decision:inside");
-    expect(resultIssues(r, ["acceptance"], m)).toEqual([]);
-    // A departure that gives its evidence is Acceptance's to judge.
-    expect(resultIssues({ ...r, unconfirmed: ["asked", "quoted"] }, ["acceptance"], m)).toEqual(["the decisions quoted give where the requester agreed: score them, low when the evidence does not say so"]);
-    expect(resultIssues({ ...r, runs: [] }, ["acceptance"], m)).toEqual([
+    expect(resultIssues(r, ["verify"], m)).toEqual([]);
+    // A departure that gives its evidence is verify's to judge.
+    expect(resultIssues({ ...r, unconfirmed: ["asked", "quoted"] }, ["verify"], m)).toEqual(["the decisions quoted give where the requester agreed: score them, low when the evidence does not say so"]);
+    expect(resultIssues({ ...r, runs: [] }, ["verify"], m)).toEqual([
       "no run for the evidence v",
       "the evidence that proves acceptance_criterion:sorted did not pass: score it below 10",
       "coverage:intent scores 10 while the evidence that proves acceptance_criterion:sorted did not pass",

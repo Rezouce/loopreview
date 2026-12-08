@@ -13,7 +13,7 @@ It answers five questions, for a user who has not seen the code and reads the pa
    the problem it solves, and the context that helps to judge it but cannot be checked in the
    branch (real-use volumes, what happens elsewhere, what comes next). Every reviewer reads it.
 2. Acceptance criteria: how will we know it is done? Each is one checkable thing the user sees or
-   can do. Together they cover the intent: Acceptance names a missing one.
+   can do. Together they cover the intent: verify names a missing one.
 3. Invariants: what must the change not break? Behaviour that must still hold after it. An empty
    list when nothing must keep working.
 4. Decisions: which choices and trade-offs shaped it? A gap the request left, a technical choice,
@@ -24,7 +24,7 @@ It answers five questions, for a user who has not seen the code and reads the pa
 5. Evidence: what proves that it works? Each item names the criteria and invariants it proves,
    how to run it (a command, a test, steps in the app with a screenshot to take) and what one
    should see. Every criterion and every invariant needs evidence; for an invariant, a test that
-   already exists will do. Acceptance runs each item and records what it saw, screenshots
+   already exists will do. Verify runs each item and records what it saw, screenshots
    included: give no output yourself.
 
 Each sentence says what this user sees or can do, in their words: no file names, ids, evaluation
@@ -96,7 +96,7 @@ The owner's answers to the remarks are not part of the manifest: lr respond reco
 help respond). A new lr prepare replaces the analysis and keeps the remarks.
 
 Who judges what: the acceptance criteria, the invariants, the decisions and the evidence go to
-"Acceptance"; the decisions also to "Architecture" and "Best approach", and the diagrams to them
+"Verify"; the decisions also to "Architecture" and "Best approach", and the diagrams to them
 alone; files to every agent.
 
 Fields:
@@ -119,7 +119,7 @@ Fields:
                   of the criteria and invariants it proves), how (required, the steps or the
                   command, ${HOW_MAX} characters at most), expect (required, what one should
                   see), id, files (what running it needs: a script, test data; given to
-                  Acceptance, not shown as documents)
+                  Verify, not shown as documents)
   media[]      id, title, caption, before and/or after: png, jpg, gif, webp, mp4, webm
   diagrams[]   title and nodes (required), id, description, kind: data | flow | states
                  nodes[]  id (required), label, note,

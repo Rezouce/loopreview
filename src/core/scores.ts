@@ -1,6 +1,6 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { ACCEPTANCE, DEFAULT_MINIMUM, isOpen, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
+import { VERIFY, DEFAULT_MINIMUM, isOpen, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
 export const MAX_SCORE = 10;
@@ -42,12 +42,12 @@ export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r)
 /** The lowest of the scores given to something, null when nobody scored it yet. */
 export const lowestScore = (list: { score: number }[]): number | null => (list.length ? Math.min(...list.map((x) => x.score)) : null);
 
-/** Acceptance's agents, and the reviewers of the other criteria (the detailed review). */
-export const acceptanceAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(ACCEPTANCE));
+/** Verify's agents, and the reviewers of the other criteria (the detailed review). */
+export const verifyAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(VERIFY));
 
-/** Acceptance's run of each evidence item, in its passes (the latest pass's, through latest()). */
-export const acceptanceRuns = (e: Evaluation): Map<string, EvidenceRun> =>
-  new Map(acceptanceAgents(e).flatMap((a) => a.result?.runs ?? []).map((r) => [r.evidence, r] as const));
+/** Verify's run of each evidence item, in its passes (the latest pass's, through latest()). */
+export const verifyRuns = (e: Evaluation): Map<string, EvidenceRun> =>
+  new Map(verifyAgents(e).flatMap((a) => a.result?.runs ?? []).map((r) => [r.evidence, r] as const));
 
 /**
  * Whether an acceptance criterion or an invariant holds, from the runs of its evidence: failed as
@@ -58,20 +58,20 @@ export function proofOf(m: Manifest, id: string, runs: ReadonlyMap<string, Pick<
   return results.includes("fail") ? "fail" : results.includes("pass") ? "pass" : results.includes("not_run") ? "not_run" : "waiting";
 }
 
-/** The departing decisions Acceptance left to the user: their reason rests on an agreement it could not check. */
-export const unconfirmed = (e: Evaluation): Set<string> => new Set(acceptanceAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
-export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(ACCEPTANCE));
+/** The departing decisions verify left to the user: their reason rests on an agreement it could not check. */
+export const unconfirmed = (e: Evaluation): Set<string> => new Set(verifyAgents(e).flatMap((a) => a.result?.unconfirmed ?? []));
+export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(VERIFY));
 
 /**
  * The evaluation as its latest passes leave it: each criterion counts only in the latest pass
- * that evaluates it, so a criterion whose latest pass is at work has no score yet. Acceptance
+ * that evaluates it, so a criterion whose latest pass is at work has no score yet. Verify
  * counts only on the latest analysis and commits: what it ran on others proves nothing of these.
  */
 export function latest(e: Evaluation): Evaluation {
   const last = new Map<CriterionId, string>();
   for (const a of e.agents) {
     if (a.status === "dropped") continue;
-    for (const c of a.criteria) if (c !== ACCEPTANCE || ranOnLatest(e, a)) last.set(c, a.id);
+    for (const c of a.criteria) if (c !== VERIFY || ranOnLatest(e, a)) last.set(c, a.id);
   }
   return { ...e, agents: e.agents.map((a) => ({ ...a, criteria: a.criteria.filter((c) => last.get(c) === a.id) })).filter((a) => a.criteria.length) };
 }
@@ -80,17 +80,17 @@ const ranOnLatest = (e: Pick<Evaluation, "analysis" | "baseSha" | "headSha">, a:
   a.analysis === e.analysis && a.baseSha === e.baseSha && a.headSha === e.headSha;
 
 /**
- * Where Acceptance is: at work (on any commit: lr takes no other Acceptance pass meanwhile), done
+ * Where verify is: at work (on any commit: lr takes no other verify pass meanwhile), done
  * on the latest analysis and commits, run on earlier ones only, or not run.
  */
-export function acceptanceStatus(e: Evaluation): "none" | "outdated" | "running" | "done" {
-  if (acceptanceAgents(e).some((x) => x.status === "waiting")) return "running";
-  if (acceptanceAgents(latest(e)).length) return "done";
-  return acceptanceAgents(e).some((x) => x.status === "done") ? "outdated" : "none";
+export function verifyStatus(e: Evaluation): "none" | "outdated" | "running" | "done" {
+  if (verifyAgents(e).some((x) => x.status === "waiting")) return "running";
+  if (verifyAgents(latest(e)).length) return "done";
+  return verifyAgents(e).some((x) => x.status === "done") ? "outdated" : "none";
 }
 
-/** What lr show and the page say of Acceptance when it has no score on the latest analysis and commits. */
-export const ACCEPTANCE_WAITING = { none: "not run yet", outdated: "not run on the latest commit and analysis", running: "at work" } as const;
+/** What lr show and the page say of verify when it has no score on the latest analysis and commits. */
+export const VERIFY_WAITING = { none: "not run yet", outdated: "not run on the latest commit and analysis", running: "at work" } as const;
 
 /** Where the detailed review is: not asked yet (draft), at work, or done. */
 export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {

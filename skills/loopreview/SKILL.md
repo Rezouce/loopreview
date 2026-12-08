@@ -1,11 +1,11 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview. Write the manifest (the intent, the acceptance criteria, the invariants, the decisions and the evidence), prepare the branch's evaluation with lr prepare and send the user its page's link, run Acceptance (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. Another pass only when the user asks: answer the open remarks with lr respond, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview. Write the manifest (the intent, the acceptance criteria, the invariants, the decisions and the evidence), prepare the branch's evaluation with lr prepare and send the user its page's link, run verify (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. Another pass only when the user asks: answer the open remarks with lr respond, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
 
-LoopReview first checks that a branch does what was asked: an agent checks that your acceptance
+LoopReview first checks that a branch does what was asked: an agent checks that your verify
 criteria cover the request, runs your evidence to see each criterion and invariant hold, and
 judges your decisions. Then, once the
 user says it is fine, agents report the problems they find on the criteria the user picks, each
@@ -18,18 +18,18 @@ of the reviewers, and every **remark** they raised. A remark keeps its number fo
 state: new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
 accepted, dispute refused. It goes in passes:
 
-- **Acceptance first, until it scores 10** (steps 1 to 3): manifest, Acceptance, and as many
+- **Verify first, until it scores 10** (steps 1 to 3): manifest, verify, and as many
   passes as it takes you to bring it to 10, on your own. You stop sooner when 3 passes in a
   row bring no progress, or when a remark needs the user's decision (step 3). When the user asks
-  for an **analysis** rather than a review ("analyse ma branche"), Acceptance runs once and you
+  for an **analysis** rather than a review ("analyse ma branche"), verify runs once and you
   fix nothing: the branch may not be theirs.
-- **Then the detailed review** (steps 4 to 6), once the user says Acceptance is fine. You fix
+- **Then the detailed review** (steps 4 to 6), once the user says verify is fine. You fix
   nothing in it: stop after its result.
 - **Another pass of the detailed review only when the user asks for one** (step 7): you answer
   the open remarks (fix them, or dispute them with a reason) with `lr respond`, and the reviewers
   judge the answers and the code again. Then you show the result and stop again, unless the user
   asked you to iterate: then you run passes on your own until nothing blocks the change, 3 at
-  most (step 6). These passes run the reviewers without Acceptance; it runs once when the series
+  most (step 6). These passes run the reviewers without verify; it runs once when the series
   ends (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
   pull requests, each mergeable on its own, after the user approves the split.
@@ -50,7 +50,7 @@ has not seen the code and reads the page in a minute:
   real-use volumes, what happens elsewhere, what comes next. Every reviewer reads it.
 - `acceptance_criteria` (at least one): how will we know it is done? Each `what` is one checkable
   thing the user sees or can do. Together they cover the request: before preparing, split it into
-  the things one can check, one criterion each. Acceptance names a missing one and scores the
+  the things one can check, one criterion each. Verify names a missing one and scores the
   coverage low.
 - `invariants` (required, an empty list when there is none): what must the change not break?
   Each `what` is behaviour that must still hold (a reader who is not signed in still sees the
@@ -59,16 +59,16 @@ has not seen the code and reads the page in a minute:
   the change? A gap the request left ("too long" means 2,000 characters), a technical choice, a
   trade-off accepted for a first version, something kept as is. `what` says it in one sentence;
   `why` gives the reason the reviewer will weigh. A decision that departs from the request (it
-  asked otherwise, or the change does more) has `departs: true`: declare every one, Acceptance
+  asked otherwise, or the change does more) has `departs: true`: declare every one, verify
   finds the undeclared ones and scores them low. When a departure's reason is that the user
-  agreed, give where in `agreed` (a link, their words): without it, Acceptance leaves it for the
+  agreed, give where in `agreed` (a link, their words): without it, verify leaves it for the
   user to confirm.
 - `evidence`: what proves it works. Each item names in `proves` the ids of the criteria and
   invariants it proves, says how to run it without guessing (`how`: a command, a test that fails
   on the base, steps in the app with the screenshot to take, with no Playwright version) and what
   one should see (`expect`), with the `files` running it needs (a script, test data). Every
   criterion and every invariant needs one; for an invariant, a test that already exists will do.
-  Acceptance runs it: give no output.
+  Verify runs it: give no output.
 - `language`: the language the user writes in this thread ("French"). Write every sentence of
   the manifest in it, titles, captions and diagram labels included; the reviewers write in it too.
   The commands, code and file names in `how` stay as they are.
@@ -116,17 +116,17 @@ path and its `file:///` link. Before you ask anything, send the user that link, 
 its own message, with a short summary of the step. Do not display the page in your harness (an
 HTML preview): its navigation does not work there. `lr page --open` opens it in their
 browser. Never put the link inside a question: a question dialog may hide the rest of the
-conversation. The page opens on its Request tab: the intent, the acceptance criteria, the
+conversation. The page opens on its Analysis tab: the intent, the acceptance criteria, the
 invariants, the decisions and the evidence, the rest of your manifest folded below.
 
-## 3. Acceptance
+## 3. Verify
 
-Acceptance is LoopReview's own check, apart from the criteria: first, before the detailed review,
+Verify is LoopReview's own check, apart from the criteria: first, before the detailed review,
 then once at the end of each series of passes (step 6). It judges
 whether the acceptance criteria cover the intent and whether each decision holds, and runs each
 evidence item, saving what it saw (its output, its screenshots) for the page, to score each
 criterion and invariant from it. It does not judge
-the code: it raises no finding. Its verdict is on the Request tab; each of its items below 10 is a
+the code: it raises no finding. Its verdict is on the Analysis tab; each of its items below 10 is a
 remark too, listed apart on the Review tab and not counted among the remarks to fix.
 
 **Its agent**, in this order:
@@ -134,34 +134,34 @@ remark too, listed apart on the Review tab and not counted among the remarks to 
 1. the one the user names in their request ("review with Opus high");
 2. else the user's default: `lr config` prints it;
 3. else ask the user, in one line, which agent runs it (a model and a reasoning level), then
-   whether to keep it as their default; if they say yes, `lr config acceptance RUNNER[:MODEL][@EFFORT]`.
-   They may change it later the same way (`lr config acceptance --unset` removes it).
+   whether to keep it as their default; if they say yes, `lr config verify RUNNER[:MODEL][@EFFORT]`.
+   They may change it later the same way (`lr config verify --unset` removes it).
 
 ```sh
-lr brief --acceptance                                # the user's default
-lr brief --agent RUNNER[:MODEL][@EFFORT]=acceptance  # the agent the user named
+lr brief --verify                                # the user's default
+lr brief --agent RUNNER[:MODEL][@EFFORT]=verify  # the agent the user named
 ```
 
-Acceptance runs the evidence: launch it in a harness where it can install, build, start the
+Verify runs the evidence: launch it in a harness where it can install, build, start the
 app and drive a browser.
 
-Launch it as step 5 says. **Acceptance iterates on its own until it scores 10**, without waiting
-for the user: while it scores below 10, run another pass (step 7) with Acceptance alone and the
+Launch it as step 5 says. **Verify iterates on its own until it scores 10**, without waiting
+for the user: while it scores below 10, run another pass (step 7) with verify alone and the
 same agent. Answer each of its open remarks: fix it in the code or in the manifest (a missing
 criterion or evidence, an undeclared departure), or dispute it with the evidence; commit,
-`lr respond`, `lr prepare`, and run Acceptance again. After each pass, write the user one line,
-not a question: `#13 Acceptance: 8/10, fixing: no evidence proves that an empty comment is
+`lr respond`, `lr prepare`, and run verify again. After each pass, write the user one line,
+not a question: `#13 verify: 8/10, fixing: no evidence proves that an empty comment is
 refused`.
 
 **An analysis does not iterate.** When the user asks for an analysis ("analysis", "analyse",
-"analyse ma branche") rather than a review, run Acceptance once, fix nothing and commit nothing,
+"analyse ma branche") rather than a review, run verify once, fix nothing and commit nothing,
 and show its result as below: the user may be reading a branch they are not responsible for.
 Another pass runs only when they ask for one (step 7). When they then ask you to fix the
 remarks, the analysis becomes a review: iterate as above, unless they ask for a single pass.
 
 Stop at the first of these:
 
-- Acceptance scores 10;
+- Verify scores 10;
 - 3 passes in a row bring no progress: none of the last two beats the best score reached
   before them. With 7, 8, 7 you go on (pass 2 beat 7); with 7, 8, 7, 8 or 7, 7, 7 you stop;
 - a remark is one the user must decide, because of what fixing it would cause: dropping or
@@ -169,13 +169,13 @@ Stop at the first of these:
   migrating data, breaking a behaviour or an interface others rely on, a security trade-off.
   Stop before fixing it, even in the first pass. A remark you can fix or dispute alone never
   stops the passes, however low its score;
-- Acceptance refuses one of your disputes: only the user can settle it (step 7). Fix it in the
+- Verify refuses one of your disputes: only the user can settle it (step 7). Fix it in the
   next pass instead, or stop and let the user settle it.
 
 Then send the page's link again (step 2) and write, in the user's language:
 
 ```
-#14 Acceptance: 8/10, no progress in 3 passes. The request is not met: one evidence item fails.
+#14 verify: 8/10, no progress in 3 passes. The request is not met: one evidence item fails.
 - 5/10 Criterion "The Review lists the worst remark first": its evidence failed, the order is by file
 - 6/10 Cover the intent: no criterion says that an empty comment is refused
 Say when it is fine for the detailed review, or tell me what to do with these remarks.
@@ -186,15 +186,15 @@ Say when it is fine for the detailed review, or tell me what to do with these re
   consequences, and what you recommend.
 - The decisions, the coverage, the criteria, the invariants and the evidence scored below 10,
   with what keeps them from 10 (`lr show` prints them).
-- When Acceptance refused a dispute, say so with the remark's number (`lr show` lists the
+- When verify refused a dispute, say so with the remark's number (`lr show` lists the
   disputes to settle by number): the user may refuse it or accept it.
-- Then stop. Do not offer the detailed review until the user says Acceptance is fine. When they
+- Then stop. Do not offer the detailed review until the user says verify is fine. When they
   answer the decision or ask for more passes, iterate again the same way: the count of passes
   without progress starts over.
 
 ## 4. Ask the user which agents run the detailed review
 
-Only once the user says Acceptance is fine. Never choose the agents yourself, unless the user
+Only once the user says verify is fine. Never choose the agents yourself, unless the user
 already told you which. Ask in one plain message, not with a question tool: a table of the
 criteria with your recommendation and its reason, then the table of the models' codes, so that
 the user answers every criterion at once in a few characters. Then end your turn and wait for the
@@ -272,7 +272,7 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   and 7 on Sol low, together on one agent. A criterion the answer does not name keeps your
   recommendation. The user may also answer in words. Ask again only about
   what the answer leaves unclear. When every criterion ends on `none`, the review ends with
-  Acceptance: run no `lr brief`, and tell the user no criterion is evaluated.
+  Verify: run no `lr brief`, and tell the user no criterion is evaluated.
 
 Each dedicated criterion gets its own `--agent`; the criteria of a shared agent go in one
 `--agent`, separated by commas and in quotes so that PowerShell keeps them
@@ -310,13 +310,13 @@ submit it from the owner workspace if the reviewer's harness cannot write the re
 Submission checks the result and rewrites the page. When they have all
 handed in, run `lr show`. It prints:
 
-- Acceptance: its score, then each decision, the coverage, each criterion and invariant, and
+- Verify: its score, then each decision, the coverage, each criterion and invariant, and
   each evidence item with its run, and what keeps those below 10 from 10;
 - how many remarks to fix (scored below their criterion's minimum, which blocks the change) and
   minor ones (at the minimum or above: nitpicks), and the score per criterion;
 - the refused disputes the user may settle, by number;
 - the remarks to fix, worst first, each with its number, where it is, its state and the fix;
-- Acceptance's open remarks, the minor ones, those waiting for a reviewer's verdict, and the
+- Verify's open remarks, the minor ones, those waiting for a reviewer's verdict, and the
   closed ones;
 - the page.
 
@@ -353,16 +353,16 @@ Ask for another pass when you want, or to iterate; you may settle a refused disp
   reorder it.
 - A dispute the reviewer accepts closes its remark; one it refuses waits for the user's ruling.
 
-The first detailed review needs no Acceptance at its end: it ran just before, at 10 or as the
+The first detailed review needs no verify at its end: it ran just before, at 10 or as the
 user accepted it. After another pass (step 7), unless the user asked to iterate, that pass ends
-the series: run Acceptance first, as **The end of a series of passes** says below, and show the
+the series: run verify first, as **The end of a series of passes** says below, and show the
 result only then.
 
 Then stop. Do not fix anything, and do not start another pass, until the user asks for one.
 
 **When the user asks to iterate** ("iterate", "up to 3 passes", "iterate until 9"): run passes
 (step 7) one after the other, without stopping between them, each with the same reviewers and
-without Acceptance, minus the criteria step 7 leaves out: name those in the result, each with its
+without verify, minus the criteria step 7 leaves out: name those in the result, each with its
 reason. Stop at the first of these:
 
 - nothing blocks the change: `lr show` lists no remark to fix (no open remark below its
@@ -372,29 +372,29 @@ reason. Stop at the first of these:
 - a refused dispute waits for the user to settle it.
 
 **The end of a series of passes**: once a series stops, whether the user asked for one pass or to
-iterate, run Acceptance once, after its reviewers, with its agent (step 3): `lr brief
---acceptance`, or `--agent …=acceptance`. It runs the evidence again after the fixes. Then show
-the result (this step), its score in the Acceptance column, and ask the user what to do next.
-Below 10, its own loop (step 3) takes over first, with Acceptance alone, until the loop stops;
+iterate, run verify once, after its reviewers, with its agent (step 3): `lr brief
+--verify`, or `--agent …=verify`. It runs the evidence again after the fixes. Then show
+the result (this step), its score in the verify column, and ask the user what to do next.
+Below 10, its own loop (step 3) takes over first, with verify alone, until the loop stops;
 then show the result. When the user then asks for another pass of the detailed review, run the
-reviewers again, even when the user accepted Acceptance below 10.
+reviewers again, even when the user accepted verify below 10.
 
 ## 7. Another pass
 
-Another pass runs when the user asks for one, or on your own while Acceptance iterates (step 3).
-In that loop, the pass has Acceptance alone, and you send neither the page's link nor the result
+Another pass runs when the user asks for one, or on your own while verify iterates (step 3).
+In that loop, the pass has verify alone, and you send neither the page's link nor the result
 of step 6 between passes: only the one-line progress, until the loop stops.
 
-1. **The agents.** In Acceptance's loop (step 3), the pass runs Acceptance alone, with the same
-   agent. When your harness can send a new message to the previous Acceptance subagent (Claude
+1. **The agents.** In verify's loop (step 3), the pass runs verify alone, with the same
+   agent. When your harness can send a new message to the previous verify subagent (Claude
    Code: `SendMessage` to its id), continue it with its new prompt instead of launching a new
    one: it knows the branch and its checkout already has what it installed. A pass of the
-   detailed review runs its reviewers only, together, without Acceptance: Acceptance runs once
+   detailed review runs its reviewers only, together, without verify: verify runs once
    when the series ends (step 6). Its verdict counts only for the commit and the analysis it ran
    on: until it runs again, the page and `lr show` give it as not run on the latest commit and
    analysis.
    They are the latest reviewers, as they were: `lr show` ends with their `--agent` specs; leave
-   Acceptance's out. Do not ask with the table of step 4: the user names a change in words when
+   Verify's out. Do not ask with the table of step 4: the user names a change in words when
    they want one ("bugs on Opus xhigh this time"), and may drop or add criteria. When no detailed
    review ran yet, there are none to reuse: ask with the table of step 4. Leave out, and name
    with its reason, a criterion the fixes left with nothing to find (step 4), unless one of its
@@ -404,7 +404,7 @@ of step 6 between passes: only the one-line progress, until the loop stops.
    <n> --refuse --note "<their words>"` (you must fix it). Do not ask about the others.
 3. **Answer the open remarks.** In a review, answer every open remark, whatever its score: the
    new ones, the fixes a reviewer refused, the disputes the user refused (fix those: they cannot
-   be disputed again), and Acceptance's. For each, decide whether it holds. If it does, fix it
+   be disputed again), and verify's. For each, decide whether it holds. If it does, fix it
    (as proposed, or another way when the proposed fix is wrong, saying why); commit, and verify
    the fix. If the problem does not hold, change nothing and dispute it with the evidence. When
    a reviewer refused a fix, answer its reason. Fix only what the remark is about. lr does not
@@ -421,8 +421,8 @@ of step 6 between passes: only the one-line progress, until the loop stops.
    evaluation, its passes and remarks, and takes your manifest: a changed one makes a new
    analysis, the same one keeps the analysis.
 6. Send the page's link, run the reviewers (steps 2 and 5), and show the result (step 6), or go
-   on with the next pass when you iterate; at the end of the series, run Acceptance (step 6).
-   In Acceptance's loop, run Acceptance alone and send neither the link nor the result (above).
+   on with the next pass when you iterate; at the end of the series, run verify (step 6).
+   In verify's loop, run verify alone and send neither the link nor the result (above).
    Each reviewer gives a verdict on each open remark of its criteria that waits for it: a fix
    holds or not, a dispute is right or not, an unanswered remark still holds or is gone. Each
    remark's page shows its history: the code it was raised on, your answers with their code, the

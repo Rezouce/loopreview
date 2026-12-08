@@ -129,7 +129,7 @@ function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
   });
 }
 
-/** Acceptance records these from its runs: the owner gives none of them. */
+/** Verify records these from its runs: the owner gives none of them. */
 const RUN_FIELDS = ["output", "result", "media"];
 
 /** What proves it works; each acceptance criterion and invariant needs evidence that names it. */
@@ -137,7 +137,7 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
   const provable = new Set([...criteria, ...invariants].map((x) => x.id));
   const evidence = r.list(raw, "evidence").map((o, i) => {
     const path = `evidence[${i}]`;
-    for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: Acceptance runs the evidence and records what it shows");
+    for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: verify runs the evidence and records what it shows");
     r.known(o, path, ["id", "proves", "how", "expect", "files"], RUN_FIELDS);
     const proves = [...new Set(r.strings(o, "proves", path))];
     if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");
@@ -244,15 +244,15 @@ export const provedTexts = (m: Manifest, x: ManifestEvidence): string[] => x.pro
 /** The evidence items that prove an acceptance criterion or an invariant. */
 export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.evidence.filter((x) => x.proves.includes(id));
 
-/** What Acceptance scores: each decision, whether the criteria cover the intent, each criterion, invariant and evidence item. */
-export const acceptanceItems = (m: Manifest) => [
+/** What verify scores: each decision, whether the criteria cover the intent, each criterion, invariant and evidence item. */
+export const verifyItems = (m: Manifest) => [
   ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.what })),
   { item: "coverage:intent", title: "The acceptance criteria cover the intent" },
   ...provables(m).map((x) => ({ item: x.item, title: x.what })),
   ...m.evidence.map((x) => ({ item: `evidence:${x.id}`, title: x.expect })),
 ];
 
-/** What an Acceptance item says in a manifest, to tell whether it changed: the owner's words, its stored files aside. */
+/** What an verify item says in a manifest, to tell whether it changed: the owner's words, its stored files aside. */
 export function itemDefinition(m: Manifest, item: string): string {
   const [kind, id] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
   const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;
@@ -277,7 +277,7 @@ export function itemDefinition(m: Manifest, item: string): string {
 /** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
 export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
   const all = [
-    ...acceptanceItems(m),
+    ...verifyItems(m),
     ...m.diagrams.map((d) => ({ item: `diagram:${d.id}`, title: d.title })),
     ...m.files.map((f) => ({ item: `file:${f.id}`, title: f.title })),
   ];

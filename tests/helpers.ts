@@ -58,7 +58,7 @@ export const verdictsAsked = (prompt: string) =>
       return { remark: Number(remark), criterion: criterion! };
     });
 
-/** The evidence a prompt asks Acceptance to run. */
+/** The evidence a prompt asks verify to run. */
 export const runsAsked = (prompt: string) =>
   (/^- `runs`: one entry per evidence item \((.+?)\):/m.exec(prompt)?.[1] ?? "").split(", ").filter((x) => x && x !== "none");
 
@@ -90,7 +90,7 @@ export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerd
     findings: bugs ? [{ criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
     verdicts: verdicts.map(({ remark, criterion, verdict: v }) => {
-      const stillAt = (v === "not_fixed" || v === "holds") && criterion !== "acceptance" ? { locations: [AT_FACTOR] } : {};
+      const stillAt = (v === "not_fixed" || v === "holds") && criterion !== "verify" ? { locations: [AT_FACTOR] } : {};
       return { remark, criterion, verdict: v, note: `Judged the remark.`, ...stillAt };
     }),
     runs: runsAsked(prompt).map((evidence) => ({ evidence, result: "pass", output: `Ran ${evidence}.`, media: [] })),

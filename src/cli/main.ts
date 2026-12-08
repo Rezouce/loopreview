@@ -6,11 +6,11 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { EFFORTS, ACCEPTANCE, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
+import { EFFORTS, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, acceptanceStatus, ACCEPTANCE_WAITING, overall, reviewers, latest, summarize } from "../core/scores.ts";
-import { acceptanceItems } from "../core/manifest.ts";
+import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, VERIFY_WAITING, overall, reviewers, latest, summarize } from "../core/scores.ts";
+import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
@@ -51,14 +51,14 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
                        reviewers' prompts; the page and lr show keep the manifest's request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
 
-  lr brief [<id>] [--acceptance | --agent SPEC …] [--replace] [--json]
+  lr brief [<id>] [--verify | --agent SPEC …] [--replace] [--json]
       Adds passes to the evaluation, on the branch's head and its latest analysis, and gets them
-      ready: a checkout of their head and a prompt each. Without --acceptance or --agent, gets
+      ready: a checkout of their head and a prompt each. Without --verify or --agent, gets
       ready again the passes that did not hand in their result. Launch one new subagent per
       reviewer, on its model and reasoning level, and give it only: Read <its prompt> and do what
       it says. Each pass re-checks the open remarks of its criteria, answered or not, then hunts
       for new ones. A criterion waits only for its own pass still at work.
-        --acceptance   Acceptance, with the user's default agent (lr config acceptance)
+        --verify   verify, with the user's default agent (lr config verify)
         --replace      drop the passes still at work on these criteria (a reviewer that stopped
                        without handing in): their results are no longer taken. A pass is
                        dropped whole: lr warns of its other criteria, left with no pass
@@ -87,12 +87,12 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
   lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
                               repository's), one Markdown file each, to edit, remove or add to.
                               The base branch's folder wins over yours; with neither, LoopReview's apply.
-  lr config [acceptance SPEC | acceptance --unset]
-                              The user's settings: the agent that runs Acceptance when the
+  lr config [verify SPEC | verify --unset]
+                              The user's settings: the agent that runs verify when the
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: Acceptance's latest pass with the
+  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with the
                               decisions, the coverage, the criteria, the invariants and each evidence
                               run, then the remarks by who acts next: those the user settles, those
                               to fix, worst first, each with its number, state and fix, the minor
@@ -231,7 +231,7 @@ const cell = (s: string) => s.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
  * included, then the closed ones, each number linking to the remark's page.
  */
 export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number) => string): string {
-  if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || acceptanceStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
+  if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || verifyStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
   const groups = sortRemarks(e, remarks);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
     (r) => `| [${r.number}](${link(r.number)}) | ${r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
@@ -255,7 +255,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
         departs.map((d) => `- **${d.what}**: ${d.why}${d.agreed ? `\n  Agreed: ${d.agreed}` : ""}`).join("\n"),
     );
   }
-  const runs = acceptanceRuns(latest(e));
+  const runs = verifyRuns(latest(e));
   const MARK = { pass: "✅", fail: "❌", not_run: "⏸️", waiting: "⏳" } as const;
   const mark = (id: string) => MARK[proofOf(m, id, runs)];
   out.push("### Acceptance criteria\n\n" + m.acceptance_criteria.map((c) => `- ${mark(c.id)} ${c.what}`).join("\n"));
@@ -265,7 +265,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
   return out.join("\n\n") + "\n";
 }
 
-/** How lr show names each kind of Acceptance item. */
+/** How lr show names each kind of verify item. */
 const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
 function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: string, out: (s: string) => void) {
@@ -282,23 +282,23 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
     if (said) out(`        ${said}\n`);
     else if (r.fix) out(`        → ${r.fix}\n`);
   };
-  const acceptance = acceptanceStatus(e);
-  const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
-  if (hasAcceptance) {
-    if (acceptance === "none" || acceptance === "outdated")
-      out(`\nAcceptance: ${ACCEPTANCE_WAITING[acceptance]}: ${lrLine("brief", again, "--acceptance")} (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
-    else if (acceptance === "running") out("\nAcceptance: at work.\n");
+  const verify = verifyStatus(e);
+  const hasVerify = e.criteria.some((c) => c.id === VERIFY);
+  if (hasVerify) {
+    if (verify === "none" || verify === "outdated")
+      out(`\nVerify: ${VERIFY_WAITING[verify]}: ${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify).\n`);
+    else if (verify === "running") out("\nVerify: at work.\n");
     else {
-      const s = scores[ACCEPTANCE];
-      const summary = criterionSummary(shown, ACCEPTANCE);
-      const at = shown.agents.find((a) => a.criteria.includes(ACCEPTANCE));
-      out(`\nAcceptance: ${s ?? "–"}/10 (pass ${at?.id} at ${at?.headSha.slice(0, 10)})${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
-      const runs = acceptanceRuns(shown);
+      const s = scores[VERIFY];
+      const summary = criterionSummary(shown, VERIFY);
+      const at = shown.agents.find((a) => a.criteria.includes(VERIFY));
+      out(`\nVerify: ${s ?? "–"}/10 (pass ${at?.id} at ${at?.headSha.slice(0, 10)})${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      const runs = verifyRuns(shown);
       const toConfirm = unconfirmed(shown);
       const notes = contextNotes(shown);
       const RUN = { pass: "passed", fail: "failed", not_run: "not run" } as const;
-      for (const t of e.manifest ? acceptanceItems(e.manifest) : []) {
-        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === ACCEPTANCE);
+      for (const t of e.manifest ? verifyItems(e.manifest) : []) {
+        const v = (notes.get(t.item) ?? []).filter((n) => n.criterion === VERIFY);
         const low = v.length ? Math.min(...v.map((n) => n.score)) : undefined;
         const kind = itemKind(t.item);
         const id = t.item.slice(kind.length + 1);
@@ -327,7 +327,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   else {
     const counts = [`${toFix.length} to fix`, `${minor.length} minor`, toVerify.length && `${toVerify.length} to verify`, toSettle.length && `${toSettle.length} for the user to settle`, closed.length && `${closed.length} closed`];
     out(`\nRemarks: ${counts.filter(Boolean).join(" · ")}\n\n`);
-    const asked = e.criteria.filter((c) => c.id !== ACCEPTANCE && reviewers(e).some((a) => a.criteria.includes(c.id)));
+    const asked = e.criteria.filter((c) => c.id !== VERIFY && reviewers(e).some((a) => a.criteria.includes(c.id)));
     out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
     for (const c of asked) {
       const s = scores[c.id];
@@ -339,7 +339,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const shownAs: Record<RemarkGroup, [string, boolean]> = {
     toSettle: ["\nFor the user to settle, by number (the reviewer refused the owner's dispute): accepted, the remark is closed; refused, the owner fixes it (lr settle):\n", true],
     toFix: ["\nTo fix, below their criterion's minimum, worst first (lr respond records a fix or a dispute):\n", true],
-    acceptance: ["\nAcceptance's remarks to answer:\n", true],
+    verify: ["\nVerify's remarks to answer:\n", true],
     minor: ["\nMinor, at or above their criterion's minimum (fixing them is optional):\n", false],
     toVerify: ["\nAnswered, waiting for their reviewer's next pass:\n", false],
     closed: ["\nClosed:\n", false],
@@ -386,17 +386,17 @@ const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" "
 
 /** What lr prepare tells the owner it may do next: each tool is called on its own, in any order. */
 function nextSteps(e: Evaluation, again: string): string {
-  const criteria = e.criteria.filter((c) => c.id !== ACCEPTANCE).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("");
+  const criteria = e.criteria.filter((c) => c.id !== VERIFY).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("");
   return (
     "\nSend the user the page's link with a short summary (do not display the page inline)." +
-    `\nAcceptance runs the evidence, checks the acceptance criteria and invariants and judges the decisions:\n${acceptanceLines(again)}` +
+    `\nVerify runs the evidence, checks the acceptance criteria and invariants and judges the decisions:\n${verifyLines(again)}` +
     `\nA reviewer evaluates the code on the criteria the user picks, each pass on the branch's head:\n${criteria}  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`
   );
 }
 
-/** The two ways to brief Acceptance, as lr prepare prints them. */
-const acceptanceLines = (again: string) =>
-  `  ${lrLine("brief", again, "--acceptance")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}   (the agent the user names)\n`;
+/** The two ways to brief verify, as lr prepare prints them. */
+const verifyLines = (again: string) =>
+  `  ${lrLine("brief", again, "--verify")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}   (the agent the user names)\n`;
 
 interface Target {
   id: number;
@@ -543,23 +543,23 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "brief": {
         const { values, positionals } = parseArgs({
           args: rest,
-          options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, replace: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
+          options: { agent: { type: "string", multiple: true }, verify: { type: "boolean" }, replace: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
           allowPositionals: true,
         });
-        const usage = "lr brief [<id>] [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--replace] [--other-branch]";
+        const usage = "lr brief [<id>] [--verify | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--replace] [--other-branch]";
         if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
-        if (values.acceptance && values.agent?.length) throw new LrError("--acceptance runs Acceptance alone: give the other criteria in a later lr brief.");
-        if (values.replace && !values.acceptance && !values.agent?.length) throw new LrError("--replace drops the passes at work on the criteria of new passes: give them with --acceptance or --agent.");
+        if (values.verify && values.agent?.length) throw new LrError("--verify runs verify alone: give the other criteria in a later lr brief.");
+        if (values.replace && !values.verify && !values.agent?.length) throw new LrError("--replace drops the passes at work on the criteria of new passes: give them with --verify or --agent.");
         const evals = new Evals(io.cwd);
         const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json ? io.err : io.out);
         let added: ReturnType<Evals["setAgents"]> | undefined;
-        if (values.acceptance) {
-          const spec = readConfig(home(io)).acceptance;
+        if (values.verify) {
+          const spec = readConfig(home(io)).verify;
           if (!spec)
             throw new LrError(
-              `No default agent for Acceptance. Ask the user which agent runs it, then ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}; to keep it as their default: lr config acceptance RUNNER[:MODEL][@EFFORT].`,
+              `No default agent for verify. Ask the user which agent runs it, then ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}; to keep it as their default: lr config verify RUNNER[:MODEL][@EFFORT].`,
             );
-          added = evals.setAgents(id, [parseAgent(`${spec}=${ACCEPTANCE}`)], values.replace);
+          added = evals.setAgents(id, [parseAgent(`${spec}=${VERIFY}`)], values.replace);
         } else if (values.agent?.length) added = evals.setAgents(id, values.agent.map(parseAgent), values.replace);
         const self = io.self ?? "lr";
         // New passes are listed alone: the passes already at work have their reviewers.
@@ -665,19 +665,19 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const { values, positionals } = parseArgs({ args: rest, options: { unset: { type: "boolean" } }, allowPositionals: true });
         const config = readConfig(home(io));
         if (!positionals.length) {
-          io.out(`acceptance  ${config.acceptance ?? "not set: lr brief --acceptance asks for an agent"}  (the agent that runs Acceptance)\n`);
+          io.out(`verify  ${config.verify ?? "not set: lr brief --verify asks for an agent"}  (the agent that runs verify)\n`);
           return 0;
         }
-        if (positionals[0] !== "acceptance" || (values.unset ? positionals.length !== 1 : positionals.length !== 2))
-          throw new LrError("Usage: lr config [acceptance RUNNER[:MODEL][@EFFORT] | acceptance --unset]");
-        if (values.unset) delete config.acceptance;
+        if (positionals[0] !== "verify" || (values.unset ? positionals.length !== 1 : positionals.length !== 2))
+          throw new LrError("Usage: lr config [verify RUNNER[:MODEL][@EFFORT] | verify --unset]");
+        if (values.unset) delete config.verify;
         else {
           const spec = positionals[1]!;
-          parseAgent(`${spec}=${ACCEPTANCE}`);
-          config.acceptance = spec;
+          parseAgent(`${spec}=${VERIFY}`);
+          config.verify = spec;
         }
         const file = writeConfig(home(io), config);
-        io.out(values.unset ? `Acceptance has no default agent any more (${file}).\n` : `Acceptance runs with ${config.acceptance} when the user names no agent (${file}).\n`);
+        io.out(values.unset ? `Verify has no default agent any more (${file}).\n` : `Verify runs with ${config.verify} when the user names no agent (${file}).\n`);
         return 0;
       }
       case "page": {

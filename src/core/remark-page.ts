@@ -3,7 +3,7 @@
 // verdicts and the user's ruling. It holds that remark only, without the page's app, and links to
 // its neighbours and back by relative paths with no anchor: it works opened from a file:/// link.
 
-import { ACCEPTANCE, STATE_LABEL, type Evaluation, type Extract, type Remark, type RemarkEvent } from "./model.ts";
+import { VERIFY, STATE_LABEL, type Evaluation, type Extract, type Remark, type RemarkEvent } from "./model.ts";
 import { locationText } from "./extracts.ts";
 import { waitingFor } from "./remarks.ts";
 import { badge, esc, lines, statusTag, topbar } from "./html.ts";
@@ -102,8 +102,8 @@ export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
   const nav = `<nav class="pnav hrow" aria-label="Remarks">${link(r.number - 1, "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(r.number + 1, "Next →")}</nav>`;
   const next = nextStep(r);
   const raised = r.history[0];
-  const where = r.criterion === ACCEPTANCE
-    ? `<section class="card"><h2>Where</h2><p class="mut">On the request: the Request tab of the <a href="../index.html">review</a> shows the item and what Acceptance saw.</p></section>`
+  const where = r.criterion === VERIFY
+    ? `<section class="card"><h2>Where</h2><p class="mut">On the request: the Analysis tab of the <a href="../index.html">review</a> shows the item and what verify saw.</p></section>`
     : extractsHTML("Where it was raised", r.locations, "No code: the remark is about the change as a whole.");
   const title = `${r.number}. ${r.title} · #${e.id} ${e.head} · ${ctx.project} · LoopReview`;
   return `<!doctype html>

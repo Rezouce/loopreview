@@ -25,22 +25,22 @@ export interface Criterion {
 
 export const DEFAULT_MINIMUM = 8;
 
-/** Acceptance: LoopReview's own check, apart from the criteria, and run before them. */
-export const ACCEPTANCE = "acceptance";
+/** Verify: LoopReview's own check, apart from the criteria, and run before them. */
+export const VERIFY = "verify";
 
-/** The kinds of manifest item Acceptance scores. */
-export const ACCEPTANCE_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
+/** The kinds of manifest item verify scores. */
+export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence"] as const;
 
 /**
- * Acceptance checks the result only: whether the owner's acceptance criteria cover the intent,
+ * Verify checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and
  * whether the owner's decisions hold for the user. It scores no part of the code and reports no
- * finding: its verdict is on the Request tab, and the other criteria wait for it.
+ * finding: its verdict is on the Analysis tab, and the other criteria wait for it.
  */
-export const ACCEPTANCE_CRITERION: Criterion = {
-  id: ACCEPTANCE,
-  name: "Acceptance",
-  judges: [...ACCEPTANCE_KINDS],
+export const VERIFY_CRITERION: Criterion = {
+  id: VERIFY,
+  name: "Verify",
+  judges: [...VERIFY_KINDS],
   minimum: 10,
   question: "Does the change do what the request asks, without breaking what must still work, and does the evidence show it?",
   guide: `Judge the result, not the code. Other reviewers judge the code (its quality, design, bugs, regressions, tests, security…): say nothing of these.
@@ -310,9 +310,9 @@ export interface AgentResult {
   context?: ContextScore[];
   /** Its verdicts on the remarks of its criteria still open when it was briefed. */
   verdicts?: ResponseVerdict[];
-  /** Acceptance: its run of each evidence item. */
+  /** Verify: its run of each evidence item. */
   runs?: EvidenceRun[];
-  /** Acceptance: the departing decisions whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
+  /** Verify: the departing decisions whose reason rests on the requester's agreement, with no evidence of it. Not scored: the user confirms them. */
   unconfirmed?: string[];
 }
 
@@ -464,19 +464,19 @@ export interface ManifestDecision {
   departs: boolean;
 }
 
-/** What proves that acceptance criteria or invariants hold: the steps to run it, and what one should see. Acceptance runs it. */
+/** What proves that acceptance criteria or invariants hold: the steps to run it, and what one should see. Verify runs it. */
 export interface ManifestEvidence {
   id: string;
   /** The ids of the acceptance criteria and invariants it proves. */
   proves: string[];
   how: string;
   expect: string;
-  /** What running it needs (a script, test data): given to Acceptance, not shown as the owner's documents. */
+  /** What running it needs (a script, test data): given to verify, not shown as the owner's documents. */
   files: string[];
   givenPaths?: string[];
 }
 
-/** Acceptance's run of an evidence item: its result, what it printed, and the screenshots it took (stored file names). */
+/** Verify's run of an evidence item: its result, what it printed, and the screenshots it took (stored file names). */
 export interface EvidenceRun {
   evidence: string;
   result: "pass" | "fail" | "not_run";
@@ -537,7 +537,7 @@ export interface Manifest {
   invariants: ManifestInvariant[];
   /** The choices and trade-offs that shaped the change, those that depart from the intent included. */
   decisions: ManifestDecision[];
-  /** What proves each criterion and invariant: Acceptance runs it. */
+  /** What proves each criterion and invariant: verify runs it. */
   evidence: ManifestEvidence[];
   media: ManifestMedia[];
   diagrams: ManifestDiagram[];
@@ -547,7 +547,7 @@ export interface Manifest {
 }
 
 /** The kinds of manifest items an agent can score, as `<kind>:<id>`. */
-export const CONTEXT_KINDS = [...ACCEPTANCE_KINDS, "diagram", "file"] as const;
+export const CONTEXT_KINDS = [...VERIFY_KINDS, "diagram", "file"] as const;
 export type ContextKind = (typeof CONTEXT_KINDS)[number];
 
 /** An agent's score of a manifest item: a decision that holds, evidence that passes… */
@@ -556,7 +556,7 @@ export interface ContextScore {
   criterion: CriterionId;
   score: number;
   note: string;
-  /** The item's title in the analysis the pass judged, kept for Acceptance's remarks. */
+  /** The item's title in the analysis the pass judged, kept for verify's remarks. */
   title?: string;
   /** What the item said in that analysis, as lr keeps it: a dispute accepted on it holds while it says the same. */
   definition?: string;
@@ -633,12 +633,12 @@ export interface RemarkEvent {
   locations: Extract[];
 }
 
-/** A problem a reviewer or Acceptance raised on the branch, with where it stands and how it got there. */
+/** A problem a reviewer or verify raised on the branch, with where it stands and how it got there. */
 export interface Remark {
   /** Its number, from 1, in the order the remarks were raised: it never changes. */
   number: number;
   criterion: CriterionId;
-  /** For an Acceptance remark, the manifest item it is about (coverage:intent). */
+  /** For an verify remark, the manifest item it is about (coverage:intent). */
   item: string | null;
   score: number;
   /** Its criterion's minimum, which its colour is read against. */

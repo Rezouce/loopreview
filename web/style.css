@@ -260,7 +260,7 @@ code { font-family: var(--font-mono); font-size: 0.9583rem; padding: 0 0.3333rem
 .tabs .cnt { font-weight: 500; font-size: 0.875rem; color: var(--muted); margin-left: 0.35rem; }
 .tabs .dot { display: inline-block; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--destructive); margin-left: 0.4rem; vertical-align: 1px; }
 
-/* Request */
+/* Analysis */
 .sect { font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 0 0 0.6rem; font-weight: 600; }
 .hrow > .sect { margin: 0; }
 .lead { font-size: 1.1667rem; line-height: 1.55; margin: 0.4rem 0 0; }
@@ -322,7 +322,7 @@ img.broken + .mmissing { display: block; }
 .ln.hit { box-shadow: inset 0.25rem 0 0 hsl(var(--h) 72% var(--sc-bar)); background: hsl(var(--h) 72% 50% / 0.24); }
 .navf { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.6rem; font-size: 0.9167rem; }
 @media (max-width: 640px) { .blk { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; } }
-/* At phone width an item's tags and the Request tab's verdicts go below the title rather than squeeze it. */
+/* At phone width an item's tags and the Analysis tab's verdicts go below the title rather than squeeze it. */
 @media (max-width: 640px) {
   .mitem > summary { flex-wrap: wrap; }
   .mitem > summary > b { flex: 1 1 12rem; }

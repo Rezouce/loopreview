@@ -69,7 +69,7 @@ describe("the page of an evaluation", () => {
     expect(page.images).toEqual({ "shot.png": `data:image/png;base64,${Buffer.from("png").toString("base64")}` });
   });
 
-  it("inlines Acceptance's screenshots first, then the request's, as many as the budget takes, and no video", () => {
+  it("inlines verify's screenshots first, then the request's, as many as the budget takes, and no video", () => {
     const dir = mkdtempSync(join(tmpdir(), "lr-files-"));
     for (const [name, size] of [["a.png", 30], ["b.jpg", 30], ["c.mp4", 3], ["d.webp", 600], ["r.png", 30]] as const) writeFileSync(join(dir, name), "x".repeat(size));
     const m = {
@@ -81,7 +81,7 @@ describe("the page of an evaluation", () => {
         { id: "big", title: "Big", caption: "", before: null, after: "d.webp" },
       ],
     } as never;
-    // 30 bytes are 40 in base64, plus the data URL's head: room for one screenshot only, Acceptance's.
+    // 30 bytes are 40 in base64, plus the data URL's head: room for one screenshot only, verify's.
     expect(Object.keys(inlineImages(m, dir, 100, ["r.png"]))).toEqual(["r.png"]);
     expect(Object.keys(inlineImages(m, dir, 150, ["r.png"]))).toEqual(["r.png", "b.jpg"]);
     expect(Object.keys(inlineImages(m, dir, 200))).toEqual(["b.jpg", "a.png"]);

@@ -3,7 +3,7 @@
 // Evals reads the stored passes and answers, and the page and lr show read what this returns.
 
 import {
-  ACCEPTANCE,
+  VERIFY,
   isClosed,
   isOpen,
   STATE_LABEL,
@@ -21,8 +21,8 @@ import {
 import { whereText } from "./extracts.ts";
 import { blocks, MAX_SCORE, minimumOf } from "./scores.ts";
 
-/** Where a remark is, as lr show and the prompts write it: an Acceptance remark is on the request. */
-export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => whereText(r.locations, r.criterion === ACCEPTANCE);
+/** Where a remark is, as lr show and the prompts write it: an verify remark is on the request. */
+export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => whereText(r.locations, r.criterion === VERIFY);
 
 export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) => `${r.number} [${r.criterion} ${r.score}/10] ${r.title} (${remarkWhere(r)})`;
 
@@ -98,7 +98,7 @@ export function askedRemarks(remarks: Remark[], a: Pick<AgentSpec, "asked" | "cr
  * rules the commands check, so one stored after another changed the remark (a fix recorded as the
  * user accepted its dispute) changes nothing. A pass first judges the remarks it was asked about:
  * a verdict on another remark, one its state does not allow, or one the owner answered again after
- * the pass was briefed, changes nothing. Then it raises its findings, and for Acceptance its items
+ * the pass was briefed, changes nothing. Then it raises its findings, and for verify its items
  * below 10 that no open remark is about, but those whose dispute was accepted while the item says
  * the same and scores no lower.
  */
@@ -106,20 +106,20 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const remarks: Remark[] = [];
   /** The event of the owner's latest answer to each remark, by number. */
   const answeredAt = new Map<number, number>();
-  /** Acceptance's items an open remark is about. */
+  /** Verify's items an open remark is about. */
   const openItems = new Set<string>();
-  /** Acceptance's items whose dispute was accepted: what the item said then, and the score the dispute covered. */
+  /** Verify's items whose dispute was accepted: what the item said then, and the score the dispute covered. */
   const acceptedItems = new Map<string, { definition: string | undefined; score: number }>();
-  /** What each Acceptance remark's item said when it was raised. */
+  /** What each verify remark's item said when it was raised. */
   const definitions = new Map<number, string | undefined>();
-  /** What each Acceptance item said in the analysis of the latest pass that scored it: a dispute accepted then is accepted on those words. */
+  /** What each verify item said in the analysis of the latest pass that scored it: a dispute accepted then is accepted on those words. */
   const lastDefinition = new Map<string, string | undefined>();
   const minimum = (criterion: string) => minimumOf(e, criterion);
   const step = (r: Remark, ev: Omit<RemarkEvent, "state">, state: RemarkState) => {
     r.state = state;
     r.history.push({ ...ev, state });
   };
-  const trackAcceptanceItem = (r: Remark) => {
+  const trackVerifyItem = (r: Remark) => {
     if (!r.item) return;
     if (r.state === "dispute_accepted") acceptedItems.set(r.item, { definition: lastDefinition.has(r.item) ? lastDefinition.get(r.item) : definitions.get(r.number), score: r.score });
     if (isClosed(r.state)) openItems.delete(r.item);
@@ -130,7 +130,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
     remarks.push(r);
     if (x.item) definitions.set(r.number, definition);
-    trackAcceptanceItem(r);
+    trackVerifyItem(r);
   };
   /** Whether an accepted dispute still covers what a pass says of its item: the item says the same, and scores no lower. */
   const covered = (c: { item: string; score: number; definition?: string }) => {
@@ -140,20 +140,20 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const applyPass = (a: Agent, at: string) => {
     const result = a.result!;
     const asked = new Set(a.asked);
-    if (a.criteria.includes(ACCEPTANCE)) for (const c of result.context ?? []) if (c.criterion === ACCEPTANCE) lastDefinition.set(c.item, c.definition);
+    if (a.criteria.includes(VERIFY)) for (const c of result.context ?? []) if (c.criterion === VERIFY) lastDefinition.set(c.item, c.definition);
     for (const v of result.verdicts ?? []) {
       const r = remarks[v.remark - 1];
       if (!r || !a.criteria.includes(r.criterion) || !asked.has(r.number) || !verdictsFor(r).includes(v.verdict)) continue;
       // An answer the owner gave after the pass was briefed waits for the next pass: this one judged the one before.
       if ((answeredAt.get(r.number) ?? 0) > a.seen) continue;
       step(r, { at, by: a.id, commit: a.headSha, action: v.verdict, text: v.note, locations: v.locations ?? [] }, AFTER[v.verdict] ?? r.state);
-      trackAcceptanceItem(r);
+      trackVerifyItem(r);
     }
     for (const f of result.findings) if (a.criteria.includes(f.criterion)) raise(a, at, { ...f, item: null });
-    if (a.criteria.includes(ACCEPTANCE))
+    if (a.criteria.includes(VERIFY))
       for (const c of result.context ?? []) {
-        if (c.criterion !== ACCEPTANCE || c.score >= MAX_SCORE || openItems.has(c.item) || covered(c)) continue;
-        raise(a, at, { criterion: ACCEPTANCE, item: c.item, score: c.score, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] }, c.definition);
+        if (c.criterion !== VERIFY || c.score >= MAX_SCORE || openItems.has(c.item) || covered(c)) continue;
+        raise(a, at, { criterion: VERIFY, item: c.item, score: c.score, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] }, c.definition);
       }
   };
   const applyResponseOrRuling = (ev: Exclude<EvalEvent, { type: "pass" }>) => {
@@ -163,7 +163,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
         if (!r || refusedAnswer(r, x.status)) continue;
         answeredAt.set(r.number, ev.seq);
         step(r, { at: ev.at, by: "owner", commit: ev.commit, action: `answered_${x.status}`, text: x.text, locations: x.locations }, x.status);
-        trackAcceptanceItem(r);
+        trackVerifyItem(r);
       }
       return;
     }
@@ -172,7 +172,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     const accepted = ev.ruling.accept;
     r.ruling = accepted ? "accepted" : "refused";
     step(r, { at: ev.at, by: "user", commit: ev.commit, action: accepted ? "ruling_accepted" : "ruling_refused", text: ev.ruling.note, locations: [] }, accepted ? "dispute_accepted" : r.state);
-    trackAcceptanceItem(r);
+    trackVerifyItem(r);
   };
   const byId = new Map(e.agents.map((a) => [a.id, a] as const));
   const applied = new Set<string>();
@@ -195,16 +195,16 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
 export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action === "answered_fixed" || h.action === "answered_disputed");
 
 /** The order the Review tab, lr show and its table give the groups of remarks in. */
-export const GROUP_ORDER = ["toSettle", "toFix", "acceptance", "minor", "toVerify", "closed"] as const;
+export const GROUP_ORDER = ["toSettle", "toFix", "verify", "minor", "toVerify", "closed"] as const;
 export type RemarkGroup = (typeof GROUP_ORDER)[number];
 
 /** The remarks as the Review tab and lr show group them, each group named by who acts next on it. */
 export function sortRemarks(e: Pick<Evaluation, "criteria">, list: Remark[]): Record<RemarkGroup, Remark[]> {
   const byScore = (a: Remark, b: Remark) => a.score - b.score || a.number - b.number;
   const forOwner = list.filter((r) => waitingFor(r) === "owner");
-  const code = forOwner.filter((r) => r.criterion !== ACCEPTANCE);
+  const code = forOwner.filter((r) => r.criterion !== VERIFY);
   return {
-    acceptance: forOwner.filter((r) => r.criterion === ACCEPTANCE).sort(byScore),
+    verify: forOwner.filter((r) => r.criterion === VERIFY).sort(byScore),
     toFix: code.filter((r) => blocks(e, r)).sort(byScore),
     minor: code.filter((r) => !blocks(e, r)).sort(byScore),
     toVerify: list.filter((r) => waitingFor(r) === "reviewer").sort(byScore),

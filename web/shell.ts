@@ -25,10 +25,10 @@ export const store = {
 /** Where the page finds a file of the manifest: inlined, or next to it, in files/. */
 export const fileUrl = (data: PageData) => (name: string) => data.images?.[name] ?? `files/${encodeURIComponent(name)}`;
 
-export type Tab = "request" | "review" | "split";
+export type Tab = "analysis" | "review" | "split";
 
-/** The tab an address without one shows: the Request until the detailed review has started, then the Review. */
-export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "request" : "review");
+/** The tab an address without one shows: the Analysis until the detailed review has started, then the Review. */
+export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "analysis" : "review");
 
 /** What the Review tab says next to its name: not run yet, at work, or a dot when remarks are left to fix or to settle. */
 function reviewState(data: PageData): string {
@@ -52,7 +52,7 @@ export function pageHead(data: PageData, tab: Tab): string {
       <div class="hrow wrap"><h1><span class="br">${esc(e.head)}</span> <span class="mut">→</span> <span class="br">${esc(e.base)}</span></h1><span class="sp"></span>
         <span class="mut">${plural(view.commits.length, "commit")} · ${plural(view.files.length, "file")} · <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · ${esc(e.createdBy)}, updated ${ago(e.updatedAt)}</span></div>
       <nav class="tabs" aria-label="Evaluation tabs">
-        ${link("request", "Request")}${link("review", "Review", reviewState(data))}${data.split ? link("split", "Split", ` <span class="cnt">${data.split.chunks.length}</span>`) : ""}
+        ${link("analysis", "Analysis")}${link("review", "Review", reviewState(data))}${data.split ? link("split", "Split", ` <span class="cnt">${data.split.chunks.length}</span>`) : ""}
       </nav>
     </div>`;
 }

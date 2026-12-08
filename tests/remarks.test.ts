@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, isOpen, type Agent, type Evaluation, type Finding, type EvalEvent, type RemarkState, type ResponseVerdict } from "../src/core/model.ts";
+import { VERIFY_CRITERION, DEFAULT_CRITERIA, isOpen, type Agent, type Evaluation, type Finding, type EvalEvent, type RemarkState, type ResponseVerdict } from "../src/core/model.ts";
 import { deriveRemarks, refusedAnswer, remarksToJudge, sortRemarks, verdictsFor, waitingFor } from "../src/core/remarks.ts";
 
 const A = "a".repeat(40);
@@ -50,7 +50,7 @@ const evaluation = (agents: Agent[]): Evaluation => ({
   updatedAt: "",
   analysis: 1,
   agents,
-  criteria: [ACCEPTANCE_CRITERION, ...DEFAULT_CRITERIA],
+  criteria: [VERIFY_CRITERION, ...DEFAULT_CRITERIA],
   manifest: null,
 });
 
@@ -210,46 +210,46 @@ describe("a reviewer's pass", () => {
     expect(deriveRemarks(evaluation([a]), [published.get("a1")!, { ...published.get("a1")!, seq: 99 }])).toHaveLength(1);
   });
 
-  it("of Acceptance raises its items below 10 that no open remark is about", () => {
-    const acceptance = (id: string, scores: [string, number][]) => ({
-      ...pass(id, ["acceptance"], A, []),
-      result: { summary: [{ criterion: "acceptance", score: 7, summary: "S." }], findings: [], context: scores.map(([item, score]) => ({ item, criterion: "acceptance", score, note: "N.", title: `Title of ${item}` })) },
+  it("of verify raises its items below 10 that no open remark is about", () => {
+    const verify = (id: string, scores: [string, number][]) => ({
+      ...pass(id, ["verify"], A, []),
+      result: { summary: [{ criterion: "verify", score: 7, summary: "S." }], findings: [], context: scores.map(([item, score]) => ({ item, criterion: "verify", score, note: "N.", title: `Title of ${item}` })) },
     });
-    const list = replay(acceptance("a1", [["coverage:intent", 6], ["evidence:e1", 10]]), acceptance("a2", [["coverage:intent", 6], ["decision:d1", 5]]));
+    const list = replay(verify("a1", [["coverage:intent", 6], ["evidence:e1", 10]]), verify("a2", [["coverage:intent", 6], ["decision:d1", 5]]));
     expect(list.map((r) => [r.number, r.item, r.title, r.state])).toEqual([
       [1, "coverage:intent", "Title of coverage:intent", "new"],
       [2, "decision:d1", "Title of decision:d1", "new"],
     ]);
   });
 
-  it("of Acceptance raises no item again once its dispute was accepted, by the reviewer or the user", () => {
-    const acceptance = (id: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
-      const a = pass(id, ["acceptance"], A, [], verdicts);
-      return { ...a, result: { ...a.result!, context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "N." }] } };
+  it("of verify raises no item again once its dispute was accepted, by the reviewer or the user", () => {
+    const verify = (id: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
+      const a = pass(id, ["verify"], A, [], verdicts);
+      return { ...a, result: { ...a.result!, context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "N." }] } };
     };
-    const byReviewer = replay(acceptance("a1"), disputed(1), acceptance("a2", [{ remark: 1, criterion: "acceptance", verdict: "agree" }]), acceptance("a3"));
+    const byReviewer = replay(verify("a1"), disputed(1), verify("a2", [{ remark: 1, criterion: "verify", verdict: "agree" }]), verify("a3"));
     expect(byReviewer.map((r) => r.state)).toEqual(["dispute_accepted"]);
-    const byUser = replay(acceptance("a4"), disputed(1), acceptance("a5", [{ remark: 1, criterion: "acceptance", verdict: "disagree" }]), ruling(1, true), acceptance("a6"));
+    const byUser = replay(verify("a4"), disputed(1), verify("a5", [{ remark: 1, criterion: "verify", verdict: "disagree" }]), ruling(1, true), verify("a6"));
     expect(byUser.map((r) => r.state)).toEqual(["dispute_accepted"]);
     // A fix verified is not a dispute: the item scored low again is a new remark.
-    const verified = replay(acceptance("a7"), fixed(1), acceptance("a8", [{ remark: 1, criterion: "acceptance", verdict: "fixed" }]), acceptance("a9"));
+    const verified = replay(verify("a7"), fixed(1), verify("a8", [{ remark: 1, criterion: "verify", verdict: "fixed" }]), verify("a9"));
     expect(verified.map((r) => r.state)).toEqual(["verified", "new"]);
   });
 
-  it("of Acceptance raises an item whose dispute was accepted again once the item says something else, or scores lower", () => {
-    const acceptance = (id: string, score: number, definition: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
-      const a = pass(id, ["acceptance"], A, [], verdicts);
-      return { ...a, result: { ...a.result!, context: [{ item: "decision:d1", criterion: "acceptance", score, note: "N.", definition }] } };
+  it("of verify raises an item whose dispute was accepted again once the item says something else, or scores lower", () => {
+    const verify = (id: string, score: number, definition: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
+      const a = pass(id, ["verify"], A, [], verdicts);
+      return { ...a, result: { ...a.result!, context: [{ item: "decision:d1", criterion: "verify", score, note: "N.", definition }] } };
     };
-    const agree = [{ remark: 1, criterion: "acceptance", verdict: "agree" as const }];
+    const agree = [{ remark: 1, criterion: "verify", verdict: "agree" as const }];
     // The same decision, scored the same: the accepted dispute still covers it.
-    expect(replay(acceptance("b1", 6, "old"), disputed(1), acceptance("b2", 6, "old", agree), acceptance("b3", 6, "old")).map((r) => r.state)).toEqual(["dispute_accepted"]);
+    expect(replay(verify("b1", 6, "old"), disputed(1), verify("b2", 6, "old", agree), verify("b3", 6, "old")).map((r) => r.state)).toEqual(["dispute_accepted"]);
     // Another decision under the same id: a new remark.
-    expect(replay(acceptance("b4", 6, "old"), disputed(1), acceptance("b5", 6, "old", agree), acceptance("b6", 6, "new")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
+    expect(replay(verify("b4", 6, "old"), disputed(1), verify("b5", 6, "old", agree), verify("b6", 6, "new")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
     // The same decision, scored lower: a new problem, a new remark.
-    expect(replay(acceptance("b7", 6, "old"), disputed(1), acceptance("b8", 6, "old", agree), acceptance("b9", 3, "old")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
+    expect(replay(verify("b7", 6, "old"), disputed(1), verify("b8", 6, "old", agree), verify("b9", 3, "old")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
     // The item changed between the dispute and the reviewer agreeing: accepted on its new words, it is not raised again.
-    expect(replay(acceptance("b10", 6, "old"), disputed(1), acceptance("b11", 6, "new", agree), acceptance("b12", 6, "new")).map((r) => r.state)).toEqual(["dispute_accepted"]);
+    expect(replay(verify("b10", 6, "old"), disputed(1), verify("b11", 6, "new", agree), verify("b12", 6, "new")).map((r) => r.state)).toEqual(["dispute_accepted"]);
   });
 });
 

@@ -42,7 +42,7 @@ export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
   const { toFix, minor, toVerify, toSettle, closed } = groups;
   const banner =
     status === "draft"
-      ? `<section class="banner k-info"><span>No review yet. The Request tab shows the analysis and what Acceptance saw; once a reviewer runs, this tab lists its remarks, which stay here, each with its state, for as long as the branch lives.</span></section>`
+      ? `<section class="banner k-info"><span>No review yet. The Analysis tab shows the analysis and what verify saw; once a reviewer runs, this tab lists its remarks, which stay here, each with its state, for as long as the branch lives.</span></section>`
       : `<section class="card"><div class="verdict2">
       <span><span class="n r">${toFix.length}</span>to fix</span>
       <span class="mut"><span class="n m">${minor.length}</span>minor</span>
@@ -56,7 +56,7 @@ export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
   const cards: Record<RemarkGroup, [string, string, string?]> = {
     toSettle: ["To settle", "the reviewer refused the owner's dispute: accept it (closed) or refuse it (the owner fixes it), by its number"],
     toFix: ["To fix", `below their criterion's minimum${minimums ? `: ${minimums}` : ""}`, empty],
-    acceptance: ["Acceptance", "below 10: the Request tab shows what Acceptance saw"],
+    verify: ["Verify", "below 10: the Analysis tab shows what verify saw"],
     minor: ["Minor", "at or above their criterion's minimum, optional to fix"],
     toVerify: ["To verify", "the owner answered: its reviewer judges the answer in its next pass"],
     closed: ["Closed", "fixed and verified, or a dispute accepted"],

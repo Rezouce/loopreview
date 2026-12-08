@@ -8,11 +8,11 @@ reports the problems it finds, scored from 0 to 9, each with the code it is abou
 diff or outside it (the caller the change breaks, a file that must change too). The page lists
 them, each on its own page with its code. It is a single HTML file: no server runs.
 
-The owner runs **Acceptance** first, as the skill does (`lr` itself lets any criterion run in any
-order, Acceptance included): an agent checks that the owner's acceptance criteria cover the
+The owner runs **Verify** first, as the skill does (`lr` itself lets any criterion run in any
+order, verify included): an agent checks that the owner's acceptance criteria cover the
 intent, runs the owner's evidence to see each criterion and invariant hold, keeping its output and
 screenshots for the page, and judges whether the owner's decisions hold for the user. It scores no code and reports nothing
-on the Review tab but its items below 10: its verdict is on the Request tab. The detailed review
+on the Review tab but its items below 10: its verdict is on the Analysis tab. The detailed review
 waits until you say it is fine.
 
 A branch has one evaluation per target branch, which lives as long as the branch: preparing it
@@ -79,7 +79,7 @@ change: at the minimum or above, a finding is a nitpick the owner may leave. Loo
 minimums are 10 for security (every finding blocks), 8 for no new bugs, no regressions and UX,
 and 7 for the others; each guide says what goes below its minimum. `order` sorts the criteria
 (by name otherwise). Each evaluation keeps the criteria it
-was prepared with. Acceptance is not one of them: `acceptance.md` is refused.
+was prepared with. Verify is not one of them: `verify.md` is refused.
 
 Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
 `lr submit` refuses a result that does not. On the page, a score shows the reason on hover. What a reviewer writes is read at first reading: short sentences in plain words, no file
@@ -93,15 +93,15 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    path and `file:///` link.
 2. The owner sends you the page's link, with a short summary, before any question: the page
    holds the intent, the acceptance criteria, the invariants, the decisions and the evidence.
-3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
+3. Verify runs, with the agent you name, else your default (`lr config verify`), else the one
    you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
    fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
    verdict and asks you what to do, when 3 passes in a row bring no progress (the last two do
    not beat the best score reached before them), when a remark needs your decision because of
-   what fixing it would cause, or when Acceptance disagrees with one of its disputes and you
+   what fixing it would cause, or when verify disagrees with one of its disputes and you
    must settle it. Ask for a read-only check rather than a review ("analyse",
-   for a branch you only read): Acceptance then runs once, and the owner fixes nothing.
-4. Once you say Acceptance is fine, the owner sends you a table of every criterion with its
+   for a branch you only read): verify then runs once, and the owner fixes nothing.
+4. Once you say verify is fine, the owner sends you a table of every criterion with its
    recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
    criterion with nothing to judge, such as Tested in a project without tests) and a short
    reason, then the grid of the models' codes. You answer only what you change, in codes:
@@ -128,14 +128,14 @@ When you ask for another pass:
    "…"`: accepted, the remark is closed; refused, the owner fixes it.
 4. The owner runs `lr prepare` again (the evaluation of the branch keeps its passes and remarks;
    a changed manifest makes a new analysis, the same one keeps it), and launches the same
-   reviewers, without Acceptance; to change one, say it in words ("bugs on Opus xhigh this time"),
+   reviewers, without verify; to change one, say it in words ("bugs on Opus xhigh this time"),
    or drop or add a criterion.
 5. Each reviewer judges the open remarks of its criteria that wait for it: a fix holds or not, a
    dispute is right or not, an unanswered remark holds or is gone. Then it hunts again over the
    whole change. Each remark's page shows its history: the code raised, the owner's answers with
-   their code, the verdicts. Each Acceptance pass runs every evidence item again: what it saw
+   their code, the verdicts. Each verify pass runs every evidence item again: what it saw
    counts for the commit and the analysis it ran on. After a new commit or a changed manifest,
-   the page and `lr show` give Acceptance as not run until it runs again, at the end of the series.
+   the page and `lr show` give verify as not run until it runs again, at the end of the series.
 
 A pass judges the remarks as they stood when it was briefed, against the analysis it was given:
 an answer the owner records while it is at work waits for the next pass of its criterion. A
@@ -147,7 +147,7 @@ own, with the same reviewers, and stops when nothing blocks the change (no open 
 criterion's minimum), when every criterion reaches the score you gave ("iterate until 9"), after 3
 passes, or when a dispute waits for you to settle it.
 
-When a series of passes ends, the owner runs Acceptance once more, after its reviewers, so that
+When a series of passes ends, the owner runs verify once more, after its reviewers, so that
 the evidence runs again after the fixes. Below 10, the owner brings it back to 10 on its own
 before showing you the result.
 
@@ -217,7 +217,7 @@ owner: a JSON file with what is not code. It answers five questions:
   empty list when the change does what was asked, as asked;
 - the **evidence**: what proves it works. Each item names the criteria and invariants it proves,
   how to run it (a command, a test, steps in the app with a screenshot to take), and what one
-  should see. Every criterion and invariant needs one. The owner gives no output: Acceptance runs
+  should see. Every criterion and invariant needs one. The owner gives no output: verify runs
   it and the page shows what it saw.
 
 The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Screenshots, diagrams and any document (a spec, a log, a PDF) are optional.
@@ -232,7 +232,7 @@ lr help manifest                             # the format, with an example
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
 scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
-evidence go to "Acceptance"; the decisions also to "Architecture" and "Best approach", and the
+evidence go to "Verify"; the decisions also to "Architecture" and "Best approach", and the
 diagrams to them alone; the documents to all.
 
 ## Installation
@@ -254,16 +254,16 @@ From source: `npm install`, `npm run build`, then `npm link`.
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
 - **Request**: the manifest in five sections, in this order. The intent: the request with its
-  link, why and the context, Acceptance's verdict and whether the acceptance criteria cover it.
+  link, why and the context, verify's verdict and whether the acceptance criteria cover it.
   The acceptance criteria and the invariants, each with the evidence that proves it and whether
   it passed. The decisions, each with why and whether it holds, those that depart from the
-  request marked. The evidence, each item with what it proves, its steps, and what Acceptance saw
+  request marked. The evidence, each item with what it proves, its steps, and what verify saw
   running it (passed, failed or not run, its output and screenshots). Then the owner's
-  open disputes of Acceptance's remarks, and the rest of the manifest (screenshots, diagrams,
+  open disputes of verify's remarks, and the rest of the manifest (screenshots, diagrams,
   files), folded. The page opens on this tab until a review has run.
 - **Review**: every remark of the branch, each with its number (given when it was raised, kept for
   good) and its state, in cards: to settle (a dispute the reviewer refused, waiting for your
-  ruling), to fix (scored below its criterion's minimum), Acceptance's open remarks (counted apart,
+  ruling), to fix (scored below its criterion's minimum), verify's open remarks (counted apart,
   as `lr show` counts them), minor, to verify (answered, waiting for a reviewer's verdict), and
   closed; in each card, lowest score first. Each row opens the remark's page. The page opens on
   this tab once a review has run.
@@ -302,8 +302,8 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
-lr config acceptance claude:opus@medium   # your default agent for Acceptance
-lr brief --acceptance                     # run Acceptance with it (or --agent SPEC=acceptance)
+lr config verify claude:opus@medium   # your default agent for verify
+lr brief --verify                     # run verify with it (or --agent SPEC=verify)
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
@@ -312,7 +312,7 @@ lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository
 lr respond --file answers.json            # record the owner's fixes and disputes (lr help respond)
 lr settle 4 --refuse --note "Fix it."     # rule on a dispute a reviewer refused
-lr show                                   # Acceptance, then the numbered remarks by state (--json for the data)
+lr show                                   # verify, then the numbered remarks by state (--json for the data)
 lr show --markdown                        # the remarks as a table, each number linking to its page
 lr show --pr                              # a pull request description, without the evaluation
 lr show 3                                 # evaluation #3, of this branch
@@ -332,7 +332,7 @@ they refuse the id of another branch's evaluation; `--other-branch` allows it, f
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints Acceptance's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, Acceptance's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, remark or evaluation number).
+`lr show` prints verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, remark or evaluation number).
 
 ## How it works
 
@@ -353,7 +353,7 @@ takes any id.
   versions: delete them by hand from `.git/loopreview/worktrees/` (`git worktree remove --force`). A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
-- A reviewer's prompt is short. It holds the owner's whole manifest (without Acceptance's verdict and runs), its
+- A reviewer's prompt is short. It holds the owner's whole manifest (without verify's verdict and runs), its
   criteria with what to do for each, and the list of changed files: no diff (it reads it with git
   in its checkout).
 - Once remarks exist, a reviewer gets the open remarks of its own criteria that wait for its
@@ -370,7 +370,7 @@ takes any id.
   finding or a remark it keeps open (a fix it does not accept, a dispute it disagrees with, a
   remark that still holds), and
   says what is wrong.
-- Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
+- Verify's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
   page, which shows them once, under their evidence item; each criterion it proves shows only
   whether it passed, with a link to it.
 - When several agents score the same criterion, the lowest score counts.

@@ -28,7 +28,7 @@ when absent). At the minimum or above, a finding is minor. Its guide says what g
 With 10, every finding blocks. The passes the owner runs on their own stop once no open remark is
 below its minimum.
 
-**Acceptance**:
+**Verify**:
 LoopReview's own check, a pass like the reviewers': whether the owner's acceptance criteria cover
 the intent, whether each acceptance criterion and invariant is proved by evidence that passes when
 it runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
@@ -62,13 +62,13 @@ _Avoid_: task
 
 **Acceptance criterion**:
 One checkable thing the user sees or can do once the change is done, written by the owner
-(`acceptance_criteria` in the manifest). Together they cover the intent; Acceptance names a
+(`acceptance_criteria` in the manifest). Together they cover the intent; verify names a
 missing one. Each needs evidence that proves it.
 _Avoid_: criterion alone (a review criterion), requirement
 
 **Invariant**:
 Behaviour that must still hold after the change, written by the owner. Each needs evidence, which
-may be a test that already exists: Acceptance judges it from that evidence's run, not by reading
+may be a test that already exists: verify judges it from that evidence's run, not by reading
 the code.
 _Avoid_: constraint
 
@@ -76,12 +76,12 @@ _Avoid_: constraint
 A choice or a trade-off that shaped the change, declared by the owner with why: a gap the request
 left, a technical choice, something kept as is. One that **departs** from the intent (the request
 asked otherwise) is judged like a departure: when its reason is the requester's agreement,
-Acceptance needs its evidence (a link, their words); without it, the user confirms it.
+Verify needs its evidence (a link, their words); without it, the user confirms it.
 _Avoid_: deviation, note
 
 **Evidence**:
 What proves that acceptance criteria or invariants hold, written by the owner: which ones it
-proves, how to run it, what one should see. Acceptance runs it; its run (passed, failed or not
+proves, how to run it, what one should see. Verify runs it; its run (passed, failed or not
 run, the output and screenshots) is the proof.
 _Avoid_: verification, proof (the run is the proof), check
 
@@ -115,7 +115,7 @@ adds or removes marked, so that the page stays right once the branch moves.
 _Avoid_: place, part
 
 **Pass**:
-One run of a reviewer (or of Acceptance) on the branch at one commit, on its criteria. It raises
+One run of a reviewer (or of verify) on the branch at one commit, on its criteria. It raises
 new remarks and gives a verdict on each open remark of its criteria that waits for it. Passes run
 whenever the owner launches them, even while remarks are unanswered; two passes on one criterion
 cannot be at work at once.
@@ -123,15 +123,17 @@ _Avoid_: round
 
 **Analysis**:
 What `lr prepare` stores of the owner's manifest, checked, with the criteria the reviewers may
-score: an evaluation keeps each one, and a pass is judged against the one it was given.
+score: an evaluation keeps each one, and a pass is judged against the one it was given. The page
+shows the latest on its **Analysis** tab: what was asked and how to see it is done, with verify's
+verdicts.
 
 **Read-only check**:
 What the user asks for instead of a review when the owner must not touch the branch (one they
-only read, "analyse ma branche"): Acceptance runs once, and the owner fixes nothing until the user asks.
+only read, "analyse ma branche"): verify runs once, and the owner fixes nothing until the user asks.
 _Avoid_: analysis (that is what lr prepare stores)
 
 **Remark**:
-A problem an evaluation keeps: a finding, or an Acceptance item below 10. It has a plain
+A problem an evaluation keeps: a finding, or an verify item below 10. It has a plain
 **number** in its evaluation, given when it is raised and kept for good; the user names remarks by
 number. Scored below its criterion's minimum, it is to fix and blocks the change; at the minimum or
 above, it is minor (a nitpick the owner may leave). It has one of seven **states**, and keeps the
@@ -170,7 +172,7 @@ _Avoid_: slice, sub-PR
 
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
-**Request** (what was asked, where the change departs from it, and whether it works),
+**Analysis** (what was asked, where the change departs from it, and whether it works),
 **Review** (every remark of the branch, grouped by state, each row linking to the remark's page),
 plus **Split** once the head is split. Next to it, one static page per remark
 (`findings/<n>.html`): its number, score, criterion, title and state, the problem, the fix, its

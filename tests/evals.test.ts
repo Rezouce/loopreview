@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Evals, type NewEvaluation } from "../src/core/evals.ts";
 import { main } from "../src/cli/main.ts";
 import { readPageData, writePage } from "../src/core/page.ts";
-import { acceptanceRuns, latest, overall } from "../src/core/scores.ts";
+import { verifyRuns, latest, overall } from "../src/core/scores.ts";
 import { reviewHTML } from "../web/review.ts";
 import { AT_FACTOR, fakeResult, featureRepo, FIX_AT, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
 
@@ -78,7 +78,7 @@ describe("a branch's evaluation", () => {
     expect(() => evals.setAgents(e.id, [{ runner: "gpt" as "claude", criteria: ["bugs"] }])).toThrow(/runner/);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: [] }])).toThrow(/no criterion/);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["speed"] }])).toThrow(/Unknown criterion/);
-    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["acceptance", "bugs"] }])).toThrow(/Acceptance runs alone/);
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify", "bugs"] }])).toThrow(/Verify runs alone/);
     expect(() => evals.setAgents(e.id, [agents[0]!, agents[0]!])).toThrow(/bugs is given to two reviewers/);
   });
 });
@@ -89,17 +89,17 @@ describe("the passes", () => {
     const evals = new Evals(repo.dir);
     const e = prepare(evals);
     expect(() => evals.brief(e.id, () => "lr submit")).toThrow(/no agent yet/);
-    // A reviewer of the code without Acceptance first: lr sets no order.
+    // A reviewer of the code without verify first: lr sets no order.
     evals.setAgents(e.id, agents);
     expect(evals.get(e.id).agents.map((a) => [a.id, a.criteria, a.status])).toEqual([
       ["a1", ["bugs"], "waiting"],
       ["a2", ["quality", "security"], "waiting"],
     ]);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/a1 \(bugs\) of evaluation #1 is still at work/);
-    evals.setAgents(e.id, [{ runner: "claude", model: "opus", effort: "high", criteria: ["acceptance"] }]);
+    evals.setAgents(e.id, [{ runner: "claude", model: "opus", effort: "high", criteria: ["verify"] }]);
     const { prompts } = review(evals, e.id);
-    expect(prompts.some((p) => p.includes("## Your check: Acceptance"))).toBe(true);
-    // Acceptance scores no code and reports no finding.
+    expect(prompts.some((p) => p.includes("## Your check: Verify"))).toBe(true);
+    // Verify scores no code and reports no finding.
     expect(evals.get(e.id).agents[2]).toMatchObject({ status: "done", model: "opus", effort: "high", result: { findings: [] } });
 
     // A new commit: the next pass runs there.
@@ -277,24 +277,24 @@ describe("passes and commands at the same time", () => {
     expect(readdirSync(join(evals.dir, String(e.id), "agents")).filter((f) => f.startsWith("brief-")).sort()).toEqual(["brief-0.json", "brief-1.json"]);
   });
 
-  it("check a result against the analysis its pass was briefed with, and show Acceptance's verdict on that analysis only", async () => {
+  it("check a result against the analysis its pass was briefed with, and show verify's verdict on that analysis only", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = prepare(evals);
-    evals.setAgents(e.id, [{ runner: "claude", criteria: ["acceptance"] }]);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
     const [r] = evals.brief(e.id, () => "lr submit");
     const prompt = readFileSync(r!.prompt, "utf8");
-    // A new criterion arrives while Acceptance is at work: its result answers the prompt it was given.
+    // A new criterion arrives while verify is at work: its result answers the prompt it was given.
     const changed = { ...MANIFEST, acceptance_criteria: [...MANIFEST.acceptance_criteria, { id: "negative", what: "f of -1 gives -2" }], evidence: [{ ...MANIFEST.evidence[0]!, proves: ["doubles", "negative"] }] };
     prepare(evals, { manifest: changed });
-    evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(prompt, ["acceptance"])));
+    evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(prompt, ["verify"])));
     const after = evals.get(e.id);
     expect(after.agents[0]).toMatchObject({ status: "done", analysis: 1 });
     expect(after.analysis).toBe(2);
     // What it saw of the first analysis proves nothing of the second.
-    expect(acceptanceRuns(latest(after)).size).toBe(0);
+    expect(verifyRuns(latest(after)).size).toBe(0);
     const shown = (await lr("show")).out;
-    expect(shown).toContain("Acceptance: not run on the latest commit and analysis");
+    expect(shown).toContain("Verify: not run on the latest commit and analysis");
     expect((await lr("show", "--pr")).out).toContain("- ⏳ f of -1 gives -2");
   });
 
@@ -545,7 +545,7 @@ describe("rounds", () => {
     outs.push((await lr("show")).out, (await lr("show", "--markdown")).out, (await lr("list")).out);
     for (const out of outs) expect(out).not.toMatch(/\bround/i);
     const stored = readdirSync(join(evals.dir, "1"), { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".json"));
-    for (const f of stored) expect(readFileSync(join(evals.dir, "1", f), "utf8")).not.toMatch(/"(previous|responses|settled|fresh|carried|reviewedBefore|acceptanceLoop|priorAcceptance|declined)"/);
+    for (const f of stored) expect(readFileSync(join(evals.dir, "1", f), "utf8")).not.toMatch(/"(previous|responses|settled|fresh|carried|reviewedBefore|verifyLoop|priorVerify|declined)"/);
     const page = readFileSync(evals.pageFile(1), "utf8");
     expect(JSON.stringify(readPageData(page))).not.toMatch(/\bround/i);
     expect(reviewHTML(evals.get(1), evals.remarks(evals.get(1)))).not.toMatch(/\bround/i);
@@ -622,30 +622,30 @@ describe("the reviewers", () => {
   });
 });
 
-describe("Acceptance", () => {
+describe("Verify", () => {
   it("shows its latest pass, its screenshots kept, and raises its items below 10 as remarks", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = prepare(evals);
     const run = (score: number) => {
-      evals.setAgents(e.id, [{ runner: "claude", criteria: ["acceptance"] }]);
+      evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
       const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
       mkdirSync(join(r!.checkout, ".lr-runs"), { recursive: true });
       writeFileSync(join(r!.checkout, ".lr-runs", "shot.png"), "png");
-      const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+      const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
       const runs = result.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] }));
       const context = result.context.map((c) => ({ ...c, score }));
-      evals.submit(e.id, r!.agent, JSON.stringify({ ...result, runs, context, summary: [{ criterion: "acceptance", score, summary: "Verdict." }] }));
+      evals.submit(e.id, r!.agent, JSON.stringify({ ...result, runs, context, summary: [{ criterion: "verify", score, summary: "Verdict." }] }));
     };
     run(7);
     const first = evals.remarks(evals.get(e.id));
-    expect(first.map((r) => [r.criterion, r.item, r.title, r.state])).toContainEqual(["acceptance", "coverage:intent", expect.any(String), "new"]);
-    expect(first.every((r) => r.criterion === "acceptance" && r.minimum === 10)).toBe(true);
+    expect(first.map((r) => [r.criterion, r.item, r.title, r.state])).toContainEqual(["verify", "coverage:intent", expect.any(String), "new"]);
+    expect(first.every((r) => r.criterion === "verify" && r.minimum === 10)).toBe(true);
     evals.respond(e.id, first.map((r) => ({ remark: r.number, status: "fixed", text: "Done." })));
     run(10);
     const shown = latest(evals.get(e.id));
-    expect(overall(shown).acceptance).toBe(10);
-    expect([...acceptanceRuns(shown).values()][0]!.media).toEqual(["a2-run-1-shot.png"]);
+    expect(overall(shown).verify).toBe(10);
+    expect([...verifyRuns(shown).values()][0]!.media).toEqual(["a2-run-1-shot.png"]);
     expect(evals.remarks(evals.get(e.id)).every((r) => r.state === "verified")).toBe(true);
   });
 });
@@ -768,24 +768,24 @@ describe("commands that cross each other", () => {
     expect(evals.forBranch("feature")).toMatchObject({ evaluation: { id: second.id }, others: [] });
   });
 
-  it("keeps the analysis when lr prepare gets the same manifest, criteria and files, and Acceptance's verdict with it", () => {
+  it("keeps the analysis when lr prepare gets the same manifest, criteria and files, and verify's verdict with it", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = prepare(evals);
-    pass(evals, e.id, ["acceptance"]);
+    pass(evals, e.id, ["verify"]);
     expect(evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST }).changed).toBe(false);
     const same = evals.get(e.id);
     expect(same.analysis).toBe(1);
-    expect(acceptanceRuns(latest(same)).size).toBe(1);
+    expect(verifyRuns(latest(same)).size).toBe(1);
     expect(readdirSync(join(evals.dir, String(e.id), "analyses"))).toEqual(["1.json"]);
     expect(evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Other." } } }).changed).toBe(true);
   });
 
-  it("counts Acceptance only on the commits it ran on: a new commit shows it as not run, code scores stay", async () => {
+  it("counts verify only on the commits it ran on: a new commit shows it as not run, code scores stay", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const e = prepare(evals);
-    pass(evals, e.id, ["acceptance"]);
+    pass(evals, e.id, ["verify"]);
     pass(evals, e.id, ["bugs"]);
     repo.write("src/c.ts", "export const c = 3;\n");
     repo.commit("More");
@@ -793,9 +793,9 @@ describe("commands that cross each other", () => {
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["security"] }]);
     const moved = evals.get(e.id);
     expect(moved.analysis).toBe(1);
-    expect(acceptanceRuns(latest(moved)).size).toBe(0);
+    expect(verifyRuns(latest(moved)).size).toBe(0);
     expect(overall(latest(moved)).bugs).toBe(2);
-    expect((await lr("show")).out).toContain("Acceptance: not run on the latest commit and analysis");
+    expect((await lr("show")).out).toContain("Verify: not run on the latest commit and analysis");
     expect((await lr("show", "--pr")).out).toContain("- ⏳ f of 2 gives 4");
   });
 
@@ -957,15 +957,15 @@ describe("what a command reads while others write", () => {
     expect(shown).toContain("Evaluation #1: feature → develop");
   });
 
-  it("shows Acceptance at work while its pass runs on an earlier commit", async () => {
+  it("shows verify at work while its pass runs on an earlier commit", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
     await lr("prepare", "--manifest", "m.json");
-    evals.setAgents(1, [{ runner: "claude", criteria: ["acceptance"] }]);
+    evals.setAgents(1, [{ runner: "claude", criteria: ["verify"] }]);
     repo.write("src/c.ts", "export const c = 3;\n");
     repo.commit("More");
     evals.setAgents(1, [{ runner: "claude", criteria: ["bugs"] }]);
-    expect((await lr("show")).out).toContain("Acceptance: at work.");
+    expect((await lr("show")).out).toContain("Verify: at work.");
   });
 });

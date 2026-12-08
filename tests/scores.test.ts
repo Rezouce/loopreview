@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_CRITERIA, isOpen, type Agent, type Evaluation, type EvalEvent } from "../src/core/model.ts";
 import { passEvents } from "./helpers.ts";
 import { deriveRemarks } from "../src/core/remarks.ts";
-import { acceptanceStatus, blocks, latest, overall, scoreHue, evalStatus } from "../src/core/scores.ts";
+import { verifyStatus, blocks, latest, overall, scoreHue, evalStatus } from "../src/core/scores.ts";
 
 const agent = (over: Partial<Agent>): Agent => ({
   id: "a1",
@@ -71,16 +71,16 @@ describe("scores", () => {
 });
 
 describe("the latest passes", () => {
-  it("leave a criterion with no score while its new pass is at work, and Acceptance's of an earlier analysis out", () => {
+  it("leave a criterion with no score while its new pass is at work, and verify's of an earlier analysis out", () => {
     const scored = agent({ criteria: ["bugs"], result: { summary: [{ criterion: "bugs", score: 4, summary: "S." }], findings: [] } });
     const rechecking = evaluation([scored, agent({ id: "a2", criteria: ["bugs"], status: "waiting", result: null })]);
     expect(overall(latest(evaluation([scored]))).bugs).toBe(4);
     expect(overall(latest(rechecking)).bugs).toBeUndefined();
     // A dropped pass counts for nothing: the one before it scores again.
     expect(overall(latest(evaluation([scored, agent({ id: "a2", criteria: ["bugs"], status: "dropped", result: null })]))).bugs).toBe(4);
-    const old = agent({ criteria: ["acceptance"], analysis: 1, result: { summary: [{ criterion: "acceptance", score: 10, summary: "" }], findings: [] } });
-    expect(acceptanceStatus({ ...evaluation([old]), analysis: 2 })).toBe("outdated");
-    expect(acceptanceStatus(evaluation([old]))).toBe("done");
+    const old = agent({ criteria: ["verify"], analysis: 1, result: { summary: [{ criterion: "verify", score: 10, summary: "" }], findings: [] } });
+    expect(verifyStatus({ ...evaluation([old]), analysis: 2 })).toBe("outdated");
+    expect(verifyStatus(evaluation([old]))).toBe("done");
   });
 });
 

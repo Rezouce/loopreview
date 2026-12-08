@@ -13,8 +13,8 @@ import * as g from "./git.ts";
 import {
   DEFAULT_CRITERIA,
   EFFORTS,
-  ACCEPTANCE,
-  ACCEPTANCE_CRITERION,
+  VERIFY,
+  VERIFY_CRITERION,
   LrError,
   RUNNERS,
   STATE_LABEL,
@@ -402,9 +402,9 @@ export class Evals {
     const base = input.base.trim();
     const head = input.head.trim();
     const { baseSha, headSha, tip } = this.commits(base, head);
-    // Acceptance comes with every evaluation, before the criteria of the policy.
+    // Verify comes with every evaluation, before the criteria of the policy.
     const policy = typeof input.criteria === "function" ? input.criteria(tip) : (input.criteria ?? DEFAULT_CRITERIA);
-    const criteria = [ACCEPTANCE_CRITERION, ...policy.filter((c) => c.id !== ACCEPTANCE)];
+    const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
@@ -577,7 +577,7 @@ lr help manifest gives the format, with an example.`);
     return { added: passes.map((a) => a.id), dropped };
   }
 
-  /** A reviewer's slot: its criteria, such as `acceptance` or `bugs+security`. Passes on the same criteria share a checkout. */
+  /** A reviewer's slot: its criteria, such as `verify` or `bugs+security`. Passes on the same criteria share a checkout. */
   private slot(e: Evaluation, agent: string): string {
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${e.id} has no agent ${agent}.`);
@@ -695,7 +695,7 @@ lr help manifest gives the format, with an example.`);
     const issues = resultIssues(result, a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
-    // Acceptance's remarks keep the title and the words their item had in the analysis it judged.
+    // Verify's remarks keep the title and the words their item had in the analysis it judged.
     const titles = new Map((briefed.manifest ? contextItems(briefed.manifest) : []).map((x) => [x.item, x.title] as const));
     const m = briefed.manifest;
     if (result.context) result = { ...result, context: result.context.map((c) => (titles.has(c.item) ? { ...c, title: titles.get(c.item), definition: m ? itemDefinition(m, c.item) : undefined } : c)) };
@@ -734,7 +734,7 @@ lr help manifest gives the format, with an example.`);
         }
         const refused = refusedAnswer(r, x.status);
         if (refused) problems.push(refused);
-        if (x.status === "fixed" && r.criterion !== ACCEPTANCE && !x.locations.length) problems.push(`remark ${x.remark}: a fix needs its locations, the lines of the head where the fix is`);
+        if (x.status === "fixed" && r.criterion !== VERIFY && !x.locations.length) problems.push(`remark ${x.remark}: a fix needs its locations, the lines of the head where the fix is`);
         const locations = x.locations.map((loc) => readAt(loc, code));
         locations.forEach((l, i) => typeof l === "string" && problems.push(`the response to remark ${x.remark}, location ${i + 1}: ${l}`));
         return [{ ...x, locations: locations.filter((l): l is Extract => typeof l !== "string") }];
@@ -787,7 +787,7 @@ lr help manifest gives the format, with an example.`);
   }
 
   /**
-   * Copies the screenshots Acceptance took while running the evidence into the evaluation,
+   * Copies the screenshots verify took while running the evidence into the evaluation,
    * as it does the manifest's files: the page shows them, and the next reviewer of the slot gets the checkout cleaned.
    * Only files of that checkout are taken.
    */
@@ -958,7 +958,7 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
     }
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
-    if (criteria.includes(ACCEPTANCE) && criteria.length > 1) throw new LrError("Acceptance runs alone, apart from the other criteria: give it an agent of its own.");
+    if (criteria.includes(VERIFY) && criteria.length > 1) throw new LrError("Verify runs alone, apart from the other criteria: give it an agent of its own.");
     return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
   });
   const twice = chosen.flatMap((a) => a.criteria).filter((c, i, all) => all.indexOf(c) !== i);

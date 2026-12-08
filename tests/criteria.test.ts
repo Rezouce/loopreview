@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { loadCriteria, parseCriterion, renderCriterion } from "../src/core/criteria.ts";
-import { ACCEPTANCE_CRITERION } from "../src/core/model.ts";
+import { VERIFY_CRITERION } from "../src/core/model.ts";
 import { DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { fakeResult, featureRepo, MANIFEST, type Repo } from "./helpers.ts";
 
@@ -68,11 +68,11 @@ describe("the criteria", () => {
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     const prepared = await lr("prepare", "--manifest", "manifest.json");
     expect(prepared.out).toContain("A reviewer evaluates the code on the criteria the user picks, each pass on the branch's head:\n  docs         Documented: Is the change documented where users look?\n");
-    expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("Unknown criterion: bugs. This evaluation's criteria: acceptance, docs.");
-    // Acceptance first, then the policy's criteria.
-    const job = await lr("brief", "1", "--agent", "claude=acceptance");
+    expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("Unknown criterion: bugs. This evaluation's criteria: verify, docs.");
+    // Verify first, then the policy's criteria.
+    const job = await lr("brief", "1", "--agent", "claude=verify");
     const jobPrompt = readFileSync(/Read (.+?) and do what it says/.exec(job.out)![1]!, "utf8");
-    writeFileSync(/JSON object to (.+?), following/.exec(jobPrompt)![1]!, JSON.stringify(fakeResult(jobPrompt, ["acceptance"])));
+    writeFileSync(/JSON object to (.+?), following/.exec(jobPrompt)![1]!, JSON.stringify(fakeResult(jobPrompt, ["verify"])));
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const brief = await lr("brief", "1", "--agent", "claude=docs");
     const prompt = readFileSync(/Read (.+?) and do what it says/.exec(brief.out)![1]!, "utf8");
@@ -151,7 +151,7 @@ describe("the criteria", () => {
     expect(() => loadCriteria(repo.dir, home)).toThrow(/holds no criterion/);
   });
 
-  it("leave acceptance to Acceptance, LoopReview's own check", () => {
-    expect(() => parseCriterion("acceptance", renderCriterion(ACCEPTANCE_CRITERION))).toThrow(/acceptance is LoopReview's own check/);
+  it("leave verify to verify, LoopReview's own check", () => {
+    expect(() => parseCriterion("verify", renderCriterion(VERIFY_CRITERION))).toThrow(/verify is LoopReview's own check/);
   });
 });
