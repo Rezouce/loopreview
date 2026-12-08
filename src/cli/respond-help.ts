@@ -23,7 +23,7 @@ its reviewer judges the answer, or checks whether an unanswered remark still hol
   text        required: for a fix, the commit and how you verified it; for a dispute, the reason.
   locations   lines of the branch's head, each { path, line_start, line_end, note }: required for
               a fix of a code remark (where the fix is), optional for a dispute (the code that
-              backs it) and for an verify remark. lr reads their code at the head.
+              backs it) and for a verify remark. lr reads their code at the head.
 
 What each answer does to a remark:
   fixed       → fixed, to verify. Its reviewer then confirms it (fixed and verified, closed) or

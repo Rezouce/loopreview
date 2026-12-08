@@ -697,6 +697,10 @@ export function resultIssues(
       if (why) out.push(`the ${c} verdict note on remark ${v.remark} ${why}`);
       if ((v.verdict === "not_fixed" || v.verdict === "holds") && !v.locations?.length && remark?.locations.length)
         out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);
+      // A verify remark is its item below 10: kept open, its item cannot score 10 in the same result.
+      const item = c === VERIFY && remark?.item;
+      if (item && KEEPS_OPEN.includes(v.verdict) && (r.context ?? []).some((x) => x.criterion === c && x.item === item && x.score >= MAX_SCORE))
+        out.push(`the ${c} verdict on remark ${v.remark} keeps it open (${v.verdict}) while ${item} scores ${MAX_SCORE}: score the item as the remark stands, or judge the remark fixed`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);
     const leftToUser = new Set((r.unconfirmed ?? []).map((id) => `decision:${id}`));

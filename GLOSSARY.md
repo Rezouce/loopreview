@@ -133,7 +133,7 @@ only read, "analyse ma branche"): verify runs once, and the owner fixes nothing 
 _Avoid_: analysis (that is what lr prepare stores)
 
 **Remark**:
-A problem an evaluation keeps: a finding, or an verify item below 10. It has a plain
+A problem an evaluation keeps: a finding, or a verify item below 10. It has a plain
 **number** in its evaluation, given when it is raised and kept for good; the user names remarks by
 number. Scored below its criterion's minimum, it is to fix and blocks the change; at the minimum or
 above, it is minor (a nitpick the owner may leave). It has one of seven **states**, and keeps the

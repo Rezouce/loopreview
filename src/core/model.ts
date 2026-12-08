@@ -638,7 +638,7 @@ export interface Remark {
   /** Its number, from 1, in the order the remarks were raised: it never changes. */
   number: number;
   criterion: CriterionId;
-  /** For an verify remark, the manifest item it is about (coverage:intent). */
+  /** For a verify remark, the manifest item it is about (coverage:intent). */
   item: string | null;
   score: number;
   /** Its criterion's minimum, which its colour is read against. */

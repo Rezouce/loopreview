@@ -226,6 +226,21 @@ describe("the owner's answers", () => {
 });
 
 describe("the user's ruling", () => {
+  it("settles and answers the remarks of a branch already merged into its target", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    pass(evals, e.id, ["bugs"]);
+    evals.respond(e.id, [dispute(1)]);
+    pass(evals, e.id, ["bugs"], () => "disagree", false);
+    repo.git("checkout", "-q", "main");
+    repo.git("merge", "-q", "--no-ff", "-m", "Merge feature", "feature");
+    // The branch has no change left against its target: the evaluation stays at its commits.
+    expect(evals.settle(e.id, 1, false, "Fix it.")).toMatchObject({ state: "dispute_refused", ruling: "refused" });
+    evals.respond(e.id, [fix(1)]);
+    expect(evals.get(e.id).headSha).toBe(e.headSha);
+  });
+
   it("settles a dispute the reviewer refused, and only such a dispute", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);

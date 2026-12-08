@@ -391,6 +391,20 @@ describe("resultIssues", () => {
     ]);
   });
 
+  it("refuses a verify remark kept open while its item scores 10 in the same result", () => {
+    const open = remark({ criterion: "verify", item: "coverage:intent", locations: [], minimum: 10 }, "fixed");
+    const result = (score: number, verdict: "not_fixed" | "fixed") => ({
+      summary: [{ criterion: "verify", score, summary: "" }],
+      findings: [],
+      context: [{ item: "coverage:intent", criterion: "verify", score, note: "Checked." }],
+      verdicts: [{ remark: 1, criterion: "verify", verdict, note: "Judged." }],
+    });
+    const issue = "the verify verdict on remark 1 keeps it open (not_fixed) while coverage:intent scores 10: score the item as the remark stands, or judge the remark fixed";
+    expect(resultIssues(result(10, "not_fixed"), ["verify"], null, [], [open])).toContain(issue);
+    expect(resultIssues(result(7, "not_fixed"), ["verify"], null, [], [open])).not.toContain(issue);
+    expect(resultIssues(result(10, "fixed"), ["verify"], null, [], [open])).not.toContain(issue);
+  });
+
   it("refuses a 10 for a criterion, an invariant or the coverage when their evidence did not pass, one failure being enough", () => {
     const m = stored({
       invariants: [{ id: "fast", what: "The page still opens at once", why: null }],

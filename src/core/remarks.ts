@@ -21,7 +21,7 @@ import {
 import { whereText } from "./extracts.ts";
 import { blocks, MAX_SCORE, minimumOf } from "./scores.ts";
 
-/** Where a remark is, as lr show and the prompts write it: an verify remark is on the request. */
+/** Where a remark is, as lr show and the prompts write it: a verify remark is on the request. */
 export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => whereText(r.locations, r.criterion === VERIFY);
 
 export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) => `${r.number} [${r.criterion} ${r.score}/10] ${r.title} (${remarkWhere(r)})`;

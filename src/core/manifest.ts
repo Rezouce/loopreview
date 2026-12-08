@@ -252,7 +252,7 @@ export const verifyItems = (m: Manifest) => [
   ...m.evidence.map((x) => ({ item: `evidence:${x.id}`, title: x.expect })),
 ];
 
-/** What an verify item says in a manifest, to tell whether it changed: the owner's words, its stored files aside. */
+/** What a verify item says in a manifest, to tell whether it changed: the owner's words, its stored files aside. */
 export function itemDefinition(m: Manifest, item: string): string {
   const [kind, id] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
   const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;

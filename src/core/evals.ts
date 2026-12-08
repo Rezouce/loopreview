@@ -465,7 +465,14 @@ export class Evals {
   private advance(id: number): Evaluation {
     const e = this.get(id);
     if (!g.revParse(this.root, `refs/heads/${e.head}`)) return e;
-    const now = this.commits(e.base, e.head);
+    let now: { baseSha: string; headSha: string };
+    try {
+      now = this.commits(e.base, e.head);
+    } catch (err) {
+      // A branch merged into its target has no change left: the evaluation stays where it was, and its remarks can still be answered and settled.
+      if (err instanceof LrError) return e;
+      throw err;
+    }
     if (now.headSha === e.headSha && now.baseSha === e.baseSha) return e;
     writeJson(join(this.evalDir(id), "commits.json"), { baseSha: now.baseSha, headSha: now.headSha } satisfies StoredCommits);
     return this.get(id);
