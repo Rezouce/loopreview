@@ -20,18 +20,15 @@ import type {
   ManifestIntent,
   ManifestInvariant,
   ManifestMedia,
-  ManifestResponse,
-  Location,
-  ResponseStatus,
 } from "./model.ts";
-import { VERIFY_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
-import { parseLocation } from "./extracts.ts";
+
+import { isObj, Reader, SHORT_MAX, type ManifestIssue, type Obj } from "./reader.ts";
+
+export { LIST_MAX, SHORT_MAX, TEXT_MAX, unclearIn, type ManifestIssue } from "./reader.ts";
 
 export const OUTPUT_MAX = 4000;
-export const TEXT_MAX = 4000;
 /** What the page shows at a glance stays short: a title in a few words, a text in a sentence or two. */
 export const TITLE_MAX = 80;
-export const SHORT_MAX = 300;
 /** The sentences the user reads first: an acceptance criterion, an invariant, a decision. */
 export const SENTENCE_MAX = 100;
 export const LINE_MAX = 160;
@@ -43,168 +40,21 @@ export const CONTEXT_MAX = 1000;
 export const AGREED_MAX = 600;
 /** An evidence item's steps: enough to run it without guessing. */
 export const HOW_MAX = 600;
-export const LIST_MAX = 30;
 export const MEDIA_EXT = ["png", "jpg", "jpeg", "gif", "webp", "mp4", "webm"];
 export const IMAGE_EXT = ["png", "jpg", "jpeg", "gif", "webp"];
 
 export const extOf = (path: string) => /\.([^./\\]+)$/.exec(path)?.[1]?.toLowerCase() ?? "";
 
-export interface ManifestIssue {
-  path: string;
-  message: string;
-}
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
-class Reader {
-  issues: ManifestIssue[] = [];
-  fail(path: string, message: string) {
-    this.issues.push({ path, message });
-  }
-  str(o: Obj, key: string, path: string, opts: { required?: boolean; max?: number } = {}): string {
-    const v = o[key];
-    if (v === undefined || v === null || v === "") {
-      if (opts.required) this.fail(`${path}.${key}`, "is required");
-      return "";
-    }
-    if (typeof v !== "string") {
-      this.fail(`${path}.${key}`, "must be a string");
-      return "";
-    }
-    const max = opts.max ?? TEXT_MAX;
-    if (v.length > max) this.fail(`${path}.${key}`, `is longer than ${max} characters${max <= SHORT_MAX ? ": the page is read at a glance, say it shorter" : ""}`);
-    return v.trim();
-  }
-  /**
-   * A sentence the user reads without the code: checked for what such a reader cannot follow.
-   * `sentence`: one statement, not a heading followed by a list.
-   */
-  plain(o: Obj, key: string, path: string, opts: { required?: boolean; max: number; sentence?: boolean; files?: boolean }): string {
-    const v = this.str(o, key, path, opts);
-    const unclear = unclearIn(v, !!opts.sentence, opts.files ?? true);
-    if (unclear) this.fail(`${path}.${key}`, `${unclear}. Write it for a user who has not seen the code`);
-    return v;
-  }
-  oneOf<T extends string>(o: Obj, key: string, path: string, allowed: readonly T[], fallback: T | null): T | null {
-    const v = o[key];
-    if (v === undefined || v === null) {
-      if (fallback === null && !allowed.length) return null;
-      return fallback;
-    }
-    if (typeof v !== "string" || !(allowed as readonly string[]).includes(v)) {
-      this.fail(`${path}.${key}`, `must be one of: ${allowed.join(", ")}`);
-      return fallback;
-    }
-    return v as T;
-  }
-  bool(o: Obj, key: string, path: string): boolean {
-    if (o[key] !== undefined && typeof o[key] !== "boolean") this.fail(`${path}.${key}`, "must be true or false");
-    return o[key] === true;
-  }
-  /** Refuses the fields an object may not have; `checked` are refused elsewhere, with their own reason. */
-  known(o: Obj, path: string, fields: readonly string[], checked: readonly string[] = []): void {
-    for (const k of Object.keys(o)) if (!fields.includes(k) && !checked.includes(k)) this.fail(`${path}.${k}`, `unknown field (known: ${fields.join(", ")})`);
-  }
-  /** A list the owner states even when it is empty. */
-  requiredList(o: Obj, key: string, what: string): Obj[] {
-    if (o[key] === undefined || o[key] === null) this.fail(key, `is required: ${what}`);
-    return this.list(o, key);
-  }
-  list(o: Obj, key: string, path = key, max = LIST_MAX): Obj[] {
-    const v = o[key];
-    if (v === undefined || v === null) return [];
-    if (!Array.isArray(v)) {
-      this.fail(path, "must be a list");
-      return [];
-    }
-    if (v.length > max) this.fail(path, `has more than ${max} items`);
-    const items = v.slice(0, max).flatMap((x, i) => {
-      if (isObj(x)) return [x];
-      this.fail(`${path}[${i}]`, "must be an object");
-      return [];
-    });
-    this.written.set(path, writtenIds(items));
-    return items;
-  }
-  strings(o: Obj, key: string, path: string): string[] {
-    const v = o[key];
-    if (v === undefined || v === null) return [];
-    if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) {
-      this.fail(`${path}.${key}`, "must be a list of strings");
-      return [];
-    }
-    return (v as string[]).map((x) => x.trim()).filter(Boolean);
-  }
-  /** The ids given so far, by list (each list has its own prefix). */
-  private ids = new Map<string, Set<string>>();
-  /** The ids the owner wrote in each list read, by its path: a default id takes none of them. */
-  private written = new Map<string, Set<string>>();
-  /**
-   * The id of item `i` of `list` (read with `list`), or `<prefix><n>` when it has none. A default id
-   * takes no id written anywhere in that list and none given so far.
-   */
-  id(o: Obj, list: string, i: number, prefix: string): string {
-    const path = `${list}[${i}]`;
-    const seen = this.ids.get(prefix) ?? new Set<string>();
-    this.ids.set(prefix, seen);
-    const written = this.written.get(list) ?? new Set<string>();
-    const raw = o.id;
-    let n = i + 1;
-    while (written.has(`${prefix}${n}`) || seen.has(`${prefix}${n}`)) n++;
-    let id = typeof raw === "string" && raw.trim() ? raw.trim() : `${prefix}${n}`;
-    if (raw !== undefined && (typeof raw !== "string" || !/^[\w.-]+$/.test(id))) this.fail(`${path}.id`, "must be letters, digits, '-', '_' or '.'");
-    if (seen.has(id)) this.fail(`${path}.id`, `"${id}" is used twice`);
-    seen.add(id);
-    return id;
-  }
-}
 
-/** An item's id written in a sentence, as agents name them (`decision:order`). */
-const ITEM_IN_TEXT = new RegExp(`\\b(${[...CONTEXT_KINDS, "media"].join("|")}):[\\w.-]+`);
 
-/**
- * Why a sentence would lose a reader who has not seen the code, or "". Text in backticks (a
- * command, a field) is left alone. `files`: false where the reader sees the code beside it.
- */
-export function unclearIn(text: string, sentence: boolean, files = true): string {
-  const t = text.replace(/`[^`]*`/g, "x");
-  if (/(^|\s)#\d+\b/.test(t)) return "names a number, such as #12, that the reader cannot open: say what it is";
-  if (/\b\d+\.a\d+\.\d+\b/.test(t) || ITEM_IN_TEXT.test(t)) return "names a finding or an item by its id: say what it is";
-  if (files && /\b[\w.-]+\/[\w./-]*\.[a-z]{1,5}\b|\b[a-z][\w-]*\.(ts|tsx|js|jsx|mjs|json|md|css|html|py|go|rs|java|rb|php|sql|yml|yaml)\b/.test(t))
-    return "names a file: say what the reader sees, and list the files in files";
-  if (sentence && /:\s/.test(t)) return "is a heading followed by a list: write one sentence that says what the reader sees";
-  return "";
-}
-
-const LOCATION_FIELDS = ["path", "line_start", "line_end", "note"];
-
-/**
- * The lines of the new head an owner's response points at: where the fix is, or the code that
- * backs a dispute. lr reads their code at the head when it prepares the round.
- */
-function readResponseLocations(r: Reader, o: Obj, path: string, status: ResponseStatus): Location[] {
-  return r.list(o, "locations", `${path}.locations`, Infinity).flatMap((x, j) => {
-    const at = `${path}.locations[${j}]`;
-    r.known(x, at, LOCATION_FIELDS);
-    const read = parseLocation(x, { side: "head", role: status === "disputed" ? "context" : "change" });
-    if (read.issues) {
-      r.fail(at, read.issues.join("; "));
-      return [];
-    }
-    return [read.location];
-  });
-}
 
 const STATUS: ChangeStatus[] = ["added", "modified", "removed", "unchanged"];
 const DIAGRAM_KINDS: DiagramKind[] = ["data", "flow", "states"];
 const FLOW_NODES: FlowNodeType[] = ["step", "decision", "external", "human"];
 const FLOW_EDGES: FlowEdgeType[] = ["next", "branch", "back"];
 
-/** The ids the owner wrote in a list. */
-function writtenIds(list: unknown): Set<string> {
-  return new Set((Array.isArray(list) ? list : []).flatMap((o) => (isObj(o) && typeof o.id === "string" && o.id.trim() ? [o.id.trim()] : [])));
-}
 
 const INTENT_FIELDS = ["request", "link", "media", "why", "context"];
 
@@ -315,7 +165,7 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
   const r = new Reader();
   if (!isObj(raw)) return { manifest: null, issues: [{ path: "(root)", message: "must be a JSON object" }] };
   if (raw.version !== undefined && raw.version !== 1) r.fail("version", "must be 1");
-  r.known(raw, "", ["version", "intent", "acceptance_criteria", "invariants", "decisions", "evidence", "media", "diagrams", "files", "responses", "declined", "accepted", "language"]);
+  r.known(raw, "", ["version", "intent", "acceptance_criteria", "invariants", "decisions", "evidence", "media", "diagrams", "files", "language"]);
 
   const media: ManifestMedia[] = r.list(raw, "media").map((o, i) => {
     const path = `media[${i}]`;
@@ -366,43 +216,8 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     return { id: r.id(o, "files", i, "f"), title: r.str(o, "title", path, { max: TITLE_MAX }) || p.split(/[\\/]/).pop() || p, caption: r.str(o, "caption", path, { max: SHORT_MAX }), path: p };
   });
 
-  // As many responses as the previous round left points: no limit. One response may answer
-  // several findings (the same problem found by several reviewers): it stands for one each.
-  const answered = new Set<string>();
-  const responses: ManifestResponse[] = r.list(raw, "responses", "responses", Infinity).flatMap((o, i) => {
-    const path = `responses[${i}]`;
-    r.known(o, path, ["finding", "status", "text", "locations"]);
-    const ids = Array.isArray(o.finding) ? o.finding : [o.finding];
-    if (!ids.length || ids.some((id) => typeof id !== "string" || !(FINDING_ID.test(id) || VERIFY_POINT.test(id))))
-      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, a verify item, such as coverage:intent, or a list of them");
-    const status = r.oneOf(o, "status", path, ["fixed", "other_fix", "disputed"] as const, null);
-    if (!status) r.fail(`${path}.status`, "is required: fixed, other_fix or disputed");
-    const text = r.str(o, "text", path, { required: true });
-    const locations = readResponseLocations(r, o, path, status ?? "fixed");
-    const ofCode = ids.some((id) => typeof id === "string" && FINDING_ID.test(id));
-    if (ofCode && status !== "disputed" && !locations.length && !r.issues.some((x) => x.path.startsWith(`${path}.locations`)))
-      r.fail(`${path}.locations`, "is required for a fix: the lines of the new head where the fix is");
-    return ids.filter((id): id is string => typeof id === "string").map((finding) => {
-      if (answered.has(finding)) r.fail(`${path}.finding`, `"${finding}" is answered twice`);
-      answered.add(finding);
-      return { finding, status: status ?? "fixed", text, locations };
-    });
-  });
-  const contests = (key: "declined" | "accepted") => {
-    const v = raw[key];
-    if (v === undefined || v === null) return [];
-    const list = Array.isArray(v) ? v : [v];
-    const numbers = list.filter((x): x is number => Number.isInteger(x) && (x as number) > 0);
-    if (numbers.length !== list.length) r.fail(key, "must be a list of point numbers, as the previous round's page numbers its points, such as [3, 7]");
-    if (new Set(numbers).size !== numbers.length) r.fail(key, "lists a point twice");
-    return numbers;
-  };
-  const declined = contests("declined");
-  const accepted = contests("accepted");
-  for (const c of declined.filter((x) => accepted.includes(x))) r.fail("accepted", `${c} is both declined and accepted`);
-
   const language = r.str(raw, "language", "", { max: 40 }) || "English";
-  const manifest: Manifest = { version: 1, intent, acceptance_criteria: acceptanceCriteria, invariants, decisions, evidence, media, diagrams, files, responses, declined, accepted, language };
+  const manifest: Manifest = { version: 1, intent, acceptance_criteria: acceptanceCriteria, invariants, decisions, evidence, media, diagrams, files, language };
   for (const i of r.issues) i.path = i.path.replace(/^\./, "");
   return { manifest: r.issues.length ? null : manifest, issues: r.issues };
 }
@@ -436,6 +251,28 @@ export const verifyItems = (m: Manifest) => [
   ...provables(m).map((x) => ({ item: x.item, title: x.what })),
   ...m.evidence.map((x) => ({ item: `evidence:${x.id}`, title: x.expect })),
 ];
+
+/** What a verify item says in a manifest, to tell whether it changed: the owner's words, its stored files aside. */
+export function itemDefinition(m: Manifest, item: string): string {
+  const [kind, id] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
+  const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;
+  switch (kind) {
+    case "decision":
+      return JSON.stringify(of(m.decisions));
+    case "coverage":
+      return JSON.stringify({ intent: m.intent, criteria: m.acceptance_criteria });
+    case "acceptance_criterion":
+      return JSON.stringify(of(m.acceptance_criteria));
+    case "invariant":
+      return JSON.stringify(of(m.invariants));
+    case "evidence": {
+      const x = m.evidence.find((e) => e.id === id);
+      return JSON.stringify(x ? { ...x, files: x.givenPaths ?? x.files, givenPaths: undefined } : null);
+    }
+    default:
+      return item;
+  }
+}
 
 /** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
 export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {

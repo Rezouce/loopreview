@@ -6,5 +6,6 @@ A break of compatibility between lr versions is always acceptable: stored evalua
 manifests and prompts may change shape without a migration, and an older lr need not read what a
 newer one writes. Do not add code, tests or pull requests to keep older data readable.
 
-Why: a finished review leaves a static HTML page that stays usable for the human reader whatever
-lr becomes, and once a review is finished there is never a reason to run a new round on it.
+Why: each evaluation leaves a static HTML page that stays usable for the human reader whatever lr
+becomes, and a branch whose stored evaluation an older lr wrote simply gets a new one: its
+remarks start over, which costs a pass, not a migration.

@@ -205,10 +205,10 @@ export const EFFORTS: Record<RunnerId, string[]> = {
   codex: ["minimal", "low", "medium", "high", "xhigh"],
 };
 
-/** A small model or a low reasoning level: such a reviewer tends to miss points, one round after another. */
+/** A small model or a low reasoning level: such a reviewer tends to miss problems, one pass after another. */
 export const weakAgent = (a: Pick<AgentSpec, "model" | "effort">) => /haiku|mini|nano|flash|small/i.test(a.model ?? "") || a.effort === "minimal" || a.effort === "low";
 
-/** A reviewer of an evaluation, as the user chose it: the owner launches it as a subagent. */
+/** A reviewer's pass on the branch, as the user chose it: the owner launches it as a subagent. */
 export interface AgentSpec {
   id: string;
   runner: RunnerId;
@@ -217,10 +217,19 @@ export interface AgentSpec {
   /** Its reasoning level; null for the runner's default. */
   effort?: string | null;
   criteria: CriterionId[];
+  /** The commits its pass runs on: the branch's when it was briefed. */
+  baseSha: string;
+  headSha: string;
+  /** The remarks of its criteria still open when it was briefed, by number: it gives each a verdict. */
+  asked: number[];
+  /** The analysis it was briefed with: its prompt shows it, and its result is checked against it. */
+  analysis: number;
+  /** The last event of the evaluation when it was briefed: it judges the remarks as they stood then. */
+  seen: number;
 }
 
-/** A reviewer waits until it hands in its result with lr submit. */
-export type AgentStatus = "waiting" | "done";
+/** A reviewer waits until it hands in its result with lr submit, unless the owner replaces it first. */
+export type AgentStatus = "waiting" | "done" | "dropped";
 
 export interface CriterionSummary {
   criterion: CriterionId;
@@ -239,7 +248,7 @@ export type Side = (typeof SIDES)[number];
 export const LOCATION_ROLES = ["problem", "context", "change"] as const;
 export type LocationRole = (typeof LOCATION_ROLES)[number];
 
-/** Lines of a file of the repository that a point is about, as a reviewer or the owner gives them: never the code itself. */
+/** Lines of a file of the repository that a remark is about, as a reviewer or the owner gives them: never the code itself. */
 export interface Location {
   /** From the root of the repository, as the commit of its side names it. */
   path: string;
@@ -276,28 +285,20 @@ export interface Finding {
 }
 
 /**
- * A finding's id, stable across rounds: `<evaluation>.<agent>.<n>`, n counting the agent's findings
- * from 1 (e.g. 4.a2.3).
+ * A reviewer's verdict on one of its remarks still open: on a fix the owner recorded, whether the
+ * problem is gone (fixed / not_fixed); on a dispute, whether the reviewer agrees (agree /
+ * disagree); on a remark the owner has not answered, whether it still holds (holds / gone).
  */
-export const FINDING_ID = /^\d+\.a\d+\.\d+$/;
-/** A point verify leaves is one of its items scored below 10, named by the item (coverage:intent). */
-export const VERIFY_POINT = new RegExp(`^(${VERIFY_KINDS.join("|")}):[\\w.-]+$`);
-export const findingId =(evaluation: number, agent: string, index: number) => `${evaluation}.${agent}.${index + 1}`;
-
-/**
- * A reviewer's verdict on an owner's response: on a fix, made as proposed or another way, whether
- * the problem is gone (fixed / not_fixed); on a dispute of the problem, whether the reviewer agrees
- * (agree / disagree). A disagreement goes on to the next round, until they agree or the user settles it.
- */
-export const VERDICTS = { fixed: ["fixed", "not_fixed"], other_fix: ["fixed", "not_fixed"], disputed: ["agree", "disagree"] } as const;
-export type Verdict = (typeof VERDICTS)[ResponseStatus][number];
+export const VERDICTS = { fixed: ["fixed", "not_fixed"], disputed: ["agree", "disagree"], unanswered: ["holds", "gone"] } as const;
+export type Verdict = (typeof VERDICTS)[keyof typeof VERDICTS][number];
 
 export interface ResponseVerdict {
-  finding: string;
+  /** The remark's number. */
+  remark: number;
   criterion: CriterionId;
   verdict: Verdict;
   note: string;
-  /** On a fix not accepted, where the problem still is in this round's code. */
+  /** On a fix not accepted, or a remark that holds, where the problem still is in this pass's code. */
   locations?: Extract[];
 }
 
@@ -307,7 +308,7 @@ export interface AgentResult {
   findings: Finding[];
   /** Scores of the manifest's items (absent from results of before the manifest). */
   context?: ContextScore[];
-  /** Its verdicts on the owner's responses to the earlier findings of its criteria. */
+  /** Its verdicts on the remarks of its criteria still open when it was briefed. */
   verdicts?: ResponseVerdict[];
   /** Verify: its run of each evidence item. */
   runs?: EvidenceRun[];
@@ -322,6 +323,11 @@ export interface AgentRun {
   result: AgentResult | null;
 }
 
+/**
+ * A branch's evaluation: one per branch and target, living as long as the branch. It holds the
+ * branch's analysis (the manifest), every pass of a reviewer, and through them and the owner's and
+ * user's answers, every remark. Its commits are the latest the owner or a pass saw.
+ */
 export interface EvaluationSpec {
   id: number;
   base: string;
@@ -331,35 +337,16 @@ export interface EvaluationSpec {
   intent: string;
   createdAt: string;
   createdBy: string;
+  /** The number of its latest analysis, from 1: an lr prepare given another manifest or other criteria writes a new one. */
+  analysis: number;
+  /** When lr prepare last wrote its analysis. */
+  updatedAt: string;
+  /** Every pass, in the order they were briefed. */
   agents: AgentSpec[];
-  /** The criteria it was prepared with, as they were then. */
+  /** The criteria of its latest analysis, as they were then. */
   criteria: Criterion[];
   /** What the owner provided besides the code, its files stored with the evaluation. */
   manifest?: Manifest | null;
-  /** The evaluation of the previous round of this branch, whose findings the owner answered. */
-  previous?: number | null;
-  /** The owner's responses to the points left by the previous round, with the points. */
-  responses?: OwnerResponse[];
-  /** The contestations of earlier rounds the user did not refuse: closed for good. */
-  settled?: SettledPoint[];
-  /** A fresh start: a new round 1 that answers no earlier round, and leaves them behind. */
-  fresh?: boolean;
-  /** Verify's passing runs of the previous round, on this same commit, of evidence unchanged since: not run again. */
-  carried?: EvidenceRun[];
-  /** The latest earlier round whose detailed review ran: from then on, a round runs its reviewers without verify. */
-  reviewedBefore?: number;
-  /** A round of verify's own loop after a detailed review, which the owner asked for (lr prepare --verify-loop): it runs verify alone. */
-  verifyLoop?: true;
-  /** Verify's latest result, for a round of the detailed review to show (see Evals.priorVerify): never a point to answer. */
-  priorVerify?: PriorVerify;
-}
-
-/** Verify as an earlier round left it. */
-export interface PriorVerify {
-  /** The evaluation it ran in. */
-  from: number;
-  agents: Agent[];
-  carried?: EvidenceRun[];
 }
 
 export type Agent = AgentSpec & AgentRun;
@@ -406,15 +393,13 @@ export interface EvalFile {
   skipped: "binary" | "generated" | "deleted" | null;
 }
 
-/** What the evaluation page needs: the evaluation, the files it changes, and the points of its round. */
+/** What the evaluation page needs: the evaluation, the files it changes at its head, and its remarks. */
 export interface EvaluationView {
   evaluation: Evaluation;
   files: EvalFile[];
   commits: { sha: string; subject: string }[];
-  /** The earlier evaluations of the same branch, which the page lists. */
-  earlier: EvaluationSummary[];
-  /** The round's points, numbered, once every reviewer handed in; null before. */
-  points: RoundPoint[] | null;
+  /** Every remark of the branch, by number. */
+  remarks: Remark[];
 }
 
 export interface EvaluationSummary {
@@ -424,10 +409,12 @@ export interface EvaluationSummary {
   headSha: string;
   intent: string;
   createdAt: string;
-  /** "draft": prepared by the owner, waiting for a human to choose the agents and start it. */
+  /** "draft": no pass yet; "running": a reviewer at work; "done": every pass handed in. */
   status: "draft" | "running" | "done";
-  /** The agents' overall score per criterion (the lowest when several agents score one). */
+  /** The latest pass's overall score per criterion. */
   scores: Partial<Record<CriterionId, number>>;
+  /** How many remarks are still open. */
+  open: number;
 }
 
 // ---- The manifest: what the owner of the branch provides besides the code ----
@@ -541,60 +528,6 @@ export interface ManifestFile {
   path: string;
 }
 
-/**
- * How the owner answers a point of the previous round: fixed it as proposed, fixed it another way
- * because the proposed fix is wrong (other_fix), or disputes the problem itself.
- */
-export type ResponseStatus = "fixed" | "other_fix" | "disputed";
-
-export interface ManifestResponse {
-  /** The point's id (4.a2.3, coverage:intent). */
-  finding: string;
-  status: ResponseStatus;
-  /** Fixed: the commit and how the fix was verified. Other fix: that, and why the proposed fix is wrong. Disputed: the reason, with the evidence. */
-  text: string;
-  /** Lines of the new head: where the fix is (required for a fix of the code), or the code that backs a dispute. Their role is change for a fix, context for a dispute. */
-  locations: Location[];
-}
-
-/** A point of a round as a later round refers to it. */
-export interface FindingSnapshot {
-  id: string;
-  evaluation: number;
-  criterion: CriterionId;
-  score: number;
-  title: string;
-  detail: string;
-  fix: string;
-  /** Its code, as stored when it was raised, or where the reviewers last said it still is. */
-  locations: Extract[];
-}
-
-/** An owner's response, as its evaluation stores it: with the point it answers, and its locations' code. */
-export interface OwnerResponse extends ManifestResponse {
-  point: FindingSnapshot;
-  locations: Extract[];
-  /** Why the point was still open: a finding, a fix the reviewers did not accept, a dispute they disagreed with, a contestation the user refused, or a response given in a round no reviewer ran in (such as one of verify's own loop), so none judged it. */
-  reason: "finding" | "not_fixed" | "disagreed" | "declined" | "unjudged";
-  /** What the reviewers answered to the owner's previous response, when they did not accept it. */
-  objection?: string;
-}
-
-/** A contestation (a dispute or another fix) the reviewers agreed with, or the user accepted: the point is closed for good. */
-export interface SettledPoint {
-  /** The round of the response that closed it. */
-  evaluation: number;
-  response: OwnerResponse;
-  /** The user accepted it, whatever the reviewers said. */
-  byUser: boolean;
-}
-
-/** What the user decided on the contestations of the previous round, by the points' ids. */
-export interface Rulings {
-  declined: string[];
-  accepted: string[];
-}
-
 export interface Manifest {
   version: 1;
   intent: ManifestIntent;
@@ -609,12 +542,6 @@ export interface Manifest {
   media: ManifestMedia[];
   diagrams: ManifestDiagram[];
   files: ManifestFile[];
-  /** From the second round on: one response per point the previous round left open. */
-  responses: ManifestResponse[];
-  /** The contestations of the previous round the user refused, by their point's number on its page: the owner fixes them. */
-  declined: number[];
-  /** The contestations of the previous round the user accepted, by number: closed, whatever the reviewers said. */
-  accepted: number[];
   /** The language of the user's thread, which the manifest and the reviewers write in. */
   language: string;
 }
@@ -629,46 +556,102 @@ export interface ContextScore {
   criterion: CriterionId;
   score: number;
   note: string;
-}
-
-export interface VerdictRef {
-  agent: string;
-  verdict: Verdict;
-  note: string;
-  locations?: Extract[];
+  /** The item's title in the analysis the pass judged, kept for verify's remarks. */
+  title?: string;
+  /** What the item said in that analysis, as lr keeps it: a dispute accepted on it holds while it says the same. */
+  definition?: string;
 }
 
 /**
- * Where a point of a round stands once its reviewers handed in: raised in this round (new), a fix
- * the reviewers did not accept (not fixed), a dispute still open (contested, with whether the
- * reviewer agrees); or closed in this round: fixed, a contestation the reviewers accepted, or one
- * the user accepted.
+ * Where a remark stands. The reviewer raised it (new); the owner says it is fixed (fixed, to
+ * verify); the reviewer checked the fix (fixed and verified) or says it is still wrong (fix
+ * refused); the owner says the remark is wrong (disputed, to judge); the reviewer agrees (dispute
+ * accepted) or not (dispute refused): then the user settles it.
  */
-export const OPEN_STATUSES = ["new", "not fixed", "fixed, not checked", "contested, reviewer disagrees", "contested, reviewer agrees", "contested, not checked"] as const;
-export const CLOSED_STATUSES = ["fixed", "contestation accepted", "accepted by the user"] as const;
-export type PointStatus = (typeof OPEN_STATUSES)[number] | (typeof CLOSED_STATUSES)[number];
+export const REMARK_STATES = ["new", "fixed", "verified", "fix_refused", "disputed", "dispute_accepted", "dispute_refused"] as const;
+export type RemarkState = (typeof REMARK_STATES)[number];
 
-/** A point of a round: a finding, a verify item below 10, or an earlier point the owner answered in this round. */
-export interface RoundPoint {
-  /** Its index in the round's list, from 1: the points of the agents that handed in first come first, verify's or the reviewers'; in each, open points first (the reviewers' to fix before their minor ones), lowest score first, then those closed in this round. */
+export const STATE_LABEL: Record<RemarkState, string> = {
+  new: "new",
+  fixed: "fixed, to verify",
+  verified: "fixed and verified",
+  fix_refused: "fix refused",
+  disputed: "disputed, to judge",
+  dispute_accepted: "dispute accepted",
+  dispute_refused: "dispute refused",
+};
+
+/** A remark in one of these states is closed for good. */
+export const CLOSED_STATES: readonly RemarkState[] = ["verified", "dispute_accepted"];
+
+export const isClosed = (s: RemarkState) => CLOSED_STATES.includes(s);
+
+/** Whether a remark is still open: its state says so. */
+export const isOpen = (r: { state: RemarkState }) => !isClosed(r.state);
+
+/** How the owner answers a remark: it is fixed, or it is wrong. */
+export const RESPONSE_KINDS = ["fixed", "disputed"] as const;
+export type ResponseKind = (typeof RESPONSE_KINDS)[number];
+
+/** The owner's answer to a remark, as lr respond takes it. */
+export interface OwnerResponse {
+  remark: number;
+  status: ResponseKind;
+  /** A fix: the commit and how it was verified. A dispute: the reason, with the evidence. */
+  text: string;
+  /** Lines of the branch's head: where the fix is, or the code that backs a dispute. */
+  locations: Location[];
+}
+
+/** The user's ruling on a dispute the reviewer refused: accepted, the remark is closed; refused, the owner fixes it. */
+export interface Ruling {
+  remark: number;
+  accept: boolean;
+  note: string;
+}
+
+/**
+ * What changes the remarks, as stored: one file each, numbered in the order it happened. A pass
+ * that handed in its result, the owner's answers of one lr respond, a ruling of the user. Remarks are numbered in
+ * this order, so a number never moves.
+ */
+export type EvalEvent =
+  | { seq: number; at: string; commit: string; type: "pass"; agent: string }
+  | { seq: number; at: string; commit: string; type: "response"; answers: (Omit<OwnerResponse, "locations"> & { locations: Extract[] })[] }
+  | { seq: number; at: string; commit: string; type: "ruling"; ruling: Ruling };
+
+/** One step of a remark's history: who did what, on which commit, and the state it left. */
+export interface RemarkEvent {
+  at: string;
+  /** The reviewer's pass (a3), the owner, or the user. */
+  by: string;
+  commit: string;
+  /** raised, the owner's answer (answered_fixed, answered_disputed), a reviewer's verdict, or a ruling (accepted, refused). */
+  action: "raised" | `answered_${ResponseKind}` | Verdict | "ruling_accepted" | "ruling_refused";
+  state: RemarkState;
+  text: string;
+  locations: Extract[];
+}
+
+/** A problem a reviewer or verify raised on the branch, with where it stands and how it got there. */
+export interface Remark {
+  /** Its number, from 1, in the order the remarks were raised: it never changes. */
   number: number;
-  /** Its stable id, which links the rounds (4.a2.3, coverage:intent). */
-  id: string;
-  /** Its number in the previous round's list, when it was there. */
-  previous: number | null;
   criterion: CriterionId;
+  /** For a verify remark, the manifest item it is about (coverage:intent). */
+  item: string | null;
   score: number;
   /** Its criterion's minimum, which its colour is read against. */
   minimum: number;
   title: string;
   detail: string;
   fix: string;
-  status: PointStatus;
-  open: boolean;
-  /** Its code: where it is, or for an earlier point, where it was before the owner's answer. */
+  /** Its code, as it was when raised. */
   locations: Extract[];
-  /** The owner's answer in this round, for an earlier point. */
-  response?: OwnerResponse;
-  /** The reviewers' verdicts on that answer. */
-  verdicts?: VerdictRef[];
+  /** The pass that raised it. */
+  agent: string;
+  state: RemarkState;
+  /** The user's ruling on its refused dispute, once given. */
+  ruling: "accepted" | "refused" | null;
+  history: RemarkEvent[];
 }

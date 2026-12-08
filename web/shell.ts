@@ -3,7 +3,7 @@
 
 import type { PageData } from "../src/core/page.ts";
 import { esc, topbar } from "../src/core/html.ts";
-import { sortPoints } from "../src/core/rounds.ts";
+import { sortRemarks } from "../src/core/remarks.ts";
 import { reviewStatus } from "../src/core/scores.ts";
 import { ago, plural } from "./util.ts";
 
@@ -30,13 +30,14 @@ export type Tab = "analysis" | "review" | "split";
 /** The tab an address without one shows: the Analysis until the detailed review has started, then the Review. */
 export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "analysis" : "review");
 
-/** What the Review tab says next to its name: not run yet, at work, or a dot when points are left to fix. */
+/** What the Review tab says next to its name: not run yet, at work, or a dot when remarks are left to fix or to settle. */
 function reviewState(data: PageData): string {
   const e = data.view.evaluation;
   const status = reviewStatus(e);
   if (status === "draft") return ` <span class="cnt">not run</span>`;
   if (status === "running") return ` <span class="cnt">at work</span>`;
-  return sortPoints(e, data.view.points ?? []).toFix.length ? ` <span class="dot" title="Points to fix"></span>` : "";
+  const { toFix, toSettle } = sortRemarks(e, data.view.remarks);
+  return toFix.length || toSettle.length ? ` <span class="dot" title="Remarks to fix or to settle"></span>` : "";
 }
 
 /** The top of every tab: the topbar, the branches and the tabs. */
@@ -49,7 +50,7 @@ export function pageHead(data: PageData, tab: Tab): string {
   return `${topbar([esc(data.project), `Evaluation #${e.id}`], "#/")}
     <div class="evhead">
       <div class="hrow wrap"><h1><span class="br">${esc(e.head)}</span> <span class="mut">→</span> <span class="br">${esc(e.base)}</span></h1><span class="sp"></span>
-        <span class="mut">${plural(view.commits.length, "commit")} · ${plural(view.files.length, "file")} · <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · ${esc(e.createdBy)}, ${ago(e.createdAt)}</span></div>
+        <span class="mut">${plural(view.commits.length, "commit")} · ${plural(view.files.length, "file")} · <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · ${esc(e.createdBy)}, updated ${ago(e.updatedAt)}</span></div>
       <nav class="tabs" aria-label="Evaluation tabs">
         ${link("analysis", "Analysis")}${link("review", "Review", reviewState(data))}${data.split ? link("split", "Split", ` <span class="cnt">${data.split.chunks.length}</span>`) : ""}
       </nav>

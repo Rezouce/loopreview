@@ -8,12 +8,21 @@ reports the problems it finds, scored from 0 to 9, each with the code it is abou
 diff or outside it (the caller the change breaks, a file that must change too). The page lists
 them, each on its own page with its code. It is a single HTML file: no server runs.
 
-First, always, **Verify**: an agent checks that the owner's acceptance criteria cover the
+The owner runs **Verify** first, as the skill does (`lr` itself lets any criterion run in any
+order, verify included): an agent checks that the owner's acceptance criteria cover the
 intent, runs the owner's evidence to see each criterion and invariant hold, keeping its output and
 screenshots for the page, and judges whether the owner's decisions hold for the user. It scores no code and reports nothing
-on the Review tab: its verdict is on the Analysis tab. The detailed review waits until you say it
-is fine. From then on, the rounds run the reviewers without verify, and verify runs once
-when a series of rounds ends.
+on the Review tab but its items below 10: its verdict is on the Analysis tab. The detailed review
+waits until you say it is fine.
+
+A branch has one evaluation per target branch, which lives as long as the branch: preparing it
+against another target starts a separate evaluation, with remarks of its own, and so does a
+branch deleted and made again under the same name (lr marks a branch in its git config, which git
+removes with the branch), or renamed: the evaluation stays with the name it was prepared under. An evaluation holds its latest analysis, every
+pass of the reviewers, and every **remark** they raised, each with its number and
+its state (new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
+accepted, dispute refused) and the history of how it got there. A remark's number is given in the
+order the passes handed in, and never changes.
 
 Then, what the detailed review can evaluate, by default:
 
@@ -87,11 +96,11 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 3. Verify runs, with the agent you name, else your default (`lr config verify`), else the one
    you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
    fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
-   verdict and asks you what to do, when 3 rounds in a row bring no progress (the last two do
-   not beat the best score reached before them), when a point needs your decision because of
+   verdict and asks you what to do, when 3 passes in a row bring no progress (the last two do
+   not beat the best score reached before them), when a remark needs your decision because of
    what fixing it would cause, or when verify disagrees with one of its disputes and you
-   must settle it. Ask for an analysis rather than a review (a branch you only
-   read): verify then runs once, and the owner fixes nothing.
+   must settle it. Ask for a read-only check rather than a review ("analyse",
+   for a branch you only read): verify then runs once, and the owner fixes nothing.
 4. Once you say verify is fine, the owner sends you a table of every criterion with its
    recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
    criterion with nothing to judge, such as Tested in a project without tests) and a short
@@ -104,37 +113,42 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    new subagent of its harness, on the model and level you chose, and gives it only its prompt.
    Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
    owner then sends you the finished page's link with a summary, and stops: it fixes nothing
-   in the detailed review until you ask for another round.
+   in the detailed review until you ask for another pass.
 
-When you ask for another round:
+When you ask for another pass:
 
-1. The previous round's reviewers run again, as they were, without verify; to change one,
-   say it in words ("bugs on Opus xhigh this time"), or drop or add a criterion. The page and
-   `lr show` give verify's latest result, from the round it ran in. You may settle a
-   contestation of the previous round by its point's number: refuse it, or accept it.
-2. The owner answers every point the previous round left, whatever its score: each finding (by
-   its id, such as `4.a2.3`), each verify item below 10, each fix the reviewers did not
-   accept, each dispute they disagreed with, each contestation you refused, and each response
-   to a reviewer's point given in a round no reviewer ran in (one of verify's own loop),
-   where nobody judged it. It fixes the point
-   (as proposed, or another way when the proposed fix is wrong), or disputes it with a reason;
-   a refused contestation must be fixed. A fix names the lines of the new head where it is. A dispute goes on from round to round until the
-   reviewers agree or you settle it.
-3. It writes one response per point in the manifest. `lr prepare` refuses the round while a
-   point has no response.
-4. The reviewers judge each response of their criteria (the fix holds or not; they agree with
-   the dispute or not) and the code again. Each point's page shows its code before and the code
-   of the owner's answer after, with their verdict. On the same commit,
-   verify does not run again evidence that passed and did not change.
+1. The owner fixes the remarks that hold, commits and verifies each fix: `lr respond` reads the
+   code of an answer at the branch's last commit.
+2. The owner answers the open remarks with `lr respond --file answers.json` (`lr help respond`):
+   each one fixed (where the fix is, at the new head) or disputed (why the remark is wrong). A fix
+   refused by a reviewer is answered again; a dispute you refused must be fixed. lr refuses an
+   answer to a remark that does not exist or is closed. Nothing forces an answer to every remark:
+   a pass may run while some wait.
+3. You may settle a refused dispute by its number, with `lr settle <n> --accept|--refuse --note
+   "…"`: accepted, the remark is closed; refused, the owner fixes it.
+4. The owner runs `lr prepare` again (the evaluation of the branch keeps its passes and remarks;
+   a changed manifest makes a new analysis, the same one keeps it), and launches the same
+   reviewers, without verify; to change one, say it in words ("bugs on Opus xhigh this time"),
+   or drop or add a criterion.
+5. Each reviewer judges the open remarks of its criteria that wait for it: a fix holds or not, a
+   dispute is right or not, an unanswered remark holds or is gone. Then it hunts again over the
+   whole change. Each remark's page shows its history: the code raised, the owner's answers with
+   their code, the verdicts. Each verify pass runs every evidence item again: what it saw
+   counts for the commit and the analysis it ran on. After a new commit or a changed manifest,
+   the page and `lr show` give verify as not run until it runs again, at the end of the series.
 
-After the detailed review, you may also ask the owner to iterate: it runs the next rounds on its
-own, with the same reviewers, and stops when nothing blocks the change (no finding below its
+A pass judges the remarks as they stood when it was briefed, against the analysis it was given:
+an answer the owner records while it is at work waits for the next pass of its criterion. A
+reviewer that stopped without handing in keeps its criterion busy: `lr brief` gets it ready
+again, or `lr brief --agent … --replace` drops it for a pass on the branch's head.
+
+After the detailed review, you may also ask the owner to iterate: it runs the next passes on its
+own, with the same reviewers, and stops when nothing blocks the change (no open remark below its
 criterion's minimum), when every criterion reaches the score you gave ("iterate until 9"), after 3
-rounds, or when a dispute waits for you to settle it.
+passes, or when a dispute waits for you to settle it.
 
-When a series of rounds ends, the one round you asked for or the rounds of an iteration, the owner
-runs verify once on its last round, after its reviewers, so that the evidence runs again after
-the fixes. Below 10, the owner brings it back to 10 in its own loop (`lr prepare --verify-loop`)
+When a series of passes ends, the owner runs verify once more, after its reviewers, so that
+the evidence runs again after the fixes. Below 10, the owner brings it back to 10 on its own
 before showing you the result.
 
 ## Split: one branch, several pull requests
@@ -177,7 +191,7 @@ owner looks for the best compromise between their number, their size and how eas
 
 The evaluation page of the split head gets a **Split** tab: each chunk with its pull
 request, the branch it targets, its changes (file names as plain text) and the worst score of the
-open points on its code, each under the one it comes after.
+open remarks on its code, each under the one it comes after.
 
 `lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
 after it, or makes chunks depend on each other in a circle, and makes no branch then. It never
@@ -239,40 +253,36 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **Analysis**: the manifest in five sections, in this order. The intent: the request with its
+- **Request**: the manifest in five sections, in this order. The intent: the request with its
   link, why and the context, verify's verdict and whether the acceptance criteria cover it.
   The acceptance criteria and the invariants, each with the evidence that proves it and whether
   it passed. The decisions, each with why and whether it holds, those that depart from the
   request marked. The evidence, each item with what it proves, its steps, and what verify saw
   running it (passed, failed or not run, its output and screenshots). Then the owner's
-  contestations of verify's points, and the rest of the manifest (screenshots, diagrams,
+  open disputes of verify's remarks, and the rest of the manifest (screenshots, diagrams,
   files), folded. The page opens on this tab until a review has run.
-- **Review**: the round's points, once its last reviewer has handed in: the findings, verify's
-  items below 10 and the earlier points the owner answered in this round. Each has a plain number,
-  its place in the list (the points of the agents that handed in first come first, so that they
-  keep their numbers when the others join: verify's before the first detailed review, the
-  reviewers' when verify runs after them at the end of a series; in each part, open points first, the reviewers' to fix before their minor ones,
-  lowest score first, then those closed in this round),
-  and a status: new, not fixed, fixed but not checked (no reviewer judged it yet) or contested
-  (with whether the reviewer agrees) while open; fixed,
-  contestation accepted or accepted by the user once closed. The points to fix (scored below
-  their criterion's minimum), verify's open points (counted apart, as `lr show` counts them),
-  the minor ones, then those closed in this round, each a row that
-  opens the point's page. You settle a contestation by its number. The page opens on this tab
-  once a review has run.
-- **The page of a point**, `findings/<n>.html` next to `index.html`: its number, score, criterion,
-  title and status, the problem and the fix, and the code it is about: each location with its role
-  (the problem, context, or a place to change), its note and its lines, those the change adds or
-  removes marked, long ones folded. For an earlier point, the code before, the owner's answer with
-  the code it points at, and the reviewers' verdicts (with where a refused fix still fails). It
-  says what number the point had in the previous round, and links to the previous and next points
-  and back to the review by relative paths with no anchor, so that it opens from a `file:///` link.
-  lr writes `findings/` again whole after each result.
+- **Review**: every remark of the branch, each with its number (given when it was raised, kept for
+  good) and its state, in cards: to settle (a dispute the reviewer refused, waiting for your
+  ruling), to fix (scored below its criterion's minimum), verify's open remarks (counted apart,
+  as `lr show` counts them), minor, to verify (answered, waiting for a reviewer's verdict), and
+  closed; in each card, lowest score first. Each row opens the remark's page. The page opens on
+  this tab once a review has run.
+- **The page of a remark**, `findings/<n>.html` next to `index.html`: its number, score,
+  criterion, title and state, the problem and the fix, and the code it is about: each location
+  with its role (the problem, context, or a place to change), its note and its lines, those the
+  change adds or removes marked, long ones folded. Then its history: who changed its state, on
+  which commit, with the owner's answers and the code they point at, the reviewers' verdicts
+  (with where a refused fix still fails) and your ruling. It links to the previous and next
+  remarks and back to the review by relative paths with no anchor, so that it opens from a
+  `file:///` link. lr writes again the pages whose content changed, and never removes one: a
+  remark never goes away.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
-  changes (file names as plain text) and the worst score of the open points that show its code,
-  or 10 once the reviewers found none there, each under the one it comes after. A point's line
-  counts for the change that holds it in the head, or that replaces it in the base; a point whose
-  code is all at an earlier round's commit counts for every change of its files.
+  changes (file names as plain text) and the worst score of the open remarks that show its code,
+  or 10 once a reviewer handed in on the current head and none is at work, each under the one it
+  comes after. Next to the score, its status in words: provisional while reviewers are at work,
+  not reviewed on this head, the worst open remark on its code, or no open remark on its code. A remark's line
+  counts for the change that holds it in the head, or that replaces it in the base; a remark whose
+  code is all at an earlier pass's commit counts for every change of its files.
 
 ## For agents
 
@@ -292,77 +302,85 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
-lr config verify claude:opus@medium       # your default agent for verify
-lr brief --verify                         # run verify with it (or --agent SPEC=verify)
+lr config verify claude:opus@medium   # your default agent for verify
+lr brief --verify                     # run verify with it (or --agent SPEC=verify)
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)
 lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository
-lr show                                   # Verify, then the numbered points, worst first (--json for the data)
-lr show --markdown                        # the round's points as a table, each number linking to its page
+lr respond --file answers.json            # record the owner's fixes and disputes (lr help respond)
+lr settle 4 --refuse --note "Fix it."     # rule on a dispute a reviewer refused
+lr show                                   # verify, then the numbered remarks by state (--json for the data)
+lr show --markdown                        # the remarks as a table, each number linking to its page
 lr show --pr                              # a pull request description, without the evaluation
-lr show 3                                 # an earlier evaluation of this branch
+lr show 3                                 # evaluation #3, of this branch
 lr split                                  # the branch's changes, numbered, to group into chunks
 lr split --plan plan.json                 # one branch per chunk of the plan (lr help split)
 lr split --link split/a=URL --markdown --chunk split/a
                                           # record a pull request; the split for its description
 ```
 
-Without an id, `lr brief`, `submit`, `page` and `show` take the latest evaluation of the current
-branch, and say which. Evaluations are shared by every worktree of the repository, so from a branch
+Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
+the current branch, and say which: the one `lr prepare` last wrote for it, when the branch has
+several, and they name the others (each target has its own evaluation, with its own remarks; a
+branch deleted and made again under the same name gets new ones, and the earlier branch's are left
+out; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
+`origin/main` another). To act on an earlier one, give its number. Evaluations are shared by every worktree of the repository, so from a branch
 they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, the points to fix with their number, status, id and fix, the minor ones, the points closed in this round, the contestations you may settle by number, and the page. `lr show --markdown` prints the table the owner sends you after each round: every point still open (minor ones included), then those closed in this round, with its number (a `file:///` link to its page), score, criterion, title and status. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, finding, fixed point or evaluation number).
+`lr show` prints verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, remark or evaluation number).
 
 ## How it works
 
-- A point's code: a reviewer gives **locations** (a path, a line range, the side, `head` or
+- A remark's code: a reviewer gives **locations** (a path, a line range, the side, `head` or
   `base` for code the change removed, a role and a note), never code. lr reads each range with git
   at the commit of its side and stores the extract with the evaluation, so the page stays right
   once the branch moves; lines the change adds or removes keep their marks. A location may be
   outside the diff only when the change makes that code wrong or must change it.
 - Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
-  head, which `lr brief` makes. Each reviewer slot (verify, then the others by their place in
-  the round) keeps its checkout for all the rounds of a branch: the next round's reviewer gets it
-  at the new head, cleaned of what the previous one changed (`git checkout --force`, `git clean -fd`),
-  with what git ignores (installed dependencies, builds) still there. A fresh start or a deleted
-  branch ends the rounds, and the next `lr` command removes their checkouts, once their reviewers
-  have handed in or a later evaluation of the branch replaced their round. A reviewer whose round
-  was left for a later one cannot hand in from the checkout the later round took, and `lr brief`
-  refuses to give its checkout back to it. Checkouts share
-  Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` or `<id>-acceptance` by its earlier
+  head, which `lr brief` makes. Each reviewer slot (one per evaluation and set of criteria) keeps
+  its checkout for all the passes of a branch: the next pass's reviewer gets it at the commit it
+  reviews, cleaned of what the previous one changed (`git checkout --force`, `git clean -fd`),
+  with what git ignores (installed dependencies, builds) still there. Once the branch is deleted,
+  the next `lr` command removes its checkouts, unless a reviewer is still at work in one. A
+  reviewer cannot hand in from a checkout a later pass took, and `lr brief` refuses to give it
+  back to it. Checkouts share
+  Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` by its earlier
   versions: delete them by hand from `.git/loopreview/worktrees/` (`git worktree remove --force`). A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
 - A reviewer's prompt is short. It holds the owner's whole manifest (without verify's verdict and runs), its
   criteria with what to do for each, and the list of changed files: no diff (it reads it with git
   in its checkout).
-- From the second round, a reviewer gets the open points of its own criteria, each with its stored
-  code, the owner's answer and the code the answer points at, and the contestations accepted on its criteria, one line each, so that it does
-  not raise them again. It gets no history of earlier evaluations, no point of another criterion,
-  and no point a reviewer already agreed is fixed. It has two tasks, in order: a verdict on each
-  answer, then a fresh hunt over the whole change, as if it were the first round. A detached HEAD
-  has no previous round.
+- Once remarks exist, a reviewer gets the open remarks of its own criteria that wait for its
+  verdict, each with its state, its stored code, the owner's answer and the code the answer points
+  at, and the disputes accepted on its criteria, one line each, so that it does not raise them
+  again. It gets no remark of another criterion and no closed remark. It has two tasks, in order:
+  a verdict on each of these remarks, then a fresh hunt over the whole change.
 - It writes its result as JSON, following the schema in its prompt: an overall score and summary
   per criterion, the problems it found, and a score per manifest item. A problem gives its
   locations and a score from 0 to 9. A fix it does not accept gives where the problem still is.
   `lr submit` refuses a result that misses a criterion, an item or a verdict, has a location it
   cannot read (a line number that is no whole number from 1, no side or role, a path the commit of
   its side does not hold, a range past the end of the file), scores a criterion above its worst
-  finding or a point it keeps open (a fix it does not accept, a dispute it disagrees with), and
+  finding or a remark it keeps open (a fix it does not accept, a dispute it disagrees with, a
+  remark that still holds), and
   says what is wrong.
 - Verify's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
   page, which shows them once, under their evidence item; each criterion it proves shows only
   whether it passed, with a link to it.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
-  versioned): the spec with the manifest and the agents, its files, the changed files, the prompt
-  and the result of each reviewer (with the extracts of its locations), the page and the points'
-  pages.
+  versioned): the branch and target (`spec.json`), the commits it is at, each analysis with the
+  manifest (`analyses/`) and the files it attaches (`files/`), the passes (`agents/`, with each one's prompt and result,
+  and the extracts of its locations), the changed files, the events (`events/`, one file each: a
+  pass handed in, the owner's answers, your rulings), the page and the remarks' pages. The
+  remarks and their states are replayed from the passes and these events. A branch's claim on
+  its evaluation, and the one it was last prepared for, are in `.git/loopreview/branches/`.
 
 ## Development
 
@@ -372,10 +390,10 @@ npm run check     # types, tests, build
 npm run mutate -- --mutate "src/core/scores.ts:90-110"   # mutation testing of the lines given
 ```
 
-- `src/core`: git, diff parsing, extracts, rounds and their points, prompts, evaluations, scores, the page and the points' pages, the split into pull requests.
+- `src/core`: git, diff parsing, extracts, remarks and their states, prompts, evaluations, scores, the page and the remarks' pages, the split into pull requests.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
-  `analysis.ts` (Analysis), `review.ts` (Review), `split.ts` (Split), `shell.ts` (what the tabs
+  `request.ts` (Request), `review.ts` (Review), `split.ts` (Split), `shell.ts` (what the tabs
   share), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).

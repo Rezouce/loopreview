@@ -1,6 +1,6 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { findingId, VERIFY, DEFAULT_MINIMUM, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type Finding, type VerdictRef, type EvidenceRun, type Manifest } from "./model.ts";
+import { VERIFY, DEFAULT_MINIMUM, isOpen, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
 export const MAX_SCORE = 10;
@@ -16,12 +16,6 @@ export interface CriterionScore {
 export interface Note extends CriterionScore {
   agent: string;
   note: string;
-}
-
-export interface FindingRef extends Finding {
-  agent: string;
-  /** Its id, which the owner's response names (4.a2.3). */
-  id: string;
 }
 
 const done = (a: Agent) => a.status === "done" && a.result;
@@ -45,26 +39,15 @@ const note = (a: Agent, x: { criterion: CriterionId; score: number; note: string
 /** Every score given to each manifest item (`decision:<id>`…), by agent and criterion. */
 export const contextNotes = (e: Evaluation): Map<string, Note[]> => byKey(e, (r) => r.context ?? [], (c) => c.item, note);
 
-export function findings(e: Evaluation): FindingRef[] {
-  return e.agents
-    .filter(done)
-    .flatMap((a) => a.result!.findings.flatMap((f, i) => (a.criteria.includes(f.criterion) ? [{ ...f, agent: a.id, id: findingId(e.id, a.id, i) }] : [])))
-    .sort((x, y) => x.score - y.score);
-}
-
-/** The reviewers' verdicts on each of the owner's responses, by finding id. */
-export const verdicts = (e: Evaluation): Map<string, VerdictRef[]> =>
-  byKey(e, (r) => r.verdicts ?? [], (v) => v.finding, (a, v) => ({ agent: a.id, verdict: v.verdict, note: v.note, ...(v.locations?.length ? { locations: v.locations } : {}) }));
-
 /** The lowest of the scores given to something, null when nobody scored it yet. */
 export const lowestScore = (list: { score: number }[]): number | null => (list.length ? Math.min(...list.map((x) => x.score)) : null);
 
 /** Verify's agents, and the reviewers of the other criteria (the detailed review). */
 export const verifyAgents = (e: Evaluation) => e.agents.filter((a) => a.criteria.includes(VERIFY));
 
-/** Verify's run of each evidence item: its own, or the one carried from the previous round on the same commit. */
+/** Verify's run of each evidence item, in its passes (the latest pass's, through latest()). */
 export const verifyRuns = (e: Evaluation): Map<string, EvidenceRun> =>
-  new Map([...(e.carried ?? []), ...verifyAgents(e).flatMap((a) => a.result?.runs ?? [])].map((r) => [r.evidence, r] as const));
+  new Map(verifyAgents(e).flatMap((a) => a.result?.runs ?? []).map((r) => [r.evidence, r] as const));
 
 /**
  * Whether an acceptance criterion or an invariant holds, from the runs of its evidence: failed as
@@ -80,29 +63,42 @@ export const unconfirmed = (e: Evaluation): Set<string> => new Set(verifyAgents(
 export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.includes(VERIFY));
 
 /**
- * The evaluation as its verify is shown: with its own verify when it has one, else with
- * the latest one of the earlier rounds (a detailed review round runs no verify). `from` is the
- * evaluation that verify ran in, null when it is this one or none ran yet.
+ * The evaluation as its latest passes leave it: each criterion counts only in the latest pass
+ * that evaluates it, so a criterion whose latest pass is at work has no score yet. Verify
+ * counts only on the latest analysis and commits: what it ran on others proves nothing of these.
  */
-export function shownVerify(e: Evaluation): { e: Evaluation; from: number | null } {
-  const prior = e.priorVerify;
-  if (verifyAgents(e).length || !prior) return { e, from: null };
-  return { e: { ...e, agents: [...prior.agents, ...e.agents], carried: [...(prior.carried ?? []), ...(e.carried ?? [])] }, from: prior.from };
+export function latest(e: Evaluation): Evaluation {
+  const last = new Map<CriterionId, string>();
+  for (const a of e.agents) {
+    if (a.status === "dropped") continue;
+    for (const c of a.criteria) if (c !== VERIFY || ranOnLatest(e, a)) last.set(c, a.id);
+  }
+  return { ...e, agents: e.agents.map((a) => ({ ...a, criteria: a.criteria.filter((c) => last.get(c) === a.id) })).filter((a) => a.criteria.length) };
 }
 
-/** Where verify is: not run, at work, or done. */
-export function verifyStatus(e: Evaluation): "none" | "running" | "done" {
-  const a = verifyAgents(e);
-  return !a.length ? "none" : a.every((x) => x.status === "done") ? "done" : "running";
+const ranOnLatest = (e: Pick<Evaluation, "analysis" | "baseSha" | "headSha">, a: Pick<Agent, "analysis" | "baseSha" | "headSha">) =>
+  a.analysis === e.analysis && a.baseSha === e.baseSha && a.headSha === e.headSha;
+
+/**
+ * Where verify is: at work (on any commit: lr takes no other verify pass meanwhile), done
+ * on the latest analysis and commits, run on earlier ones only, or not run.
+ */
+export function verifyStatus(e: Evaluation): "none" | "outdated" | "running" | "done" {
+  if (verifyAgents(e).some((x) => x.status === "waiting")) return "running";
+  if (verifyAgents(latest(e)).length) return "done";
+  return verifyAgents(e).some((x) => x.status === "done") ? "outdated" : "none";
 }
+
+/** What lr show and the page say of verify when it has no score on the latest analysis and commits. */
+export const VERIFY_WAITING = { none: "not run yet", outdated: "not run on the latest commit and analysis", running: "at work" } as const;
 
 /** Where the detailed review is: not asked yet (draft), at work, or done. */
 export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {
   const a = reviewers(e);
-  return !a.length ? "draft" : a.every((x) => x.status === "done") ? "done" : "running";
+  return !a.length ? "draft" : a.some((x) => x.status === "waiting") ? "running" : "done";
 }
 
-/** The agents' overall score per criterion, the lowest when several agents scored it. */
+/** The agents' overall score per criterion, the lowest when several agents scored it (the latest pass only, through latest()). */
 export function overall(e: Evaluation): Partial<Record<CriterionId, number>> {
   const res: Partial<Record<CriterionId, number>> = Object.create(null);
   for (const a of e.agents) {
@@ -117,10 +113,10 @@ export function overall(e: Evaluation): Partial<Record<CriterionId, number>> {
 
 export function evalStatus(e: Evaluation): EvaluationSummary["status"] {
   if (!e.agents.length) return "draft";
-  return e.agents.every((a) => a.status === "done") ? "done" : "running";
+  return e.agents.some((a) => a.status === "waiting") ? "running" : "done";
 }
 
-export function summarize(e: Evaluation): EvaluationSummary {
+export function summarize(e: Evaluation, remarks: Remark[]): EvaluationSummary {
   return {
     id: e.id,
     base: e.base,
@@ -129,11 +125,12 @@ export function summarize(e: Evaluation): EvaluationSummary {
     intent: e.intent,
     createdAt: e.createdAt,
     status: evalStatus(e),
-    scores: overall(e),
+    scores: overall(latest(e)),
+    open: remarks.filter(isOpen).length,
   };
 }
 
-/** The hue of a score: red at 0, through orange and yellow, to green at 10. `good` is where it turns from yellow to green: a point's criterion's minimum. */
+/** The hue of a score: red at 0, through orange and yellow, to green at 10. `good` is where it turns from yellow to green: a remark's criterion's minimum. */
 export function scoreHue(score: number, good = GOOD_SCORE): number {
   const s = Math.max(0, Math.min(MAX_SCORE, score)) / MAX_SCORE;
   const g = Math.max(0, Math.min(MAX_SCORE, good)) / MAX_SCORE;
@@ -147,5 +144,5 @@ export const scoreLabel = (score: number | null) =>
 
 export const minimumOf = (e: Pick<Evaluation, "criteria">, criterion: CriterionId): number => e.criteria.find((c) => c.id === criterion)?.minimum ?? DEFAULT_MINIMUM;
 
-/** The points that do not block are nitpicks the owner may leave. */
+/** The remarks that do not block are nitpicks the owner may leave. */
 export const blocks = (e: Pick<Evaluation, "criteria">, p: { criterion: CriterionId; score: number }) => p.score < minimumOf(e, p.criterion);

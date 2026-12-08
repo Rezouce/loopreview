@@ -5,17 +5,18 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { branchName, contestations, isContestation, pointWhere, refuses, sortPoints } from "../core/rounds.ts";
-import { EFFORTS, VERIFY, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type RoundPoint, type RunnerId } from "../core/model.ts";
-import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
+import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
+import { EFFORTS, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
+import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, findings, verifyStatus, overall, reviewers, shownVerify, summarize } from "../core/scores.ts";
+import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, VERIFY_WAITING, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
+import { RESPOND_HELP } from "./respond-help.ts";
 
 export interface Io {
   cwd: string;
@@ -34,35 +35,33 @@ export interface Io {
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
 
-  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--fresh] [--verify-loop] [--json]
-      Prepares an evaluation of H (the current branch) against B (the default branch) and writes
-      its page, an HTML file to open in a browser: the intent, the acceptance criteria, the
-      invariants, the decisions and the evidence. Then run verify, which runs the evidence,
-      checks the criteria and invariants and judges the decisions (lr brief --verify). In a review, before
-      the detailed review, iterate on it alone until it scores 10; in an analysis, run it once and
-      fix nothing. Once the user says it is fine, ask which of the criteria to evaluate and with
-      which agents. It prints the criteria (see lr criteria). Once the branch had a detailed
-      review, a round runs its reviewers without verify, and verify runs once when a
-      series of rounds ends.
+A branch has one evaluation per target branch, which lives as long as the branch: its analysis
+(the manifest), every pass of a reviewer, and every remark they raised, each with its state and
+its history. A new commit adds to it. Commands without an id take the one lr prepare last wrote.
+
+  lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--json]
+      Writes the analysis of H (the current branch) against B (the default branch) and its page,
+      an HTML file to open in a browser: the intent, the acceptance criteria, the invariants, the
+      decisions and the evidence. The branch's evaluation keeps its passes and remarks; a branch
+      without one gets a new one. It prints the criteria (see lr criteria).
         --manifest     required: why the change exists, how to know it is done, what it must
                        not break, the choices that shaped it and what proves it works, as JSON
                        (see lr help manifest)
         --intent       a short text kept with the evaluation, for lr list --json and the
                        reviewers' prompts; the page and lr show keep the manifest's request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
-        --verify-loop  a round of verify's own loop after a detailed review, when
-                       verify ended a series below 10: verify alone, no earlier result shown
-        --fresh        a new round 1, a fresh start that does not answer the previous round:
-                       only when the user asks for one
 
-  lr brief [<id>] [--verify | --agent SPEC …] [--json]
-      Adds reviewers to an evaluation, and gets ready those that did not hand in their result: a
-      checkout of the head and a prompt each. Launch one new subagent per reviewer, on its model
-      and reasoning level, and give it only: Read <its prompt> and do what it says.
-      Verify runs alone (--verify, or --agent SPEC=verify): first, until the branch had a
-      detailed review, and the other criteria once it has; then the rounds run the other criteria
-      without it, and it runs once, after them, when a series of rounds ends.
-        --verify       verify, with the user's default agent (lr config verify)
+  lr brief [<id>] [--verify | --agent SPEC …] [--replace] [--json]
+      Adds passes to the evaluation, on the branch's head and its latest analysis, and gets them
+      ready: a checkout of their head and a prompt each. Without --verify or --agent, gets
+      ready again the passes that did not hand in their result. Launch one new subagent per
+      reviewer, on its model and reasoning level, and give it only: Read <its prompt> and do what
+      it says. Each pass re-checks the open remarks of its criteria, answered or not, then hunts
+      for new ones. A criterion waits only for its own pass still at work.
+        --verify   verify, with the user's default agent (lr config verify)
+        --replace      drop the passes still at work on these criteria (a reviewer that stopped
+                       without handing in): their results are no longer taken. A pass is
+                       dropped whole: lr warns of its other criteria, left with no pass
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
@@ -70,9 +69,19 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
       Hands in a reviewer's result (by default the file its prompt names), checks it and rewrites
       the page. The reviewers run it, with --repo: a folder of the repository evaluated.
 
-  Without <id>, lr brief, submit, page and show take the latest evaluation of the current branch.
-  From a branch, they refuse the id of another branch's evaluation, unless --other-branch is given
-  (an evaluation prepared with lr prepare --head from this checkout). A detached HEAD takes any id.
+  lr respond [<id>] --file FILE
+      Records the owner's answers to open remarks, at the branch's head: fixed (with where the fix
+      is) or disputed (with the reason). Any open remark, any time: the next pass of its reviewer
+      judges the answer. lr help respond gives the format.
+
+  lr settle [<id>] <remark> --accept|--refuse [--note TEXT]
+      Records the user's ruling on a dispute the reviewer refused: accepted, the remark is
+      closed; refused, the owner fixes it.
+
+  Without <id>, lr brief, submit, respond, settle, page and show take the evaluation of the
+  current branch. From a branch, they refuse the id of another branch's evaluation, unless
+  --other-branch is given (an evaluation prepared with lr prepare --head from this checkout).
+  A detached HEAD takes any id.
 
   lr criteria [--base B | --worktree-criteria] [--json]  The available criteria and their source.
   lr criteria init [--local]  Writes LoopReview's criteria into ~/.loopreview/criteria (--local: this
@@ -83,21 +92,16 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
                               user names none, as RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@medium).
   lr page [<id>] [--open]     Writes the page of an evaluation again and prints its path.
   lr list [--json]            The evaluations of this repository.
-  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: Verify with the decisions, the coverage,
-                              the criteria, the invariants and each evidence run, then the review: the
-                              points to fix, worst first, each with its number, status, id and fix, the
-                              minor ones, the points closed in this round, and the contestations the
-                              user may settle by number.
-                              --markdown: the round's points as a table to send the user as is: each
-                              open point (minor ones included) and each point closed in this round,
-                              its number linking to the point's page.
+  lr show [<id>] [--json|--markdown|--pr]  An evaluation's verdict: verify's latest pass with the
+                              decisions, the coverage, the criteria, the invariants and each evidence
+                              run, then the remarks by who acts next: those the user settles, those
+                              to fix, worst first, each with its number, state and fix, the minor
+                              ones, those waiting for a reviewer's verdict, and the closed ones.
+                              --markdown: the remarks as a table to send the user as is, each
+                              number linking to the remark's page.
                               --pr: a pull request's description, without the evaluation: the
                               intent, the departing decisions, the criteria and invariants with
                               their evidence's runs, and the screenshots' paths.
-
-A round evaluates the branch. From the second round on, lr prepare refuses a manifest that does
-not answer every point the previous round left: each finding, each fix the reviewers did not
-accept, and each contestation the user refused (see lr help manifest: responses, declined).
 
   lr split [--base B] [--head H] [--json]
       Lists the changes of H (the current branch) against B, numbered C1, C2…, to group them
@@ -117,7 +121,8 @@ accept, and each contestation the user refused (see lr help manifest: responses,
       Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…). --local installs in this
       project, --dir in one folder.
   lr version
-  lr help manifest            The format of the manifest.\n`;
+  lr help manifest            The format of the manifest.
+  lr help respond             The format of the owner's answers.\n`;
 
 const CHANGE_OPTIONS = {
   base: { type: "string" },
@@ -125,8 +130,6 @@ const CHANGE_OPTIONS = {
   intent: { type: "string" },
   manifest: { type: "string" },
   "worktree-criteria": { type: "boolean" },
-  fresh: { type: "boolean" },
-  "verify-loop": { type: "boolean" },
 } as const;
 
 /** Criterion ids; whether the evaluation has them is checked when the agents are set. */
@@ -157,15 +160,19 @@ function readText(file: string, what: string): string {
   }
 }
 
+/** A JSON file the owner wrote. */
+function readJsonFile(io: Io, path: string, what: string): unknown {
+  const text = readText(resolve(io.cwd, path), what);
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    throw new LrError(`${what[0]!.toUpperCase()}${what.slice(1)} is not valid JSON: ${(e as Error).message}`);
+  }
+}
+
 function readManifest(io: Io, path: string | undefined): { manifest: unknown; manifestDir: string } {
   if (!path) throw new LrError("Pass --manifest: a JSON file with the intent, the acceptance criteria, the invariants, the decisions and the evidence. Run lr help manifest for the format.");
-  const file = resolve(io.cwd, path);
-  const text = readText(file, "the manifest");
-  try {
-    return { manifest: JSON.parse(text), manifestDir: dirname(file) };
-  } catch (e) {
-    throw new LrError(`The manifest is not valid JSON: ${(e as Error).message}`);
-  }
+  return { manifest: readJsonFile(io, path, "the manifest"), manifestDir: dirname(resolve(io.cwd, path)) };
 }
 
 const home = (io: Io) => io.home ?? defaultHome();
@@ -180,13 +187,13 @@ function policyCommit(root: string, base: string): string {
   return (head && g.pickBase(root, ref, head)?.tip) || ref;
 }
 
-function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean; fresh?: boolean; "verify-loop"?: boolean }): Evaluation {
+function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean }): ReturnType<Evals["prepare"]> {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
   // The policy comes from the base commit the diff starts from, unless the user asks for the working tree's.
   const criteria = values["worktree-criteria"] ? loadCriteria(evals.root, home(io)).criteria : (tip: string) => loadCriteria(evals.root, home(io), tip, base).criteria;
-  return evals.create({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), fresh: values.fresh, verifyLoop: values["verify-loop"], ...readManifest(io, values.manifest) });
+  return evals.prepare({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
 }
 
 const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);
@@ -206,12 +213,12 @@ export function criterionSummary(e: Evaluation, c: CriterionId): string | undefi
   return all.sort((a, b) => a.score - b.score)[0]?.summary;
 }
 
-/** The reviewers in one line: identical ones grouped ("claude, opus, reasoning low ×7"). */
+/** The passes in one line: identical reviewers grouped ("claude, opus, reasoning low ×7"). */
 export function agentsLine(e: Evaluation): string {
   const groups = new Map<string, number>();
   for (const a of e.agents) groups.set(agentHow(a), (groups.get(agentHow(a)) ?? 0) + 1);
-  const waiting = e.agents.filter((a) => a.status !== "done").length;
-  return `${e.agents.length} ${e.agents.length === 1 ? "agent" : "agents"} (${[...groups].map(([how, n]) => (n > 1 ? `${how} ×${n}` : how)).join("; ")})${waiting ? `, ${waiting} still at work` : ""}`;
+  const waiting = e.agents.filter((a) => a.status === "waiting").length;
+  return `${e.agents.length} ${e.agents.length === 1 ? "pass" : "passes"} (${[...groups].map(([how, n]) => (n > 1 ? `${how} ×${n}` : how)).join("; ")})${waiting ? `, ${waiting} still at work` : ""}`;
 }
 
 const criterionName = (e: Evaluation, c: CriterionId) => e.criteria.find((d) => d.id === c)?.name ?? c;
@@ -220,14 +227,16 @@ const criterionName = (e: Evaluation, c: CriterionId) => e.criteria.find((d) => 
 const cell = (s: string) => s.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
 
 /**
- * The round's points as a Markdown table, to send the user as is: every point still open, minor
- * ones included, then those closed in this round, each number linking to the point's page.
+ * The remarks as a Markdown table, to send the user as is: the open ones first, minor ones
+ * included, then the closed ones, each number linking to the remark's page.
  */
-export function pointsTable(e: Evaluation, points: RoundPoint[] | null, link: (n: number) => string): string {
-  if (!points) return "No points yet: the reviewers are still at work.\n";
-  if (!points.length) return "No points: the reviewers found nothing.\n";
-  const rows = points.map((p) => `| [${p.number}](${link(p.number)}) | ${p.score} | ${cell(criterionName(e, p.criterion))} | ${cell(p.title)} | ${p.status} |`);
-  return ["| Id | Score | Criterion | Title | Status |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
+export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number) => string): string {
+  if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || verifyStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
+  const groups = sortRemarks(e, remarks);
+  const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
+    (r) => `| [${r.number}](${link(r.number)}) | ${r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
+  );
+  return ["| Id | Score | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
 
 /**
@@ -246,7 +255,7 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
         departs.map((d) => `- **${d.what}**: ${d.why}${d.agreed ? `\n  Agreed: ${d.agreed}` : ""}`).join("\n"),
     );
   }
-  const runs = verifyRuns(shownVerify(e).e);
+  const runs = verifyRuns(latest(e));
   const MARK = { pass: "✅", fail: "❌", not_run: "⏸️", waiting: "⏳" } as const;
   const mark = (id: string) => MARK[proofOf(m, id, runs)];
   out.push("### Acceptance criteria\n\n" + m.acceptance_criteria.map((c) => `- ${mark(c.id)} ${c.what}`).join("\n"));
@@ -259,35 +268,31 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
 /** How lr show names each kind of verify item. */
 const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
-/** lr show and lr prepare name the last round that had a detailed review by the command that shows it, which ends with its reviewers. */
-function showReviewed(evals: Evals, e: Evaluation, branch: string | null): string {
-  return e.reviewedBefore ? lrLine("show", naming(evals, evals.get(e.reviewedBefore), branch) || String(e.reviewedBefore)) : "";
-}
-
-function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, reviewed: string, pagePath: string, out: (s: string) => void) {
-  const scores = overall(e);
+function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: string, out: (s: string) => void) {
+  const shown = latest(e);
+  const scores = overall(shown);
   const name = (c: CriterionId) => criterionName(e, c);
-  out(`Evaluation #${e.id}: ${e.head} → ${e.base} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
-  const numbered = new Map((points ?? []).map((p) => [p.id, p] as const));
-  const pointLine = (p: RoundPoint) =>
-    out(`${bar(p.score)}/10  ${`${p.number}.`.padEnd(4)} [${name(p.criterion)}] ${p.title} (${pointWhere(p)}) · ${p.status} · ${p.id}\n`);
-  /** What the owner does next for a point to fix: answer what the reviewers still say of the previous answer, else apply the fix. */
-  const nextStepLine = (p: RoundPoint) => {
-    const said = (p.verdicts ?? []).filter(refuses).map((v) => v.note).filter(Boolean).join(" ");
+  out(`Evaluation #${e.id}: ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
+  const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
+  const remarkLine = (r: Remark) =>
+    out(`${bar(r.score)}/10  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
+  /** What the owner does next: answer what the reviewer said last, else apply the fix. */
+  const nextStepLine = (r: Remark) => {
+    const said = lastObjection(r)?.text;
     if (said) out(`        ${said}\n`);
-    else if (p.fix) out(`        → ${p.fix}\n`);
+    else if (r.fix) out(`        → ${r.fix}\n`);
   };
-  const { e: shown, from } = shownVerify(e);
-  const verify = verifyStatus(shown);
+  const verify = verifyStatus(e);
   const hasVerify = e.criteria.some((c) => c.id === VERIFY);
   if (hasVerify) {
-    if (verify === "none") out(`\nVerify: not run yet. Run it first: ${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify).\n`);
+    if (verify === "none" || verify === "outdated")
+      out(`\nVerify: ${VERIFY_WAITING[verify]}: ${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify).\n`);
     else if (verify === "running") out("\nVerify: at work.\n");
     else {
-      const s = overall(shown)[VERIFY];
+      const s = scores[VERIFY];
       const summary = criterionSummary(shown, VERIFY);
-      const earlier = from ? ` (from evaluation #${from}: this round has not run verify; its points below need no answer)` : "";
-      out(`\nVerify: ${s ?? "–"}/10${earlier}${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
+      const at = shown.agents.find((a) => a.criteria.includes(VERIFY));
+      out(`\nVerify: ${s ?? "–"}/10 (pass ${at?.id} at ${at?.headSha.slice(0, 10)})${summary && (s ?? 0) < MAX_SCORE ? `. ${summary}` : ""}\n`);
       const runs = verifyRuns(shown);
       const toConfirm = unconfirmed(shown);
       const notes = contextNotes(shown);
@@ -310,63 +315,46 @@ function printEval(e: Evaluation, points: RoundPoint[] | null, again: string, re
           out(`${bar(low)}/10  ${named}${ran}\n`);
           continue;
         }
-        // An earlier round's verify shows its notes, but its items are no points of this round.
-        const point = numbered.get(t.item);
-        const ref = from ? "" : ` [${[point && `point ${point.number}`, t.item, point && point.status !== "new" && point.status].filter(Boolean).join(", ")}]`;
+        const remark = byItem.get(t.item);
+        const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : "";
         out(`${bar(low)}/10  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
       }
     }
   }
-  if (!reviewers(e).length) {
-    // The reviewers' points the owner answered wait for a detailed review: each is answered again.
-    const waiting = (points ?? []).filter((p) => p.open && p.criterion !== VERIFY);
-    if (waiting.length) {
-      out("\nWaiting for a reviewer's verdict (answer each one again in the next round):\n");
-      for (const p of waiting) pointLine(p);
-    }
-    out(
-      e.verifyLoop
-        ? "\nNo detailed review in this round: it is one of verify's own loop, which runs verify alone. Once the loop stops, show the result; the next round of the detailed review runs the reviewers of the last round that had them.\n"
-        : e.reviewedBefore
-        ? `\nNo detailed review in this round yet: the branch had one, so run the reviewers of the last round that had them, as they were (${reviewed} ends with them: leave verify's out).\n`
-        : !hasVerify || verify === "done"
-        ? "\nNo detailed review yet: in a review, before the detailed review, run next rounds of verify alone until it scores 10 (stop after 3 rounds without progress, for a point the user must decide, or for a dispute verify rejects); in an analysis, stop here. Once the user says verify is fine, ask which criteria and agents to run, then lr brief.\n"
-        : "\nNo detailed review yet: it comes after verify.\n",
-    );
-  } else if (!points) out("\nReview: the reviewers are at work.\n");
+  const groups = sortRemarks(e, remarks);
+  const { toSettle, toFix, minor, toVerify, closed } = groups;
+  if (!reviewers(e).length) out("\nNo detailed review yet: no reviewer of the code has run on this branch.\n");
   else {
-    const { toFix, minor } = sortPoints(e, points);
-    const open = [...toFix, ...minor];
-    const contested = open.filter(isContestation);
-    out(`\nReview: ${toFix.length} to fix · ${minor.length} minor${contested.length ? ` · ${contested.length} contested` : ""}\n\n`);
+    const counts = [`${toFix.length} to fix`, `${minor.length} minor`, toVerify.length && `${toVerify.length} to verify`, toSettle.length && `${toSettle.length} for the user to settle`, closed.length && `${closed.length} closed`];
+    out(`\nRemarks: ${counts.filter(Boolean).join(" · ")}\n\n`);
     const asked = e.criteria.filter((c) => c.id !== VERIFY && reviewers(e).some((a) => a.criteria.includes(c.id)));
     out(`${asked.map((c) => `${c.id} ${scores[c.id] ?? "–"} (minimum ${c.minimum})`).join(" · ")}\n`);
     for (const c of asked) {
       const s = scores[c.id];
-      const summary = criterionSummary(e, c.id);
+      const summary = criterionSummary(shown, c.id);
       if (s !== undefined && s < minimumOf(e, c.id) && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
-    if (toFix.length) {
-      out("\nTo fix, below their criterion's minimum, worst first (a next round answers each one):\n");
-      for (const p of toFix) {
-        pointLine(p);
-        nextStepLine(p);
-      }
-    }
-    if (minor.length) {
-      out("\nMinor, at or above their criterion's minimum (a next round answers them too; fixing them is optional):\n");
-      for (const p of minor) pointLine(p);
+  }
+  // Each group's heading, and whether its remarks wait for an answer, which each line then gives.
+  const shownAs: Record<RemarkGroup, [string, boolean]> = {
+    toSettle: ["\nFor the user to settle, by number (the reviewer refused the owner's dispute): accepted, the remark is closed; refused, the owner fixes it (lr settle):\n", true],
+    toFix: ["\nTo fix, below their criterion's minimum, worst first (lr respond records a fix or a dispute):\n", true],
+    verify: ["\nVerify's remarks to answer:\n", true],
+    minor: ["\nMinor, at or above their criterion's minimum (fixing them is optional):\n", false],
+    toVerify: ["\nAnswered, waiting for their reviewer's next pass:\n", false],
+    closed: ["\nClosed:\n", false],
+  };
+  for (const g of GROUP_ORDER) {
+    const [heading, awaitsAnswer] = shownAs[g];
+    if (!groups[g].length) continue;
+    out(heading);
+    for (const r of groups[g]) {
+      remarkLine(r);
+      if (awaitsAnswer) nextStepLine(r);
     }
   }
-  const { closed } = sortPoints(e, points ?? []);
-  if (closed.length) {
-    out("\nClosed in this round:\n");
-    for (const p of closed) pointLine(p);
-  }
-  const settle = contestations(e, points ?? []);
-  if (settle.length)
-    out(`\nContestations the user may settle when asking for the next round, by number: ${settle.map((p) => p.number).join(", ")}. Refused, the owner fixes it; accepted, it is closed. Not settled, the owner answers again.\n`);
-  if (e.agents.length) out(`\nThe same reviewers, for a next round: ${e.agents.map((a) => `--agent "${agentSpec(a)}"`).join(" ")}\n`);
+  const last = latest(e).agents;
+  if (last.length) out(`\nThe latest reviewers, for another pass: ${last.map((a) => `--agent "${agentSpec(a)}"`).join(" ")}\n`);
   out(`\nPage: ${pagePath}\n      ${fileLink(pagePath)}\n`);
 }
 
@@ -385,35 +373,24 @@ function idArg(arg: string, usage: string): number {
   return id;
 }
 
-const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => branchName(e.head) === branch) ?? null;
+/** The evaluation a command without a number takes on a branch: the one lr prepare last wrote for it. */
+const latestOf = (evals: Evals, branch: string) => evals.forBranch(branch)?.evaluation ?? null;
 
-/** The arguments that name an evaluation again from this checkout: none for the branch's latest. */
+/** The arguments that name an evaluation again from this checkout: none for the branch's own. */
 function naming(evals: Evals, e: Evaluation, branch: string | null): string {
   if (branch && latestOf(evals, branch)?.id === e.id) return "";
-  return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
+  return branch && e.head !== branch ? `${e.id} --other-branch` : String(e.id);
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
 
-/** What lr prepare tells the owner to do next: in verify's loop before the first detailed review, in a round of the detailed review, or in a round of verify's own loop after one. */
-function nextSteps(evals: Evals, e: Evaluation, again: string, branch: string | null): string {
-  const send = "\nSend the user the page's link with a short summary (do not display the page inline; in verify's loop, send it at its first round and when it stops, not between its rounds).";
+/** What lr prepare tells the owner it may do next: each tool is called on its own, in any order. */
+function nextSteps(e: Evaluation, again: string): string {
   const criteria = e.criteria.filter((c) => c.id !== VERIFY).map((c) => `  ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join("");
-  const brief = `then: ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`;
-  if (!e.reviewedBefore)
-    return (
-      `${send} Then run verify, which runs the evidence, checks the acceptance criteria and invariants and judges the decisions. In a review, before the detailed review, iterate on it alone until it scores 10, stopping after 3 rounds without progress, for a point the user must decide, or for a dispute verify rejects; in an analysis, run it once and fix nothing:\n${verifyLines(again)}` +
-      `\nOnce the user says verify is fine, ask for each criterion whether to evaluate it and with which agent, recommending none, with its reason, for each one that finds nothing to judge in this project and this change (no tests to check, no docs to keep in sync):\n${criteria}${brief}`
-    );
-  const show = showReviewed(evals, e, branch);
-  if (e.verifyLoop)
-    return (
-      `${send} This round is one of verify's own loop: run verify alone, with the same agent:\n${verifyLines(again)}` +
-      `Iterate until it is back to 10 or its loop stops (step 3 of the skill), each round prepared with lr prepare --verify-loop, then show the result. The next round of the detailed review, prepared without --verify-loop, runs the reviewers of the last round that had them (${show} ends with them).\n`
-    );
   return (
-    `${send} The branch had a detailed review, so this round runs its reviewers without verify: the reviewers of the last round that had them, as they were (${show} ends with them: leave verify's out), unless the user names a change; take out a criterion this round no longer has. This round's criteria:\n${criteria}${brief}` +
-    `\nWhen the series of rounds ends (nothing blocks, the rounds asked for are done, or you stop), run verify once on its last round, after its reviewers:\n${verifyLines(again)}Below 10, its own loop takes over: prepare each of its rounds with lr prepare --verify-loop.\n`
+    "\nSend the user the page's link with a short summary (do not display the page inline)." +
+    `\nVerify runs the evidence, checks the acceptance criteria and invariants and judges the decisions:\n${verifyLines(again)}` +
+    `\nA reviewer evaluates the code on the criteria the user picks, each pass on the branch's head:\n${criteria}  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}\n`
   );
 }
 
@@ -427,7 +404,7 @@ interface Target {
 }
 
 /**
- * The evaluation a command acts on: the id given, or the latest evaluation of the current branch.
+ * The evaluation a command acts on: the id given, or the evaluation of the current branch.
  * Several sessions share a repository's evaluations, so from a branch an id of another branch's
  * evaluation is refused unless the owner says it is meant (--other-branch).
  */
@@ -435,17 +412,19 @@ function target(io: Io, evals: Evals, arg: string | undefined, otherBranch: bool
   const branch = g.currentBranch(io.cwd);
   if (arg === undefined) {
     if (!branch) throw new LrError(`No current branch (detached HEAD): name the evaluation. Usage: ${usage}`);
-    const latest = latestOf(evals, branch);
-    if (!latest) throw new LrError(`No evaluation of branch ${branch}: run lr prepare, or name the evaluation. Usage: ${usage}`);
-    say(`Evaluation #${latest.id}: the latest of branch ${branch}.\n`);
-    return { id: latest.id, again: "" };
+    const found = evals.forBranch(branch);
+    if (!found) throw new LrError(`No evaluation of branch ${branch}: run lr prepare, or name the evaluation. Usage: ${usage}`);
+    const { evaluation: e, others } = found;
+    const also = others.length ? ` The branch has others: ${others.map((x) => `#${x.id} (against ${x.base})`).join(", ")}; give a number to use one.` : "";
+    say(`Evaluation #${e.id}: the one branch ${branch} was last prepared for, against ${e.base}.${also}\n`);
+    return { id: e.id, again: "" };
   }
   const e = evals.get(idArg(arg, usage));
-  if (branch && branchName(e.head) !== branch && !otherBranch) {
+  if (branch && e.head !== branch && !otherBranch) {
     const own = latestOf(evals, branch);
     throw new LrError(
       `Evaluation #${e.id} is of branch ${e.head}, and this checkout is on ${branch}` +
-        (own ? `, whose latest evaluation is #${own.id}: run the command without an id to use it.` : `, which has no evaluation.`) +
+        (own ? `, whose evaluation is #${own.id}: run the command without an id to use it.` : `, which has no evaluation.`) +
         ` To use #${e.id} anyway (a branch prepared from this checkout with lr prepare --head), add --other-branch.`,
     );
   }
@@ -535,7 +514,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "help":
       case "--help":
       case "-h":
-        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "split" ? SPLIT_HELP : USAGE);
+        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "split" ? SPLIT_HELP : rest[0] === "respond" ? RESPOND_HELP : USAGE);
         return 0;
       case "version":
       case "--version":
@@ -545,7 +524,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const { values } = parseArgs({ args: rest, options: { ...CHANGE_OPTIONS, json: { type: "boolean" } } });
         const evals = new Evals(io.cwd);
         evals.sweep();
-        const e = prepare(io, evals, values);
+        const { evaluation: e, created, changed } = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
@@ -556,37 +535,40 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path), criteria: e.criteria.map(({ id, name, question }) => ({ id, name, question })) }) + "\n");
         else
           io.out(
-            `Evaluation #${e.id} prepared.\nPage: ${path}\n      ${fileLink(path)}\n` +
-              (e.previous
-                ? `\nIt answers evaluation #${e.previous}.\n`
-                : e.fresh
-                  ? "\nA fresh start: a new round 1 that answers no earlier round, whose reviewers do not get the rounds before it.\n"
-                  : "\nFirst round of this branch, with nothing to answer yet.\n") +
-              nextSteps(evals, e, again, g.currentBranch(io.cwd)),
+            `Evaluation #${e.id} ${created ? "prepared" : changed ? "updated: its analysis is replaced, its passes and remarks are kept" : "updated: same analysis, its passes and remarks are kept"}.\nPage: ${path}\n      ${fileLink(path)}\n` +
+              nextSteps(e, again),
           );
         return 0;
       }
       case "brief": {
         const { values, positionals } = parseArgs({
           args: rest,
-          options: { agent: { type: "string", multiple: true }, verify: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
+          options: { agent: { type: "string", multiple: true }, verify: { type: "boolean" }, replace: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
           allowPositionals: true,
         });
-        const usage = "lr brief [<id>] [--verify | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--other-branch]";
+        const usage = "lr brief [<id>] [--verify | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--replace] [--other-branch]";
         if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
         if (values.verify && values.agent?.length) throw new LrError("--verify runs verify alone: give the other criteria in a later lr brief.");
+        if (values.replace && !values.verify && !values.agent?.length) throw new LrError("--replace drops the passes at work on the criteria of new passes: give them with --verify or --agent.");
         const evals = new Evals(io.cwd);
         const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json ? io.err : io.out);
+        let added: ReturnType<Evals["setAgents"]> | undefined;
         if (values.verify) {
           const spec = readConfig(home(io)).verify;
           if (!spec)
             throw new LrError(
               `No default agent for verify. Ask the user which agent runs it, then ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}; to keep it as their default: lr config verify RUNNER[:MODEL][@EFFORT].`,
             );
-          evals.setAgents(id, [parseAgent(`${spec}=${VERIFY}`)]);
-        } else if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
+          added = evals.setAgents(id, [parseAgent(`${spec}=${VERIFY}`)], values.replace);
+        } else if (values.agent?.length) added = evals.setAgents(id, values.agent.map(parseAgent), values.replace);
         const self = io.self ?? "lr";
-        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`);
+        // New passes are listed alone: the passes already at work have their reviewers.
+        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`, added?.added);
+        const lost = (added?.dropped ?? []).filter((d) => d.criteria.length);
+        if (lost.length)
+          (values.json ? io.err : io.out)(
+            `Warning, tell the user: --replace dropped ${lost.map((d) => `${d.id}, which also had ${d.criteria.join(", ")}`).join("; ")}. No pass evaluates ${lost.length > 1 ? "those criteria" : "them"} now: brief ${lost.length > 1 ? "them" : "it"} again with --agent.\n`,
+          );
         const e = evals.get(id);
         const path = page(io, evals, id);
         const rows = ready.map((r) => ({ ...r, ...e.agents.find((a) => a.id === r.agent)! }));
@@ -603,7 +585,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           `Evaluation #${id}: ${rows.length} reviewer${rows.length > 1 ? "s" : ""} to launch, all at once, each as a new subagent (not a fork of you), on its model and reasoning level:\n\n` +
             rows.map((r) => `  ${r.agent}  ${agentHow(r)}: ${r.criteria.join(", ")}\n      Read ${r.prompt} and do what it says.\n`).join("") +
             (weak.length
-              ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss points, and reaching a good score may take more rounds.\n`
+              ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss problems, and reaching a good score may take more passes.\n`
               : "") +
             `\nGive each one only its line "Read … and do what it says.": the prompt holds the rest. Each hands in its result with lr submit.\n` +
             `When they all have, send the user the page's link with a short summary: ${path}\n      ${fileLink(path)}\n`,
@@ -624,8 +606,38 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         } catch (err) {
           io.err(`Result saved, but the page could not be refreshed: ${(err as Error).message}\nRun ${lrLine("page", again)} to refresh it.\n`);
         }
-        const done = e.agents.filter((a) => a.status === "done").length;
-        io.out(`Result of ${agent} handed in: ${done} of ${e.agents.length} reviewers of evaluation #${id} done.\n`);
+        const waiting = e.agents.filter((a) => a.status === "waiting").length;
+        io.out(`Result of ${agent} handed in.${waiting ? ` ${waiting} ${waiting === 1 ? "pass is" : "passes are"} still at work on evaluation #${id}.` : ""}\n`);
+        return 0;
+      }
+      case "respond": {
+        const { values, positionals } = parseArgs({ args: rest, options: { file: { type: "string" }, "other-branch": { type: "boolean" } }, allowPositionals: true });
+        const usage = "lr respond [<id>] --file FILE [--other-branch]";
+        if (positionals.length > 1 || !values.file) throw new LrError(`Usage: ${usage}`);
+        const evals = new Evals(io.cwd);
+        const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, io.out);
+        const raw = readJsonFile(io, values.file, "the responses");
+        const answered = evals.respond(id, raw);
+        const path = page(io, evals, id);
+        io.out(`${answered.length} ${answered.length === 1 ? "answer" : "answers"} recorded on evaluation #${id}:\n${answered.map((r) => `  ${r.number}. ${r.title} · ${STATE_LABEL[r.state]}\n`).join("")}`);
+        const left = evals.remarks(evals.get(id)).filter((r) => waitingFor(r) === "owner");
+        io.out(`${left.length ? `${left.length} open ${left.length === 1 ? "remark has" : "remarks have"} no answer yet (${lrLine("show", again)}).` : "Every open remark is answered."} The next pass of each reviewer judges the answers; a pass at work judges the remarks as it was briefed.\nPage: ${path}\n      ${fileLink(path)}\n`);
+        return 0;
+      }
+      case "settle": {
+        const { values, positionals } = parseArgs({
+          args: rest,
+          options: { accept: { type: "boolean" }, refuse: { type: "boolean" }, note: { type: "string" }, "other-branch": { type: "boolean" } },
+          allowPositionals: true,
+        });
+        const usage = "lr settle [<id>] <remark> --accept|--refuse [--note TEXT] [--other-branch]";
+        const [idText, remarkText] = positionals.length === 2 ? positionals : [undefined, positionals[0]];
+        if (positionals.length < 1 || positionals.length > 2 || !remarkText || !/^\d+$/.test(remarkText) || values.accept === values.refuse) throw new LrError(`Usage: ${usage}`);
+        const evals = new Evals(io.cwd);
+        const { id } = target(io, evals, idText, values["other-branch"], usage, io.out);
+        const r = evals.settle(id, Number(remarkText), !!values.accept, values.note ?? "");
+        const path = page(io, evals, id);
+        io.out(`Remark ${r.number} of evaluation #${id}: ${values.accept ? "dispute accepted by the user, closed" : "dispute refused by the user: the owner fixes it"}.\nPage: ${path}\n      ${fileLink(path)}\n`);
         return 0;
       }
       case "criteria": {
@@ -690,13 +702,14 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       }
       case "list": {
         const { values } = parseArgs({ args: rest, options: { json: { type: "boolean" } } });
-        const list = new Evals(io.cwd).list().map(summarize);
+        const evals = new Evals(io.cwd);
+        const list = evals.list().map((e) => summarize(e, evals.remarks(e)));
         if (values.json) io.out(JSON.stringify(list, null, 1) + "\n");
         else if (!list.length) io.out("No evaluation yet: run lr prepare.\n");
         else
           for (const s of list) {
             const scores = Object.entries(s.scores).map(([c, v]) => `${c} ${v}`).join(", ");
-            io.out(`#${s.id}  ${s.head} → ${s.base}  ${s.status}${scores ? `  (${scores})` : ""}\n`);
+            io.out(`#${s.id}  ${s.head} → ${s.base}  ${s.status}${scores ? `  (${scores})` : ""}  ${s.open} open ${s.open === 1 ? "remark" : "remarks"}\n`);
           }
         return 0;
       }
@@ -713,13 +726,12 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const e = evals.get(id);
         const path = page(io, evals, id);
-        const points = evals.points(e);
-        const shown = shownVerify(e);
-        // The findings with their ids, which a next round's responses name, and the round's numbered points.
-        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(shown.e), verifyFrom: shown.from, findings: findings(e), points }, null, 1) + "\n");
-        else if (values.markdown) io.out(pointsTable(e, points, (n) => fileLink(pointFile(path, n))));
+        const remarks = evals.remarks(e);
+        // The remarks with their numbers, which lr respond and lr settle name.
+        if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(latest(e)), remarks }, null, 1) + "\n");
+        else if (values.markdown) io.out(remarksTable(e, remarks, (n) => fileLink(remarkFile(path, n))));
         else if (values.pr) io.out(markdownSummary(e, (name) => evals.file(id, name)));
-        else printEval(e, points, again, showReviewed(evals, e, g.currentBranch(io.cwd)), path, io.out);
+        else printEval(e, remarks, again, path, io.out);
         return 0;
       }
       case "split": {

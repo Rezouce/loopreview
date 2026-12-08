@@ -8,12 +8,15 @@ import { parseRoute, showRoute } from "../web/route.ts";
 import type { Change, Split, SplitChunk } from "../src/core/chunks.ts";
 import { VERIFY_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
-import type { Agent, AgentResult, Evaluation, Extract, Finding, FindingSnapshot, OwnerResponse, RoundPoint } from "../src/core/model.ts";
+import type { Agent, AgentResult, Evaluation, Extract, Finding, Remark, RemarkEvent, RemarkState } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { roundPoints } from "../src/core/rounds.ts";
+import { passEvents } from "./helpers.ts";
+import { deriveRemarks } from "../src/core/remarks.ts";
+import { statusTone } from "../src/core/html.ts";
+import { remarkPageHTML } from "../src/core/remark-page.ts";
 
-/** An evaluation whose agent a1 on bugs found these, and answered these responses. */
-const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}, verdicts: { finding: string; verdict: string; note?: string }[] = []): Evaluation =>
+/** An evaluation whose agent a1 on bugs found these. */
+const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}): Evaluation =>
   ({
     id: 2,
     agents: [
@@ -23,12 +26,13 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}, v
         model: "opus",
         effort: "low",
         criteria: ["bugs"],
+        asked: [],
         status: "done",
+        submittedAt: "2026-12-07T09:00:00.000Z",
         result: {
           summary: [{ criterion: "bugs", score: 5, summary: "" }],
           findings: found.map((x) => ({ criterion: "bugs", score: 5, title: "T", detail: "", fix: "", locations: [at("a.ts", 1)], ...x })),
           context: [],
-          verdicts: verdicts.map((v) => ({ criterion: "bugs", note: `Note on ${v.finding}`, ...v })),
         },
       },
     ],
@@ -36,91 +40,112 @@ const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}, v
     ...over,
   }) as unknown as Evaluation;
 
-/** Where a point is: lines of the head of a file, with no code. */
+/** Where a remark is: lines of the head of a file, with no code. */
 const at = (path: string, start: number, end = start): Extract => ({ path, lineStart: start, lineEnd: end, side: "head", role: "problem", note: "Here.", commit: "h".repeat(40), lines: [] });
 
+/** A step of a remark's history. */
+const step = (by: string, action: RemarkEvent["action"], state: RemarkState, text = "", locations: Extract[] = []): RemarkEvent => ({ at: "", by, commit: "h".repeat(40), action, state, text, locations });
+
+/** A remark on bugs, raised by a1, in a state. */
+const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark => {
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, minimum: 8, title: "A problem", detail: "Its detail.", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  return { ...r, history: [step("a1", "raised", "new", r.detail), ...history] };
+};
+
 describe("the Review tab", () => {
-  const point = (n: number, title: string): FindingSnapshot => ({ id: `1.a1.${n}`, evaluation: 1, criterion: "bugs", score: 3, title, detail: "Its detail.", fix: "", locations: [at("a.ts", 2)] });
-  const review = (e: Evaluation) => reviewHTML(e, roundPoints(e));
-  const response = (n: number, status: OwnerResponse["status"]): OwnerResponse => ({
-    finding: `1.a1.${n}`, status, text: `Answer <${n}>`, point: point(n, `Point ${n}`), reason: "finding", locations: [],
-  });
+  const review = (e: Evaluation) => reviewHTML(e, deriveRemarks(e, passEvents(e)));
 
   it("says no review has run before the agents are chosen, nor while only verify has", () => {
-    expect(reviewHTML({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, null)).toContain("No review yet");
-    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result: { summary: [{ criterion: "verify", score: 7, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
-    expect(review(job)).toContain("Verify runs first");
+    expect(reviewHTML({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, [])).toContain("No review yet");
+    expect(reviewHTML({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, [])).not.toContain("Nothing to fix.");
+    const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T09:00:00.000Z", result: { summary: [{ criterion: "verify", score: 7, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
+    expect(review(job)).toContain("No review yet");
   });
 
-  it("colours a point against its criterion's minimum: a bugs point at 8 under a minimum of 10 is not green", () => {
+  it("says the reviewers are at work until one hands in, and nothing to fix only once they found nothing", () => {
+    const first = evaluation([]);
+    const waiting = { ...first, agents: [{ ...first.agents[0]!, status: "waiting", result: null }] } as Evaluation;
+    expect(review(waiting)).toContain("The reviewers are still at work.");
+    expect(review(waiting)).not.toContain("Nothing to fix.");
+    const clean = { ...first, agents: [{ ...first.agents[0]!, result: { ...first.agents[0]!.result!, findings: [] } }] } as Evaluation;
+    expect(review(clean)).toContain("Nothing to fix.");
+  });
+
+  it("colours each state: none while new, amber while a reviewer judges an answer, red when refused or waiting for the user, green once closed", () => {
+    const tone = (state: RemarkState) => statusTone({ state });
+    expect(["new", "fixed", "disputed", "fix_refused", "dispute_refused", "verified", "dispute_accepted"].map((s) => tone(s as RemarkState))).toEqual(["", "warn", "warn", "bad", "bad", "ok", "ok"]);
+  });
+
+  it("colours a remark against its criterion's minimum: a bugs remark at 8 under a minimum of 10 is not green", () => {
     const strict = DEFAULT_CRITERIA.map((c) => (c.id === "bugs" ? { ...c, minimum: 10 } : c));
     const html = review(evaluation([{ score: 8, title: "Strict" }], { criteria: strict }));
     expect(html).toContain("below their criterion&#39;s minimum: bugs 10");
     expect(html).toMatch(/<a class="row2" style="--h:40" href="findings\/1\.html"><span class="pn mono">1<\/span><span class="sc s" style="--h:40">8<\/span>/);
   });
 
-  it("lists every point by its number, the worst first, each a link to its own page", () => {
+  it("lists every remark by its number, the worst first in each card, each a link to its own page", () => {
     const e = evaluation([{ score: 4, title: "Bad" }, { score: 7, title: "Meh" }, { score: 8, title: "Nit" }, { score: 6, locations: [], title: "No test", detail: "Untested.", fix: "Test it." }]);
     const html = review(e);
     expect(html).toContain('<span class="n r">3</span>to fix');
     expect(html).toContain('<span class="n m">1</span>minor');
     expect(html).toContain("<h2>To fix</h2><span class=\"mut\">below their criterion&#39;s minimum: bugs 8</span>");
-    expect([...html.matchAll(/href="findings\/(\d+)\.html"><span class="pn mono">\1<\/span>.*?<span class="rt">([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 Bad", "2 No test", "3 Meh", "4 Nit"]);
+    expect([...html.matchAll(/href="findings\/(\d+)\.html"><span class="pn mono">\1<\/span>.*?<span class="rt">([^<]+)</g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(["1 Bad", "4 No test", "2 Meh", "3 Nit"]);
     expect(html).not.toContain("#finding/");
     expect(html).not.toContain("#code");
   });
 
-  it("lists the earlier points this round answered with their status, and names the contestations the user may settle by number", () => {
-    const e = evaluation(
-      [],
-      {
-        previous: 1,
-        responses: [response(1, "fixed"), response(2, "fixed"), response(3, "disputed"), response(4, "other_fix")],
-        settled: [{ evaluation: 0, response: response(9, "disputed"), byUser: false }],
-      },
-      [{ finding: "1.a1.1", verdict: "fixed" }, { finding: "1.a1.2", verdict: "not_fixed", note: "Still doubles." }, { finding: "1.a1.3", verdict: "disagree" }, { finding: "1.a1.4", verdict: "fixed" }],
-    );
-    const html = review(e);
-    expect(html).toContain('<span class="n r">2</span>to fix');
+  it("lists every remark the branch ever had in the card of its state, and names the disputes the user may settle", () => {
+    const e = evaluation([]);
+    const remarks = [
+      remark({ number: 1, title: "Remark 1", state: "fix_refused" }, [step("owner", "answered_fixed", "fixed", "Done."), step("a2", "not_fixed", "fix_refused", "Still doubles.")]),
+      remark({ number: 2, title: "Remark 2", state: "dispute_refused" }, [step("owner", "answered_disputed", "disputed", "No."), step("a2", "disagree", "dispute_refused", "Yes.")]),
+      remark({ number: 3, title: "Remark 3", state: "verified" }, [step("owner", "answered_fixed", "fixed", "Done."), step("a2", "fixed", "verified")]),
+      remark({ number: 4, title: "Remark 4", state: "dispute_accepted" }, [step("owner", "answered_disputed", "disputed", "No."), step("a2", "agree", "dispute_accepted")]),
+      remark({ number: 5, title: "Remark 5", state: "fixed" }, [step("owner", "answered_fixed", "fixed", "Done.")]),
+    ];
+    const html = reviewHTML(e, remarks);
+    expect(html).toContain('<span class="n r">1</span>to fix');
+    expect(html).toContain('<span class="n m">1</span>to verify');
+    expect(html).toContain('<span class="n r">1</span>for you to settle');
     expect(html).toContain('<span class="n m">2</span>closed');
-    expect(html).toMatch(/<span class="pn mono">1<\/span>.*Point 2.*not fixed/s);
-    expect(html).toMatch(/<span class="pn mono">2<\/span>.*Point 3.*contested, reviewer disagrees/s);
-    expect(html).toMatch(/Closed in this round.*Point 1.*fixed.*Point 4.*contestation accepted/s);
-    expect(html).toContain("You may settle a contestation when you ask for the next round, by its number (2, 4)");
-    // A point closed in an earlier round is not shown again.
-    expect(html).not.toContain("Point 9");
+    expect(html).toMatch(/<h2>To settle<\/h2>.*Remark 2.*dispute refused/s);
+    expect(html).toMatch(/<h2>To fix<\/h2>.*Remark 1.*fix refused/s);
+    expect(html).toMatch(/<h2>To verify<\/h2>.*Remark 5.*fixed, to verify/s);
+    expect(html).toMatch(/<h2>Closed<\/h2>.*Remark 3.*fixed and verified.*Remark 4.*dispute accepted/s);
+    expect(html).not.toContain("round");
   });
 
-  it("counts verify's open points apart from the points to fix, as lr show does", () => {
+  it("counts verify's open remarks apart from the remarks to fix, as lr show does", () => {
     const e = evaluation([{ score: 4, title: "Bad" }], {
       agents: [
-        { id: "a0", runner: "claude", model: null, criteria: ["verify"], status: "done", result: { summary: [{ criterion: "verify", score: 6, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Missing." }] } },
+        { id: "a0", runner: "claude", model: null, criteria: ["verify"], asked: [], status: "done", submittedAt: "2026-12-07T08:00:00.000Z", result: { summary: [{ criterion: "verify", score: 6, summary: "x" }], findings: [], context: [{ item: "coverage:intent", criterion: "verify", score: 6, note: "Missing." }] } },
         evaluation([{ score: 4, title: "Bad" }]).agents[0]!,
       ],
     } as never);
     const html = review(e);
     expect(html).toContain('<span class="n r">1</span>to fix');
     expect(html).toMatch(/<h2>Verify<\/h2>.*coverage:intent/s);
-    // A closed verify point is listed among the closed ones, not in verify's card.
-    const closed: RoundPoint = { id: "coverage:intent", criterion: "verify", score: 6, title: "Covered now", detail: "", fix: "", locations: [], number: 1, previous: 1, minimum: 10, status: "fixed", open: false };
+    // A closed verify remark is listed among the closed ones, not in verify's card.
+    const closed = remark({ criterion: "verify", item: "coverage:intent", score: 6, title: "Covered now", locations: [], minimum: 10, state: "verified" });
     const shown = reviewHTML(e, [closed]);
     expect(shown).not.toContain("<h2>Verify</h2>");
-    expect(shown).toMatch(/<h2>Closed in this round<\/h2>.*Covered now/s);
+    expect(shown).toMatch(/<h2>Closed<\/h2>.*Covered now/s);
   });
 
-  it("puts no dot on the Review tab for verify's points alone", () => {
-    const verify: RoundPoint = { id: "coverage:intent", criterion: "verify", score: 6, title: "Missing", detail: "", fix: "", locations: [], number: 1, previous: null, minimum: 10, status: "new", open: true };
+  it("puts no dot on the Review tab for verify's remarks alone", () => {
+    const verify = remark({ criterion: "verify", item: "coverage:intent", score: 6, title: "Missing", locations: [], minimum: 10 });
     const e = evaluation([{ score: 9, title: "Fine" }]);
-    const data = (points: RoundPoint[]) => ({ project: "p", writtenAt: "", view: { evaluation: e, files: [], commits: [], earlier: [], points } }) as unknown as PageData;
+    const data = (remarks: Remark[]) => ({ project: "p", writtenAt: "", view: { evaluation: e, files: [], commits: [], remarks } }) as unknown as PageData;
     expect(pageHead(data([verify]), "review")).not.toContain('class="dot"');
-    expect(pageHead(data(roundPoints(evaluation([{ score: 2, title: "Bad" }]))!), "review")).toContain('class="dot"');
+    const bad = evaluation([{ score: 2, title: "Bad" }]);
+    expect(pageHead(data(deriveRemarks(bad, passEvents(bad))), "review")).toContain('class="dot"');
   });
 
   it("groups identical reviewers in one line", () => {
     const one = evaluation([]).agents[0]!;
     const e = { agents: [one, { ...one, id: "a2" }, { ...one, id: "a3", runner: "codex", model: null, effort: "high", status: "waiting" } as Agent] } as Evaluation;
-    expect(agentsLine(e)).toBe("3 agents · 2 × Claude Code · opus · reasoning low, 1 × Codex · reasoning high · 1 still at work");
-    expect(agentsLine({ agents: [one] } as Evaluation)).toBe("1 agent · Claude Code · opus · reasoning low");
+    expect(agentsLine(e)).toBe("3 passes · 2 × Claude Code · opus · reasoning low, 1 × Codex · reasoning high · 1 still at work");
+    expect(agentsLine({ agents: [one] } as Evaluation)).toBe("1 pass · Claude Code · opus · reasoning low");
   });
 });
 
@@ -152,7 +177,7 @@ describe("the Analysis tab", () => {
           agents: result ? [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "done", result }] : [],
           ...over,
         },
-        files: [], commits: [], earlier: [],
+        files: [], commits: [], remarks: [],
       },
     }) as unknown as PageData;
   const judged: AgentResult = {
@@ -185,9 +210,6 @@ describe("the Analysis tab", () => {
     expect(html).toContain('<span class="lk">Why</span><div>Readers write to support instead.</div>');
     expect(html).toContain('<span class="lk">Context</span><div>About 300 comments a week.</div>');
     expect(html).toContain("Verify · not run yet");
-    const working = page(null, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "running" }] });
-    expect(analysisHTML(working, new Map())).toContain("Verify · at work");
-    expect(analysisHTML(working, new Map())).not.toContain("Verify · not run yet");
     // A decision that departs from the intent is marked; the others are not.
     expect(html).toMatch(/data-item="decision:order">\s*<summary><b>Comments are listed oldest first<\/b><span class="tag warn">departs from the intent<\/span><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
     expect(html).toMatch(/<b>Comments go in the existing database<\/b><\/summary>/);
@@ -249,21 +271,25 @@ describe("the Analysis tab", () => {
     }
   });
 
-  it("shows the owner's open contestations of verify's points, each linking to its point's page", () => {
-    const point = { id: "coverage:intent", evaluation: 2, criterion: "verify", score: 7, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", fix: "", locations: [] };
-    const contested: RoundPoint = {
-      ...point, number: 4, previous: 2, minimum: 10, status: "contested, reviewer disagrees", open: true,
-      response: { finding: point.id, status: "disputed", text: "The limit is the column's.", point, reason: "finding", locations: [] },
-      verdicts: [{ agent: "a1", verdict: "disagree", note: "Nothing says so." }],
-    };
+  it("shows the owner's open disputes of verify's remarks, each linking to its remark's page", () => {
+    const over = { number: 4, criterion: "verify", item: "coverage:intent", score: 7, minimum: 10, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", locations: [] };
+    const owner = step("owner", "answered_disputed", "disputed", "The limit is the column's.");
+    const contested = remark({ ...over, state: "dispute_refused" }, [owner, step("a1", "disagree", "dispute_refused", "Nothing says so.")]);
     const data = page(judged);
-    const html = analysisHTML({ ...data, view: { ...data.view, points: [contested] } }, new Map());
-    expect(html).toMatch(/Contested by the owner.*<a class="pill k-warn" href="findings\/4\.html">Point 4<\/a>.*The limit is the column&#39;s\..*Verify disagrees.*Nothing says so\./s);
-    expect(analysisHTML(data, new Map())).not.toContain("Contested by the owner");
-    // A plain fix, and a contestation closed in the round, are no open contestations.
-    const fixed: RoundPoint = { ...contested, status: "not fixed", response: { ...contested.response!, status: "fixed" } };
-    const closed: RoundPoint = { ...contested, status: "contestation accepted", open: false };
-    expect(analysisHTML({ ...data, view: { ...data.view, points: [fixed, closed] } }, new Map())).not.toContain("Contested by the owner");
+    const html = analysisHTML({ ...data, view: { ...data.view, remarks: [contested] } }, new Map());
+    expect(html).toMatch(/Disputed by the owner.*<a class="pill k-warn" href="findings\/4\.html">Remark 4<\/a>.*The limit is the column&#39;s\..*Verify disagrees.*Nothing says so\./s);
+    expect(analysisHTML(data, new Map())).not.toContain("Disputed by the owner");
+    // A fix, and a dispute accepted, are no open disputes.
+    const fixed = remark({ ...over, state: "fix_refused" }, [step("owner", "answered_fixed", "fixed", "Done."), step("a1", "not_fixed", "fix_refused", "No.")]);
+    const closed = remark({ ...over, state: "dispute_accepted" }, [owner, step("a1", "agree", "dispute_accepted")]);
+    expect(analysisHTML({ ...data, view: { ...data.view, remarks: [fixed, closed] } }, new Map())).not.toContain("Disputed by the owner");
+    // Nor a dispute the user already refused, nor a code reviewer's dispute: the Review tab lists those.
+    const ruled = remark({ ...over, state: "dispute_refused", ruling: "refused" }, [owner, step("a1", "disagree", "dispute_refused", "No."), step("user", "ruling_refused", "dispute_refused", "Fix it.")]);
+    const code = remark({ ...over, number: 5, criterion: "bugs", item: null, state: "disputed" }, [owner]);
+    expect(analysisHTML({ ...data, view: { ...data.view, remarks: [ruled, code] } }, new Map())).not.toContain("Disputed by the owner");
+    // A dispute verify has not judged yet is shown too, with the owner's argument.
+    const pending = remark({ ...over, state: "disputed" }, [owner]);
+    expect(analysisHTML({ ...data, view: { ...data.view, remarks: [pending] } }, new Map())).toMatch(/Disputed by the owner.*href="findings\/4\.html">Remark 4<\/a>.*The limit is the column&#39;s\./s);
   });
 });
 
@@ -343,20 +369,18 @@ describe("the Split tab", () => {
   const chunk = (branch: string, after: string | null, changes: Change[], pullRequestUrl: string | null = null, sharedChangeIds: string[] = []): SplitChunk => ({
     branch, title: `Title of ${branch}`, after, pullRequestBase: after ?? "main", sha: "s", changes, sharedChangeIds, added: changes.length, removed: 0, pullRequestUrl,
   });
-  /** A point of the round on lines of a.ts. */
-  const pointOn = (score: number, start: number, end: number, open = true): RoundPoint => ({
-    number: 1, id: `p${start}`, previous: null, criterion: "bugs", score, minimum: 8, title: "A problem", detail: "", fix: "", status: open ? "new" : "fixed", open, locations: [at("a.ts", start, end)],
-  });
-  /** Two points: one on lines 1-2, one on lines 20-21. */
+  /** A remark on lines of a.ts, open or closed. */
+  const pointOn = (score: number, start: number, end: number, open = true): Remark => remark({ score, state: open ? "new" : "verified", locations: [at("a.ts", start, end)] });
+  /** Two remarks: one on lines 1-2, one on lines 20-21. */
   const scoredBy = (first: number, second: number) => [pointOn(first, 1, 2), pointOn(second, 20, 21)];
-  const page = (split: Split | null, points: RoundPoint[] | null = null, agents: Agent[] = []): PageData => {
+  const page = (split: Split | null, remarks: Remark[] = [], agents: Agent[] = []): PageData => {
     const evaluation: Evaluation = {
-      id: 3, base: "main", head: "f", baseSha: "b".repeat(40), headSha: "h".repeat(40), intent: "", createdAt: new Date().toISOString(), createdBy: "me",
+      id: 3, base: "main", head: "f", baseSha: "b".repeat(40), headSha: "h".repeat(40), intent: "", createdAt: new Date().toISOString(), createdBy: "me", updatedAt: "", analysis: 1,
       criteria: DEFAULT_CRITERIA, manifest: null, agents,
     };
     return {
       project: "p", writtenAt: "", split,
-      view: { evaluation, files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 4, deletions: 0, skipped: null }], commits: [], earlier: [], points },
+      view: { evaluation, files: [{ path: "a.ts", oldPath: "a.ts", status: "modified", additions: 4, deletions: 0, skipped: null }], commits: [], remarks },
     };
   };
   const split: Split = {
@@ -395,12 +419,12 @@ describe("the Split tab", () => {
   });
 
   it("reads a point's lines at this evaluation's commits, and a deleted file's points at the base", () => {
-    const cardOf = (points: RoundPoint[], changes: Change[]) => {
+    const cardOf = (points: Remark[], changes: Change[]) => {
       const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, changes)] }, points));
-      return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
+      return /class="sc "[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
     };
-    // An earlier round's lines are at an older commit: they cannot be mapped to this head, so the
-    // point counts for every change of its file, and for none of another file.
+    // An earlier pass's lines are at an older commit: they cannot be mapped to this head, so the
+    // remark counts for every change of its file, and for none of another file.
     const old = { ...pointOn(2, 1, 2), locations: [{ ...at("a.ts", 1, 2), commit: "o".repeat(40) }] };
     expect(cardOf([old], [change("C1", "a.ts", 40, 41)])).toBe("2");
     expect(cardOf([old], [change("C1", "b.ts", 1, 2)])).toBeNull();
@@ -418,21 +442,21 @@ describe("the Split tab", () => {
     const removed = { ...pointOn(5, 2, 2), locations: [{ ...at("a.ts", 2, 2), side: "base" as const, commit: "b".repeat(40) }] };
     const data = page({ ...split, chunks: [chunk("split/one", null, [change("C1", "b.ts", 1, 3, { start: 1, end: 3 })])] }, [removed]);
     const renamed = { ...data, view: { ...data.view, files: [{ path: "b.ts", oldPath: "a.ts", status: "renamed", additions: 1, deletions: 1, skipped: null }] } } as PageData;
-    expect(/class="sc +tip"[^>]*>(\d+)</.exec(splitHTML(renamed))?.[1]).toBe("5");
-    expect(/class="sc +tip"[^>]*>(\d+)</.exec(splitHTML(data))?.[1]).toBeUndefined();
+    expect(/class="sc "[^>]*>(\d+)</.exec(splitHTML(renamed))?.[1]).toBe("5");
+    expect(/class="sc "[^>]*>(\d+)</.exec(splitHTML(data))?.[1]).toBeUndefined();
   });
 
   it("counts a point by where the owner answered it and where a reviewer says it still fails, at this head", () => {
-    const cardOf = (points: RoundPoint[]) => {
+    const cardOf = (points: Remark[]) => {
       const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 30, 31)])] }, points));
-      return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
+      return /class="sc "[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
     };
     // Its code at an older commit is in a file the head renamed: alone, it touches no change here.
     const earlier = { ...pointOn(4, 1, 2), locations: [{ ...at("old.ts", 1, 2), commit: "o".repeat(40) }] };
     expect(cardOf([earlier])).toBeNull();
-    const answered = { ...earlier, response: { finding: earlier.id, status: "other_fix" as const, text: "Moved.", point: { ...earlier, evaluation: 1 }, reason: "finding" as const, locations: [{ ...at("a.ts", 30, 30), role: "change" as const }] } };
+    const answered = { ...earlier, history: [...earlier.history, step("owner", "answered_fixed", "fixed", "Moved.", [{ ...at("a.ts", 30, 30), role: "change" as const }])] };
     expect(cardOf([answered])).toBe("4");
-    const refused = { ...earlier, verdicts: [{ agent: "a1", verdict: "not_fixed" as const, note: "Still here.", locations: [at("a.ts", 31, 31)] }] };
+    const refused = { ...earlier, history: [...earlier.history, step("a1", "not_fixed", "fix_refused", "Still here.", [at("a.ts", 31, 31)])] };
     expect(cardOf([refused])).toBe("4");
   });
 
@@ -446,7 +470,7 @@ describe("the Split tab", () => {
   it("counts a point touching either end of a change in the chunk's score", () => {
     const worstOf = (start: number, end: number) => {
       const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", start, end)])] }, scoredBy(9, 3)));
-      return /class="sc +tip"[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
+      return /class="sc "[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
     };
     expect(worstOf(21, 30)).toBe("3");
     expect(worstOf(3, 20)).toBe("3");
@@ -454,33 +478,40 @@ describe("the Split tab", () => {
     expect(worstOf(3, 19)).toBeNull();
   });
 
-  it("scores 10 a chunk no open point touches once the reviewers have handed in, and nothing before", () => {
-    const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null } as unknown as Agent;
+  it("scores 10 a chunk no open remark touches once a reviewer has handed in on this head, says so in words, and marks a score provisional while reviewers work", () => {
+    const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null, headSha: "h".repeat(40) } as unknown as Agent;
     const head = (html: string) => html.slice(0, html.indexOf("Title of split/one"));
     const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
-    expect(head(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toMatch(/title="No open point shows its code">10</);
-    expect(head(splitHTML(page(one, null, [reviewer])))).toMatch(/title="Not reviewed yet">–</);
+    expect(head(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toMatch(/>10<\/span><span class="mut">no open remark on its code</);
+    expect(head(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toMatch(/>–<\/span><span class="tag warn">reviewers at work</);
+    expect(head(splitHTML(page(one, [], [])))).toMatch(/>–<\/span><span class="mut">not reviewed on this head</);
+    // A pass on an earlier head says nothing of this one.
+    expect(head(splitHTML(page(one, [], [{ ...reviewer, headSha: "o".repeat(40) }])))).toMatch(/>–<\/span><span class="mut">not reviewed on this head</);
+    // A reviewer still at work keeps a clean chunk from 10, and makes a score provisional, in words.
+    expect(head(splitHTML(page(one, [], [reviewer, { ...reviewer, id: "a2", status: "waiting" }])))).toMatch(/>–<\/span><span class="tag warn">reviewers at work</);
+    const busy = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, scoredBy(4, 3), [{ ...reviewer, status: "waiting" }]));
+    expect(head(busy)).toMatch(/>4<\/span><span class="tag warn">provisional: reviewers at work</);
   });
 
-  it("leaves out of a chunk's score the points closed in the round", () => {
+  it("leaves out of a chunk's score the closed remarks", () => {
     const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, [pointOn(2, 1, 2, false), pointOn(9, 2, 2)]));
-    expect(html.slice(0, html.indexOf("Title of split/one"))).toMatch(/class="sc +tip"[^>]*>9</);
+    expect(html.slice(0, html.indexOf("Title of split/one"))).toMatch(/class="sc "[^>]*>9</);
   });
 
   it("scores a chunk with the worst score of the points on its changes", () => {
     const html = splitHTML(page(split, scoredBy(9, 4)));
     const card = html.slice(html.indexOf("Title of split/one") - 300, html.indexOf("Title of split/one"));
-    expect(card).toMatch(/class="sc +tip"[^>]*>4</);
+    expect(card).toMatch(/class="sc "[^>]*>4</);
   });
 
   it("leaves out of a chunk's score the points on lines of the same file it does not hold, and gives a whole-file change all of them", () => {
     const cardOf = (html: string, title: string) => html.slice(html.indexOf(title) - 300, html.indexOf(title));
     const hunkOnly: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] };
-    expect(cardOf(splitHTML(page(hunkOnly, scoredBy(9, 3))), "Title of split/one")).toMatch(/class="sc +tip"[^>]*>9</);
+    expect(cardOf(splitHTML(page(hunkOnly, scoredBy(9, 3))), "Title of split/one")).toMatch(/class="sc "[^>]*>9</);
     const wholeFile: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "mode" };
     const whole: Split = { ...split, chunks: [chunk("split/one", null, [wholeFile])] };
     const html = splitHTML(page(whole, scoredBy(9, 3)));
-    expect(cardOf(html, "Title of split/one")).toMatch(/class="sc +tip"[^>]*>3</);
+    expect(cardOf(html, "Title of split/one")).toMatch(/class="sc "[^>]*>3</);
     expect(html).toContain("whole file, mode");
   });
 
@@ -553,21 +584,16 @@ describe("the Split tab", () => {
       vi.unstubAllGlobals();
     }
   });
+});
 
-  it("opens Analysis from its address once a review has run and the page opens on Review", () => {
-    const app = { innerHTML: "", onclick: null, onchange: null } as unknown as HTMLElement;
-    vi.stubGlobal("document", { title: "" });
-    vi.stubGlobal("window", { scrollTo: () => {} });
-    try {
-      const reviewer: Agent = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", submittedAt: "", result: { summary: [{ criterion: "bugs", score: 10, summary: "" }], findings: [], context: [] } } as unknown as Agent;
-      const reviewed = page(null, [], [reviewer]);
-      expect(parseRoute("#analysis")).toEqual({ page: "analysis" });
-      showRoute(app, reviewed, "");
-      expect(app.innerHTML).toContain('<a href="#review" class="on"');
-      showRoute(app, reviewed, "#analysis");
-      expect(app.innerHTML).toContain('<a href="#analysis" class="on" aria-current="page">Analysis</a>');
-    } finally {
-      vi.unstubAllGlobals();
-    }
+describe("a remark's page", () => {
+  it("shows in its history the code of each step: where the owner fixed it, and where its reviewer says it still is", () => {
+    const code = (text: string, n: number): Extract => ({ ...at("a.ts", n), lines: [{ t: " ", o: n, n, text }] });
+    const r = remark({ state: "fix_refused" }, [
+      step("owner", "answered_fixed", "fixed", "Fixed.", [{ ...code("return x * 3;", 4), role: "change" }]),
+      step("a2", "not_fixed", "fix_refused", "Still wrong.", [code("return x * 2;", 9)]),
+    ]);
+    const html = remarkPageHTML(r, { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    expect(html).toMatch(/the owner says it is fixed.*The fix.*return x \* 3;.*fix refused.*return x \* 2;/s);
   });
 });

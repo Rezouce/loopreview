@@ -1,29 +1,27 @@
 // The Analysis tab: the owner's manifest with verify's verdicts and what it saw running the
 // evidence. It is the first tab until the detailed review has run.
 
-import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
+import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { VERIFY } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
-import { pointHref } from "../src/core/point-page.ts";
-import { verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, shownVerify } from "../src/core/scores.ts";
-import { isContestation } from "../src/core/rounds.ts";
+import { remarkHref } from "../src/core/remark-page.ts";
+import { VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
+import { lastResponse, waitingFor } from "../src/core/remarks.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { critName, flash } from "./util.ts";
 
-type Shown = ReturnType<typeof shownVerify>;
-
-/** Verify's verdict: not run, at work, or its score with its reason on hover, and the earlier round it comes from when this one ran none. */
-function verdict({ e, from }: Shown): string {
-  if (!e.criteria.some((c) => c.id === VERIFY)) return "";
-  const status = verifyStatus(e);
-  if (status !== "done") return `<span class="st claimed">Verify · ${status === "none" ? "not run yet" : "at work"}</span>`;
+/** Verify's verdict on the latest analysis and commits: not run, at work, or its latest pass's score with its reason on hover. */
+function verdict(all: Evaluation): string {
+  if (!all.criteria.some((c) => c.id === VERIFY)) return "";
+  const status = verifyStatus(all);
+  if (status !== "done") return `<span class="st claimed">Verify · ${VERIFY_WAITING[status]}</span>`;
+  const e = latest(all);
   const score = overall(e)[VERIFY] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(VERIFY) ? (a.result?.summary.filter((s) => s.criterion === VERIFY) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
-  const earlier = from ? `<span class="mut">from #${from}, an earlier round: this one has not run verify</span>` : "";
-  return `<span class="jobv"><span class="mut">Verify</span>${badge(score, "", why || undefined)}${earlier}</span>`;
+  return `<span class="jobv"><span class="mut">Verify</span>${badge(score, "", why || undefined)}</span>`;
 }
 
 const row = (label: string, text: string) => `<div class="crow"><span class="lk">${label}</span><div>${lines(text)}</div></div>`;
@@ -39,7 +37,7 @@ function lowNote(v: ManifestView, key: string): string {
 }
 
 /** The intent: the request as it was made, why the change exists, its context; and whether the criteria cover it. The intent alone for an evaluation without a manifest. */
-function intentCard(data: PageData, v: ManifestView, shown: Shown): string {
+function intentCard(data: PageData, v: ManifestView): string {
   const e = data.view.evaluation;
   const intent = e.manifest?.intent;
   const text = intent?.request || e.intent;
@@ -47,7 +45,7 @@ function intentCard(data: PageData, v: ManifestView, shown: Shown): string {
   const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = lowestScore(coverage) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
-  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(shown)}</div>
+  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(e)}</div>
     ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
@@ -91,9 +89,9 @@ function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
 }
 
 /** The decisions: each choice with why, those that depart from the intent marked; verify scores whether each holds. */
-function decisionsCard(m: Manifest, v: ManifestView, shown: Shown): string {
+function decisionsCard(m: Manifest, v: ManifestView, shown: Evaluation): string {
   // A departure that rests on an agreement verify could not check waits for the user: it is not scored.
-  const toConfirm = unconfirmed(shown.e);
+  const toConfirm = unconfirmed(shown);
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
@@ -122,32 +120,33 @@ function evidenceCard(m: Manifest, v: ManifestView, s: RunState): string {
   return `<section class="card"><div class="sect">Evidence</div><div class="proofs">${m.evidence.map((x) => evidenceHTML(m, x, v, s)).join("")}</div></section>`;
 }
 
-const VERDICT: Record<string, string> = { fixed: "fix accepted", not_fixed: "not fixed", agree: "agrees", disagree: "disagrees" };
-
-/** The owner's contestations of verify's points still open: the owner's reason and verify's answer, each by its point's number. */
+/** The owner's disputes of verify's remarks that wait for verify or for the user: the owner's reason and verify's answer, each by its remark's number. */
 function contestedCard(data: PageData): string {
-  const list = (data.view.points ?? []).filter((p) => p.criterion === VERIFY && p.open && isContestation(p));
+  const list = data.view.remarks.filter((r) => r.criterion === VERIFY && (r.state === "disputed" || waitingFor(r) === "user"));
   if (!list.length) return "";
-  const contest = (p: (typeof list)[number]) => {
-    const vs = p.verdicts ?? [];
-    const answer = vs.length ? vs.map((x) => `<div class="crow"><span class="lk">Verify ${VERDICT[x.verdict]}</span><div>${rich(x.note)}</div></div>`).join("") : `<div class="crow"><span class="lk">Verify</span><div class="mut">not checked yet</div></div>`;
-    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${pointHref(p.number)}">Point ${p.number}</a><b>${rich(p.title)}</b></div>
-      ${row("Point", p.detail)}
-      ${row("The owner", p.response!.text)}${answer}</div>`;
+  const contest = (r: (typeof list)[number]) => {
+    const said = lastResponse(r);
+    const refused = r.state === "dispute_refused" ? r.history.findLast((h) => h.action === "disagree") : undefined;
+    const answer = refused
+      ? `<div class="crow"><span class="lk">Verify disagrees</span><div>${rich(refused.text)}</div></div>`
+      : `<div class="crow"><span class="lk">Verify</span><div class="mut">not checked yet</div></div>`;
+    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${remarkHref(r.number)}">Remark ${r.number}</a><b>${rich(r.title)}</b></div>
+      ${row("Remark", r.detail)}
+      ${said ? row("The owner", said.text) : ""}${answer}</div>`;
   };
-  return `<section class="card"><div class="sect">Contested by the owner</div>${list.map(contest).join("")}
-    <p class="mut hint">Verify did not agree: the owner answers again in the next round, unless you settle it when you ask for it: refuse it (the owner fixes it) or accept it.</p></section>`;
+  return `<section class="card"><div class="sect">Disputed by the owner</div>${list.map(contest).join("")}
+    <p class="mut hint">A dispute verify refuses waits for you: accept it (the remark is closed) or refuse it (the owner fixes it), by its number.</p></section>`;
 }
 
 export function analysisHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
-  const shown = shownVerify(e);
-  const v: ManifestView = { notes: contextNotes(shown.e), open, fileUrl: fileUrl(data) };
-  const status = verifyStatus(shown.e);
-  const s: RunState = { runs: verifyRuns(shown.e), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
+  const shown = latest(e);
+  const v: ManifestView = { notes: contextNotes(shown), open, fileUrl: fileUrl(data) };
+  const status = verifyStatus(e);
+  const s: RunState = { runs: verifyRuns(shown), waiting: status === "done" ? "not run" : VERIFY_WAITING[status] };
   return `${pageHead(data, "analysis")}<main class="page">
-    ${intentCard(data, v, shown)}
+    ${intentCard(data, v)}
     ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(m, v, shown) + evidenceCard(m, v, s) : ""}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}

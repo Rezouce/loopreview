@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentResult } from "../src/core/model.ts";
+import type { AgentResult, EvalEvent, Evaluation } from "../src/core/model.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { CodeSource } from "../src/core/extracts.ts";
 
@@ -48,56 +48,62 @@ export function featureRepo(): Repo {
   return r;
 }
 
-/** The responses a prompt asks the reviewer to judge, with their criterion. */
+/** The remarks a prompt asks the reviewer to judge, with their criterion. */
 export const verdictsAsked = (prompt: string) =>
-  (/^- `verdicts`: one entry per open point listed above \((.+)\)\.$/m.exec(prompt)?.[1] ?? "")
+  (/^- `verdicts`: one entry per open remark listed above \((.+?)\):/m.exec(prompt)?.[1] ?? "")
     .split(", ")
     .filter(Boolean)
     .map((x) => {
-      const [finding, criterion] = x.split(" → ");
-      return { finding: finding!, criterion: criterion! };
+      const [remark, criterion] = x.split(" → ");
+      return { remark: Number(remark), criterion: criterion! };
     });
 
 /** The evidence a prompt asks verify to run. */
 export const runsAsked = (prompt: string) =>
   (/^- `runs`: one entry per evidence item \((.+?)\):/m.exec(prompt)?.[1] ?? "").split(", ").filter((x) => x && x !== "none");
 
-/** Whether the owner disputes this point, as the prompt shows the response. */
-const disputed = (prompt: string, finding: string) => {
-  const at = prompt.indexOf(`\n- ${finding} [`, prompt.indexOf("## Your open points"));
-  return prompt.slice(at, prompt.indexOf("\n- ", at + 3)).includes("The owner disputes the problem");
+/** Where a remark stands, as the prompt shows it: "fixed, to verify", "disputed, to judge", "new"… */
+export const stateIn = (prompt: string, remark: number) => {
+  const at = prompt.indexOf(`\n- ${remark} [`, prompt.indexOf("## Your open remarks"));
+  return /\n  Where it stands: ([^:]+):/.exec(prompt.slice(at))?.[1] ?? "";
 };
 
 /** Where featureRepo's head multiplies f's argument, as a reviewer gives it. */
 export const AT_FACTOR = { path: "src/a.ts", line_start: 4, line_end: 4, side: "head", role: "problem", note: "The factor." };
 
-/** A location as an owner's response gives it: the lines of the new head where the fix is. */
+/** A location as an owner's response gives it: the lines of the head where the fix is. */
 export const FIX_AT = { path: "src/a.ts", line_start: 1, line_end: 1, note: "The fix." };
 
-/** A fake reviewer's verdict: every fix holds, every dispute is agreed with. */
-export type FakeVerdict = (finding: string, disputed: boolean) => "fixed" | "not_fixed" | "agree" | "disagree";
+/** A fake reviewer's verdict on a remark, by its number and its state as the prompt shows it. */
+export type FakeVerdict = (remark: number, state: string) => "fixed" | "not_fixed" | "agree" | "disagree" | "holds" | "gone";
 
-export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerdict = (_, d) => (d ? "agree" : "fixed")) {
+/** By default every fix holds, every dispute is agreed with, and every unanswered remark still holds. */
+export const DEFAULT_VERDICT: FakeVerdict = (_, state) => (state === "fixed, to verify" ? "fixed" : state === "disputed, to judge" ? "agree" : "holds");
+
+export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerdict = DEFAULT_VERDICT, found = true) {
+  const bugs = found && criteria.includes("bugs");
+  const verdicts = verdictsAsked(prompt).map((x) => ({ ...x, verdict: verdict(x.remark, stateIn(prompt, x.remark)) }));
+  // A remark the reviewer keeps open caps its summary, as a finding does.
+  const low = (c: string) => (c === "bugs" && bugs) || verdicts.some((v) => v.criterion === c && ["not_fixed", "disagree", "holds"].includes(v.verdict));
   return {
-    summary: criteria.map((c) => ({ criterion: c, score: c === "bugs" ? 2 : 10, summary: c === "bugs" ? `Summary of ${c}.` : "" })),
-    findings: criteria.includes("bugs") ? [{ criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
+    summary: criteria.map((c) => ({ criterion: c, score: low(c) ? 2 : 10, summary: low(c) ? `Summary of ${c}.` : "" })),
+    findings: bugs ? [{ criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
     context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
-    verdicts: verdictsAsked(prompt).map(({ finding, criterion }) => {
-      const v = verdict(finding, disputed(prompt, finding));
-      const stillAt = v === "not_fixed" && criterion !== "verify" ? { locations: [AT_FACTOR] } : {};
-      return { finding, criterion, verdict: v, note: `Judged point ${finding.split(/[.:]/).pop()}.`, ...stillAt };
+    verdicts: verdicts.map(({ remark, criterion, verdict: v }) => {
+      const stillAt = (v === "not_fixed" || v === "holds") && criterion !== "verify" ? { locations: [AT_FACTOR] } : {};
+      return { remark, criterion, verdict: v, note: `Judged the remark.`, ...stillAt };
     }),
     runs: runsAsked(prompt).map((evidence) => ({ evidence, result: "pass", output: `Ran ${evidence}.`, media: [] })),
     unconfirmed: [],
   } satisfies Record<keyof AgentResult, unknown>;
 }
 
-/** Briefs the reviewers of an evaluation and hands in a fake result for each, as subagents would. */
-export function review(evals: Evals, id: number, verdict?: FakeVerdict): { prompts: string[]; checkouts: string[] } {
+/** Briefs the passes of an evaluation still at work and hands in a fake result for each, as subagents would. */
+export function review(evals: Evals, id: number, verdict?: FakeVerdict, found = true): { prompts: string[]; checkouts: string[] } {
   const ready = evals.brief(id, (a) => `lr submit ${id} ${a}`);
   const e = evals.get(id);
   const prompts = ready.map((r) => readFileSync(r.prompt, "utf8"));
-  ready.forEach((r, i) => evals.submit(id, r.agent, JSON.stringify(fakeResult(prompts[i]!, e.agents.find((a) => a.id === r.agent)!.criteria, verdict))));
+  ready.forEach((r, i) => evals.submit(id, r.agent, JSON.stringify(fakeResult(prompts[i]!, e.agents.find((a) => a.id === r.agent)!.criteria, verdict, found))));
   return { prompts, checkouts: ready.map((r) => r.checkout) };
 }
 
@@ -115,3 +121,7 @@ export const NO_CODE: CodeSource = { commit: (side) => (side === "head" ? "b" : 
 
 /** The code of a repository's change from one commit to another, as lr reads a location's code. */
 export const repoCode = (dir: string, baseSha: string, headSha: string, checkout?: string): CodeSource => new Evals(dir).code({ baseSha, headSha }, checkout);
+
+/** The events that publish every pass that handed in, in the order of the evaluation's passes. */
+export const passEvents = (e: Pick<Evaluation, "agents">): EvalEvent[] =>
+  e.agents.filter((a) => a.status === "done").map((a, i) => ({ seq: i + 1, at: a.submittedAt ?? "", commit: a.headSha ?? "", type: "pass", agent: a.id }));

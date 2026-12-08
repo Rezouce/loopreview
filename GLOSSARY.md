@@ -6,10 +6,13 @@ with the code it is about.
 ## Language
 
 **Evaluation**:
-One run of agents on a branch compared to a base branch, at fixed commits. It has a number (`#3`)
-local to the repository. The owner prepares it; until the human has chosen its agents and they
-run, it is **waiting for its agents**.
-_Avoid_: review
+The living record of a branch compared to its base: one per branch and target branch, with a
+number (`#3`) local to the repository. It holds the owner's latest analysis (the manifest), every
+pass of the reviewers and every remark with its history, for as long as the branch lives (a
+branch made again under its name gets a new one). `lr prepare` creates it, and on the branch's
+next commits replaces its analysis when the manifest changed and keeps the rest. Until a reviewer runs, it
+is **waiting for its agents**.
+_Avoid_: review, round
 
 **Criterion**:
 One thing an evaluation checks, with a question for the agent, how to score it and the manifest
@@ -22,18 +25,17 @@ says what the change must do.
 **Minimum**:
 A criterion's score below which a finding blocks the change (`minimum` in its file, 0 to 10, 8
 when absent). At the minimum or above, a finding is minor. Its guide says what goes below it.
-With 10, every finding blocks. Rounds the owner runs on their own stop once no finding is below
-its minimum.
+With 10, every finding blocks. The passes the owner runs on their own stop once no open remark is
+below its minimum.
 
 **Verify**:
-LoopReview's own check that the change does what was asked (`lr brief --verify`), run before
-the criteria until the first detailed review, then once at the end of each series of rounds: whether the owner's acceptance criteria cover the
-intent, whether each acceptance criterion and invariant is proved by evidence that passes when it
-runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
-screenshots) as the proof that the change works. It does not judge the code. The detailed review
-(the criteria) waits until the user says it is fine.
-_Avoid_: Acceptance (its former name: it reads like a step of the review), validate (the user
-validates), intent criterion, axis, dimension, check
+LoopReview's own check, a pass like the reviewers': whether the owner's acceptance criteria cover
+the intent, whether each acceptance criterion and invariant is proved by evidence that passes when
+it runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
+screenshots) as the proof that the change works. It does not judge the code. Each of its items
+below 10 that no open remark is about becomes a remark.
+_Avoid_: intent criterion
+_Avoid_: axis, dimension, check
 
 **Intent**:
 Why the change exists, the manifest's first section: the request as it was made, the problem it
@@ -74,7 +76,7 @@ _Avoid_: constraint
 A choice or a trade-off that shaped the change, declared by the owner with why: a gap the request
 left, a technical choice, something kept as is. One that **departs** from the intent (the request
 asked otherwise) is judged like a departure: when its reason is the requester's agreement,
-verify needs its evidence (a link, their words); without it, the user confirms it.
+Verify needs its evidence (a link, their words); without it, the user confirms it.
 _Avoid_: deviation, note
 
 **Evidence**:
@@ -86,7 +88,8 @@ _Avoid_: verification, proof (the run is the proof), check
 **Agent** (or reviewer):
 A subagent the owner launches to evaluate the change on one or more criteria, with the model and
 reasoning level the user chose. It reads the prompt `lr brief` writes and hands in its result
-with `lr submit`. It is numbered in its evaluation (`a1`, `a2`…).
+with `lr submit`. Each launch is a **pass**, numbered in its evaluation (`a1`, `a2`…), on the commit the branch
+was at.
 _Avoid_: bot
 
 **Runner**:
@@ -97,14 +100,12 @@ A number from 0 (serious problem) to 10 (nothing to say). Each agent gives one o
 criterion and one per finding (0 to 9). Where several scores meet, the lowest counts.
 
 **Finding**:
-A concrete problem an agent reports, with its criterion, a score, a short title, its detail, the
-fix and its locations. Scored below its criterion's minimum, it is a point to fix, which blocks
-the change; at the minimum or above, it is minor (a nitpick the owner may leave). Its id is
-`<evaluation>.<agent>.<n>` (`4.a2.3`): it links the rounds, the user does not type it.
-_Avoid_: issue, comment, remark
+A concrete problem a reviewer reports in a pass, with its criterion, a score, a short title, its
+detail, the fix and its locations. Each finding becomes a remark.
+_Avoid_: issue, comment
 
 **Location**:
-Lines of a file a finding, a refused fix or an owner's response is about: a path, a line range,
+Lines of a file a finding, a reviewer's verdict or an owner's response is about: a path, a line range,
 a side (`head`, or `base` for code the change removed), a role (`problem`: where the defect is;
 `context`: code needed to understand it; `change`: a place outside the diff that must change
 too) and a note on why it is shown. It may be outside the diff only when the change makes that
@@ -113,46 +114,50 @@ the commit of its side and stores it with the evaluation (an **extract**), the l
 adds or removes marked, so that the page stays right once the branch moves.
 _Avoid_: place, part
 
-**Round**:
-One evaluation of the branch in a sequence. Each next round answers every point the previous one
-left before the reviewers run again. The owner runs verify's rounds on its own until it
-scores 10; the rounds of the detailed review wait for the user to ask, run the reviewers without
-verify, and verify runs once when their series ends.
+**Pass**:
+One run of a reviewer (or of verify) on the branch at one commit, on its criteria. It raises
+new remarks and gives a verdict on each open remark of its criteria that waits for it. Passes run
+whenever the owner launches them, even while remarks are unanswered; two passes on one criterion
+cannot be at work at once.
+_Avoid_: round
 
 **Analysis**:
-The manifest as the page shows it, on its **Analysis** tab: what was asked and how to see it is
-done, with verify's verdicts. Also what the user asks for instead of a review when the owner must
-not touch the branch (one they only read): verify runs once, and the owner fixes nothing until
-the user asks for a round.
+What `lr prepare` stores of the owner's manifest, checked, with the criteria the reviewers may
+score: an evaluation keeps each one, and a pass is judged against the one it was given. The page
+shows the latest on its **Analysis** tab: what was asked and how to see it is done, with verify's
+verdicts.
 
-**Point**:
-What a round's list holds once its last reviewer has handed in: a finding, a verify item
-below 10, or an earlier point the owner answered in this round. Each has a plain **number**, its
-index in the list: the points of the agents that handed in first come first (verify's before
-the first detailed review, the reviewers' when verify runs after them); in each, the open points
-first (the reviewers' to fix before their minor ones), lowest score first, then those closed in
-this round.
-The user names points by number; lr keeps the finding's id to link the rounds, and a point's page
-says what number it had in the previous round. Its **status**: `new`, `not fixed`, `fixed, not
-checked` (no reviewer judged the fix yet: it closes only once one confirms it), `contested` (with
-whether the reviewer agrees) while open; `fixed`, `contestation accepted` or `accepted by
-the user` once closed in this round.
+**Read-only check**:
+What the user asks for instead of a review when the owner must not touch the branch (one they
+only read, "analyse ma branche"): verify runs once, and the owner fixes nothing until the user asks.
+_Avoid_: analysis (that is what lr prepare stores)
+
+**Remark**:
+A problem an evaluation keeps: a finding, or a verify item below 10. It has a plain
+**number** in its evaluation, given when it is raised and kept for good; the user names remarks by
+number. Scored below its criterion's minimum, it is to fix and blocks the change; at the minimum or
+above, it is minor (a nitpick the owner may leave). It has one of seven **states**, and keeps the
+history of every change of state (who, on which commit, with what text and locations):
+- `new`: raised by a pass, waiting for the owner.
+- `fixed, to verify`: the owner says it is fixed; a reviewer of its criterion judges it.
+- `fixed and verified`: a reviewer confirmed the fix, or found the problem gone. Closed.
+- `fix refused`: the reviewer says the problem is still there; the owner answers again.
+- `disputed, to judge`: the owner says the remark is wrong; a reviewer judges the dispute.
+- `dispute accepted`: the reviewer, or the user, agreed with the dispute. Closed.
+- `dispute refused`: the reviewer disagreed; it waits for the user's ruling.
+_Avoid_: point, issue, comment
 
 **Response**:
-The owner's answer to a point the previous round left: `fixed` (with the commit and how it was
-verified), `other_fix` (the problem holds but the proposed fix does not: fixed another way) or
-`disputed` (the problem does not hold, with the reason), with locations at the new head: where
-the fix is (required for a fix of a finding), or the code that backs a dispute. A reviewer of the
-point's criterion gives it a verdict: fixed or not_fixed, agree or disagree.
+The owner's answer to an open remark, recorded with `lr respond`: `fixed` (how and where, with
+locations at the head: required for a remark in the code) or `disputed` (why the remark is wrong,
+with the code that backs it). lr refuses an answer to a remark that does not exist or is closed.
+A later pass of the remark's criterion gives it a verdict: fixed or not_fixed, agree or disagree;
+on a remark nobody answered, holds or gone.
 
-**Contestation**:
-A response that disputes the problem or the proposed fix (`disputed` or `other_fix`): contested
-is a status of its point, which keeps its number. The reviewers agree with the dispute or accept
-the other fix, and it is closed for good; or they do not, or no reviewer judged it, and the owner
-answers again in the next round. The user may
-settle one by its number when asking for the next round: refused, the owner fixes the point;
-accepted, it is closed.
-_Avoid_: objection, appeal, C1
+**Ruling**:
+The user's decision on a refused dispute, recorded with `lr settle`: accepted, the remark is
+closed; refused, it stays open and the owner fixes it (no new dispute).
+_Avoid_: contestation, objection, appeal
 
 **Split**:
 The last step, when the user asks for the pull request: the branch's changes are grouped into
@@ -168,10 +173,11 @@ _Avoid_: slice, sub-PR
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
 **Analysis** (what was asked, where the change departs from it, and whether it works),
-**Review** (the round's points, each row linking to the point's page), plus **Split** once the
-head is split. Next to it, one static page per point (`findings/<n>.html`): its number, score,
-criterion, title and status, the problem, the fix, its extracts, and for an earlier point the
-owner's answer with its code and the reviewers' verdicts; Previous and Next links, and a link back,
-all relative with no anchor, so that it opens from a `file:///` link. lr rewrites `findings/`
-whole each time.
+**Review** (every remark of the branch, grouped by state, each row linking to the remark's page),
+plus **Split** once the head is split. Next to it, one static page per remark
+(`findings/<n>.html`): its number, score, criterion, title and state, the problem, the fix, its
+extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
+user's ruling); Previous and Next links, and a link back,
+all relative with no anchor, so that it opens from a `file:///` link. lr writes a remark's page
+again only when it changed, and never removes one: a remark never goes away.
 _Avoid_: Code tab, lens

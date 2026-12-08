@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { userInfo } from "node:os";
+import { randomUUID } from "node:crypto";
 
 export class GitError extends Error {
   constructor(
@@ -153,6 +154,35 @@ export function localBranchOf(cwd: string, base: string): string | null {
   const name = ref.slice("refs/remotes/".length);
   const remote = (tryGit(cwd, ["remote"]) ?? "").split(/\r?\n/).find((r) => r && name.startsWith(`${r}/`));
   return remote ? name.slice(remote.length + 1) : null;
+}
+
+/**
+ * The target a base name stands for, however it is spelled: main, refs/heads/main and origin/main
+ * are the local branch main; a local branch named origin/x stays its own. A tag or a commit stands
+ * for itself.
+ */
+export const targetName = (cwd: string, base: string): string => localBranchOf(cwd, base.trim()) ?? base.trim();
+
+/** The git config key of a local branch's mark: git removes it with the branch, and moves it when the branch is renamed. */
+const markKey = (branch: string) => `branch.${branch}.loopreview`;
+
+/** The mark lr gave a local branch the first time it prepared it; null for a branch it has not marked. */
+export function branchMark(cwd: string, branch: string): string | null {
+  return (tryGit(cwd, ["config", "--get-all", markKey(branch)]) ?? "").split(/\r?\n/).find(Boolean) ?? null;
+}
+
+/**
+ * The branch's mark, given now when it has none. Of two lr prepare marking it at once, both add
+ * theirs and both take the first: one mark.
+ */
+export function markBranch(cwd: string, branch: string): string {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const mark = branchMark(cwd, branch);
+    if (mark) return mark;
+    // Fails while another git command holds the config's lock: the next attempt reads or adds again.
+    tryGit(cwd, ["config", "--add", markKey(branch), randomUUID()]);
+  }
+  throw new Error(`Could not write the git config of branch ${branch}.`);
 }
 
 export function symbolicTarget(cwd: string, ref: string): string | null {
