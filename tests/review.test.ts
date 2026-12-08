@@ -216,7 +216,7 @@ describe("lr review, what it reviews and how", () => {
     // The pull request again, unchanged: its branch is no branch of the user's, and stays read-only.
     await submit(1, "a1", fakeResult(promptOf(fetched.out), ["bugs"]));
     expect(promptOf((await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7")).out)).toContain("Do not run the branch's code");
-    // So does a pass lr brief adds on its evaluation, and lr review run on its branch.
+    // So does a pass lr brief adds on its evaluation.
     const briefed = await lr("brief", "1", "--other-branch", "--agent", "claude=security");
     expect(promptOf(briefed.out)).toContain("Do not run the branch's code");
     // On the user's own branch, the reviewer may run the code.
