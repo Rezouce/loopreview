@@ -591,6 +591,9 @@ export const isClosed = (s: RemarkState) => CLOSED_STATES.includes(s);
 /** Whether a remark is still open: its state says so. */
 export const isOpen = (r: { state: RemarkState }) => !isClosed(r.state);
 
+/** Whether the branch has an analysis: a page lr split made alone has none until one is written. */
+export const hasAnalysis = <T extends Pick<EvaluationSpec, "manifest">>(e: T): e is T & { manifest: Manifest } => !!e.manifest;
+
 /** How the owner answers a remark: it is fixed, or it is wrong. */
 export const RESPONSE_KINDS = ["fixed", "disputed"] as const;
 export type ResponseKind = (typeof RESPONSE_KINDS)[number];

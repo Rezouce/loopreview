@@ -1,9 +1,10 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import { isOpen, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
+import { isOpen, VERIFY, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
-import { badge, esc } from "../src/core/html.ts";
-import { MAX_SCORE, reviewers } from "../src/core/scores.ts";
+import { esc } from "../src/core/html.ts";
+import { remarkHref } from "../src/core/remark-page.ts";
+import { reviewers } from "../src/core/scores.ts";
 import { plural } from "./util.ts";
 
 /** The code a remark names: where it was raised, where the owner answered it, and where a reviewer says it still fails. */
@@ -45,37 +46,48 @@ function pullRequestAddressHTML(url: string | null): string {
 interface ChunkView {
   chunk: SplitChunk;
   depth: number;
-  worst: number | null;
-  /** Whether no open remark shows its code, once a reviewer handed in on this head and none is at work. */
-  clean: boolean;
-  /** Whether a reviewer is still at work: the score may change. */
+  /** The open remarks that show its code, by number; null when the branch has no remark and no reviewer handed in. */
+  open: Remark[] | null;
+  /** Whether a reviewer handed in on this head and none is at work: a chunk with no open remark is then clean. */
+  reviewedHere: boolean;
+  /** Whether a reviewer is still at work: more remarks may come. */
   atWork: boolean;
   after: SplitChunk | undefined;
 }
 
-/** A chunk with the worst score of the open remarks that show its code. */
+/** A chunk with the open remarks that show its code, once the branch has remarks or a reviewer handed in. */
 function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Remark[], e: Evaluation, headName: (path: string) => string): ChunkView {
-  const scores = remarks.filter((p) => isOpen(p) && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
-  // Once a reviewer has handed in on this head and none is at work, a chunk no open remark touches is clean: 10.
+  // Verify's remarks are about the request, not the code: only a reviewer's say the code was looked at.
+  const codeRemarks = remarks.filter((r) => r.criterion !== VERIFY);
+  const reviewed = codeRemarks.length > 0 || reviewers(e).some((a) => a.status === "done");
+  const open = reviewed ? codeRemarks.filter((p) => isOpen(p) && chunk.changes.some((c) => touches(e, p, c, headName))).sort((a, b) => a.number - b.number) : null;
   const atWork = reviewers(e).some((a) => a.status === "waiting");
-  const clean = !scores.length && !atWork && reviewers(e).some((a) => a.status === "done" && a.headSha === e.headSha);
-  return { chunk, depth, clean, atWork, worst: scores.length ? Math.min(...scores) : clean ? MAX_SCORE : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
+  const reviewedHere = !atWork && reviewers(e).some((a) => a.status === "done" && a.headSha === e.headSha);
+  return { chunk, depth, open, reviewedHere, atWork, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
 }
 
-/** What a chunk's score stands for, in words next to it: a score is provisional while reviewers are at work. */
-function chunkStatus({ worst, clean, atWork }: ChunkView): string {
-  if (clean) return "no open remark on its code";
-  if (atWork) return worst === null ? "reviewers at work" : "provisional: reviewers at work";
-  return worst === null ? "not reviewed on this head" : "worst open remark on its code";
+/**
+ * The open remarks on a chunk's code, each linked to its page; nothing on a branch no reviewer
+ * looked at. A chunk with none is clean only once a reviewer handed in on this head: code that
+ * came after the last pass is not reviewed yet.
+ */
+function chunkRemarks({ open, reviewedHere, atWork }: ChunkView): string {
+  const busy = atWork ? `<span class="tag warn">reviewers at work</span>` : "";
+  if (open === null) return busy;
+  if (!open.length) return reviewedHere ? `<span class="mut">no open remark on its code</span>` : busy || `<span class="mut">not reviewed on this head</span>`;
+  return `<span class="tag warn chunk-open">${plural(open.length, "open remark")}</span>${busy}`;
 }
+
+/** Each open remark on a chunk's code, its number and its title linking to its page. */
+const remarkRows = ({ open }: ChunkView) =>
+  open?.length ? `<div class="chunk-remarks">${open.map((r) => `<div><a href="${remarkHref(r.number)}">Remark ${r.number}</a> <span class="mut">${esc(r.title)}</span></div>`).join("")}</div>` : "";
 
 function chunkCard(view: ChunkView): string {
-  const { chunk: c, depth, worst, atWork, after } = view;
-  const status = chunkStatus(view);
+  const { chunk: c, depth, after } = view;
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
-    <div class="hrow wrap">${badge(worst)}<span class="${atWork ? "tag warn" : "mut"}">${esc(status)}</span><b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
+    <div class="hrow wrap"><b>${esc(c.title)}</b>${chunkRemarks(view)}<span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
-    <div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
+    ${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
 
 export function splitHTML(data: PageData): string {

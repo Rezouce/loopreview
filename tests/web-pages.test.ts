@@ -369,8 +369,12 @@ describe("the Split tab", () => {
   const chunk = (branch: string, after: string | null, changes: Change[], pullRequestUrl: string | null = null, sharedChangeIds: string[] = []): SplitChunk => ({
     branch, title: `Title of ${branch}`, after, pullRequestBase: after ?? "main", sha: "s", changes, sharedChangeIds, added: changes.length, removed: 0, pullRequestUrl,
   });
-  /** A remark on lines of a.ts, open or closed. */
-  const pointOn = (score: number, start: number, end: number, open = true): Remark => remark({ score, state: open ? "new" : "verified", locations: [at("a.ts", start, end)] });
+  /** A remark on lines of a.ts, open or closed, numbered by its score. */
+  const pointOn = (score: number, start: number, end: number, open = true): Remark => remark({ number: score, score, state: open ? "new" : "verified", locations: [at("a.ts", start, end)] });
+  /** A chunk's card, from its title to its end. */
+  const cardOf = (html: string, title: string) => html.slice(html.indexOf(title), html.indexOf("</section>", html.indexOf(title)));
+  /** The numbers of the open remarks the first chunk's card links to. */
+  const openOn = (html: string) => [...cardOf(html, "Title of split/one").matchAll(/href="findings\/(\d+)\.html"/g)].map((m) => Number(m[1]));
   /** Two remarks: one on lines 1-2, one on lines 20-21. */
   const scoredBy = (first: number, second: number) => [pointOn(first, 1, 2), pointOn(second, 20, 21)];
   const page = (split: Split | null, remarks: Remark[] = [], agents: Agent[] = []): PageData => {
@@ -391,6 +395,16 @@ describe("the Split tab", () => {
       chunk("split/three", null, [change("C4", "c.ts", 1, 1)], "javascript:alert(1)"),
     ],
   };
+
+  it("tells, on a page lr split made alone, how to add an analysis, and shows no verify verdict nor a pointer to it", () => {
+    const data = page(split);
+    const analysis = analysisHTML(data, new Map());
+    expect(analysis).toContain("No analysis of this branch yet: the reviewers judge the changes against the base alone. Write a manifest");
+    expect(analysis).not.toContain("Verify");
+    const review = reviewHTML(data.view.evaluation, []);
+    expect(review).toContain("No review yet. Once a reviewer runs");
+    expect(review).not.toContain("The Analysis tab shows");
+  });
 
   it("shows only once the head is split", () => {
     expect(analysisHTML(page(null), new Map())).not.toContain("#split");
@@ -419,45 +433,39 @@ describe("the Split tab", () => {
   });
 
   it("reads a point's lines at this evaluation's commits, and a deleted file's points at the base", () => {
-    const cardOf = (points: Remark[], changes: Change[]) => {
-      const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, changes)] }, points));
-      return /class="sc "[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
-    };
+    const cardOf = (points: Remark[], changes: Change[]) => openOn(splitHTML(page({ ...split, chunks: [chunk("split/one", null, changes)] }, points)));
     // An earlier pass's lines are at an older commit: they cannot be mapped to this head, so the
     // remark counts for every change of its file, and for none of another file.
     const old = { ...pointOn(2, 1, 2), locations: [{ ...at("a.ts", 1, 2), commit: "o".repeat(40) }] };
-    expect(cardOf([old], [change("C1", "a.ts", 40, 41)])).toBe("2");
-    expect(cardOf([old], [change("C1", "b.ts", 1, 2)])).toBeNull();
+    expect(cardOf([old], [change("C1", "a.ts", 40, 41)])).toEqual([2]);
+    expect(cardOf([old], [change("C1", "b.ts", 1, 2)])).toEqual([]);
     const removed = { ...pointOn(3, 5, 5), locations: [{ ...at("a.ts", 5, 5), side: "base" as const, commit: "b".repeat(40) }] };
     const deleted: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "deleted" };
-    expect(cardOf([removed], [deleted])).toBe("3");
+    expect(cardOf([removed], [deleted])).toEqual([3]);
     // A base line of a modified file counts for the change that replaces it, read from its hunk's
     // base lines, not for the change at the same numbers of the head.
     const baseSide = { ...pointOn(4, 1, 2), locations: [{ ...at("a.ts", 1, 2), side: "base" as const, commit: "b".repeat(40) }] };
-    expect(cardOf([baseSide], [change("C1", "a.ts", 1, 2, { start: 7, end: 9 })])).toBeNull();
-    expect(cardOf([baseSide], [change("C1", "a.ts", 30, 31, { start: 2, end: 3 })])).toBe("4");
+    expect(cardOf([baseSide], [change("C1", "a.ts", 1, 2, { start: 7, end: 9 })])).toEqual([]);
+    expect(cardOf([baseSide], [change("C1", "a.ts", 30, 31, { start: 2, end: 3 })])).toEqual([4]);
   });
 
   it("reads a base line of a renamed file by the name the head gives it", () => {
     const removed = { ...pointOn(5, 2, 2), locations: [{ ...at("a.ts", 2, 2), side: "base" as const, commit: "b".repeat(40) }] };
     const data = page({ ...split, chunks: [chunk("split/one", null, [change("C1", "b.ts", 1, 3, { start: 1, end: 3 })])] }, [removed]);
     const renamed = { ...data, view: { ...data.view, files: [{ path: "b.ts", oldPath: "a.ts", status: "renamed", additions: 1, deletions: 1, skipped: null }] } } as PageData;
-    expect(/class="sc "[^>]*>(\d+)</.exec(splitHTML(renamed))?.[1]).toBe("5");
-    expect(/class="sc "[^>]*>(\d+)</.exec(splitHTML(data))?.[1]).toBeUndefined();
+    expect(openOn(splitHTML(renamed))).toEqual([5]);
+    expect(openOn(splitHTML(data))).toEqual([]);
   });
 
   it("counts a point by where the owner answered it and where a reviewer says it still fails, at this head", () => {
-    const cardOf = (points: Remark[]) => {
-      const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 30, 31)])] }, points));
-      return /class="sc "[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
-    };
+    const cardOf = (points: Remark[]) => openOn(splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 30, 31)])] }, points)));
     // Its code at an older commit is in a file the head renamed: alone, it touches no change here.
     const earlier = { ...pointOn(4, 1, 2), locations: [{ ...at("old.ts", 1, 2), commit: "o".repeat(40) }] };
-    expect(cardOf([earlier])).toBeNull();
+    expect(cardOf([earlier])).toEqual([]);
     const answered = { ...earlier, history: [...earlier.history, step("owner", "answered_fixed", "fixed", "Moved.", [{ ...at("a.ts", 30, 30), role: "change" as const }])] };
-    expect(cardOf([answered])).toBe("4");
+    expect(cardOf([answered])).toEqual([4]);
     const refused = { ...earlier, history: [...earlier.history, step("a1", "not_fixed", "fix_refused", "Still here.", [at("a.ts", 31, 31)])] };
-    expect(cardOf([refused])).toBe("4");
+    expect(cardOf([refused])).toEqual([4]);
   });
 
   it("shows the lines each change and each chunk removes", () => {
@@ -467,51 +475,70 @@ describe("the Split tab", () => {
     expect(html).toContain('lines 1–2 · <span class="plus">+2</span> <span class="minus">−3</span>');
   });
 
-  it("counts a point touching either end of a change in the chunk's score", () => {
-    const worstOf = (start: number, end: number) => {
-      const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", start, end)])] }, scoredBy(9, 3)));
-      return /class="sc "[^>]*>(\d+)</.exec(html.slice(0, html.indexOf("Title of split/one")))?.[1] ?? null;
-    };
-    expect(worstOf(21, 30)).toBe("3");
-    expect(worstOf(3, 20)).toBe("3");
-    expect(worstOf(2, 19)).toBe("9");
-    expect(worstOf(3, 19)).toBeNull();
+  it("counts a point touching either end of a change", () => {
+    const openFor = (start: number, end: number) => openOn(splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", start, end)])] }, scoredBy(9, 3))));
+    expect(openFor(21, 30)).toEqual([3]);
+    expect(openFor(3, 20)).toEqual([3]);
+    expect(openFor(2, 19)).toEqual([9]);
+    expect(openFor(3, 19)).toEqual([]);
   });
 
-  it("scores 10 a chunk no open remark touches once a reviewer has handed in on this head, says so in words, and marks a score provisional while reviewers work", () => {
-    const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null, headSha: "h".repeat(40) } as unknown as Agent;
-    const head = (html: string) => html.slice(0, html.indexOf("Title of split/one"));
-    const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
-    expect(head(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toMatch(/>10<\/span><span class="mut">no open remark on its code</);
-    expect(head(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toMatch(/>–<\/span><span class="tag warn">reviewers at work</);
-    expect(head(splitHTML(page(one, [], [])))).toMatch(/>–<\/span><span class="mut">not reviewed on this head</);
-    // A pass on an earlier head says nothing of this one.
-    expect(head(splitHTML(page(one, [], [{ ...reviewer, headSha: "o".repeat(40) }])))).toMatch(/>–<\/span><span class="mut">not reviewed on this head</);
-    // A reviewer still at work keeps a clean chunk from 10, and makes a score provisional, in words.
-    expect(head(splitHTML(page(one, [], [reviewer, { ...reviewer, id: "a2", status: "waiting" }])))).toMatch(/>–<\/span><span class="tag warn">reviewers at work</);
-    const busy = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, scoredBy(4, 3), [{ ...reviewer, status: "waiting" }]));
-    expect(head(busy)).toMatch(/>4<\/span><span class="tag warn">provisional: reviewers at work</);
-  });
-
-  it("leaves out of a chunk's score the closed remarks", () => {
-    const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, [pointOn(2, 1, 2, false), pointOn(9, 2, 2)]));
-    expect(html.slice(0, html.indexOf("Title of split/one"))).toMatch(/class="sc "[^>]*>9</);
-  });
-
-  it("scores a chunk with the worst score of the points on its changes", () => {
+  it("shows each chunk's open remarks, counted and linked to their pages, instead of a score", () => {
     const html = splitHTML(page(split, scoredBy(9, 4)));
-    const card = html.slice(html.indexOf("Title of split/one") - 300, html.indexOf("Title of split/one"));
-    expect(card).toMatch(/class="sc "[^>]*>4</);
+    const one = cardOf(html, "Title of split/one");
+    expect(one).toContain('<span class="tag warn chunk-open">2 open remarks</span>');
+    expect(one).toContain('<div><a href="findings/4.html">Remark 4</a> <span class="mut">A problem</span></div><div><a href="findings/9.html">Remark 9</a> <span class="mut">A problem</span></div>');
+    expect(html).not.toMatch(/class="sc /);
+    expect(cardOf(html, "Title of split/two")).toContain("not reviewed on this head");
+    const single = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, [pointOn(7, 1, 2)]));
+    expect(single).toContain('<span class="tag warn chunk-open">1 open remark</span>');
   });
 
-  it("leaves out of a chunk's score the points on lines of the same file it does not hold, and gives a whole-file change all of them", () => {
-    const cardOf = (html: string, title: string) => html.slice(html.indexOf(title) - 300, html.indexOf(title));
+  it("says nothing of remarks on a branch no reviewer looked at, and says a chunk is clean once one handed in", () => {
+    const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null, headSha: "h".repeat(40) } as unknown as Agent;
+    const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
+    const card = (html: string) => cardOf(html, "Title of split/one");
+    expect(card(splitHTML(page(one)))).not.toMatch(/remark|review/);
+    // Verify's remarks are about the request: alone, they say nobody looked at the code, even on its lines.
+    const verifyRemark = remark({ number: 1, criterion: "verify", locations: [at("a.ts", 50, 51)] });
+    expect(card(splitHTML(page(one, [verifyRemark])))).not.toMatch(/remark|review/);
+    expect(card(splitHTML(page(one, [], [reviewer])))).toContain("no open remark on its code");
+    expect(card(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toContain("no open remark on its code");
+    expect(card(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toContain('<span class="tag warn">reviewers at work</span>');
+    expect(card(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).not.toContain("no open remark");
+  });
+
+  it("never calls a chunk clean when no reviewer handed in on this head, nor while one is at work", () => {
+    const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null, headSha: "h".repeat(40) } as unknown as Agent;
+    const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
+    const card = (html: string) => cardOf(html, "Title of split/one");
+    // A pass on an earlier head says nothing of the code that came after it.
+    const earlier = card(splitHTML(page(one, [], [{ ...reviewer, headSha: "o".repeat(40) }])));
+    expect(earlier).toContain("not reviewed on this head");
+    expect(earlier).not.toContain("no open remark");
+    // Remarks of an earlier pass, none on this chunk, and no pass on this head.
+    expect(card(splitHTML(page(one, scoredBy(9, 3), [{ ...reviewer, headSha: "o".repeat(40) }])))).toContain("not reviewed on this head");
+    // One reviewer done on this head, another still at work: more remarks may come.
+    const busy = card(splitHTML(page(one, [], [reviewer, { ...reviewer, id: "a2", status: "waiting" }])));
+    expect(busy).toContain('<span class="tag warn">reviewers at work</span>');
+    expect(busy).not.toContain("no open remark");
+    // Open remarks show on a chunk whatever the head they were raised on.
+    const open = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, scoredBy(9, 3), [{ ...reviewer, headSha: "o".repeat(40) }]));
+    expect(openOn(open)).toEqual([9]);
+  });
+
+  it("leaves the closed remarks out of a chunk's open remarks", () => {
+    const html = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, [pointOn(2, 1, 2, false), pointOn(9, 2, 2)]));
+    expect(openOn(html)).toEqual([9]);
+  });
+
+  it("leaves out of a chunk the points on lines of the same file it does not hold, and gives a whole-file change all of them", () => {
     const hunkOnly: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] };
-    expect(cardOf(splitHTML(page(hunkOnly, scoredBy(9, 3))), "Title of split/one")).toMatch(/class="sc "[^>]*>9</);
+    expect(openOn(splitHTML(page(hunkOnly, scoredBy(9, 3))))).toEqual([9]);
     const wholeFile: Change = { ...change("C1", "a.ts", 1, 1), headLines: null, wholeFileReason: "mode" };
     const whole: Split = { ...split, chunks: [chunk("split/one", null, [wholeFile])] };
     const html = splitHTML(page(whole, scoredBy(9, 3)));
-    expect(cardOf(html, "Title of split/one")).toMatch(/class="sc "[^>]*>3</);
+    expect(openOn(html)).toEqual([3, 9]);
     expect(html).toContain("whole file, mode");
   });
 

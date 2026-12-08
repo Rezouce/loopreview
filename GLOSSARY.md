@@ -163,7 +163,9 @@ _Avoid_: contestation, objection, appeal
 
 **Split**:
 The last step, when the user asks for the pull request: the branch's changes are grouped into
-chunks, each made into its own branch and pull request. The branch itself stays as it is.
+chunks, each made into its own branch and pull request. The branch itself stays as it is. It
+needs no analysis and no review: it uses the analysis to group the changes by subject, and shows
+each chunk's open remarks, when the branch has them.
 
 **Chunk**:
 A group of the branch's changes that becomes one pull request, about one thing and mergeable on

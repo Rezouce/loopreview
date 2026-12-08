@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,6 +6,9 @@ import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
 import { checkPlan, createChunks, findSplit, listChanges, publishBranches, saveSplit, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
 import { hunkCoordinates } from "../src/core/diff.ts";
+import { CRITERIA_DIR } from "../src/core/criteria.ts";
+import { Evals } from "../src/core/evals.ts";
+import { defaultTab } from "../web/shell.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -62,6 +65,14 @@ async function changes(): Promise<{ changes: Change[]; headSha: string; byFile: 
   const listed = JSON.parse((await lr("split", "--base", "main", "--json")).out) as { changes: Change[]; headSha: string };
   return { ...listed, byFile: (file) => listed.changes.filter((c) => c.file === file).map((c) => c.id) };
 }
+
+const MANIFEST = {
+  intent: { request: "Parse dates, then show them.", why: "Users need both." },
+  acceptance_criteria: [{ id: "parses", what: "The parser parses" }],
+  invariants: [],
+  decisions: [{ id: "d1", what: "The parser comes first, the UI after it.", why: "The UI reads its output." }],
+  evidence: [{ id: "t", proves: ["parses"], how: "npm test", expect: "It passes" }],
+};
 
 const treeOf = (ref: string) => repo.git("rev-parse", `${ref}^{tree}`).trim();
 
@@ -698,6 +709,138 @@ describe("lr split", () => {
     expect(removal).toBeDefined();
     expect(refused.err).toContain("The changes of chunk folder do not apply, so no branch was made. It needs a change held by another chunk");
     expect(repo.git("branch", "--list", "folder", "rest")).toBe("");
+  });
+
+  it("splits a branch with no analysis and no review, and shows the split in the branch's page", async () => {
+    setUp();
+    expect(JSON.parse((await lr("list", "--json")).out)).toEqual([]);
+    const listed = await lr("split", "--base", "main");
+    expect(listed.code).toBe(0);
+    expect(listed.out).not.toContain("analysis");
+    expect(JSON.parse((await lr("split", "--base", "main", "--json")).out).analysis).toBeNull();
+
+    const { changes: all, headSha } = await changes();
+    const plan = writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]);
+    const made = await lr("split", "--base", "main", "--plan", plan);
+    expect(made.code).toBe(0);
+    expect(made.out).toContain("The branch's page shows it in its Split tab:");
+    const [e] = JSON.parse((await lr("list", "--json")).out) as { id: number; head: string }[];
+    expect(e).toMatchObject({ id: 1, head: "feature" });
+    const pageFile = (await lr("page", "1")).out.split("\n")[0]!;
+    const data = readPageData(readFileSync(pageFile, "utf8"));
+    expect(data.split!.chunks.map((c) => c.branch)).toEqual(["split/all"]);
+    expect(data.view.evaluation.manifest).toBeNull();
+    expect(defaultTab(data)).toBe("split");
+
+    // Split again, then analysed: one page for the branch, which keeps the split.
+    const again = JSON.parse((await lr("split", "--base", "main", "--plan", plan, "--force", "--json")).out) as { page: string };
+    expect(again.page).toBe(pageFile);
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).out).toContain("Evaluation #1 updated");
+    const analysed = readPageData(readFileSync(pageFile, "utf8"));
+    expect(analysed.split).not.toBeNull();
+    expect(defaultTab(analysed)).toBe("analysis");
+  });
+
+  it("moves the branch's page to a new commit before it shows the split", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    const pageFile = (await lr("page", "1")).out.split("\n")[0]!;
+    repo.write("later.txt", "after the analysis\n");
+    repo.commit("Later work");
+
+    const { changes: all, headSha } = await changes();
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    expect(made.out).toContain(`The branch's page shows it in its Split tab: ${pageFile}`);
+    const data = readPageData(readFileSync(pageFile, "utf8"));
+    expect(data.view.evaluation.headSha).toBe(headSha);
+    expect(data.split!.chunks.map((c) => c.branch)).toEqual(["split/all"]);
+  });
+
+  it("sends verify nowhere on a page lr split made alone: there is no analysis to check yet", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    const shown = await lr("show");
+    expect(shown.out).toContain("Verify: no analysis to verify: lr prepare writes one.");
+    expect(shown.out).not.toContain("--verify");
+    const briefed = await lr("brief", "--agent", "claude=verify");
+    expect(briefed.code).toBe(1);
+    expect(briefed.err).toContain("Verify checks the branch's analysis, and this branch has none yet");
+    // A reviewer of the code needs no analysis.
+    expect((await lr("brief", "--agent", "claude=bugs")).code).toBe(0);
+  });
+
+  it("finds the analysis whichever way --head names the branch, and prints no empty decisions", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify({ ...MANIFEST, decisions: [] }));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    const text = (await lr("split", "--base", "main", "--head", "refs/heads/feature")).out;
+    expect(text).toContain("The branch's analysis, to group the changes by subject:\nIntent: Parse dates, then show them.\n");
+    expect(text).not.toContain("Decisions:");
+  });
+
+  it("takes the page another command made first, when both make it at once", async () => {
+    setUp();
+    const first = new Evals(repo.dir).openBranch({ base: "main", head: "feature", createdBy: "me" })!;
+    // The second one looked before the first claimed the branch: it makes its own, loses the claim, and takes the first.
+    const second = new Evals(repo.dir);
+    const ofBranch = second.ofBranch.bind(second);
+    let looked = false;
+    second.ofBranch = (head, base) => (looked ? ofBranch(head, base) : ((looked = true), null));
+    expect(second.openBranch({ base: "main", head: "feature", createdBy: "me" })!.id).toBe(first.id);
+    expect(second.list().map((e) => e.id)).toEqual([first.id]);
+  });
+
+  it("warns and still prints the split when the branch's page cannot be made", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    // A file where lr keeps the branches' claims: no new evaluation can be claimed.
+    mkdirSync(join(repo.dir, ".git", "loopreview"), { recursive: true });
+    writeFileSync(join(repo.dir, ".git", "loopreview", "branches"), "");
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    expect(made.code).toBe(0);
+    expect(made.out).toContain("1 branches made");
+    expect(made.err).toContain("The branches are made, but the branch's page could not be:");
+    expect(made.out).not.toContain("Split tab");
+  });
+
+  it("still makes the branch's page and prints the split when the criteria cannot be read", async () => {
+    setUp();
+    mkdirSync(join(home, CRITERIA_DIR), { recursive: true });
+    const { changes: all, headSha } = await changes();
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    expect(made.code).toBe(0);
+    expect(made.out).toContain("1 branches made");
+    expect(made.out).toContain("The branch's page shows it in its Split tab:");
+    expect(JSON.parse((await lr("list", "--json")).out)).toHaveLength(1);
+  });
+
+  it("finds the branch's page whichever way --head names the branch, and makes none for a commit", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const plan = writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]);
+    for (const head of ["refs/heads/feature", "heads/feature"]) {
+      const made = JSON.parse((await lr("split", "--base", "main", "--head", head, "--plan", plan, "--force", "--json")).out) as { page?: string };
+      expect(made.page).toBeDefined();
+    }
+    expect(JSON.parse((await lr("list", "--json")).out)).toHaveLength(1);
+    const detached = JSON.parse((await lr("split", "--base", "main", "--head", headSha, "--plan", plan, "--force", "--json")).out) as { page?: string };
+    expect(detached.page).toBeUndefined();
+    expect(JSON.parse((await lr("list", "--json")).out)).toHaveLength(1);
+  });
+
+  it("gives the intent and the decisions of the branch's analysis, to group the changes by subject", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    const text = (await lr("split", "--base", "main")).out;
+    expect(text).toContain("The branch's analysis, to group the changes by subject:\nIntent: Parse dates, then show them.\nDecisions:\n  d1: The parser comes first, the UI after it.\n");
+    expect(JSON.parse((await lr("split", "--base", "main", "--json")).out).analysis).toEqual({
+      intent: "Parse dates, then show them.",
+      decisions: [{ id: "d1", what: "The parser comes first, the UI after it." }],
+    });
   });
 
   it("explains the plan with lr help split", async () => {
