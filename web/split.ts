@@ -48,6 +48,8 @@ interface ChunkView {
   depth: number;
   /** The open remarks that show its code, by number; null when the branch has no remark and no reviewer handed in. */
   open: Remark[] | null;
+  /** Whether a reviewer handed in on this head and none is at work: a chunk with no open remark is then clean. */
+  reviewedHere: boolean;
   /** Whether a reviewer is still at work: more remarks may come. */
   atWork: boolean;
   after: SplitChunk | undefined;
@@ -58,14 +60,19 @@ function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Rema
   const reviewed = remarks.length > 0 || reviewers(e).some((a) => a.status === "done");
   const open = reviewed ? remarks.filter((p) => isOpen(p) && chunk.changes.some((c) => touches(e, p, c, headName))).sort((a, b) => a.number - b.number) : null;
   const atWork = reviewers(e).some((a) => a.status === "waiting");
-  return { chunk, depth, open, atWork, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
+  const reviewedHere = !atWork && reviewers(e).some((a) => a.status === "done" && a.headSha === e.headSha);
+  return { chunk, depth, open, reviewedHere, atWork, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
 }
 
-/** The open remarks on a chunk's code, each linked to its page; nothing on a branch no reviewer looked at. */
-function chunkRemarks({ open, atWork }: ChunkView): string {
+/**
+ * The open remarks on a chunk's code, each linked to its page; nothing on a branch no reviewer
+ * looked at. A chunk with none is clean only once a reviewer handed in on this head: code that
+ * came after the last pass is not reviewed yet.
+ */
+function chunkRemarks({ open, reviewedHere, atWork }: ChunkView): string {
   const busy = atWork ? `<span class="tag warn">reviewers at work</span>` : "";
   if (open === null) return busy;
-  if (!open.length) return `<span class="mut">no open remark on its code</span>${busy}`;
+  if (!open.length) return reviewedHere ? `<span class="mut">no open remark on its code</span>` : `${busy || `<span class="mut">not reviewed on this head</span>`}`;
   const links = open.map((r) => `<a class="mono" href="${remarkHref(r.number)}" title="${esc(r.title)}">#${r.number}</a>`).join(" ");
   return `<span class="tag warn chunk-open">${plural(open.length, "open remark")}</span><span class="chunk-remarks">${links}</span>${busy}`;
 }

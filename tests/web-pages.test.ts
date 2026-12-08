@@ -479,7 +479,7 @@ describe("the Split tab", () => {
     expect(one).toContain('<span class="tag warn chunk-open">2 open remarks</span>');
     expect(one).toContain('<a class="mono" href="findings/4.html" title="A problem">#4</a> <a class="mono" href="findings/9.html" title="A problem">#9</a>');
     expect(html).not.toMatch(/class="sc /);
-    expect(cardOf(html, "Title of split/two")).toContain("no open remark on its code");
+    expect(cardOf(html, "Title of split/two")).toContain("not reviewed on this head");
     const single = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, [pointOn(7, 1, 2)]));
     expect(single).toContain('<span class="tag warn chunk-open">1 open remark</span>');
   });
@@ -493,6 +493,25 @@ describe("the Split tab", () => {
     expect(card(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toContain("no open remark on its code");
     expect(card(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toContain('<span class="tag warn">reviewers at work</span>');
     expect(card(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).not.toContain("no open remark");
+  });
+
+  it("never calls a chunk clean when no reviewer handed in on this head, nor while one is at work", () => {
+    const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null, headSha: "h".repeat(40) } as unknown as Agent;
+    const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
+    const card = (html: string) => cardOf(html, "Title of split/one");
+    // A pass on an earlier head says nothing of the code that came after it.
+    const earlier = card(splitHTML(page(one, [], [{ ...reviewer, headSha: "o".repeat(40) }])));
+    expect(earlier).toContain("not reviewed on this head");
+    expect(earlier).not.toContain("no open remark");
+    // Remarks of an earlier pass, none on this chunk, and no pass on this head.
+    expect(card(splitHTML(page(one, scoredBy(9, 3), [{ ...reviewer, headSha: "o".repeat(40) }])))).toContain("not reviewed on this head");
+    // One reviewer done on this head, another still at work: more remarks may come.
+    const busy = card(splitHTML(page(one, [], [reviewer, { ...reviewer, id: "a2", status: "waiting" }])));
+    expect(busy).toContain('<span class="tag warn">reviewers at work</span>');
+    expect(busy).not.toContain("no open remark");
+    // Open remarks show on a chunk whatever the head they were raised on.
+    const open = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, scoredBy(9, 3), [{ ...reviewer, headSha: "o".repeat(40) }]));
+    expect(openOn(open)).toEqual([9]);
   });
 
   it("leaves the closed remarks out of a chunk's open remarks", () => {

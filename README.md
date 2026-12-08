@@ -281,8 +281,10 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   remark never goes away.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
   changes (file names as plain text) and, once the branch has remarks or a reviewer handed in,
-  the number of open remarks that show its code, each linked to its page, or "no open remark on
-  its code"; each chunk under the one it comes after. While reviewers are at work, it says so.
+  the number of open remarks that show its code, each linked to its page. A chunk with none
+  reads "no open remark on its code" once a reviewer handed in on the current head and none is
+  at work, else "not reviewed on this head"; each chunk under the one it comes after. While
+  reviewers are at work, it says so.
   A page made by `lr split` alone, with no analysis and no review, opens on this tab. A remark's line
   counts for the change that holds it in the head, or that replaces it in the base; a remark whose
   code is all at an earlier pass's commit counts for every change of its files.
