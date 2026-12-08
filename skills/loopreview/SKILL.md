@@ -394,7 +394,7 @@ detailed review, prepare each round of that loop with `--verify-loop` (step 6).
    agent. When your harness can send a new message to the previous round's verify subagent
    (Claude Code: `SendMessage` to its id), continue it with its new prompt instead of launching a
    new one: it knows the branch and its checkout already has what it installed. A round of the
-   detailed review runs its reviewers only, together, without verify: Verify runs once
+   detailed review runs its reviewers only, together, without verify: verify runs once
    when the series of rounds ends (step 6), and the page and `lr show` give its latest result
    until then. They are the reviewers of the last round that had a detailed review, as they
    were: the `lr show` command `lr prepare` printed (with `--other-branch` when it needs one) ends

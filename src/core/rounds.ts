@@ -101,7 +101,7 @@ export function roundPoints(e: Evaluation, previous: RoundPoint[] | null = null)
   }
   const before = new Map((previous ?? []).map((p) => [p.id, p.number] as const));
   // The points of the wave that handed in first come first, so that they keep the numbers the user
-  // saw when the next wave joins the round: Verify's before the first detailed review, the
+  // saw when the next wave joins the round: verify's before the first detailed review, the
   // reviewers' when verify runs after them, at the end of a series. Agents are listed in the
   // order they were added. The reviewers' points to fix come before their minor ones.
   const verifyFirst = e.agents.findIndex((a) => a.criteria.includes(VERIFY)) <= Math.max(0, e.agents.findIndex((a) => !a.criteria.includes(VERIFY)));
@@ -241,7 +241,7 @@ ${[...answers, ...issues].map((i) => `- ${i}`).join("\n")}`);
   return { previous: prev.id, responses, settled: settledAfter(prev, list, rulings) };
 }
 
-/** A round's points as the Review tab and lr show sort them: Verify's open points apart, the reviewers' open points to fix (below their criterion's minimum) and minor, and those closed in the round. */
+/** A round's points as the Review tab and lr show sort them: verify's open points apart, the reviewers' open points to fix (below their criterion's minimum) and minor, and those closed in the round. */
 export function sortPoints(e: Pick<Evaluation, "criteria">, list: RoundPoint[]) {
   const open = list.filter((p) => p.open && p.criterion !== VERIFY);
   return {

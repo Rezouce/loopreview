@@ -91,7 +91,7 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    not beat the best score reached before them), when a point needs your decision because of
    what fixing it would cause, or when verify disagrees with one of its disputes and you
    must settle it. Ask for an analysis rather than a review (a branch you only
-   read): Verify then runs once, and the owner fixes nothing.
+   read): verify then runs once, and the owner fixes nothing.
 4. Once you say verify is fine, the owner sends you a table of every criterion with its
    recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
    criterion with nothing to judge, such as Tested in a project without tests) and a short
@@ -203,7 +203,7 @@ owner: a JSON file with what is not code. It answers five questions:
   empty list when the change does what was asked, as asked;
 - the **evidence**: what proves it works. Each item names the criteria and invariants it proves,
   how to run it (a command, a test, steps in the app with a screenshot to take), and what one
-  should see. Every criterion and invariant needs one. The owner gives no output: Verify runs
+  should see. Every criterion and invariant needs one. The owner gives no output: verify runs
   it and the page shows what it saw.
 
 The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Screenshots, diagrams and any document (a spec, a log, a PDF) are optional.
@@ -250,7 +250,7 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 - **Review**: the round's points, once its last reviewer has handed in: the findings, verify's
   items below 10 and the earlier points the owner answered in this round. Each has a plain number,
   its place in the list (the points of the agents that handed in first come first, so that they
-  keep their numbers when the others join: Verify's before the first detailed review, the
+  keep their numbers when the others join: verify's before the first detailed review, the
   reviewers' when verify runs after them at the end of a series; in each part, open points first, the reviewers' to fix before their minor ones,
   lowest score first, then those closed in this round),
   and a status: new, not fixed, fixed but not checked (no reviewer judged it yet) or contested

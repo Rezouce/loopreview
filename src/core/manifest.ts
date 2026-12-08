@@ -287,7 +287,7 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
   const provable = new Set([...criteria, ...invariants].map((x) => x.id));
   const evidence = r.list(raw, "evidence").map((o, i) => {
     const path = `evidence[${i}]`;
-    for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: Verify runs the evidence and records what it shows");
+    for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: verify runs the evidence and records what it shows");
     r.known(o, path, ["id", "proves", "how", "expect", "files"], RUN_FIELDS);
     const proves = [...new Set(r.strings(o, "proves", path))];
     if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");

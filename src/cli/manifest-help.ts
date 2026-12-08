@@ -13,7 +13,7 @@ It answers five questions, for a user who has not seen the code and reads the pa
    the problem it solves, and the context that helps to judge it but cannot be checked in the
    branch (real-use volumes, what happens elsewhere, what comes next). Every reviewer reads it.
 2. Acceptance criteria: how will we know it is done? Each is one checkable thing the user sees or
-   can do. Together they cover the intent: Verify names a missing one.
+   can do. Together they cover the intent: verify names a missing one.
 3. Invariants: what must the change not break? Behaviour that must still hold after it. An empty
    list when nothing must keep working.
 4. Decisions: which choices and trade-offs shaped it? A gap the request left, a technical choice,

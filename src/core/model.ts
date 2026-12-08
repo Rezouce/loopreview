@@ -604,7 +604,7 @@ export interface Manifest {
   invariants: ManifestInvariant[];
   /** The choices and trade-offs that shaped the change, those that depart from the intent included. */
   decisions: ManifestDecision[];
-  /** What proves each criterion and invariant: Verify runs it. */
+  /** What proves each criterion and invariant: verify runs it. */
   evidence: ManifestEvidence[];
   media: ManifestMedia[];
   diagrams: ManifestDiagram[];

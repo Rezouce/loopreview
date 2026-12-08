@@ -66,7 +66,7 @@ _Avoid_: criterion alone (a review criterion), requirement
 
 **Invariant**:
 Behaviour that must still hold after the change, written by the owner. Each needs evidence, which
-may be a test that already exists: Verify judges it from that evidence's run, not by reading
+may be a test that already exists: verify judges it from that evidence's run, not by reading
 the code.
 _Avoid_: constraint
 

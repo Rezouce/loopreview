@@ -806,7 +806,7 @@ export function parseResult(
     verdicts.push({ finding: resp.finding, criterion: resp.point.criterion, verdict, note: str(v.note), ...(locations.length ? { locations } : {}) });
   }
   if (unreadable.length) throw new Error(`Some findings or verdicts cannot be read:\n${unreadable.map((m) => `- ${m}`).join("\n")}`);
-  // The runs of the evidence: Verify's only, of the evidence the manifest has.
+  // The runs of the evidence: verify's only, of the evidence the manifest has.
   const knownEvidence = new Set(criteria.includes(VERIFY) ? (manifest?.evidence.map((x) => x.id) ?? []) : []);
   const runs: EvidenceRun[] = arr(r.runs).flatMap((x) => {
     const evidence = str(x.evidence).replace(/^evidence:/, "");

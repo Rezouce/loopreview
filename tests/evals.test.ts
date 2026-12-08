@@ -165,7 +165,7 @@ describe("the rounds after a detailed review", () => {
     expect(next.out).not.toContain("own loop: run verify alone");
     expect(next.e).toMatchObject({ reviewedBefore: second.id, priorVerify: { from: second.id } });
 
-    // A fresh start forgets the detailed review: Verify comes first again, and no earlier result shows.
+    // A fresh start forgets the detailed review: verify comes first again, and no earlier result shows.
     repo.write("m.json", JSON.stringify(MANIFEST));
     const fresh = await prepare(evals, "--fresh");
     expect(fresh.e.reviewedBefore).toBeUndefined();

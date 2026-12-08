@@ -61,7 +61,7 @@ export interface NewEvaluation {
   manifestDir?: string;
   /** A new round 1: a fresh start that does not answer the previous round, when the user asks for one. */
   fresh?: boolean;
-  /** A round of verify's own loop after a detailed review: Verify alone, with no earlier result shown. */
+  /** A round of verify's own loop after a detailed review: verify alone, with no earlier result shown. */
   verifyLoop?: boolean;
 }
 
