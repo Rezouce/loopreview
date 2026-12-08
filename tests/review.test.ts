@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
+import { parsePullRequest, pullRequestRemote } from "../src/core/git.ts";
 import { readPageData } from "../src/core/page.ts";
 import { fakeResult, featureRepo, FIX_AT, MANIFEST, stateIn, verdictsAsked, type Repo } from "./helpers.ts";
 
@@ -190,5 +191,126 @@ describe("lr review", () => {
     expect((await lr("review", "--criterion", "security", "--agent", "claude", "--pr", "7", "--base", "main")).code).toBe(0);
     expect(basesAsked).toEqual([]);
     expect((await lr("review", "--criterion", "tests", "--agent", "claude", "--pr", "https://github.com/other/repo/pull/7")).err).toContain("No remote of this repository is other/repo");
+  });
+});
+
+/** A bare remote at …/acme/api.git with main, and the feature branch as pull request 7. */
+function withRemote(): string {
+  const remote = join(scratch, "acme", "api.git");
+  mkdirSync(remote, { recursive: true });
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  repo.git("remote", "add", "origin", remote);
+  repo.git("push", "-q", "origin", "main", "feature:refs/pull/7/head");
+  return remote;
+}
+
+describe("lr review, what it reviews and how", () => {
+  it("lets the reviewer of a fetched pull request read its code only, unless --run", async () => {
+    setUp();
+    withRemote();
+    repo.git("checkout", "-q", "main");
+    const fetched = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
+    expect(fetched.out).toContain("The reviewer reads the pull request's code and runs none of it (--run lets it).");
+    expect(promptOf(fetched.out)).toContain("Do not run the branch's code: no install, no build, no test, no app.");
+    expect(new Evals(repo.dir).get(1).agents[0]!.readOnly).toBe(true);
+    const run = await lr("review", "--criterion", "tests", "--agent", "claude", "--pr", "7", "--run");
+    expect(run.out).not.toContain("runs none of it");
+    expect(promptOf(run.out)).toContain("You may run the branch's code in your checkout");
+    // On the user's own branch, the reviewer may run the code already.
+    repo.git("checkout", "-q", "feature");
+    expect((await lr("review", "--criterion", "bugs", "--agent", "claude", "--run")).err).toContain("--run is for a pull request");
+    expect(promptOf((await lr("review", "--criterion", "bugs", "--agent", "claude")).out)).toContain("You may run the branch's code in your checkout");
+  });
+
+  it("reviews the user's own branch with its analysis when it is at the pull request's commit", async () => {
+    setUp();
+    withRemote();
+    writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
+    const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
+    expect(r.err).toBe("");
+    expect(r.out).toContain("Evaluation #1 of pull request #7 (branch feature), feature → main: kept, with its passes and remarks, with its analysis");
+    expect(r.out).not.toContain("runs none of it");
+    expect(new Evals(repo.dir).list()).toHaveLength(1);
+  });
+
+  it("fetches the target --base names for a pull request, when it exists only on the remote", async () => {
+    setUp();
+    const remote = withRemote();
+    repo.git("push", "-q", "origin", "main:develop");
+    repo.git("checkout", "-q", "main");
+    expect(repo.git("branch", "--list", "develop").trim()).toBe("");
+    basesAsked = [];
+    const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7", "--base", "develop");
+    expect(r.err).toBe("");
+    expect(r.out).toContain("lr/pr-7 → origin/develop");
+    expect(basesAsked).toEqual([]);
+    // Without --base and without gh, lr asks for it.
+    const noGh = await main(["review", "--criterion", "tests", "--agent", "claude", "--pr", "7"], { cwd: repo.dir, env: {}, home, out: () => {}, err: (s) => (basesAsked.push(s), undefined), assets: ASSETS });
+    expect(noGh).toBe(1);
+    expect(basesAsked.join("")).toContain("Pass --base: the branch pull request 7 goes into.");
+    expect(remote).toContain("api.git");
+  });
+
+  it("reviews the current branch against --base, else the target it was last evaluated against", async () => {
+    setUp();
+    repo.git("branch", "develop", "main");
+    // A branch analysed against develop: a review without --base keeps that target and its analysis.
+    writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"), "--base", "develop")).code).toBe(0);
+    const kept = await lr("review", "--criterion", "bugs", "--agent", "claude");
+    expect(kept.out).toContain("Evaluation #1, feature → develop: kept, with its passes and remarks, with its analysis");
+    // --base names another target: a new evaluation, against it.
+    const other = await lr("review", "--criterion", "bugs", "--agent", "claude", "--base", "main");
+    expect(other.out).toContain("Evaluation #2, feature → main: new, without an analysis");
+    expect(new Evals(repo.dir).get(2).base).toBe("main");
+  });
+
+  it("leaves no evaluation behind a criterion the branch does not have, and says verify has nothing to judge", async () => {
+    setUp();
+    expect((await lr("review", "--criterion", "perf", "--agent", "claude")).err).toContain("Unknown criterion: perf.");
+    expect(new Evals(repo.dir).list()).toEqual([]);
+    expect((await lr("review", "--criterion", "bugs", "--agent", "claude")).code).toBe(0);
+    const shown = (await lr("show")).out;
+    expect(shown).toContain("Verify: no analysis to verify: lr prepare writes one.");
+    expect(shown).not.toContain("lr brief --verify");
+    const html = readFileSync(new Evals(repo.dir).pageFile(1), "utf8");
+    expect(readPageData(html).view.evaluation.manifest).toBeNull();
+  });
+
+  it("keeps the analysis of an lr prepare that claims the branch while it starts the evaluation", () => {
+    setUp();
+    const evals = new Evals(repo.dir);
+    const rival = new Evals(repo.dir);
+    const claim = (evals as any).claim.bind(evals);
+    (evals as any).claim = (file: string, id: number) => {
+      rival.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
+      return claim(file, id);
+    };
+    const { evaluation: e, created } = evals.forReview({ base: "main", head: "feature", createdBy: "me", agents: [{ runner: "claude", criteria: ["bugs"] }] });
+    expect(created).toBe(false);
+    expect(evals.list().map((x) => x.id)).toEqual([e.id]);
+    expect(evals.get(e.id).manifest?.intent.request).toBe("Double f.");
+    expect(evals.get(e.id).agents).toEqual([]);
+  });
+});
+
+describe("a pull request as lr review is given it", () => {
+  it("is a number, with or without #, or a link, with or without a trailing path", () => {
+    expect(parsePullRequest("7")).toEqual({ number: 7, repo: null });
+    expect(parsePullRequest("#7")).toEqual({ number: 7, repo: null });
+    expect(parsePullRequest("https://github.com/acme/api/pull/7")).toEqual({ number: 7, repo: "acme/api" });
+    expect(parsePullRequest("https://github.com/acme/api/pull/7/files?w=1")).toEqual({ number: 7, repo: "acme/api" });
+    expect(parsePullRequest("https://github.com/acme/api/issues/7")).toBeNull();
+    expect(parsePullRequest("seven")).toBeNull();
+  });
+
+  it("is fetched from the remote whose address names its repository, an SSH one included", () => {
+    setUp();
+    repo.git("remote", "add", "origin", "https://github.com/someone/fork.git");
+    repo.git("remote", "add", "upstream", "git@github.com:Acme/API.git");
+    expect(pullRequestRemote(repo.dir, { number: 7, repo: "acme/api" })).toBe("upstream");
+    expect(pullRequestRemote(repo.dir, { number: 7, repo: null })).toBe("origin");
+    expect(() => pullRequestRemote(repo.dir, { number: 7, repo: "other/repo" })).toThrow("No remote of this repository is other/repo");
   });
 });

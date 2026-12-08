@@ -202,8 +202,9 @@ split` gives the plan's format.
 
 ## What the owner provides: the manifest
 
-Code alone does not show everything there is to judge. Every evaluation needs a manifest from the
-owner: a JSON file with what is not code. It answers five questions:
+Code alone does not show everything there is to judge. An analysis needs a manifest from the
+owner: a JSON file with what is not code. Without one, `lr review` still runs a reviewer, which
+judges the changes against the base alone. It answers five questions:
 
 - the **intent**: why does the change exist? The request as it was made (an issue, a ticket, the
   first prompt), short, with its link; the problem it solves; and the context that helps to judge

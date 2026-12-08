@@ -211,7 +211,11 @@ ${
     runs
       ? `Running the owner's evidence is your job: install the dependencies, build, start the app
 and drive it as they say, in your checkout.`
-      : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
+      : agent.readOnly
+        ? `Do not run the branch's code: no install, no build, no test, no app. It comes from a pull request
+that may not be the user's, and its scripts could do anything on this machine. Read the code
+with git and the files only, and say so in your summary when a claim needs a run to be sure.`
+        : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
 when your criteria need it.`
   } Use no credentials or services you do not need,
 change nothing outside your checkout, and do not commit or push.
@@ -442,8 +446,10 @@ function intentSection(spec: EvaluationSpec): string {
   const intent = spec.intent.trim();
   if (spec.manifest && (!intent || intent === requestText(spec.manifest.intent))) return "";
   if (spec.manifest) return section("What the change is supposed to do", intent);
-  const noAnalysis = `No analysis was written for this change: nothing says what was asked or which choices were intended. Judge the changes against the base alone, inferring their aim from the commits and the code. A choice that looks wrong may have been intended: report it when it is a problem, and say in its detail that it may be intended.`;
-  return section("What the change is supposed to do", intent ? `${intent}\n\n${noAnalysis}` : noAnalysis);
+  return section(
+    "What the change is supposed to do",
+    `No analysis was written for this change: nothing says what was asked or which choices were intended. Judge the changes against the base alone, inferring their aim from the commits and the code. A choice that looks wrong may have been intended: report it when it is a problem, and say in its detail that it may be intended.`,
+  );
 }
 
 /** A reviewer's prompt. `remarks` are the evaluation's: it gets those of its criteria it was asked about, and the disputes accepted on them. */

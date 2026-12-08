@@ -7,7 +7,7 @@ import { VERIFY } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
-import { VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
+import { NO_ANALYSIS, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
 import { lastResponse, waitingFor } from "../src/core/remarks.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
@@ -17,6 +17,7 @@ import { critName, flash } from "./util.ts";
 function verdict(all: Evaluation): string {
   if (!all.criteria.some((c) => c.id === VERIFY)) return "";
   const status = verifyStatus(all);
+  if (status === "none" && !all.manifest) return `<span class="st claimed">Verify · ${NO_ANALYSIS}</span>`;
   if (status !== "done") return `<span class="st claimed">Verify · ${VERIFY_WAITING[status]}</span>`;
   const e = latest(all);
   const score = overall(e)[VERIFY] ?? null;
@@ -46,7 +47,7 @@ function intentCard(data: PageData, v: ManifestView): string {
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = lowestScore(coverage) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
   return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(e)}</div>
-    ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
+    ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">${e.manifest ? "The owner did not say what was asked." : "No analysis was written: the reviewers judge the changes against the base alone."}</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
 }

@@ -47,6 +47,8 @@ export interface NewAgent {
   model?: string | null;
   effort?: string | null;
   criteria: CriterionId[];
+  /** Its reviewer reads the code and runs none of it (a pull request that may not be the user's). */
+  readOnly?: boolean;
 }
 
 export interface NewEvaluation {
@@ -406,18 +408,24 @@ export class Evals {
 
   /**
    * The branch's evaluation against a target, for lr review: the one it has, with or without an
-   * analysis, else a new one without: its reviewers judge the code against the base alone.
+   * analysis, else a new one without, its reviewers' passes written with it (checked first: a
+   * criterion it does not have leaves no evaluation behind). Its reviewers judge the code against
+   * the base alone. `created` says whether the passes were added; when not, add them with setAgents.
    */
-  forReview(input: Omit<NewEvaluation, "manifest" | "manifestDir" | "agents">): { evaluation: Evaluation; created: boolean } {
+  forReview(input: Omit<NewEvaluation, "manifest" | "manifestDir">): { evaluation: Evaluation; created: boolean } {
     const existing = this.ofBranch(input.head.trim(), input.base.trim());
     if (!existing) {
       const { evaluation, created } = this.write(input, null);
       return { evaluation, created };
     }
-    // Commands without a number take it next.
-    mkdirSync(this.branchesDir(), { recursive: true });
-    writeJson(this.lastPreparedFile(existing.head), { id: existing.id });
+    this.noteLast(existing.head, existing.id);
     return { evaluation: existing, created: false };
+  }
+
+  /** Notes the evaluation a branch was last prepared or reviewed for: commands without a number take it. */
+  private noteLast(head: string, id: number): void {
+    mkdirSync(this.branchesDir(), { recursive: true });
+    writeJson(this.lastPreparedFile(head), { id });
   }
 
   /** Writes the branch's analysis, with the manifest checked or none (lr review on a branch never analysed). */
@@ -463,8 +471,7 @@ export class Evals {
       const theirs = manifest ? null : this.ofBranch(head, base);
       return theirs ? { evaluation: theirs, created: false, changed: false } : this.write(input, manifest);
     }
-    mkdirSync(this.branchesDir(), { recursive: true });
-    writeJson(this.lastPreparedFile(head), { id });
+    this.noteLast(head, id);
     return { evaluation: this.get(id), created: !existing, changed };
   }
 
@@ -991,7 +998,7 @@ export function validateAgents(agents: NewAgent[], defs: Criterion[], from = 0):
     const effort = a.effort?.trim() || null;
     if (effort && !EFFORTS[a.runner].includes(effort)) throw new LrError(`Unknown reasoning level for ${a.runner}: ${effort}. Known: ${EFFORTS[a.runner].join(", ")}.`);
     if (criteria.includes(VERIFY) && criteria.length > 1) throw new LrError("Verify runs alone, apart from the other criteria: give it an agent of its own.");
-    return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)) };
+    return { id: `a${from + i + 1}`, runner: a.runner, model: a.model?.trim() || null, effort, criteria: ids.filter((c) => criteria.includes(c)), ...(a.readOnly ? { readOnly: true } : {}) };
   });
   const twice = chosen.flatMap((a) => a.criteria).filter((c, i, all) => all.indexOf(c) !== i);
   if (twice.length) throw new LrError(`${[...new Set(twice)].join(", ")} is given to two reviewers: one pass per criterion at a time.`);
