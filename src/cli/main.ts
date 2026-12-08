@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -31,6 +32,8 @@ export interface Io {
   open?: (path: string) => void;
   /** The built UI to inline in pages; tests pass their own. Undefined loads it from the build. */
   assets?: PageAssets | null;
+  /** The branch a pull request goes into (lr review --pr): gh reads it by default; tests give their own. */
+  pullRequestBase?: (root: string, pr: string) => string;
 }
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
@@ -64,6 +67,15 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
                        dropped whole: lr warns of its other criteria, left with no pass
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
+
+  lr review --criterion ID[,ID…] [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--base B] [--replace] [--json]
+      One pass of one reviewer on these criteria, on the current branch or on a pull request
+      (its head fetched into the branch lr/pr-N, against the branch it goes into: gh reads it
+      unless --base names it). It takes the branch's evaluation, or makes one: with an analysis,
+      the reviewer reads it; without, it judges the changes against the base alone. It writes
+      the reviewer's brief, as lr brief does: its own remarks with their states and the owner's
+      answers, never another reviewer's. Never refused for remarks left unanswered.
+        --agent    the reviewer's agent; by default the user's (lr config verify)
 
   lr submit [<id>] <agent> [FILE] [--repo DIR]
       Hands in a reviewer's result (by default the file its prompt names), checks it and rewrites
@@ -506,6 +518,75 @@ function protectedBranches(root: string, base: string, head: string): Protected 
   return { branches: splitAndBase, checkedOut: g.checkedOutBranches(root) };
 }
 
+/**
+ * Gets the passes ready (the new ones alone when there are some: those already at work have their
+ * reviewers) and prints how to launch them, or their list as JSON.
+ */
+function printBriefed(io: Io, evals: Evals, id: number, again: string, added: ReturnType<Evals["setAgents"]> | undefined, json: boolean | undefined): void {
+  const self = io.self ?? "lr";
+  const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`, added?.added);
+  const lost = (added?.dropped ?? []).filter((d) => d.criteria.length);
+  if (lost.length)
+    (json ? io.err : io.out)(
+      `Warning, tell the user: --replace dropped ${lost.map((d) => `${d.id}, which also had ${d.criteria.join(", ")}`).join("; ")}. No pass evaluates ${lost.length > 1 ? "those criteria" : "them"} now: brief ${lost.length > 1 ? "them" : "it"} again with --agent.\n`,
+    );
+  const e = evals.get(id);
+  const path = page(io, evals, id);
+  const rows = ready.map((r) => ({ ...r, ...e.agents.find((a) => a.id === r.agent)! }));
+  if (json) {
+    io.out(JSON.stringify(rows.map((r) => ({ agent: r.agent, runner: r.runner, model: r.model, effort: r.effort ?? null, criteria: r.criteria, prompt: r.prompt, checkout: r.checkout })), null, 1) + "\n");
+    return;
+  }
+  if (!rows.length) {
+    io.out(`Every reviewer of evaluation #${id} handed in its result: ${lrLine("show", again)}.\n`);
+    return;
+  }
+  const weak = rows.filter(weakAgent);
+  io.out(
+    `Evaluation #${id}: ${rows.length} reviewer${rows.length > 1 ? "s" : ""} to launch, all at once, each as a new subagent (not a fork of you), on its model and reasoning level:\n\n` +
+      rows.map((r) => `  ${r.agent}  ${agentHow(r)}: ${r.criteria.join(", ")}\n      Read ${r.prompt} and do what it says.\n`).join("") +
+      (weak.length
+        ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss problems, and reaching a good score may take more passes.\n`
+        : "") +
+      `\nGive each one only its line "Read … and do what it says.": the prompt holds the rest. Each hands in its result with lr submit.\n` +
+      `When they all have, send the user the page's link with a short summary: ${path}\n      ${fileLink(path)}\n`,
+  );
+}
+
+/** The branch a pull request goes into, as gh reads it. */
+function ghBase(root: string, pr: string): string {
+  const r = spawnSync("gh", ["pr", "view", pr, "--json", "baseRefName", "--jq", ".baseRefName"], { cwd: root, encoding: "utf8", windowsHide: true });
+  const name = r.status === 0 ? r.stdout.trim() : "";
+  if (!name) throw new LrError(`Could not read with gh the branch pull request ${pr} goes into${r.error ? " (is gh installed?)" : `: ${(r.stderr ?? "").trim()}`}. Pass --base.`);
+  return name;
+}
+
+/**
+ * What lr review evaluates: the current branch against --base or the default branch, or a pull
+ * request, its head fetched into a branch of its own (lr/pr-N) against the branch it goes into.
+ */
+function reviewTarget(io: Io, root: string, values: { pr?: string; base?: string }): { head: string; base: string; pr: string | null } {
+  if (values.pr === undefined) {
+    const head = g.currentBranch(io.cwd);
+    if (!head) throw new LrError("No current branch (detached HEAD): run lr review from the branch to review, or give --pr.");
+    const base = values.base ?? g.defaultBase(root);
+    if (!base) throw new LrError("No default branch found: pass --base.");
+    return { head, base, pr: null };
+  }
+  const ref = g.parsePullRequest(values.pr);
+  if (!ref) throw new LrError(`--pr takes a pull request's number or URL, not ${values.pr}.`);
+  const remote = g.pullRequestRemote(root, ref);
+  let head: string;
+  try {
+    head = g.fetchPullRequest(root, remote, ref.number);
+  } catch (err) {
+    if (!(err instanceof g.GitError)) throw err;
+    throw new LrError(`Could not fetch pull request ${ref.number} from ${remote}: ${err.message.trim()}`);
+  }
+  const base = values.base ?? g.fetchRemoteBranch(root, remote, (io.pullRequestBase ?? ghBase)(root, values.pr));
+  return { head, base, pr: `#${ref.number}` };
+}
+
 export async function main(argv: string[], terminal: Io): Promise<number> {
   const io: Io = { ...terminal, out: (s) => terminal.out(printable(s)), err: (s) => terminal.err(printable(s)) };
   const [cmd = "help", ...rest] = argv;
@@ -561,35 +642,46 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
             );
           added = evals.setAgents(id, [parseAgent(`${spec}=${VERIFY}`)], values.replace);
         } else if (values.agent?.length) added = evals.setAgents(id, values.agent.map(parseAgent), values.replace);
-        const self = io.self ?? "lr";
-        // New passes are listed alone: the passes already at work have their reviewers.
-        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`, added?.added);
-        const lost = (added?.dropped ?? []).filter((d) => d.criteria.length);
-        if (lost.length)
-          (values.json ? io.err : io.out)(
-            `Warning, tell the user: --replace dropped ${lost.map((d) => `${d.id}, which also had ${d.criteria.join(", ")}`).join("; ")}. No pass evaluates ${lost.length > 1 ? "those criteria" : "them"} now: brief ${lost.length > 1 ? "them" : "it"} again with --agent.\n`,
-          );
-        const e = evals.get(id);
-        const path = page(io, evals, id);
-        const rows = ready.map((r) => ({ ...r, ...e.agents.find((a) => a.id === r.agent)! }));
-        if (values.json) {
-          io.out(JSON.stringify(rows.map((r) => ({ agent: r.agent, runner: r.runner, model: r.model, effort: r.effort ?? null, criteria: r.criteria, prompt: r.prompt, checkout: r.checkout })), null, 1) + "\n");
-          return 0;
-        }
-        if (!rows.length) {
-          io.out(`Every reviewer of evaluation #${id} handed in its result: ${lrLine("show", again)}.\n`);
-          return 0;
-        }
-        const weak = rows.filter(weakAgent);
-        io.out(
-          `Evaluation #${id}: ${rows.length} reviewer${rows.length > 1 ? "s" : ""} to launch, all at once, each as a new subagent (not a fork of you), on its model and reasoning level:\n\n` +
-            rows.map((r) => `  ${r.agent}  ${agentHow(r)}: ${r.criteria.join(", ")}\n      Read ${r.prompt} and do what it says.\n`).join("") +
-            (weak.length
-              ? `\nWarning, tell the user: ${weak.map((r) => `${r.agent} (${agentHow(r)})`).join(", ")} ${weak.length > 1 ? "run" : "runs"} on a small model or a low reasoning level. It may miss problems, and reaching a good score may take more passes.\n`
-              : "") +
-            `\nGive each one only its line "Read … and do what it says.": the prompt holds the rest. Each hands in its result with lr submit.\n` +
-            `When they all have, send the user the page's link with a short summary: ${path}\n      ${fileLink(path)}\n`,
+        printBriefed(io, evals, id, again, added, values.json);
+        return 0;
+      }
+      case "review": {
+        const { values, positionals } = parseArgs({
+          args: rest,
+          options: {
+            criterion: { type: "string" },
+            agent: { type: "string" },
+            pr: { type: "string" },
+            base: CHANGE_OPTIONS.base,
+            "worktree-criteria": CHANGE_OPTIONS["worktree-criteria"],
+            replace: { type: "boolean" },
+            json: { type: "boolean" },
+          },
+          allowPositionals: true,
+        });
+        const usage = "lr review --criterion ID[,ID…] [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--base B] [--replace] [--json]";
+        if (positionals.length || !values.criterion) throw new LrError(`Usage: ${usage}`);
+        const criteria = parseCriteria(values.criterion);
+        if (!criteria.length) throw new LrError(`Usage: ${usage}`);
+        if (criteria.includes(VERIFY)) throw new LrError(`lr review runs a reviewer of the code; verify judges the analysis: ${lrLine("brief", "--verify")}.`);
+        const spec = values.agent ?? readConfig(home(io)).verify;
+        if (!spec) throw new LrError("Name the reviewer's agent: --agent RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@high), the one the user asks for.");
+        if (spec.includes("=")) throw new LrError(`--agent takes RUNNER[:MODEL][@EFFORT] alone: the criteria go in --criterion.`);
+        const agent = parseAgent(`${spec}=${criteria.join(",")}`);
+        const evals = new Evals(io.cwd);
+        evals.sweep();
+        const { head, base, pr } = reviewTarget(io, evals.root, values);
+        const policy = values["worktree-criteria"] ? loadCriteria(evals.root, home(io)).criteria : (tip: string) => loadCriteria(evals.root, home(io), tip, base).criteria;
+        const { evaluation: e, created } = evals.forReview({ base, head, criteria: policy, createdBy: g.userName(evals.root) });
+        const again = naming(evals, e, g.currentBranch(io.cwd));
+        const say = values.json ? io.err : io.out;
+        say(
+          `Evaluation #${e.id}${pr ? ` of pull request ${pr} (branch ${head})` : ""}, ${head} → ${e.base}: ${created ? "new" : "kept, with its passes and remarks"}, ${
+            e.manifest ? "with its analysis: the reviewer reads the intent and the decisions" : "without an analysis: the reviewer judges the changes against the base alone"
+          }.\n`,
         );
+        const added = evals.setAgents(e.id, [agent], values.replace);
+        printBriefed(io, evals, e.id, again, added, values.json);
         return 0;
       }
       case "submit": {

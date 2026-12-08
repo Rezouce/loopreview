@@ -307,6 +307,10 @@ lr brief --verify                     # run verify with it (or --agent SPEC=veri
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
+lr review --criterion tests --agent claude:opus@high
+                                          # one reviewer on the current branch, analysed or not
+lr review --criterion performance --agent codex@high --pr 12
+                                          # one reviewer on pull request 12 (or its URL)
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)
 lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository

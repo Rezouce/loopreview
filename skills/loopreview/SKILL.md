@@ -286,6 +286,23 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 `lr brief` refuses a criterion while a pass on it is still at work. With new passes, it lists
 only them: the passes already at work have their reviewers.
 
+### One reviewer the user names: `lr review`
+
+When the user asks for one reviewer on a branch or a pull request ("review les performances sur
+la PR 12", "review the tests until no fix is left"), run it with `lr review`, without a manifest
+or verify first:
+
+```sh
+lr review --criterion CRITERIA --agent RUNNER[:MODEL][@EFFORT] [--pr NUMBER|URL]
+```
+
+It takes the branch's evaluation, or makes one: with an analysis, the reviewer reads it; without,
+it judges the changes against the base alone, and may report a choice that was intended. A pull
+request's head is fetched into the branch `lr/pr-N`, against the branch it goes into. Each call
+is one pass; launch its reviewer as step 5 says. lr never refuses a pass for unanswered remarks:
+the user's request says how many passes to run. On a pull request that is not the user's, run
+one pass and fix nothing.
+
 ## 5. Launch the agents
 
 `lr brief` records the passes and gets each one ready: its own checkout of the head (once its

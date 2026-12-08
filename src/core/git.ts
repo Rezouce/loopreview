@@ -321,3 +321,43 @@ export function removeWorktree(cwd: string, dir: string): void {
   tryGit(cwd, ["worktree", "remove", "--force", dir]);
   tryGit(cwd, ["worktree", "prune"]);
 }
+
+/** A pull request, as lr review is given it: its number, and for a URL the repository it is in ("owner/repo"). */
+export interface PullRequestRef {
+  number: number;
+  repo: string | null;
+}
+
+/** "12", "#12" or "https://github.com/owner/repo/pull/12"; null for anything else. */
+export function parsePullRequest(arg: string): PullRequestRef | null {
+  const n = /^#?(\d+)$/.exec(arg.trim());
+  if (n) return { number: Number(n[1]), repo: null };
+  const url = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(arg.trim());
+  return url ? { number: Number(url[2]), repo: url[1]! } : null;
+}
+
+/** The remote of the repository a pull request is in: the one whose URL names it, else origin. */
+export function pullRequestRemote(cwd: string, pr: PullRequestRef): string {
+  const remotes = (tryGit(cwd, ["remote"]) ?? "").split(/\r?\n/).filter(Boolean);
+  const named = (r: string) => (tryGit(cwd, ["config", "--get", `remote.${r}.url`]) ?? "").trim().toLowerCase().replace(/\\/g, "/").replace(/\.git$/, "").replace(/\/$/, "");
+  const wanted = pr.repo?.toLowerCase();
+  const remote = wanted ? remotes.find((r) => named(r).endsWith(`/${wanted}`) || named(r).endsWith(`:${wanted}`)) : remotes.find((r) => r === "origin");
+  if (!remote) throw new GitError(wanted ? `No remote of this repository is ${pr.repo}: add it with git remote add.` : "No remote named origin: give the pull request's URL.", null, "");
+  return remote;
+}
+
+/** The local branch lr keeps a pull request's head in: fetched again on each lr review, so that its evaluation follows the pull request. */
+export const pullRequestBranch = (number: number) => `lr/pr-${number}`;
+
+/** Fetches a pull request's head (GitHub's refs/pull/N/head) into its local branch, and returns that branch. */
+export function fetchPullRequest(cwd: string, remote: string, number: number): string {
+  const branch = pullRequestBranch(number);
+  git(cwd, ["fetch", "--quiet", "--no-tags", remote, `+refs/pull/${number}/head:refs/heads/${branch}`]);
+  return branch;
+}
+
+/** Fetches a branch of a remote into its remote-tracking branch, and returns that one (origin/main). */
+export function fetchRemoteBranch(cwd: string, remote: string, branch: string): string {
+  git(cwd, ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]);
+  return `${remote}/${branch}`;
+}

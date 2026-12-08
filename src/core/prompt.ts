@@ -441,7 +441,9 @@ Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
 function intentSection(spec: EvaluationSpec): string {
   const intent = spec.intent.trim();
   if (spec.manifest && (!intent || intent === requestText(spec.manifest.intent))) return "";
-  return section("What the change is supposed to do", intent || "(not stated: infer it from the commits and the code)");
+  if (spec.manifest) return section("What the change is supposed to do", intent);
+  const noAnalysis = `No analysis was written for this change: nothing says what was asked or which choices were intended. Judge the changes against the base alone, inferring their aim from the commits and the code. A choice that looks wrong may have been intended: report it when it is a problem, and say in its detail that it may be intended.`;
+  return section("What the change is supposed to do", intent ? `${intent}\n\n${noAnalysis}` : noAnalysis);
 }
 
 /** A reviewer's prompt. `remarks` are the evaluation's: it gets those of its criteria it was asked about, and the disputes accepted on them. */

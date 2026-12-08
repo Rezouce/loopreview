@@ -399,15 +399,35 @@ export class Evals {
    * without one gets a new one.
    */
   prepare(input: NewEvaluation): { evaluation: Evaluation; created: boolean; changed: boolean } {
+    if (input.manifest === undefined || input.manifest === null)
+      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
+    return this.write(input, this.checkManifest(input.manifest, input.manifestDir ?? this.root));
+  }
+
+  /**
+   * The branch's evaluation against a target, for lr review: the one it has, with or without an
+   * analysis, else a new one without: its reviewers judge the code against the base alone.
+   */
+  forReview(input: Omit<NewEvaluation, "manifest" | "manifestDir" | "agents">): { evaluation: Evaluation; created: boolean } {
+    const existing = this.ofBranch(input.head.trim(), input.base.trim());
+    if (!existing) {
+      const { evaluation, created } = this.write(input, null);
+      return { evaluation, created };
+    }
+    // Commands without a number take it next.
+    mkdirSync(this.branchesDir(), { recursive: true });
+    writeJson(this.lastPreparedFile(existing.head), { id: existing.id });
+    return { evaluation: existing, created: false };
+  }
+
+  /** Writes the branch's analysis, with the manifest checked or none (lr review on a branch never analysed). */
+  private write(input: NewEvaluation, manifest: { manifest: Manifest; sources: Map<string, Attachment> } | null): { evaluation: Evaluation; created: boolean; changed: boolean } {
     const base = input.base.trim();
     const head = input.head.trim();
     const { baseSha, headSha, tip } = this.commits(base, head);
     // Verify comes with every evaluation, before the criteria of the policy.
     const policy = typeof input.criteria === "function" ? input.criteria(tip) : (input.criteria ?? DEFAULT_CRITERIA);
     const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
-    if (input.manifest === undefined || input.manifest === null)
-      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
-    const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const chosen = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     const now = new Date().toISOString();
     const existing = this.ofBranch(head, base);
@@ -420,13 +440,16 @@ export class Evals {
     mkdirSync(join(dir, "agents"), { recursive: true });
     if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined } satisfies StoredBranch);
     this.diffOf({ id, baseSha, headSha });
-    const intent = input.intent?.trim() || requestText(manifest.manifest.intent);
+    const intent = input.intent?.trim() || (manifest ? requestText(manifest.manifest.intent) : "");
     // The same intent, criteria, manifest and files make the same analysis: the latest stays, and what its passes said still counts.
-    const given = fingerprint(intent, criteria, manifest.manifest, manifest.sources);
+    const given = fingerprint(intent, criteria, manifest?.manifest ?? null, manifest?.sources ?? new Map());
     const last = numbered(this.analysesDir(id)).at(-1);
     const changed = last === undefined || this.analysisOf(id, last)?.given !== given;
     const n = changed
-      ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
+      ? addNumbered(
+          this.analysesDir(id),
+          () => ({ intent, updatedAt: now, criteria, manifest: manifest ? this.storeManifest(id, manifest.manifest, manifest.sources) : null, given }) satisfies StoredAnalysis,
+        )
       : last!;
     writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
     if (!existing && chosen.length) {
@@ -436,7 +459,9 @@ export class Evals {
     if (claim && !this.claim(claim, id)) {
       // Another lr prepare made the branch's evaluation first: this one is dropped, and that one updated.
       rmSync(dir, { recursive: true, force: true });
-      return this.prepare(input);
+      // Without a manifest, that one stays as it is: its analysis is not replaced by none.
+      const theirs = manifest ? null : this.ofBranch(head, base);
+      return theirs ? { evaluation: theirs, created: false, changed: false } : this.write(input, manifest);
     }
     mkdirSync(this.branchesDir(), { recursive: true });
     writeJson(this.lastPreparedFile(head), { id });
@@ -890,7 +915,7 @@ export type StoredAnalysis = Pick<EvaluationSpec, "intent" | "updatedAt" | "crit
 };
 
 /** What an analysis is made from: the intent, the criteria, the manifest as written and the content of its files. */
-function fingerprint(intent: string, criteria: Criterion[], m: Manifest, sources: Map<string, Attachment>): string {
+function fingerprint(intent: string, criteria: Criterion[], m: Manifest | null, sources: Map<string, Attachment>): string {
   const h = createHash("sha256").update(JSON.stringify([intent, criteria, m]));
   for (const [p, file] of [...sources].sort(([a], [b]) => a.localeCompare(b))) h.update(`\0${p}\0`).update(readAttachment(file));
   return h.digest("hex");
