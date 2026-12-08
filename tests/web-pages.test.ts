@@ -48,8 +48,8 @@ const step = (by: string, action: RemarkEvent["action"], state: RemarkState, tex
 
 /** A remark on bugs, raised by a1, in a state. */
 const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, minimum: 8, title: "A problem", detail: "Its detail.", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", open: true, ruling: null, history: [], ...over };
-  return { ...r, open: r.state !== "verified" && r.state !== "dispute_accepted", history: [step("a1", "raised", "new", r.detail), ...history] };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 3, minimum: 8, title: "A problem", detail: "Its detail.", fix: "", locations: [at("a.ts", 2)], agent: "a1", state: "new", ruling: null, history: [], ...over };
+  return { ...r, history: [step("a1", "raised", "new", r.detail), ...history] };
 };
 
 describe("the Review tab", () => {
@@ -72,7 +72,7 @@ describe("the Review tab", () => {
   });
 
   it("colours each state: none while new, amber while a reviewer judges an answer, red when refused or waiting for the user, green once closed", () => {
-    const tone = (state: RemarkState) => statusTone({ state, open: state !== "verified" && state !== "dispute_accepted" });
+    const tone = (state: RemarkState) => statusTone({ state });
     expect(["new", "fixed", "disputed", "fix_refused", "dispute_refused", "verified", "dispute_accepted"].map((s) => tone(s as RemarkState))).toEqual(["", "warn", "warn", "bad", "bad", "ok", "ok"]);
   });
 

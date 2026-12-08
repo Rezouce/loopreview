@@ -1,5 +1,5 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import type { Evaluation, Extract, Remark } from "../src/core/model.ts";
+import { isOpen, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { badge, esc } from "../src/core/html.ts";
@@ -55,7 +55,7 @@ interface ChunkView {
 
 /** A chunk with the worst score of the open remarks that show its code. */
 function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Remark[], e: Evaluation, headName: (path: string) => string): ChunkView {
-  const scores = remarks.filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
+  const scores = remarks.filter((p) => isOpen(p) && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
   // Once a reviewer has handed in on this head and none is at work, a chunk no open remark touches is clean: 10.
   const atWork = reviewers(e).some((a) => a.status === "waiting");
   const clean = !scores.length && !atWork && reviewers(e).some((a) => a.status === "done" && a.headSha === e.headSha);

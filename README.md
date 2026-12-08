@@ -17,7 +17,8 @@ waits until you say it is fine.
 
 A branch has one evaluation per target branch, which lives as long as the branch: preparing it
 against another target starts a separate evaluation, with remarks of its own, and so does a
-branch deleted and made again under the same name. An evaluation holds its latest analysis, every
+branch deleted and made again under the same name (lr marks a branch in its git config, which git
+removes with the branch). An evaluation holds its latest analysis, every
 pass of the reviewers, and every **remark** they raised, each with its number and
 its state (new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
 accepted, dispute refused) and the history of how it got there. A remark's number is given in the
@@ -322,9 +323,10 @@ lr split --link split/a=URL --markdown --chunk split/a
 ```
 
 Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
-the current branch, and say which: the latest one created, when the branch has several (each
-target has its own evaluation, with its own remarks, and so has a branch made again under the same
-name; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
+the current branch, and say which: the one `lr prepare` last wrote for it, when the branch has
+several, and they name the others (each target has its own evaluation, with its own remarks; a
+branch deleted and made again under the same name gets new ones, and the earlier branch's are left
+out; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
 `origin/main` another). To act on an earlier one, give its number. Evaluations are shared by every worktree of the repository, so from a branch
 they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)

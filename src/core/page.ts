@@ -166,7 +166,7 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
     } finally {
       rmSync(tmp, { force: true });
     }
-    writePointPages(file, data, assets);
+    writeRemarkPages(file, data, assets);
     // When another command changed the evaluation while this snapshot was rendering, this writer
     // may have written over a newer page: it writes the pages again from the new snapshot.
     const now = evals.revision(id);
@@ -183,7 +183,7 @@ export const findingsDir = (pageFile: string) => join(dirname(pageFile), FINDING
 export const remarkFile = (pageFile: string, n: number) => join(dirname(pageFile), remarkHref(n));
 
 /** Writes the page of each remark whose page changed. A remark never goes away, so neither does its page. */
-function writePointPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
+function writeRemarkPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
   const remarks = data.view.remarks;
   mkdirSync(findingsDir(pageFile), { recursive: true });
   const ctx = { project: data.project, evaluation: data.view.evaluation, count: remarks.length, ...inlined(assets) };

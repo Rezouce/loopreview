@@ -5,7 +5,7 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { lastObjection, remarkWhere, sortRemarks, waitingFor } from "../core/remarks.ts";
+import { GROUP_ORDER, isOpen, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
 import { EFFORTS, ACCEPTANCE, STATE_LABEL, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
@@ -232,8 +232,8 @@ const cell = (s: string) => s.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
  */
 export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number) => string): string {
   if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || acceptanceStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
-  const { toSettle, toFix, acceptance, minor, toVerify, closed } = sortRemarks(e, remarks);
-  const rows = [...toSettle, ...toFix, ...acceptance, ...minor, ...toVerify, ...closed].map(
+  const groups = sortRemarks(e, remarks);
+  const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
     (r) => `| [${r.number}](${link(r.number)}) | ${r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
   return ["| Id | Score | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
@@ -273,7 +273,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const scores = overall(shown);
   const name = (c: CriterionId) => criterionName(e, c);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
-  const byItem = new Map(remarks.filter((r) => r.open && r.item).map((r) => [r.item!, r] as const));
+  const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
     out(`${bar(r.score)}/10  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
   /** What the owner does next: answer what the reviewer said last, else apply the fix. */
@@ -321,7 +321,8 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       }
     }
   }
-  const { toSettle, toFix, acceptance: accRemarks, minor, toVerify, closed } = sortRemarks(e, remarks);
+  const groups = sortRemarks(e, remarks);
+  const { toSettle, toFix, minor, toVerify, closed } = groups;
   if (!reviewers(e).length) out("\nNo detailed review yet: no reviewer of the code has run on this branch.\n");
   else {
     const counts = [`${toFix.length} to fix`, `${minor.length} minor`, toVerify.length && `${toVerify.length} to verify`, toSettle.length && `${toSettle.length} for the user to settle`, closed.length && `${closed.length} closed`];
@@ -334,21 +335,22 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       if (s !== undefined && s < minimumOf(e, c.id) && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
   }
-  // Each group, with what the owner answers next for those it must answer.
-  const groups: [Remark[], string, boolean][] = [
-    [toSettle, "\nFor the user to settle, by number (the reviewer refused the owner's dispute): accepted, the remark is closed; refused, the owner fixes it (lr settle):\n", true],
-    [toFix, "\nTo fix, below their criterion's minimum, worst first (lr respond records a fix or a dispute):\n", true],
-    [accRemarks, "\nAcceptance's remarks to answer:\n", true],
-    [minor, "\nMinor, at or above their criterion's minimum (fixing them is optional):\n", false],
-    [toVerify, "\nAnswered, waiting for their reviewer's next pass:\n", false],
-    [closed, "\nClosed:\n", false],
-  ];
-  for (const [list, heading, answered] of groups) {
-    if (!list.length) continue;
+  // Each group's heading, and whether its remarks wait for an answer, which each line then gives.
+  const shownAs: Record<RemarkGroup, [string, boolean]> = {
+    toSettle: ["\nFor the user to settle, by number (the reviewer refused the owner's dispute): accepted, the remark is closed; refused, the owner fixes it (lr settle):\n", true],
+    toFix: ["\nTo fix, below their criterion's minimum, worst first (lr respond records a fix or a dispute):\n", true],
+    acceptance: ["\nAcceptance's remarks to answer:\n", true],
+    minor: ["\nMinor, at or above their criterion's minimum (fixing them is optional):\n", false],
+    toVerify: ["\nAnswered, waiting for their reviewer's next pass:\n", false],
+    closed: ["\nClosed:\n", false],
+  };
+  for (const g of GROUP_ORDER) {
+    const [heading, awaitsAnswer] = shownAs[g];
+    if (!groups[g].length) continue;
     out(heading);
-    for (const r of list) {
+    for (const r of groups[g]) {
       remarkLine(r);
-      if (answered) nextStepLine(r);
+      if (awaitsAnswer) nextStepLine(r);
     }
   }
   const last = latest(e).agents;

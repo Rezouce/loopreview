@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CRITERIA, type Agent, type Evaluation, type EvalEvent } from "../src/core/model.ts";
+import { DEFAULT_CRITERIA, isOpen, type Agent, type Evaluation, type EvalEvent } from "../src/core/model.ts";
 import { passEvents } from "./helpers.ts";
 import { deriveRemarks } from "../src/core/remarks.ts";
 import { acceptanceStatus, blocks, latest, overall, scoreHue, evalStatus } from "../src/core/scores.ts";
@@ -87,7 +87,7 @@ describe("the latest passes", () => {
 describe("the remarks to fix", () => {
   const finding = (criterion: string, score: number) => ({ criterion, score, title: `${criterion} ${score}`, detail: "", fix: "", ...noWhere });
   const titles = (e: Evaluation, open: (p: { criterion: string; score: number }) => boolean) =>
-    deriveRemarks(e, events ?? e.agents.map((a, i) => published(i + 1, a))).filter((p) => p.open && open(p)).map((p) => p.title);
+    deriveRemarks(e, events ?? e.agents.map((a, i) => published(i + 1, a))).filter((p) => isOpen(p) && open(p)).map((p) => p.title);
   let events: EvalEvent[] | null = null;
   // Security's minimum is 10, Quality's 7.
   const e = evaluation([agent({ criteria: ["security", "quality"], result: { summary: [], findings: [finding("security", 9), finding("quality", 6), finding("quality", 7)] } })]);

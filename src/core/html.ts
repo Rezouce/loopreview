@@ -1,7 +1,7 @@
 // The HTML helpers the evaluation page and the remarks' pages share: escaping, the owner's and
 // reviewers' text, and a score in its colour.
 
-import { STATE_LABEL, type Remark } from "./model.ts";
+import { STATE_LABEL, isClosed, type Remark } from "./model.ts";
 import { scoreHue } from "./scores.ts";
 
 export const esc = (s: unknown) =>
@@ -24,8 +24,8 @@ export const topbar = (crumbs: string[], home: string) =>
   `<header class="top"><a class="brand" href="${home}"><span class="logo"></span>LoopReview</a><span class="crumbs">${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</span></header>`;
 
 /** The colour of a remark's state, the same in the Review tab and on its page. */
-export const statusTone = (r: Pick<Remark, "open" | "state">) =>
-  !r.open ? "ok" : r.state === "new" ? "" : r.state === "fixed" || r.state === "disputed" ? "warn" : "bad";
+export const statusTone = (r: Pick<Remark, "state">) =>
+  isClosed(r.state) ? "ok" : r.state === "new" ? "" : r.state === "fixed" || r.state === "disputed" ? "warn" : "bad";
 
 /** A remark's state as a tag in its colour. */
-export const statusTag = (r: Pick<Remark, "open" | "state">) => `<span class="tag ${statusTone(r)}">${esc(STATE_LABEL[r.state])}</span>`;
+export const statusTag = (r: Pick<Remark, "state">) => `<span class="tag ${statusTone(r)}">${esc(STATE_LABEL[r.state])}</span>`;

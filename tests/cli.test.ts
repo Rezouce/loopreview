@@ -142,8 +142,8 @@ describe("lr", () => {
     const json = JSON.parse((await lr("show", "1", "--json")).out);
     expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 9 });
     // Remarks keep the number they were raised with: Acceptance's first, as it handed in first.
-    expect(json.remarks[0]).toMatchObject({ number: 1, criterion: "acceptance", item: "coverage:intent", state: "new", open: true });
-    expect(json.remarks[3]).toMatchObject({ number: 4, agent: "a2", criterion: "bugs", title: "Wrong factor", state: "new", open: true });
+    expect(json.remarks[0]).toMatchObject({ number: 1, criterion: "acceptance", item: "coverage:intent", state: "new" });
+    expect(json.remarks[3]).toMatchObject({ number: 4, agent: "a2", criterion: "bugs", title: "Wrong factor", state: "new" });
     expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
     const table = (await lr("show", "1", "--markdown")).out;
     expect(table.startsWith("| Id | Score | Criterion | Title | State |\n|---|---|---|---|---|\n| [4](file:///")).toBe(true);

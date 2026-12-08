@@ -584,6 +584,11 @@ export const STATE_LABEL: Record<RemarkState, string> = {
 /** A remark in one of these states is closed for good. */
 export const CLOSED_STATES: readonly RemarkState[] = ["verified", "dispute_accepted"];
 
+export const isClosed = (s: RemarkState) => CLOSED_STATES.includes(s);
+
+/** Whether a remark is still open: its state says so. */
+export const isOpen = (r: { state: RemarkState }) => !isClosed(r.state);
+
 /** How the owner answers a remark: it is fixed, or it is wrong. */
 export const RESPONSE_KINDS = ["fixed", "disputed"] as const;
 export type ResponseKind = (typeof RESPONSE_KINDS)[number];
@@ -628,7 +633,7 @@ export interface RemarkEvent {
   locations: Extract[];
 }
 
-/** A problem a reviewer or verify raised on the branch, with where it stands and how it got there. */
+/** A problem a reviewer or Acceptance raised on the branch, with where it stands and how it got there. */
 export interface Remark {
   /** Its number, from 1, in the order the remarks were raised: it never changes. */
   number: number;
@@ -646,7 +651,6 @@ export interface Remark {
   /** The pass that raised it. */
   agent: string;
   state: RemarkState;
-  open: boolean;
   /** The user's ruling on its refused dispute, once given. */
   ruling: "accepted" | "refused" | null;
   history: RemarkEvent[];

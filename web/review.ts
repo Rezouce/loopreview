@@ -2,7 +2,7 @@ import { RUNNERS, type Evaluation, type Remark } from "../src/core/model.ts";
 import { badge, esc, scoreVar, statusTag } from "../src/core/html.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import type { PageData } from "../src/core/page.ts";
-import { sortRemarks } from "../src/core/remarks.ts";
+import { GROUP_ORDER, sortRemarks, type RemarkGroup } from "../src/core/remarks.ts";
 import { reviewers, reviewStatus } from "../src/core/scores.ts";
 import { pageHead } from "./shell.ts";
 import { critName, plural } from "./util.ts";
@@ -38,7 +38,8 @@ const minimumsLine = (e: Evaluation) =>
 
 export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
   const status = reviewStatus(e);
-  const { acceptance, toFix, minor, toVerify, toSettle, closed } = sortRemarks(e, remarks);
+  const groups = sortRemarks(e, remarks);
+  const { toFix, minor, toVerify, toSettle, closed } = groups;
   const banner =
     status === "draft"
       ? `<section class="banner k-info"><span>No review yet. The Request tab shows the analysis and what Acceptance saw; once a reviewer runs, this tab lists its remarks, which stay here, each with its state, for as long as the branch lives.</span></section>`
@@ -51,15 +52,16 @@ export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
       <span class="sp"></span><span class="mut hint">${esc(agentsLine(e))}</span></div></section>`;
   const empty = status === "draft" ? "" : status === "running" && !remarks.length ? "The reviewers are still at work." : "Nothing to fix.";
   const minimums = minimumsLine(e);
-  return [
-    banner,
-    listCard("To settle", "the reviewer refused the owner's dispute: accept it (closed) or refuse it (the owner fixes it), by its number", toSettle),
-    listCard("To fix", `below their criterion's minimum${minimums ? `: ${minimums}` : ""}`, toFix, empty),
-    listCard("Acceptance", "below 10: the Request tab shows what Acceptance saw", acceptance),
-    listCard("Minor", "at or above their criterion's minimum, optional to fix", minor),
-    listCard("To verify", "the owner answered: its reviewer judges the answer in its next pass", toVerify),
-    listCard("Closed", "fixed and verified, or a dispute accepted", closed),
-  ].join("");
+  // Each group's card: its title, what it holds, and what it says when empty.
+  const cards: Record<RemarkGroup, [string, string, string?]> = {
+    toSettle: ["To settle", "the reviewer refused the owner's dispute: accept it (closed) or refuse it (the owner fixes it), by its number"],
+    toFix: ["To fix", `below their criterion's minimum${minimums ? `: ${minimums}` : ""}`, empty],
+    acceptance: ["Acceptance", "below 10: the Request tab shows what Acceptance saw"],
+    minor: ["Minor", "at or above their criterion's minimum, optional to fix"],
+    toVerify: ["To verify", "the owner answered: its reviewer judges the answer in its next pass"],
+    closed: ["Closed", "fixed and verified, or a dispute accepted"],
+  };
+  return [banner, ...GROUP_ORDER.map((g) => listCard(cards[g][0], cards[g][1], groups[g], cards[g][2]))].join("");
 }
 
 export function renderReview(app: HTMLElement, data: PageData) {

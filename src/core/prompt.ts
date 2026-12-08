@@ -674,8 +674,8 @@ export function resultIssues(
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
     const found = r.findings.filter((x) => x.criterion === c);
-    const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: byNumber.get(v.remark) }));
-    const stillOpen = judged.filter(({ v }) => KEEPS_OPEN.includes(v.verdict)).flatMap(({ point }) => point ?? []);
+    const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, remark: byNumber.get(v.remark) }));
+    const stillOpen = judged.filter(({ v }) => KEEPS_OPEN.includes(v.verdict)).flatMap(({ remark }) => remark ?? []);
     const problems = [...found, ...stillOpen].map((p) => p.score);
     if (problems.length && c !== ACCEPTANCE) {
       const worst = Math.min(...problems);
@@ -692,10 +692,10 @@ export function resultIssues(
       const detail = unplain(f.detail, FINDING_DETAIL_MAX);
       if (detail) out.push(`the detail of the ${c} finding "${f.title}" ${detail}`);
     }
-    for (const { v, point } of judged) {
+    for (const { v, remark } of judged) {
       const why = unplain(v.note, NOTE_MAX);
       if (why) out.push(`the ${c} verdict note on remark ${v.remark} ${why}`);
-      if ((v.verdict === "not_fixed" || v.verdict === "holds") && !v.locations?.length && point?.locations.length)
+      if ((v.verdict === "not_fixed" || v.verdict === "holds") && !v.locations?.length && remark?.locations.length)
         out.push(`the ${c} verdict on remark ${v.remark} does not say where the problem still is: give its locations in this head`);
     }
     const judges = items.filter(({ item }) => judgingCriteria(item, [c], defs).length);

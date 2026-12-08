@@ -1,6 +1,6 @@
 // How the agents' scores combine into what the UI colours. Pure: shared with the web UI.
 
-import { ACCEPTANCE, DEFAULT_MINIMUM, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
+import { ACCEPTANCE, DEFAULT_MINIMUM, isOpen, type Agent, type AgentResult, type CriterionId, type Evaluation, type EvaluationSummary, type EvidenceRun, type Manifest, type Remark } from "./model.ts";
 import { evidenceFor } from "./manifest.ts";
 
 export const MAX_SCORE = 10;
@@ -126,7 +126,7 @@ export function summarize(e: Evaluation, remarks: Remark[]): EvaluationSummary {
     createdAt: e.createdAt,
     status: evalStatus(e),
     scores: overall(latest(e)),
-    open: remarks.filter((r) => r.open).length,
+    open: remarks.filter(isOpen).length,
   };
 }
 

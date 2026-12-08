@@ -5,7 +5,7 @@
 // at are written over, as a whole. The remarks are replayed from the events (see remarks.ts).
 
 import { createHash, randomUUID } from "node:crypto";
-import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
@@ -183,11 +183,13 @@ export class Evals {
     const dir = this.evalDir(id);
     const branch = readJson<StoredBranch>(join(dir, "spec.json"));
     if (branch?.format !== FORMAT) return null;
+    // A new evaluation an interrupted or beaten lr prepare left unclaimed is not one.
+    if (branch.claim && readJson<{ id: number }>(join(this.common, "loopreview", "branches", branch.claim))?.id !== id) return null;
     const commits = readJson<StoredCommits>(join(dir, "commits.json"));
     const n = numbered(this.analysesDir(id)).at(-1);
     const analysis = n === undefined ? null : this.analysisOf(id, n);
     if (!commits || !analysis) return null;
-    const { format: _, ...rest } = branch;
+    const { format: _, claim: __, ...rest } = branch;
     return { ...rest, ...commits, ...analysis, analysis: n!, agents: this.passes(id) };
   }
 
@@ -205,7 +207,7 @@ export class Evals {
   /** Every pass, in the order they were briefed: one file per lr brief, named by the number of passes before it. */
   private passes(id: number): AgentSpec[] {
     const dir = join(this.evalDir(id), "agents");
-    return numbered(dir, "wave-").flatMap((n) => readJson<AgentSpec[]>(join(dir, `wave-${n}.json`)) ?? []);
+    return numbered(dir, BRIEF).flatMap((n) => readJson<AgentSpec[]>(join(dir, briefFile(n))) ?? []);
   }
 
   get(id: number): Evaluation {
@@ -248,7 +250,7 @@ export class Evals {
     // Every file but the commits is created once: its name says enough.
     const agents = join(dir, "agents");
     const runs = existsSync(agents) ? readdirSync(agents).filter((n) => /^a\d+\.json$/.test(n)).sort() : [];
-    return JSON.stringify([stamp(join(dir, "commits.json")), numbered(this.analysesDir(id)).at(-1), numbered(agents, "wave-").at(-1), runs, numbered(this.eventsDir(id)).at(-1)]);
+    return JSON.stringify([stamp(join(dir, "commits.json")), numbered(this.analysesDir(id)).at(-1), numbered(agents, BRIEF).at(-1), runs, numbered(this.eventsDir(id)).at(-1)]);
   }
 
   /** The passes' results, the owner's answers and the user's rulings, in the order they were stored. */
@@ -323,28 +325,40 @@ export class Evals {
 
   /**
    * Where a branch's evaluation against a target is claimed: one file, created once, per branch,
-   * target and creation of the branch. A branch deleted and made again under the same name is
-   * another branch, with its own evaluation. None for a head that is no local branch (a commit, a
-   * detached HEAD): each lr prepare of one starts its own evaluation.
+   * target and mark. lr marks a local branch in its git config the first time it prepares it; git
+   * removes the mark with the branch, so a branch deleted and made again under the same name is
+   * another branch, with its own evaluation. With `mark`, marks the branch when it has no mark yet.
+   * None for a head that is no local branch (a commit, a detached HEAD): each lr prepare of one
+   * starts its own evaluation.
    */
-  private claimFile(head: string, base: string): string | null {
+  private claimFile(head: string, base: string, mark = false): string | null {
     if (!g.revParse(this.root, `refs/heads/${head}`)) return null;
-    const key = [head, g.targetName(this.root, base), g.branchCreatedAt(this.root, head) ?? ""].join("\0");
+    const token = (mark ? g.markBranch(this.root, head) : g.branchMark(this.root, head)) ?? "";
+    const key = [FORMAT, head, g.targetName(this.root, base), token].join("\0");
     return join(this.common, "loopreview", "branches", `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
   }
+
+  /** The claim file an evaluation was made under, as its spec names it; undefined for one of a head that is no local branch. */
+  private claimOf = (id: number) => readJson<StoredBranch>(join(this.evalDir(id), "spec.json"))?.claim;
 
   /** Where lr prepare notes the evaluation it last wrote for a branch: the one commands without a number take. */
   private lastPreparedFile = (head: string) => join(this.common, "loopreview", "branches", `last-${createHash("sha256").update(head).digest("hex").slice(0, 32)}.json`);
 
   /**
    * The evaluation a command without a number takes on a branch: the one lr prepare last wrote for
-   * it (the branch may have one per target), else its latest; with the branch's others.
+   * it (the branch may have one per target), else its latest; with the branch's others. Only the
+   * branch as it is now counts: the evaluations of a branch deleted and made again under its name are left out.
    */
   forBranch(head: string): { evaluation: Evaluation; others: Evaluation[] } | null {
-    const all = this.list().filter((e) => e.head === head);
+    const all = this.list().filter((e) => e.head === head && this.claimOf(e.id) === this.claimName(head, e.base));
     const noted = readJson<{ id: number }>(this.lastPreparedFile(head))?.id;
     const evaluation = all.find((e) => e.id === noted) ?? all[0];
     return evaluation ? { evaluation, others: all.filter((e) => e !== evaluation) } : null;
+  }
+
+  private claimName(head: string, base: string): string | undefined {
+    const file = this.claimFile(head, base);
+    return file ? basename(file) : undefined;
   }
 
   /** The evaluation of a local branch against a target, however the target is spelled: it lives as long as the branch. */
@@ -356,30 +370,21 @@ export class Evals {
   }
 
   /**
-   * A new evaluation for a branch, claimed for it in one exclusive write: of two lr prepare at the
-   * same time, one makes it, and the other is told to run again (it then finds it).
+   * Claims the branch for a new evaluation, once it is written whole, in one exclusive write: a
+   * claim always names a complete evaluation. False when another lr prepare claimed it first.
    */
-  private claim(head: string, base: string): number {
-    const id = this.newId();
-    const file = this.claimFile(head, base);
-    if (!file) return id;
+  private claim(file: string, id: number): boolean {
     mkdirSync(dirname(file), { recursive: true });
-    for (let attempt = 1; ; attempt++) {
+    for (;;) {
       try {
         writeJson(file, { id }, true);
-        return id;
+        return true;
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
       }
-      // A claim of an evaluation that is gone, or that an older lr wrote, leaves the branch free.
+      // A claim names a complete evaluation: only one removed by hand, or that an older lr wrote, leaves the branch free.
       const held = readJson<{ id: number }>(file)?.id;
-      // An evaluation still being written (its spec, analysis or commits not there yet) is not stale.
-      const spec = held === undefined ? null : readJson<Partial<StoredBranch>>(join(this.evalDir(held), "spec.json"));
-      const stale = held === undefined || !existsSync(this.evalDir(held)) || (spec !== null && spec.format !== FORMAT);
-      if (!stale || attempt > 1) {
-        rmdirSync(this.evalDir(id));
-        throw new LrError(`Another lr prepare started the evaluation of ${head} at the same time: run lr prepare again to update it.`);
-      }
+      if (held !== undefined && this.find(held)) return false;
       rmSync(file, { force: true });
     }
   }
@@ -402,10 +407,12 @@ export class Evals {
     const chosen = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     const now = new Date().toISOString();
     const existing = this.ofBranch(head, base);
-    const id = existing?.id ?? this.claim(head, base);
+    const id = existing?.id ?? this.newId();
+    // A new evaluation is written whole, then claimed: one an interrupted lr prepare leaves is never claimed, and stays hidden.
+    const claim = existing ? null : this.claimFile(head, base, true);
     const dir = this.evalDir(id);
     mkdirSync(join(dir, "agents"), { recursive: true });
-    if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy } satisfies StoredBranch);
+    if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined } satisfies StoredBranch);
     this.diffOf({ id, baseSha, headSha });
     const intent = input.intent?.trim() || requestText(manifest.manifest.intent);
     // The same intent, criteria, manifest and files make the same analysis: the latest stays, and what its passes said still counts.
@@ -416,11 +423,16 @@ export class Evals {
       ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
       : last!;
     writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
-    writeJson(this.lastPreparedFile(head), { id });
     if (!existing && chosen.length) {
       const passes = chosen.map((a) => ({ ...a, baseSha, headSha, asked: [], analysis: n, seen: 0 }));
-      writeJson(join(dir, "agents", "wave-0.json"), passes, true);
+      writeJson(join(dir, "agents", briefFile(0)), passes, true);
     }
+    if (claim && !this.claim(claim, id)) {
+      // Another lr prepare made the branch's evaluation first: this one is dropped, and that one updated.
+      rmSync(dir, { recursive: true, force: true });
+      return this.prepare(input);
+    }
+    writeJson(this.lastPreparedFile(head), { id });
     return { evaluation: this.get(id), created: !existing, changed };
   }
 
@@ -550,7 +562,7 @@ lr help manifest gives the format, with an example.`);
     const passes: AgentSpec[] = chosen.map((a) => ({ ...a, baseSha: e.baseSha, headSha: e.headSha, asked: remarksToJudge(remarks, a.criteria).map((r) => r.number), analysis: e.analysis, seen }));
     try {
       // Named by the same count as the passes' ids: of two lr brief at once, the second finds the file taken.
-      writeJson(join(this.evalDir(id), "agents", `wave-${before.agents.length}.json`), passes, true);
+      writeJson(join(this.evalDir(id), "agents", briefFile(before.agents.length)), passes, true);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} got new passes from another lr brief meanwhile: run lr brief ${id} to see them.`);
       throw err;
@@ -830,7 +842,14 @@ const replaced = (agent: string) => `Agent ${agent} was replaced by a later pass
 const handedIn = (agent: string) => `Agent ${agent} already handed in its result.`;
 
 /** An event before it gets its number. */
-type Unsequenced = EvalEvent extends infer T ? (T extends EvalEvent ? Omit<T, "seq"> : never) : never;
+type Unsequenced = OmitEach<EvalEvent, "seq">;
+
+/** Omit, taken on each member of a union: the result stays a union of its members. */
+type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
+
+/** The passes each lr prepare or lr brief adds: one file per brief, numbered by how many passes came before. */
+const BRIEF = "brief-";
+const briefFile = (n: number) => `${BRIEF}${n}.json`;
 
 /** The shape of the stored evaluations: one an older lr wrote is left alone, and the branch gets a new one. */
 const FORMAT = 2;
@@ -843,6 +862,8 @@ interface StoredBranch {
   head: string;
   createdAt: string;
   createdBy: string;
+  /** The claim file of a local branch's evaluation: it counts only while that claim names it. */
+  claim?: string;
 }
 
 /** The commits the evaluation is at: the latest lr prepare or a new pass saw. */

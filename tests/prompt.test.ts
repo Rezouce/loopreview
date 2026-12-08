@@ -28,10 +28,10 @@ const files: EvalFile[] = [
 const at = (path: string, line: number): Extract => ({ path, lineStart: line, lineEnd: line, side: "head", role: "problem", note: "Here.", commit: "b".repeat(40), lines: [] });
 /** A remark an earlier pass raised, in a state. */
 const remark = (over: Partial<Remark> = {}, state: RemarkState = "new", text = "Done."): Remark => {
-  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, minimum: 8, title: "Wrong total", detail: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", open: true, ruling: null, history: [], ...over };
+  const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, minimum: 8, title: "Wrong total", detail: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", ruling: null, history: [], ...over };
   const raised = { at: "", by: "a1", commit: "a".repeat(40), action: "raised" as const, state: "new" as const, text: r.detail, locations: r.locations };
   const answered = state === "fixed" || state === "disputed" ? [{ at: "", by: "owner", commit: "b".repeat(40), action: `answered_${state}` as const, state, text, locations: [] }] : [];
-  return { ...r, state, open: state !== "verified" && state !== "dispute_accepted", history: [raised, ...answered] };
+  return { ...r, state, history: [raised, ...answered] };
 };
 /** A reviewer's pass on the specs' commits. */
 const agent = (criteria: string[], asked: number[] = []): AgentSpec => ({ id: "a1", runner: "claude", model: null, criteria, baseSha: "a".repeat(40), headSha: "b".repeat(40), asked, analysis: 1, seen: 0 });

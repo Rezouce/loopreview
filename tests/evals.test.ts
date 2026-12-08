@@ -246,9 +246,9 @@ describe("the user's ruling", () => {
     const prompt = pass(evals, e.id, ["bugs"], () => "holds", false);
     expect(prompt).not.toContain("## Your open remarks");
 
-    expect(evals.settle(e.id, 1, true, "The owner is right.")).toMatchObject({ state: "dispute_accepted", open: false, ruling: "accepted" });
+    expect(evals.settle(e.id, 1, true, "The owner is right.")).toMatchObject({ state: "dispute_accepted", ruling: "accepted" });
     const refused = evals.settle(e.id, 2, false, "Fix it.");
-    expect(refused).toMatchObject({ state: "dispute_refused", open: true, ruling: "refused" });
+    expect(refused).toMatchObject({ state: "dispute_refused", ruling: "refused" });
     expect(refused.history.at(-1)).toMatchObject({ by: "user", action: "ruling_refused", text: "Fix it." });
     expect(() => evals.settle(e.id, 2, true, "")).toThrow(/already settled/);
     expect(() => evals.respond(e.id, [dispute(2)])).toThrow(/remark 2: the user refused its dispute, so it must be fixed/);
@@ -274,7 +274,7 @@ describe("passes and commands at the same time", () => {
       ["a2", ["tests"], 2],
     ]);
     // Each brief is a file of its own, created once: lr prepare and lr respond never rewrite one.
-    expect(readdirSync(join(evals.dir, String(e.id), "agents")).filter((f) => f.startsWith("wave-")).sort()).toEqual(["wave-0.json", "wave-1.json"]);
+    expect(readdirSync(join(evals.dir, String(e.id), "agents")).filter((f) => f.startsWith("brief-")).sort()).toEqual(["brief-0.json", "brief-1.json"]);
   });
 
   it("check a result against the analysis its pass was briefed with, and show Acceptance's verdict on that analysis only", async () => {
@@ -709,33 +709,55 @@ describe("commands that cross each other", () => {
     expect(() => evals.respond(e.id, [fix(1)])).toThrow(/remark 1 is closed \(fixed and verified\)/);
   });
 
-  it("gives a branch one evaluation even when two lr prepare start it together, and a branch made again under its name a new one", () => {
+  it("gives a branch one evaluation even when two lr prepare start it together", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
+    const rival = new Evals(repo.dir);
+    // The rival lr prepare writes and claims its evaluation while this one is writing its own.
+    const claim = (evals as any).claim.bind(evals);
+    (evals as any).claim = (file: string, id: number) => {
+      prepare(rival);
+      return claim(file, id);
+    };
     const e = prepare(evals);
-    // Another lr prepare claimed the branch and is still writing its evaluation.
-    rmSync(join(evals.dir, String(e.id), "spec.json"));
-    expect(() => prepare(evals)).toThrow(/Another lr prepare started the evaluation of feature at the same time/);
-    expect(existsSync(join(evals.dir, String(e.id + 1)))).toBe(false);
+    expect(evals.list().map((x) => x.id)).toEqual([e.id]);
+    expect(rival.list().map((x) => x.id)).toEqual([e.id]);
+  });
 
+  it("leaves no evaluation and no lock behind an lr prepare interrupted before its claim", () => {
     repo = featureRepo();
-    const again = new Evals(repo.dir);
-    const first = prepare(again);
-    pass(again, first.id, ["bugs"]);
+    const evals = new Evals(repo.dir);
+    (evals as any).claim = () => {
+      throw new Error("Interrupted");
+    };
+    expect(() => prepare(evals)).toThrow(/Interrupted/);
+    const next = new Evals(repo.dir);
+    expect(next.list()).toEqual([]);
+    expect(next.forBranch("feature")).toBeNull();
+    const e = prepare(next);
+    expect(next.list().map((x) => x.id)).toEqual([e.id]);
+  });
+
+  it("gives a branch made again under its name a new evaluation, which commands take, and keeps it through reflog expiry", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const first = prepare(evals);
+    pass(evals, first.id, ["bugs"]);
+    // Git forgetting the branch's history keeps its evaluation.
+    repo.git("reflog", "expire", "--expire=now", "--all");
+    expect(prepare(evals).id).toBe(first.id);
     repo.git("checkout", "-q", "main");
     repo.git("branch", "-q", "-D", "feature");
-    process.env.GIT_COMMITTER_DATE = "2031-01-01T00:00:00Z";
-    try {
-      repo.git("checkout", "-q", "-b", "feature");
-    } finally {
-      delete process.env.GIT_COMMITTER_DATE;
-    }
+    repo.git("checkout", "-q", "-b", "feature");
     repo.write("src/n.ts", "export const n = 1;\n");
     repo.commit("New work");
-    const second = prepare(again);
+    // Until it is prepared, the branch made again has no evaluation of its own.
+    expect(evals.forBranch("feature")).toBeNull();
+    const second = prepare(evals);
     expect(second.id).not.toBe(first.id);
     expect(second.agents).toEqual([]);
-    expect(again.remarks(second)).toEqual([]);
+    expect(evals.remarks(second)).toEqual([]);
+    expect(evals.forBranch("feature")).toMatchObject({ evaluation: { id: second.id }, others: [] });
   });
 
   it("keeps the analysis when lr prepare gets the same manifest, criteria and files, and Acceptance's verdict with it", () => {
@@ -913,15 +935,6 @@ describe("what a command reads while others write", () => {
       [1, "bugs"],
       [2, "tests"],
     ]);
-  });
-
-  it("does not take over the claim of an evaluation another lr prepare is still writing", () => {
-    repo = featureRepo();
-    const evals = new Evals(repo.dir);
-    const e = prepare(evals);
-    // Its spec is written, its analysis not yet.
-    rmSync(join(evals.dir, String(e.id), "analyses"), { recursive: true });
-    expect(() => prepare(evals)).toThrow(/Another lr prepare started the evaluation of feature at the same time/);
   });
 
   it("takes, without a number, the evaluation lr prepare last wrote for the branch, and names the others", async () => {

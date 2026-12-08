@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, type Agent, type Evaluation, type Finding, type EvalEvent, type RemarkState, type ResponseVerdict } from "../src/core/model.ts";
+import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, isOpen, type Agent, type Evaluation, type Finding, type EvalEvent, type RemarkState, type ResponseVerdict } from "../src/core/model.ts";
 import { deriveRemarks, refusedAnswer, remarksToJudge, sortRemarks, verdictsFor, waitingFor } from "../src/core/remarks.ts";
 
 const A = "a".repeat(40);
@@ -67,7 +67,7 @@ const states = (list: { state: RemarkState }[]) => list.map((r) => r.state);
 describe("a remark's state", () => {
   it("is new when its reviewer raises it, waiting for the owner", () => {
     const [r] = replay(pass("a1", ["bugs"], A, [finding("bugs", "Off by one")]));
-    expect(r).toMatchObject({ number: 1, criterion: "bugs", state: "new", open: true, agent: "a1", ruling: null });
+    expect(r).toMatchObject({ number: 1, criterion: "bugs", state: "new", agent: "a1", ruling: null });
     expect(waitingFor(r!)).toBe("owner");
     expect(r!.history).toEqual([expect.objectContaining({ by: "a1", action: "raised", state: "new", commit: A })]);
   });
@@ -79,7 +79,7 @@ describe("a remark's state", () => {
       ["owner", "answered_fixed", "fixed"],
       ["a2", "fixed", "verified"],
     ]);
-    expect(list[0]!.open).toBe(false);
+    expect(isOpen(list[0]!)).toBe(false);
     expect(waitingFor(list[0]!)).toBeNull();
   });
 
@@ -91,20 +91,20 @@ describe("a remark's state", () => {
 
   it("goes to fix refused when its reviewer refuses the fix, and the owner answers it again", () => {
     const list = replay(pass("a1", ["bugs"], A, [finding("bugs", "X")]), fixed(1), pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "not_fixed" }]));
-    expect(list[0]).toMatchObject({ state: "fix_refused", open: true });
+    expect(list[0]).toMatchObject({ state: "fix_refused" });
     expect(waitingFor(list[0]!)).toBe("owner");
     expect(refusedAnswer(list[0]!, "disputed")).toBeNull();
   });
 
   it("goes to dispute accepted when its reviewer agrees with the dispute", () => {
     const list = replay(pass("a1", ["bugs"], A, [finding("bugs", "X")]), disputed(1), pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "agree" }]));
-    expect(list[0]).toMatchObject({ state: "dispute_accepted", open: false });
+    expect(list[0]).toMatchObject({ state: "dispute_accepted" });
   });
 
   it("goes to dispute refused when its reviewer disagrees, and stays open until the user settles it", () => {
     const refused = [pass("a1", ["bugs"], A, [finding("bugs", "X")]), disputed(1), pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "disagree" }])];
     const [r] = replay(...refused);
-    expect(r).toMatchObject({ state: "dispute_refused", open: true, ruling: null });
+    expect(r).toMatchObject({ state: "dispute_refused", ruling: null });
     expect(waitingFor(r!)).toBe("user");
     expect(refusedAnswer(r!, "disputed")).not.toBeNull();
     // The owner may still give the dispute up and fix it.
@@ -116,14 +116,14 @@ describe("a remark's state", () => {
 
   it("is closed when the user accepts the refused dispute, the ruling recorded", () => {
     const [r] = replay(pass("a1", ["bugs"], A, [finding("bugs", "X")]), disputed(1), pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "disagree" }]), ruling(1, true));
-    expect(r).toMatchObject({ state: "dispute_accepted", open: false, ruling: "accepted" });
+    expect(r).toMatchObject({ state: "dispute_accepted", ruling: "accepted" });
     expect(r!.history.at(-1)).toMatchObject({ by: "user", action: "ruling_accepted", text: "Ruled." });
   });
 
   it("must be fixed once the user refuses the dispute: no dispute again, and its reviewer judges the fix", () => {
     const base = [pass("a1", ["bugs"], A, [finding("bugs", "X")]), disputed(1), pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "disagree" }]), ruling(1, false)];
     const [r] = replay(...base);
-    expect(r).toMatchObject({ state: "dispute_refused", open: true, ruling: "refused" });
+    expect(r).toMatchObject({ state: "dispute_refused", ruling: "refused" });
     expect(r!.history.at(-1)).toMatchObject({ by: "user", action: "ruling_refused" });
     expect(waitingFor(r!)).toBe("owner");
     expect(refusedAnswer(r!, "disputed")).not.toBeNull();

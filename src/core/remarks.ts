@@ -4,7 +4,8 @@
 
 import {
   ACCEPTANCE,
-  CLOSED_STATES,
+  isClosed,
+  isOpen,
   STATE_LABEL,
   VERDICTS,
   type Agent,
@@ -25,7 +26,7 @@ export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => where
 
 export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) => `${r.number} [${r.criterion} ${r.score}/10] ${r.title} (${remarkWhere(r)})`;
 
-export const isClosed = (s: RemarkState) => CLOSED_STATES.includes(s);
+export { isClosed, isOpen };
 
 /**
  * What a reviewer may say of a remark in its state, when it judges it now: a fix, a dispute, or a
@@ -124,7 +125,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
     else openItems.add(r.item);
   };
   const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "title" | "detail" | "fix" | "locations">, definition?: string) => {
-    const r: Remark = { number: remarks.length + 1, ...x, minimum: minimum(x.criterion), agent: a.id, state: "new", open: true, ruling: null, history: [] };
+    const r: Remark = { number: remarks.length + 1, ...x, minimum: minimum(x.criterion), agent: a.id, state: "new", ruling: null, history: [] };
     step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
     remarks.push(r);
     if (x.item) definitions.set(r.number, definition);
@@ -185,14 +186,19 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
       applyPass(a, a.submittedAt ?? ev.at);
     }
   }
-  return remarks.map((r) => ({ ...r, open: !isClosed(r.state) }));
+  return remarks;
 }
+
 
 /** The owner's latest answer to a remark, when it has one. */
 export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action === "answered_fixed" || h.action === "answered_disputed");
 
+/** The order the Review tab, lr show and its table give the groups of remarks in. */
+export const GROUP_ORDER = ["toSettle", "toFix", "acceptance", "minor", "toVerify", "closed"] as const;
+export type RemarkGroup = (typeof GROUP_ORDER)[number];
+
 /** The remarks as the Review tab and lr show group them, each group named by who acts next on it. */
-export function sortRemarks(e: Pick<Evaluation, "criteria">, list: Remark[]) {
+export function sortRemarks(e: Pick<Evaluation, "criteria">, list: Remark[]): Record<RemarkGroup, Remark[]> {
   const byScore = (a: Remark, b: Remark) => a.score - b.score || a.number - b.number;
   const forOwner = list.filter((r) => waitingFor(r) === "owner");
   const code = forOwner.filter((r) => r.criterion !== ACCEPTANCE);
@@ -202,6 +208,6 @@ export function sortRemarks(e: Pick<Evaluation, "criteria">, list: Remark[]) {
     minor: code.filter((r) => !blocks(e, r)).sort(byScore),
     toVerify: list.filter((r) => waitingFor(r) === "reviewer").sort(byScore),
     toSettle: list.filter((r) => waitingFor(r) === "user").sort(byScore),
-    closed: list.filter((r) => !r.open).sort((a, b) => a.number - b.number),
+    closed: list.filter((r) => !isOpen(r)).sort((a, b) => a.number - b.number),
   };
 }
