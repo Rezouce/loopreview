@@ -8,16 +8,18 @@ reports the problems it finds, scored from 0 to 9, each with the code it is abou
 diff or outside it (the caller the change breaks, a file that must change too). The page lists
 them, each on its own page with its code. It is a single HTML file: no server runs.
 
-First, always, **Acceptance**: an agent checks that the owner's acceptance criteria cover the
+The owner runs **Acceptance** first, as the skill does (`lr` itself lets any criterion run in any
+order, Acceptance included): an agent checks that the owner's acceptance criteria cover the
 intent, runs the owner's evidence to see each criterion and invariant hold, keeping its output and
 screenshots for the page, and judges whether the owner's decisions hold for the user. It scores no code and reports nothing
 on the Review tab but its items below 10: its verdict is on the Request tab. The detailed review
 waits until you say it is fine.
 
-A branch has one evaluation, which lives as long as the branch: its latest analysis, every pass
-of the reviewers, and every **remark** they raised, each with its number and its state (new, fixed
-to verify, fixed and verified, fix refused, disputed to judge, dispute accepted, dispute refused)
-and the history of how it got there.
+A branch has one evaluation per target branch, which lives as long as the branch: its latest
+analysis, every pass of the reviewers, and every **remark** they raised, each with its number and
+its state (new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
+accepted, dispute refused) and the history of how it got there. A remark's number is given in the
+order the passes handed in, and never changes.
 
 Then, what the detailed review can evaluate, by default:
 
@@ -125,8 +127,14 @@ When you ask for another pass:
 4. Each reviewer judges the open remarks of its criteria that wait for it: a fix holds or not, a
    dispute is right or not, an unanswered remark holds or is gone. Then it hunts again over the
    whole change. Each remark's page shows its history: the code raised, the owner's answers with
-   their code, the verdicts. On the same commit, Acceptance does not run again evidence that
-   passed and did not change.
+   their code, the verdicts. Each Acceptance pass runs every evidence item again: what it saw
+   counts for the analysis it was given, and an analysis `lr prepare` replaced shows Acceptance as
+   not run on the latest analysis.
+
+A pass judges the remarks as they stood when it was briefed, against the analysis it was given:
+an answer the owner records while it is at work waits for the next pass of its criterion. A
+reviewer that stopped without handing in keeps its criterion busy: `lr brief` gets it ready
+again, or `lr brief --agent … --replace` drops it for a pass on the branch's head.
 
 After the detailed review, you may also ask the owner to iterate: it runs the next passes on its
 own, with the same reviewers, and stops when nothing blocks the change (no open remark below its
@@ -306,7 +314,9 @@ lr split --link split/a=URL --markdown --chunk split/a
 ```
 
 Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
-the current branch, and say which. Evaluations are shared by every worktree of the repository, so from a branch
+the current branch, and say which: the latest prepared, when the branch was prepared against
+several targets (each target has its own evaluation, with its own remarks; `main`, `origin/main`
+and `refs/heads/main` are one target). Evaluations are shared by every worktree of the repository, so from a branch
 they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
 takes any id.

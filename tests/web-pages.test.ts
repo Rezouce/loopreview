@@ -10,7 +10,9 @@ import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { validateManifest } from "../src/core/manifest.ts";
 import type { Agent, AgentResult, Evaluation, Extract, Finding, Remark, RemarkEvent, RemarkState } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
+import { passEvents } from "./helpers.ts";
 import { deriveRemarks } from "../src/core/remarks.ts";
+import { statusTone } from "../src/core/html.ts";
 
 /** An evaluation whose agent a1 on bugs found these. */
 const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}): Evaluation =>
@@ -50,12 +52,26 @@ const remark = (over: Partial<Remark> = {}, history: RemarkEvent[] = []): Remark
 };
 
 describe("the Review tab", () => {
-  const review = (e: Evaluation) => reviewHTML(e, deriveRemarks(e, []));
+  const review = (e: Evaluation) => reviewHTML(e, deriveRemarks(e, passEvents(e)));
 
   it("says no review has run before the agents are chosen, nor while only Acceptance has", () => {
     expect(reviewHTML({ id: 1, agents: [], criteria: [] } as unknown as Evaluation, [])).toContain("No review yet");
     const job = evaluation([], { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["acceptance"], asked: [], status: "done", submittedAt: "2026-12-07T09:00:00.000Z", result: { summary: [{ criterion: "acceptance", score: 7, summary: "One evidence item fails." }], findings: [], context: [] } }] } as never);
     expect(review(job)).toContain("No review yet");
+  });
+
+  it("says the reviewers are at work until one hands in, and nothing to fix only once they found nothing", () => {
+    const first = evaluation([]);
+    const waiting = { ...first, agents: [{ ...first.agents[0]!, status: "waiting", result: null }] } as Evaluation;
+    expect(review(waiting)).toContain("The reviewers are still at work.");
+    expect(review(waiting)).not.toContain("Nothing to fix.");
+    const clean = { ...first, agents: [{ ...first.agents[0]!, result: { ...first.agents[0]!.result!, findings: [] } }] } as Evaluation;
+    expect(review(clean)).toContain("Nothing to fix.");
+  });
+
+  it("colours each state: none while new, amber while a reviewer judges an answer, red when refused or waiting for the user, green once closed", () => {
+    const tone = (state: RemarkState) => statusTone({ state, open: state !== "verified" && state !== "dispute_accepted" });
+    expect(["new", "fixed", "disputed", "fix_refused", "dispute_refused", "verified", "dispute_accepted"].map((s) => tone(s as RemarkState))).toEqual(["", "warn", "warn", "bad", "bad", "ok", "ok"]);
   });
 
   it("colours a remark against its criterion's minimum: a bugs remark at 8 under a minimum of 10 is not green", () => {
@@ -79,11 +95,11 @@ describe("the Review tab", () => {
   it("lists every remark the branch ever had in the card of its state, and names the disputes the user may settle", () => {
     const e = evaluation([]);
     const remarks = [
-      remark({ number: 1, title: "Remark 1", state: "fix_refused" }, [step("owner", "fixed", "fixed", "Done."), step("a2", "not_fixed", "fix_refused", "Still doubles.")]),
-      remark({ number: 2, title: "Remark 2", state: "dispute_refused" }, [step("owner", "disputed", "disputed", "No."), step("a2", "disagree", "dispute_refused", "Yes.")]),
-      remark({ number: 3, title: "Remark 3", state: "verified" }, [step("owner", "fixed", "fixed", "Done."), step("a2", "fixed", "verified")]),
-      remark({ number: 4, title: "Remark 4", state: "dispute_accepted" }, [step("owner", "disputed", "disputed", "No."), step("a2", "agree", "dispute_accepted")]),
-      remark({ number: 5, title: "Remark 5", state: "fixed" }, [step("owner", "fixed", "fixed", "Done.")]),
+      remark({ number: 1, title: "Remark 1", state: "fix_refused" }, [step("owner", "answered_fixed", "fixed", "Done."), step("a2", "not_fixed", "fix_refused", "Still doubles.")]),
+      remark({ number: 2, title: "Remark 2", state: "dispute_refused" }, [step("owner", "answered_disputed", "disputed", "No."), step("a2", "disagree", "dispute_refused", "Yes.")]),
+      remark({ number: 3, title: "Remark 3", state: "verified" }, [step("owner", "answered_fixed", "fixed", "Done."), step("a2", "fixed", "verified")]),
+      remark({ number: 4, title: "Remark 4", state: "dispute_accepted" }, [step("owner", "answered_disputed", "disputed", "No."), step("a2", "agree", "dispute_accepted")]),
+      remark({ number: 5, title: "Remark 5", state: "fixed" }, [step("owner", "answered_fixed", "fixed", "Done.")]),
     ];
     const html = reviewHTML(e, remarks);
     expect(html).toContain('<span class="n r">1</span>to fix');
@@ -120,7 +136,7 @@ describe("the Review tab", () => {
     const data = (remarks: Remark[]) => ({ project: "p", writtenAt: "", view: { evaluation: e, files: [], commits: [], remarks } }) as unknown as PageData;
     expect(pageHead(data([acceptance]), "review")).not.toContain('class="dot"');
     const bad = evaluation([{ score: 2, title: "Bad" }]);
-    expect(pageHead(data(deriveRemarks(bad, [])), "review")).toContain('class="dot"');
+    expect(pageHead(data(deriveRemarks(bad, passEvents(bad))), "review")).toContain('class="dot"');
   });
 
   it("groups identical reviewers in one line", () => {
@@ -255,16 +271,20 @@ describe("the Request tab", () => {
 
   it("shows the owner's open disputes of Acceptance's remarks, each linking to its remark's page", () => {
     const over = { number: 4, criterion: "acceptance", item: "coverage:intent", score: 7, minimum: 10, title: "The acceptance criteria cover the intent", detail: "Nothing checks a long comment.", locations: [] };
-    const owner = step("owner", "disputed", "disputed", "The limit is the column's.");
+    const owner = step("owner", "answered_disputed", "disputed", "The limit is the column's.");
     const contested = remark({ ...over, state: "dispute_refused" }, [owner, step("a1", "disagree", "dispute_refused", "Nothing says so.")]);
     const data = page(judged);
     const html = requestHTML({ ...data, view: { ...data.view, remarks: [contested] } }, new Map());
     expect(html).toMatch(/Disputed by the owner.*<a class="pill k-warn" href="findings\/4\.html">Remark 4<\/a>.*The limit is the column&#39;s\..*Acceptance disagrees.*Nothing says so\./s);
     expect(requestHTML(data, new Map())).not.toContain("Disputed by the owner");
     // A fix, and a dispute accepted, are no open disputes.
-    const fixed = remark({ ...over, state: "fix_refused" }, [step("owner", "fixed", "fixed", "Done."), step("a1", "not_fixed", "fix_refused", "No.")]);
+    const fixed = remark({ ...over, state: "fix_refused" }, [step("owner", "answered_fixed", "fixed", "Done."), step("a1", "not_fixed", "fix_refused", "No.")]);
     const closed = remark({ ...over, state: "dispute_accepted" }, [owner, step("a1", "agree", "dispute_accepted")]);
     expect(requestHTML({ ...data, view: { ...data.view, remarks: [fixed, closed] } }, new Map())).not.toContain("Disputed by the owner");
+    // Nor a dispute the user already refused, nor a code reviewer's dispute: the Review tab lists those.
+    const ruled = remark({ ...over, state: "dispute_refused", ruling: "refused" }, [owner, step("a1", "disagree", "dispute_refused", "No."), step("user", "ruling_refused", "dispute_refused", "Fix it.")]);
+    const code = remark({ ...over, number: 5, criterion: "bugs", item: null, state: "disputed" }, [owner]);
+    expect(requestHTML({ ...data, view: { ...data.view, remarks: [ruled, code] } }, new Map())).not.toContain("Disputed by the owner");
   });
 });
 
@@ -350,7 +370,7 @@ describe("the Split tab", () => {
   const scoredBy = (first: number, second: number) => [pointOn(first, 1, 2), pointOn(second, 20, 21)];
   const page = (split: Split | null, remarks: Remark[] = [], agents: Agent[] = []): PageData => {
     const evaluation: Evaluation = {
-      id: 3, base: "main", head: "f", baseSha: "b".repeat(40), headSha: "h".repeat(40), intent: "", createdAt: new Date().toISOString(), createdBy: "me", updatedAt: "",
+      id: 3, base: "main", head: "f", baseSha: "b".repeat(40), headSha: "h".repeat(40), intent: "", createdAt: new Date().toISOString(), createdBy: "me", updatedAt: "", analysis: 1,
       criteria: DEFAULT_CRITERIA, manifest: null, agents,
     };
     return {
@@ -429,7 +449,7 @@ describe("the Split tab", () => {
     // Its code at an older commit is in a file the head renamed: alone, it touches no change here.
     const earlier = { ...pointOn(4, 1, 2), locations: [{ ...at("old.ts", 1, 2), commit: "o".repeat(40) }] };
     expect(cardOf([earlier])).toBeNull();
-    const answered = { ...earlier, history: [...earlier.history, step("owner", "fixed", "fixed", "Moved.", [{ ...at("a.ts", 30, 30), role: "change" as const }])] };
+    const answered = { ...earlier, history: [...earlier.history, step("owner", "answered_fixed", "fixed", "Moved.", [{ ...at("a.ts", 30, 30), role: "change" as const }])] };
     expect(cardOf([answered])).toBe("4");
     const refused = { ...earlier, history: [...earlier.history, step("a1", "not_fixed", "fix_refused", "Still here.", [at("a.ts", 31, 31)])] };
     expect(cardOf([refused])).toBe("4");
@@ -458,7 +478,10 @@ describe("the Split tab", () => {
     const head = (html: string) => html.slice(0, html.indexOf("Title of split/one"));
     const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
     expect(head(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toMatch(/title="No open remark shows its code">10</);
-    expect(head(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toMatch(/title="Not reviewed yet">–</);
+    expect(head(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toMatch(/title="Reviewers still at work">–</);
+    expect(head(splitHTML(page(one, [], [])))).toMatch(/title="Not reviewed yet">–</);
+    // A reviewer still at work keeps a clean chunk from 10.
+    expect(head(splitHTML(page(one, [], [reviewer, { ...reviewer, id: "a2", status: "waiting" }])))).toMatch(/title="Reviewers still at work">–</);
   });
 
   it("leaves out of a chunk's score the closed remarks", () => {

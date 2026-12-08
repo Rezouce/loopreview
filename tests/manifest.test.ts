@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
-import { contextItems, validateManifest, validateResponses } from "../src/core/manifest.ts";
+import { contextItems, validateManifest } from "../src/core/manifest.ts";
+import { validateResponses } from "../src/core/responses.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
 import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { contextNotes, proofOf } from "../src/core/scores.ts";
@@ -446,8 +447,8 @@ describe("an evaluation with a manifest", () => {
 
 describe("prompt without a manifest", () => {
   it("asks for an empty context and keeps only known items when reading the answer", () => {
-    const spec = { id: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", criteria: DEFAULT_CRITERIA, agents: [] };
-    expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [] }, [])).toContain("`context`: an empty list");
+    const spec = { id: 1, base: "main", head: "f", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
+    expect(buildPrompt(spec, { id: "a1", runner: "claude", model: null, criteria: ["bugs"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [], analysis: 1, seen: 0 }, [])).toContain("`context`: an empty list");
     const m = validateManifest({ ...ONE, files: [{ id: "x", path: "t.txt" }] }).manifest!;
     const r = parseResult(
       {

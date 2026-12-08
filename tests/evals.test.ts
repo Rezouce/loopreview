@@ -3,7 +3,7 @@ import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { Evals, type NewEvaluation } from "../src/core/evals.ts";
 import { main } from "../src/cli/main.ts";
-import { readPageData } from "../src/core/page.ts";
+import { readPageData, writePage } from "../src/core/page.ts";
 import { acceptanceRuns, latest, overall } from "../src/core/scores.ts";
 import { reviewHTML } from "../web/review.ts";
 import { AT_FACTOR, fakeResult, featureRepo, FIX_AT, MANIFEST, review, type FakeVerdict, type Repo } from "./helpers.ts";
@@ -188,7 +188,7 @@ describe("the owner's answers", () => {
     expect(history.map((h) => [h.by, h.action, h.state])).toEqual([
       ["a4", "raised", "new"],
       ["a5", "holds", "new"],
-      ["owner", "disputed", "disputed"],
+      ["owner", "answered_disputed", "disputed"],
       ["a6", "disagree", "dispute_refused"],
     ]);
     expect(history[2]).toMatchObject({ text: "The factor is right.", commit: evals.get(e.id).headSha });
@@ -258,6 +258,224 @@ describe("the user's ruling", () => {
       [1, "dispute_accepted"],
       [2, "verified"],
     ]);
+  });
+});
+
+describe("passes and commands at the same time", () => {
+  it("keep every pass when lr prepare writes a new analysis, and the next brief still adds passes", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
+    prepare(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Callers need it." } } });
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
+    expect(evals.get(e.id).agents.map((a) => [a.id, a.criteria, a.analysis])).toEqual([
+      ["a1", ["bugs"], 1],
+      ["a2", ["tests"], 2],
+    ]);
+    // Each brief is a file of its own, created once: lr prepare and lr respond never rewrite one.
+    expect(readdirSync(join(evals.dir, String(e.id), "agents")).filter((f) => f.startsWith("wave-")).sort()).toEqual(["wave-0.json", "wave-1.json"]);
+  });
+
+  it("check a result against the analysis its pass was briefed with, and show Acceptance's verdict on that analysis only", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["acceptance"] }]);
+    const [r] = evals.brief(e.id, () => "lr submit");
+    const prompt = readFileSync(r!.prompt, "utf8");
+    // A new criterion arrives while Acceptance is at work: its result answers the prompt it was given.
+    const changed = { ...MANIFEST, acceptance_criteria: [...MANIFEST.acceptance_criteria, { id: "negative", what: "f of -1 gives -2" }], evidence: [{ ...MANIFEST.evidence[0]!, proves: ["doubles", "negative"] }] };
+    prepare(evals, { manifest: changed });
+    evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(prompt, ["acceptance"])));
+    const after = evals.get(e.id);
+    expect(after.agents[0]).toMatchObject({ status: "done", analysis: 1 });
+    expect(after.analysis).toBe(2);
+    // What it saw of the first analysis proves nothing of the second.
+    expect(acceptanceRuns(latest(after)).size).toBe(0);
+    const shown = (await lr("show")).out;
+    expect(shown).toContain("Acceptance: not run on the latest analysis");
+    expect((await lr("show", "--pr")).out).toContain("- ⏳ f of -1 gives -2");
+  });
+
+  it("judge a remark as it stood when the pass was briefed: an answer given meanwhile waits for the next pass", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    pass(evals, e.id, ["bugs"]);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
+    const [r] = evals.brief(e.id, () => "lr submit");
+    const prompt = readFileSync(r!.prompt, "utf8");
+    expect(prompt).toContain("Where it stands: new");
+    evals.respond(e.id, [fix(1)]);
+    // Its prompt asked whether remark 1 still holds: that verdict is taken, and leaves the newer fix to verify.
+    evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(prompt, ["bugs"], () => "holds", false)));
+    const [one] = evals.remarks(evals.get(e.id));
+    expect(one).toMatchObject({ state: "fixed" });
+    expect(one!.history.map((h) => h.action)).toEqual(["raised", "answered_fixed"]);
+    // The next pass judges the fix.
+    expect(pass(evals, e.id, ["bugs"], () => "fixed", false)).toContain("Where it stands: fixed, to verify");
+    expect(stateOf(evals, e.id)).toEqual([[1, "verified"]]);
+  });
+
+  it("let the owner replace a pass that stopped without handing in, by a pass on the head", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
+    const [stuck] = evals.brief(e.id, () => "lr submit");
+    const prompt = readFileSync(stuck!.prompt, "utf8");
+    repo.write("src/c.ts", "export const c = 3;\n");
+    const head = repo.commit("More");
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/a1 \(bugs\) of evaluation #1 is still at work on these criteria.*--replace/);
+    expect(evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }], true)).toEqual(["a2"]);
+    expect(evals.get(e.id).agents.map((a) => [a.id, a.status, a.headSha])).toEqual([
+      ["a1", "dropped", e.headSha],
+      ["a2", "waiting", head],
+    ]);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify(fakeResult(prompt, ["bugs"])))).toThrow(/a1 was replaced by a later pass/);
+    // lr brief gets ready only the pass still waiting.
+    expect(evals.brief(e.id, () => "lr submit").map((r) => r.agent)).toEqual(["a2"]);
+  });
+
+  it("brief only the new passes when some are added while others are at work", async () => {
+    repo = featureRepo();
+    writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
+    await lr("prepare", "--manifest", "m.json");
+    expect((await lr("brief", "--agent", "claude=bugs")).out).toContain("a1  claude");
+    const second = (await lr("brief", "--agent", "claude=tests")).out;
+    expect(second).toContain("a2  claude");
+    expect(second).not.toContain("a1  claude");
+    // Without a new pass, lr brief gets ready again those still at work.
+    expect((await lr("brief")).out).toMatch(/a1  claude[\s\S]*a2  claude/);
+  });
+
+  it("record no answer of a batch when one of them points at lines that do not exist", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    pass(evals, e.id, ["bugs"]);
+    pass(evals, e.id, ["bugs"], () => "holds");
+    const missing = { ...FIX_AT, line_start: 900, line_end: 901 };
+    expect(() => evals.respond(e.id, [fix(1), { ...fix(2), locations: [missing] }])).toThrow(/the response to remark 2, location 1/);
+    expect(stateOf(evals, e.id)).toEqual([
+      [1, "new"],
+      [2, "new"],
+    ]);
+    expect(evals.events(e.id).filter((ev) => ev.type === "response")).toEqual([]);
+  });
+});
+
+describe("the evaluation of a branch", () => {
+  it("is found whatever the spelling of its target", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals, { base: "main" });
+    expect(prepare(evals, { base: "refs/heads/main" }).id).toBe(e.id);
+    repo.git("update-ref", "refs/remotes/origin/main", repo.git("rev-parse", "main").trim());
+    expect(prepare(evals, { base: "origin/main" }).id).toBe(e.id);
+  });
+
+  it("starts anew when the branch's stored one is of an older lr", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    const spec = join(evals.dir, String(e.id), "spec.json");
+    const { format: _, ...old } = JSON.parse(readFileSync(spec, "utf8"));
+    writeFileSync(spec, JSON.stringify(old));
+    expect(evals.find(e.id)).toBeNull();
+    expect(prepare(evals).id).toBe(e.id + 1);
+  });
+});
+
+describe("through lr", () => {
+  /** Remarks 1 and 2 of bugs, both disputed and refused by the reviewer. */
+  async function refusedDisputes(): Promise<Evals> {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
+    await lr("prepare", "--manifest", "m.json");
+    pass(evals, 1, ["bugs"]);
+    pass(evals, 1, ["bugs"], () => "holds");
+    evals.respond(1, [dispute(1), dispute(2)]);
+    pass(evals, 1, ["bugs"], () => "disagree", false);
+    return evals;
+  }
+
+  it("settles a dispute as the user said: --accept closes it, --refuse leaves it for the owner to fix, the page says so", async () => {
+    const evals = await refusedDisputes();
+    expect((await lr("settle", "1", "--accept", "--note", "Right.")).out).toContain("Remark 1 of evaluation #1: dispute accepted by the user, closed");
+    expect((await lr("settle", "2", "--refuse", "--note", "Fix it.")).out).toContain("Remark 2 of evaluation #1: dispute refused by the user: the owner fixes it");
+    const [one, two] = evals.remarks(evals.get(1));
+    expect(one).toMatchObject({ state: "dispute_accepted", ruling: "accepted" });
+    expect(one!.history.at(-1)).toMatchObject({ by: "user", action: "ruling_accepted", text: "Right." });
+    expect(two).toMatchObject({ state: "dispute_refused", ruling: "refused" });
+    expect(two!.history.at(-1)).toMatchObject({ by: "user", action: "ruling_refused", text: "Fix it." });
+    const pages = join(evals.dir, "1", "findings");
+    expect(readFileSync(join(pages, "1.html"), "utf8")).toContain("Closed: dispute accepted.");
+    expect(readFileSync(join(pages, "2.html"), "utf8")).toContain("Waiting for the owner&#39;s fix: you refused the dispute.");
+    expect((await lr("settle", "2", "--accept")).code).toBe(1);
+  });
+
+  it("writes a page for each remark it links to, closed ones included, with its code and history", async () => {
+    const evals = await refusedDisputes();
+    await lr("settle", "1", "--accept");
+    const index = readFileSync(evals.pageFile(1), "utf8");
+    const links = JSON.stringify(readPageData(index).view.remarks.map((r) => r.number));
+    expect(links).toBe("[1,2]");
+    for (const n of [1, 2]) {
+      const html = readFileSync(join(evals.dir, "1", "findings", `${n}.html`), "utf8");
+      expect(html).toContain(`Remark ${n} of 2`);
+      expect(html).toContain("return x * 2;");
+      expect(html).toContain("the owner disputes it");
+      expect(html).toContain("dispute refused");
+    }
+    expect(readFileSync(join(evals.dir, "1", "findings", "1.html"), "utf8")).toContain("the user accepts the dispute");
+  });
+
+  it("reads a pass's locations at the commit it was briefed on, though the branch moved meanwhile", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
+    const [r] = evals.brief(e.id, () => "lr submit");
+    repo.write("src/a.ts", "// moved\n// down\nexport const a = 3;\n\nexport function f(x: number) {\n  return x * 3;\n}\n");
+    repo.commit("Moved");
+    evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
+    const [remark] = evals.remarks(evals.get(e.id));
+    expect(remark!.locations[0]).toMatchObject({ commit: e.headSha, lines: [{ n: 4, text: "  return x * 2;" }] });
+  });
+
+  it("moves a reviewer's checkout to the commit of its next pass, with that commit's files", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    pass(evals, e.id, ["bugs"]);
+    const first = evals.reviewer(e.id, "a1").checkout;
+    repo.write("src/a.ts", "export const a = 3;\n");
+    const head = repo.commit("Three");
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
+    const [r] = evals.brief(e.id, () => "lr submit");
+    expect(r!.checkout).toBe(first);
+    expect(repo.git("-C", r!.checkout, "rev-parse", "HEAD").trim()).toBe(head);
+    expect(readFileSync(join(r!.checkout, "src", "a.ts"), "utf8")).toBe("export const a = 3;\n");
+    expect(readFileSync(r!.prompt, "utf8")).toContain(head.slice(0, 10));
+  });
+
+  it("writes the page again when an answer arrives while it renders, so that no answer is hidden", async () => {
+    const evals = await refusedDisputes();
+    const view = evals.view.bind(evals);
+    let calls = 0;
+    // The first snapshot is taken, then the owner answers before the page is checked.
+    evals.view = (id: number) => {
+      const v = view(id);
+      if (calls++ === 0) evals.settle(1, 2, false, "Fix it.");
+      return v;
+    };
+    const file = writePage(evals, 1, { js: "", css: "" });
+    expect(calls).toBeGreaterThan(1);
+    expect(readPageData(readFileSync(file, "utf8")).view.remarks[1]).toMatchObject({ ruling: "refused" });
+    expect(readFileSync(join(evals.dir, "1", "findings", "2.html"), "utf8")).toContain("you refused the dispute");
   });
 });
 

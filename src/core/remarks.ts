@@ -5,11 +5,12 @@
 import {
   ACCEPTANCE,
   CLOSED_STATES,
+  STATE_LABEL,
   VERDICTS,
   type Agent,
   type Evaluation,
-  type Extract,
-  type OwnerEvent,
+  type EvalEvent,
+  type ResponseKind,
   type Remark,
   type RemarkEvent,
   type RemarkState,
@@ -61,87 +62,111 @@ export function waitingFor(r: Pick<Remark, "state" | "ruling">): "owner" | "revi
   return "owner";
 }
 
-/** The owner may dispute a remark unless the user refused its dispute, or the user is to settle the one it has. */
-export const mayDispute = (r: Pick<Remark, "state" | "ruling">) => r.ruling !== "refused" && !(r.state === "dispute_refused" && r.ruling === null);
+/**
+ * Why the owner may not give this answer to a remark, or null when it may: a closed remark needs
+ * none; a dispute the user refused must be fixed; a dispute the reviewer refused waits for the
+ * user's ruling, though the owner may give it up and fix the remark.
+ */
+export function refusedAnswer(r: Pick<Remark, "number" | "state" | "ruling">, status: ResponseKind): string | null {
+  if (isClosed(r.state)) return `remark ${r.number} is closed (${STATE_LABEL[r.state]}): it needs no answer`;
+  if (status !== "disputed") return null;
+  if (r.ruling === "refused") return `remark ${r.number}: the user refused its dispute, so it must be fixed`;
+  if (r.state === "dispute_refused") return `remark ${r.number}: its reviewer refused your dispute, the user settles it`;
+  return null;
+}
+
+/** The verdicts that keep a remark open: a fix refused, a dispute refused, a remark that still holds. */
+export const KEEPS_OPEN: readonly Verdict[] = ["not_fixed", "disagree", "holds"];
+
+/** What a reviewer said last against the owner: the reason a fix or a dispute was refused, or a remark still holds. */
+export const lastObjection = (r: Remark) => r.history.findLast((h) => (KEEPS_OPEN as readonly string[]).includes(h.action));
 
 /** The remarks a reviewer of these criteria judges in a new pass: its own, open, but those that wait for the user. */
 export const remarksToJudge = (remarks: Remark[], criteria: string[]) => remarks.filter((r) => criteria.includes(r.criterion) && verdictsFor(r).length > 0);
 
-interface Step {
-  at: string;
-  /** Passes before the owner's events of the same instant, each in its own order. */
-  rank: number;
-  apply: () => void;
-}
-
 /**
- * Every remark of an evaluation, by number: the passes and the owner's and user's events, replayed
- * in time order. A pass first judges the remarks of its criteria it was asked about (a verdict on
- * another criterion's remark, or one its state does not allow, changes nothing), then raises its
- * findings, and for Acceptance its items below 10 that no open remark is about yet.
+ * Every remark of an evaluation, by number: its events replayed in the order they were stored, up
+ * to `upTo` when given (the remarks as a pass briefed then saw them). A pass first judges the
+ * remarks of its criteria it was asked about: a verdict on another criterion's remark, on one its
+ * state does not allow, or on one the owner answered again after the pass was briefed, changes
+ * nothing. Then it raises its findings, and for Acceptance its items below 10 that no open remark
+ * is about, and no dispute the reviewer or the user accepted closed.
  */
-export function deriveRemarks(e: Evaluation, events: OwnerEvent[]): Remark[] {
+export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinity): Remark[] {
   const remarks: Remark[] = [];
+  /** The event of the owner's latest answer to each remark, by number. */
+  const answeredAt = new Map<number, number>();
+  /** Acceptance's items an open remark is about, or a dispute closed for good. */
+  const settledItems = new Set<string>();
+  const openItems = new Map<string, number>();
   const minimum = (criterion: string) => minimumOf(e, criterion);
   const step = (r: Remark, ev: Omit<RemarkEvent, "state">, state: RemarkState) => {
     r.state = state;
     r.history.push({ ...ev, state });
   };
+  /** Keeps track of the Acceptance item a remark is about, once its state changed. */
+  const track = (r: Remark) => {
+    if (!r.item) return;
+    if (r.state === "dispute_accepted") settledItems.add(r.item);
+    if (isClosed(r.state)) openItems.delete(r.item);
+    else openItems.set(r.item, r.number);
+  };
   const raise = (a: Agent, at: string, x: Pick<Remark, "criterion" | "item" | "score" | "title" | "detail" | "fix" | "locations">) => {
     const r: Remark = { number: remarks.length + 1, ...x, minimum: minimum(x.criterion), agent: a.id, state: "new", open: true, ruling: null, history: [] };
     step(r, { at, by: a.id, commit: a.headSha, action: "raised", text: x.detail, locations: x.locations }, "new");
     remarks.push(r);
+    track(r);
   };
-  const pass = (a: Agent) => () => {
+  const pass = (a: Agent, at: string) => {
     const result = a.result!;
-    const at = a.submittedAt!;
     for (const v of result.verdicts ?? []) {
       const r = remarks[v.remark - 1];
       if (!r || !a.criteria.includes(r.criterion) || !a.asked.includes(r.number) || !verdictsFor(r).includes(v.verdict)) continue;
+      // An answer the owner gave after the pass was briefed waits for the next pass: this one judged the one before.
+      if ((answeredAt.get(r.number) ?? 0) > a.seen) continue;
       step(r, { at, by: a.id, commit: a.headSha, action: v.verdict, text: v.note, locations: v.locations ?? [] }, AFTER[v.verdict] ?? r.state);
+      track(r);
     }
     for (const f of result.findings) if (a.criteria.includes(f.criterion)) raise(a, at, { ...f, item: null });
     if (a.criteria.includes(ACCEPTANCE))
       for (const c of result.context ?? []) {
-        if (c.criterion !== ACCEPTANCE || c.score >= MAX_SCORE) continue;
-        if (remarks.some((r) => r.item === c.item && !isClosed(r.state))) continue;
+        if (c.criterion !== ACCEPTANCE || c.score >= MAX_SCORE || openItems.has(c.item) || settledItems.has(c.item)) continue;
         raise(a, at, { criterion: ACCEPTANCE, item: c.item, score: c.score, title: c.title ?? c.item, detail: c.note, fix: "", locations: [] });
       }
   };
-  const owner = (ev: OwnerEvent) => () => {
+  const owner = (ev: Exclude<EvalEvent, { type: "pass" }>) => {
     const r = remarks[(ev.type === "response" ? ev.response.remark : ev.ruling.remark) - 1];
     if (!r) return;
     if (ev.type === "response") {
       const x = ev.response;
-      step(r, { at: ev.at, by: "owner", commit: ev.commit, action: x.status, text: x.text, locations: x.locations }, x.status);
+      answeredAt.set(r.number, ev.seq);
+      step(r, { at: ev.at, by: "owner", commit: ev.commit, action: `answered_${x.status}`, text: x.text, locations: x.locations }, x.status);
     } else {
       const accepted = ev.ruling.accept;
       r.ruling = accepted ? "accepted" : "refused";
       step(r, { at: ev.at, by: "user", commit: ev.commit, action: accepted ? "ruling_accepted" : "ruling_refused", text: ev.ruling.note, locations: [] }, accepted ? "dispute_accepted" : r.state);
     }
+    track(r);
   };
-  const steps: Step[] = [
-    ...e.agents.filter((a) => a.status === "done" && a.result && a.submittedAt).map((a, i) => ({ at: a.submittedAt!, rank: i, apply: pass(a) })),
-    ...events.map((ev) => ({ at: ev.at, rank: 1e6 + ev.seq, apply: owner(ev) })),
-  ];
-  steps.sort((x, y) => (x.at < y.at ? -1 : x.at > y.at ? 1 : x.rank - y.rank));
-  for (const s of steps) s.apply();
+  const byId = new Map(e.agents.map((a) => [a.id, a] as const));
+  const published = new Set<string>();
+  for (const ev of events) {
+    if (ev.seq > upTo) break;
+    if (ev.type !== "pass") owner(ev);
+    else {
+      const a = byId.get(ev.agent);
+      if (!a || a.status !== "done" || !a.result || published.has(a.id)) continue;
+      published.add(a.id);
+      pass(a, a.submittedAt ?? ev.at);
+    }
+  }
   return remarks.map((r) => ({ ...r, open: !isClosed(r.state) }));
 }
 
-/** Where a remark's problem is now: where its reviewer last said it still is, else where it was raised. */
-export const stillAt = (r: Remark): Extract[] =>
-  r.history.findLast((h) => (h.action === "not_fixed" || h.action === "holds") && h.locations.length)?.locations ?? r.locations;
-
 /** The owner's latest answer to a remark, when it has one. */
-export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action === "fixed" || h.action === "disputed");
+export const lastResponse = (r: Remark) => r.history.findLast((h) => h.action === "answered_fixed" || h.action === "answered_disputed");
 
-/**
- * The remarks as the Review tab and lr show group them. For the owner: Acceptance's, then the
- * reviewers' to fix (below their criterion's minimum) and minor ones; then those waiting for a
- * reviewer's verdict, the refused disputes the user settles, and the closed ones. Each group
- * lowest score first.
- */
+/** The remarks as the Review tab and lr show group them, each group named by who acts next on it. */
 export function sortRemarks(e: Pick<Evaluation, "criteria">, list: Remark[]) {
   const byScore = (a: Remark, b: Remark) => a.score - b.score || a.number - b.number;
   const forOwner = list.filter((r) => waitingFor(r) === "owner");

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, type Agent, type Evaluation, type Finding, type OwnerEvent, type RemarkState, type ResponseVerdict } from "../src/core/model.ts";
-import { deriveRemarks, mayDispute, remarksToJudge, sortRemarks, verdictsFor, waitingFor } from "../src/core/remarks.ts";
+import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA, type Agent, type Evaluation, type Finding, type EvalEvent, type RemarkState, type ResponseVerdict } from "../src/core/model.ts";
+import { deriveRemarks, refusedAnswer, remarksToJudge, sortRemarks, verdictsFor, waitingFor } from "../src/core/remarks.ts";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -10,8 +10,14 @@ const finding = (criterion: string, title: string, score = 3): Finding => ({ cri
 let clock = 0;
 const tick = () => new Date(Date.UTC(2026, 11, 7, 9, 0, clock++)).toISOString();
 
-/** A pass that handed in, on a commit, judging the remarks it was asked about. */
-function pass(id: string, criteria: string[], headSha: string, findings: Finding[], verdicts: Omit<ResponseVerdict, "note">[] = [], asked = verdicts.map((v) => v.remark)): Agent {
+let seq = 0;
+/** The event that published each pass, by its id. */
+const published = new Map<string, EvalEvent>();
+
+/** A pass briefed now and handing in now, on a commit, judging the remarks it was asked about. */
+function pass(id: string, criteria: string[], headSha: string, findings: Finding[], verdicts: Omit<ResponseVerdict, "note">[] = [], asked = verdicts.map((v) => v.remark), seen = seq): Agent {
+  const at = tick();
+  published.set(id, { seq: ++seq, at, commit: headSha, type: "pass", agent: id });
   return {
     id,
     runner: "claude",
@@ -20,16 +26,17 @@ function pass(id: string, criteria: string[], headSha: string, findings: Finding
     baseSha: A,
     headSha,
     asked,
+    analysis: 1,
+    seen,
     status: "done",
-    submittedAt: tick(),
+    submittedAt: at,
     result: { summary: criteria.map((c) => ({ criterion: c, score: 5, summary: "S." })), findings, verdicts: verdicts.map((v) => ({ ...v, note: `${v.verdict}.` })) },
   };
 }
 
-let seq = 0;
-const fixed = (remark: number, commit = B): OwnerEvent => ({ seq: ++seq, at: tick(), commit, type: "response", response: { remark, status: "fixed", text: "Fixed.", locations: [] } });
-const disputed = (remark: number): OwnerEvent => ({ seq: ++seq, at: tick(), commit: B, type: "response", response: { remark, status: "disputed", text: "Wrong.", locations: [] } });
-const ruling = (remark: number, accept: boolean): OwnerEvent => ({ seq: ++seq, at: tick(), commit: B, type: "ruling", ruling: { remark, accept, note: "Ruled." } });
+const fixed = (remark: number, commit = B): EvalEvent => ({ seq: ++seq, at: tick(), commit, type: "response", response: { remark, status: "fixed", text: "Fixed.", locations: [] } });
+const disputed = (remark: number): EvalEvent => ({ seq: ++seq, at: tick(), commit: B, type: "response", response: { remark, status: "disputed", text: "Wrong.", locations: [] } });
+const ruling = (remark: number, accept: boolean): EvalEvent => ({ seq: ++seq, at: tick(), commit: B, type: "ruling", ruling: { remark, accept, note: "Ruled." } });
 
 const evaluation = (agents: Agent[]): Evaluation => ({
   id: 1,
@@ -41,16 +48,17 @@ const evaluation = (agents: Agent[]): Evaluation => ({
   createdAt: "",
   createdBy: "me",
   updatedAt: "",
+  analysis: 1,
   agents,
   criteria: [ACCEPTANCE_CRITERION, ...DEFAULT_CRITERIA],
   manifest: null,
 });
 
 /** Replays passes and owner events given in the order they happened. */
-function replay(...steps: (Agent | OwnerEvent | (() => Agent | OwnerEvent))[]) {
+function replay(...steps: (Agent | EvalEvent | (() => Agent | EvalEvent))[]) {
   const done = steps.map((s) => (typeof s === "function" ? s() : s));
   const agents = done.filter((s): s is Agent => "runner" in s);
-  const events = done.filter((s): s is OwnerEvent => "seq" in s);
+  const events = [...done.filter((s): s is EvalEvent => "seq" in s), ...agents.map((a) => published.get(a.id)!)].sort((x, y) => x.seq - y.seq);
   return deriveRemarks(evaluation(agents), events);
 }
 
@@ -68,7 +76,7 @@ describe("a remark's state", () => {
     const list = replay(pass("a1", ["bugs"], A, [finding("bugs", "X")]), fixed(1), pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "fixed" }]));
     expect(list[0]!.history.map((h) => [h.by, h.action, h.state])).toEqual([
       ["a1", "raised", "new"],
-      ["owner", "fixed", "fixed"],
+      ["owner", "answered_fixed", "fixed"],
       ["a2", "fixed", "verified"],
     ]);
     expect(list[0]!.open).toBe(false);
@@ -85,7 +93,7 @@ describe("a remark's state", () => {
     const list = replay(pass("a1", ["bugs"], A, [finding("bugs", "X")]), fixed(1), pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "not_fixed" }]));
     expect(list[0]).toMatchObject({ state: "fix_refused", open: true });
     expect(waitingFor(list[0]!)).toBe("owner");
-    expect(mayDispute(list[0]!)).toBe(true);
+    expect(refusedAnswer(list[0]!, "disputed")).toBeNull();
   });
 
   it("goes to dispute accepted when its reviewer agrees with the dispute", () => {
@@ -98,7 +106,9 @@ describe("a remark's state", () => {
     const [r] = replay(...refused);
     expect(r).toMatchObject({ state: "dispute_refused", open: true, ruling: null });
     expect(waitingFor(r!)).toBe("user");
-    expect(mayDispute(r!)).toBe(false);
+    expect(refusedAnswer(r!, "disputed")).not.toBeNull();
+    // The owner may still give the dispute up and fix it.
+    expect(refusedAnswer(r!, "fixed")).toBeNull();
     // Its reviewer does not judge it again while the user has not settled it.
     expect(verdictsFor(r!)).toEqual([]);
     expect(remarksToJudge([r!], ["bugs"])).toEqual([]);
@@ -116,7 +126,7 @@ describe("a remark's state", () => {
     expect(r).toMatchObject({ state: "dispute_refused", open: true, ruling: "refused" });
     expect(r!.history.at(-1)).toMatchObject({ by: "user", action: "ruling_refused" });
     expect(waitingFor(r!)).toBe("owner");
-    expect(mayDispute(r!)).toBe(false);
+    expect(refusedAnswer(r!, "disputed")).not.toBeNull();
     // Unanswered, its reviewer still checks it.
     expect(verdictsFor(r!)).toEqual(["holds", "gone"]);
     const [after] = replay(...base, fixed(1), pass("a3", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "fixed" }]));
@@ -144,6 +154,16 @@ describe("a remark's state", () => {
     );
     expect(states(list)).toEqual(["fixed", "new"]);
   });
+
+  it("keeps an answer the owner gave while its reviewer was at work for the next pass", () => {
+    const first = pass("a1", ["bugs"], A, [finding("bugs", "X")]);
+    const answer = fixed(1);
+    // a2 was briefed on remark 1 as it stood before the fix, and refuses it as unanswered.
+    const list = replay(first, answer, pass("a2", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "holds" }], [1], answer.seq - 1));
+    expect(list[0]).toMatchObject({ state: "fixed" });
+    expect(list[0]!.history.map((h) => h.action)).toEqual(["raised", "answered_fixed"]);
+    expect(deriveRemarks(evaluation([first]), [published.get("a1")!, answer], answer.seq - 1)[0]!.state).toBe("new");
+  });
 });
 
 describe("a reviewer's pass", () => {
@@ -161,12 +181,27 @@ describe("a reviewer's pass", () => {
     expect(list[0]!.history).toHaveLength(2);
   });
 
-  it("is replayed in the order the passes and answers happened, whatever order the passes were briefed", () => {
-    const early = pass("a1", ["bugs"], A, [finding("bugs", "X")]);
-    const late = pass("a2", ["tests"], A, [finding("tests", "Untested")]);
-    // a2 handed in first.
-    const [x, y] = [{ ...early, submittedAt: late.submittedAt }, { ...late, submittedAt: early.submittedAt }];
-    expect(deriveRemarks(evaluation([x, y]), []).map((r) => r.title)).toEqual(["Untested", "X"]);
+  it("numbers its remarks in the order the passes were published, whatever their clocks or the order they were briefed", () => {
+    const early = { ...pass("a1", ["bugs"], A, [finding("bugs", "X")]), submittedAt: "2026-12-07T09:00:00.000Z" };
+    const late = { ...pass("a2", ["tests"], A, [finding("tests", "Untested")]), submittedAt: "2026-12-07T09:00:00.000Z" };
+    const ev = (a: Agent, s: number): EvalEvent => ({ seq: s, at: a.submittedAt!, commit: A, type: "pass", agent: a.id });
+    // a2 was published first: its remark is number 1, and stays so when an answer and another pass follow.
+    const events = [ev(late, 1), ev(early, 2)];
+    expect(deriveRemarks(evaluation([early, late]), events).map((r) => r.title)).toEqual(["Untested", "X"]);
+    const third = { ...pass("a3", ["bugs"], A, [finding("bugs", "Z")]), submittedAt: "2026-12-07T08:00:00.000Z" };
+    const more = [...events, { seq: 3, at: "", commit: B, type: "response", response: { remark: 2, status: "fixed", text: "F.", locations: [] } } as EvalEvent, ev(third, 4)];
+    const list = deriveRemarks(evaluation([third, early, late]), more);
+    expect(list.map((r) => [r.number, r.title, r.state])).toEqual([
+      [1, "Untested", "new"],
+      [2, "X", "fixed"],
+      [3, "Z", "new"],
+    ]);
+  });
+
+  it("is not counted before it is published, nor twice", () => {
+    const a = pass("a1", ["bugs"], A, [finding("bugs", "X")]);
+    expect(deriveRemarks(evaluation([a]), [])).toEqual([]);
+    expect(deriveRemarks(evaluation([a]), [published.get("a1")!, { ...published.get("a1")!, seq: 99 }])).toHaveLength(1);
   });
 
   it("of Acceptance raises its items below 10 that no open remark is about", () => {
@@ -179,6 +214,20 @@ describe("a reviewer's pass", () => {
       [1, "coverage:intent", "Title of coverage:intent", "new"],
       [2, "decision:d1", "Title of decision:d1", "new"],
     ]);
+  });
+
+  it("of Acceptance raises no item again once its dispute was accepted, by the reviewer or the user", () => {
+    const acceptance = (id: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
+      const a = pass(id, ["acceptance"], A, [], verdicts);
+      return { ...a, result: { ...a.result!, context: [{ item: "coverage:intent", criterion: "acceptance", score: 6, note: "N." }] } };
+    };
+    const byReviewer = replay(acceptance("a1"), disputed(1), acceptance("a2", [{ remark: 1, criterion: "acceptance", verdict: "agree" }]), acceptance("a3"));
+    expect(byReviewer.map((r) => r.state)).toEqual(["dispute_accepted"]);
+    const byUser = replay(acceptance("a4"), disputed(1), acceptance("a5", [{ remark: 1, criterion: "acceptance", verdict: "disagree" }]), ruling(1, true), acceptance("a6"));
+    expect(byUser.map((r) => r.state)).toEqual(["dispute_accepted"]);
+    // A fix verified is not a dispute: the item scored low again is a new remark.
+    const verified = replay(acceptance("a7"), fixed(1), acceptance("a8", [{ remark: 1, criterion: "acceptance", verdict: "fixed" }]), acceptance("a9"));
+    expect(verified.map((r) => r.state)).toEqual(["verified", "new"]);
   });
 });
 

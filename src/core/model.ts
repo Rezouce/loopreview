@@ -222,10 +222,14 @@ export interface AgentSpec {
   headSha: string;
   /** The remarks of its criteria still open when it was briefed, by number: it gives each a verdict. */
   asked: number[];
+  /** The analysis it was briefed with: its prompt shows it, and its result is checked against it. */
+  analysis: number;
+  /** The last event of the evaluation when it was briefed: it judges the remarks as they stood then. */
+  seen: number;
 }
 
-/** A reviewer waits until it hands in its result with lr submit. */
-export type AgentStatus = "waiting" | "done";
+/** A reviewer waits until it hands in its result with lr submit, unless the owner replaces it first. */
+export type AgentStatus = "waiting" | "done" | "dropped";
 
 export interface CriterionSummary {
   criterion: CriterionId;
@@ -333,6 +337,8 @@ export interface EvaluationSpec {
   intent: string;
   createdAt: string;
   createdBy: string;
+  /** The number of its latest analysis, from 1: each lr prepare writes a new one. */
+  analysis: number;
   /** When lr prepare last wrote its analysis. */
   updatedAt: string;
   /** Every pass, in the order they were briefed. */
@@ -597,8 +603,13 @@ export interface Ruling {
   note: string;
 }
 
-/** An answer of the owner or a ruling of the user, as stored: one file each, in the order given. */
-export type OwnerEvent =
+/**
+ * What changes the remarks, as stored: one file each, numbered in the order it happened. A pass
+ * that handed in its result, an answer of the owner, a ruling of the user. Remarks are numbered in
+ * this order, so a number never moves.
+ */
+export type EvalEvent =
+  | { seq: number; at: string; commit: string; type: "pass"; agent: string }
   | { seq: number; at: string; commit: string; type: "response"; response: Omit<OwnerResponse, "locations"> & { locations: Extract[] } }
   | { seq: number; at: string; commit: string; type: "ruling"; ruling: Ruling };
 
@@ -608,8 +619,8 @@ export interface RemarkEvent {
   /** The reviewer's pass (a3), the owner, or the user. */
   by: string;
   commit: string;
-  /** raised, a response (fixed, disputed), a verdict, or a ruling (accepted, refused). */
-  action: "raised" | ResponseKind | Verdict | "ruling_accepted" | "ruling_refused";
+  /** raised, the owner's answer (answered_fixed, answered_disputed), a reviewer's verdict, or a ruling (accepted, refused). */
+  action: "raised" | `answered_${ResponseKind}` | Verdict | "ruling_accepted" | "ruling_refused";
   state: RemarkState;
   text: string;
   locations: Extract[];

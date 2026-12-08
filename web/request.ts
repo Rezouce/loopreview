@@ -1,26 +1,24 @@
 // The Request tab: the owner's manifest with Acceptance's verdicts and what it saw running the
 // evidence. It is the first tab until the detailed review has run.
 
-import type { EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
+import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { pointHref } from "../src/core/point-page.ts";
-import { acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
-import { lastResponse } from "../src/core/remarks.ts";
+import { ACCEPTANCE_WAITING, acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
+import { lastResponse, waitingFor } from "../src/core/remarks.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { critName, flash } from "./util.ts";
 
-/** The evaluation as its latest pass of each criterion leaves it. */
-type Shown = { e: ReturnType<typeof latest> };
-
-/** Acceptance's verdict: not run, at work, or its latest pass's score with its reason on hover. */
-function verdict({ e }: Shown): string {
-  if (!e.criteria.some((c) => c.id === ACCEPTANCE)) return "";
-  const status = acceptanceStatus(e);
-  if (status !== "done") return `<span class="st claimed">Acceptance · ${status === "none" ? "not run yet" : "at work"}</span>`;
+/** Acceptance's verdict on the latest analysis: not run, at work, or its latest pass's score with its reason on hover. */
+function verdict(all: Evaluation): string {
+  if (!all.criteria.some((c) => c.id === ACCEPTANCE)) return "";
+  const status = acceptanceStatus(all);
+  if (status !== "done") return `<span class="st claimed">Acceptance · ${ACCEPTANCE_WAITING[status]}</span>`;
+  const e = latest(all);
   const score = overall(e)[ACCEPTANCE] ?? null;
   const why = e.agents.flatMap((a) => (a.criteria.includes(ACCEPTANCE) ? (a.result?.summary.filter((s) => s.criterion === ACCEPTANCE) ?? []) : [])).sort((a, b) => a.score - b.score)[0]?.summary;
   return `<span class="jobv"><span class="mut">Acceptance</span>${badge(score, "", why || undefined)}</span>`;
@@ -39,7 +37,7 @@ function lowNote(v: ManifestView, key: string): string {
 }
 
 /** The intent: the request as it was made, why the change exists, its context; and whether the criteria cover it. The intent alone for an evaluation without a manifest. */
-function intentCard(data: PageData, v: ManifestView, shown: Shown): string {
+function intentCard(data: PageData, v: ManifestView): string {
   const e = data.view.evaluation;
   const intent = e.manifest?.intent;
   const text = intent?.request || e.intent;
@@ -47,7 +45,7 @@ function intentCard(data: PageData, v: ManifestView, shown: Shown): string {
   const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = lowestScore(coverage) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
-  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(shown)}</div>
+  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(e)}</div>
     ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
@@ -91,9 +89,9 @@ function invariantsCard(m: Manifest, v: ManifestView, s: RunState): string {
 }
 
 /** The decisions: each choice with why, those that depart from the intent marked; Acceptance scores whether each holds. */
-function decisionsCard(m: Manifest, v: ManifestView, shown: Shown): string {
+function decisionsCard(m: Manifest, v: ManifestView, shown: Evaluation): string {
   // A departure that rests on an agreement Acceptance could not check waits for the user: it is not scored.
-  const toConfirm = unconfirmed(shown.e);
+  const toConfirm = unconfirmed(shown);
   const body = m.decisions.length
     ? m.decisions
         .map((d) => {
@@ -122,9 +120,9 @@ function evidenceCard(m: Manifest, v: ManifestView, s: RunState): string {
   return `<section class="card"><div class="sect">Evidence</div><div class="proofs">${m.evidence.map((x) => evidenceHTML(m, x, v, s)).join("")}</div></section>`;
 }
 
-/** The owner's open disputes of Acceptance's remarks: the owner's reason and Acceptance's answer, each by its remark's number. */
+/** The owner's disputes of Acceptance's remarks that wait for Acceptance or for the user: the owner's reason and Acceptance's answer, each by its remark's number. */
 function contestedCard(data: PageData): string {
-  const list = data.view.remarks.filter((r) => r.criterion === ACCEPTANCE && (r.state === "disputed" || r.state === "dispute_refused"));
+  const list = data.view.remarks.filter((r) => r.criterion === ACCEPTANCE && (r.state === "disputed" || waitingFor(r) === "user"));
   if (!list.length) return "";
   const contest = (r: (typeof list)[number]) => {
     const said = lastResponse(r);
@@ -143,12 +141,12 @@ function contestedCard(data: PageData): string {
 export function requestHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
   const m = e.manifest ?? null;
-  const shown: Shown = { e: latest(e) };
-  const v: ManifestView = { notes: contextNotes(shown.e), open, fileUrl: fileUrl(data) };
-  const status = acceptanceStatus(shown.e);
-  const s: RunState = { runs: acceptanceRuns(shown.e), waiting: status === "none" ? "not run yet" : status === "running" ? "running" : "not run" };
+  const shown = latest(e);
+  const v: ManifestView = { notes: contextNotes(shown), open, fileUrl: fileUrl(data) };
+  const status = acceptanceStatus(e);
+  const s: RunState = { runs: acceptanceRuns(shown), waiting: status === "done" ? "not run" : ACCEPTANCE_WAITING[status] };
   return `${pageHead(data, "request")}<main class="page">
-    ${intentCard(data, v, shown)}
+    ${intentCard(data, v)}
     ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(m, v, shown) + evidenceCard(m, v, s) : ""}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}

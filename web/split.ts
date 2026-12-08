@@ -7,7 +7,7 @@ import { MAX_SCORE, reviewers } from "../src/core/scores.ts";
 import { plural } from "./util.ts";
 
 /** The code a remark names: where it was raised, where the owner answered it, and where a reviewer says it still fails. */
-const codeOf = (r: Remark) => [...r.locations, ...r.history.flatMap((h) => h.locations)];
+const codeOf = (r: Remark) => [...r.locations, ...r.history.filter((h) => h.action !== "raised").flatMap((h) => h.locations)];
 
 const overlaps = (l: { lineStart: number; lineEnd: number }, span: Change["headLines"]) => !!span && l.lineStart <= span.end && l.lineEnd >= span.start;
 
@@ -46,21 +46,28 @@ interface ChunkView {
   chunk: SplitChunk;
   depth: number;
   worst: number | null;
-  /** Whether no open remark of a finished review shows its code. */
+  /** Whether no open remark shows its code, once a reviewer handed in and none is at work. */
   clean: boolean;
+  /** Whether a reviewer is still at work: the score may change. */
+  atWork: boolean;
   after: SplitChunk | undefined;
 }
 
 /** A chunk with the worst score of the open remarks that show its code. */
 function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Remark[], e: Evaluation, headName: (path: string) => string): ChunkView {
   const scores = remarks.filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
-  // Once a reviewer has handed in, a chunk no open remark touches is clean: 10.
-  const clean = !scores.length && reviewers(e).some((a) => a.status === "done");
-  return { chunk, depth, clean, worst: scores.length ? Math.min(...scores) : clean ? MAX_SCORE : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
+  // Once a reviewer has handed in and none is at work, a chunk no open remark touches is clean: 10.
+  const atWork = reviewers(e).some((a) => a.status === "waiting");
+  const clean = !scores.length && !atWork && reviewers(e).some((a) => a.status === "done");
+  return { chunk, depth, clean, atWork, worst: scores.length ? Math.min(...scores) : clean ? MAX_SCORE : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
 }
 
-function chunkCard({ chunk: c, depth, worst, clean, after }: ChunkView): string {
-  const tip = clean ? "No open remark shows its code" : worst === null ? "Not reviewed yet" : "The worst score of the open remarks on its code";
+function chunkCard({ chunk: c, depth, worst, clean, atWork, after }: ChunkView): string {
+  const tip = clean
+    ? "No open remark shows its code"
+    : worst === null
+      ? atWork ? "Reviewers still at work" : "Not reviewed yet"
+      : `The worst score of the open remarks on its code${atWork ? ", while reviewers are still at work" : ""}`;
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
     <div class="hrow wrap">${badge(worst, "", tip)}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>

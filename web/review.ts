@@ -15,7 +15,7 @@ export function agentsLine(e: Evaluation): string {
     const how = [RUNNERS.find((r) => r.id === a.runner)?.name ?? a.runner, a.model, a.effort && `reasoning ${a.effort}`].filter(Boolean).join(" · ");
     groups.set(how, (groups.get(how) ?? 0) + 1);
   }
-  const waiting = agents.filter((a) => a.status !== "done").length;
+  const waiting = agents.filter((a) => a.status === "waiting").length;
   const list = groups.size === 1 ? [...groups.keys()][0] : [...groups].map(([how, n]) => `${n} × ${how}`).join(", ");
   return `${plural(agents.length, "pass", "passes")} · ${list}${waiting ? ` · ${waiting} still at work` : ""}`;
 }

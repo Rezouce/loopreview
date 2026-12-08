@@ -5,11 +5,11 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { branchName, remarkWhere, sortRemarks, waitingFor } from "../core/remarks.ts";
+import { branchName, lastObjection, remarkWhere, sortRemarks, waitingFor } from "../core/remarks.ts";
 import { EFFORTS, ACCEPTANCE, STATE_LABEL, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
-import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, acceptanceStatus, overall, reviewers, latest, summarize } from "../core/scores.ts";
+import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, acceptanceStatus, ACCEPTANCE_WAITING, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
@@ -51,13 +51,16 @@ commit adds to it.
                        reviewers' prompts; the page and lr show keep the manifest's request
         --worktree-criteria  explicitly use the working tree's criteria instead of the base's
 
-  lr brief [<id>] [--acceptance | --agent SPEC …] [--json]
-      Adds passes to the evaluation, on the branch's head, and gets ready those that did not hand
-      in their result: a checkout of their head and a prompt each. Launch one new subagent per
+  lr brief [<id>] [--acceptance | --agent SPEC …] [--replace] [--json]
+      Adds passes to the evaluation, on the branch's head and its latest analysis, and gets them
+      ready: a checkout of their head and a prompt each. Without --acceptance or --agent, gets
+      ready again the passes that did not hand in their result. Launch one new subagent per
       reviewer, on its model and reasoning level, and give it only: Read <its prompt> and do what
       it says. Each pass re-checks the open remarks of its criteria, answered or not, then hunts
       for new ones. A criterion waits only for its own pass still at work.
         --acceptance   Acceptance, with the user's default agent (lr config acceptance)
+        --replace      drop the passes still at work on these criteria (a reviewer that stopped
+                       without handing in): their results are no longer taken
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
@@ -168,13 +171,7 @@ function readJsonFile(io: Io, path: string, what: string): unknown {
 
 function readManifest(io: Io, path: string | undefined): { manifest: unknown; manifestDir: string } {
   if (!path) throw new LrError("Pass --manifest: a JSON file with the intent, the acceptance criteria, the invariants, the decisions and the evidence. Run lr help manifest for the format.");
-  const file = resolve(io.cwd, path);
-  const text = readText(file, "the manifest");
-  try {
-    return { manifest: JSON.parse(text), manifestDir: dirname(file) };
-  } catch (e) {
-    throw new LrError(`The manifest is not valid JSON: ${(e as Error).message}`);
-  }
+  return { manifest: readJsonFile(io, path, "the manifest"), manifestDir: dirname(resolve(io.cwd, path)) };
 }
 
 const home = (io: Io) => io.home ?? defaultHome();
@@ -219,7 +216,7 @@ export function criterionSummary(e: Evaluation, c: CriterionId): string | undefi
 export function agentsLine(e: Evaluation): string {
   const groups = new Map<string, number>();
   for (const a of e.agents) groups.set(agentHow(a), (groups.get(agentHow(a)) ?? 0) + 1);
-  const waiting = e.agents.filter((a) => a.status !== "done").length;
+  const waiting = e.agents.filter((a) => a.status === "waiting").length;
   return `${e.agents.length} ${e.agents.length === 1 ? "pass" : "passes"} (${[...groups].map(([how, n]) => (n > 1 ? `${how} ×${n}` : how)).join("; ")})${waiting ? `, ${waiting} still at work` : ""}`;
 }
 
@@ -280,14 +277,15 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
     out(`${bar(r.score)}/10  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
   /** What the owner does next: answer what the reviewer said last, else apply the fix. */
   const nextStepLine = (r: Remark) => {
-    const said = r.history.findLast((h) => h.action === "not_fixed" || h.action === "holds" || h.action === "disagree")?.text;
+    const said = lastObjection(r)?.text;
     if (said) out(`        ${said}\n`);
     else if (r.fix) out(`        → ${r.fix}\n`);
   };
-  const acceptance = acceptanceStatus(shown);
+  const acceptance = acceptanceStatus(e);
   const hasAcceptance = e.criteria.some((c) => c.id === ACCEPTANCE);
   if (hasAcceptance) {
-    if (acceptance === "none") out(`\nAcceptance: not run yet: ${lrLine("brief", again, "--acceptance")} (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
+    if (acceptance === "none" || acceptance === "outdated")
+      out(`\nAcceptance: ${ACCEPTANCE_WAITING[acceptance]}: ${lrLine("brief", again, "--acceptance")} (or --agent RUNNER[:MODEL][@EFFORT]=acceptance).\n`);
     else if (acceptance === "running") out("\nAcceptance: at work.\n");
     else {
       const s = scores[ACCEPTANCE];
@@ -556,24 +554,27 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "brief": {
         const { values, positionals } = parseArgs({
           args: rest,
-          options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
+          options: { agent: { type: "string", multiple: true }, acceptance: { type: "boolean" }, replace: { type: "boolean" }, json: { type: "boolean" }, "other-branch": { type: "boolean" } },
           allowPositionals: true,
         });
-        const usage = "lr brief [<id>] [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--other-branch]";
+        const usage = "lr brief [<id>] [--acceptance | --agent RUNNER[:MODEL][@EFFORT]=CRITERIA …] [--replace] [--other-branch]";
         if (positionals.length > 1) throw new LrError(`Usage: ${usage}`);
         if (values.acceptance && values.agent?.length) throw new LrError("--acceptance runs Acceptance alone: give the other criteria in a later lr brief.");
+        if (values.replace && !values.acceptance && !values.agent?.length) throw new LrError("--replace drops the passes at work on the criteria of new passes: give them with --acceptance or --agent.");
         const evals = new Evals(io.cwd);
         const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json ? io.err : io.out);
+        let added: string[] | undefined;
         if (values.acceptance) {
           const spec = readConfig(home(io)).acceptance;
           if (!spec)
             throw new LrError(
               `No default agent for Acceptance. Ask the user which agent runs it, then ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=acceptance")}; to keep it as their default: lr config acceptance RUNNER[:MODEL][@EFFORT].`,
             );
-          evals.setAgents(id, [parseAgent(`${spec}=${ACCEPTANCE}`)]);
-        } else if (values.agent?.length) evals.setAgents(id, values.agent.map(parseAgent));
+          added = evals.setAgents(id, [parseAgent(`${spec}=${ACCEPTANCE}`)], values.replace);
+        } else if (values.agent?.length) added = evals.setAgents(id, values.agent.map(parseAgent), values.replace);
         const self = io.self ?? "lr";
-        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`);
+        // New passes are listed alone: the passes already at work have their reviewers.
+        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`, added);
         const e = evals.get(id);
         const path = page(io, evals, id);
         const rows = ready.map((r) => ({ ...r, ...e.agents.find((a) => a.id === r.agent)! }));
@@ -611,7 +612,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         } catch (err) {
           io.err(`Result saved, but the page could not be refreshed: ${(err as Error).message}\nRun ${lrLine("page", again)} to refresh it.\n`);
         }
-        const waiting = e.agents.filter((a) => a.status !== "done").length;
+        const waiting = e.agents.filter((a) => a.status === "waiting").length;
         io.out(`Result of ${agent} handed in.${waiting ? ` ${waiting} ${waiting === 1 ? "pass is" : "passes are"} still at work on evaluation #${id}.` : ""}\n`);
         return 0;
       }
@@ -622,13 +623,11 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const evals = new Evals(io.cwd);
         const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, io.out);
         const raw = readJsonFile(io, values.file, "the responses");
-        const before = evals.remarks(evals.get(id));
-        const after = evals.respond(id, raw);
+        const answered = evals.respond(id, raw);
         const path = page(io, evals, id);
-        const changed = after.filter((r) => before[r.number - 1]?.history.length !== r.history.length);
-        io.out(`${changed.length} ${changed.length === 1 ? "answer" : "answers"} recorded on evaluation #${id}:\n${changed.map((r) => `  ${r.number}. ${r.title} · ${STATE_LABEL[r.state]}\n`).join("")}`);
-        const left = after.filter((r) => waitingFor(r) === "owner");
-        io.out(`${left.length ? `${left.length} open ${left.length === 1 ? "remark has" : "remarks have"} no answer yet (${lrLine("show", again)}).` : "Every open remark is answered."} The next pass of each reviewer judges the answers.\nPage: ${path}\n      ${fileLink(path)}\n`);
+        io.out(`${answered.length} ${answered.length === 1 ? "answer" : "answers"} recorded on evaluation #${id}:\n${answered.map((r) => `  ${r.number}. ${r.title} · ${STATE_LABEL[r.state]}\n`).join("")}`);
+        const left = evals.remarks(evals.get(id)).filter((r) => waitingFor(r) === "owner");
+        io.out(`${left.length ? `${left.length} open ${left.length === 1 ? "remark has" : "remarks have"} no answer yet (${lrLine("show", again)}).` : "Every open remark is answered."} The next pass of each reviewer judges the answers; a pass at work judges the remarks as it was briefed.\nPage: ${path}\n      ${fileLink(path)}\n`);
         return 0;
       }
       case "settle": {

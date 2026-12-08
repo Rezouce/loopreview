@@ -44,8 +44,9 @@ const extractsHTML = (title: string, list: Extract[], none = "") =>
 /** What each step of a remark's history says, and its colour. */
 const ACTION: Record<RemarkEvent["action"], [string, string]> = {
   raised: ["raised", ""],
-  fixed: ["the owner says it is fixed", "warn"],
-  disputed: ["the owner disputes it", "warn"],
+  answered_fixed: ["the owner says it is fixed", "warn"],
+  answered_disputed: ["the owner disputes it", "warn"],
+  fixed: ["fix verified", "ok"],
   not_fixed: ["fix refused", "bad"],
   agree: ["dispute accepted", "ok"],
   disagree: ["dispute refused", "bad"],
@@ -55,8 +56,6 @@ const ACTION: Record<RemarkEvent["action"], [string, string]> = {
   ruling_refused: ["the user refuses the dispute: to fix", "bad"],
 };
 
-/** The verdict "fixed" names the reviewer's check, the response "fixed" the owner's claim: the same word, told apart by who said it. */
-const actionOf = (h: RemarkEvent): [string, string] => (h.action === "fixed" && h.by !== "owner" ? ["fix verified", "ok"] : ACTION[h.action]);
 
 const who = (h: RemarkEvent) => (h.by === "owner" ? "the owner" : h.by === "user" ? "the user" : `reviewer ${h.by}`);
 
@@ -65,19 +64,26 @@ function historyHTML(r: Remark): string {
   const steps = r.history.slice(1);
   if (!steps.length) return "";
   const step = (h: RemarkEvent) => {
-    const [label, tone] = actionOf(h);
+    const [label, tone] = ACTION[h.action];
     const roles = h.by === "owner" ? OWNER_ROLE : ROLE;
     return `<div class="verdict"><div class="hrow wrap"><span class="tag ${tone}">${esc(label)}</span><span class="mut">${esc(who(h))} · ${esc(h.commit.slice(0, 10))} · ${esc(h.at.slice(0, 16).replace("T", " "))}</span></div>${h.text ? `<div class="mtext">${lines(h.text)}</div>` : ""}${h.locations.map((x) => extractHTML(x, roles)).join("")}</div>`;
   };
   return `<section class="card"><h2>History</h2>${steps.map(step).join("")}</section>`;
 }
 
-/** What the remark waits for, in a sentence. */
-const NEXT: Record<NonNullable<ReturnType<typeof waitingFor>>, string> = {
-  owner: "Waiting for the owner: a fix or a dispute.",
-  reviewer: "Waiting for its reviewer's next pass, to judge the owner's answer.",
-  user: "Waiting for you: the reviewer refused the owner's dispute. Accept the dispute (the remark is closed) or refuse it (the owner fixes it).",
-};
+/** What the remark waits for, in a sentence: once the user refused its dispute, only a fix. */
+function nextStep(r: Remark): string | null {
+  switch (waitingFor(r)) {
+    case "owner":
+      return r.ruling === "refused" ? "Waiting for the owner's fix: you refused the dispute." : "Waiting for the owner: a fix or a dispute.";
+    case "reviewer":
+      return "Waiting for its reviewer's next pass, to judge the owner's answer.";
+    case "user":
+      return "Waiting for you: the reviewer refused the owner's dispute. Accept the dispute (the remark is closed) or refuse it (the owner fixes it).";
+    default:
+      return null;
+  }
+}
 
 export interface PointPageContext {
   project: string;
@@ -94,7 +100,7 @@ export function pointPageHTML(r: Remark, ctx: PointPageContext): string {
   const criterion = e.criteria.find((c) => c.id === r.criterion)?.name ?? r.criterion;
   const link = (n: number, label: string) => (n >= 1 && n <= ctx.count ? `<a class="btn sm" href="${n}.html">${label}</a>` : `<span class="btn sm" aria-disabled="true">${label}</span>`);
   const nav = `<nav class="pnav hrow" aria-label="Remarks">${link(r.number - 1, "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(r.number + 1, "Next →")}<span class="sp"></span><span class="mut">Remark ${r.number} of ${ctx.count}</span></nav>`;
-  const next = waitingFor(r);
+  const next = nextStep(r);
   const raised = r.history[0];
   const where = r.criterion === ACCEPTANCE
     ? `<section class="card"><h2>Where</h2><p class="mut">On the request: the Request tab of the <a href="../index.html">review</a> shows the item and what Acceptance saw.</p></section>`
@@ -117,7 +123,7 @@ export function pointPageHTML(r: Remark, ctx: PointPageContext): string {
       <div class="hrow wrap">${badge(r.score, "", undefined, r.minimum)}<span class="chip">${esc(criterion)}</span>${statusTag(r)}${raised ? `<span class="mut">raised by ${esc(r.agent)} at ${esc(raised.commit.slice(0, 10))}</span>` : ""}</div>
       <h1 class="ptitle">${esc(r.title)}</h1>
       ${block("Problem", r.detail)}${block("Fix", r.fix)}
-      ${next ? `<p class="mut">${esc(NEXT[next])}</p>` : `<p class="mut">Closed: ${esc(STATE_LABEL[r.state])}.</p>`}
+      ${next ? `<p class="mut">${esc(next)}</p>` : `<p class="mut">Closed: ${esc(STATE_LABEL[r.state])}.</p>`}
     </section>
     ${where}
     ${historyHTML(r)}

@@ -5,8 +5,8 @@
 // page next to it, in findings/.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import type { Evals } from "./evals.ts";
@@ -185,15 +185,20 @@ export const findingsDir = (pageFile: string) => join(dirname(pageFile), FINDING
 /** A remark's page, next to the evaluation's page. */
 export const pointFile = (pageFile: string, n: number) => join(dirname(pageFile), pointHref(n));
 
-/** Writes the page of each remark, after emptying the folder: no stale page is left. */
+/** Writes the page of each remark whose page changed, and removes any other file of the folder: no stale page is left. */
 function writePointPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
   const folder = findingsDir(pageFile);
-  rmSync(folder, { recursive: true, force: true });
   const remarks = data.view.remarks;
-  if (!remarks.length) return;
   mkdirSync(folder, { recursive: true });
   const ctx = { project: data.project, evaluation: data.view.evaluation, count: remarks.length, ...inlined(assets) };
-  for (const r of remarks) writeFileSync(pointFile(pageFile, r.number), pointPageHTML(r, ctx));
+  const kept = new Set<string>();
+  for (const r of remarks) {
+    const file = pointFile(pageFile, r.number);
+    const html = pointPageHTML(r, ctx);
+    kept.add(basename(file));
+    if (!existsSync(file) || readFileSync(file, "utf8") !== html) writeFileSync(file, html);
+  }
+  for (const name of readdirSync(folder)) if (!kept.has(name)) rmSync(join(folder, name), { recursive: true, force: true });
 }
 
 /** A path as a link a browser opens. */

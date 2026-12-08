@@ -64,24 +64,32 @@ export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.i
 
 /**
  * The evaluation as its latest passes leave it: each criterion counts only in the latest pass
- * that evaluates it, so a criterion whose latest pass is at work has no score yet.
+ * that evaluates it, so a criterion whose latest pass is at work has no score yet. Acceptance
+ * counts only on the latest analysis: what it saw of an earlier one proves nothing of this one.
  */
 export function latest(e: Evaluation): Evaluation {
   const last = new Map<CriterionId, string>();
-  for (const a of e.agents) for (const c of a.criteria) last.set(c, a.id);
+  for (const a of e.agents) {
+    if (a.status === "dropped") continue;
+    for (const c of a.criteria) if (c !== ACCEPTANCE || a.analysis === e.analysis) last.set(c, a.id);
+  }
   return { ...e, agents: e.agents.map((a) => ({ ...a, criteria: a.criteria.filter((c) => last.get(c) === a.id) })).filter((a) => a.criteria.length) };
 }
 
-/** Where Acceptance is: not run, at work, or done. */
-export function acceptanceStatus(e: Evaluation): "none" | "running" | "done" {
-  const a = acceptanceAgents(e);
-  return !a.length ? "none" : a.every((x) => x.status === "done") ? "done" : "running";
+/** Where Acceptance is on the latest analysis: not run, run on an earlier analysis only, at work, or done. */
+export function acceptanceStatus(e: Evaluation): "none" | "outdated" | "running" | "done" {
+  const a = acceptanceAgents(latest(e));
+  if (!a.length) return acceptanceAgents(e).some((x) => x.status === "done") ? "outdated" : "none";
+  return a.some((x) => x.status === "waiting") ? "running" : "done";
 }
+
+/** What lr show and the page say of Acceptance when it has no score on the latest analysis. */
+export const ACCEPTANCE_WAITING = { none: "not run yet", outdated: "not run on the latest analysis", running: "at work" } as const;
 
 /** Where the detailed review is: not asked yet (draft), at work, or done. */
 export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {
   const a = reviewers(e);
-  return !a.length ? "draft" : a.every((x) => x.status === "done") ? "done" : "running";
+  return !a.length ? "draft" : a.some((x) => x.status === "waiting") ? "running" : "done";
 }
 
 /** The agents' overall score per criterion, the lowest when several agents scored it (the latest pass only, through latest()). */
@@ -99,7 +107,7 @@ export function overall(e: Evaluation): Partial<Record<CriterionId, number>> {
 
 export function evalStatus(e: Evaluation): EvaluationSummary["status"] {
   if (!e.agents.length) return "draft";
-  return e.agents.every((a) => a.status === "done") ? "done" : "running";
+  return e.agents.some((a) => a.status === "waiting") ? "running" : "done";
 }
 
 export function summarize(e: Evaluation, remarks: Remark[]): EvaluationSummary {

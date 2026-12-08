@@ -30,15 +30,15 @@ const at = (path: string, line: number): Extract => ({ path, lineStart: line, li
 const remark = (over: Partial<Remark> = {}, state: RemarkState = "new", text = "Done."): Remark => {
   const r: Remark = { number: 1, criterion: "bugs", item: null, score: 4, minimum: 8, title: "Wrong total", detail: "", fix: "", locations: [at("src/a.ts", 3)], agent: "a1", state: "new", open: true, ruling: null, history: [], ...over };
   const raised = { at: "", by: "a1", commit: "a".repeat(40), action: "raised" as const, state: "new" as const, text: r.detail, locations: r.locations };
-  const answered = state === "fixed" || state === "disputed" ? [{ at: "", by: "owner", commit: "b".repeat(40), action: state, state, text, locations: [] }] : [];
+  const answered = state === "fixed" || state === "disputed" ? [{ at: "", by: "owner", commit: "b".repeat(40), action: `answered_${state}` as const, state, text, locations: [] }] : [];
   return { ...r, state, open: state !== "verified" && state !== "dispute_accepted", history: [raised, ...answered] };
 };
 /** A reviewer's pass on the specs' commits. */
-const agent = (criteria: string[], asked: number[] = []): AgentSpec => ({ id: "a1", runner: "claude", model: null, criteria, baseSha: "a".repeat(40), headSha: "b".repeat(40), asked });
+const agent = (criteria: string[], asked: number[] = []): AgentSpec => ({ id: "a1", runner: "claude", model: null, criteria, baseSha: "a".repeat(40), headSha: "b".repeat(40), asked, analysis: 1, seen: 0 });
 
 describe("buildPrompt", () => {
   it("states the intent, the agent's criteria only, and the files the change touches, without their diff", () => {
-    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", updatedAt: "", criteria: DEFAULT_CRITERIA, agents: [{ ...agent(["security"]), id: "a2", runner: "codex" as const }] };
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [{ ...agent(["security"]), id: "a2", runner: "codex" as const }] };
     const p = buildPrompt(spec, agent(["bugs"]), files);
     expect(p).toContain("Fix the crash.");
     expect(p).toContain("### bugs:");
@@ -67,7 +67,7 @@ describe("buildPrompt", () => {
 
   it("has the reviewers write in the language of the user's thread", () => {
     const manifest = stored({ intent: { request: "Doubler f.", link: null, media: null, why: "Les appelants veulent le double.", context: "" }, language: "French" });
-    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", criteria: DEFAULT_CRITERIA, agents: [], manifest };
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
     for (const criteria of [["bugs"], ["acceptance"]] as const) expect(buildPrompt(spec, agent([...criteria]), files)).toContain("Write everything in French, plainly.");
   });
 
@@ -82,7 +82,7 @@ describe("buildPrompt", () => {
       files: [{ id: "spec", title: "Design spec", caption: "", path: "spec.pdf" }],
     });
     const closed = remark({ score: 3, title: "Closed for good" }, "dispute_accepted");
-    const spec = { id: 2, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Also keep the old link.", createdAt: "", createdBy: "", updatedAt: "", criteria: DEFAULT_CRITERIA, agents: [], manifest };
+    const spec = { id: 2, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Also keep the old link.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
     const prompt = (criteria: string[], over = {}) => buildPrompt({ ...spec, ...over }, agent(criteria), files, [closed], { filesDir: "/f" });
     for (const criteria of [["bugs"], ["security"], ["acceptance"]]) {
       expect(prompt(criteria)).toContain('It came with the media "mock" below.');
@@ -106,7 +106,7 @@ describe("buildPrompt", () => {
   });
 
   it("gives a reviewer the open remarks it was asked about, each with where it stands and the owner's answer", () => {
-    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", criteria: DEFAULT_CRITERIA, agents: [] };
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
     const remarks = [remark({ number: 1 }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];
     const p = buildPrompt(spec, agent(["bugs"], [1, 2]), files, remarks);
     expect(p).toContain("## Your open remarks");

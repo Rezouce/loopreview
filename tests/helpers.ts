@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { AgentResult } from "../src/core/model.ts";
+import type { AgentResult, EvalEvent, Evaluation } from "../src/core/model.ts";
 import { Evals } from "../src/core/evals.ts";
 import type { CodeSource } from "../src/core/extracts.ts";
 
@@ -121,3 +121,7 @@ export const NO_CODE: CodeSource = { commit: (side) => (side === "head" ? "b" : 
 
 /** The code of a repository's change from one commit to another, as lr reads a location's code. */
 export const repoCode = (dir: string, baseSha: string, headSha: string, checkout?: string): CodeSource => new Evals(dir).code({ baseSha, headSha }, checkout);
+
+/** The events that publish every pass that handed in, in the order of the evaluation's passes. */
+export const passEvents = (e: Pick<Evaluation, "agents">): EvalEvent[] =>
+  e.agents.filter((a) => a.status === "done").map((a, i) => ({ seq: i + 1, at: a.submittedAt ?? "", commit: a.headSha ?? "", type: "pass", agent: a.id }));

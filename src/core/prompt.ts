@@ -26,13 +26,11 @@ import {
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
-import { lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
+import { KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
 import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
 
-/** The verdicts that leave a remark open: a fix refused, a dispute refused, a remark that still holds. */
-const KEEPS_OPEN: readonly string[] = ["not_fixed", "disagree", "holds"];
 
 /** The JSON schema of an agent's answer. Strict: every property required, nulls instead of optional fields. */
 export function resultSchema(criteria: CriterionId[]) {
@@ -163,14 +161,14 @@ export function renderRemarks(remarks: Remark[]): string {
     .map((r) => {
       const answer = lastResponse(r);
       const answered = r.state === "fixed" || r.state === "disputed";
-      const objection = r.history.findLast((h) => h.action === "not_fixed" || h.action === "disagree" || h.action === "holds");
+      const objection = lastObjection(r);
       return [
         `- ${remarkLine(r)}`,
         ...(r.detail ? [`  The remark: ${cut(r.detail, DETAIL_MAX)}`] : []),
         ...extracts("Its code, as stored when it was raised", r.locations),
         `  Where it stands: ${STATE_LABEL[r.state]}: ${WHERE_IT_STANDS[r.state] ?? ""}.`,
         ...(objection?.text ? [`  What a reviewer said last:${block(cut(objection.text, DETAIL_MAX))}`] : []),
-        ...(answered && answer ? [`  ${OWNER_SAID[answer.action as "fixed" | "disputed"]}:${block(answer.text)}`, ...extracts(`The code the owner points at, at ${answer.commit.slice(0, 10)}`, answer.locations)] : []),
+        ...(answered && answer ? [`  ${OWNER_SAID[answer.action === "answered_fixed" ? "fixed" : "disputed"]}:${block(answer.text)}`, ...extracts(`The code the owner points at, at ${answer.commit.slice(0, 10)}`, answer.locations)] : []),
       ].join("\n");
     })
     .join("\n");

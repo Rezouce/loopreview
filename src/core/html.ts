@@ -23,7 +23,7 @@ export const badge = (score: number | null, extra = "", tip?: string, good?: num
 export const topbar = (crumbs: string[], home: string) =>
   `<header class="top"><a class="brand" href="${home}"><span class="logo"></span>LoopReview</a><span class="crumbs">${crumbs.map((c) => `<span class="crumb-sep">/</span>${c}`).join("")}</span></header>`;
 
-/** The colour of a remark's state, the same in the Review tab and on its page: none while new, amber while its reviewer or the user is to judge it, red when refused, green once closed. */
+/** The colour of a remark's state, the same in the Review tab and on its page. */
 export const statusTone = (r: Pick<Remark, "open" | "state">) =>
   !r.open ? "ok" : r.state === "new" ? "" : r.state === "fixed" || r.state === "disputed" ? "warn" : "bad";
 

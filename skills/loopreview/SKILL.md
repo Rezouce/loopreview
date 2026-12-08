@@ -283,7 +283,8 @@ are not evaluated.
 lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 ```
 
-`lr brief` refuses a criterion while a pass on it is still at work.
+`lr brief` refuses a criterion while a pass on it is still at work. With new passes, it lists
+only them: the passes already at work have their reviewers.
 
 ## 5. Launch the agents
 
@@ -324,7 +325,9 @@ to the evaluation's (`findings/<n>.html`) with the code it is about and its hist
 you name remarks by number.
 
 A reviewer that stopped without handing in: `lr brief` gets the reviewers still waiting
-ready again; launch them again.
+ready again; launch them again. To run that criterion on the branch's head instead (the branch
+moved since), add `--replace` to its `lr brief --agent …`: the stopped pass is dropped, and its
+result is no longer taken.
 
 ## 6. Show the result of the detailed review, and stop
 
