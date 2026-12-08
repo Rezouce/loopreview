@@ -302,6 +302,8 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
+lr analyze --manifest m.json              # record the analysis only (no agent, no review), print the link
+lr analyze --manifest m.json --pr 12     # the same for a pull request, by number or address (gh)
 lr config verify claude:opus@medium   # your default agent for verify
 lr brief --verify                     # run verify with it (or --agent SPEC=verify)
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"

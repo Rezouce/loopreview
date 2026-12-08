@@ -14,6 +14,7 @@ import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
+import { bringPull, ghPull, pullArg, type LookUpPull } from "../core/pull.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
 import { RESPOND_HELP } from "./respond-help.ts";
@@ -31,6 +32,8 @@ export interface Io {
   open?: (path: string) => void;
   /** The built UI to inline in pages; tests pass their own. Undefined loads it from the build. */
   assets?: PageAssets | null;
+  /** Looks a pull request up on the forge (lr analyze --pr); tests pass their own. Undefined asks gh. */
+  pull?: LookUpPull;
 }
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
@@ -38,6 +41,17 @@ export const USAGE = `lr: evaluate a branch with agents that report the problems
 A branch has one evaluation per target branch, which lives as long as the branch: its analysis
 (the manifest), every pass of a reviewer, and every remark they raised, each with its state and
 its history. A new commit adds to it. Commands without an id take the one lr prepare last wrote.
+
+  lr analyze --manifest FILE [--pr NUMBER|URL | --base B --head H] [--intent TEXT] [--worktree-criteria] [--json]
+      Records the analysis of a branch: what was asked (the intent) and how to see it is done (the
+      acceptance criteria, the invariants, the decisions and the evidence), as JSON (lr help
+      manifest gives the format). It writes the branch's page and prints its link. It runs no
+      agent and starts no review: verify and the reviewers are separate calls. Run again, it
+      replaces the analysis and keeps every remark and response.
+        --pr       a pull request of this repository, by its number or address, instead of the
+                   current branch: its local branch when it has the pull request's commits, else
+                   its head fetched into refs/loopreview/pull/ (GitHub, through gh)
+        --base, --head, --intent, --worktree-criteria: as for lr prepare
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--json]
       Writes the analysis of H (the current branch) against B (the default branch) and its page,
@@ -121,7 +135,7 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
       Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…). --local installs in this
       project, --dir in one folder.
   lr version
-  lr help manifest            The format of the manifest.
+  lr help manifest            The format of the manifest (lr analyze and lr prepare take it).
   lr help respond             The format of the owner's answers.\n`;
 
 const CHANGE_OPTIONS = {
@@ -187,13 +201,41 @@ function policyCommit(root: string, base: string): string {
   return (head && g.pickBase(root, ref, head)?.tip) || ref;
 }
 
-function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean }): ReturnType<Evals["prepare"]> {
+interface ChangeValues {
+  base?: string;
+  head?: string;
+  intent?: string;
+  manifest?: string;
+  "worktree-criteria"?: boolean;
+}
+
+function prepare(io: Io, evals: Evals, values: ChangeValues): ReturnType<Evals["prepare"]> {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
   // The policy comes from the base commit the diff starts from, unless the user asks for the working tree's.
   const criteria = values["worktree-criteria"] ? loadCriteria(evals.root, home(io)).criteria : (tip: string) => loadCriteria(evals.root, home(io), tip, base).criteria;
   return evals.prepare({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), ...readManifest(io, values.manifest) });
+}
+
+/** Writes the evaluation's page, and warns of the screenshots too large to embed in it. */
+function pageWithMedia(io: Io, evals: Evals, id: number): string {
+  const path = page(io, evals, id);
+  const heavy = notEmbedded(path);
+  if (heavy.length)
+    io.err(`Too large to embed in the page: ${heavy.join(", ")}. A harness preview shows the page alone and cannot load them: crop each screenshot to what it proves, and keep it small.\n`);
+  return path;
+}
+
+/** lr analyze: the analysis of the current branch, of --head, or of the pull request --pr names. */
+function analyze(io: Io, evals: Evals, values: ChangeValues & { pr?: string }): { result: ReturnType<Evals["prepare"]>; pull: string | null } {
+  if (values.pr === undefined) return { result: prepare(io, evals, values), pull: null };
+  if (values.head !== undefined || values.base !== undefined) throw new LrError("--pr takes the pull request's head and base: leave out --head and --base.");
+  const ref = pullArg(values.pr);
+  if (!ref) throw new LrError(`--pr takes a pull request's number or address (https://github.com/OWNER/REPO/pull/NUMBER), not "${values.pr}".`);
+  const pr = (io.pull ?? ghPull)(evals.root, ref);
+  const { head, base } = bringPull(evals.root, pr);
+  return { result: prepare(io, evals, { ...values, head, base }), pull: pr.url };
 }
 
 const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);
@@ -514,7 +556,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "help":
       case "--help":
       case "-h":
-        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "split" ? SPLIT_HELP : rest[0] === "respond" ? RESPOND_HELP : USAGE);
+        io.out(rest[0] === "manifest" || rest[0] === "analyze" ? MANIFEST_HELP : rest[0] === "split" ? SPLIT_HELP : rest[0] === "respond" ? RESPOND_HELP : USAGE);
         return 0;
       case "version":
       case "--version":
@@ -526,17 +568,33 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const { evaluation: e, created, changed } = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
-        const path = page(io, evals, e.id);
-        const heavy = notEmbedded(path);
-        if (heavy.length)
-          io.err(
-            `Too large to embed in the page: ${heavy.join(", ")}. A harness preview shows the page alone and cannot load them: crop each screenshot to what it proves, and keep it small.` + String.fromCharCode(10),
-          );
+        const path = pageWithMedia(io, evals, e.id);
         if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path), criteria: e.criteria.map(({ id, name, question }) => ({ id, name, question })) }) + "\n");
         else
           io.out(
             `Evaluation #${e.id} ${created ? "prepared" : changed ? "updated: its analysis is replaced, its passes and remarks are kept" : "updated: same analysis, its passes and remarks are kept"}.\nPage: ${path}\n      ${fileLink(path)}\n` +
               nextSteps(e, again),
+          );
+        return 0;
+      }
+      case "analyze": {
+        const { values } = parseArgs({ args: rest, options: { ...CHANGE_OPTIONS, pr: { type: "string" }, json: { type: "boolean" } } });
+        // A manifest that cannot be read stops lr before it looks up or fetches a pull request.
+        readManifest(io, values.manifest);
+        const evals = new Evals(io.cwd);
+        evals.sweep();
+        const { result, pull } = analyze(io, evals, values);
+        const { evaluation: e, created, changed } = result;
+        const again = naming(evals, e, g.currentBranch(io.cwd));
+        const path = pageWithMedia(io, evals, e.id);
+        const done = created ? "recorded" : changed ? "replaced: every remark and response is kept" : "unchanged: the same analysis was given";
+        if (values.json) io.out(JSON.stringify({ id: e.id, head: e.head, base: e.base, headSha: e.headSha, pullRequest: pull, page: path, link: fileLink(path) }) + "\n");
+        else
+          io.out(
+            `Analysis of ${pull ?? e.head} ${done}: evaluation #${e.id}, ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)}.\nPage: ${path}\n      ${fileLink(path)}\n` +
+              "\nSend the user the page's link with a short summary (do not display the page inline)." +
+              `\nVerify and the reviewers are separate calls, made only when the request asks for them:\n${verifyLines(again)}` +
+              `  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}   (a reviewer, on the criteria the user picks: lr criteria)\n`,
           );
         return 0;
       }

@@ -2,7 +2,7 @@ import { CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, REQUEST_MAX, SENTENCE_MAX, SH
 
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
-Pass it with lr prepare --manifest manifest.json. The agents read it and score its items, and the
+Pass it with lr analyze --manifest manifest.json (or lr prepare). The agents read it and score its items, and the
 evaluation page shows it with their scores. It is a claim the agents check against the code, so
 write what is true.
 
@@ -29,7 +29,7 @@ It answers five questions, for a user who has not seen the code and reads the pa
 
 Each sentence says what this user sees or can do, in their words: no file names, ids, evaluation
 numbers or internal names (put a command or a field in backticks), and no heading followed by a
-list after a colon. lr prepare refuses what breaks these rules. The steps of an evidence item may
+list after a colon. lr analyze refuses what breaks these rules. The steps of an evidence item may
 name files and commands. Paths are relative to the manifest file; the files are copied into the
 evaluation. Every criterion and invariant has an id, which evidence names in proves; other
 items without one get one (d1, e1…).
@@ -93,7 +93,7 @@ items without one get one (d1, e1…).
 }
 
 The owner's answers to the remarks are not part of the manifest: lr respond records them (lr
-help respond). A new lr prepare replaces the analysis and keeps the remarks.
+help respond). A new lr analyze replaces the analysis and keeps the remarks and responses.
 
 Who judges what: the acceptance criteria, the invariants, the decisions and the evidence go to
 "Verify"; the decisions also to "Architecture" and "Best approach", and the diagrams to them

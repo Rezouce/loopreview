@@ -10,6 +10,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
+import { isPullHead } from "./pull.ts";
 import {
   DEFAULT_CRITERIA,
   EFFORTS,
@@ -328,15 +329,19 @@ export class Evals {
    * target and mark. lr marks a local branch in its git config the first time it prepares it; git
    * removes the mark with the branch, so a branch deleted and made again under the same name is
    * another branch, with its own evaluation; a branch renamed or copied is another too.
-   * None for a head that is no local branch (a commit, a detached HEAD): each lr prepare of one
-   * starts its own evaluation.
+   * A pull request lr fetched (see pull.ts) is claimed under its ref, which names its remote and
+   * number. None for any other head (a commit, a detached HEAD): each lr prepare of one starts its
+   * own evaluation.
    */
   private claimFile(head: string, base: string): string | null {
-    if (!g.revParse(this.root, `refs/heads/${head}`)) return null;
-    const token = g.branchMark(this.root, head) ?? "";
+    if (!this.lasting(head)) return null;
+    const token = isPullHead(head) ? "" : (g.branchMark(this.root, head) ?? "");
     const key = [FORMAT, head, g.targetName(this.root, base), token].join("\0");
     return join(this.branchesDir(), `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
   }
+
+  /** Whether a head is a local branch or a pull request lr fetched: its evaluation lasts as long as it does. */
+  private lasting = (head: string) => !!g.revParse(this.root, isPullHead(head) ? head : `refs/heads/${head}`);
 
   /** Where the claims of branches, and the evaluation each branch was last prepared for, are kept. */
   private branchesDir = () => join(this.common, "loopreview", "branches");
@@ -464,7 +469,7 @@ export class Evals {
    */
   private advance(id: number): Evaluation {
     const e = this.get(id);
-    if (!g.revParse(this.root, `refs/heads/${e.head}`)) return e;
+    if (!this.lasting(e.head)) return e;
     let now: { baseSha: string; headSha: string };
     try {
       now = this.commits(e.base, e.head);
@@ -833,7 +838,7 @@ lr help manifest gives the format, with an example.`);
 
   /**
    * Removes the reviewers' checkouts of evaluations that are gone or whose head is no local branch
-   * any more, but the one lr runs in (a reviewer runs lr submit from its checkout: a later owner
+   * nor fetched pull request any more, but the one lr runs in (a reviewer runs lr submit from its checkout: a later owner
    * command removes it), and one whose reviewer is still at work. Each slot's checkout lasts as long
    * as its branch.
    */
@@ -845,7 +850,7 @@ lr help manifest gives the format, with an example.`);
       const m = /^(\d+)-([a-z0-9+-]+)$/.exec(name);
       if (!m) continue;
       const e = this.find(Number(m[1]));
-      if (e && g.revParse(this.root, `refs/heads/${e.head}`)) continue;
+      if (e && this.lasting(e.head)) continue;
       if (this.atWork(dir)) continue;
       g.removeWorktree(this.root, dir);
     }
