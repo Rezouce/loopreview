@@ -122,8 +122,13 @@ cannot be at work at once.
 _Avoid_: round
 
 **Analysis**:
+What `lr prepare` stores of the owner's manifest, checked, with the criteria the reviewers may
+score: an evaluation keeps each one, and a pass is judged against the one it was given.
+
+**Read-only check**:
 What the user asks for instead of a review when the owner must not touch the branch (one they
-only read): Acceptance runs once, and the owner fixes nothing until the user asks.
+only read, "analyse ma branche"): Acceptance runs once, and the owner fixes nothing until the user asks.
+_Avoid_: analysis (that is what lr prepare stores)
 
 **Remark**:
 A problem an evaluation keeps: a finding, or an Acceptance item below 10. It has a plain
@@ -171,6 +176,6 @@ plus **Split** once the head is split. Next to it, one static page per remark
 (`findings/<n>.html`): its number, score, criterion, title and state, the problem, the fix, its
 extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
 user's ruling); Previous and Next links, and a link back,
-all relative with no anchor, so that it opens from a `file:///` link. lr rewrites `findings/`
-whole each time.
+all relative with no anchor, so that it opens from a `file:///` link. lr writes a remark's page
+again only when it changed, and never removes one: a remark never goes away.
 _Avoid_: Code tab, lens

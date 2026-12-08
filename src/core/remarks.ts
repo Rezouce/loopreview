@@ -26,7 +26,6 @@ export const remarkWhere = (r: Pick<Remark, "locations" | "criterion">) => where
 
 export const remarkLine = (r: Pick<Remark, "number" | "criterion" | "score" | "title" | "locations">) => `${r.number} [${r.criterion} ${r.score}/10] ${r.title} (${remarkWhere(r)})`;
 
-export { isClosed, isOpen };
 
 /**
  * What a reviewer may say of a remark in its state, when it judges it now: a fix, a dispute, or a
@@ -63,13 +62,15 @@ export function waitingFor(r: Pick<Remark, "state" | "ruling">): "owner" | "revi
 /**
  * Why the owner may not give this answer to a remark, or null when it may: a closed remark needs
  * none; a dispute the user refused must be fixed; a dispute the reviewer refused waits for the
- * user's ruling, though the owner may give it up and fix the remark.
+ * user's ruling, though the owner may give it up and fix the remark, and once given up it is not
+ * raised again.
  */
-export function refusedAnswer(r: Pick<Remark, "number" | "state" | "ruling">, status: ResponseKind): string | null {
+export function refusedAnswer(r: Pick<Remark, "number" | "state" | "ruling" | "history">, status: ResponseKind): string | null {
   if (isClosed(r.state)) return `remark ${r.number} is closed (${STATE_LABEL[r.state]}): it needs no answer`;
   if (status !== "disputed") return null;
   if (r.ruling === "refused") return `remark ${r.number}: the user refused its dispute, so it must be fixed`;
   if (r.state === "dispute_refused") return `remark ${r.number}: its reviewer refused your dispute, the user settles it`;
+  if (r.history.some((h) => h.action === "disagree")) return `remark ${r.number}: its reviewer refused your dispute and you fixed it instead, so it must be fixed`;
   return null;
 }
 

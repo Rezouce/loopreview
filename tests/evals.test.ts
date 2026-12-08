@@ -724,6 +724,14 @@ describe("commands that cross each other", () => {
     expect(rival.list().map((x) => x.id)).toEqual([e.id]);
   });
 
+  it("prepares a detached commit first in a repository, where no branch was prepared yet", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const sha = repo.git("rev-parse", "feature").trim();
+    expect(prepare(evals, { head: sha }).head).toBe(sha);
+    expect(evals.list()).toHaveLength(1);
+  });
+
   it("leaves no evaluation and no lock behind an lr prepare interrupted before its claim", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);

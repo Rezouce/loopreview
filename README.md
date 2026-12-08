@@ -18,7 +18,7 @@ waits until you say it is fine.
 A branch has one evaluation per target branch, which lives as long as the branch: preparing it
 against another target starts a separate evaluation, with remarks of its own, and so does a
 branch deleted and made again under the same name (lr marks a branch in its git config, which git
-removes with the branch). An evaluation holds its latest analysis, every
+removes with the branch), or renamed: the evaluation stays with the name it was prepared under. An evaluation holds its latest analysis, every
 pass of the reviewers, and every **remark** they raised, each with its number and
 its state (new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
 accepted, dispute refused) and the history of how it got there. A remark's number is given in the
@@ -99,8 +99,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    verdict and asks you what to do, when 3 passes in a row bring no progress (the last two do
    not beat the best score reached before them), when a remark needs your decision because of
    what fixing it would cause, or when Acceptance disagrees with one of its disputes and you
-   must settle it. Ask for an analysis rather than a review (a branch you only
-   read): Acceptance then runs once, and the owner fixes nothing.
+   must settle it. Ask for a read-only check rather than a review ("analyse",
+   for a branch you only read): Acceptance then runs once, and the owner fixes nothing.
 4. Once you say Acceptance is fine, the owner sends you a table of every criterion with its
    recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
    criterion with nothing to judge, such as Tested in a project without tests) and a short
@@ -375,10 +375,12 @@ takes any id.
   whether it passed, with a link to it.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
-  versioned): the spec with the manifest and the passes, its files, the changed files, the prompt
-  and the result of each pass (with the extracts of its locations), the owner's answers and your
-  rulings (`events/`, one file each), the page and the remarks' pages. The remarks and their
-  states are replayed from the passes and these events.
+  versioned): the branch and target (`spec.json`), the commits it is at, each analysis with the
+  manifest (`analyses/`) and the files it attaches (`files/`), the passes (`agents/`, with each one's prompt and result,
+  and the extracts of its locations), the changed files, the events (`events/`, one file each: a
+  pass handed in, the owner's answers, your rulings), the page and the remarks' pages. The
+  remarks and their states are replayed from the passes and these events. A branch's claim on
+  its evaluation, and the one it was last prepared for, are in `.git/loopreview/branches/`.
 
 ## Development
 

@@ -112,6 +112,12 @@ describe("a remark's state", () => {
     // Its reviewer does not judge it again while the user has not settled it.
     expect(verdictsFor(r!)).toEqual([]);
     expect(remarksToJudge([r!], ["bugs"])).toEqual([]);
+    // A dispute given up for a fix is not raised again when the fix is refused.
+    const gaveUp = [...refused, fixed(1), pass("a3", ["bugs"], B, [], [{ remark: 1, criterion: "bugs", verdict: "not_fixed" }])];
+    const [after] = replay(...gaveUp);
+    expect(after).toMatchObject({ state: "fix_refused" });
+    expect(refusedAnswer(after!, "disputed")).toMatch(/must be fixed/);
+    expect(replay(...gaveUp, disputed(1))[0]).toMatchObject({ state: "fix_refused" });
   });
 
   it("is closed when the user accepts the refused dispute, the ruling recorded", () => {

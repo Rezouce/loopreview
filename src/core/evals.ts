@@ -184,7 +184,7 @@ export class Evals {
     const branch = readJson<StoredBranch>(join(dir, "spec.json"));
     if (branch?.format !== FORMAT) return null;
     // A new evaluation an interrupted or beaten lr prepare left unclaimed is not one.
-    if (branch.claim && readJson<{ id: number }>(join(this.common, "loopreview", "branches", branch.claim))?.id !== id) return null;
+    if (branch.claim && readJson<{ id: number }>(join(this.branchesDir(), branch.claim))?.id !== id) return null;
     const commits = readJson<StoredCommits>(join(dir, "commits.json"));
     const n = numbered(this.analysesDir(id)).at(-1);
     const analysis = n === undefined ? null : this.analysisOf(id, n);
@@ -327,22 +327,25 @@ export class Evals {
    * Where a branch's evaluation against a target is claimed: one file, created once, per branch,
    * target and mark. lr marks a local branch in its git config the first time it prepares it; git
    * removes the mark with the branch, so a branch deleted and made again under the same name is
-   * another branch, with its own evaluation. With `mark`, marks the branch when it has no mark yet.
+   * another branch, with its own evaluation; a branch renamed or copied is another too.
    * None for a head that is no local branch (a commit, a detached HEAD): each lr prepare of one
    * starts its own evaluation.
    */
-  private claimFile(head: string, base: string, mark = false): string | null {
+  private claimFile(head: string, base: string): string | null {
     if (!g.revParse(this.root, `refs/heads/${head}`)) return null;
-    const token = (mark ? g.markBranch(this.root, head) : g.branchMark(this.root, head)) ?? "";
+    const token = g.branchMark(this.root, head) ?? "";
     const key = [FORMAT, head, g.targetName(this.root, base), token].join("\0");
-    return join(this.common, "loopreview", "branches", `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
+    return join(this.branchesDir(), `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
   }
 
+  /** Where the claims of branches, and the evaluation each branch was last prepared for, are kept. */
+  private branchesDir = () => join(this.common, "loopreview", "branches");
+
   /** The claim file an evaluation was made under, as its spec names it; undefined for one of a head that is no local branch. */
-  private claimOf = (id: number) => readJson<StoredBranch>(join(this.evalDir(id), "spec.json"))?.claim;
+  private storedClaim = (id: number) => readJson<StoredBranch>(join(this.evalDir(id), "spec.json"))?.claim;
 
   /** Where lr prepare notes the evaluation it last wrote for a branch: the one commands without a number take. */
-  private lastPreparedFile = (head: string) => join(this.common, "loopreview", "branches", `last-${createHash("sha256").update(head).digest("hex").slice(0, 32)}.json`);
+  private lastPreparedFile = (head: string) => join(this.branchesDir(), `last-${createHash("sha256").update(head).digest("hex").slice(0, 32)}.json`);
 
   /**
    * The evaluation a command without a number takes on a branch: the one lr prepare last wrote for
@@ -350,13 +353,14 @@ export class Evals {
    * branch as it is now counts: the evaluations of a branch deleted and made again under its name are left out.
    */
   forBranch(head: string): { evaluation: Evaluation; others: Evaluation[] } | null {
-    const all = this.list().filter((e) => e.head === head && this.claimOf(e.id) === this.claimName(head, e.base));
+    const all = this.list().filter((e) => e.head === head && this.storedClaim(e.id) === this.currentClaim(head, e.base));
     const noted = readJson<{ id: number }>(this.lastPreparedFile(head))?.id;
     const evaluation = all.find((e) => e.id === noted) ?? all[0];
     return evaluation ? { evaluation, others: all.filter((e) => e !== evaluation) } : null;
   }
 
-  private claimName(head: string, base: string): string | undefined {
+  /** The name of the claim the branch's evaluation against a target is made under now. */
+  private currentClaim(head: string, base: string): string | undefined {
     const file = this.claimFile(head, base);
     return file ? basename(file) : undefined;
   }
@@ -409,7 +413,9 @@ export class Evals {
     const existing = this.ofBranch(head, base);
     const id = existing?.id ?? this.newId();
     // A new evaluation is written whole, then claimed: one an interrupted lr prepare leaves is never claimed, and stays hidden.
-    const claim = existing ? null : this.claimFile(head, base, true);
+    // A local branch's new evaluation is claimed under the branch's mark, given now when it has none.
+    if (!existing && g.revParse(this.root, `refs/heads/${head}`)) g.markBranch(this.root, head);
+    const claim = existing ? null : this.claimFile(head, base);
     const dir = this.evalDir(id);
     mkdirSync(join(dir, "agents"), { recursive: true });
     if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined } satisfies StoredBranch);
@@ -432,6 +438,7 @@ export class Evals {
       rmSync(dir, { recursive: true, force: true });
       return this.prepare(input);
     }
+    mkdirSync(this.branchesDir(), { recursive: true });
     writeJson(this.lastPreparedFile(head), { id });
     return { evaluation: this.get(id), created: !existing, changed };
   }
