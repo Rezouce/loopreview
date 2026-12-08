@@ -3,7 +3,7 @@
 
 import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { VERIFY } from "../src/core/model.ts";
+import { hasAnalysis, VERIFY } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
@@ -45,8 +45,8 @@ function intentCard(data: PageData, v: ManifestView): string {
   const media = intent?.media ? e.manifest!.media.find((x) => x.id === intent.media) : undefined;
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = lowestScore(coverage) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
-  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(e)}</div>
-    ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">${e.manifest ? "The owner did not say what was asked." : "No analysis was written: the reviewers judge the changes against the base alone."}</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
+  return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${hasAnalysis(e) ? verdict(e) : ""}</div>
+    ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">${hasAnalysis(e) ? "The owner did not say what was asked." : "No analysis of this branch yet: the reviewers judge the changes against the base alone. Write a manifest (<code>lr help manifest</code>) and record it with <code>lr prepare --manifest</code>: this tab then shows what was asked and how to check it."}</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
 }
@@ -140,7 +140,7 @@ function contestedCard(data: PageData): string {
 
 export function analysisHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
-  const m = e.manifest ?? null;
+  const m = hasAnalysis(e) ? e.manifest : null;
   const shown = latest(e);
   const v: ManifestView = { notes: contextNotes(shown), open, fileUrl: fileUrl(data) };
   const status = verifyStatus(e);
