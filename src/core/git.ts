@@ -327,3 +327,41 @@ export function removeWorktree(cwd: string, dir: string): void {
   tryGit(cwd, ["worktree", "remove", "--force", dir]);
   tryGit(cwd, ["worktree", "prune"]);
 }
+
+/** The remote of the repository a pull request is in ("owner/repo", from its link): the one whose URL names it; origin when it is not known. */
+export function pullRequestRemote(cwd: string, repo: string | null): string {
+  const remotes = (tryGit(cwd, ["remote"]) ?? "").split(/\r?\n/).filter(Boolean);
+  const named = (r: string) => (tryGit(cwd, ["config", "--get", `remote.${r}.url`]) ?? "").trim().toLowerCase().replace(/\\/g, "/").replace(/\.git$/, "").replace(/\/$/, "");
+  const wanted = repo?.toLowerCase();
+  const remote = wanted ? remotes.find((r) => named(r).endsWith(`/${wanted}`) || named(r).endsWith(`:${wanted}`)) : remotes.find((r) => r === "origin");
+  if (!remote) throw new GitError(wanted ? `No remote of this repository is ${repo}: add it with git remote add.` : "No remote named origin: give the pull request's URL.", null, "");
+  return remote;
+}
+
+/** The local branch lr keeps a pull request's head in: fetched again on each lr review, so that its evaluation follows the pull request. */
+export const pullRequestBranch = (number: number) => `lr/pr-${number}`;
+
+/** The git config key that marks a branch lr fetched a pull request into: git removes it with the branch. */
+const pullRequestKey = (branch: string) => `branch.${branch}.loopreviewPullRequest`;
+
+/** Whether lr fetched a pull request into this branch: its code may not be the user's. */
+export const isPullRequestBranch = (cwd: string, branch: string) => !!tryGit(cwd, ["config", "--get", pullRequestKey(branch)])?.trim();
+
+/**
+ * Fetches a pull request's head (GitHub's refs/pull/N/head) into its local branch, marks the branch
+ * as a fetched pull request, and returns it. Refused while a checkout has that branch: git would not move it.
+ */
+export function fetchPullRequest(cwd: string, remote: string, number: number): string {
+  const branch = pullRequestBranch(number);
+  if (checkedOutBranches(cwd).has(branch))
+    throw new GitError(`${branch} is checked out: switch that checkout to another branch (git switch --detach), then run lr review again.`, null, "");
+  git(cwd, ["fetch", "--quiet", "--no-tags", remote, `+refs/pull/${number}/head:refs/heads/${branch}`]);
+  git(cwd, ["config", pullRequestKey(branch), String(number)]);
+  return branch;
+}
+
+/** Fetches a branch of a remote into its remote-tracking branch, and returns that one (origin/main). */
+export function fetchRemoteBranch(cwd: string, remote: string, branch: string): string {
+  git(cwd, ["fetch", "--quiet", "--no-tags", remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]);
+  return `${remote}/${branch}`;
+}

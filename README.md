@@ -205,8 +205,8 @@ split` gives the plan's format.
 
 ## What the owner provides: the manifest
 
-Code alone does not show everything there is to judge. Every evaluation needs a manifest from the
-owner: a JSON file with what is not code. It answers five questions:
+Code alone does not show everything there is to judge. An analysis needs a manifest from the
+owner: a JSON file with what is not code. The manifest answers five questions:
 
 - the **intent**: why does the change exist? The request as it was made (an issue, a ticket, the
   first prompt), short, with its link; the problem it solves; and the context that helps to judge
@@ -237,6 +237,9 @@ next to the page. The agents read the manifest as a claim to check against the c
 scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
 evidence go to "Verify"; the decisions also to "Architecture" and "Best approach", and the
 diagrams to them alone; the documents to all.
+
+Without a manifest, `lr review` still runs a reviewer, which judges the changes against the base
+alone.
 
 ## Installation
 
@@ -312,6 +315,10 @@ lr brief --verify                     # run verify with it (or --agent SPEC=veri
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
+lr review --criterion tests --agent claude:opus@high
+                                          # one reviewer on the current branch, analysed or not
+lr review --criterion performance --agent codex@high --pr 12
+                                          # one reviewer on pull request 12 (or its URL)
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)
 lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository
@@ -328,7 +335,7 @@ lr split --link split/a=URL --markdown --chunk split/a
 ```
 
 Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
-the current branch, and say which: the one `lr prepare` last wrote for it, when the branch has
+the current branch, and say which: the one `lr prepare` or `lr review` last used, when the branch has
 several, and they name the others (each target has its own evaluation, with its own remarks; a
 branch deleted and made again under the same name gets new ones, and the earlier branch's are left
 out; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
@@ -385,7 +392,7 @@ takes any id.
   and the extracts of its locations), the changed files, the events (`events/`, one file each: a
   pass handed in, the owner's answers, your rulings), the page and the remarks' pages. The
   remarks and their states are replayed from the passes and these events. A branch's claim on
-  its evaluation, and the one it was last prepared for, are in `.git/loopreview/branches/`.
+  its evaluation, and the one it was last prepared or reviewed for, are in `.git/loopreview/branches/`.
 
 ## Development
 

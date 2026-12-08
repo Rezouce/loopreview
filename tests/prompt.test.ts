@@ -37,10 +37,10 @@ const remark = (over: Partial<Remark> = {}, state: RemarkState = "new", text = "
 const agent = (criteria: string[], asked: number[] = []): AgentSpec => ({ id: "a1", runner: "claude", model: null, criteria, baseSha: "a".repeat(40), headSha: "b".repeat(40), asked, analysis: 1, seen: 0 });
 
 describe("buildPrompt", () => {
-  it("states the intent, the agent's criteria only, and the files the change touches, without their diff", () => {
+  it("says a change without an analysis is judged against its base, and gives the agent's criteria only and the files the change touches, without their diff", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [{ ...agent(["security"]), id: "a2", runner: "codex" as const }] };
     const p = buildPrompt(spec, agent(["bugs"]), files);
-    expect(p).toContain("Fix the crash.");
+    expect(p).toContain("No analysis was written for this change");
     expect(p).toContain("### bugs:");
     expect(p).not.toContain("### security:");
     expect(p).toContain("- src/a.ts (modified, +1 −1)\n- yarn.lock (modified, generated, +1 −0)");
@@ -69,6 +69,21 @@ describe("buildPrompt", () => {
     const manifest = stored({ intent: { request: "Doubler f.", link: null, media: null, why: "Les appelants veulent le double.", context: "" }, language: "French" });
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
     for (const criteria of [["bugs"], ["verify"]] as const) expect(buildPrompt(spec, agent([...criteria]), files)).toContain("Write everything in French, plainly.");
+  });
+
+  it("has a read-only pass, verify included, run nothing of a pull request's code", () => {
+    const manifest = stored({ evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "green", files: [] }] });
+    const spec = { id: 1, base: "main", head: "lr/pr-7", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
+    for (const criteria of [["bugs"], ["verify"]]) {
+      const p = buildPrompt(spec, { ...agent(criteria), readOnly: true }, files);
+      expect(p).toContain("Do not run the branch's code");
+      expect(p).not.toContain("You may run the branch's code");
+    }
+    const verify = buildPrompt(spec, { ...agent(["verify"]), readOnly: true }, files);
+    expect(verify).toContain("no app, no evidence.");
+    expect(verify).toContain("Run none of it");
+    expect(verify).not.toContain("How to run the evidence");
+    expect(buildPrompt(spec, agent(["verify"]), files)).toContain("How to run the evidence");
   });
 
   it("gives every reviewer the whole manifest, the intent given to lr prepare, and the disputes accepted on its own criteria only", () => {

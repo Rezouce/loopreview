@@ -52,6 +52,22 @@ export function chunksDepthFirst(split: Split): { chunk: SplitChunk; depth: numb
 
 export const pullRequestNumber = (url: string) => /\/(?:pull|merge_requests)\/(\d+)/.exec(url)?.[1] ?? null;
 
+/** A pull request, as lr review is given it: its number, and for a link the repository it is in ("owner/repo"). */
+export interface PullRequestRef {
+  number: number;
+  repo: string | null;
+}
+
+/** "12", "#12" or a GitHub pull request's link (its number read as the split's links are); null for anything else, a merge request included. */
+export function parsePullRequest(arg: string): PullRequestRef | null {
+  const s = arg.trim();
+  const n = /^#?(\d+)$/.exec(s);
+  if (n) return { number: Number(n[1]), repo: null };
+  const repo = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+(?:[/?#]|$)/.exec(s)?.[1];
+  const number = pullRequestNumber(s);
+  return repo && number && isWebUrl(s) ? { number: Number(number), repo } : null;
+}
+
 /** Only http and https, with no user name or password: a link the page and the descriptions show must not run anything nor give a secret away. */
 export function isWebUrl(url: string): boolean {
   try {

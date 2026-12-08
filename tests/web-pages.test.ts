@@ -399,7 +399,7 @@ describe("the Split tab", () => {
   it("tells, on a page lr split made alone, how to add an analysis, and shows no verify verdict nor a pointer to it", () => {
     const data = page(split);
     const analysis = analysisHTML(data, new Map());
-    expect(analysis).toContain("No analysis of this branch yet. Write a manifest");
+    expect(analysis).toContain("No analysis of this branch yet: the reviewers judge the changes against the base alone. Write a manifest");
     expect(analysis).not.toContain("Verify");
     const review = reviewHTML(data.view.evaluation, []);
     expect(review).toContain("No review yet. Once a reviewer runs");

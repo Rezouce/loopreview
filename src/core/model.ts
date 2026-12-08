@@ -226,6 +226,8 @@ export interface AgentSpec {
   analysis: number;
   /** The last event of the evaluation when it was briefed: it judges the remarks as they stood then. */
   seen: number;
+  /** A pass on a pull request fetched by lr review: its reviewer reads the code and runs none of it. */
+  readOnly?: boolean;
 }
 
 /** A reviewer waits until it hands in its result with lr submit, unless the owner replaces it first. */

@@ -763,7 +763,7 @@ describe("lr split", () => {
     const { changes: all, headSha } = await changes();
     await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
     const shown = await lr("show");
-    expect(shown.out).toContain("Verify: no analysis to check yet: write a manifest (lr help manifest) and record it with lr prepare --manifest.");
+    expect(shown.out).toContain("Verify: no analysis to verify: lr prepare writes one.");
     expect(shown.out).not.toContain("--verify");
     const briefed = await lr("brief", "--agent", "claude=verify");
     expect(briefed.code).toBe(1);

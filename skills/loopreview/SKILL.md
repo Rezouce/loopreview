@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview. Write the manifest (the intent, the acceptance criteria, the invariants, the decisions and the evidence), prepare the branch's evaluation with lr prepare and send the user its page's link, run verify (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. Another pass only when the user asks: answer the open remarks with lr respond, run the reviewers again. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview. Write the manifest (the intent, the acceptance criteria, the invariants, the decisions and the evidence), prepare the branch's evaluation with lr prepare and send the user its page's link, run verify (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. Another pass only when the user asks: answer the open remarks with lr respond, run the reviewers again. For one named reviewer on a branch or pull request ("review les performances sur la PR 12"), run lr review alone. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -17,6 +17,10 @@ A branch has one evaluation per target branch, kept as long as the branch lives:
 of the reviewers, and every **remark** they raised. A remark keeps its number for good, and has a
 state: new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
 accepted, dispute refused. It goes in passes:
+
+- **One reviewer the user names**, on a branch or a pull request ("review the tests on PR 12"):
+  `lr review`, with no manifest and no verify first (see **One reviewer the user names** in
+  step 4). The rest of this list is the full review.
 
 - **Verify first, until it scores 10** (steps 1 to 3): manifest, verify, and as many
   passes as it takes you to bring it to 10, on your own. You stop sooner when 3 passes in a
@@ -287,6 +291,25 @@ lr brief --agent RUNNER[:MODEL][@EFFORT]=CRITERIA [--agent …]
 
 `lr brief` refuses a criterion while a pass on it is still at work. With new passes, it lists
 only them: the passes already at work have their reviewers.
+
+### One reviewer the user names: `lr review`
+
+When the user asks for one reviewer on a branch or a pull request ("review les performances sur
+la PR 12", "review the tests until no fix is left"), run it with `lr review`, without a manifest
+or verify first:
+
+```sh
+lr review --criterion CRITERIA --agent RUNNER[:MODEL][@EFFORT] [--pr NUMBER|URL]
+```
+
+It takes the branch's evaluation, or makes one: with an analysis, the reviewer reads it; without,
+it judges the changes against the base alone, and may report a choice that was intended. A pull
+request is reviewed in your branch when one of yours, evaluated against the same target, is at
+its commit; otherwise its head is fetched into the branch `lr/pr-N`, against the branch it goes
+into, and its reviewer reads the code without running any of it. Add `--run` only when the user
+says they trust the pull request's code. Each call is one pass; launch its reviewer as step 5
+says. lr never refuses a pass for unanswered remarks: the user's request says how many passes to
+run. On a pull request that is not the user's, run one pass and fix nothing.
 
 ## 5. Launch the agents
 
