@@ -15,7 +15,7 @@ import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 import { acceptanceRuns, latest } from "./scores.ts";
-import { FINDINGS_DIR, pointHref, pointPageHTML } from "./point-page.ts";
+import { FINDINGS_DIR, remarkHref, remarkPageHTML } from "./remark-page.ts";
 import type { Split } from "./chunks.ts";
 import { loadSplit } from "./split.ts";
 
@@ -180,7 +180,7 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
 export const findingsDir = (pageFile: string) => join(dirname(pageFile), FINDINGS_DIR);
 
 /** A remark's page, next to the evaluation's page. */
-export const pointFile = (pageFile: string, n: number) => join(dirname(pageFile), pointHref(n));
+export const remarkFile = (pageFile: string, n: number) => join(dirname(pageFile), remarkHref(n));
 
 /** Writes the page of each remark whose page changed. A remark never goes away, so neither does its page. */
 function writePointPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
@@ -188,8 +188,8 @@ function writePointPages(pageFile: string, data: PageData, assets: PageAssets | 
   mkdirSync(findingsDir(pageFile), { recursive: true });
   const ctx = { project: data.project, evaluation: data.view.evaluation, count: remarks.length, ...inlined(assets) };
   for (const r of remarks) {
-    const file = pointFile(pageFile, r.number);
-    const html = pointPageHTML(r, ctx);
+    const file = remarkFile(pageFile, r.number);
+    const html = remarkPageHTML(r, ctx);
     if (!existsSync(file) || readFileSync(file, "utf8") !== html) writeFileSync(file, html);
   }
 }

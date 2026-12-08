@@ -273,10 +273,13 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   which commit, with the owner's answers and the code they point at, the reviewers' verdicts
   (with where a refused fix still fails) and your ruling. It links to the previous and next
   remarks and back to the review by relative paths with no anchor, so that it opens from a
-  `file:///` link. lr writes `findings/` again whole after each result.
+  `file:///` link. lr writes again the pages whose content changed, and never removes one: a
+  remark never goes away.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
   changes (file names as plain text) and the worst score of the open remarks that show its code,
-  or 10 once the reviewers found none there, each under the one it comes after. A remark's line
+  or 10 once a reviewer handed in on the current head and none is at work, each under the one it
+  comes after. Next to the score, its status in words: provisional while reviewers are at work,
+  not reviewed on this head, the worst open remark on its code, or no open remark on its code. A remark's line
   counts for the change that holds it in the head, or that replaces it in the base; a remark whose
   code is all at an earlier pass's commit counts for every change of its files.
 

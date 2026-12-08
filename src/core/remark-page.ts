@@ -15,7 +15,7 @@ export const FOLD_LINES = 30;
 export const FINDINGS_DIR = "findings";
 
 /** A remark's page, from the evaluation's page. */
-export const pointHref = (n: number) => `${FINDINGS_DIR}/${n}.html`;
+export const remarkHref = (n: number) => `${FINDINGS_DIR}/${n}.html`;
 
 const block = (label: string, body: string) => (body ? `<div class="blk"><span class="k">${esc(label)}</span><div>${lines(body)}</div></div>` : "");
 
@@ -85,7 +85,7 @@ function nextStep(r: Remark): string | null {
   }
 }
 
-export interface PointPageContext {
+export interface RemarkPageContext {
   project: string;
   evaluation: Evaluation;
   /** How many remarks the evaluation has: the last one has no Next. Only its page changes when one is raised. */
@@ -95,7 +95,7 @@ export interface PointPageContext {
 }
 
 /** The HTML of a remark's page, at findings/<number>.html. */
-export function pointPageHTML(r: Remark, ctx: PointPageContext): string {
+export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
   const e = ctx.evaluation;
   const criterion = e.criteria.find((c) => c.id === r.criterion)?.name ?? r.criterion;
   const link = (n: number, label: string) => (n >= 1 && n <= ctx.count ? `<a class="btn sm" href="${n}.html">${label}</a>` : `<span class="btn sm" aria-disabled="true">${label}</span>`);

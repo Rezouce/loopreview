@@ -71,20 +71,22 @@ export function latest(e: Evaluation): Evaluation {
   const last = new Map<CriterionId, string>();
   for (const a of e.agents) {
     if (a.status === "dropped") continue;
-    for (const c of a.criteria) if (c !== ACCEPTANCE || current(e, a)) last.set(c, a.id);
+    for (const c of a.criteria) if (c !== ACCEPTANCE || ranOnLatest(e, a)) last.set(c, a.id);
   }
   return { ...e, agents: e.agents.map((a) => ({ ...a, criteria: a.criteria.filter((c) => last.get(c) === a.id) })).filter((a) => a.criteria.length) };
 }
 
-/** Whether a pass ran on the evaluation's latest analysis and commits. */
-export const current = (e: Pick<Evaluation, "analysis" | "baseSha" | "headSha">, a: Pick<Agent, "analysis" | "baseSha" | "headSha">) =>
+const ranOnLatest = (e: Pick<Evaluation, "analysis" | "baseSha" | "headSha">, a: Pick<Agent, "analysis" | "baseSha" | "headSha">) =>
   a.analysis === e.analysis && a.baseSha === e.baseSha && a.headSha === e.headSha;
 
-/** Where Acceptance is on the latest analysis and commits: not run, run on earlier ones only, at work, or done. */
+/**
+ * Where Acceptance is: at work (on any commit: lr takes no other Acceptance pass meanwhile), done
+ * on the latest analysis and commits, run on earlier ones only, or not run.
+ */
 export function acceptanceStatus(e: Evaluation): "none" | "outdated" | "running" | "done" {
-  const a = acceptanceAgents(latest(e));
-  if (!a.length) return acceptanceAgents(e).some((x) => x.status === "done") ? "outdated" : "none";
-  return a.some((x) => x.status === "waiting") ? "running" : "done";
+  if (acceptanceAgents(e).some((x) => x.status === "waiting")) return "running";
+  if (acceptanceAgents(latest(e)).length) return "done";
+  return acceptanceAgents(e).some((x) => x.status === "done") ? "outdated" : "none";
 }
 
 /** What lr show and the page say of Acceptance when it has no score on the latest analysis and commits. */

@@ -242,6 +242,8 @@ describe("a reviewer's pass", () => {
     expect(replay(acceptance("b4", 6, "old"), disputed(1), acceptance("b5", 6, "old", agree), acceptance("b6", 6, "new")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
     // The same decision, scored lower: a new problem, a new remark.
     expect(replay(acceptance("b7", 6, "old"), disputed(1), acceptance("b8", 6, "old", agree), acceptance("b9", 3, "old")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
+    // The item changed between the dispute and the reviewer agreeing: accepted on its new words, it is not raised again.
+    expect(replay(acceptance("b10", 6, "old"), disputed(1), acceptance("b11", 6, "new", agree), acceptance("b12", 6, "new")).map((r) => r.state)).toEqual(["dispute_accepted"]);
   });
 });
 

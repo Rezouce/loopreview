@@ -145,8 +145,6 @@ export class Evals {
 
   private evalDir = (id: number) => join(this.dir, String(id));
   private agentFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.json`);
-  /** Created once a pass's result is published: until then the pass counts as at work. */
-  private publishedFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.published`);
   private eventsDir = (id: number) => join(this.evalDir(id), "events");
   private analysesDir = (id: number) => join(this.evalDir(id), "analyses");
   /** The evaluation's page, next to its data (its links to files/ and agents/ are relative). */
@@ -169,10 +167,15 @@ export class Evals {
     });
   }
 
+  /**
+   * An evaluation as stored. Its events are read before its passes: a result is stored before the
+   * event that publishes it, so every pass an event read publishes has its result.
+   */
   find(id: number): Evaluation | null {
+    const published = new Set(this.events(id).flatMap((ev) => (ev.type === "pass" ? [ev.agent] : [])));
     const spec = this.specOf(id);
     if (!spec) return null;
-    return { ...spec, agents: spec.agents.map((a) => ({ ...a, ...this.runOf(id, a.id) })) };
+    return { ...spec, agents: spec.agents.map((a) => ({ ...a, ...this.runOf(id, a.id, published) })) };
   }
 
   /** An evaluation as stored: its branch, the commits it is at, its latest analysis and every pass. Null for one an older lr wrote. */
@@ -215,20 +218,18 @@ export class Evals {
     return readJson<AgentRun>(this.agentFile(id, agent)) ?? WAITING;
   }
 
-  /** A pass as the evaluation shows it: a result stored but not published yet is still at work. */
-  private runOf(id: number, agent: string): AgentRun {
+  /** A pass as the evaluation shows it: done once its event published its result, at work until then. */
+  private runOf(id: number, agent: string, published: Set<string>): AgentRun {
     const run = this.runState(id, agent);
-    return run.status === "done" && !existsSync(this.publishedFile(id, agent)) ? { ...run, status: "waiting" } : run;
+    return run.status === "done" && !published.has(agent) ? { ...run, status: "waiting" } : run;
   }
 
-  /**
-   * Publishes a stored result: its event (unless an earlier lr stopped right after writing it),
-   * then the mark that the pass is done. Each step can run again.
-   */
+  /** Publishes a stored result: its event, unless another command published it meanwhile. */
   private publish(id: number, agent: string, run: AgentRun, headSha: string): void {
-    if (!this.events(id).some((ev) => ev.type === "pass" && ev.agent === agent)) this.addEvent(id, { at: run.submittedAt ?? new Date().toISOString(), commit: headSha, type: "pass", agent });
-    writeFileSync(this.publishedFile(id, agent), "");
+    if (!this.isPublished(id, agent)) this.addEvent(id, { at: run.submittedAt ?? new Date().toISOString(), commit: headSha, type: "pass", agent });
   }
+
+  private isPublished = (id: number, agent: string) => this.events(id).some((ev) => ev.type === "pass" && ev.agent === agent);
 
   /** Publishes the results that an lr submit stored but did not get to publish. */
   private publishStored(e: Evaluation): Evaluation {
@@ -246,7 +247,7 @@ export class Evals {
     const stamp = (file: string) => (existsSync(file) ? `${statSync(file).mtimeMs}:${statSync(file).size}` : "");
     // Every file but the commits is created once: its name says enough.
     const agents = join(dir, "agents");
-    const runs = existsSync(agents) ? readdirSync(agents).filter((n) => /^a\d+\.(json|published)$/.test(n)).sort() : [];
+    const runs = existsSync(agents) ? readdirSync(agents).filter((n) => /^a\d+\.json$/.test(n)).sort() : [];
     return JSON.stringify([stamp(join(dir, "commits.json")), numbered(this.analysesDir(id)).at(-1), numbered(agents, "wave-").at(-1), runs, numbered(this.eventsDir(id)).at(-1)]);
   }
 
@@ -258,7 +259,10 @@ export class Evals {
 
   /** Every remark of the evaluation, by number, as its passes and answers leave it. */
   remarks(e: Evaluation): Remark[] {
-    return deriveRemarks(e, this.events(e.id));
+    const events = this.events(e.id);
+    // A pass that handed in after `e` was read: read the evaluation again, which has its result.
+    const late = events.some((ev) => ev.type === "pass" && !e.agents.find((a) => a.id === ev.agent)?.result);
+    return deriveRemarks(late ? this.get(e.id) : e, events);
   }
 
   view(id: number): EvaluationView {
@@ -329,6 +333,20 @@ export class Evals {
     return join(this.common, "loopreview", "branches", `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
   }
 
+  /** Where lr prepare notes the evaluation it last wrote for a branch: the one commands without a number take. */
+  private lastPreparedFile = (head: string) => join(this.common, "loopreview", "branches", `last-${createHash("sha256").update(head).digest("hex").slice(0, 32)}.json`);
+
+  /**
+   * The evaluation a command without a number takes on a branch: the one lr prepare last wrote for
+   * it (the branch may have one per target), else its latest; with the branch's others.
+   */
+  forBranch(head: string): { evaluation: Evaluation; others: Evaluation[] } | null {
+    const all = this.list().filter((e) => e.head === head);
+    const noted = readJson<{ id: number }>(this.lastPreparedFile(head))?.id;
+    const evaluation = all.find((e) => e.id === noted) ?? all[0];
+    return evaluation ? { evaluation, others: all.filter((e) => e !== evaluation) } : null;
+  }
+
   /** The evaluation of a local branch against a target, however the target is spelled: it lives as long as the branch. */
   ofBranch(head: string, base: string): Evaluation | null {
     const file = this.claimFile(head, base);
@@ -355,7 +373,9 @@ export class Evals {
       }
       // A claim of an evaluation that is gone, or that an older lr wrote, leaves the branch free.
       const held = readJson<{ id: number }>(file)?.id;
-      const stale = held === undefined || !existsSync(this.evalDir(held)) || (existsSync(join(this.evalDir(held), "spec.json")) && !this.find(held));
+      // An evaluation still being written (its spec, analysis or commits not there yet) is not stale.
+      const spec = held === undefined ? null : readJson<Partial<StoredBranch>>(join(this.evalDir(held), "spec.json"));
+      const stale = held === undefined || !existsSync(this.evalDir(held)) || (spec !== null && spec.format !== FORMAT);
       if (!stale || attempt > 1) {
         rmdirSync(this.evalDir(id));
         throw new LrError(`Another lr prepare started the evaluation of ${head} at the same time: run lr prepare again to update it.`);
@@ -396,6 +416,7 @@ export class Evals {
       ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
       : last!;
     writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
+    writeJson(this.lastPreparedFile(head), { id });
     if (!existing && chosen.length) {
       const passes = chosen.map((a) => ({ ...a, baseSha, headSha, asked: [], analysis: n, seen: 0 }));
       writeJson(join(dir, "agents", "wave-0.json"), passes, true);
@@ -521,13 +542,15 @@ lr help manifest gives the format, with an example.`);
         if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
       }
     }
-    const e = this.publishStored(this.get(id));
+    this.publishStored(this.get(id));
     const events = this.events(id);
+    const e = this.get(id);
     const remarks = deriveRemarks(e, events);
     const seen = events.at(-1)?.seq ?? 0;
     const passes: AgentSpec[] = chosen.map((a) => ({ ...a, baseSha: e.baseSha, headSha: e.headSha, asked: remarksToJudge(remarks, a.criteria).map((r) => r.number), analysis: e.analysis, seen }));
     try {
-      writeJson(join(this.evalDir(id), "agents", `wave-${e.agents.length}.json`), passes, true);
+      // Named by the same count as the passes' ids: of two lr brief at once, the second finds the file taken.
+      writeJson(join(this.evalDir(id), "agents", `wave-${before.agents.length}.json`), passes, true);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} got new passes from another lr brief meanwhile: run lr brief ${id} to see them.`);
       throw err;
@@ -559,9 +582,10 @@ lr help manifest gives the format, with an example.`);
    */
   brief(id: number, submit: (agent: string) => string, only?: string[]): Reviewer[] {
     this.sweep();
-    const e = this.publishStored(this.get(id));
-    if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`);
+    this.publishStored(this.get(id));
     const events = this.events(id);
+    const e = this.get(id);
+    if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`);
     return e.agents
       .filter((a) => a.status === "waiting" && (!only || only.includes(a.id)))
       .map((a) => {
@@ -628,9 +652,9 @@ lr help manifest gives the format, with an example.`);
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
     const stored = this.runState(id, agent);
-    if (stored.status === "dropped") throw new LrError(`Agent ${agent} was replaced by a later pass: its result is no longer taken.`);
+    if (stored.status === "dropped") throw new LrError(replaced(agent));
     if (stored.status === "done") {
-      if (existsSync(this.publishedFile(id, agent))) throw new LrError(`Agent ${agent} already handed in its result.`);
+      if (this.isPublished(id, agent)) throw new LrError(handedIn(agent));
       // A result stored but not published (lr stopped in between) is published now.
       this.publish(id, agent, stored, a.headSha);
       return this.get(id);
@@ -661,7 +685,7 @@ lr help manifest gives the format, with an example.`);
       writeJson(this.agentFile(id, agent), run, true);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "EEXIST")
-        throw new LrError(this.runState(id, agent).status === "dropped" ? `Agent ${agent} was replaced by a later pass: its result is no longer taken.` : `Agent ${agent} already handed in its result.`);
+        throw new LrError(this.runState(id, agent).status === "dropped" ? replaced(agent) : handedIn(agent));
       throw err;
     }
     // Its remarks take their numbers from where its event falls among the others: they never move.
@@ -719,8 +743,10 @@ lr help manifest gives the format, with an example.`);
    */
   private recordAfterCheck(id: number, check: (e: Evaluation, remarks: Remark[]) => { event: Unsequenced; remarks: number[] }): Remark[] {
     for (let attempt = 1; ; attempt++) {
-      const e = this.publishStored(this.advance(id));
+      this.publishStored(this.advance(id));
+      // The events first: every pass they publish has its result in the evaluation read after.
       const events = this.events(id);
+      const e = this.get(id);
       const { event, remarks } = check(e, deriveRemarks(e, events));
       const seq = (events.at(-1)?.seq ?? 0) + 1;
       mkdirSync(this.eventsDir(id), { recursive: true });
@@ -799,6 +825,9 @@ lr help manifest gives the format, with an example.`);
     }
   }
 }
+
+const replaced = (agent: string) => `Agent ${agent} was replaced by a later pass: its result is no longer taken.`;
+const handedIn = (agent: string) => `Agent ${agent} already handed in its result.`;
 
 /** An event before it gets its number. */
 type Unsequenced = EvalEvent extends infer T ? (T extends EvalEvent ? Omit<T, "seq"> : never) : never;

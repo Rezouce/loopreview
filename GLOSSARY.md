@@ -6,10 +6,11 @@ with the code it is about.
 ## Language
 
 **Evaluation**:
-The living record of a branch compared to its base: one per branch, with a number (`#3`) local to
-the repository. It holds the owner's latest analysis (the manifest), every pass of the reviewers
-and every remark with its history, for as long as the branch lives. `lr prepare` creates it, and
-on the branch's next commits replaces its analysis and keeps the rest. Until a reviewer runs, it
+The living record of a branch compared to its base: one per branch and target branch, with a
+number (`#3`) local to the repository. It holds the owner's latest analysis (the manifest), every
+pass of the reviewers and every remark with its history, for as long as the branch lives (a
+branch made again under its name gets a new one). `lr prepare` creates it, and on the branch's
+next commits replaces its analysis when the manifest changed and keeps the rest. Until a reviewer runs, it
 is **waiting for its agents**.
 _Avoid_: review, round
 

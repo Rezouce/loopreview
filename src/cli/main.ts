@@ -7,7 +7,7 @@ import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { lastObjection, remarkWhere, sortRemarks, waitingFor } from "../core/remarks.ts";
 import { EFFORTS, ACCEPTANCE, STATE_LABEL, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
-import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
+import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, acceptanceRuns, proofOf, contextNotes, unconfirmed, evalStatus, acceptanceStatus, ACCEPTANCE_WAITING, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { acceptanceItems } from "../core/manifest.ts";
@@ -35,9 +35,9 @@ export interface Io {
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
 
-A branch has one evaluation, which lives as long as the branch: its analysis (the manifest), every
-pass of a reviewer, and every remark they raised, each with its state and its history. A new
-commit adds to it.
+A branch has one evaluation per target branch, which lives as long as the branch: its analysis
+(the manifest), every pass of a reviewer, and every remark they raised, each with its state and
+its history. A new commit adds to it. Commands without an id take the one lr prepare last wrote.
 
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--json]
       Writes the analysis of H (the current branch) against B (the default branch) and its page,
@@ -334,38 +334,22 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
       if (s !== undefined && s < minimumOf(e, c.id) && summary) out(`  ${c.id} ${s}: ${summary}\n`);
     }
   }
-  if (toSettle.length) {
-    out("\nFor the user to settle, by number (the reviewer refused the owner's dispute): accepted, the remark is closed; refused, the owner fixes it (lr settle):\n");
-    for (const r of toSettle) {
+  // Each group, with what the owner answers next for those it must answer.
+  const groups: [Remark[], string, boolean][] = [
+    [toSettle, "\nFor the user to settle, by number (the reviewer refused the owner's dispute): accepted, the remark is closed; refused, the owner fixes it (lr settle):\n", true],
+    [toFix, "\nTo fix, below their criterion's minimum, worst first (lr respond records a fix or a dispute):\n", true],
+    [accRemarks, "\nAcceptance's remarks to answer:\n", true],
+    [minor, "\nMinor, at or above their criterion's minimum (fixing them is optional):\n", false],
+    [toVerify, "\nAnswered, waiting for their reviewer's next pass:\n", false],
+    [closed, "\nClosed:\n", false],
+  ];
+  for (const [list, heading, answered] of groups) {
+    if (!list.length) continue;
+    out(heading);
+    for (const r of list) {
       remarkLine(r);
-      nextStepLine(r);
+      if (answered) nextStepLine(r);
     }
-  }
-  if (toFix.length) {
-    out("\nTo fix, below their criterion's minimum, worst first (lr respond records a fix or a dispute):\n");
-    for (const r of toFix) {
-      remarkLine(r);
-      nextStepLine(r);
-    }
-  }
-  if (accRemarks.length) {
-    out("\nAcceptance's remarks to answer:\n");
-    for (const r of accRemarks) {
-      remarkLine(r);
-      nextStepLine(r);
-    }
-  }
-  if (minor.length) {
-    out("\nMinor, at or above their criterion's minimum (fixing them is optional):\n");
-    for (const r of minor) remarkLine(r);
-  }
-  if (toVerify.length) {
-    out("\nAnswered, waiting for their reviewer's next pass:\n");
-    for (const r of toVerify) remarkLine(r);
-  }
-  if (closed.length) {
-    out("\nClosed:\n");
-    for (const r of closed) remarkLine(r);
   }
   const last = latest(e).agents;
   if (last.length) out(`\nThe latest reviewers, for another pass: ${last.map((a) => `--agent "${agentSpec(a)}"`).join(" ")}\n`);
@@ -387,8 +371,8 @@ function idArg(arg: string, usage: string): number {
   return id;
 }
 
-/** The evaluation of a branch: its latest, when the branch has several (one per target, or a branch made again under its name). */
-const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => e.head === branch) ?? null;
+/** The evaluation a command without a number takes on a branch: the one lr prepare last wrote for it. */
+const latestOf = (evals: Evals, branch: string) => evals.forBranch(branch)?.evaluation ?? null;
 
 /** The arguments that name an evaluation again from this checkout: none for the branch's own. */
 function naming(evals: Evals, e: Evaluation, branch: string | null): string {
@@ -426,10 +410,12 @@ function target(io: Io, evals: Evals, arg: string | undefined, otherBranch: bool
   const branch = g.currentBranch(io.cwd);
   if (arg === undefined) {
     if (!branch) throw new LrError(`No current branch (detached HEAD): name the evaluation. Usage: ${usage}`);
-    const latest = latestOf(evals, branch);
-    if (!latest) throw new LrError(`No evaluation of branch ${branch}: run lr prepare, or name the evaluation. Usage: ${usage}`);
-    say(`Evaluation #${latest.id}: the one of branch ${branch}.\n`);
-    return { id: latest.id, again: "" };
+    const found = evals.forBranch(branch);
+    if (!found) throw new LrError(`No evaluation of branch ${branch}: run lr prepare, or name the evaluation. Usage: ${usage}`);
+    const { evaluation: e, others } = found;
+    const also = others.length ? ` The branch has others: ${others.map((x) => `#${x.id} (against ${x.base})`).join(", ")}; give a number to use one.` : "";
+    say(`Evaluation #${e.id}: the one branch ${branch} was last prepared for, against ${e.base}.${also}\n`);
+    return { id: e.id, again: "" };
   }
   const e = evals.get(idArg(arg, usage));
   if (branch && e.head !== branch && !otherBranch) {
@@ -741,7 +727,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const remarks = evals.remarks(e);
         // The remarks with their numbers, which lr respond and lr settle name.
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(latest(e)), remarks }, null, 1) + "\n");
-        else if (values.markdown) io.out(remarksTable(e, remarks, (n) => fileLink(pointFile(path, n))));
+        else if (values.markdown) io.out(remarksTable(e, remarks, (n) => fileLink(remarkFile(path, n))));
         else if (values.pr) io.out(markdownSummary(e, (name) => evals.file(id, name)));
         else printEval(e, remarks, again, path, io.out);
         return 0;

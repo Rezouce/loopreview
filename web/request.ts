@@ -6,7 +6,7 @@ import type { PageData } from "../src/core/page.ts";
 import { ACCEPTANCE } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
-import { pointHref } from "../src/core/point-page.ts";
+import { remarkHref } from "../src/core/remark-page.ts";
 import { ACCEPTANCE_WAITING, acceptanceRuns, acceptanceStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
 import { lastResponse, waitingFor } from "../src/core/remarks.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
@@ -130,7 +130,7 @@ function contestedCard(data: PageData): string {
     const answer = refused
       ? `<div class="crow"><span class="lk">Acceptance disagrees</span><div>${rich(refused.text)}</div></div>`
       : `<div class="crow"><span class="lk">Acceptance</span><div class="mut">not checked yet</div></div>`;
-    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${pointHref(r.number)}">Remark ${r.number}</a><b>${rich(r.title)}</b></div>
+    return `<div class="contest"><div class="proof-h"><a class="pill k-warn" href="${remarkHref(r.number)}">Remark ${r.number}</a><b>${rich(r.title)}</b></div>
       ${row("Remark", r.detail)}
       ${said ? row("The owner", said.text) : ""}${answer}</div>`;
   };

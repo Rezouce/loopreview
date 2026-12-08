@@ -1,7 +1,7 @@
 import type { Location, OwnerResponse, ResponseKind } from "./model.ts";
 import { RESPONSE_KINDS } from "./model.ts";
 import { parseLocation } from "./extracts.ts";
-import { isObj, Reader, type ManifestIssue, type Obj } from "./manifest.ts";
+import { isObj, Reader, type ManifestIssue, type Obj } from "./reader.ts";
 
 const LOCATION_FIELDS = ["path", "line_start", "line_end", "note"];
 

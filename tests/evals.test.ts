@@ -447,7 +447,9 @@ describe("through lr", () => {
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
     const [r] = evals.brief(e.id, () => "lr submit");
     repo.write("src/a.ts", "// moved\n// down\nexport const a = 3;\n\nexport function f(x: number) {\n  return x * 3;\n}\n");
-    repo.commit("Moved");
+    const moved = repo.commit("Moved");
+    // The evaluation moves to the new commit before the pass hands in: its code is still read at the pass's.
+    expect(prepare(evals).headSha).toBe(moved);
     evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
     const [remark] = evals.remarks(evals.get(e.id));
     expect(remark!.locations[0]).toMatchObject({ commit: e.headSha, lines: [{ n: 4, text: "  return x * 2;" }] });
@@ -670,7 +672,6 @@ describe("commands that cross each other", () => {
     pass(evals, e.id, ["bugs"]);
     // lr stopped after storing the result, before publishing it.
     const dir = join(evals.dir, String(e.id));
-    rmSync(join(dir, "agents", "a1.published"));
     rmSync(join(dir, "events", "1.json"));
     expect(evals.get(e.id).agents[0]!.status).toBe("waiting");
     expect(overall(latest(evals.get(e.id))).bugs).toBeUndefined();
@@ -682,7 +683,7 @@ describe("commands that cross each other", () => {
     expect(() => evals.submit(e.id, "a1", "{}")).toThrow(/already handed in/);
     expect(evals.events(e.id).filter((ev) => ev.type === "pass" && ev.agent === "a1")).toHaveLength(1);
     // So does any command that adds a pass or an event, before it reads the remarks.
-    rmSync(join(dir, "agents", "a1.published"));
+    rmSync(join(dir, "events", "1.json"));
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
     expect(evals.get(e.id).agents.map((a) => [a.id, a.status, a.asked])).toEqual([
       ["a1", "done", []],
@@ -875,5 +876,75 @@ describe("lr settle and lr brief --replace", () => {
       ["a1", "dropped"],
       ["a2", "waiting"],
     ]);
+  });
+});
+
+describe("what a command reads while others write", () => {
+  it("leaves a fix given while a pass works to the next pass, though the pass verifies the one before", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    pass(evals, e.id, ["bugs"]);
+    evals.respond(e.id, [fix(1)]);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
+    const [r] = evals.brief(e.id, () => "lr submit");
+    const prompt = readFileSync(r!.prompt, "utf8");
+    // A second fix while the pass checks the first: its verdict on the first is not taken.
+    evals.respond(e.id, [{ ...fix(1), text: "Fixed again." }]);
+    evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(prompt, ["bugs"], () => "fixed", false)));
+    const [one] = evals.remarks(evals.get(e.id));
+    expect(one!.state).toBe("fixed");
+    expect(one!.history.map((h) => h.action)).toEqual(["raised", "answered_fixed", "answered_fixed"]);
+  });
+
+  it("numbers the remarks of a pass that handed in after the evaluation was read", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    pass(evals, e.id, ["bugs"]);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
+    const before = evals.get(e.id);
+    // A pass hands in between reading the evaluation and reading its events.
+    writeFileSync(join(repo.dir, "src", "t.ts"), "");
+    const [r] = evals.brief(e.id, () => "lr submit");
+    const result = { ...fakeResult(readFileSync(r!.prompt, "utf8"), ["tests"]), findings: [{ criterion: "tests", score: 3, title: "Untested factor", detail: "No test.", fix: "Test it.", locations: [AT_FACTOR] }], summary: [{ criterion: "tests", score: 3, summary: "No test." }] };
+    evals.submit(e.id, r!.agent, JSON.stringify(result));
+    expect(evals.remarks(before).map((x) => [x.number, x.criterion])).toEqual([
+      [1, "bugs"],
+      [2, "tests"],
+    ]);
+  });
+
+  it("does not take over the claim of an evaluation another lr prepare is still writing", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    const e = prepare(evals);
+    // Its spec is written, its analysis not yet.
+    rmSync(join(evals.dir, String(e.id), "analyses"), { recursive: true });
+    expect(() => prepare(evals)).toThrow(/Another lr prepare started the evaluation of feature at the same time/);
+  });
+
+  it("takes, without a number, the evaluation lr prepare last wrote for the branch, and names the others", async () => {
+    repo = featureRepo();
+    repo.git("branch", "develop", "main");
+    writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
+    await lr("prepare", "--manifest", "m.json", "--base", "develop");
+    await lr("prepare", "--manifest", "m.json", "--base", "main");
+    await lr("prepare", "--manifest", "m.json", "--base", "develop");
+    const shown = (await lr("show")).out;
+    expect(shown).toContain("Evaluation #1: the one branch feature was last prepared for, against develop. The branch has others: #2 (against main); give a number to use one.");
+    expect(shown).toContain("Evaluation #1: feature → develop");
+  });
+
+  it("shows Acceptance at work while its pass runs on an earlier commit", async () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
+    await lr("prepare", "--manifest", "m.json");
+    evals.setAgents(1, [{ runner: "claude", criteria: ["acceptance"] }]);
+    repo.write("src/c.ts", "export const c = 3;\n");
+    repo.commit("More");
+    evals.setAgents(1, [{ runner: "claude", criteria: ["bugs"] }]);
+    expect((await lr("show")).out).toContain("Acceptance: at work.");
   });
 });

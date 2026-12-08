@@ -13,7 +13,7 @@ scored from 0 to 9, each with the code it is about, and the page lists them, eac
 page with that code: HTML files opened from the disk, with no server. You are the owner of the evaluation: you prepare it, the user chooses the agents,
 you launch them and show the result.
 
-A branch has one evaluation, kept as long as the branch lives: your latest manifest, every pass
+A branch has one evaluation per target branch, kept as long as the branch lives: your latest manifest, every pass
 of the reviewers, and every **remark** they raised. A remark keeps its number for good, and has a
 state: new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
 accepted, dispute refused. It goes in passes:

@@ -110,6 +110,8 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const acceptedItems = new Map<string, { definition: string | undefined; score: number }>();
   /** What each Acceptance remark's item said when it was raised. */
   const definitions = new Map<number, string | undefined>();
+  /** What each Acceptance item said in the analysis of the latest pass that scored it: a dispute accepted then is accepted on those words. */
+  const lastDefinition = new Map<string, string | undefined>();
   const minimum = (criterion: string) => minimumOf(e, criterion);
   const step = (r: Remark, ev: Omit<RemarkEvent, "state">, state: RemarkState) => {
     r.state = state;
@@ -117,7 +119,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   };
   const trackAcceptanceItem = (r: Remark) => {
     if (!r.item) return;
-    if (r.state === "dispute_accepted") acceptedItems.set(r.item, { definition: definitions.get(r.number), score: r.score });
+    if (r.state === "dispute_accepted") acceptedItems.set(r.item, { definition: lastDefinition.has(r.item) ? lastDefinition.get(r.item) : definitions.get(r.number), score: r.score });
     if (isClosed(r.state)) openItems.delete(r.item);
     else openItems.add(r.item);
   };
@@ -136,6 +138,7 @@ export function deriveRemarks(e: Evaluation, events: EvalEvent[], upTo = Infinit
   const applyPass = (a: Agent, at: string) => {
     const result = a.result!;
     const asked = new Set(a.asked);
+    if (a.criteria.includes(ACCEPTANCE)) for (const c of result.context ?? []) if (c.criterion === ACCEPTANCE) lastDefinition.set(c.item, c.definition);
     for (const v of result.verdicts ?? []) {
       const r = remarks[v.remark - 1];
       if (!r || !a.criteria.includes(r.criterion) || !asked.has(r.number) || !verdictsFor(r).includes(v.verdict)) continue;

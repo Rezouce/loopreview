@@ -13,7 +13,7 @@ import type { PageData } from "../src/core/page.ts";
 import { passEvents } from "./helpers.ts";
 import { deriveRemarks } from "../src/core/remarks.ts";
 import { statusTone } from "../src/core/html.ts";
-import { pointPageHTML } from "../src/core/point-page.ts";
+import { remarkPageHTML } from "../src/core/remark-page.ts";
 
 /** An evaluation whose agent a1 on bugs found these. */
 const evaluation = (found: Partial<Finding>[], over: Partial<Evaluation> = {}): Evaluation =>
@@ -593,7 +593,7 @@ describe("a remark's page", () => {
       step("owner", "answered_fixed", "fixed", "Fixed.", [{ ...code("return x * 3;", 4), role: "change" }]),
       step("a2", "not_fixed", "fix_refused", "Still wrong.", [code("return x * 2;", 9)]),
     ]);
-    const html = pointPageHTML(r, { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
+    const html = remarkPageHTML(r, { project: "p", evaluation: evaluation([]), count: 1, css: "", icon: "" });
     expect(html).toMatch(/the owner says it is fixed.*The fix.*return x \* 3;.*fix refused.*return x \* 2;/s);
   });
 });
