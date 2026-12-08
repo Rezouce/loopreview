@@ -3,6 +3,18 @@
 /** An error lr explains to the user: printed as it is, with no stack. */
 export class LrError extends Error {}
 
+/** Where lr fetches the head of a pull request that has no local branch (lr analyze --pr): never a branch of the user. */
+export const PULL_REFS = "refs/loopreview/pull/";
+
+/** Whether a head is one lr fetched a pull request into. */
+export const isPullHead = (head: string) => head.startsWith(PULL_REFS);
+
+/** A head as the user reads it: a fetched pull request by its number and remote ("pull request 12 of origin"), a branch by its name. */
+export function headLabel(head: string): string {
+  const m = head && isPullHead(head) ? /^(.+)\/(\d+)$/.exec(head.slice(PULL_REFS.length)) : null;
+  return m ? `pull request ${m[2]} of ${m[1]}` : head;
+}
+
 /** The type of a page's data element when it holds the evaluation gzipped, in base64 (the page and its script read it). */
 export const GZIP_TYPE = "application/gzip+base64";
 

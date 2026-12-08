@@ -1,4 +1,4 @@
-import { RUNNERS, type Evaluation, type Remark } from "../src/core/model.ts";
+import { RUNNERS, headLabel, type Evaluation, type Remark } from "../src/core/model.ts";
 import { badge, esc, scoreVar, statusTag } from "../src/core/html.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import type { PageData } from "../src/core/page.ts";
@@ -66,7 +66,7 @@ export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
 
 export function renderReview(app: HTMLElement, data: PageData) {
   const e = data.view.evaluation;
-  document.title = `#${e.id} ${e.head} · Review · ${data.project} · LoopReview`;
+  document.title = `#${e.id} ${headLabel(e.head)} · Review · ${data.project} · LoopReview`;
   app.innerHTML = `${pageHead(data, "review")}<main class="page">${reviewHTML(e, data.view.remarks)}</main>`;
   window.scrollTo(0, 0);
 }

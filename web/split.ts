@@ -1,5 +1,5 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import { isOpen, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
+import { headLabel, isOpen, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { badge, esc } from "../src/core/html.ts";
@@ -98,7 +98,7 @@ export function splitHTML(data: PageData): string {
 
 export function renderSplit(app: HTMLElement, data: PageData) {
   const e = data.view.evaluation;
-  document.title = `#${e.id} ${e.head} · split · ${data.project} · LoopReview`;
+  document.title = `#${e.id} ${headLabel(e.head)} · split · ${data.project} · LoopReview`;
   app.innerHTML = splitHTML(data);
   window.scrollTo(0, 0);
 }

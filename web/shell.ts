@@ -3,6 +3,7 @@
 
 import type { PageData } from "../src/core/page.ts";
 import { esc, topbar } from "../src/core/html.ts";
+import { headLabel } from "../src/core/model.ts";
 import { sortRemarks } from "../src/core/remarks.ts";
 import { reviewStatus } from "../src/core/scores.ts";
 import { ago, plural } from "./util.ts";
@@ -49,7 +50,7 @@ export function pageHead(data: PageData, tab: Tab): string {
   const link = (t: Tab, label: string, extra = "") => `<a href="#${t}"${tab === t ? ' class="on" aria-current="page"' : ""}>${label}${extra}</a>`;
   return `${topbar([esc(data.project), `Evaluation #${e.id}`], "#/")}
     <div class="evhead">
-      <div class="hrow wrap"><h1><span class="br">${esc(e.head)}</span> <span class="mut">→</span> <span class="br">${esc(e.base)}</span></h1><span class="sp"></span>
+      <div class="hrow wrap"><h1><span class="br">${esc(headLabel(e.head))}</span> <span class="mut">→</span> <span class="br">${esc(e.base)}</span></h1><span class="sp"></span>
         <span class="mut">${plural(view.commits.length, "commit")} · ${plural(view.files.length, "file")} · <span class="plus">+${adds}</span> <span class="minus">−${dels}</span> · ${esc(e.createdBy)}, updated ${ago(e.updatedAt)}</span></div>
       <nav class="tabs" aria-label="Evaluation tabs">
         ${link("analysis", "Analysis")}${link("review", "Review", reviewState(data))}${data.split ? link("split", "Split", ` <span class="cnt">${data.split.chunks.length}</span>`) : ""}

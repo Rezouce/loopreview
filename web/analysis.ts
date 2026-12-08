@@ -3,7 +3,7 @@
 
 import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
-import { VERIFY } from "../src/core/model.ts";
+import { VERIFY, headLabel } from "../src/core/model.ts";
 import { badge, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
@@ -155,7 +155,7 @@ export function analysisHTML(data: PageData, open: Map<string, boolean>): string
 
 export function renderAnalysis(app: HTMLElement, data: PageData) {
   const e = data.view.evaluation;
-  document.title = `#${e.id} ${e.head} · ${data.project} · LoopReview`;
+  document.title = `#${e.id} ${headLabel(e.head)} · ${data.project} · LoopReview`;
   app.innerHTML = analysisHTML(data, new Map());
   app.onclick = followEvidenceLink;
   window.scrollTo(0, 0);

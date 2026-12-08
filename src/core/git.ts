@@ -185,6 +185,11 @@ export function markBranch(cwd: string, branch: string): string {
   throw new Error(`Could not write the git config of branch ${branch}.`);
 }
 
+/** Removes a ref lr made, such as a fetched pull request's; nothing when it is gone already. */
+export function deleteRef(cwd: string, ref: string): void {
+  tryGit(cwd, ["update-ref", "-d", ref]);
+}
+
 export function symbolicTarget(cwd: string, ref: string): string | null {
   return tryGit(cwd, ["symbolic-ref", "-q", ref])?.trim() || null;
 }

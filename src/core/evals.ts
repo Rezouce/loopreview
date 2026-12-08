@@ -10,13 +10,13 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
-import { isPullHead } from "./pull.ts";
 import {
   DEFAULT_CRITERIA,
   EFFORTS,
   VERIFY,
   VERIFY_CRITERION,
   LrError,
+  isPullHead,
   RUNNERS,
   STATE_LABEL,
   type AgentResult,
@@ -446,6 +446,23 @@ export class Evals {
     mkdirSync(this.branchesDir(), { recursive: true });
     writeJson(this.lastPreparedFile(head), { id });
     return { evaluation: this.get(id), created: !existing, changed };
+  }
+
+  /**
+   * Moves a pull request's evaluation from the ref lr fetched it into to its local branch, checked
+   * out since: the branch keeps the analysis, the passes and the remarks. False when the pull
+   * request has no evaluation against this target, or the branch already has its own.
+   */
+  adopt(fetched: string, branch: string, base: string): boolean {
+    const e = this.ofBranch(fetched, base);
+    if (!e || this.ofBranch(branch, base) || !g.revParse(this.root, `refs/heads/${branch}`)) return false;
+    g.markBranch(this.root, branch);
+    const claim = this.claimFile(branch, base)!;
+    if (!this.claim(claim, e.id)) return false;
+    const file = join(this.evalDir(e.id), "spec.json");
+    writeJson(file, { ...readJson<StoredBranch>(file)!, head: branch, claim: basename(claim) } satisfies StoredBranch);
+    rmSync(this.claimFile(fetched, base)!, { force: true });
+    return true;
   }
 
   /** The next free number: mkdir without recursive fails when another process took it, so the next one is taken. */

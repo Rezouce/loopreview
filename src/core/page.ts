@@ -11,7 +11,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import type { Evals } from "./evals.ts";
 import { extOf, IMAGE_EXT } from "./manifest.ts";
-import { GZIP_TYPE, type EvaluationView, type Manifest } from "./model.ts";
+import { GZIP_TYPE, headLabel, type EvaluationView, type Manifest } from "./model.ts";
 import { describeProject } from "./projects.ts";
 import { packageRoot } from "./version.ts";
 import { verifyRuns, latest } from "./scores.ts";
@@ -114,7 +114,7 @@ function inlined(assets: PageAssets | null): { css: string; icon: string } {
 export function pageHTML(data: PageData, assets: PageAssets | null, compress = true): string {
   const e = data.view.evaluation;
   const { icon, css } = inlined(assets);
-  const title = `#${e.id} ${e.head} · ${data.project} · LoopReview`.replace(/[<&]/g, "");
+  const title = `#${e.id} ${headLabel(e.head)} · ${data.project} · LoopReview`.replace(/[<&]/g, "");
   const body = assets
     ? `<div id="app"></div>
   ${dataElement(data, compress)}
