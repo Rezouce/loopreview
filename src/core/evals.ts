@@ -402,42 +402,35 @@ export class Evals {
     const base = input.base.trim();
     const head = input.head.trim();
     const { baseSha, headSha, tip } = this.commits(base, head);
-    // Verify comes with every evaluation, before the criteria of the policy.
-    const policy = typeof input.criteria === "function" ? input.criteria(tip) : (input.criteria ?? DEFAULT_CRITERIA);
-    const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
+    const criteria = withVerify(input.criteria, tip);
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const chosen = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     const now = new Date().toISOString();
-    const existing = this.ofBranch(head, base);
-    const id = existing?.id ?? this.newId();
-    // A new evaluation is written whole, then claimed: one an interrupted lr prepare leaves is never claimed, and stays hidden.
-    // A local branch's new evaluation is claimed under the branch's mark, given now when it has none.
-    if (!existing && g.revParse(this.root, `refs/heads/${head}`)) g.markBranch(this.root, head);
-    const claim = existing ? null : this.claimFile(head, base);
-    const dir = this.evalDir(id);
-    mkdirSync(join(dir, "agents"), { recursive: true });
-    if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined } satisfies StoredBranch);
-    this.diffOf({ id, baseSha, headSha });
     const intent = input.intent?.trim() || requestText(manifest.manifest.intent);
     // The same intent, criteria, manifest and files make the same analysis: the latest stays, and what its passes said still counts.
     const given = fingerprint(intent, criteria, manifest.manifest, manifest.sources);
-    const last = numbered(this.analysesDir(id)).at(-1);
-    const changed = last === undefined || this.analysisOf(id, last)?.given !== given;
-    const n = changed
-      ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
-      : last!;
-    writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
-    if (!existing && chosen.length) {
-      const passes = chosen.map((a) => ({ ...a, baseSha, headSha, asked: [], analysis: n, seen: 0 }));
-      writeJson(join(dir, "agents", briefFile(0)), passes, true);
-    }
-    if (claim && !this.claim(claim, id)) {
-      // Another lr prepare made the branch's evaluation first: this one is dropped, and that one updated.
-      rmSync(dir, { recursive: true, force: true });
-      return this.prepare(input);
-    }
+    let changed = true;
+    const writeAnalysis = (id: number): number => {
+      this.diffOf({ id, baseSha, headSha });
+      const last = numbered(this.analysesDir(id)).at(-1);
+      changed = last === undefined || this.analysisOf(id, last)?.given !== given;
+      const n = changed
+        ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
+        : last!;
+      writeJson(join(this.evalDir(id), "commits.json"), { baseSha, headSha } satisfies StoredCommits);
+      return n;
+    };
+    const existing = this.ofBranch(head, base);
+    const id = existing
+      ? (writeAnalysis(existing.id), existing.id)
+      : this.newEvaluation(base, head, input.createdBy, now, (id) => {
+          const n = writeAnalysis(id);
+          if (chosen.length) writeJson(join(this.evalDir(id), "agents", briefFile(0)), chosen.map((a) => ({ ...a, baseSha, headSha, asked: [], analysis: n, seen: 0 })), true);
+        });
+    // Another lr prepare made the branch's evaluation first: that one is updated.
+    if (id === null) return this.prepare(input);
     mkdirSync(this.branchesDir(), { recursive: true });
     writeJson(this.lastPreparedFile(head), { id });
     return { evaluation: this.get(id), created: !existing, changed };
@@ -455,24 +448,36 @@ export class Evals {
     const existing = this.ofBranch(head, base);
     if (existing) return this.advance(existing.id);
     const { baseSha, headSha, tip } = this.commits(base, head);
-    const policy = typeof input.criteria === "function" ? input.criteria(tip) : (input.criteria ?? DEFAULT_CRITERIA);
-    const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
+    const criteria = withVerify(input.criteria, tip);
     const now = new Date().toISOString();
-    g.markBranch(this.root, head);
-    const claim = this.claimFile(head, base)!;
+    const id = this.newEvaluation(base, head, input.createdBy, now, (id) => {
+      this.diffOf({ id, baseSha, headSha });
+      addNumbered(this.analysesDir(id), () => ({ intent: "", updatedAt: now, criteria, manifest: null, given: NO_ANALYSIS }) satisfies StoredAnalysis);
+      writeJson(join(this.evalDir(id), "commits.json"), { baseSha, headSha } satisfies StoredCommits);
+    });
+    // Another command made the branch's evaluation first: that one is taken.
+    return id === null ? this.openBranch(input) : this.get(id);
+  }
+
+  /**
+   * A new evaluation of a branch: its spec, then what `fill` writes, then the claim. It is written
+   * whole, then claimed: one an interrupted command leaves is never claimed, and stays hidden. A
+   * local branch's is claimed under the branch's mark, given now when it has none. Null, and the
+   * new one dropped, when another command claimed the branch first.
+   */
+  private newEvaluation(base: string, head: string, createdBy: string, now: string, fill: (id: number) => void): number | null {
+    if (g.revParse(this.root, `refs/heads/${head}`)) g.markBranch(this.root, head);
+    const claim = this.claimFile(head, base);
     const id = this.newId();
     const dir = this.evalDir(id);
     mkdirSync(join(dir, "agents"), { recursive: true });
-    writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: basename(claim) } satisfies StoredBranch);
-    this.diffOf({ id, baseSha, headSha });
-    addNumbered(this.analysesDir(id), () => ({ intent: "", updatedAt: now, criteria, manifest: null, given: NO_ANALYSIS }) satisfies StoredAnalysis);
-    writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
-    if (!this.claim(claim, id)) {
-      // Another command made the branch's evaluation first: this one is dropped, and that one taken.
+    writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy, claim: claim ? basename(claim) : undefined } satisfies StoredBranch);
+    fill(id);
+    if (claim && !this.claim(claim, id)) {
       rmSync(dir, { recursive: true, force: true });
-      return this.openBranch(input);
+      return null;
     }
-    return this.get(id);
+    return id;
   }
 
   /** The next free number: mkdir without recursive fails when another process took it, so the next one is taken. */
@@ -920,6 +925,12 @@ export type StoredAnalysis = Pick<EvaluationSpec, "intent" | "updatedAt" | "crit
   /** What it was made from (see fingerprint): an lr prepare given the same keeps it. */
   given: string;
 };
+
+/** Verify first, then the criteria of the policy at the target's tip. */
+function withVerify(criteria: NewEvaluation["criteria"], tip: string): Criterion[] {
+  const policy = typeof criteria === "function" ? criteria(tip) : (criteria ?? DEFAULT_CRITERIA);
+  return [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
+}
 
 /** What an empty analysis is made from: never what a manifest gives, so that the first one replaces it. */
 const NO_ANALYSIS = "none";

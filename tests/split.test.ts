@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
 import { checkPlan, createChunks, findSplit, listChanges, publishBranches, saveSplit, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
 import { hunkCoordinates } from "../src/core/diff.ts";
+import { CRITERIA_DIR } from "../src/core/criteria.ts";
 import { defaultTab } from "../web/shell.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
@@ -738,6 +739,33 @@ describe("lr split", () => {
     const analysed = readPageData(readFileSync(pageFile, "utf8"));
     expect(analysed.split).not.toBeNull();
     expect(defaultTab(analysed)).toBe("analysis");
+  });
+
+  it("moves the branch's page to a new commit before it shows the split", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    const pageFile = (await lr("page", "1")).out.split("\n")[0]!;
+    repo.write("later.txt", "after the analysis\n");
+    repo.commit("Later work");
+
+    const { changes: all, headSha } = await changes();
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    expect(made.out).toContain(`The branch's page shows it in its Split tab: ${pageFile}`);
+    const data = readPageData(readFileSync(pageFile, "utf8"));
+    expect(data.view.evaluation.headSha).toBe(headSha);
+    expect(data.split!.chunks.map((c) => c.branch)).toEqual(["split/all"]);
+  });
+
+  it("still makes the branch's page and prints the split when the criteria cannot be read", async () => {
+    setUp();
+    mkdirSync(join(home, CRITERIA_DIR), { recursive: true });
+    const { changes: all, headSha } = await changes();
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    expect(made.code).toBe(0);
+    expect(made.out).toContain("1 branches made");
+    expect(made.out).toContain("The branch's page shows it in its Split tab:");
+    expect(JSON.parse((await lr("list", "--json")).out)).toHaveLength(1);
   });
 
   it("finds the branch's page whichever way --head names the branch, and makes none for a commit", async () => {

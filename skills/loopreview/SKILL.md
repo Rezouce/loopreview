@@ -459,7 +459,7 @@ one reads. Keep one pull request when the branch does one small thing.
    with the `head` `lr split` printed, then run `lr split --plan <file>`. It makes one branch
    per chunk with one commit each, and leaves the user's branch as it is. It refuses a plan that
    leaves a change out, and makes no branch then. The branch's page gets a Split tab with the
-   split (`lr split` makes the page when the branch has none, and prints its link): send the
+   split (`lr split --plan` makes the page when a local branch has none, and prints its link): send the
    user the link. Once reviewers passed, each chunk there shows the number of open remarks on
    its code, each linked to its page.
 4. **Check each chunk alone.** In a detached checkout of each branch (`git worktree add --detach

@@ -6,13 +6,13 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { EFFORTS, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
+import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, VERIFY_WAITING, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
-import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
+import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
@@ -443,7 +443,6 @@ export const printable = (s: string) => s.replace(/[\u0000-\u0008\u000b-\u001f\u
 /** What the branch's analysis says to group the changes by: its intent and its decisions. */
 function analysisToGroupBy(m: Manifest | null): string {
   if (!m) return "";
-  const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
   const decisions = m.decisions.map((d) => `  ${d.id}: ${oneLine(d.what)}\n`).join("");
   return `\nThe branch's analysis, to group the changes by subject:\nIntent: ${oneLine(m.intent.request)}\n${decisions ? `Decisions:\n${decisions}` : ""}`;
 }
@@ -480,6 +479,29 @@ function printSplit(split: Split, out: (s: string) => void): void {
 
 function rewritePagesOfHead(io: Io, evals: Evals, headSha: string): void {
   for (const e of evals.list()) if (e.headSha === headSha) page(io, evals, e.id);
+}
+
+/**
+ * The evaluation of the branch split, made when it has none: its page shows the split. The
+ * branches are made already, so a policy lr cannot read gives the default criteria (an analysis
+ * replaces them), and a page lr cannot make is a warning, not a failure.
+ */
+function openBranchForSplit(io: Io, evals: Evals, base: string, head: string): Evaluation | null {
+  const branch = g.localBranchNamed(evals.root, head);
+  if (!branch) return null;
+  const criteria = (tip: string) => {
+    try {
+      return loadCriteria(evals.root, home(io), tip, base).criteria;
+    } catch {
+      return DEFAULT_CRITERIA;
+    }
+  };
+  try {
+    return evals.openBranch({ base, head: branch, createdBy: g.userName(evals.root), criteria });
+  } catch (e) {
+    io.err(`The branches are made, but the branch's page could not be: ${(e as Error).message}\n`);
+    return null;
+  }
 }
 
 function readPlan(io: Io, path: string): unknown {
@@ -781,11 +803,8 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           sourceBranch: head,
           kept: protectedBranches(evals.root, base, head),
         });
-        // The split goes in the branch's page, made now when no other tool made it yet.
-        const branch = g.localBranchNamed(evals.root, head);
-        if (branch) evals.openBranch({ base, head: branch, createdBy: g.userName(evals.root), criteria: (tip) => loadCriteria(evals.root, home(io), tip, base).criteria });
+        const shown = openBranchForSplit(io, evals, base, head);
         rewritePagesOfHead(io, evals, split.headSha);
-        const shown = branch ? evals.ofBranch(branch, base) : null;
         const path = shown?.headSha === split.headSha ? evals.pageFile(shown.id) : null;
         if (values.json) io.out(JSON.stringify(path ? { ...split, page: path, link: fileLink(path) } : split, null, 1) + "\n");
         else {

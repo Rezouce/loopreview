@@ -488,7 +488,7 @@ describe("the Split tab", () => {
     const reviewer = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", result: null, headSha: "h".repeat(40) } as unknown as Agent;
     const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
     const card = (html: string) => cardOf(html, "Title of split/one");
-    expect(card(splitHTML(page(one)))).not.toMatch(/remark|reviewers/);
+    expect(card(splitHTML(page(one)))).not.toMatch(/remark|review/);
     expect(card(splitHTML(page(one, [], [reviewer])))).toContain("no open remark on its code");
     expect(card(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toContain("no open remark on its code");
     expect(card(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toContain('<span class="tag warn">reviewers at work</span>');

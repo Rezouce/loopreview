@@ -153,7 +153,7 @@ export interface CheckedChunk extends ResolvedChunk {
 
 const planProblems = (problems: string[]) => new LrError(`The plan does not hold:\n${problems.map((x) => `  - ${x}`).join("\n")}`);
 
-const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+export const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
 function planChunksWithCheckedFields(plan: unknown, all: Changes): PlanChunk[] {
   const p = plan as { head?: unknown; chunks?: unknown } | null;

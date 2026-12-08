@@ -72,7 +72,7 @@ function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Rema
 function chunkRemarks({ open, reviewedHere, atWork }: ChunkView): string {
   const busy = atWork ? `<span class="tag warn">reviewers at work</span>` : "";
   if (open === null) return busy;
-  if (!open.length) return reviewedHere ? `<span class="mut">no open remark on its code</span>` : `${busy || `<span class="mut">not reviewed on this head</span>`}`;
+  if (!open.length) return reviewedHere ? `<span class="mut">no open remark on its code</span>` : busy || `<span class="mut">not reviewed on this head</span>`;
   const links = open.map((r) => `<a class="mono" href="${remarkHref(r.number)}" title="${esc(r.title)}">#${r.number}</a>`).join(" ");
   return `<span class="tag warn chunk-open">${plural(open.length, "open remark")}</span><span class="chunk-remarks">${links}</span>${busy}`;
 }

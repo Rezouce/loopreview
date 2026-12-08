@@ -4,6 +4,7 @@
 import type { PageData } from "../src/core/page.ts";
 import { esc, topbar } from "../src/core/html.ts";
 import { sortRemarks } from "../src/core/remarks.ts";
+import { hasAnalysis } from "../src/core/model.ts";
 import { reviewStatus } from "../src/core/scores.ts";
 import { ago, plural } from "./util.ts";
 
@@ -34,7 +35,7 @@ export type Tab = "analysis" | "review" | "split";
 export function defaultTab(data: PageData): Tab {
   const e = data.view.evaluation;
   if (reviewStatus(e) !== "draft") return "review";
-  return data.split && !e.manifest && !e.intent ? "split" : "analysis";
+  return data.split && !hasAnalysis(e) ? "split" : "analysis";
 }
 
 /** What the Review tab says next to its name: not run yet, at work, or a dot when remarks are left to fix or to settle. */

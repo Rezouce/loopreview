@@ -141,17 +141,17 @@ export function resolveBase(cwd: string, base: string): string {
   return [`refs/heads/${base}`, `refs/remotes/${base}`].find((ref) => revParse(cwd, ref)) ?? base;
 }
 
-/**
- * The local branch a base name stands for: the branch itself, or for a remote-tracking branch
- * (origin/main) the local branch of the same name, once an alias (origin/HEAD) is followed. Null
- * for a tag or a commit.
- */
 /** The local branch a name stands for, however it is spelled (feature, heads/feature, refs/heads/feature); null for a commit, a tag or a remote branch. */
 export function localBranchNamed(cwd: string, name: string): string | null {
   const full = tryGit(cwd, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", name])?.trim() ?? "";
   return full.startsWith("refs/heads/") ? full.slice("refs/heads/".length) : null;
 }
 
+/**
+ * The local branch a base name stands for: the branch itself, or for a remote-tracking branch
+ * (origin/main) the local branch of the same name, once an alias (origin/HEAD) is followed. Null
+ * for a tag or a commit.
+ */
 export function localBranchOf(cwd: string, base: string): string | null {
   const named = tryGit(cwd, ["rev-parse", "--verify", "--quiet", "--symbolic-full-name", base])?.trim() || resolveBase(cwd, base);
   const ref = named.startsWith("refs/") ? (symbolicTarget(cwd, named) ?? named) : named;
