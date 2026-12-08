@@ -31,7 +31,7 @@ const setUp = () => {
 };
 
 describe("lr", () => {
-  it("prepares an evaluation, runs Acceptance, then briefs the reviewers the user chose, takes their results and shows them", async () => {
+  it("prepares an evaluation, runs verify, then briefs the reviewers the user chose, takes their results and shows them", async () => {
     setUp();
     expect((await lr("prepare")).err).toContain("Pass --manifest");
     // An editor may write a byte order mark first.
@@ -39,7 +39,7 @@ describe("lr", () => {
     const prepared = await lr("prepare", "--manifest", "manifest.json");
     expect(prepared.code).toBe(0);
     expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
-    expect(prepared.out).toContain("  lr brief --acceptance ");
+    expect(prepared.out).toContain("  lr brief --verify ");
     expect(prepared.out).toContain("  quality      Code quality: Is the changed code easy to read");
     expect(prepared.out).not.toMatch(/^ {2}job /m);
     const html = readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");
@@ -47,35 +47,39 @@ describe("lr", () => {
     expect(readPageData(html).view.evaluation.agents).toEqual([]);
     expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
 
-    // Acceptance comes first, alone, with the user's default agent or the one they name.
-    expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("Acceptance comes first");
-    expect((await lr("brief", "1", "--acceptance")).err).toContain("No default agent for Acceptance");
-    expect((await lr("brief", "1", "--agent", "claude=acceptance,bugs")).err).toContain("Acceptance runs alone");
-    expect((await lr("config")).out).toContain("acceptance  not set");
-    expect((await lr("config", "acceptance", "claude:opus@medium")).out).toContain("Acceptance runs with claude:opus@medium");
-    expect((await lr("config")).out).toContain("acceptance  claude:opus@medium");
-    const job = await lr("brief", "1", "--acceptance");
-    expect(job.out).toContain("a1  claude, opus, reasoning medium: acceptance");
+    // Verify comes first, alone, with the user's default agent or the one they name.
+    expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("Verify comes first");
+    expect((await lr("brief", "1", "--verify")).err).toContain("No default agent for verify");
+    expect((await lr("brief", "1", "--agent", "claude=verify,bugs")).err).toContain("Verify runs alone");
+    expect((await lr("config")).out).toContain("verify  not set");
+    expect((await lr("config", "verify", "claude:opus@medium")).out).toContain("Verify runs with claude:opus@medium");
+    expect((await lr("config")).out).toContain("verify  claude:opus@medium");
+    // With a default set, naming an agent too is refused before any reviewer is added.
+    expect((await lr("brief", "1", "--verify", "--agent", "codex=verify")).err).toContain("--verify runs verify alone");
+    expect(readPageData(readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8")).view.evaluation.agents).toEqual([]);
+    const job = await lr("brief", "1", "--verify");
+    expect(job.out).toContain("a1  claude, opus, reasoning medium: verify");
     expect(job.out).not.toContain("Warning");
     const jobPrompt = readFileSync(/Read (.+?) and do what it says\./.exec(job.out)![1]!, "utf8");
-    expect(jobPrompt).toContain("## Your check: Acceptance");
-    for (const item of ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"]) expect(jobPrompt).toContain(`  - acceptance → ${item}\n`);
+    expect(jobPrompt).toContain("## Your check: Verify");
+    for (const item of ["coverage:intent", "acceptance_criterion:doubles", "evidence:doubles"]) expect(jobPrompt).toContain(`  - verify → ${item}\n`);
     expect(jobPrompt).toContain("- `runs`: one entry per evidence item (doubles):");
     expect(jobPrompt).not.toContain("`parts`: one entry");
     expect(jobPrompt).not.toContain("`requirements`");
     expect((await lr("brief", "1", "--agent", "codex=security")).err).toContain("still at work");
-    expect((await lr("show", "1")).out).toContain("Acceptance: at work.");
+    expect((await lr("show", "1")).out).toContain("Verify: at work.");
     const jobFile = /JSON object to (.+?), following/.exec(jobPrompt)![1]!;
-    writeFileSync(jobFile, JSON.stringify(fakeResult(jobPrompt, ["acceptance"])));
+    writeFileSync(jobFile, JSON.stringify(fakeResult(jobPrompt, ["verify"])));
     expect((await lr("submit", "1", "a1")).code).toBe(0);
     const judged = (await lr("show", "1")).out;
-    expect(judged).toContain("Acceptance: 10/10\n");
+    expect(judged).toContain("Verify: 10/10\n");
     expect(judged).toContain("  6/10  The acceptance criteria cover the intent [point 1, coverage:intent]\n        Checked coverage intent.\n");
     expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [point 2, acceptance_criterion:doubles]\n        Checked acceptance_criterion doubles.\n");
     expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [point 3, evidence:doubles]\n        Checked evidence doubles.\n");
-    expect(judged).toContain("No detailed review yet: in a review, before the detailed review, run next rounds of Acceptance alone");
-    expect(judged).toContain("Once the user says Acceptance is fine");
-    expect((await lr("config", "acceptance", "--unset")).out).toContain("no default agent any more");
+    expect(judged).toContain("No detailed review yet: in a review, before the detailed review, run next rounds of verify alone");
+    expect(judged).toContain("Once the user says verify is fine");
+    expect((await lr("config", "verify", "--unset")).out).toContain("no default agent any more");
+    expect((await lr("config")).out).toContain("verify  not set");
 
     const brief = await lr("brief", "1", "--agent", "claude:opus@max=bugs", "--agent", "codex=security");
     expect(brief.code).toBe(0);
@@ -141,9 +145,9 @@ describe("lr", () => {
     expect(shown.out).toContain("[No new bugs] Wrong factor (src/a.ts:4) · new · 1.a2.1\n        → Multiply by 3.\n");
     expect(shown.out).toMatch(/Page: .*loopreview[\\/]evals[\\/]1[\\/]index\.html\n {6}file:\/\/\//);
     const json = JSON.parse((await lr("show", "1", "--json")).out);
-    expect(json.scores).toEqual({ acceptance: 10, bugs: 2, security: 9 });
+    expect(json.scores).toEqual({ verify: 10, bugs: 2, security: 9 });
     expect(json.findings[0]).toMatchObject({ id: "1.a2.1", agent: "a2", criterion: "bugs" });
-    // Acceptance's points come first, so that they keep their numbers when the reviewers' join.
+    // Verify's points come first, so that they keep their numbers when the reviewers' join.
     expect(json.points[0]).toMatchObject({ number: 1, id: "coverage:intent", status: "new", open: true });
     expect(json.points.find((p: { id: string }) => p.id === "1.a2.1")).toMatchObject({ status: "new", open: true });
     expect((await lr("show", "1", "--json", "--markdown")).code).toBe(1);
@@ -155,7 +159,7 @@ describe("lr", () => {
     expect((await lr("show", "9")).code).toBe(1);
   });
 
-  it("shows the decisions, invariants and evidence runs of Acceptance in lr show and in the pull request description", async () => {
+  it("shows the decisions, invariants and evidence runs of verify in lr show and in the pull request description", async () => {
     setUp();
     repo.write(
       "manifest.json",
@@ -171,10 +175,10 @@ describe("lr", () => {
       }),
     );
     expect((await lr("prepare", "--manifest", "manifest.json")).code).toBe(0);
-    // Before Acceptance has run anything, each item waits.
+    // Before verify has run anything, each item waits.
     expect((await lr("show", "1", "--pr")).out).toContain("### Acceptance criteria\n\n- ⏳ f of 2 gives 4\n\n### Invariants\n\n- ⏳ f of 3 still gives 6\n");
-    const prompt = readFileSync(/Read (.+?) and do what it says\./.exec((await lr("brief", "1", "--agent", "claude=acceptance")).out)![1]!, "utf8");
-    const result = fakeResult(prompt, ["acceptance"]);
+    const prompt = readFileSync(/Read (.+?) and do what it says\./.exec((await lr("brief", "1", "--agent", "claude=verify")).out)![1]!, "utf8");
+    const result = fakeResult(prompt, ["verify"]);
     // The criterion's second evidence fails while its first passes; the invariant's is not run; the requester's agreement to "asked" cannot be checked.
     result.runs = result.runs.map((r) => (r.evidence === "cold" ? { ...r, result: "fail" } : r.evidence === "three" ? { ...r, result: "not_run" } : r));
     const low = (item: string) => !/^(decision:inside|decision:agreed)$/.test(item);
@@ -199,7 +203,7 @@ describe("lr", () => {
     setUp();
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     await lr("prepare", "--manifest", "manifest.json");
-    const brief = await lr("brief", "1", "--agent", "claude:haiku@low=acceptance");
+    const brief = await lr("brief", "1", "--agent", "claude:haiku@low=verify");
     expect(brief.code).toBe(0);
     expect(brief.out).toContain("Warning, tell the user: a1 (claude, haiku, reasoning low) runs on a small model or a low reasoning level.");
   });
@@ -217,7 +221,7 @@ describe("lr", () => {
     repo.write("review/manifest.json", JSON.stringify({ ...MANIFEST, intent: { ...MANIFEST.intent, context: "No slower." }, evidence: [{ proves: ["doubles"], how: "node f.js 2", expect: "It prints 4" }], files: [{ path: "log.txt" }] }));
     repo.write("review/log.txt", "log");
     expect((await lr("prepare", "--manifest", "review/manifest.json")).code).toBe(0);
-    await lr("brief", "1", "--agent", "claude=acceptance");
+    await lr("brief", "1", "--agent", "claude=verify");
     const evals = new Evals(repo.dir);
     review(evals, 1);
     await lr("brief", "1", "--agent", "claude=bugs");
@@ -237,7 +241,7 @@ describe("lr", () => {
 
   it("reads --agent specs and refuses bad ones", () => {
     expect(parseAgent("codex:o3=bugs,security")).toEqual({ runner: "codex", model: "o3", effort: null, criteria: ["bugs", "security"] });
-    expect(parseAgent("claude=acceptance")).toEqual({ runner: "claude", model: null, effort: null, criteria: ["acceptance"] });
+    expect(parseAgent("claude=verify")).toEqual({ runner: "claude", model: null, effort: null, criteria: ["verify"] });
     expect(parseAgent("claude:opus@max=bugs")).toEqual({ runner: "claude", model: "opus", effort: "max", criteria: ["bugs"] });
     expect(parseAgent("codex@high=bugs")).toEqual({ runner: "codex", model: null, effort: "high", criteria: ["bugs"] });
     expect(() => parseAgent("claude")).toThrow(/Invalid/);
@@ -246,7 +250,10 @@ describe("lr", () => {
 
   it("prints its usage", async () => {
     setUp();
-    expect((await lr("help")).out).toContain("lr brief [<id>]");
+    const help = (await lr("help")).out;
+    expect(help).toContain("lr brief [<id>]");
+    for (const used of ["--verify ", "--verify-loop", "lr config [verify SPEC"]) expect(help).toContain(used);
+    expect(help).not.toMatch(/acceptance(?![ _]criteri)/i);
     expect((await lr("help", "manifest")).out).toContain('"acceptance_criteria"');
     expect((await lr("nope")).code).toBe(2);
   });
@@ -292,13 +299,13 @@ describe("the evaluation a command acts on", () => {
     repo.git("checkout", "-q", "feature");
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     const other = await lr("prepare", "--manifest", "manifest.json", "--head", "other");
-    expect(other.out).toContain("  lr brief 2 --other-branch --acceptance ");
+    expect(other.out).toContain("  lr brief 2 --other-branch --verify ");
     return new Evals(repo.dir);
   }
 
   it("is the latest evaluation of the current branch when no id is given", async () => {
     const evals = await twoBranches();
-    const brief = await lr("brief", "--agent", "claude=acceptance");
+    const brief = await lr("brief", "--agent", "claude=verify");
     expect(brief.code).toBe(0);
     expect(brief.out).toContain("Evaluation #1: the latest of branch feature.\n");
     expect(evals.get(1).agents).toHaveLength(1);
@@ -311,7 +318,7 @@ describe("the evaluation a command acts on", () => {
 
   it("refuses the id of another branch's evaluation, and changes nothing in it", async () => {
     const evals = await twoBranches();
-    const refused = await lr("brief", "2", "--agent", "claude=acceptance");
+    const refused = await lr("brief", "2", "--agent", "claude=verify");
     expect(refused.code).toBe(1);
     expect(refused.err).toContain("Evaluation #2 is of branch other, and this checkout is on feature, whose latest evaluation is #1");
     expect(refused.err).toContain("--other-branch");
@@ -327,17 +334,17 @@ describe("the evaluation a command acts on", () => {
 
   it("takes another branch's evaluation with --other-branch, and any id from a detached checkout", async () => {
     const evals = await twoBranches();
-    const brief = await lr("brief", "2", "--other-branch", "--agent", "claude=acceptance");
+    const brief = await lr("brief", "2", "--other-branch", "--agent", "claude=verify");
     expect(brief.code).toBe(0);
     const [a1] = evals.get(2).agents;
-    expect(a1).toMatchObject({ criteria: ["acceptance"] });
+    expect(a1).toMatchObject({ criteria: ["verify"] });
     const r = evals.reviewer(2, a1!.id);
     const prompt = readFileSync(r.prompt, "utf8");
     expect(readFileSync(join(r.checkout, "src", "a.ts"), "utf8")).toContain("a = 3");
     expect((await lr("show", "2", "--other-branch")).out).toContain("Evaluation #2: other → main");
 
     // The reviewer hands in from its detached checkout, with the id its prompt names.
-    writeFileSync(r.result, JSON.stringify(fakeResult(prompt, ["acceptance"])));
+    writeFileSync(r.result, JSON.stringify(fakeResult(prompt, ["verify"])));
     let out = "";
     const io = { env: {}, home, out: (s: string) => (out += s), err: (s: string) => (out += s), assets: ASSETS };
     expect(await main(["submit", "2", a1!.id], { ...io, cwd: r.checkout })).toBe(0);
@@ -348,11 +355,11 @@ describe("the evaluation a command acts on", () => {
 
   it("hands in with no id on the current branch, and with --repo from a checkout on any branch", async () => {
     const evals = await twoBranches();
-    expect((await lr("brief", "--agent", "claude=acceptance")).code).toBe(0);
-    expect((await lr("brief", "2", "--other-branch", "--agent", "claude=acceptance")).code).toBe(0);
+    expect((await lr("brief", "--agent", "claude=verify")).code).toBe(0);
+    expect((await lr("brief", "2", "--other-branch", "--agent", "claude=verify")).code).toBe(0);
     for (const id of [1, 2]) {
       const r = evals.reviewer(id, "a1");
-      writeFileSync(r.result, JSON.stringify(fakeResult(readFileSync(r.prompt, "utf8"), ["acceptance"])));
+      writeFileSync(r.result, JSON.stringify(fakeResult(readFileSync(r.prompt, "utf8"), ["verify"])));
     }
 
     const own = await lr("submit", "a1");

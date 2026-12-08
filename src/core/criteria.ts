@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { git, revParse } from "./git.ts";
-import { CONTEXT_KINDS, DEFAULT_CRITERIA, DEFAULT_MINIMUM, ACCEPTANCE, LrError, type ContextKind, type Criterion } from "./model.ts";
+import { CONTEXT_KINDS, DEFAULT_CRITERIA, DEFAULT_MINIMUM, VERIFY, LrError, type ContextKind, type Criterion } from "./model.ts";
 
 export const CRITERIA_DIR = join(".loopreview", "criteria");
 
@@ -64,7 +64,7 @@ export function parseCriterion(id: string, text: string, file = `${id}.md`): { c
     throw new LrError(`${file}: ${why}`);
   };
   if (!CRITERION_ID.test(id)) fail("a criterion's file name is its id: lowercase letters, digits and dashes (bugs.md).");
-  if (id === ACCEPTANCE) fail("acceptance is LoopReview's own check (Acceptance), which runs before the criteria: give your criterion another file name.");
+  if (id === VERIFY) fail("verify is LoopReview's own check (lr brief --verify), which runs before the criteria: give your criterion another file name.");
   const m = /^﻿?---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
   if (!m) fail("starts with a front matter between two --- lines (name, question, judges).");
   const fields = new Map<string, string>();

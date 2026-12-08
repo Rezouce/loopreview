@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
-import { ACCEPTANCE_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
+import { VERIFY_CRITERION, DEFAULT_CRITERIA } from "../src/core/model.ts";
 import { contextNotes, proofOf } from "../src/core/scores.ts";
 import { fakeResult, featureRepo, NO_CODE, review, type Repo } from "./helpers.ts";
 
@@ -123,7 +123,7 @@ describe("validateManifest", () => {
     ]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["bugs"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["file:f1"]);
     expect(contextItems(validateManifest(full).manifest!, { criteria: ["architecture"], defs: DEFAULT_CRITERIA }).map((x) => x.item)).toEqual(["decision:d1", "decision:order", "diagram:flow", "file:f1"]);
-    expect(contextItems(validateManifest(full).manifest!, { criteria: ["acceptance"], defs: [...DEFAULT_CRITERIA, ACCEPTANCE_CRITERION] }).map((x) => x.item)).toEqual([
+    expect(contextItems(validateManifest(full).manifest!, { criteria: ["verify"], defs: [...DEFAULT_CRITERIA, VERIFY_CRITERION] }).map((x) => x.item)).toEqual([
       "decision:d1",
       "decision:order",
       "coverage:intent",
@@ -250,10 +250,10 @@ describe("validateManifest", () => {
     const issues = (responses: unknown) => validateManifest({ ...ONE, responses }).issues.map((i) => `${i.path} ${i.message}`);
     expect(issues([{ finding: ["1.a1.1", "1.a1.2"], status: "fixed", text: "x", locations: at }, { finding: "1.a1.2", status: "fixed", text: "y", locations: at }])).toEqual(['responses[1].finding "1.a1.2" is answered twice']);
     expect(issues([{ finding: [], status: "fixed", text: "x" }, { finding: ["1.a1.1", "x"], status: "fixed", text: "x", locations: at }])).toEqual([
-      "responses[0].finding must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:intent, or a list of them",
-      "responses[1].finding must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:intent, or a list of them",
+      "responses[0].finding must be a finding id, such as 4.a2.3, a verify item, such as coverage:intent, or a list of them",
+      "responses[1].finding must be a finding id, such as 4.a2.3, a verify item, such as coverage:intent, or a list of them",
     ]);
-    // An Acceptance item is a point too; other_fix says the problem holds but the proposed fix does not.
+    // A verify item is a point too; other_fix says the problem holds but the proposed fix does not.
     expect(validateManifest({ ...ONE, responses: [{ finding: "coverage:intent", status: "other_fix", text: "A test shows it." }], declined: [1], accepted: [2] }).issues).toEqual([]);
     for (const finding of ["acceptance_criterion:c1", "invariant:i1", "decision:d1", "evidence:e1"]) expect(issues([{ finding, status: "fixed", text: "x" }])).toEqual([]);
     expect(issues([{ finding: "note:n1", status: "fixed", text: "x" }])).toHaveLength(1);
@@ -268,7 +268,7 @@ describe("validateManifest", () => {
   it("asks a fix of a finding where it is in the new head, and reads each location the owner gives", () => {
     const issues = (responses: unknown) => validateManifest({ ...ONE, responses }).issues.map((i) => `${i.path} ${i.message}`);
     for (const status of ["fixed", "other_fix"]) expect(issues([{ finding: "1.a1.1", status, text: "Done." }])).toEqual(["responses[0].locations is required for a fix: the lines of the new head where the fix is"]);
-    // A dispute may show the code that backs it; a fix of Acceptance's point may be in the manifest alone.
+    // A dispute may show the code that backs it; a fix of verify's point may be in the manifest alone.
     expect(issues([{ finding: "1.a1.1", status: "disputed", text: "No." }, { finding: "coverage:intent", status: "fixed", text: "A criterion." }])).toEqual([]);
     expect(issues([{ finding: "1.a1.1", status: "fixed", text: "Done.", locations: [{ path: "src/a.ts", line_start: 0, note: "x", side: "base" }] }])).toEqual([
       "responses[0].locations[0].side unknown field (known: path, line_start, line_end, note)",
@@ -293,44 +293,44 @@ describe("an evaluation with a manifest", () => {
     repo.write("spec.txt", "The spec.");
     repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
     expect(e.intent).toBe("Double f, and keep negative numbers negative. (https://tracker.example/ABC-1)");
     expect(e.manifest!.media[0]!.after).toBe("shot.png");
     expect(e.manifest!.files[0]!.path).toBe("spec.txt");
-    // An evidence item's own files are stored too, and given to Acceptance with it.
+    // An evidence item's own files are stored too, and given to verify with it.
     expect(e.manifest!.evidence[0]!.files).toEqual(["run.sh"]);
     expect(readFileSync(evals.file(e.id, "spec.txt"), "utf8")).toBe("The spec.");
     expect(() => evals.file(e.id, "../spec.json")).toThrow(/not found/);
 
     const { prompts, checkouts } = review(evals, e.id);
     const done = evals.get(e.id);
-    const acceptance = prompts[0]!;
+    const verify = prompts[0]!;
     const other = prompts[1]!;
     expect(checkouts[0]).not.toBe(checkouts[1]);
-    expect(acceptance).toContain(join(evals.filesDir(e.id), "shot.png"));
-    expect(acceptance).toContain("## What the owner says of the change");
-    expect(acceptance).toContain("## How to run the evidence");
-    expect(acceptance).toContain("Running the owner's evidence is your job");
+    expect(verify).toContain(join(evals.filesDir(e.id), "shot.png"));
+    expect(verify).toContain("## What the owner says of the change");
+    expect(verify).toContain("## How to run the evidence");
+    expect(verify).toContain("Running the owner's evidence is your job");
     expect(other).not.toContain("Running the owner's evidence is your job");
     expect(other).toContain("You may run the branch's code in your checkout");
     // Every reviewer reads the intent, its context included.
-    for (const p of [acceptance, other]) expect(p).toContain("Context that cannot be checked in the branch:\n  f runs a million times a day.");
-    for (const p of [acceptance, other]) expect(p).toContain("change nothing outside your checkout, and do not commit or push.");
-    expect(acceptance).toContain("node a \"a\" [unchanged, decision]");
-    expect(acceptance).toContain(join(evals.filesDir(e.id), "spec.txt"));
-    expect(acceptance).toContain(`Its files (where How names the path on the left, use the copy on the right):\n  - run.sh → ${join(evals.filesDir(e.id), "run.sh")}`);
-    expect(acceptance).toContain("`context`: a score for each item of the owner's below");
-    expect(acceptance).toContain("- `runs`: one entry per evidence item (t, e2):");
-    expect(acceptance).not.toContain("requirements");
+    for (const p of [verify, other]) expect(p).toContain("Context that cannot be checked in the branch:\n  f runs a million times a day.");
+    for (const p of [verify, other]) expect(p).toContain("change nothing outside your checkout, and do not commit or push.");
+    expect(verify).toContain("node a \"a\" [unchanged, decision]");
+    expect(verify).toContain(join(evals.filesDir(e.id), "spec.txt"));
+    expect(verify).toContain(`Its files (where How names the path on the left, use the copy on the right):\n  - run.sh → ${join(evals.filesDir(e.id), "run.sh")}`);
+    expect(verify).toContain("`context`: a score for each item of the owner's below");
+    expect(verify).toContain("- `runs`: one entry per evidence item (t, e2):");
+    expect(verify).not.toContain("requirements");
     // Architecture and Best approach read the decisions too.
     for (const item of ["decision:d1", "decision:order", "diagram:flow", "file:f1"]) expect(other).toContain(` → ${item}\n`);
     expect(other).toContain("- `runs` and `unconfirmed`: empty lists.");
     const notes = contextNotes(done);
-    expect(notes.get("evidence:t")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked evidence t." }]);
-    expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked coverage intent." }]);
-    expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", criterion: "acceptance", score: 6, note: "Checked invariant i1." }]);
+    expect(notes.get("evidence:t")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked evidence t." }]);
+    expect(notes.get("coverage:intent")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked coverage intent." }]);
+    expect(notes.get("invariant:i1")).toEqual([{ agent: "a1", criterion: "verify", score: 6, note: "Checked invariant i1." }]);
     expect(notes.get("diagram:flow")).toEqual([{ agent: "a2", criterion: "approach", score: 6, note: "Checked diagram flow." }]);
-    expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["acceptance", "approach"]);
+    expect(notes.get("decision:d1")!.map((n) => n.criterion)).toEqual(["verify", "approach"]);
     expect(done.agents[0]!.result!.runs).toEqual([
       { evidence: "t", result: "pass", output: "Ran t.", media: [] },
       { evidence: "e2", result: "pass", output: "Ran e2.", media: [] },
@@ -338,7 +338,7 @@ describe("an evaluation with a manifest", () => {
     expect(done.agents[1]!.result!.runs).toEqual([]);
   });
 
-  it("keeps the names of the files it copies, numbers only a name already taken, and tells Acceptance which copy each given path is", () => {
+  it("keeps the names of the files it copies, numbers only a name already taken, and tells verify which copy each given path is", () => {
     repo = featureRepo();
     repo.write("checks/check-prepare.mjs", "one");
     repo.write("other/check-prepare.mjs", "two");
@@ -348,7 +348,7 @@ describe("an evaluation with a manifest", () => {
       ...ONE,
       evidence: [{ proves: ["c1"], how: "node checks/check-prepare.mjs && node other/check-prepare.mjs", expect: "Both print ok", files: ["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"] }],
     };
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest, manifestDir: repo.dir });
     const v = e.manifest!.evidence[0]!;
     expect(v.files).toEqual(["check-prepare.mjs", "check-prepare-2.mjs", "Check-Prepare-3.mjs"]);
     expect(v.givenPaths).toEqual(["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"]);
@@ -359,12 +359,12 @@ describe("an evaluation with a manifest", () => {
     expect(prompt).toContain(`  - other/check-prepare.mjs → ${join(evals.filesDir(e.id), "check-prepare-2.mjs")}`);
   });
 
-  it("takes the screenshots Acceptance took in its checkout, and only those", () => {
+  it("takes the screenshots verify took in its checkout, and only those", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
-    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
     const run = (media: string[], extra: object = {}) => JSON.stringify({ ...result, runs: [{ evidence: "e1", result: "pass", output: "", media, ...extra }] });
     mkdirSync(join(r!.checkout, ".lr-runs"));
     writeFileSync(join(r!.checkout, ".lr-runs", "list.png"), "png");
@@ -395,9 +395,9 @@ describe("an evaluation with a manifest", () => {
   ])("takes a run whose output holds a Windows path with its backslashes not escaped: %s", (written, read) => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
-    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
     const text = JSON.stringify({ ...result, runs: [{ evidence: "e1", result: "pass", output: "@OUTPUT@", media: [] }] }, null, 2);
     const done = evals.submit(e.id, "a1", text.replace('"@OUTPUT@"', `"${written}"`));
     expect(done.agents[0]!.result!.runs![0]!.output).toBe(read);
@@ -406,7 +406,7 @@ describe("an evaluation with a manifest", () => {
   it("says on which line the result's JSON breaks", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir });
     evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     expect(() => evals.submit(e.id, "a1", '{\n  "summary": [],\n  "parts": [1 2]\n}')).toThrow(/not valid: The JSON breaks at line 3, column 15: expected ',' or '\]'/);
   });
@@ -417,19 +417,19 @@ describe("an evaluation with a manifest", () => {
     repo.write("spec.txt", "The spec.");
     repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
-    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["acceptance"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
+    const e = evals.create({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: full, manifestDir: repo.dir });
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
-    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["acceptance"]);
+    const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
     const twice = [...result.context, { ...result.context[0]!, score: 2 }];
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate acceptance scores for manifest items decision:d1/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: twice }))).toThrow(/duplicate verify scores for manifest items decision:d1/);
     // A score below 10 says what keeps it from 10.
     const mute = result.context.map((c) => ({ ...c, note: "" }));
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/acceptance scores below 10 without a note saying what keeps them from 10, for manifest items decision:d1, decision:order, coverage:intent/);
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "acceptance", score: 9, summary: "" }] }))).toThrow(/the acceptance summary scores below 10 and does not say what keeps it from 10/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: mute }))).toThrow(/verify scores below 10 without a note saying what keeps them from 10, for manifest items decision:d1, decision:order, coverage:intent/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", score: 9, summary: "" }] }))).toThrow(/the verify summary scores below 10 and does not say what keeps it from 10/);
     // What the page shows the user is short and plain, as the owner's sentences are.
     const unclear = result.context.map((c, i) => ({ ...c, note: i ? "Shown in web/what.ts." : "x".repeat(300) }));
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: unclear }))).toThrow(/the acceptance note on decision:d1 is longer than 240 characters\n- the acceptance note on decision:order names a file/);
-    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "acceptance", score: 9, summary: "Point two is not met, as #9 shows." }] }))).toThrow(/the acceptance summary names a number/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, context: unclear }))).toThrow(/the verify note on decision:d1 is longer than 240 characters\n- the verify note on decision:order names a file/);
+    expect(() => evals.submit(e.id, "a1", JSON.stringify({ ...result, summary: [{ criterion: "verify", score: 9, summary: "Point two is not met, as #9 shows." }] }))).toThrow(/the verify summary names a number/);
     evals.submit(e.id, "a1", JSON.stringify(result));
   });
 
@@ -462,7 +462,7 @@ describe("prompt without a manifest", () => {
       DEFAULT_CRITERIA,
     );
     expect(r.context).toEqual([{ item: "file:x", criterion: "bugs", score: 3, note: "false" }]);
-    // Only Acceptance runs the evidence.
+    // Only verify runs the evidence.
     expect(r.runs).toEqual([]);
   });
 });

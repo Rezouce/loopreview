@@ -13,7 +13,7 @@ It answers five questions, for a user who has not seen the code and reads the pa
    the problem it solves, and the context that helps to judge it but cannot be checked in the
    branch (real-use volumes, what happens elsewhere, what comes next). Every reviewer reads it.
 2. Acceptance criteria: how will we know it is done? Each is one checkable thing the user sees or
-   can do. Together they cover the intent: Acceptance names a missing one.
+   can do. Together they cover the intent: verify names a missing one.
 3. Invariants: what must the change not break? Behaviour that must still hold after it. An empty
    list when nothing must keep working.
 4. Decisions: which choices and trade-offs shaped it? A gap the request left, a technical choice,
@@ -24,7 +24,7 @@ It answers five questions, for a user who has not seen the code and reads the pa
 5. Evidence: what proves that it works? Each item names the criteria and invariants it proves,
    how to run it (a command, a test, steps in the app with a screenshot to take) and what one
    should see. Every criterion and every invariant needs evidence; for an invariant, a test that
-   already exists will do. Acceptance runs each item and records what it saw, screenshots
+   already exists will do. Verify runs each item and records what it saw, screenshots
    included: give no output yourself.
 
 Each sentence says what this user sees or can do, in their words: no file names, ids, evaluation
@@ -112,7 +112,7 @@ refuses it otherwise):
   "accepted": [3]
 
   responses[]  one per point the previous round left open, no more: each of its findings (their
-               ids are on its page and in lr show), each Acceptance item below 10 (by its item,
+               ids are on its page and in lr show), each verify item below 10 (by its item,
                such as coverage:intent), each fix its reviewers judged not_fixed, each dispute
                they disagreed with, and each contestation the user refused. finding (required):
                an id, or a list of the ids that report one problem (it answers each); status:
@@ -121,7 +121,7 @@ refuses it otherwise):
                commit and how you verified it, why the proposed fix is wrong, or the reason and
                the evidence; locations: lines of the new head, each { path, line_start,
                line_end, note }, required for a fix of a finding (where the fix is), optional
-               for a dispute (the code that backs it) and for an Acceptance item. lr reads their
+               for a dispute (the code that backs it) and for a verify item. lr reads their
                code at the head: the reviewers and the point's page show it beside the point's.
                A dispute the reviewers disagreed with is answered again: reply to their reason,
                or fix it. other_fix and disputed are contestations: they close when the
@@ -134,7 +134,7 @@ refuses it otherwise):
                otherwise.
 
 Who judges what: the acceptance criteria, the invariants, the decisions and the evidence go to
-"Acceptance"; the decisions also to "Architecture" and "Best approach", and the diagrams to them
+"Verify"; the decisions also to "Architecture" and "Best approach", and the diagrams to them
 alone; files to every agent.
 
 Fields:
@@ -157,7 +157,7 @@ Fields:
                   of the criteria and invariants it proves), how (required, the steps or the
                   command, ${HOW_MAX} characters at most), expect (required, what one should
                   see), id, files (what running it needs: a script, test data; given to
-                  Acceptance, not shown as documents)
+                  verify, not shown as documents)
   media[]      id, title, caption, before and/or after: png, jpg, gif, webp, mp4, webm
   diagrams[]   title and nodes (required), id, description, kind: data | flow | states
                  nodes[]  id (required), label, note,

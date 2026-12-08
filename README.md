@@ -8,11 +8,11 @@ reports the problems it finds, scored from 0 to 9, each with the code it is abou
 diff or outside it (the caller the change breaks, a file that must change too). The page lists
 them, each on its own page with its code. It is a single HTML file: no server runs.
 
-First, always, **Acceptance**: an agent checks that the owner's acceptance criteria cover the
+First, always, **Verify**: an agent checks that the owner's acceptance criteria cover the
 intent, runs the owner's evidence to see each criterion and invariant hold, keeping its output and
 screenshots for the page, and judges whether the owner's decisions hold for the user. It scores no code and reports nothing
-on the Review tab: its verdict is on the Request tab. The detailed review waits until you say it
-is fine. From then on, the rounds run the reviewers without Acceptance, and Acceptance runs once
+on the Review tab: its verdict is on the Analysis tab. The detailed review waits until you say it
+is fine. From then on, the rounds run the reviewers without verify, and verify runs once
 when a series of rounds ends.
 
 Then, what the detailed review can evaluate, by default:
@@ -70,7 +70,7 @@ change: at the minimum or above, a finding is a nitpick the owner may leave. Loo
 minimums are 10 for security (every finding blocks), 8 for no new bugs, no regressions and UX,
 and 7 for the others; each guide says what goes below its minimum. `order` sorts the criteria
 (by name otherwise). Each evaluation keeps the criteria it
-was prepared with. Acceptance is not one of them: `acceptance.md` is refused.
+was prepared with. Verify is not one of them: `verify.md` is refused.
 
 Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
 `lr submit` refuses a result that does not. On the page, a score shows the reason on hover. What a reviewer writes is read at first reading: short sentences in plain words, no file
@@ -84,15 +84,15 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
    path and `file:///` link.
 2. The owner sends you the page's link, with a short summary, before any question: the page
    holds the intent, the acceptance criteria, the invariants, the decisions and the evidence.
-3. Acceptance runs, with the agent you name, else your default (`lr config acceptance`), else the one
+3. Verify runs, with the agent you name, else your default (`lr config verify`), else the one
    you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
    fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
    verdict and asks you what to do, when 3 rounds in a row bring no progress (the last two do
    not beat the best score reached before them), when a point needs your decision because of
-   what fixing it would cause, or when Acceptance disagrees with one of its disputes and you
+   what fixing it would cause, or when verify disagrees with one of its disputes and you
    must settle it. Ask for an analysis rather than a review (a branch you only
-   read): Acceptance then runs once, and the owner fixes nothing.
-4. Once you say Acceptance is fine, the owner sends you a table of every criterion with its
+   read): verify then runs once, and the owner fixes nothing.
+4. Once you say verify is fine, the owner sends you a table of every criterion with its
    recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
    criterion with nothing to judge, such as Tested in a project without tests) and a short
    reason, then the grid of the models' codes. You answer only what you change, in codes:
@@ -108,14 +108,14 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 When you ask for another round:
 
-1. The previous round's reviewers run again, as they were, without Acceptance; to change one,
+1. The previous round's reviewers run again, as they were, without verify; to change one,
    say it in words ("bugs on Opus xhigh this time"), or drop or add a criterion. The page and
-   `lr show` give Acceptance's latest result, from the round it ran in. You may settle a
+   `lr show` give verify's latest result, from the round it ran in. You may settle a
    contestation of the previous round by its point's number: refuse it, or accept it.
 2. The owner answers every point the previous round left, whatever its score: each finding (by
-   its id, such as `4.a2.3`), each Acceptance item below 10, each fix the reviewers did not
+   its id, such as `4.a2.3`), each verify item below 10, each fix the reviewers did not
    accept, each dispute they disagreed with, each contestation you refused, and each response
-   to a reviewer's point given in a round no reviewer ran in (one of Acceptance's own loop),
+   to a reviewer's point given in a round no reviewer ran in (one of verify's own loop),
    where nobody judged it. It fixes the point
    (as proposed, or another way when the proposed fix is wrong), or disputes it with a reason;
    a refused contestation must be fixed. A fix names the lines of the new head where it is. A dispute goes on from round to round until the
@@ -125,7 +125,7 @@ When you ask for another round:
 4. The reviewers judge each response of their criteria (the fix holds or not; they agree with
    the dispute or not) and the code again. Each point's page shows its code before and the code
    of the owner's answer after, with their verdict. On the same commit,
-   Acceptance does not run again evidence that passed and did not change.
+   verify does not run again evidence that passed and did not change.
 
 After the detailed review, you may also ask the owner to iterate: it runs the next rounds on its
 own, with the same reviewers, and stops when nothing blocks the change (no finding below its
@@ -133,8 +133,8 @@ criterion's minimum), when every criterion reaches the score you gave ("iterate 
 rounds, or when a dispute waits for you to settle it.
 
 When a series of rounds ends, the one round you asked for or the rounds of an iteration, the owner
-runs Acceptance once on its last round, after its reviewers, so that the evidence runs again after
-the fixes. Below 10, the owner brings it back to 10 in its own loop (`lr prepare --acceptance-loop`)
+runs verify once on its last round, after its reviewers, so that the evidence runs again after
+the fixes. Below 10, the owner brings it back to 10 in its own loop (`lr prepare --verify-loop`)
 before showing you the result.
 
 ## Split: one branch, several pull requests
@@ -203,7 +203,7 @@ owner: a JSON file with what is not code. It answers five questions:
   empty list when the change does what was asked, as asked;
 - the **evidence**: what proves it works. Each item names the criteria and invariants it proves,
   how to run it (a command, a test, steps in the app with a screenshot to take), and what one
-  should see. Every criterion and invariant needs one. The owner gives no output: Acceptance runs
+  should see. Every criterion and invariant needs one. The owner gives no output: verify runs
   it and the page shows what it saw.
 
 The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Screenshots, diagrams and any document (a spec, a log, a PDF) are optional.
@@ -218,7 +218,7 @@ lr help manifest                             # the format, with an example
 The files it points at must be in the repository or in the manifest's folder; they are copied
 next to the page. The agents read the manifest as a claim to check against the code. Each agent
 scores the items of its role only: the acceptance criteria, the invariants, the decisions and the
-evidence go to "Acceptance"; the decisions also to "Architecture" and "Best approach", and the
+evidence go to "Verify"; the decisions also to "Architecture" and "Best approach", and the
 diagrams to them alone; the documents to all.
 
 ## Installation
@@ -239,24 +239,24 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **Request**: the manifest in five sections, in this order. The intent: the request with its
-  link, why and the context, Acceptance's verdict and whether the acceptance criteria cover it.
+- **Analysis**: the manifest in five sections, in this order. The intent: the request with its
+  link, why and the context, verify's verdict and whether the acceptance criteria cover it.
   The acceptance criteria and the invariants, each with the evidence that proves it and whether
   it passed. The decisions, each with why and whether it holds, those that depart from the
-  request marked. The evidence, each item with what it proves, its steps, and what Acceptance saw
+  request marked. The evidence, each item with what it proves, its steps, and what verify saw
   running it (passed, failed or not run, its output and screenshots). Then the owner's
-  contestations of Acceptance's points, and the rest of the manifest (screenshots, diagrams,
+  contestations of verify's points, and the rest of the manifest (screenshots, diagrams,
   files), folded. The page opens on this tab until a review has run.
-- **Review**: the round's points, once its last reviewer has handed in: the findings, Acceptance's
+- **Review**: the round's points, once its last reviewer has handed in: the findings, verify's
   items below 10 and the earlier points the owner answered in this round. Each has a plain number,
   its place in the list (the points of the agents that handed in first come first, so that they
-  keep their numbers when the others join: Acceptance's before the first detailed review, the
-  reviewers' when Acceptance runs after them at the end of a series; in each part, open points first, the reviewers' to fix before their minor ones,
+  keep their numbers when the others join: verify's before the first detailed review, the
+  reviewers' when verify runs after them at the end of a series; in each part, open points first, the reviewers' to fix before their minor ones,
   lowest score first, then those closed in this round),
   and a status: new, not fixed, fixed but not checked (no reviewer judged it yet) or contested
   (with whether the reviewer agrees) while open; fixed,
   contestation accepted or accepted by the user once closed. The points to fix (scored below
-  their criterion's minimum), Acceptance's open points (counted apart, as `lr show` counts them),
+  their criterion's minimum), verify's open points (counted apart, as `lr show` counts them),
   the minor ones, then those closed in this round, each a row that
   opens the point's page. You settle a contestation by its number. The page opens on this tab
   once a review has run.
@@ -292,15 +292,15 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
-lr config acceptance claude:opus@medium   # your default agent for Acceptance
-lr brief --acceptance                     # run Acceptance with it (or --agent SPEC=acceptance)
+lr config verify claude:opus@medium       # your default agent for verify
+lr brief --verify                         # run verify with it (or --agent SPEC=verify)
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
 lr submit 3 a1 [result.json]              # hand in reviewer a1's result on #3 (reviewers run it)
 lr page --open                            # write the page again and open it
 lr list                                   # the evaluations of this repository
-lr show                                   # Acceptance, then the numbered points, worst first (--json for the data)
+lr show                                   # Verify, then the numbered points, worst first (--json for the data)
 lr show --markdown                        # the round's points as a table, each number linking to its page
 lr show --pr                              # a pull request description, without the evaluation
 lr show 3                                 # an earlier evaluation of this branch
@@ -316,7 +316,7 @@ they refuse the id of another branch's evaluation; `--other-branch` allows it, f
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints Acceptance's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, the points to fix with their number, status, id and fix, the minor ones, the points closed in this round, the contestations you may settle by number, and the page. `lr show --markdown` prints the table the owner sends you after each round: every point still open (minor ones included), then those closed in this round, with its number (a `file:///` link to its page), score, criterion, title and status. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, finding, fixed point or evaluation number).
+`lr show` prints verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, the points to fix with their number, status, id and fix, the minor ones, the points closed in this round, the contestations you may settle by number, and the page. `lr show --markdown` prints the table the owner sends you after each round: every point still open (minor ones included), then those closed in this round, with its number (a `file:///` link to its page), score, criterion, title and status. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, finding, fixed point or evaluation number).
 
 ## How it works
 
@@ -326,7 +326,7 @@ takes any id.
   once the branch moves; lines the change adds or removes keep their marks. A location may be
   outside the diff only when the change makes that code wrong or must change it.
 - Each reviewer is a subagent of the owner's harness. It reads its own detached checkout of the
-  head, which `lr brief` makes. Each reviewer slot (Acceptance, then the others by their place in
+  head, which `lr brief` makes. Each reviewer slot (verify, then the others by their place in
   the round) keeps its checkout for all the rounds of a branch: the next round's reviewer gets it
   at the new head, cleaned of what the previous one changed (`git checkout --force`, `git clean -fd`),
   with what git ignores (installed dependencies, builds) still there. A fresh start or a deleted
@@ -334,11 +334,11 @@ takes any id.
   have handed in or a later evaluation of the branch replaced their round. A reviewer whose round
   was left for a later one cannot hand in from the checkout the later round took, and `lr brief`
   refuses to give its checkout back to it. Checkouts share
-  Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` by its earlier
+  Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` or `<id>-acceptance` by its earlier
   versions: delete them by hand from `.git/loopreview/worktrees/` (`git worktree remove --force`). A reviewer may run the branch's code in its checkout when its criteria
   need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
-- A reviewer's prompt is short. It holds the owner's whole manifest (without Acceptance's verdict and runs), its
+- A reviewer's prompt is short. It holds the owner's whole manifest (without verify's verdict and runs), its
   criteria with what to do for each, and the list of changed files: no diff (it reads it with git
   in its checkout).
 - From the second round, a reviewer gets the open points of its own criteria, each with its stored
@@ -355,7 +355,7 @@ takes any id.
   its side does not hold, a range past the end of the file), scores a criterion above its worst
   finding or a point it keeps open (a fix it does not accept, a dispute it disagrees with), and
   says what is wrong.
-- Acceptance's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
+- Verify's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
   page, which shows them once, under their evidence item; each criterion it proves shows only
   whether it passed, with a link to it.
 - When several agents score the same criterion, the lowest score counts.
@@ -375,7 +375,7 @@ npm run mutate -- --mutate "src/core/scores.ts:90-110"   # mutation testing of t
 - `src/core`: git, diff parsing, extracts, rounds and their points, prompts, evaluations, scores, the page and the points' pages, the split into pull requests.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
-  `request.ts` (Request), `review.ts` (Review), `split.ts` (Split), `shell.ts` (what the tabs
+  `analysis.ts` (Analysis), `review.ts` (Review), `split.ts` (Split), `shell.ts` (what the tabs
   share), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).

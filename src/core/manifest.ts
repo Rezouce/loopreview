@@ -24,7 +24,7 @@ import type {
   Location,
   ResponseStatus,
 } from "./model.ts";
-import { ACCEPTANCE_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
+import { VERIFY_POINT, CONTEXT_KINDS, FINDING_ID } from "./model.ts";
 import { parseLocation } from "./extracts.ts";
 
 export const OUTPUT_MAX = 4000;
@@ -279,7 +279,7 @@ function readDecisions(r: Reader, raw: Obj): ManifestDecision[] {
   });
 }
 
-/** Acceptance records these from its runs: the owner gives none of them. */
+/** Verify records these from its runs: the owner gives none of them. */
 const RUN_FIELDS = ["output", "result", "media"];
 
 /** What proves it works; each acceptance criterion and invariant needs evidence that names it. */
@@ -287,7 +287,7 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
   const provable = new Set([...criteria, ...invariants].map((x) => x.id));
   const evidence = r.list(raw, "evidence").map((o, i) => {
     const path = `evidence[${i}]`;
-    for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: Acceptance runs the evidence and records what it shows");
+    for (const k of RUN_FIELDS) if (o[k] !== undefined) r.fail(`${path}.${k}`, "is not the owner's to give: verify runs the evidence and records what it shows");
     r.known(o, path, ["id", "proves", "how", "expect", "files"], RUN_FIELDS);
     const proves = [...new Set(r.strings(o, "proves", path))];
     if (!proves.length && !r.issues.some((x) => x.path === `${path}.proves`)) r.fail(`${path}.proves`, "is required: the ids of the acceptance criteria and invariants it proves");
@@ -373,8 +373,8 @@ export function validateManifest(raw: unknown): { manifest: Manifest | null; iss
     const path = `responses[${i}]`;
     r.known(o, path, ["finding", "status", "text", "locations"]);
     const ids = Array.isArray(o.finding) ? o.finding : [o.finding];
-    if (!ids.length || ids.some((id) => typeof id !== "string" || !(FINDING_ID.test(id) || ACCEPTANCE_POINT.test(id))))
-      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, an Acceptance item, such as coverage:intent, or a list of them");
+    if (!ids.length || ids.some((id) => typeof id !== "string" || !(FINDING_ID.test(id) || VERIFY_POINT.test(id))))
+      r.fail(`${path}.finding`, "must be a finding id, such as 4.a2.3, a verify item, such as coverage:intent, or a list of them");
     const status = r.oneOf(o, "status", path, ["fixed", "other_fix", "disputed"] as const, null);
     if (!status) r.fail(`${path}.status`, "is required: fixed, other_fix or disputed");
     const text = r.str(o, "text", path, { required: true });
@@ -429,8 +429,8 @@ export const provedTexts = (m: Manifest, x: ManifestEvidence): string[] => x.pro
 /** The evidence items that prove an acceptance criterion or an invariant. */
 export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.evidence.filter((x) => x.proves.includes(id));
 
-/** What Acceptance scores: each decision, whether the criteria cover the intent, each criterion, invariant and evidence item. */
-export const acceptanceItems = (m: Manifest) => [
+/** What verify scores: each decision, whether the criteria cover the intent, each criterion, invariant and evidence item. */
+export const verifyItems = (m: Manifest) => [
   ...m.decisions.map((d) => ({ item: `decision:${d.id}`, title: d.what })),
   { item: "coverage:intent", title: "The acceptance criteria cover the intent" },
   ...provables(m).map((x) => ({ item: x.item, title: x.what })),
@@ -440,7 +440,7 @@ export const acceptanceItems = (m: Manifest) => [
 /** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
 export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
   const all = [
-    ...acceptanceItems(m),
+    ...verifyItems(m),
     ...m.diagrams.map((d) => ({ item: `diagram:${d.id}`, title: d.title })),
     ...m.files.map((f) => ({ item: `file:${f.id}`, title: f.title })),
   ];
