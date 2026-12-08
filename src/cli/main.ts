@@ -267,13 +267,12 @@ function pageWithMedia(io: Io, evals: Evals, id: number): string {
 function analyze(io: Io, evals: Evals, values: ChangeValues & { pr?: string }): { result: ReturnType<Evals["prepare"]>; pull: number | null } {
   if (values.pr !== undefined && values.head !== undefined) throw new LrError("--pr takes the pull request's head: leave out --head.");
   const manifest = readManifest(io, values.manifest);
-  if (values.pr === undefined && values.head === undefined) {
-    // The current branch against the target lr review takes, so that both add to the branch's evaluation.
-    const head = g.currentBranch(io.cwd);
+  if (values.pr === undefined) {
+    // The branch against the target lr review takes, so that both add to the branch's evaluation.
+    const head = values.head ?? g.currentBranch(io.cwd);
     if (!head) throw new LrError("No current branch (detached HEAD): run lr analyze from the branch to analyze, or give --head or --pr.");
     return { result: prepare(io, evals, { ...values, head, base: values.base ?? evals.forBranch(head)?.evaluation.base }, manifest), pull: null };
   }
-  if (values.pr === undefined) return { result: prepare(io, evals, values, manifest), pull: null };
   // A manifest that is not valid stops lr before it fetches a pull request.
   evals.checkManifest(manifest.manifest, manifest.manifestDir);
   const pr = pullRequestTarget(io, evals, values.pr, values.base);

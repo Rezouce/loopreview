@@ -118,6 +118,10 @@ describe("lr analyze", () => {
     const r = await lr("analyze", "--manifest", "manifest.json");
     expect(r.out).toContain("Analysis of feature recorded: evaluation #1, feature → develop at");
     expect(new Evals(repo.dir).list()).toHaveLength(1);
+    // From another branch, --head takes the same target.
+    repo.git("checkout", "-q", "main");
+    expect((await lr("analyze", "--manifest", "manifest.json", "--head", "feature")).out).toContain("evaluation #1, feature → develop at");
+    expect(new Evals(repo.dir).list()).toHaveLength(1);
     // A detached HEAD names what it analyzes.
     repo.git("checkout", "-q", "--detach");
     expect((await lr("analyze", "--manifest", "manifest.json")).err).toContain("No current branch (detached HEAD): run lr analyze from the branch to analyze, or give --head or --pr.");
