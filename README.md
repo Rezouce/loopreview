@@ -125,7 +125,7 @@ When you ask for another round:
 4. The reviewers judge each response of their criteria (the fix holds or not; they agree with
    the dispute or not) and the code again. Each point's page shows its code before and the code
    of the owner's answer after, with their verdict. On the same commit,
-   Verify does not run again evidence that passed and did not change.
+   verify does not run again evidence that passed and did not change.
 
 After the detailed review, you may also ask the owner to iterate: it runs the next rounds on its
 own, with the same reviewers, and stops when nothing blocks the change (no finding below its
@@ -292,8 +292,8 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
-lr config verify claude:opus@medium   # your default agent for verify
-lr brief --verify                     # run verify with it (or --agent SPEC=verify)
+lr config verify claude:opus@medium       # your default agent for verify
+lr brief --verify                         # run verify with it (or --agent SPEC=verify)
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again

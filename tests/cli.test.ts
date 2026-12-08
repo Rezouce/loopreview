@@ -54,6 +54,9 @@ describe("lr", () => {
     expect((await lr("config")).out).toContain("verify  not set");
     expect((await lr("config", "verify", "claude:opus@medium")).out).toContain("Verify runs with claude:opus@medium");
     expect((await lr("config")).out).toContain("verify  claude:opus@medium");
+    // With a default set, naming an agent too is refused before any reviewer is added.
+    expect((await lr("brief", "1", "--verify", "--agent", "codex=verify")).err).toContain("--verify runs verify alone");
+    expect(readPageData(readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8")).view.evaluation.agents).toEqual([]);
     const job = await lr("brief", "1", "--verify");
     expect(job.out).toContain("a1  claude, opus, reasoning medium: verify");
     expect(job.out).not.toContain("Warning");

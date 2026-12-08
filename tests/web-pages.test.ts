@@ -185,6 +185,9 @@ describe("the Analysis tab", () => {
     expect(html).toContain('<span class="lk">Why</span><div>Readers write to support instead.</div>');
     expect(html).toContain('<span class="lk">Context</span><div>About 300 comments a week.</div>');
     expect(html).toContain("Verify · not run yet");
+    const working = page(null, { agents: [{ id: "a1", runner: "claude", model: null, criteria: ["verify"], status: "running" }] });
+    expect(analysisHTML(working, new Map())).toContain("Verify · at work");
+    expect(analysisHTML(working, new Map())).not.toContain("Verify · not run yet");
     // A decision that departs from the intent is marked; the others are not.
     expect(html).toMatch(/data-item="decision:order">\s*<summary><b>Comments are listed oldest first<\/b><span class="tag warn">departs from the intent<\/span><\/summary>\s*<div class="mbody"><div class="crow"><span class="lk">Why<\/span><div>Product agreed\.<\/div>/);
     expect(html).toMatch(/<b>Comments go in the existing database<\/b><\/summary>/);
@@ -546,8 +549,18 @@ describe("the Split tab", () => {
       expect(document.title).toBe("#3 f · split · p · LoopReview");
       showRoute(app, page(null), "#split");
       expect(app.innerHTML).toContain('<a href="#analysis" class="on"');
-      // Once a review has run, the page opens on Review: its address still opens Analysis.
-      const reviewed = page(null, [], [{ id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "running" } as never]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("opens Analysis from its address once a review has run and the page opens on Review", () => {
+    const app = { innerHTML: "", onclick: null, onchange: null } as unknown as HTMLElement;
+    vi.stubGlobal("document", { title: "" });
+    vi.stubGlobal("window", { scrollTo: () => {} });
+    try {
+      const reviewer: Agent = { id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "done", submittedAt: "", result: { summary: [{ criterion: "bugs", score: 10, summary: "" }], findings: [], context: [] } } as unknown as Agent;
+      const reviewed = page(null, [], [reviewer]);
       expect(parseRoute("#analysis")).toEqual({ page: "analysis" });
       showRoute(app, reviewed, "");
       expect(app.innerHTML).toContain('<a href="#review" class="on"');

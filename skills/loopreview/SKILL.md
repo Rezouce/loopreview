@@ -415,11 +415,11 @@ detailed review, prepare each round of that loop with `--verify-loop` (step 6).
    - each fix its reviewers judged `not_fixed`, and each dispute they disagreed with;
    - each contestation the user refused: it must be fixed now, not disputed again;
    - each response to a reviewer's point given in a round no reviewer ran in (one of
-     Verify's own loop, shown as `fixed, not checked` or `contested, not checked`): nobody
+     verify's own loop, shown as `fixed, not checked` or `contested, not checked`): nobody
      judged it, so give it again for this round's reviewers.
 
    For each, decide whether it holds. If it does, fix it as proposed (`fixed`), or another way
-   when the proposed fix is wrong (`other_fix`, saying why); commit, and verify the fix. If the
+   when the proposed fix is wrong (`other_fix`, saying why); commit, and check the fix. If the
    problem does not hold, change nothing and dispute it (`disputed`) with the evidence. When
    the reviewers disagreed with a dispute, answer their reason, or fix it. Fix only what the
    point is about.
