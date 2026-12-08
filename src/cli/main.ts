@@ -769,7 +769,8 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (!base) throw new LrError("No default branch found: pass --base.");
         const all = listChanges(evals.root, base, head);
         if (!values.plan) {
-          const m = evals.ofBranch(head, base)?.manifest ?? null;
+          const branch = g.localBranchNamed(evals.root, head);
+          const m = (branch ? evals.ofBranch(branch, base)?.manifest : null) ?? null;
           const analysis = m ? { intent: m.intent.request, decisions: m.decisions.map(({ id, what }) => ({ id, what })) } : null;
           if (values.json) io.out(JSON.stringify({ base, mergeBaseSha: all.mergeBaseSha, headSha: all.headSha, changes: all.changes, analysis }, null, 1) + "\n");
           else printChanges(all, m, io.out);
@@ -781,9 +782,10 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           kept: protectedBranches(evals.root, base, head),
         });
         // The split goes in the branch's page, made now when no other tool made it yet.
-        evals.openBranch({ base, head, createdBy: g.userName(evals.root), criteria: (tip) => loadCriteria(evals.root, home(io), tip, base).criteria });
+        const branch = g.localBranchNamed(evals.root, head);
+        if (branch) evals.openBranch({ base, head: branch, createdBy: g.userName(evals.root), criteria: (tip) => loadCriteria(evals.root, home(io), tip, base).criteria });
         rewritePagesOfHead(io, evals, split.headSha);
-        const shown = evals.ofBranch(head, base);
+        const shown = branch ? evals.ofBranch(branch, base) : null;
         const path = shown?.headSha === split.headSha ? evals.pageFile(shown.id) : null;
         if (values.json) io.out(JSON.stringify(path ? { ...split, page: path, link: fileLink(path) } : split, null, 1) + "\n");
         else {

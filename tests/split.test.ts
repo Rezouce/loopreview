@@ -740,6 +740,20 @@ describe("lr split", () => {
     expect(defaultTab(analysed)).toBe("analysis");
   });
 
+  it("finds the branch's page whichever way --head names the branch, and makes none for a commit", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    const plan = writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]);
+    for (const head of ["refs/heads/feature", "heads/feature"]) {
+      const made = JSON.parse((await lr("split", "--base", "main", "--head", head, "--plan", plan, "--force", "--json")).out) as { page?: string };
+      expect(made.page).toBeDefined();
+    }
+    expect(JSON.parse((await lr("list", "--json")).out)).toHaveLength(1);
+    const detached = JSON.parse((await lr("split", "--base", "main", "--head", headSha, "--plan", plan, "--force", "--json")).out) as { page?: string };
+    expect(detached.page).toBeUndefined();
+    expect(JSON.parse((await lr("list", "--json")).out)).toHaveLength(1);
+  });
+
   it("gives the intent and the decisions of the branch's analysis, to group the changes by subject", async () => {
     setUp();
     writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
