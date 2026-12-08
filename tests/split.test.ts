@@ -758,6 +758,20 @@ describe("lr split", () => {
     expect(data.split!.chunks.map((c) => c.branch)).toEqual(["split/all"]);
   });
 
+  it("sends verify nowhere on a page lr split made alone: there is no analysis to check yet", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    const shown = await lr("show");
+    expect(shown.out).toContain("Verify: no analysis to check yet: write a manifest (lr help manifest) and record it with lr prepare --manifest.");
+    expect(shown.out).not.toContain("--verify");
+    const briefed = await lr("brief", "--agent", "claude=verify");
+    expect(briefed.code).toBe(1);
+    expect(briefed.err).toContain("Verify checks the branch's analysis, and this branch has none yet");
+    // A reviewer of the code needs no analysis.
+    expect((await lr("brief", "--agent", "claude=bugs")).code).toBe(0);
+  });
+
   it("finds the analysis whichever way --head names the branch, and prints no empty decisions", async () => {
     setUp();
     writeFileSync(join(home, "manifest.json"), JSON.stringify({ ...MANIFEST, decisions: [] }));

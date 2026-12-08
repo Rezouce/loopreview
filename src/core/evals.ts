@@ -35,6 +35,7 @@ import {
   type EvidenceRun,
   type Extract,
   type Side,
+  hasAnalysis,
 } from "./model.ts";
 import { contextItems, formatIssues, itemDefinition, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
 import { validateResponses } from "./responses.ts";
@@ -596,6 +597,8 @@ lr help manifest gives the format, with an example.`);
   setAgents(id: number, agents: NewAgent[], replace = false): { added: string[]; dropped: { id: string; criteria: CriterionId[] }[] } {
     const before = this.publishStored(this.advance(id));
     const chosen = validateAgents(agents, before.criteria, before.agents.length);
+    if (!hasAnalysis(before) && chosen.some((a) => a.criteria.includes(VERIFY)))
+      throw new LrError("Verify checks the branch's analysis, and this branch has none yet: write a manifest (lr help manifest) and record it with lr prepare --manifest first.");
     const busy = before.agents.filter((a) => a.status === "waiting" && a.criteria.some((c) => chosen.some((x) => x.criteria.includes(c))));
     if (busy.length && !replace)
       throw new LrError(

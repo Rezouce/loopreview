@@ -499,6 +499,9 @@ describe("the Split tab", () => {
     const one: Split = { ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 50, 51)])] };
     const card = (html: string) => cardOf(html, "Title of split/one");
     expect(card(splitHTML(page(one)))).not.toMatch(/remark|review/);
+    // Verify's remarks are about the request: alone, they say nobody looked at the code, even on its lines.
+    const verifyRemark = remark({ number: 1, criterion: "verify", locations: [at("a.ts", 50, 51)] });
+    expect(card(splitHTML(page(one, [verifyRemark])))).not.toMatch(/remark|review/);
     expect(card(splitHTML(page(one, [], [reviewer])))).toContain("no open remark on its code");
     expect(card(splitHTML(page(one, scoredBy(9, 3), [reviewer])))).toContain("no open remark on its code");
     expect(card(splitHTML(page(one, [], [{ ...reviewer, status: "waiting" }])))).toContain('<span class="tag warn">reviewers at work</span>');

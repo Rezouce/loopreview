@@ -1,5 +1,5 @@
 import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
-import { isOpen, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
+import { isOpen, VERIFY, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { esc } from "../src/core/html.ts";
@@ -57,8 +57,10 @@ interface ChunkView {
 
 /** A chunk with the open remarks that show its code, once the branch has remarks or a reviewer handed in. */
 function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Remark[], e: Evaluation, headName: (path: string) => string): ChunkView {
-  const reviewed = remarks.length > 0 || reviewers(e).some((a) => a.status === "done");
-  const open = reviewed ? remarks.filter((p) => isOpen(p) && chunk.changes.some((c) => touches(e, p, c, headName))).sort((a, b) => a.number - b.number) : null;
+  // Verify's remarks are about the request, not the code: only a reviewer's say the code was looked at.
+  const codeRemarks = remarks.filter((r) => r.criterion !== VERIFY);
+  const reviewed = codeRemarks.length > 0 || reviewers(e).some((a) => a.status === "done");
+  const open = reviewed ? codeRemarks.filter((p) => isOpen(p) && chunk.changes.some((c) => touches(e, p, c, headName))).sort((a, b) => a.number - b.number) : null;
   const atWork = reviewers(e).some((a) => a.status === "waiting");
   const reviewedHere = !atWork && reviewers(e).some((a) => a.status === "done" && a.headSha === e.headSha);
   return { chunk, depth, open, reviewedHere, atWork, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };

@@ -6,7 +6,7 @@ import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
-import { DEFAULT_CRITERIA, EFFORTS, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
+import { DEFAULT_CRITERIA, EFFORTS, hasAnalysis, VERIFY, STATE_LABEL, isOpen, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Manifest, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, VERIFY_WAITING, overall, reviewers, latest, summarize } from "../core/scores.ts";
@@ -287,7 +287,8 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   };
   const verify = verifyStatus(e);
   const hasVerify = e.criteria.some((c) => c.id === VERIFY);
-  if (hasVerify) {
+  if (hasVerify && !hasAnalysis(e)) out(`\nVerify: no analysis to check yet: write a manifest (lr help manifest) and record it with lr prepare --manifest.\n`);
+  else if (hasVerify) {
     if (verify === "none" || verify === "outdated")
       out(`\nVerify: ${VERIFY_WAITING[verify]}: ${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify).\n`);
     else if (verify === "running") out("\nVerify: at work.\n");
