@@ -160,7 +160,9 @@ is better, under 50 changed lines is fine, but not at the cost of a pile of pull
 owner looks for the best compromise between their number, their size and how easily each reads.
 
 1. `lr split` lists the branch's changes against the base, numbered C1, C2…: a hunk each, or a
-   whole file when it cannot be cut (added, deleted, renamed, binary).
+   whole file when it cannot be cut (added, deleted, renamed, binary). The branch needs no
+   analysis and no review; when it has an analysis, `lr split` prints its intent and its
+   decisions too, so that the owner groups the changes by subject.
 2. The owner groups them into chunks in a plan, and shows it to the user, who may change it. A
    change may sit in two independent chunks when that reads better: git merges the same change
    twice cleanly.
@@ -189,9 +191,10 @@ owner looks for the best compromise between their number, their size and how eas
    chain is rebased onto the updated base first, all at once with `git rebase --update-refs`,
    or the child's pull request shows the parent's changes again.
 
-The evaluation page of the split head gets a **Split** tab: each chunk with its pull
-request, the branch it targets, its changes (file names as plain text) and the worst score of the
-open remarks on its code, each under the one it comes after.
+The branch's page gets a **Split** tab, and `lr split --plan` makes that page when the branch
+has none yet: each chunk with its pull request, the branch it targets, its changes (file names as
+plain text) and, once reviewers passed, the number of open remarks on its code, each linked to
+its page, each chunk under the one it comes after.
 
 `lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
 after it, or makes chunks depend on each other in a circle, and makes no branch then. It never
@@ -277,10 +280,10 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   `file:///` link. lr writes again the pages whose content changed, and never removes one: a
   remark never goes away.
 - **Split**, once the head is split: each chunk with its pull request, its target, its
-  changes (file names as plain text) and the worst score of the open remarks that show its code,
-  or 10 once a reviewer handed in on the current head and none is at work, each under the one it
-  comes after. Next to the score, its status in words: provisional while reviewers are at work,
-  not reviewed on this head, the worst open remark on its code, or no open remark on its code. A remark's line
+  changes (file names as plain text) and, once the branch has remarks or a reviewer handed in,
+  the number of open remarks that show its code, each linked to its page, or "no open remark on
+  its code"; each chunk under the one it comes after. While reviewers are at work, it says so.
+  A page made by `lr split` alone, with no analysis and no review, opens on this tab. A remark's line
   counts for the change that holds it in the head, or that replaces it in the base; a remark whose
   code is all at an earlier pass's commit counts for every change of its files.
 

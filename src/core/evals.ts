@@ -443,6 +443,38 @@ export class Evals {
     return { evaluation: this.get(id), created: !existing, changed };
   }
 
+  /**
+   * The evaluation of a local branch against a target, moved to the branch's head: the page every
+   * tool adds its result to. A branch without one gets one with an empty analysis (no intent and
+   * no manifest), which a later analysis replaces. Null for a head that is no local branch.
+   */
+  openBranch(input: Pick<NewEvaluation, "base" | "head" | "createdBy" | "criteria">): Evaluation | null {
+    const base = input.base.trim();
+    const head = input.head.trim();
+    if (!g.revParse(this.root, `refs/heads/${head}`)) return null;
+    const existing = this.ofBranch(head, base);
+    if (existing) return this.advance(existing.id);
+    const { baseSha, headSha, tip } = this.commits(base, head);
+    const policy = typeof input.criteria === "function" ? input.criteria(tip) : (input.criteria ?? DEFAULT_CRITERIA);
+    const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
+    const now = new Date().toISOString();
+    g.markBranch(this.root, head);
+    const claim = this.claimFile(head, base)!;
+    const id = this.newId();
+    const dir = this.evalDir(id);
+    mkdirSync(join(dir, "agents"), { recursive: true });
+    writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: basename(claim) } satisfies StoredBranch);
+    this.diffOf({ id, baseSha, headSha });
+    addNumbered(this.analysesDir(id), () => ({ intent: "", updatedAt: now, criteria, manifest: null, given: NO_ANALYSIS }) satisfies StoredAnalysis);
+    writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
+    if (!this.claim(claim, id)) {
+      // Another command made the branch's evaluation first: this one is dropped, and that one taken.
+      rmSync(dir, { recursive: true, force: true });
+      return this.openBranch(input);
+    }
+    return this.get(id);
+  }
+
   /** The next free number: mkdir without recursive fails when another process took it, so the next one is taken. */
   private newId(): number {
     mkdirSync(this.dir, { recursive: true });
@@ -888,6 +920,9 @@ export type StoredAnalysis = Pick<EvaluationSpec, "intent" | "updatedAt" | "crit
   /** What it was made from (see fingerprint): an lr prepare given the same keeps it. */
   given: string;
 };
+
+/** What an empty analysis is made from: never what a manifest gives, so that the first one replaces it. */
+const NO_ANALYSIS = "none";
 
 /** What an analysis is made from: the intent, the criteria, the manifest as written and the content of its files. */
 function fingerprint(intent: string, criteria: Criterion[], m: Manifest, sources: Map<string, Attachment>): string {

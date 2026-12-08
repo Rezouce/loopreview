@@ -6,6 +6,7 @@ import { main } from "../src/cli/main.ts";
 import { readPageData } from "../src/core/page.ts";
 import { checkPlan, createChunks, findSplit, listChanges, publishBranches, saveSplit, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
 import { hunkCoordinates } from "../src/core/diff.ts";
+import { defaultTab } from "../web/shell.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -62,6 +63,14 @@ async function changes(): Promise<{ changes: Change[]; headSha: string; byFile: 
   const listed = JSON.parse((await lr("split", "--base", "main", "--json")).out) as { changes: Change[]; headSha: string };
   return { ...listed, byFile: (file) => listed.changes.filter((c) => c.file === file).map((c) => c.id) };
 }
+
+const MANIFEST = {
+  intent: { request: "Parse dates, then show them.", why: "Users need both." },
+  acceptance_criteria: [{ id: "parses", what: "The parser parses" }],
+  invariants: [],
+  decisions: [{ id: "d1", what: "The parser comes first, the UI after it.", why: "The UI reads its output." }],
+  evidence: [{ id: "t", proves: ["parses"], how: "npm test", expect: "It passes" }],
+};
 
 const treeOf = (ref: string) => repo.git("rev-parse", `${ref}^{tree}`).trim();
 
@@ -698,6 +707,49 @@ describe("lr split", () => {
     expect(removal).toBeDefined();
     expect(refused.err).toContain("The changes of chunk folder do not apply, so no branch was made. It needs a change held by another chunk");
     expect(repo.git("branch", "--list", "folder", "rest")).toBe("");
+  });
+
+  it("splits a branch with no analysis and no review, and shows the split in the branch's page", async () => {
+    setUp();
+    expect(JSON.parse((await lr("list", "--json")).out)).toEqual([]);
+    const listed = await lr("split", "--base", "main");
+    expect(listed.code).toBe(0);
+    expect(listed.out).not.toContain("analysis");
+    expect(JSON.parse((await lr("split", "--base", "main", "--json")).out).analysis).toBeNull();
+
+    const { changes: all, headSha } = await changes();
+    const plan = writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]);
+    const made = await lr("split", "--base", "main", "--plan", plan);
+    expect(made.code).toBe(0);
+    expect(made.out).toContain("The branch's page shows it in its Split tab:");
+    const [e] = JSON.parse((await lr("list", "--json")).out) as { id: number; head: string }[];
+    expect(e).toMatchObject({ id: 1, head: "feature" });
+    const pageFile = (await lr("page", "1")).out.split("\n")[0]!;
+    const data = readPageData(readFileSync(pageFile, "utf8"));
+    expect(data.split!.chunks.map((c) => c.branch)).toEqual(["split/all"]);
+    expect(data.view.evaluation.manifest).toBeNull();
+    expect(defaultTab(data)).toBe("split");
+
+    // Split again, then analysed: one page for the branch, which keeps the split.
+    const again = JSON.parse((await lr("split", "--base", "main", "--plan", plan, "--force", "--json")).out) as { page: string };
+    expect(again.page).toBe(pageFile);
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).out).toContain("Evaluation #1 updated");
+    const analysed = readPageData(readFileSync(pageFile, "utf8"));
+    expect(analysed.split).not.toBeNull();
+    expect(defaultTab(analysed)).toBe("analysis");
+  });
+
+  it("gives the intent and the decisions of the branch's analysis, to group the changes by subject", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    const text = (await lr("split", "--base", "main")).out;
+    expect(text).toContain("The branch's analysis, to group the changes by subject:\nIntent: Parse dates, then show them.\nDecisions:\n  d1: The parser comes first, the UI after it.\n");
+    expect(JSON.parse((await lr("split", "--base", "main", "--json")).out).analysis).toEqual({
+      intent: "Parse dates, then show them.",
+      decisions: [{ id: "d1", what: "The parser comes first, the UI after it." }],
+    });
   });
 
   it("explains the plan with lr help split", async () => {

@@ -32,7 +32,9 @@ accepted, dispute refused. It goes in passes:
   most (step 6). These passes run the reviewers without verify; it runs once when the series
   ends (step 6).
 - **Split, when the user asks for the pull request** (step 8): a large branch becomes several
-  pull requests, each mergeable on its own, after the user approves the split.
+  pull requests, each mergeable on its own, after the user approves the split. The split needs
+  no evaluation: when the user only asks to split their branch ("découpe ma branche en PR"), go
+  straight to step 8, with no manifest and no review.
 
 ## 1. Commit, then write the manifest
 
@@ -432,7 +434,9 @@ of step 6 between passes: only the one-line progress, until the loop stops.
 
 Create pull requests only when the user asks (or as the project's workflow says). Before the
 first one, look at the branch: `lr split` lists its changes against the base, a hunk each (C1,
-C2…), or a whole file when it cannot be cut. Split it when it holds more than one thing a
+C2…), or a whole file when it cannot be cut. It works on a branch never analysed nor reviewed.
+When the branch has an analysis, it prints its intent and its decisions too: group the changes
+by the subjects they name. Split it when it holds more than one thing a
 reviewer can read apart: each feature, each refactor it rests on, each fix on the way. Small pull
 requests are better: under 50 changed lines is fine. But 20 pull requests of 50 lines are not:
 find the best compromise between how many there are, how big each one is, and how easily each
@@ -454,8 +458,10 @@ one reads. Keep one pull request when the branch does one small thing.
 3. **Make the branches.** Write the plan (`lr help split` for the format) outside the repository,
    with the `head` `lr split` printed, then run `lr split --plan <file>`. It makes one branch
    per chunk with one commit each, and leaves the user's branch as it is. It refuses a plan that
-   leaves a change out, and makes no branch then. The evaluation page of this head gets a Split
-   tab with the split.
+   leaves a change out, and makes no branch then. The branch's page gets a Split tab with the
+   split (`lr split` makes the page when the branch has none, and prints its link): send the
+   user the link. Once reviewers passed, each chunk there shows the number of open remarks on
+   its code, each linked to its page.
 4. **Check each chunk alone.** In a detached checkout of each branch (`git worktree add --detach
    <dir> <branch>`), run the project's checks (build, types, tests), and what its git hooks
    would have run (linters, formatters): the chunk's commit skips them. A chunk that fails

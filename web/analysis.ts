@@ -46,7 +46,7 @@ function intentCard(data: PageData, v: ManifestView): string {
   const coverage = v.notes.get("coverage:intent") ?? [];
   const covered = lowestScore(coverage) !== null ? `<span class="jobv"><span class="mut">Criteria cover it</span>${scoreBadge(coverage)}</span>` : "";
   return `<section class="card"><div class="hrow"><div class="sect">Intent</div><span class="sp"></span>${covered}${verdict(e)}</div>
-    ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">The owner did not say what was asked.</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
+    ${text ? `<p class="lead">${lines(text)}</p>` : `<p class="mut">${e.manifest ? "The owner did not say what was asked." : "No analysis of this branch yet: nobody wrote what was asked."}</p>`}${link ? `<div class="rlink mut">From ${link}</div>` : ""}${media ? mediaPair(v, media) : ""}
     ${intent?.why ? row("Why", intent.why) : ""}${intent?.context ? row("Context", intent.context) : ""}
     ${lowNote(v, "coverage:intent")}</section>`;
 }

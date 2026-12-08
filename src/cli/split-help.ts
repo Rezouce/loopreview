@@ -1,8 +1,9 @@
 export const SPLIT_HELP = `The split plan: how a branch's changes become several pull requests.
 
 lr split lists the changes of the branch against its base, numbered C1, C2…: a hunk, or a whole
-file when it cannot be cut (added, deleted, renamed, binary). The plan groups every one of them
-into chunks. lr split --plan FILE makes one branch per chunk, with one commit holding its changes;
+file when it cannot be cut (added, deleted, renamed, binary). The branch needs no analysis and no
+review. When it has an analysis, lr split also prints its intent and its decisions: group the
+changes by the subjects they name. The plan groups every one of them into chunks. lr split --plan FILE makes one branch per chunk, with one commit holding its changes;
 the branch you are on stays as it is.
 
 Each chunk is a pull request about one thing, small enough to read at once (under 50 changed
@@ -39,7 +40,8 @@ lr split --plan refuses a plan that leaves a change out, repeats one in a chunk 
 it, names a branch that exists (--force replaces it) or makes chunks depend on each other in a
 circle. It never replaces the branch split, its base or a branch in use in a worktree. It
 checks that all the changes together give the head back, and moves every branch at once, or none
-when a chunk fails. It keeps the split: the evaluation pages of this head show it in a Split tab.
+when a chunk fails. It keeps the split: the branch's page shows it in a Split tab, made now when
+the branch has no page yet. Once reviewers passed, each chunk shows its open remarks there.
 
 Once the pull requests are open:
 

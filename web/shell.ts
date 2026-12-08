@@ -27,8 +27,15 @@ export const fileUrl = (data: PageData) => (name: string) => data.images?.[name]
 
 export type Tab = "analysis" | "review" | "split";
 
-/** The tab an address without one shows: the Analysis until the detailed review has started, then the Review. */
-export const defaultTab = (data: PageData): Tab => (reviewStatus(data.view.evaluation) === "draft" ? "analysis" : "review");
+/**
+ * The tab an address without one shows: the Analysis until the detailed review has started, then
+ * the Review; the Split of a branch split with neither an analysis nor a review.
+ */
+export function defaultTab(data: PageData): Tab {
+  const e = data.view.evaluation;
+  if (reviewStatus(e) !== "draft") return "review";
+  return data.split && !e.manifest && !e.intent ? "split" : "analysis";
+}
 
 /** What the Review tab says next to its name: not run yet, at work, or a dot when remarks are left to fix or to settle. */
 function reviewState(data: PageData): string {
