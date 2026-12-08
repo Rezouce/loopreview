@@ -46,7 +46,7 @@ interface ChunkView {
   chunk: SplitChunk;
   depth: number;
   worst: number | null;
-  /** Whether no open remark shows its code, once a reviewer handed in and none is at work. */
+  /** Whether no open remark shows its code, once a reviewer handed in on this head and none is at work. */
   clean: boolean;
   /** Whether a reviewer is still at work: the score may change. */
   atWork: boolean;
@@ -56,20 +56,24 @@ interface ChunkView {
 /** A chunk with the worst score of the open remarks that show its code. */
 function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Remark[], e: Evaluation, headName: (path: string) => string): ChunkView {
   const scores = remarks.filter((p) => p.open && chunk.changes.some((c) => touches(e, p, c, headName))).map((p) => p.score);
-  // Once a reviewer has handed in and none is at work, a chunk no open remark touches is clean: 10.
+  // Once a reviewer has handed in on this head and none is at work, a chunk no open remark touches is clean: 10.
   const atWork = reviewers(e).some((a) => a.status === "waiting");
-  const clean = !scores.length && !atWork && reviewers(e).some((a) => a.status === "done");
+  const clean = !scores.length && !atWork && reviewers(e).some((a) => a.status === "done" && a.headSha === e.headSha);
   return { chunk, depth, clean, atWork, worst: scores.length ? Math.min(...scores) : clean ? MAX_SCORE : null, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
 }
 
-function chunkCard({ chunk: c, depth, worst, clean, atWork, after }: ChunkView): string {
-  const tip = clean
-    ? "No open remark shows its code"
-    : worst === null
-      ? atWork ? "Reviewers still at work" : "Not reviewed yet"
-      : `The worst score of the open remarks on its code${atWork ? ", while reviewers are still at work" : ""}`;
+/** What a chunk's score stands for, in words next to it: a score is provisional while reviewers are at work. */
+function chunkStatus({ worst, clean, atWork }: ChunkView): string {
+  if (clean) return "no open remark on its code";
+  if (atWork) return worst === null ? "reviewers at work" : "provisional: reviewers at work";
+  return worst === null ? "not reviewed on this head" : "worst open remark on its code";
+}
+
+function chunkCard(view: ChunkView): string {
+  const { chunk: c, depth, worst, atWork, after } = view;
+  const status = chunkStatus(view);
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
-    <div class="hrow wrap">${badge(worst, "", tip)}<b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
+    <div class="hrow wrap">${badge(worst)}<span class="${atWork ? "tag warn" : "mut"}">${esc(status)}</span><b>${esc(c.title)}</b><span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
     <div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }

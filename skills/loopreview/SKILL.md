@@ -390,7 +390,9 @@ of step 6 between passes: only the one-line progress, until the loop stops.
    Code: `SendMessage` to its id), continue it with its new prompt instead of launching a new
    one: it knows the branch and its checkout already has what it installed. A pass of the
    detailed review runs its reviewers only, together, without Acceptance: Acceptance runs once
-   when the series ends (step 6), and the page and `lr show` give its latest result until then.
+   when the series ends (step 6). Its verdict counts only for the commit and the analysis it ran
+   on: until it runs again, the page and `lr show` give it as not run on the latest commit and
+   analysis.
    They are the latest reviewers, as they were: `lr show` ends with their `--agent` specs; leave
    Acceptance's out. Do not ask with the table of step 4: the user names a change in words when
    they want one ("bugs on Opus xhigh this time"), and may drop or add criteria. When no detailed
@@ -416,7 +418,8 @@ of step 6 between passes: only the one-line progress, until the loop stops.
    closed, disputes a refused dispute, or gives a fix no location, and says what to change. Add
    to the manifest the criteria, invariants, decisions and evidence the fixes call for.
 5. **Prepare the pass**: `lr prepare --manifest <file>`, same target branch. It keeps the
-   evaluation, its passes and remarks, and takes your new manifest.
+   evaluation, its passes and remarks, and takes your manifest: a changed one makes a new
+   analysis, the same one keeps the analysis.
 6. Send the page's link, run the reviewers (steps 2 and 5), and show the result (step 6), or go
    on with the next pass when you iterate; at the end of the series, run Acceptance (step 6).
    In Acceptance's loop, run Acceptance alone and send neither the link nor the result (above).

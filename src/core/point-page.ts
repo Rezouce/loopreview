@@ -88,7 +88,7 @@ function nextStep(r: Remark): string | null {
 export interface PointPageContext {
   project: string;
   evaluation: Evaluation;
-  /** How many remarks the evaluation has: the last one has no Next. */
+  /** How many remarks the evaluation has: the last one has no Next. Only its page changes when one is raised. */
   count: number;
   css: string;
   icon: string;
@@ -99,7 +99,7 @@ export function pointPageHTML(r: Remark, ctx: PointPageContext): string {
   const e = ctx.evaluation;
   const criterion = e.criteria.find((c) => c.id === r.criterion)?.name ?? r.criterion;
   const link = (n: number, label: string) => (n >= 1 && n <= ctx.count ? `<a class="btn sm" href="${n}.html">${label}</a>` : `<span class="btn sm" aria-disabled="true">${label}</span>`);
-  const nav = `<nav class="pnav hrow" aria-label="Remarks">${link(r.number - 1, "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(r.number + 1, "Next →")}<span class="sp"></span><span class="mut">Remark ${r.number} of ${ctx.count}</span></nav>`;
+  const nav = `<nav class="pnav hrow" aria-label="Remarks">${link(r.number - 1, "← Previous")}<a class="btn sm" href="../index.html">Back to the review</a>${link(r.number + 1, "Next →")}</nav>`;
   const next = nextStep(r);
   const raised = r.history[0];
   const where = r.criterion === ACCEPTANCE

@@ -101,7 +101,7 @@ describe("the remarks to fix", () => {
   });
 
   it("hold a fix the reviewers did not accept by its remark's score: below the minimum to fix, at it minor", () => {
-    const fixed = (remark: number, seq: number): EvalEvent => ({ seq, at: "2026-12-07T09:00:02.000Z", commit: "", type: "response", response: { remark, status: "fixed", text: "Done.", locations: [] } });
+    const fixed = (remark: number, seq: number): EvalEvent => ({ seq, at: "2026-12-07T09:00:02.000Z", commit: "", type: "response", answers: [{ remark, status: "fixed", text: "Done.", locations: [] }] });
     const refused = (remark: number) => ({ remark, criterion: "quality", verdict: "not_fixed" as const, note: "Still there." });
     const first = agent({ criteria: ["quality"], submittedAt: "2026-12-07T09:00:01.000Z", result: { summary: [], findings: [finding("quality", 7), finding("quality", 6)] } });
     const second = agent({ id: "a2", criteria: ["quality"], asked: [1, 2], seen: 3, submittedAt: "2026-12-07T09:00:03.000Z", result: { summary: [], findings: [], verdicts: [refused(1), refused(2)] } });

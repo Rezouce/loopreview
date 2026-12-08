@@ -337,7 +337,7 @@ export interface EvaluationSpec {
   intent: string;
   createdAt: string;
   createdBy: string;
-  /** The number of its latest analysis, from 1: each lr prepare writes a new one. */
+  /** The number of its latest analysis, from 1: an lr prepare given another manifest or other criteria writes a new one. */
   analysis: number;
   /** When lr prepare last wrote its analysis. */
   updatedAt: string;
@@ -558,6 +558,8 @@ export interface ContextScore {
   note: string;
   /** The item's title in the analysis the pass judged, kept for Acceptance's remarks. */
   title?: string;
+  /** What the item said in that analysis, as lr keeps it: a dispute accepted on it holds while it says the same. */
+  definition?: string;
 }
 
 /**
@@ -605,12 +607,12 @@ export interface Ruling {
 
 /**
  * What changes the remarks, as stored: one file each, numbered in the order it happened. A pass
- * that handed in its result, an answer of the owner, a ruling of the user. Remarks are numbered in
+ * that handed in its result, the owner's answers of one lr respond, a ruling of the user. Remarks are numbered in
  * this order, so a number never moves.
  */
 export type EvalEvent =
   | { seq: number; at: string; commit: string; type: "pass"; agent: string }
-  | { seq: number; at: string; commit: string; type: "response"; response: Omit<OwnerResponse, "locations"> & { locations: Extract[] } }
+  | { seq: number; at: string; commit: string; type: "response"; answers: (Omit<OwnerResponse, "locations"> & { locations: Extract[] })[] }
   | { seq: number; at: string; commit: string; type: "ruling"; ruling: Ruling };
 
 /** One step of a remark's history: who did what, on which commit, and the state it left. */

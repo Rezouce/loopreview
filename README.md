@@ -15,8 +15,10 @@ screenshots for the page, and judges whether the owner's decisions hold for the 
 on the Review tab but its items below 10: its verdict is on the Request tab. The detailed review
 waits until you say it is fine.
 
-A branch has one evaluation per target branch, which lives as long as the branch: its latest
-analysis, every pass of the reviewers, and every **remark** they raised, each with its number and
+A branch has one evaluation per target branch, which lives as long as the branch: preparing it
+against another target starts a separate evaluation, with remarks of its own, and so does a
+branch deleted and made again under the same name. An evaluation holds its latest analysis, every
+pass of the reviewers, and every **remark** they raised, each with its number and
 its state (new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
 accepted, dispute refused) and the history of how it got there. A remark's number is given in the
 order the passes handed in, and never changes.
@@ -114,22 +116,25 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 When you ask for another pass:
 
-1. The owner answers the open remarks with `lr respond --file answers.json` (`lr help respond`):
+1. The owner fixes the remarks that hold, commits and verifies each fix: `lr respond` reads the
+   code of an answer at the branch's last commit.
+2. The owner answers the open remarks with `lr respond --file answers.json` (`lr help respond`):
    each one fixed (where the fix is, at the new head) or disputed (why the remark is wrong). A fix
    refused by a reviewer is answered again; a dispute you refused must be fixed. lr refuses an
    answer to a remark that does not exist or is closed. Nothing forces an answer to every remark:
    a pass may run while some wait.
-2. You may settle a refused dispute by its number, with `lr settle <n> --accept|--refuse --note
+3. You may settle a refused dispute by its number, with `lr settle <n> --accept|--refuse --note
    "…"`: accepted, the remark is closed; refused, the owner fixes it.
-3. The owner commits, runs `lr prepare` again (the evaluation of the branch keeps its passes and
-   remarks, and takes the new analysis), and launches the same reviewers, without Acceptance; to
-   change one, say it in words ("bugs on Opus xhigh this time"), or drop or add a criterion.
-4. Each reviewer judges the open remarks of its criteria that wait for it: a fix holds or not, a
+4. The owner runs `lr prepare` again (the evaluation of the branch keeps its passes and remarks;
+   a changed manifest makes a new analysis, the same one keeps it), and launches the same
+   reviewers, without Acceptance; to change one, say it in words ("bugs on Opus xhigh this time"),
+   or drop or add a criterion.
+5. Each reviewer judges the open remarks of its criteria that wait for it: a fix holds or not, a
    dispute is right or not, an unanswered remark holds or is gone. Then it hunts again over the
    whole change. Each remark's page shows its history: the code raised, the owner's answers with
    their code, the verdicts. Each Acceptance pass runs every evidence item again: what it saw
-   counts for the analysis it was given, and an analysis `lr prepare` replaced shows Acceptance as
-   not run on the latest analysis.
+   counts for the commit and the analysis it ran on. After a new commit or a changed manifest,
+   the page and `lr show` give Acceptance as not run until it runs again, at the end of the series.
 
 A pass judges the remarks as they stood when it was briefed, against the analysis it was given:
 an answer the owner records while it is at work waits for the next pass of its criterion. A
@@ -314,9 +319,10 @@ lr split --link split/a=URL --markdown --chunk split/a
 ```
 
 Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
-the current branch, and say which: the latest prepared, when the branch was prepared against
-several targets (each target has its own evaluation, with its own remarks; `main`, `origin/main`
-and `refs/heads/main` are one target). Evaluations are shared by every worktree of the repository, so from a branch
+the current branch, and say which: the latest one created, when the branch has several (each
+target has its own evaluation, with its own remarks, and so has a branch made again under the same
+name; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
+`origin/main` another). To act on an earlier one, give its number. Evaluations are shared by every worktree of the repository, so from a branch
 they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
 prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
 takes any id.

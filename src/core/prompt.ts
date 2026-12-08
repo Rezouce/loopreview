@@ -26,7 +26,7 @@ import {
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
-import { KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
+import { askedRemarks, KEEPS_OPEN, lastObjection, lastResponse, remarkLine, remarkWhere, verdictsFor } from "./remarks.ts";
 import { FINDING_MAX, MAX_SCORE, proofOf } from "./scores.ts";
 
 const RUN_RESULTS = ["pass", "fail", "not_run"] as const;
@@ -407,7 +407,7 @@ function buildAcceptancePrompt(spec: EvaluationSpec, agent: AgentSpec, files: Ev
   const acceptance = spec.criteria.find((c) => c.id === ACCEPTANCE) ?? ACCEPTANCE_CRITERION;
   const items = m ? contextItems(m, { criteria: [ACCEPTANCE], defs: spec.criteria }).map((x) => x.item) : [];
   const ids = m?.evidence.map((x) => x.id) ?? [];
-  const mine = remarks.filter((r) => agent.asked.includes(r.number) && verdictsFor(r).length);
+  const mine = askedRemarks(remarks, agent);
   return [
     introSection(spec, agent, checkout, { runs: true, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
@@ -453,7 +453,7 @@ export function buildPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalF
   const assignments = items.flatMap((item) => judgingCriteria(item, agent.criteria, spec.criteria).map((criterion) => `  - ${criterion} → ${item}`));
   const crits = spec.criteria.filter((c) => agent.criteria.includes(c.id));
   const others = [...new Set(spec.agents.filter((a) => a.id !== agent.id).flatMap((a) => a.criteria))].filter((c) => c !== ACCEPTANCE && !agent.criteria.includes(c));
-  const mine = remarks.filter((r) => agent.asked.includes(r.number) && agent.criteria.includes(r.criterion) && verdictsFor(r).length);
+  const mine = askedRemarks(remarks, agent);
   return [
     introSection(spec, agent, checkout, { reusedFrom: opts.reusedFrom }),
     intentSection(spec),
@@ -651,6 +651,7 @@ export function resultIssues(
   defs: Criterion[] = [],
   asked: Remark[] = [],
 ): string[] {
+  const byNumber = new Map(asked.map((x) => [x.number, x] as const));
   const context = counts((r.context ?? []).map(({ item, criterion }) => `${item}\0${criterion}`));
   const verdicts = counts((r.verdicts ?? []).map((v) => String(v.remark)));
   const items = manifest ? contextItems(manifest) : [];
@@ -673,7 +674,7 @@ export function resultIssues(
       if (why) out.push(`the ${c} note on ${x.item} ${why}`);
     }
     const found = r.findings.filter((x) => x.criterion === c);
-    const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: asked.find((x) => x.number === v.remark) }));
+    const judged = (r.verdicts ?? []).filter((v) => v.criterion === c).map((v) => ({ v, point: byNumber.get(v.remark) }));
     const stillOpen = judged.filter(({ v }) => KEEPS_OPEN.includes(v.verdict)).flatMap(({ point }) => point ?? []);
     const problems = [...found, ...stillOpen].map((p) => p.score);
     if (problems.length && c !== ACCEPTANCE) {
@@ -747,6 +748,7 @@ export function parseResult(
 ): AgentResult {
   if (!raw || typeof raw !== "object") throw new Error("The agent's answer is not a JSON object.");
   const r = raw as Record<string, unknown>;
+  const byNumber = new Map(asked.map((x) => [x.number, x] as const));
   const isCrit = (c: unknown): c is CriterionId => typeof c === "string" && (criteria as string[]).includes(c);
   const arr = (v: unknown) => (Array.isArray(v) ? (v as Record<string, unknown>[]).filter((x) => x && typeof x === "object") : []);
   const codeCriteria = criteria.filter((c) => c !== ACCEPTANCE);
@@ -786,7 +788,7 @@ export function parseResult(
   });
   const verdicts: ResponseVerdict[] = [];
   for (const v of arr(r.verdicts)) {
-    const remark = asked.find((x) => x.number === Number(v.remark));
+    const remark = byNumber.get(Number(v.remark));
     if (!remark || !isCrit(remark.criterion)) continue;
     const allowed = verdictsFor(remark) as readonly string[];
     const verdict = allowed.includes(str(v.verdict)) ? (str(v.verdict) as ResponseVerdict["verdict"]) : null;

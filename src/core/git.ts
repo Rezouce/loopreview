@@ -155,6 +155,20 @@ export function localBranchOf(cwd: string, base: string): string | null {
   return remote ? name.slice(remote.length + 1) : null;
 }
 
+/**
+ * The target a base name stands for, however it is spelled: main, refs/heads/main and origin/main
+ * are the local branch main; a local branch named origin/x stays its own. A tag or a commit stands
+ * for itself.
+ */
+export const targetName = (cwd: string, base: string): string => localBranchOf(cwd, base.trim()) ?? base.trim();
+
+/** When a local branch was created, in seconds since 1970, as its reflog says; null without a reflog. */
+export function branchCreatedAt(cwd: string, branch: string): number | null {
+  const entries = (tryGit(cwd, ["reflog", "show", "--date=unix", "--format=%gd", `refs/heads/${branch}`, "--"]) ?? "").trim().split(/\r?\n/);
+  const first = /@\{(\d+)\}$/.exec(entries.at(-1) ?? "");
+  return first ? Number(first[1]) : null;
+}
+
 export function symbolicTarget(cwd: string, ref: string): string | null {
   return tryGit(cwd, ["symbolic-ref", "-q", ref])?.trim() || null;
 }

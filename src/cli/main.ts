@@ -5,7 +5,7 @@ import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "
 import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
-import { branchName, lastObjection, remarkWhere, sortRemarks, waitingFor } from "../core/remarks.ts";
+import { lastObjection, remarkWhere, sortRemarks, waitingFor } from "../core/remarks.ts";
 import { EFFORTS, ACCEPTANCE, STATE_LABEL, weakAgent, LrError, RUNNERS, type ContextKind, type CriterionId, type Evaluation, type Remark, type RunnerId } from "../core/model.ts";
 import { fileLink, pointFile, readPageData, writePage, type PageAssets } from "../core/page.ts";
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
@@ -60,7 +60,8 @@ commit adds to it.
       for new ones. A criterion waits only for its own pass still at work.
         --acceptance   Acceptance, with the user's default agent (lr config acceptance)
         --replace      drop the passes still at work on these criteria (a reviewer that stopped
-                       without handing in): their results are no longer taken
+                       without handing in): their results are no longer taken. A pass is
+                       dropped whole: lr warns of its other criteria, left with no pass
         --agent SPEC   one per reviewer: RUNNER[:MODEL][@EFFORT]=CRITERIA, e.g. "codex@high=bugs,security" (in quotes: PowerShell drops the commas otherwise)
                        levels: ${RUNNERS.map((r) => `${r.id} ${EFFORTS[r.id].join("|")}`).join("; ")}
 
@@ -186,7 +187,7 @@ function policyCommit(root: string, base: string): string {
   return (head && g.pickBase(root, ref, head)?.tip) || ref;
 }
 
-function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean }): { evaluation: Evaluation; created: boolean } {
+function prepare(io: Io, evals: Evals, values: { base?: string; head?: string; intent?: string; manifest?: string; "worktree-criteria"?: boolean }): ReturnType<Evals["prepare"]> {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
@@ -386,13 +387,13 @@ function idArg(arg: string, usage: string): number {
   return id;
 }
 
-/** The evaluation of a branch: the latest of a head that is no branch. */
-const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => branchName(e.head) === branch) ?? null;
+/** The evaluation of a branch: its latest, when the branch has several (one per target, or a branch made again under its name). */
+const latestOf = (evals: Evals, branch: string) => evals.list().find((e) => e.head === branch) ?? null;
 
 /** The arguments that name an evaluation again from this checkout: none for the branch's own. */
 function naming(evals: Evals, e: Evaluation, branch: string | null): string {
   if (branch && latestOf(evals, branch)?.id === e.id) return "";
-  return branch && branchName(e.head) !== branch ? `${e.id} --other-branch` : String(e.id);
+  return branch && e.head !== branch ? `${e.id} --other-branch` : String(e.id);
 }
 
 const lrLine = (...words: string[]) => ["lr", ...words].filter(Boolean).join(" ");
@@ -431,7 +432,7 @@ function target(io: Io, evals: Evals, arg: string | undefined, otherBranch: bool
     return { id: latest.id, again: "" };
   }
   const e = evals.get(idArg(arg, usage));
-  if (branch && branchName(e.head) !== branch && !otherBranch) {
+  if (branch && e.head !== branch && !otherBranch) {
     const own = latestOf(evals, branch);
     throw new LrError(
       `Evaluation #${e.id} is of branch ${e.head}, and this checkout is on ${branch}` +
@@ -535,7 +536,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const { values } = parseArgs({ args: rest, options: { ...CHANGE_OPTIONS, json: { type: "boolean" } } });
         const evals = new Evals(io.cwd);
         evals.sweep();
-        const { evaluation: e, created } = prepare(io, evals, values);
+        const { evaluation: e, created, changed } = prepare(io, evals, values);
         const again = naming(evals, e, g.currentBranch(io.cwd));
         const path = page(io, evals, e.id);
         const heavy = notEmbedded(path);
@@ -546,7 +547,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (values.json) io.out(JSON.stringify({ id: e.id, page: path, link: fileLink(path), criteria: e.criteria.map(({ id, name, question }) => ({ id, name, question })) }) + "\n");
         else
           io.out(
-            `Evaluation #${e.id} ${created ? "prepared" : "updated: its analysis is replaced, its passes and remarks are kept"}.\nPage: ${path}\n      ${fileLink(path)}\n` +
+            `Evaluation #${e.id} ${created ? "prepared" : changed ? "updated: its analysis is replaced, its passes and remarks are kept" : "updated: same analysis, its passes and remarks are kept"}.\nPage: ${path}\n      ${fileLink(path)}\n` +
               nextSteps(e, again),
           );
         return 0;
@@ -563,7 +564,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (values.replace && !values.acceptance && !values.agent?.length) throw new LrError("--replace drops the passes at work on the criteria of new passes: give them with --acceptance or --agent.");
         const evals = new Evals(io.cwd);
         const { id, again } = target(io, evals, positionals[0], values["other-branch"], usage, values.json ? io.err : io.out);
-        let added: string[] | undefined;
+        let added: ReturnType<Evals["setAgents"]> | undefined;
         if (values.acceptance) {
           const spec = readConfig(home(io)).acceptance;
           if (!spec)
@@ -574,7 +575,12 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         } else if (values.agent?.length) added = evals.setAgents(id, values.agent.map(parseAgent), values.replace);
         const self = io.self ?? "lr";
         // New passes are listed alone: the passes already at work have their reviewers.
-        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`, added);
+        const ready = evals.brief(id, (agent) => `${self} submit ${id} ${agent}`, added?.added);
+        const lost = (added?.dropped ?? []).filter((d) => d.criteria.length);
+        if (lost.length)
+          (values.json ? io.err : io.out)(
+            `Warning, tell the user: --replace dropped ${lost.map((d) => `${d.id}, which also had ${d.criteria.join(", ")}`).join("; ")}. No pass evaluates ${lost.length > 1 ? "those criteria" : "them"} now: brief ${lost.length > 1 ? "them" : "it"} again with --agent.\n`,
+          );
         const e = evals.get(id);
         const path = page(io, evals, id);
         const rows = ready.map((r) => ({ ...r, ...e.agents.find((a) => a.id === r.agent)! }));

@@ -34,8 +34,8 @@ function pass(id: string, criteria: string[], headSha: string, findings: Finding
   };
 }
 
-const fixed = (remark: number, commit = B): EvalEvent => ({ seq: ++seq, at: tick(), commit, type: "response", response: { remark, status: "fixed", text: "Fixed.", locations: [] } });
-const disputed = (remark: number): EvalEvent => ({ seq: ++seq, at: tick(), commit: B, type: "response", response: { remark, status: "disputed", text: "Wrong.", locations: [] } });
+const fixed = (remark: number, commit = B): EvalEvent => ({ seq: ++seq, at: tick(), commit, type: "response", answers: [{ remark, status: "fixed", text: "Fixed.", locations: [] }] });
+const disputed = (remark: number): EvalEvent => ({ seq: ++seq, at: tick(), commit: B, type: "response", answers: [{ remark, status: "disputed", text: "Wrong.", locations: [] }] });
 const ruling = (remark: number, accept: boolean): EvalEvent => ({ seq: ++seq, at: tick(), commit: B, type: "ruling", ruling: { remark, accept, note: "Ruled." } });
 
 const evaluation = (agents: Agent[]): Evaluation => ({
@@ -189,7 +189,7 @@ describe("a reviewer's pass", () => {
     const events = [ev(late, 1), ev(early, 2)];
     expect(deriveRemarks(evaluation([early, late]), events).map((r) => r.title)).toEqual(["Untested", "X"]);
     const third = { ...pass("a3", ["bugs"], A, [finding("bugs", "Z")]), submittedAt: "2026-12-07T08:00:00.000Z" };
-    const more = [...events, { seq: 3, at: "", commit: B, type: "response", response: { remark: 2, status: "fixed", text: "F.", locations: [] } } as EvalEvent, ev(third, 4)];
+    const more = [...events, { seq: 3, at: "", commit: B, type: "response", answers: [{ remark: 2, status: "fixed", text: "F.", locations: [] }] } as EvalEvent, ev(third, 4)];
     const list = deriveRemarks(evaluation([third, early, late]), more);
     expect(list.map((r) => [r.number, r.title, r.state])).toEqual([
       [1, "Untested", "new"],
@@ -228,6 +228,32 @@ describe("a reviewer's pass", () => {
     // A fix verified is not a dispute: the item scored low again is a new remark.
     const verified = replay(acceptance("a7"), fixed(1), acceptance("a8", [{ remark: 1, criterion: "acceptance", verdict: "fixed" }]), acceptance("a9"));
     expect(verified.map((r) => r.state)).toEqual(["verified", "new"]);
+  });
+
+  it("of Acceptance raises an item whose dispute was accepted again once the item says something else, or scores lower", () => {
+    const acceptance = (id: string, score: number, definition: string, verdicts: Omit<ResponseVerdict, "note">[] = []) => {
+      const a = pass(id, ["acceptance"], A, [], verdicts);
+      return { ...a, result: { ...a.result!, context: [{ item: "decision:d1", criterion: "acceptance", score, note: "N.", definition }] } };
+    };
+    const agree = [{ remark: 1, criterion: "acceptance", verdict: "agree" as const }];
+    // The same decision, scored the same: the accepted dispute still covers it.
+    expect(replay(acceptance("b1", 6, "old"), disputed(1), acceptance("b2", 6, "old", agree), acceptance("b3", 6, "old")).map((r) => r.state)).toEqual(["dispute_accepted"]);
+    // Another decision under the same id: a new remark.
+    expect(replay(acceptance("b4", 6, "old"), disputed(1), acceptance("b5", 6, "old", agree), acceptance("b6", 6, "new")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
+    // The same decision, scored lower: a new problem, a new remark.
+    expect(replay(acceptance("b7", 6, "old"), disputed(1), acceptance("b8", 6, "old", agree), acceptance("b9", 3, "old")).map((r) => r.state)).toEqual(["dispute_accepted", "new"]);
+  });
+});
+
+describe("events stored after another changed the remark", () => {
+  it("change nothing: a fix after the user accepted the dispute, a fix of a verified remark, a second ruling", () => {
+    const one = () => pass("c1", ["bugs"], A, [finding("bugs", "X")]);
+    const accepted = replay(one, () => disputed(1), () => pass("c2", ["bugs"], A, [], [{ remark: 1, criterion: "bugs", verdict: "disagree" }]), () => ruling(1, true), () => fixed(1), () => ruling(1, false));
+    expect(accepted[0]).toMatchObject({ state: "dispute_accepted", ruling: "accepted" });
+    expect(accepted[0]!.history.map((h) => h.action)).toEqual(["raised", "answered_disputed", "disagree", "ruling_accepted"]);
+    const verified = replay(() => pass("c3", ["bugs"], A, [finding("bugs", "X")]), () => fixed(1), () => pass("c4", ["bugs"], A, [], [{ remark: 1, criterion: "bugs", verdict: "fixed" }]), () => fixed(1));
+    expect(verified[0]!.state).toBe("verified");
+    expect(verified[0]!.history.map((h) => h.action)).toEqual(["raised", "answered_fixed", "fixed"]);
   });
 });
 

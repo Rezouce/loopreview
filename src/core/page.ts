@@ -5,8 +5,8 @@
 // page next to it, in findings/.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import type { Evals } from "./evals.ts";
@@ -136,11 +136,11 @@ export function pageHTML(data: PageData, assets: PageAssets | null, compress = t
 `;
 }
 
-/** Writes (or rewrites) the page of an evaluation, and returns its path. */
+/** Writes (or rewrites) the page of an evaluation and its remarks' pages, and returns its path. */
 export function writePage(evals: Evals, id: number, assets: PageAssets | null = loadAssets()): string {
   const file = evals.pageFile(id);
   const project = describeProject(evals.root).name;
-  for (;;) {
+  for (let revision = evals.revision(id); ; ) {
     const view = evals.view(id);
     const data: PageData = { project, view, writtenAt: new Date().toISOString(), split: loadSplit(evals.common, view.evaluation.headSha) };
     const withoutImages = pageHTML(data, assets);
@@ -166,15 +166,12 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
     } finally {
       rmSync(tmp, { force: true });
     }
-    // Results only move from waiting to done, and answers only add up. If another writer published
-    // while this snapshot was rendering, retry so this writer cannot leave its older page behind.
-    const now = evals.view(id);
-    const snapshot = view.evaluation.agents;
-    const same = now.evaluation.agents.length === snapshot.length && now.evaluation.agents.every((a, i) => a.status === snapshot[i]?.status);
-    if (same && JSON.stringify(now.remarks) === JSON.stringify(view.remarks) && now.evaluation.updatedAt === view.evaluation.updatedAt) {
-      writePointPages(file, data, assets);
-      break;
-    }
+    writePointPages(file, data, assets);
+    // When another command changed the evaluation while this snapshot was rendering, this writer
+    // may have written over a newer page: it writes the pages again from the new snapshot.
+    const now = evals.revision(id);
+    if (now === revision) break;
+    revision = now;
   }
   return file;
 }
@@ -185,20 +182,16 @@ export const findingsDir = (pageFile: string) => join(dirname(pageFile), FINDING
 /** A remark's page, next to the evaluation's page. */
 export const pointFile = (pageFile: string, n: number) => join(dirname(pageFile), pointHref(n));
 
-/** Writes the page of each remark whose page changed, and removes any other file of the folder: no stale page is left. */
+/** Writes the page of each remark whose page changed. A remark never goes away, so neither does its page. */
 function writePointPages(pageFile: string, data: PageData, assets: PageAssets | null): void {
-  const folder = findingsDir(pageFile);
   const remarks = data.view.remarks;
-  mkdirSync(folder, { recursive: true });
+  mkdirSync(findingsDir(pageFile), { recursive: true });
   const ctx = { project: data.project, evaluation: data.view.evaluation, count: remarks.length, ...inlined(assets) };
-  const kept = new Set<string>();
   for (const r of remarks) {
     const file = pointFile(pageFile, r.number);
     const html = pointPageHTML(r, ctx);
-    kept.add(basename(file));
     if (!existsSync(file) || readFileSync(file, "utf8") !== html) writeFileSync(file, html);
   }
-  for (const name of readdirSync(folder)) if (!kept.has(name)) rmSync(join(folder, name), { recursive: true, force: true });
 }
 
 /** A path as a link a browser opens. */

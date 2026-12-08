@@ -13,7 +13,7 @@ import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type Mani
 import { fileUrl, pageHead } from "./shell.ts";
 import { critName, flash } from "./util.ts";
 
-/** Acceptance's verdict on the latest analysis: not run, at work, or its latest pass's score with its reason on hover. */
+/** Acceptance's verdict on the latest analysis and commits: not run, at work, or its latest pass's score with its reason on hover. */
 function verdict(all: Evaluation): string {
   if (!all.criteria.some((c) => c.id === ACCEPTANCE)) return "";
   const status = acceptanceStatus(all);

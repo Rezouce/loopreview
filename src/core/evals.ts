@@ -1,11 +1,11 @@
 // Evaluations: stored in the common git directory (shared by every worktree, never versioned), one
-// folder per branch. Commands running at the same time never rewrite what another wrote: each
-// analysis, each brief's passes, each pass's result and each event is a file of its own, created
-// once; only the commits the branch is at are written over, as a whole. The remarks are replayed
-// from the events (see remarks.ts).
+// folder per branch and target, claimed for it in branches/. Commands running at the same time
+// never rewrite what another wrote: each analysis, each brief's passes, each pass's result, its
+// publication and each event is a file of its own, created once; only the commits the branch is
+// at are written over, as a whole. The remarks are replayed from the events (see remarks.ts).
 
-import { randomUUID } from "node:crypto";
-import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
@@ -36,9 +36,9 @@ import {
   type Extract,
   type Side,
 } from "./model.ts";
-import { contextItems, formatIssues, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
+import { contextItems, formatIssues, itemDefinition, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
 import { validateResponses } from "./responses.ts";
-import { branchName, deriveRemarks, isClosed, refusedAnswer, remarksToJudge, waitingFor } from "./remarks.ts";
+import { askedRemarks, deriveRemarks, refusedAnswer, remarksToJudge, waitingFor } from "./remarks.ts";
 import { buildPrompt, extractJson, resultIssues, parseResult } from "./prompt.ts";
 import { readAt, type CodeSource } from "./extracts.ts";
 
@@ -145,6 +145,8 @@ export class Evals {
 
   private evalDir = (id: number) => join(this.dir, String(id));
   private agentFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.json`);
+  /** Created once a pass's result is published: until then the pass counts as at work. */
+  private publishedFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.published`);
   private eventsDir = (id: number) => join(this.evalDir(id), "events");
   private analysesDir = (id: number) => join(this.evalDir(id), "analyses");
   /** The evaluation's page, next to its data (its links to files/ and agents/ are relative). */
@@ -170,7 +172,7 @@ export class Evals {
   find(id: number): Evaluation | null {
     const spec = this.specOf(id);
     if (!spec) return null;
-    return { ...spec, agents: spec.agents.map((a) => ({ ...a, ...this.runState(id, a.id) })) };
+    return { ...spec, agents: spec.agents.map((a) => ({ ...a, ...this.runOf(id, a.id) })) };
   }
 
   /** An evaluation as stored: its branch, the commits it is at, its latest analysis and every pass. Null for one an older lr wrote. */
@@ -211,6 +213,41 @@ export class Evals {
 
   private runState(id: number, agent: string): AgentRun {
     return readJson<AgentRun>(this.agentFile(id, agent)) ?? WAITING;
+  }
+
+  /** A pass as the evaluation shows it: a result stored but not published yet is still at work. */
+  private runOf(id: number, agent: string): AgentRun {
+    const run = this.runState(id, agent);
+    return run.status === "done" && !existsSync(this.publishedFile(id, agent)) ? { ...run, status: "waiting" } : run;
+  }
+
+  /**
+   * Publishes a stored result: its event (unless an earlier lr stopped right after writing it),
+   * then the mark that the pass is done. Each step can run again.
+   */
+  private publish(id: number, agent: string, run: AgentRun, headSha: string): void {
+    if (!this.events(id).some((ev) => ev.type === "pass" && ev.agent === agent)) this.addEvent(id, { at: run.submittedAt ?? new Date().toISOString(), commit: headSha, type: "pass", agent });
+    writeFileSync(this.publishedFile(id, agent), "");
+  }
+
+  /** Publishes the results that an lr submit stored but did not get to publish. */
+  private publishStored(e: Evaluation): Evaluation {
+    const stuck = e.agents.filter((a) => a.status === "waiting" && a.result);
+    for (const a of stuck) this.publish(e.id, a.id, this.runState(e.id, a.id), a.headSha);
+    return stuck.length ? this.get(e.id) : e;
+  }
+
+  /**
+   * What the evaluation is made of now, cheaply: its commits, analyses, briefs, passes and events.
+   * When it is the same after a page is written, the page shows the latest of each.
+   */
+  revision(id: number): string {
+    const dir = this.evalDir(id);
+    const stamp = (file: string) => (existsSync(file) ? `${statSync(file).mtimeMs}:${statSync(file).size}` : "");
+    // Every file but the commits is created once: its name says enough.
+    const agents = join(dir, "agents");
+    const runs = existsSync(agents) ? readdirSync(agents).filter((n) => /^a\d+\.(json|published)$/.test(n)).sort() : [];
+    return JSON.stringify([stamp(join(dir, "commits.json")), numbered(this.analysesDir(id)).at(-1), numbered(agents, "wave-").at(-1), runs, numbered(this.eventsDir(id)).at(-1)]);
   }
 
   /** The passes' results, the owner's answers and the user's rulings, in the order they were stored. */
@@ -281,14 +318,50 @@ export class Evals {
   }
 
   /**
-   * The evaluation of a local branch against a target, however the target is spelled: the branch
-   * has one, which lives as long as it does. None for a head that is no local branch (a commit, a
-   * detached HEAD): each lr prepare of one starts its own.
+   * Where a branch's evaluation against a target is claimed: one file, created once, per branch,
+   * target and creation of the branch. A branch deleted and made again under the same name is
+   * another branch, with its own evaluation. None for a head that is no local branch (a commit, a
+   * detached HEAD): each lr prepare of one starts its own evaluation.
    */
-  ofBranch(head: string, base: string): Evaluation | null {
+  private claimFile(head: string, base: string): string | null {
     if (!g.revParse(this.root, `refs/heads/${head}`)) return null;
-    const target = branchName(base);
-    return this.list().find((x) => x.head === head && branchName(x.base) === target) ?? null;
+    const key = [head, g.targetName(this.root, base), g.branchCreatedAt(this.root, head) ?? ""].join("\0");
+    return join(this.common, "loopreview", "branches", `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
+  }
+
+  /** The evaluation of a local branch against a target, however the target is spelled: it lives as long as the branch. */
+  ofBranch(head: string, base: string): Evaluation | null {
+    const file = this.claimFile(head, base);
+    const id = file ? readJson<{ id: number }>(file)?.id : undefined;
+    const e = id === undefined ? null : this.find(id);
+    return e?.head === head ? e : null;
+  }
+
+  /**
+   * A new evaluation for a branch, claimed for it in one exclusive write: of two lr prepare at the
+   * same time, one makes it, and the other is told to run again (it then finds it).
+   */
+  private claim(head: string, base: string): number {
+    const id = this.newId();
+    const file = this.claimFile(head, base);
+    if (!file) return id;
+    mkdirSync(dirname(file), { recursive: true });
+    for (let attempt = 1; ; attempt++) {
+      try {
+        writeJson(file, { id }, true);
+        return id;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      }
+      // A claim of an evaluation that is gone, or that an older lr wrote, leaves the branch free.
+      const held = readJson<{ id: number }>(file)?.id;
+      const stale = held === undefined || !existsSync(this.evalDir(held)) || (existsSync(join(this.evalDir(held), "spec.json")) && !this.find(held));
+      if (!stale || attempt > 1) {
+        rmdirSync(this.evalDir(id));
+        throw new LrError(`Another lr prepare started the evaluation of ${head} at the same time: run lr prepare again to update it.`);
+      }
+      rmSync(file, { force: true });
+    }
   }
 
   /**
@@ -296,7 +369,7 @@ export class Evals {
    * The branch's evaluation keeps its passes and remarks and moves to the branch's head; a branch
    * without one gets a new one.
    */
-  prepare(input: NewEvaluation): { evaluation: Evaluation; created: boolean } {
+  prepare(input: NewEvaluation): { evaluation: Evaluation; created: boolean; changed: boolean } {
     const base = input.base.trim();
     const head = input.head.trim();
     const { baseSha, headSha, tip } = this.commits(base, head);
@@ -309,19 +382,25 @@ export class Evals {
     const chosen = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     const now = new Date().toISOString();
     const existing = this.ofBranch(head, base);
-    const id = existing?.id ?? this.newId();
+    const id = existing?.id ?? this.claim(head, base);
     const dir = this.evalDir(id);
     mkdirSync(join(dir, "agents"), { recursive: true });
     if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy } satisfies StoredBranch);
     this.diffOf({ id, baseSha, headSha });
-    const analysis: StoredAnalysis = { intent: input.intent?.trim() || requestText(manifest.manifest.intent), updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources) };
-    const n = addNumbered(this.analysesDir(id), () => analysis);
+    const intent = input.intent?.trim() || requestText(manifest.manifest.intent);
+    // The same intent, criteria, manifest and files make the same analysis: the latest stays, and what its passes said still counts.
+    const given = fingerprint(intent, criteria, manifest.manifest, manifest.sources);
+    const last = numbered(this.analysesDir(id)).at(-1);
+    const changed = last === undefined || this.analysisOf(id, last)?.given !== given;
+    const n = changed
+      ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
+      : last!;
     writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
     if (!existing && chosen.length) {
       const passes = chosen.map((a) => ({ ...a, baseSha, headSha, asked: [], analysis: n, seen: 0 }));
       writeJson(join(dir, "agents", "wave-0.json"), passes, true);
     }
-    return { evaluation: this.get(id), created: !existing };
+    return { evaluation: this.get(id), created: !existing, changed };
   }
 
   /** The next free number: mkdir without recursive fails when another process took it, so the next one is taken. */
@@ -387,11 +466,21 @@ lr help manifest gives the format, with an example.`);
     const dir = this.filesDir(id);
     const names = new Map<string, string>();
     const taken = new Set(existsSync(dir) ? readdirSync(dir).map((n) => n.toLowerCase()) : []);
+    mkdirSync(dir, { recursive: true });
     for (const [p, file] of sources) {
-      const name = freeNameIgnoringCase(basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file", taken);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(join(dir, name), readAttachment(file));
-      names.set(p, name);
+      const data = readAttachment(file);
+      const wanted = basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+      // Each name is claimed as its file is created: an lr prepare at the same time takes another one.
+      for (;;) {
+        const name = freeNameIgnoringCase(wanted, taken);
+        try {
+          writeFileSync(join(dir, name), data, { flag: "wx" });
+          names.set(p, name);
+          break;
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+        }
+      }
     }
     const stored = mapPaths(m, (p) => names.get(p) ?? p);
     return { ...stored, evidence: stored.evidence.map((x, i) => (x.files.length ? { ...x, givenPaths: m.evidence[i]!.files } : x)) };
@@ -411,24 +500,28 @@ lr help manifest gives the format, with an example.`);
    * any order, whether or not the owner answered the remarks of an earlier pass. Each re-checks the
    * open remarks of its criteria as they stand now. A criterion that a pass still at work evaluates
    * waits for it, unless `replace` drops that pass (a reviewer that stopped without handing in).
-   * Two lr brief at the same time cannot both add passes. Returns the new passes' ids.
+   * Two lr brief at the same time cannot both add passes. Returns the new passes' ids, and the
+   * passes dropped with the criteria no new pass takes over (a pass is dropped as a whole).
    */
-  setAgents(id: number, agents: NewAgent[], replace = false): string[] {
-    const e = this.advance(id);
-    const chosen = validateAgents(agents, e.criteria, e.agents.length);
-    const busy = e.agents.filter((a) => a.status === "waiting" && a.criteria.some((c) => chosen.some((x) => x.criteria.includes(c))));
+  setAgents(id: number, agents: NewAgent[], replace = false): { added: string[]; dropped: { id: string; criteria: CriterionId[] }[] } {
+    const before = this.publishStored(this.advance(id));
+    const chosen = validateAgents(agents, before.criteria, before.agents.length);
+    const busy = before.agents.filter((a) => a.status === "waiting" && a.criteria.some((c) => chosen.some((x) => x.criteria.includes(c))));
     if (busy.length && !replace)
       throw new LrError(
         `${busy.map((a) => `${a.id} (${a.criteria.join(", ")})`).join(", ")} of evaluation #${id} ${busy.length > 1 ? "are" : "is"} still at work on these criteria: wait for ${busy.length > 1 ? "their results" : "its result"}, launch ${busy.length > 1 ? "them" : "it"} again with lr brief, or add --replace to drop ${busy.length > 1 ? "them" : "it"} for a pass on the head.`,
       );
+    const dropped: { id: string; criteria: CriterionId[] }[] = [];
     for (const a of busy) {
       try {
         writeJson(this.agentFile(id, a.id), { status: "dropped", submittedAt: null, result: null } satisfies AgentRun, true);
+        dropped.push({ id: a.id, criteria: a.criteria.filter((c) => !chosen.some((x) => x.criteria.includes(c))) });
       } catch (err) {
-        // It handed in meanwhile: its result stands.
+        // It handed in meanwhile: its result stands, published now if it is not yet.
         if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
       }
     }
+    const e = this.publishStored(this.get(id));
     const events = this.events(id);
     const remarks = deriveRemarks(e, events);
     const seen = events.at(-1)?.seq ?? 0;
@@ -439,7 +532,7 @@ lr help manifest gives the format, with an example.`);
       if ((err as NodeJS.ErrnoException).code === "EEXIST") throw new LrError(`Evaluation #${id} got new passes from another lr brief meanwhile: run lr brief ${id} to see them.`);
       throw err;
     }
-    return passes.map((a) => a.id);
+    return { added: passes.map((a) => a.id), dropped };
   }
 
   /** A reviewer's slot: its criteria, such as `acceptance` or `bugs+security`. Passes on the same criteria share a checkout. */
@@ -466,7 +559,7 @@ lr help manifest gives the format, with an example.`);
    */
   brief(id: number, submit: (agent: string) => string, only?: string[]): Reviewer[] {
     this.sweep();
-    const e = this.get(id);
+    const e = this.publishStored(this.get(id));
     if (!e.agents.length) throw new LrError(`Evaluation #${id} has no agent yet: choose them first.`);
     const events = this.events(id);
     return e.agents
@@ -534,11 +627,12 @@ lr help manifest gives the format, with an example.`);
     const e = this.get(id);
     const a = e.agents.find((x) => x.id === agent);
     if (!a) throw new LrError(`Evaluation #${id} has no agent ${agent}.`);
-    if (a.status === "dropped") throw new LrError(`Agent ${agent} was replaced by a later pass: its result is no longer taken.`);
-    if (a.status === "done") {
-      // A result stored but never published (lr stopped in between) is published now.
-      if (this.events(id).some((ev) => ev.type === "pass" && ev.agent === agent)) throw new LrError(`Agent ${agent} already handed in its result.`);
-      this.addEvent(id, { at: a.submittedAt ?? new Date().toISOString(), commit: a.headSha, type: "pass", agent });
+    const stored = this.runState(id, agent);
+    if (stored.status === "dropped") throw new LrError(`Agent ${agent} was replaced by a later pass: its result is no longer taken.`);
+    if (stored.status === "done") {
+      if (existsSync(this.publishedFile(id, agent))) throw new LrError(`Agent ${agent} already handed in its result.`);
+      // A result stored but not published (lr stopped in between) is published now.
+      this.publish(id, agent, stored, a.headSha);
       return this.get(id);
     }
     const checkout = this.reviewer(id, agent).checkout;
@@ -548,7 +642,7 @@ lr help manifest gives the format, with an example.`);
     }
     // The pass is checked against what its prompt showed: its analysis, and the remarks it was asked about as they stood then.
     const briefed = this.asBriefed(e, a);
-    const asked = deriveRemarks(e, this.events(id), a.seen).filter((r) => a.asked.includes(r.number) && !isClosed(r.state));
+    const asked = askedRemarks(deriveRemarks(e, this.events(id), a.seen), a);
     let result: AgentResult;
     try {
       result = parseResult(extractJson(text), this.code(a, checkout), a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
@@ -558,62 +652,88 @@ lr help manifest gives the format, with an example.`);
     const issues = resultIssues(result, a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
     if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
-    // Acceptance's remarks keep the title their item had in the analysis it judged.
+    // Acceptance's remarks keep the title and the words their item had in the analysis it judged.
     const titles = new Map((briefed.manifest ? contextItems(briefed.manifest) : []).map((x) => [x.item, x.title] as const));
-    if (result.context) result = { ...result, context: result.context.map((c) => (titles.has(c.item) ? { ...c, title: titles.get(c.item) } : c)) };
-    const at = new Date().toISOString();
+    const m = briefed.manifest;
+    if (result.context) result = { ...result, context: result.context.map((c) => (titles.has(c.item) ? { ...c, title: titles.get(c.item), definition: m ? itemDefinition(m, c.item) : undefined } : c)) };
+    const run: AgentRun = { status: "done", submittedAt: new Date().toISOString(), result };
     try {
-      writeJson(this.agentFile(id, agent), { status: "done", submittedAt: at, result } satisfies AgentRun, true);
+      writeJson(this.agentFile(id, agent), run, true);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === "EEXIST")
         throw new LrError(this.runState(id, agent).status === "dropped" ? `Agent ${agent} was replaced by a later pass: its result is no longer taken.` : `Agent ${agent} already handed in its result.`);
       throw err;
     }
-    // Its remarks take their numbers from where this event falls among the others: they never move.
-    this.addEvent(id, { at, commit: a.headSha, type: "pass", agent });
+    // Its remarks take their numbers from where its event falls among the others: they never move.
+    this.publish(id, agent, run, a.headSha);
     return this.get(id);
   }
 
   /**
-   * Records the owner's answers to remarks: a fix or a dispute each, on any open remark, at the
-   * branch's head. Refused as a whole when one names a remark that does not exist or is closed, a
-   * fix of the code says not where it is, or a dispute is not the owner's to give. Returns the
+   * Records the owner's answers to remarks, in one event: a fix or a dispute each, on any open
+   * remark, at the branch's head. Refused as a whole when one names a remark that does not exist
+   * or is closed, a fix of the code says not where it is, or a dispute is not the owner's to give.
+   * The answers are checked against the remarks as the latest event leaves them, and stored right
+   * after it: when another command stored an event meanwhile, they are checked again. Returns the
    * remarks answered, as they stand after.
    */
   respond(id: number, raw: unknown): Remark[] {
     const { responses, issues } = validateResponses(raw);
     if (!responses) throw new LrError(`The responses are not valid:\n${formatIssues(issues)}\nlr help respond gives the format.`);
-    const e = this.advance(id);
-    const remarks = this.remarks(e);
-    const code = this.code(e);
-    const problems: string[] = [];
-    const read = responses.map((x) => {
-      const r = remarks[x.remark - 1];
-      if (!r) {
-        problems.push(`remark ${x.remark} does not exist: evaluation #${id} has ${remarks.length ? `remarks 1 to ${remarks.length}` : "no remark"}`);
-        return null;
-      }
-      const refused = refusedAnswer(r, x.status);
-      if (refused) problems.push(refused);
-      if (x.status === "fixed" && r.criterion !== ACCEPTANCE && !x.locations.length) problems.push(`remark ${x.remark}: a fix needs its locations, the lines of the head where the fix is`);
-      const locations = x.locations.map((loc) => readAt(loc, code));
-      locations.forEach((l, i) => typeof l === "string" && problems.push(`the response to remark ${x.remark}, location ${i + 1}: ${l}`));
-      return { ...x, locations: locations.filter((l): l is Extract => typeof l !== "string") };
+    return this.recordAfterCheck(id, (e, remarks) => {
+      const code = this.code(e);
+      const problems: string[] = [];
+      const read = responses.flatMap((x) => {
+        const r = remarks[x.remark - 1];
+        if (!r) {
+          problems.push(`remark ${x.remark} does not exist: evaluation #${id} has ${remarks.length ? `remarks 1 to ${remarks.length}` : "no remark"}`);
+          return [];
+        }
+        const refused = refusedAnswer(r, x.status);
+        if (refused) problems.push(refused);
+        if (x.status === "fixed" && r.criterion !== ACCEPTANCE && !x.locations.length) problems.push(`remark ${x.remark}: a fix needs its locations, the lines of the head where the fix is`);
+        const locations = x.locations.map((loc) => readAt(loc, code));
+        locations.forEach((l, i) => typeof l === "string" && problems.push(`the response to remark ${x.remark}, location ${i + 1}: ${l}`));
+        return [{ ...x, locations: locations.filter((l): l is Extract => typeof l !== "string") }];
+      });
+      if (problems.length) throw new LrError(`The responses were not recorded:\n${problems.map((p) => `- ${p}`).join("\n")}`);
+      return { event: { at: new Date().toISOString(), commit: e.headSha, type: "response", answers: read }, remarks: [...new Set(read.map((x) => x.remark))] };
     });
-    if (problems.length) throw new LrError(`The responses were not recorded:\n${problems.map((p) => `- ${p}`).join("\n")}`);
-    for (const response of read) this.addEvent(id, { at: new Date().toISOString(), commit: e.headSha, type: "response", response: response! });
-    const after = this.remarks(this.get(id));
-    return [...new Set(read.map((x) => x!.remark))].map((n) => after[n - 1]!);
   }
 
   /** Records the user's ruling on a dispute its reviewer refused: accepted, the remark closes; refused, the owner fixes it. */
   settle(id: number, remark: number, accept: boolean, note: string): Remark {
-    const e = this.get(id);
-    const r = this.remarks(e)[remark - 1];
-    if (!r) throw new LrError(`Remark ${remark} does not exist in evaluation #${id}.`);
-    if (waitingFor(r) !== "user") throw new LrError(`Remark ${remark} has no refused dispute to settle: it is ${STATE_LABEL[r.state]}${r.ruling ? ", already settled" : ""}.`);
-    this.addEvent(id, { at: new Date().toISOString(), commit: e.headSha, type: "ruling", ruling: { remark, accept, note: note.trim() } });
-    return this.remarks(this.get(id))[remark - 1]!;
+    return this.recordAfterCheck(id, (e, remarks) => {
+      const r = remarks[remark - 1];
+      if (!r) throw new LrError(`Remark ${remark} does not exist in evaluation #${id}.`);
+      if (waitingFor(r) !== "user") throw new LrError(`Remark ${remark} has no refused dispute to settle: it is ${STATE_LABEL[r.state]}${r.ruling ? ", already settled" : ""}.`);
+      return { event: { at: new Date().toISOString(), commit: e.headSha, type: "ruling", ruling: { remark, accept, note: note.trim() } }, remarks: [remark] };
+    })[0]!;
+  }
+
+  /**
+   * Stores the event `check` builds from the remarks as they stand, right after the event they were
+   * replayed to: when another command stored one there meanwhile, the remarks are replayed and
+   * checked again, so that an answer or a ruling never lands on a remark that changed under it.
+   * Returns the remarks named, as they stand after.
+   */
+  private recordAfterCheck(id: number, check: (e: Evaluation, remarks: Remark[]) => { event: Unsequenced; remarks: number[] }): Remark[] {
+    for (let attempt = 1; ; attempt++) {
+      const e = this.publishStored(this.advance(id));
+      const events = this.events(id);
+      const { event, remarks } = check(e, deriveRemarks(e, events));
+      const seq = (events.at(-1)?.seq ?? 0) + 1;
+      mkdirSync(this.eventsDir(id), { recursive: true });
+      try {
+        writeJson(join(this.eventsDir(id), `${seq}.json`), { seq, ...event }, true);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+        if (attempt === 5) throw new LrError(`Evaluation #${id} kept changing while this was checked: run the command again.`);
+        continue;
+      }
+      const after = this.remarks(this.get(id));
+      return remarks.map((n) => after[n - 1]!);
+    }
   }
 
   /** Stores an event in a file of its own, under the next free number. */
@@ -700,7 +820,17 @@ interface StoredBranch {
 type StoredCommits = Pick<EvaluationSpec, "baseSha" | "headSha">;
 
 /** One analysis, as lr prepare wrote it: never changed, so that a pass at work keeps what its prompt showed. */
-export type StoredAnalysis = Pick<EvaluationSpec, "intent" | "updatedAt" | "criteria" | "manifest">;
+export type StoredAnalysis = Pick<EvaluationSpec, "intent" | "updatedAt" | "criteria" | "manifest"> & {
+  /** What it was made from (see fingerprint): an lr prepare given the same keeps it. */
+  given: string;
+};
+
+/** What an analysis is made from: the intent, the criteria, the manifest as written and the content of its files. */
+function fingerprint(intent: string, criteria: Criterion[], m: Manifest, sources: Map<string, Attachment>): string {
+  const h = createHash("sha256").update(JSON.stringify([intent, criteria, m]));
+  for (const [p, file] of [...sources].sort(([a], [b]) => a.localeCompare(b))) h.update(`\0${p}\0`).update(readAttachment(file));
+  return h.digest("hex");
+}
 
 /** The numbers of a folder's `<prefix><n>.json` files, in order. */
 function numbered(dir: string, prefix = ""): number[] {

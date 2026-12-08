@@ -380,6 +380,28 @@ export const acceptanceItems = (m: Manifest) => [
   ...m.evidence.map((x) => ({ item: `evidence:${x.id}`, title: x.expect })),
 ];
 
+/** What an Acceptance item says in a manifest, to tell whether it changed: the owner's words, its stored files aside. */
+export function itemDefinition(m: Manifest, item: string): string {
+  const [kind, id] = [item.slice(0, item.indexOf(":")), item.slice(item.indexOf(":") + 1)];
+  const of = (list: { id: string }[]) => list.find((x) => x.id === id) ?? null;
+  switch (kind) {
+    case "decision":
+      return JSON.stringify(of(m.decisions));
+    case "coverage":
+      return JSON.stringify({ intent: m.intent, criteria: m.acceptance_criteria });
+    case "acceptance_criterion":
+      return JSON.stringify(of(m.acceptance_criteria));
+    case "invariant":
+      return JSON.stringify(of(m.invariants));
+    case "evidence": {
+      const x = m.evidence.find((e) => e.id === id);
+      return JSON.stringify(x ? { ...x, files: x.givenPaths ?? x.files, givenPaths: undefined } : null);
+    }
+    default:
+      return item;
+  }
+}
+
 /** Every item an agent can score, as `<kind>:<id>` with its title; with `by`, those an agent on these criteria judges. */
 export function contextItems(m: Manifest, by?: { criteria: CriterionId[]; defs: Criterion[] }): { item: string; title: string }[] {
   const all = [

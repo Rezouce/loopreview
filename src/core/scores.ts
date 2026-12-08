@@ -65,26 +65,30 @@ export const reviewers = (e: Evaluation) => e.agents.filter((a) => !a.criteria.i
 /**
  * The evaluation as its latest passes leave it: each criterion counts only in the latest pass
  * that evaluates it, so a criterion whose latest pass is at work has no score yet. Acceptance
- * counts only on the latest analysis: what it saw of an earlier one proves nothing of this one.
+ * counts only on the latest analysis and commits: what it ran on others proves nothing of these.
  */
 export function latest(e: Evaluation): Evaluation {
   const last = new Map<CriterionId, string>();
   for (const a of e.agents) {
     if (a.status === "dropped") continue;
-    for (const c of a.criteria) if (c !== ACCEPTANCE || a.analysis === e.analysis) last.set(c, a.id);
+    for (const c of a.criteria) if (c !== ACCEPTANCE || current(e, a)) last.set(c, a.id);
   }
   return { ...e, agents: e.agents.map((a) => ({ ...a, criteria: a.criteria.filter((c) => last.get(c) === a.id) })).filter((a) => a.criteria.length) };
 }
 
-/** Where Acceptance is on the latest analysis: not run, run on an earlier analysis only, at work, or done. */
+/** Whether a pass ran on the evaluation's latest analysis and commits. */
+export const current = (e: Pick<Evaluation, "analysis" | "baseSha" | "headSha">, a: Pick<Agent, "analysis" | "baseSha" | "headSha">) =>
+  a.analysis === e.analysis && a.baseSha === e.baseSha && a.headSha === e.headSha;
+
+/** Where Acceptance is on the latest analysis and commits: not run, run on earlier ones only, at work, or done. */
 export function acceptanceStatus(e: Evaluation): "none" | "outdated" | "running" | "done" {
   const a = acceptanceAgents(latest(e));
   if (!a.length) return acceptanceAgents(e).some((x) => x.status === "done") ? "outdated" : "none";
   return a.some((x) => x.status === "waiting") ? "running" : "done";
 }
 
-/** What lr show and the page say of Acceptance when it has no score on the latest analysis. */
-export const ACCEPTANCE_WAITING = { none: "not run yet", outdated: "not run on the latest analysis", running: "at work" } as const;
+/** What lr show and the page say of Acceptance when it has no score on the latest analysis and commits. */
+export const ACCEPTANCE_WAITING = { none: "not run yet", outdated: "not run on the latest commit and analysis", running: "at work" } as const;
 
 /** Where the detailed review is: not asked yet (draft), at work, or done. */
 export function reviewStatus(e: Evaluation): EvaluationSummary["status"] {
