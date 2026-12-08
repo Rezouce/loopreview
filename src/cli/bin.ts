@@ -10,12 +10,16 @@ function openInBrowser(path: string) {
   } catch {}
 }
 
-/** The branch a pull request goes into, as gh reads it (lr review --pr without --base). */
-function pullRequestBase(root: string, pr: string): string {
-  const r = spawnSync("gh", ["pr", "view", pr, "--json", "baseRefName", "--jq", ".baseRefName"], { cwd: root, encoding: "utf8", windowsHide: true });
-  const name = r.status === 0 ? r.stdout.trim() : "";
-  if (!name) throw new Error(`gh could not tell which branch pull request ${pr} goes into${r.error ? " (is gh installed?)" : `: ${(r.stderr ?? "").trim()}`}. Pass --base.`);
-  return name;
+/** A pull request's link and the branch it goes into, as gh reads them (lr review --pr). */
+function pullRequest(root: string, pr: string): { base: string; url: string } {
+  const r = spawnSync("gh", ["pr", "view", pr, "--json", "baseRefName,url"], { cwd: root, encoding: "utf8", windowsHide: true });
+  let read: { baseRefName?: unknown; url?: unknown } = {};
+  try {
+    if (r.status === 0) read = JSON.parse(r.stdout);
+  } catch {}
+  if (typeof read.baseRefName !== "string" || !read.baseRefName || typeof read.url !== "string")
+    throw new Error(`gh could not tell which branch pull request ${pr} goes into${r.error ? " (is gh installed?)" : `: ${(r.stderr ?? "").trim()}`}. Pass --base.`);
+  return { base: read.baseRefName, url: read.url };
 }
 
 // Quote the installed path for PowerShell on Windows and POSIX shells elsewhere.
@@ -28,7 +32,7 @@ process.exitCode = await main(process.argv.slice(2), {
   out: (s) => process.stdout.write(s),
   err: (s) => process.stderr.write(s),
   open: openInBrowser,
-  pullRequestBase,
+  pullRequest,
   // The reviewers hand in their result with this same lr, whatever is on their PATH.
   self: `node ${quotedScript}`,
 });

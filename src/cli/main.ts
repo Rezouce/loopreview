@@ -32,8 +32,11 @@ export interface Io {
   open?: (path: string) => void;
   /** The built UI to inline in pages; tests pass their own. Undefined loads it from the build. */
   assets?: PageAssets | null;
-  /** The branch a pull request goes into (lr review --pr without --base): bin.ts reads it with gh; tests give their own. */
-  pullRequestBase?: (root: string, pr: string) => string;
+  /**
+   * A pull request's link and the branch it goes into, as gh reads them (lr review --pr): bin.ts asks gh, tests give
+   * their own. The link names the repository a bare number belongs to, which may not be origin's in a fork's clone.
+   */
+  pullRequest?: (root: string, pr: string) => { base: string; url: string };
 }
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
@@ -78,7 +81,8 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
         --agent    the reviewer's agent; by default the user's (lr config verify)
         --base     the target; by default the one the branch was last evaluated against, else
                    the default branch; for a pull request, the branch it goes into (gh reads it)
-        --pr       a GitHub pull request: its head is fetched into the branch lr/pr-N, unless
+        --pr       a GitHub pull request: its head is fetched into the branch lr/pr-N (a bare
+                   number from the repository gh names), unless
                    one of your branches evaluated against the same target is at its commit
                    (then that branch is reviewed, with its analysis)
         --run      lets the reviewer of a fetched pull request run its code (install, build,
@@ -582,12 +586,22 @@ function pullRequestTarget(io: Io, evals: Evals, pr: string, base: string | unde
   if (!ref)
     throw new LrError(`--pr takes a GitHub pull request: its number or its link (…/owner/repo/pull/N), not ${pr}.${pullRequestNumber(pr) ? " GitLab merge requests are not supported yet." : ""}`);
   const root = evals.root;
-  const remote = g.pullRequestRemote(root, ref.repo);
+  // gh tells the target when --base does not, and the repository when a bare number does not: in a fork's clone it is
+  // the upstream one, not origin. With --base given, a gh that cannot answer leaves the number to origin.
+  let asked: { base: string; url: string } | undefined;
+  if (base === undefined || !ref.repo) {
+    try {
+      asked = io.pullRequest?.(root, pr);
+    } catch (err) {
+      if (base === undefined) throw err;
+    }
+  }
+  const remote = g.pullRequestRemote(root, ref.repo ?? (asked ? parsePullRequest(asked.url)?.repo ?? null : null));
   let head: string;
   let target: string;
   try {
     head = g.fetchPullRequest(root, remote, ref.number);
-    const into = base ?? io.pullRequestBase?.(root, pr);
+    const into = base ?? asked?.base;
     if (!into) throw new LrError(`Pass --base: the branch pull request ${ref.number} goes into.`);
     target = g.fetchRemoteBranch(root, remote, into.startsWith(`${remote}/`) ? into.slice(remote.length + 1) : into);
   } catch (err) {

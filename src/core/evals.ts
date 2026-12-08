@@ -418,8 +418,9 @@ export class Evals {
     if (written?.created) return { evaluation: written.evaluation, created: true, added: written.evaluation.agents.map((a) => a.id), dropped: [] };
     // The branch's evaluation, or the one another command made first meanwhile.
     const e = existing ?? written!.evaluation;
-    this.noteLast(e.head, e.id);
     const passes = this.setAgents(e.id, input.agents, replace);
+    // Only once its pass is in: a refused review leaves the commands without a number on the evaluation they had.
+    this.noteLast(e.head, e.id);
     return { evaluation: this.get(e.id), created: false, ...passes };
   }
 

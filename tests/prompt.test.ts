@@ -71,6 +71,21 @@ describe("buildPrompt", () => {
     for (const criteria of [["bugs"], ["verify"]] as const) expect(buildPrompt(spec, agent([...criteria]), files)).toContain("Write everything in French, plainly.");
   });
 
+  it("has a read-only pass, verify included, run nothing of a pull request's code", () => {
+    const manifest = stored({ evidence: [{ id: "v", proves: ["sorted"], how: "npm test", expect: "green", files: [] }] });
+    const spec = { id: 1, base: "main", head: "lr/pr-7", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [], manifest };
+    for (const criteria of [["bugs"], ["verify"]]) {
+      const p = buildPrompt(spec, { ...agent(criteria), readOnly: true }, files);
+      expect(p).toContain("Do not run the branch's code");
+      expect(p).not.toContain("You may run the branch's code");
+    }
+    const verify = buildPrompt(spec, { ...agent(["verify"]), readOnly: true }, files);
+    expect(verify).toContain("no app, no evidence.");
+    expect(verify).toContain("Run none of it");
+    expect(verify).not.toContain("How to run the evidence");
+    expect(buildPrompt(spec, agent(["verify"]), files)).toContain("How to run the evidence");
+  });
+
   it("gives every reviewer the whole manifest, the intent given to lr prepare, and the disputes accepted on its own criteria only", () => {
     const manifest = stored({
       intent: { request: "Add a button.", link: null, media: "mock", why: "Users cannot find the setting.", context: "Only on the settings page." },

@@ -26,17 +26,17 @@ const setUp = () => {
   scratch = mkdtempSync(join(tmpdir(), "lr-scratch-"));
 };
 
-/** The bases lr review asked for, by pull request: gh is not called in tests. */
+/** The pull requests lr review asked gh about: gh is not called in tests, all are in acme/api and go into main. */
 let basesAsked: string[] = [];
 
 async function lr(...argv: string[]) {
   let out = "";
   let err = "";
-  const pullRequestBase = (_root: string, pr: string) => {
+  const pullRequest = (_root: string, pr: string) => {
     basesAsked.push(pr);
-    return "main";
+    return { base: "main", url: `https://github.com/acme/api/pull/${/\d+$/.exec(pr)![0]}` };
   };
-  const code = await main(argv, { cwd: repo.dir, env: {}, home, out: (s) => (out += s), err: (s) => (err += s), assets: ASSETS, pullRequestBase });
+  const code = await main(argv, { cwd: repo.dir, env: {}, home, out: (s) => (out += s), err: (s) => (err += s), assets: ASSETS, pullRequest });
   return { code, out, err };
 }
 
@@ -184,10 +184,13 @@ describe("lr review", () => {
     expect(new Evals(repo.dir).get(1).agents.at(-1)!.headSha).toBe(moved);
     expect(stateIn(promptOf(byUrl.out), 1)).toBe("new");
 
-    // --base names the target without gh; a URL of another repository names no remote.
+    // With --base, a link needs no gh; a bare number still asks it for its repository.
     basesAsked = [];
-    expect((await lr("review", "--criterion", "security", "--agent", "claude", "--pr", "7", "--base", "main")).code).toBe(0);
+    expect((await lr("review", "--criterion", "security", "--agent", "claude", "--pr", "https://github.com/acme/api/pull/7", "--base", "main")).code).toBe(0);
     expect(basesAsked).toEqual([]);
+    expect((await lr("review", "--criterion", "regressions", "--agent", "claude", "--pr", "7", "--base", "main")).code).toBe(0);
+    expect(basesAsked).toEqual(["7"]);
+    // A URL of another repository names no remote.
     expect((await lr("review", "--criterion", "tests", "--agent", "claude", "--pr", "https://github.com/other/repo/pull/7")).err).toContain("No remote of this repository is other/repo");
   });
 });
@@ -276,12 +279,33 @@ describe("lr review, what it reviews and how", () => {
     const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7", "--base", "develop");
     expect(r.err).toBe("");
     expect(r.out).toContain("lr/pr-7 → origin/develop");
-    expect(basesAsked).toEqual([]);
+    expect(basesAsked).toEqual(["7"]);
     // Without --base and without gh, lr asks for it.
     let err = "";
     const noGh = await main(["review", "--criterion", "tests", "--agent", "claude", "--pr", "7"], { cwd: repo.dir, env: {}, home, out: () => {}, err: (s) => (err += s), assets: ASSETS });
     expect(noGh).toBe(1);
     expect(err).toContain("Pass --base: the branch pull request 7 goes into.");
+    // With --base, a gh that cannot answer leaves a bare number to origin.
+    const failing = () => {
+      throw new Error("gh could not tell.");
+    };
+    expect(await main(["review", "--criterion", "tests", "--agent", "claude", "--pr", "7", "--base", "main"], { cwd: repo.dir, env: {}, home, out: () => {}, err: () => {}, assets: ASSETS, pullRequest: failing })).toBe(0);
+  });
+
+  it("fetches a bare pull request number from the repository gh names, not origin, in a fork's clone", async () => {
+    setUp();
+    withRemote();
+    repo.git("remote", "rename", "origin", "upstream");
+    const fork = join(scratch, "me", "api.git");
+    mkdirSync(fork, { recursive: true });
+    execFileSync("git", ["init", "-q", "--bare", fork]);
+    repo.git("remote", "add", "origin", fork);
+    repo.git("push", "-q", "origin", "main");
+    repo.git("checkout", "-q", "main");
+    const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
+    expect(r.err).toBe("");
+    expect(r.out).toContain("Evaluation #1 of pull request #7 (branch lr/pr-7), lr/pr-7 → upstream/main: new");
+    expect(new Evals(repo.dir).get(1).headSha).toBe(repo.git("rev-parse", "feature").trim());
   });
 
   it("reviews the current branch against --base, else the target it was last evaluated against", async () => {
@@ -296,6 +320,9 @@ describe("lr review, what it reviews and how", () => {
     const other = await lr("review", "--criterion", "bugs", "--agent", "claude", "--base", "main");
     expect(other.out).toContain("Evaluation #2, feature → main: new, without an analysis");
     expect(new Evals(repo.dir).get(2).base).toBe("main");
+    // A review refused on #1 leaves the commands without a number on #2.
+    expect((await lr("review", "--criterion", "perf", "--agent", "claude", "--base", "develop")).err).toContain("Unknown criterion: perf.");
+    expect((await lr("show")).out).toContain("feature → main");
   });
 
   it("leaves no evaluation behind a criterion the branch does not have, and says verify has nothing to judge", async () => {
