@@ -319,7 +319,7 @@ export class Evals {
     if (!g.revParse(this.root, ref)) throw new LrError(`Unknown branch or commit: ${base}`);
     const picked = g.pickBase(this.root, ref, headSha);
     if (!picked) throw new LrError(`${head} and ${base} share no history.`);
-    if (picked.sha === headSha) throw new LrError(`${head} has no change compared to ${base}.`);
+    if (picked.sha === headSha) throw new NoChange(`${head} has no change compared to ${base}.`);
     return { baseSha: picked.sha, headSha, tip: picked.tip };
   }
 
@@ -470,7 +470,7 @@ export class Evals {
       now = this.commits(e.base, e.head);
     } catch (err) {
       // A branch merged into its target has no change left: the evaluation stays where it was, and its remarks can still be answered and settled.
-      if (err instanceof LrError) return e;
+      if (err instanceof NoChange) return e;
       throw err;
     }
     if (now.headSha === e.headSha && now.baseSha === e.baseSha) return e;
@@ -854,6 +854,9 @@ lr help manifest gives the format, with an example.`);
 
 const replaced = (agent: string) => `Agent ${agent} was replaced by a later pass: its result is no longer taken.`;
 const handedIn = (agent: string) => `Agent ${agent} already handed in its result.`;
+
+/** A head with no change against its target: merged into it, or not started. */
+class NoChange extends LrError {}
 
 /** An event before it gets its number. */
 type Unsequenced = OmitEach<EvalEvent, "seq">;

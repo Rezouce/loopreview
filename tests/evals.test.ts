@@ -241,6 +241,20 @@ describe("the user's ruling", () => {
     expect(evals.get(e.id).headSha).toBe(e.headSha);
   });
 
+  it("refuses to brief a branch whose target is gone, rather than review its old commit", () => {
+    repo = featureRepo();
+    const evals = new Evals(repo.dir);
+    repo.git("checkout", "-q", "-b", "stacked");
+    repo.write("src/s.ts", "export const s = 1;\n");
+    repo.commit("Stacked");
+    const e = evals.prepare({ base: "feature", head: "stacked", createdBy: "me", manifest: MANIFEST }).evaluation;
+    repo.git("branch", "-q", "-D", "feature");
+    repo.write("src/s.ts", "export const s = 2;\n");
+    repo.commit("Fix");
+    expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }])).toThrow(/Unknown branch or commit: feature/);
+    expect(evals.get(e.id).agents).toEqual([]);
+  });
+
   it("settles a dispute the reviewer refused, and only such a dispute", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
