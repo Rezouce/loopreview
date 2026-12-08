@@ -111,6 +111,18 @@ describe("lr analyze", () => {
     expect((await lr("analyze", "--manifest", "manifest.json")).out).toContain("Analysis of feature unchanged: the same analysis was given: evaluation #1,");
   });
 
+  it("adds the analysis to the evaluation lr review started on the branch, against its target", async () => {
+    setUp();
+    repo.git("branch", "develop", "main");
+    await lr("review", "--criterion", "bugs", "--agent", "claude", "--base", "develop");
+    const r = await lr("analyze", "--manifest", "manifest.json");
+    expect(r.out).toContain("Analysis of feature recorded: evaluation #1, feature → develop at");
+    expect(new Evals(repo.dir).list()).toHaveLength(1);
+    // A detached HEAD names what it analyzes.
+    repo.git("checkout", "-q", "--detach");
+    expect((await lr("analyze", "--manifest", "manifest.json")).err).toContain("No current branch (detached HEAD): run lr analyze from the branch to analyze, or give --head or --pr.");
+  });
+
   it("analyzes a pull request by its number or link: fetched into lr/pr-N, the same evaluation each time", async () => {
     const sha = setUp();
     const r = await lr("analyze", "--manifest", "manifest.json", "--pr", "7");

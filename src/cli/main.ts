@@ -50,8 +50,8 @@ export const ANALYZE_USAGE = `  lr analyze --manifest FILE [--pr NUMBER|URL | --
                    placed as lr review places it, so both share its evaluation. Its head is
                    fetched into the branch lr/pr-N, unless one of your branches evaluated against
                    the same target is at its commit (then that branch takes the analysis)
-        --base     the target; by default the default branch; for a pull request, the branch
-                   it goes into (gh reads it)
+        --base     the target; by default the one the branch was last evaluated against, else
+                   the default branch; for a pull request, the branch it goes into (gh reads it)
         --head, --intent, --worktree-criteria: as for lr prepare
         --json     the evaluation's id, head, base, head commit, pull request number and page
 `;
@@ -267,6 +267,12 @@ function pageWithMedia(io: Io, evals: Evals, id: number): string {
 function analyze(io: Io, evals: Evals, values: ChangeValues & { pr?: string }): { result: ReturnType<Evals["prepare"]>; pull: number | null } {
   if (values.pr !== undefined && values.head !== undefined) throw new LrError("--pr takes the pull request's head: leave out --head.");
   const manifest = readManifest(io, values.manifest);
+  if (values.pr === undefined && values.head === undefined) {
+    // The current branch against the target lr review takes, so that both add to the branch's evaluation.
+    const head = g.currentBranch(io.cwd);
+    if (!head) throw new LrError("No current branch (detached HEAD): run lr analyze from the branch to analyze, or give --head or --pr.");
+    return { result: prepare(io, evals, { ...values, head, base: values.base ?? evals.forBranch(head)?.evaluation.base }, manifest), pull: null };
+  }
   if (values.pr === undefined) return { result: prepare(io, evals, values, manifest), pull: null };
   // A manifest that is not valid stops lr before it fetches a pull request.
   evals.checkManifest(manifest.manifest, manifest.manifestDir);
@@ -705,7 +711,10 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         const { evaluation: e, created, changed } = result;
         const again = naming(evals, e, g.currentBranch(io.cwd));
         const path = pageWithMedia(io, evals, e.id);
-        const done = created ? "recorded" : changed ? "replaced: every remark and response is kept" : "unchanged: the same analysis was given";
+        // An evaluation lr review started has no analysis: the first one is recorded, not replaced.
+        let before = null;
+        for (let n = e.analysis - 1; changed && !before && n > 0; n--) before = evals.analysisOf(e.id, n);
+        const done = created || (changed && !before?.manifest) ? "recorded" : changed ? "replaced: every remark and response is kept" : "unchanged: the same analysis was given";
         if (values.json) io.out(JSON.stringify({ id: e.id, head: e.head, base: e.base, headSha: e.headSha, pullRequest: pull, page: path, link: fileLink(path) }) + "\n");
         else
           io.out(
