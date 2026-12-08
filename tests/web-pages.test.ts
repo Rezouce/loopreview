@@ -546,6 +546,13 @@ describe("the Split tab", () => {
       expect(document.title).toBe("#3 f · split · p · LoopReview");
       showRoute(app, page(null), "#split");
       expect(app.innerHTML).toContain('<a href="#analysis" class="on"');
+      // Once a review has run, the page opens on Review: its address still opens Analysis.
+      const reviewed = page(null, [], [{ id: "a1", runner: "claude", model: null, criteria: ["bugs"], status: "running" } as never]);
+      expect(parseRoute("#analysis")).toEqual({ page: "analysis" });
+      showRoute(app, reviewed, "");
+      expect(app.innerHTML).toContain('<a href="#review" class="on"');
+      showRoute(app, reviewed, "#analysis");
+      expect(app.innerHTML).toContain('<a href="#analysis" class="on" aria-current="page">Analysis</a>');
     } finally {
       vi.unstubAllGlobals();
     }

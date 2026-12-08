@@ -85,7 +85,7 @@ async function prepare(evals: Evals, ...args: string[]) {
   return { out, e: evals.list()[0]! };
 }
 
-const requestOf = (evals: Evals, id: number) => analysisHTML({ project: "p", view: evals.view(id), writtenAt: "", split: null }, new Map());
+const analysisOf = (evals: Evals, id: number) => analysisHTML({ project: "p", view: evals.view(id), writtenAt: "", split: null }, new Map());
 // A fix of a finding names where it is; a verify item needs no location.
 const answers = (points: string[]) => points.map((finding) => ({ finding, status: "fixed", text: "Fixed.", ...(/\.a\d+\./.test(finding) ? { locations: [FIX_AT] } : {}) }));
 
@@ -112,7 +112,7 @@ describe("the rounds after a detailed review", () => {
     expect(() => evals.create({ base: "main", head: "feature", createdBy: "me", verifyLoop: true, manifest: { ...MANIFEST, responses: answers(items) } })).toThrow(/--verify-loop is for a round after a detailed review/);
     const loop = evals.create({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, responses: answers(items) } });
     expect(loop.priorVerify).toBeUndefined();
-    expect(requestOf(evals, loop.id)).toContain("Verify · not run yet");
+    expect(analysisOf(evals, loop.id)).toContain("Verify · not run yet");
     expect((await lr("show", String(loop.id))).out).toContain("Verify: not run yet. Run it first");
     expect(() => evals.setAgents(loop.id, [agents[0]!])).toThrow(/Verify comes first/);
     runVerify(evals, loop.id, 10);
@@ -136,7 +136,7 @@ describe("the rounds after a detailed review", () => {
     const shown = shownVerify(evals.get(second.id));
     expect(shown.from).toBe(loop.id);
     expect(overall(shown.e).verify).toBe(10);
-    const html = requestOf(evals, second.id);
+    const html = analysisOf(evals, second.id);
     expect(html).toContain(`from #${loop.id}, an earlier round: this one has not run verify`);
     expect(html).toContain(shot);
     expect(html).not.toContain("not run yet");
@@ -155,7 +155,7 @@ describe("the rounds after a detailed review", () => {
     review(evals, second.id);
     expect(shownVerify(evals.get(second.id)).from).toBeNull();
     expect(evals.get(second.id).agents.map((a) => a.criteria)).toEqual([["bugs"], ["verify"]]);
-    expect(requestOf(evals, second.id)).not.toContain(`from #${loop.id}`);
+    expect(analysisOf(evals, second.id)).not.toContain(`from #${loop.id}`);
     expect((await lr("show", String(second.id))).out).toContain("\nVerify: 10/10\n");
 
     // At 10, the next round is one of the detailed review again: its reviewers, without verify.
@@ -171,7 +171,7 @@ describe("the rounds after a detailed review", () => {
     expect(fresh.e.reviewedBefore).toBeUndefined();
     expect(fresh.e.priorVerify).toBeUndefined();
     expect(fresh.out).not.toContain("without verify");
-    expect(requestOf(evals, fresh.e.id)).toContain("Verify · not run yet");
+    expect(analysisOf(evals, fresh.e.id)).toContain("Verify · not run yet");
     expect(() => evals.setAgents(fresh.e.id, [agents[0]!])).toThrow(/Verify comes first/);
   });
 
@@ -211,7 +211,7 @@ describe("the rounds after a detailed review", () => {
     expect(loop.out).toContain("This round is one of verify's own loop: run verify alone, with the same agent");
     expect(loop.e).toMatchObject({ verifyLoop: true, reviewedBefore: second.id });
     expect(loop.e.priorVerify).toBeUndefined();
-    expect(requestOf(evals, loop.e.id)).toContain("Verify · not run yet");
+    expect(analysisOf(evals, loop.e.id)).toContain("Verify · not run yet");
     expect(reviewHTML(loop.e, null)).toContain("No review in this round: it is one of verify's own loop");
     const shownLoop = (await lr("show", String(loop.e.id))).out;
     expect(shownLoop).toContain("Verify: not run yet. Run it first");

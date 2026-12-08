@@ -76,6 +76,7 @@ describe("lr", () => {
     expect(judged).toContain("No detailed review yet: in a review, before the detailed review, run next rounds of verify alone");
     expect(judged).toContain("Once the user says verify is fine");
     expect((await lr("config", "verify", "--unset")).out).toContain("no default agent any more");
+    expect((await lr("config")).out).toContain("verify  not set");
 
     const brief = await lr("brief", "1", "--agent", "claude:opus@max=bugs", "--agent", "codex=security");
     expect(brief.code).toBe(0);
@@ -246,7 +247,10 @@ describe("lr", () => {
 
   it("prints its usage", async () => {
     setUp();
-    expect((await lr("help")).out).toContain("lr brief [<id>]");
+    const help = (await lr("help")).out;
+    expect(help).toContain("lr brief [<id>]");
+    for (const used of ["--verify ", "--verify-loop", "lr config [verify SPEC"]) expect(help).toContain(used);
+    expect(help).not.toMatch(/acceptance(?![ _]criteri)/i);
     expect((await lr("help", "manifest")).out).toContain('"acceptance_criteria"');
     expect((await lr("nope")).code).toBe(2);
   });

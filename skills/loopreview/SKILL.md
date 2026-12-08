@@ -148,7 +148,7 @@ for the user: while it scores below 10, run a next round (step 7) with verify al
 same agent. Answer each item below 10: fix it in the code or in the manifest (a missing
 criterion or evidence, an undeclared departure), or dispute it with the evidence; commit, `lr prepare`,
 and run verify again. After each round, write the user one line, not a question:
-`#13 verify: 8/10, fixing: no evidence proves that an empty comment is refused`.
+`#13 Verify: 8/10, fixing: no evidence proves that an empty comment is refused`.
 
 **An analysis does not iterate.** When the user asks for an analysis ("analysis", "analyse",
 "analyse ma branche") rather than a review, run verify once, fix nothing and commit nothing,
@@ -172,7 +172,7 @@ Stop at the first of these:
 Then send the page's link again (step 2) and write, in the user's language:
 
 ```
-#14 verify: 8/10, no progress in 3 rounds. The request is not met: one evidence item fails.
+#14 Verify: 8/10, no progress in 3 rounds. The request is not met: one evidence item fails.
 - 5/10 Criterion "The Review lists the worst point first": its evidence failed, the order is by file
 - 6/10 Cover the intent: no criterion says that an empty comment is refused
 Say when it is fine for the detailed review, or tell me what to do with these points.
