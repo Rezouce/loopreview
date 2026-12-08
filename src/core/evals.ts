@@ -531,7 +531,7 @@ export class Evals {
     return this.get(id);
   }
 
-  private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
+  checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
     const { manifest, issues } = validateManifest(raw);
     if (!manifest) throw new LrError(`The manifest is not valid:
 ${formatIssues(issues)}

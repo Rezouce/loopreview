@@ -31,6 +31,7 @@ const setUp = () => {
 };
 
 describe("lr", () => {
+  // The whole flow, end to end: about 10 s alone, far more while every test file runs at once.
   it("prepares an evaluation, runs verify, then briefs the reviewers the user chose, takes their results and shows them", async () => {
     setUp();
     expect((await lr("prepare")).err).toContain("Pass --manifest");

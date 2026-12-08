@@ -310,6 +310,8 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 
 ```sh
 lr prepare --manifest m.json              # prepare, write the page, print its path and link
+lr analyze --manifest m.json              # record the analysis only (no agent, no review), print the link
+lr analyze --manifest m.json --pr 12     # the same for a pull request, by number or address (gh)
 lr config verify claude:opus@medium   # your default agent for verify
 lr brief --verify                     # run verify with it (or --agent SPEC=verify)
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
@@ -335,13 +337,14 @@ lr split --link split/a=URL --markdown --chunk split/a
 ```
 
 Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
-the current branch, and say which: the one `lr prepare` or `lr review` last used, when the branch has
+the current branch, and say which: the one `lr analyze`, `lr prepare` or `lr review` last used, when the branch has
 several, and they name the others (each target has its own evaluation, with its own remarks; a
 branch deleted and made again under the same name gets new ones, and the earlier branch's are left
 out; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
 `origin/main` another). To act on an earlier one, give its number. Evaluations are shared by every worktree of the repository, so from a branch
 they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
-prepared from this checkout with `lr prepare --head`. A detached HEAD (a reviewer's checkout)
+prepared from this checkout with `lr prepare --head`, or a pull request fetched into `lr/pr-N` by
+`lr analyze --pr` or `lr review --pr`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
 `lr show` prints verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, remark or evaluation number).
