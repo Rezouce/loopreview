@@ -140,7 +140,7 @@ function contestedCard(data: PageData): string {
 
 export function analysisHTML(data: PageData, open: Map<string, boolean>): string {
   const e = data.view.evaluation;
-  const m = hasAnalysis(e) ? e.manifest! : null;
+  const m = hasAnalysis(e) ? e.manifest : null;
   const shown = latest(e);
   const v: ManifestView = { notes: contextNotes(shown), open, fileUrl: fileUrl(data) };
   const status = verifyStatus(e);

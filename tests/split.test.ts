@@ -7,6 +7,7 @@ import { readPageData } from "../src/core/page.ts";
 import { checkPlan, createChunks, findSplit, listChanges, publishBranches, saveSplit, splitMarkdown, type Change, type Split } from "../src/core/split.ts";
 import { hunkCoordinates } from "../src/core/diff.ts";
 import { CRITERIA_DIR } from "../src/core/criteria.ts";
+import { Evals } from "../src/core/evals.ts";
 import { defaultTab } from "../web/shell.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
@@ -755,6 +756,40 @@ describe("lr split", () => {
     const data = readPageData(readFileSync(pageFile, "utf8"));
     expect(data.view.evaluation.headSha).toBe(headSha);
     expect(data.split!.chunks.map((c) => c.branch)).toEqual(["split/all"]);
+  });
+
+  it("finds the analysis whichever way --head names the branch, and prints no empty decisions", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify({ ...MANIFEST, decisions: [] }));
+    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    const text = (await lr("split", "--base", "main", "--head", "refs/heads/feature")).out;
+    expect(text).toContain("The branch's analysis, to group the changes by subject:\nIntent: Parse dates, then show them.\n");
+    expect(text).not.toContain("Decisions:");
+  });
+
+  it("takes the page another command made first, when both make it at once", async () => {
+    setUp();
+    const first = new Evals(repo.dir).openBranch({ base: "main", head: "feature", createdBy: "me" })!;
+    // The second one looked before the first claimed the branch: it makes its own, loses the claim, and takes the first.
+    const second = new Evals(repo.dir);
+    const ofBranch = second.ofBranch.bind(second);
+    let looked = false;
+    second.ofBranch = (head, base) => (looked ? ofBranch(head, base) : ((looked = true), null));
+    expect(second.openBranch({ base: "main", head: "feature", createdBy: "me" })!.id).toBe(first.id);
+    expect(second.list().map((e) => e.id)).toEqual([first.id]);
+  });
+
+  it("warns and still prints the split when the branch's page cannot be made", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    // A file where lr keeps the branches' claims: no new evaluation can be claimed.
+    mkdirSync(join(repo.dir, ".git", "loopreview"), { recursive: true });
+    writeFileSync(join(repo.dir, ".git", "loopreview", "branches"), "");
+    const made = await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
+    expect(made.code).toBe(0);
+    expect(made.out).toContain("1 branches made");
+    expect(made.err).toContain("The branches are made, but the branch's page could not be:");
+    expect(made.out).not.toContain("Split tab");
   });
 
   it("still makes the branch's page and prints the split when the criteria cannot be read", async () => {

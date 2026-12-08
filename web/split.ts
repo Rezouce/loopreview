@@ -73,16 +73,19 @@ function chunkRemarks({ open, reviewedHere, atWork }: ChunkView): string {
   const busy = atWork ? `<span class="tag warn">reviewers at work</span>` : "";
   if (open === null) return busy;
   if (!open.length) return reviewedHere ? `<span class="mut">no open remark on its code</span>` : busy || `<span class="mut">not reviewed on this head</span>`;
-  const links = open.map((r) => `<a class="mono" href="${remarkHref(r.number)}" title="${esc(r.title)}">#${r.number}</a>`).join(" ");
-  return `<span class="tag warn chunk-open">${plural(open.length, "open remark")}</span><span class="chunk-remarks">${links}</span>${busy}`;
+  return `<span class="tag warn chunk-open">${plural(open.length, "open remark")}</span>${busy}`;
 }
+
+/** Each open remark on a chunk's code, its number and its title linking to its page. */
+const remarkRows = ({ open }: ChunkView) =>
+  open?.length ? `<div class="chunk-remarks">${open.map((r) => `<div><a href="${remarkHref(r.number)}">Remark ${r.number}</a> <span class="mut">${esc(r.title)}</span></div>`).join("")}</div>` : "";
 
 function chunkCard(view: ChunkView): string {
   const { chunk: c, depth, after } = view;
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
     <div class="hrow wrap"><b>${esc(c.title)}</b>${chunkRemarks(view)}<span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
-    <div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
+    ${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
 
 export function splitHTML(data: PageData): string {

@@ -111,7 +111,8 @@ its history. A new commit adds to it. Commands without an id take the one lr pre
       Makes one branch per chunk of the plan, from the merge base, or from the branch of the chunk
       it comes after. The current branch stays as it is. --force replaces branches that exist.
       The branch's page shows the split in its Split tab, with the open remarks on each chunk's
-      code: lr split makes the page when the branch has none. lr help split gives the plan's format.
+      code: lr split --plan makes the page when a local branch has none. lr help split gives the
+      plan's format.
   lr split --link BRANCH=URL [--link BRANCH=URL …]
       Records the pull request of each chunk (http or https).
   lr split --markdown [--chunk BRANCH]

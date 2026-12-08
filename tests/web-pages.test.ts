@@ -396,6 +396,16 @@ describe("the Split tab", () => {
     ],
   };
 
+  it("tells, on a page lr split made alone, how to add an analysis, and shows no verify verdict nor a pointer to it", () => {
+    const data = page(split);
+    const analysis = analysisHTML(data, new Map());
+    expect(analysis).toContain("No analysis of this branch yet. Write a manifest");
+    expect(analysis).not.toContain("Verify");
+    const review = reviewHTML(data.view.evaluation, []);
+    expect(review).toContain("No review yet. Once a reviewer runs");
+    expect(review).not.toContain("The Analysis tab shows");
+  });
+
   it("shows only once the head is split", () => {
     expect(analysisHTML(page(null), new Map())).not.toContain("#split");
     expect(analysisHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">3</span></a>');
@@ -477,7 +487,7 @@ describe("the Split tab", () => {
     const html = splitHTML(page(split, scoredBy(9, 4)));
     const one = cardOf(html, "Title of split/one");
     expect(one).toContain('<span class="tag warn chunk-open">2 open remarks</span>');
-    expect(one).toContain('<a class="mono" href="findings/4.html" title="A problem">#4</a> <a class="mono" href="findings/9.html" title="A problem">#9</a>');
+    expect(one).toContain('<div><a href="findings/4.html">Remark 4</a> <span class="mut">A problem</span></div><div><a href="findings/9.html">Remark 9</a> <span class="mut">A problem</span></div>');
     expect(html).not.toMatch(/class="sc /);
     expect(cardOf(html, "Title of split/two")).toContain("not reviewed on this head");
     const single = splitHTML(page({ ...split, chunks: [chunk("split/one", null, [change("C1", "a.ts", 1, 2)])] }, [pointOn(7, 1, 2)]));

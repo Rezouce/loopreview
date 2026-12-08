@@ -1,4 +1,4 @@
-import { RUNNERS, type Evaluation, type Remark } from "../src/core/model.ts";
+import { hasAnalysis, RUNNERS, type Evaluation, type Remark } from "../src/core/model.ts";
 import { badge, esc, scoreVar, statusTag } from "../src/core/html.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import type { PageData } from "../src/core/page.ts";
@@ -42,7 +42,7 @@ export function reviewHTML(e: Evaluation, remarks: Remark[]): string {
   const { toFix, minor, toVerify, toSettle, closed } = groups;
   const banner =
     status === "draft"
-      ? `<section class="banner k-info"><span>No review yet. The Analysis tab shows the analysis and what verify saw; once a reviewer runs, this tab lists its remarks, which stay here, each with its state, for as long as the branch lives.</span></section>`
+      ? `<section class="banner k-info"><span>No review yet. ${hasAnalysis(e) ? "The Analysis tab shows the analysis and what verify saw; once" : "Once"} a reviewer runs, this tab lists its remarks, which stay here, each with its state, for as long as the branch lives.</span></section>`
       : `<section class="card"><div class="verdict2">
       <span><span class="n r">${toFix.length}</span>to fix</span>
       <span class="mut"><span class="n m">${minor.length}</span>minor</span>

@@ -1,0 +1,76 @@
+- generic [ref=e2]:
+  - banner [ref=e3]:
+    - link "LoopReview" [ref=e4] [cursor=pointer]:
+      - /url: "#/"
+    - generic [ref=e6]: "/demo/Evaluation #1"
+  - generic [ref=e7]:
+    - generic [ref=e8]:
+      - heading "feature → main" [level=1] [ref=e9]:
+        - generic [ref=e10]: feature
+        - generic [ref=e11]: →
+        - generic [ref=e12]: main
+      - generic [ref=e13]: 0 commits · 4 files · +12 −4 · me, updated just now
+    - navigation "Evaluation tabs" [ref=e14]:
+      - link "Analysis" [ref=e15] [cursor=pointer]:
+        - /url: "#analysis"
+      - link "Review Remarks to fix or to settle" [ref=e16] [cursor=pointer]:
+        - /url: "#review"
+        - text: Review
+        - generic "Remarks to fix or to settle" [ref=e17]
+      - link "Split 3" [ref=e18] [cursor=pointer]:
+        - /url: "#split"
+  - main [ref=e19]:
+    - paragraph [ref=e20]: "The branch is split into 3 pull requests, each reviewable on its own. One comes after another: it targets that branch, and is merged after it."
+    - generic [ref=e21]:
+      - generic [ref=e22]:
+        - generic [ref=e23]: Parse dates in the user's time zone
+        - generic [ref=e24]: 2 open remarks
+        - link "#12" [ref=e25] [cursor=pointer]:
+          - /url: https://github.com/o/r/pull/12
+      - generic [ref=e26]: split/parser → main · +9 −2
+      - generic [ref=e27]:
+        - generic [ref=e28]:
+          - link "Remark 3" [ref=e29] [cursor=pointer]:
+            - /url: findings/3.html
+          - text: Dates before 1970 parse wrong
+        - generic [ref=e30]:
+          - link "Remark 7" [ref=e31] [cursor=pointer]:
+            - /url: findings/7.html
+          - text: Missing DST test
+      - generic [ref=e32]:
+        - generic [ref=e33]:
+          - generic [ref=e34]: C1
+          - generic [ref=e35]:
+            - text: src/dates.ts
+            - generic [ref=e36]: lines 1–20 · +3 −1
+        - generic [ref=e37]:
+          - generic [ref=e38]: C2
+          - generic [ref=e39]:
+            - text: tests/dates.test.ts
+            - generic [ref=e40]: lines 1–30 · +3 −1
+    - generic [ref=e41]:
+      - generic [ref=e42]:
+        - generic [ref=e43]: Filter the list by date
+        - generic [ref=e44]: 1 open remark
+        - generic [ref=e45]: no pull request yet
+      - generic [ref=e46]: split/filter → split/parser · +9 −2 · comes after “Parse dates in the user's time zone”
+      - generic [ref=e48]:
+        - link "Remark 9" [ref=e49] [cursor=pointer]:
+          - /url: findings/9.html
+        - text: Filter ignores end date
+      - generic [ref=e51]:
+        - generic [ref=e52]: C3
+        - generic [ref=e53]:
+          - text: src/list.ts
+          - generic [ref=e54]: lines 40–60 · +3 −1
+    - generic [ref=e55]:
+      - generic [ref=e56]:
+        - generic [ref=e57]: Document the date filter
+        - generic [ref=e58]: no open remark on its code
+        - generic [ref=e59]: no pull request yet
+      - generic [ref=e60]: split/docs → main · +9 −2
+      - generic [ref=e62]:
+        - generic [ref=e63]: C4
+        - generic [ref=e64]:
+          - text: README.md
+          - generic [ref=e65]: lines 10–14 · +3 −1

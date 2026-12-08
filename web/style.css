@@ -332,3 +332,5 @@ img.broken + .mmissing { display: block; }
 
 /* An evidence item reached from a criterion's link clears the sticky top bar. */
 .proof[id] { scroll-margin-top: 4.5rem; }
+
+.chunk-remarks { margin: .5rem 0; display: grid; gap: .2rem; }

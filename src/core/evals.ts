@@ -411,26 +411,32 @@ export class Evals {
     const intent = input.intent?.trim() || requestText(manifest.manifest.intent);
     // The same intent, criteria, manifest and files make the same analysis: the latest stays, and what its passes said still counts.
     const given = fingerprint(intent, criteria, manifest.manifest, manifest.sources);
-    let changed = true;
-    const writeAnalysis = (id: number): number => {
+    /** Writes the analysis unless the latest is the same: its number, and whether it is a new one. */
+    const writeAnalysis = (id: number): { n: number; changed: boolean } => {
       this.diffOf({ id, baseSha, headSha });
       const last = numbered(this.analysesDir(id)).at(-1);
-      changed = last === undefined || this.analysisOf(id, last)?.given !== given;
+      const changed = last === undefined || this.analysisOf(id, last)?.given !== given;
       const n = changed
         ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
         : last!;
       writeJson(join(this.evalDir(id), "commits.json"), { baseSha, headSha } satisfies StoredCommits);
-      return n;
+      return { n, changed };
     };
     const existing = this.ofBranch(head, base);
-    const id = existing
-      ? (writeAnalysis(existing.id), existing.id)
-      : this.newEvaluation(base, head, input.createdBy, now, (id) => {
-          const n = writeAnalysis(id);
-          if (chosen.length) writeJson(join(this.evalDir(id), "agents", briefFile(0)), chosen.map((a) => ({ ...a, baseSha, headSha, asked: [], analysis: n, seen: 0 })), true);
-        });
-    // Another lr prepare made the branch's evaluation first: that one is updated.
-    if (id === null) return this.prepare(input);
+    let id: number | null;
+    let changed: boolean;
+    if (existing) {
+      id = existing.id;
+      changed = writeAnalysis(id).changed;
+    } else {
+      changed = true;
+      id = this.newEvaluation(base, head, input.createdBy, now, (id) => {
+        const { n } = writeAnalysis(id);
+        if (chosen.length) writeJson(join(this.evalDir(id), "agents", briefFile(0)), chosen.map((a) => ({ ...a, baseSha, headSha, asked: [], analysis: n, seen: 0 })), true);
+      });
+      // Another lr prepare made the branch's evaluation first: that one is updated.
+      if (id === null) return this.prepare(input);
+    }
     mkdirSync(this.branchesDir(), { recursive: true });
     writeJson(this.lastPreparedFile(head), { id });
     return { evaluation: this.get(id), created: !existing, changed };
