@@ -208,10 +208,14 @@ every git command that shows a diff: the branch's attributes must not choose a p
 no setting may hide a submodule's change.
 
 ${
-    runs
-      ? `Running the owner's evidence is your job: install the dependencies, build, start the app
+    agent.readOnly
+      ? `Do not run the branch's code: no install, no build, no test, no app${runs ? ", no evidence" : ""}. It comes from a pull request
+that may not be the user's, and its scripts could do anything on this machine. Read the code
+with git and the files only, and say so in your summary when a claim needs a run to be sure.`
+      : runs
+        ? `Running the owner's evidence is your job: install the dependencies, build, start the app
 and drive it as they say, in your checkout.`
-      : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
+        : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
 when your criteria need it.`
   } Use no credentials or services you do not need,
 change nothing outside your checkout, and do not commit or push.
@@ -415,7 +419,12 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you score below 10 that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}`),
     acceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted")),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
-    section(
+    agent.readOnly
+      ? section(
+          "The evidence",
+          "Run none of it: this pass reads a pull request's code only. Record each evidence item as `not_run`, its output saying the pull request's code is not run, and judge the rest from the code.",
+        )
+      : section(
       "How to run the evidence",
       `Run each evidence item in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. Run the ones that do not depend on each other at the same time, in one command. For a browser step, use the browser skill or tools you have; install no browser when you have one, and ignore a Playwright version an evidence item names. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the evidence passed or failed.
 
@@ -441,7 +450,11 @@ Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
 function intentSection(spec: EvaluationSpec): string {
   const intent = spec.intent.trim();
   if (spec.manifest && (!intent || intent === requestText(spec.manifest.intent))) return "";
-  return section("What the change is supposed to do", intent || "(not stated: infer it from the commits and the code)");
+  if (spec.manifest) return section("What the change is supposed to do", intent);
+  return section(
+    "What the change is supposed to do",
+    `No analysis was written for this change: nothing says what was asked or which choices were intended. Judge the changes against the base alone, inferring their aim from the commits and the code. A choice that looks wrong may have been intended: report it when it is a problem, and say in its detail that it may be intended.`,
+  );
 }
 
 /** A reviewer's prompt. `remarks` are the evaluation's: it gets those of its criteria it was asked about, and the disputes accepted on them. */

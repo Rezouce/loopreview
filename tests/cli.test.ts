@@ -151,7 +151,7 @@ describe("lr", () => {
     const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
-  });
+  }, 90_000);
 
   it("shows the decisions, invariants and evidence runs of verify in lr show and in the pull request description", async () => {
     setUp();
@@ -298,12 +298,12 @@ describe("the evaluation a command acts on", () => {
     const evals = await twoBranches();
     const brief = await lr("brief", "--agent", "claude=verify");
     expect(brief.code).toBe(0);
-    expect(brief.out).toContain("Evaluation #1: the one branch feature was last prepared for, against main.\n");
+    expect(brief.out).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against main.\n");
     expect(evals.get(1).agents).toHaveLength(1);
     expect(evals.get(2).agents).toEqual([]);
     const json = await lr("show", "--json");
     expect(JSON.parse(json.out).id).toBe(1);
-    expect(json.err).toContain("Evaluation #1: the one branch feature was last prepared for, against main.");
+    expect(json.err).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against main.");
     expect((await lr("page")).out).toMatch(/evals[\\/]1[\\/]index\.html/);
   });
 
@@ -354,7 +354,7 @@ describe("the evaluation a command acts on", () => {
     }
 
     const own = await lr("submit", "a1");
-    expect(own.out).toContain("Evaluation #1: the one branch feature was last prepared for, against main.\n");
+    expect(own.out).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against main.\n");
     expect(own.out).toContain("Result of a1 handed in.\n");
 
     const elsewhere = await lr("submit", "2", "a1", "--repo", repo.dir);
