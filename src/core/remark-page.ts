@@ -3,7 +3,7 @@
 // verdicts and the user's ruling. It holds that remark only, without the page's app, and links to
 // its neighbours and back by relative paths with no anchor: it works opened from a file:/// link.
 
-import { VERIFY, STATE_LABEL, headLabel, type Evaluation, type Extract, type Remark, type RemarkEvent } from "./model.ts";
+import { VERIFY, STATE_LABEL, type Evaluation, type Extract, type Remark, type RemarkEvent } from "./model.ts";
 import { locationText } from "./extracts.ts";
 import { waitingFor } from "./remarks.ts";
 import { badge, esc, lines, statusTag, topbar } from "./html.ts";
@@ -105,7 +105,7 @@ export function remarkPageHTML(r: Remark, ctx: RemarkPageContext): string {
   const where = r.criterion === VERIFY
     ? `<section class="card"><h2>Where</h2><p class="mut">On the request: the Analysis tab of the <a href="../index.html">review</a> shows the item and what verify saw.</p></section>`
     : extractsHTML("Where it was raised", r.locations, "No code: the remark is about the change as a whole.");
-  const title = `${r.number}. ${r.title} · #${e.id} ${headLabel(e.head)} · ${ctx.project} · LoopReview`;
+  const title = `${r.number}. ${r.title} · #${e.id} ${e.head} · ${ctx.project} · LoopReview`;
   return `<!doctype html>
 <html lang="en">
 <head>

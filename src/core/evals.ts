@@ -16,7 +16,6 @@ import {
   VERIFY,
   VERIFY_CRITERION,
   LrError,
-  isPullHead,
   RUNNERS,
   STATE_LABEL,
   type AgentResult,
@@ -48,6 +47,8 @@ export interface NewAgent {
   model?: string | null;
   effort?: string | null;
   criteria: CriterionId[];
+  /** Its reviewer may run the code of a fetched pull request, which it otherwise only reads: the user trusts it. */
+  run?: boolean;
 }
 
 export interface NewEvaluation {
@@ -63,14 +64,6 @@ export interface NewEvaluation {
   manifest?: unknown;
   /** The folder the manifest's relative paths start from. */
   manifestDir?: string;
-  /** The pull request the head was fetched for (lr analyze --pr): the branch it comes from takes its evaluation once checked out. */
-  pull?: PullOrigin;
-}
-
-/** A pull request lr fetched: its address, and the name of the branch it comes from. */
-export interface PullOrigin {
-  url: string;
-  branch: string;
 }
 
 /** A file attached to a manifest is refused above this size. */
@@ -337,19 +330,15 @@ export class Evals {
    * target and mark. lr marks a local branch in its git config the first time it prepares it; git
    * removes the mark with the branch, so a branch deleted and made again under the same name is
    * another branch, with its own evaluation; a branch renamed or copied is another too.
-   * A pull request lr fetched (see pull.ts) is claimed under its ref, which names its remote and
-   * number. None for any other head (a commit, a detached HEAD): each lr prepare of one starts its
-   * own evaluation.
+   * None for a head that is no local branch (a commit, a detached HEAD): each lr prepare of one
+   * starts its own evaluation.
    */
   private claimFile(head: string, base: string): string | null {
-    if (!this.lasting(head)) return null;
-    const token = isPullHead(head) ? "" : (g.branchMark(this.root, head) ?? "");
+    if (!g.revParse(this.root, `refs/heads/${head}`)) return null;
+    const token = g.branchMark(this.root, head) ?? "";
     const key = [FORMAT, head, g.targetName(this.root, base), token].join("\0");
     return join(this.branchesDir(), `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
   }
-
-  /** Whether a head is a local branch or a pull request lr fetched: its evaluation lasts as long as it does. */
-  private lasting = (head: string) => !!g.revParse(this.root, isPullHead(head) ? head : `refs/heads/${head}`);
 
   /** Where the claims of branches, and the evaluation each branch was last prepared for, are kept. */
   private branchesDir = () => join(this.common, "loopreview", "branches");
@@ -412,18 +401,52 @@ export class Evals {
    * without one gets a new one.
    */
   prepare(input: NewEvaluation): { evaluation: Evaluation; created: boolean; changed: boolean } {
+    if (input.manifest === undefined || input.manifest === null)
+      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
+    return this.write(input, this.checkManifest(input.manifest, input.manifestDir ?? this.root));
+  }
+
+  /**
+   * Adds lr review's passes to the branch's evaluation against a target: the one it has, with or
+   * without an analysis, else a new one without, written with its passes (checked first: a
+   * criterion it does not have leaves no evaluation behind), whose reviewers judge the code against
+   * the base alone. `replace` is setAgents's.
+   */
+  forReview(input: Omit<NewEvaluation, "manifest" | "manifestDir"> & { agents: NewAgent[] }, replace = false): { evaluation: Evaluation; created: boolean } & ReturnType<Evals["setAgents"]> {
+    const existing = this.ofBranch(input.head.trim(), input.base.trim());
+    const written = existing ? null : this.write(input, null);
+    if (written?.created) return { evaluation: written.evaluation, created: true, added: written.evaluation.agents.map((a) => a.id), dropped: [] };
+    // The branch's evaluation, or the one another command made first meanwhile.
+    const e = existing ?? written!.evaluation;
+    const passes = this.setAgents(e.id, input.agents, replace);
+    // Only once its pass is in: a refused review leaves the commands without a number on the evaluation they had.
+    this.noteLast(e.head, e.id);
+    return { evaluation: this.get(e.id), created: false, ...passes };
+  }
+
+  /** Whether each pass's reviewer must leave the code alone: on a fetched pull request, unless the user lets it run it. */
+  private access<T extends object>(head: string, agents: NewAgent[], chosen: T[]): (T & { readOnly?: true })[] {
+    const fetched = g.isPullRequestBranch(this.root, head);
+    return chosen.map((a, i) => (fetched && !agents[i]!.run ? { ...a, readOnly: true as const } : a));
+  }
+
+  /** Notes the evaluation a branch was last prepared or reviewed for: commands without a number take it. */
+  private noteLast(head: string, id: number): void {
+    mkdirSync(this.branchesDir(), { recursive: true });
+    writeJson(this.lastPreparedFile(head), { id });
+  }
+
+  /** Writes the branch's analysis, with the manifest checked or none (lr review on a branch never analysed). */
+  private write(input: NewEvaluation, manifest: { manifest: Manifest; sources: Map<string, Attachment> } | null): { evaluation: Evaluation; created: boolean; changed: boolean } {
     const base = input.base.trim();
     const head = input.head.trim();
     const { baseSha, headSha, tip } = this.commits(base, head);
     // Verify comes with every evaluation, before the criteria of the policy.
     const policy = typeof input.criteria === "function" ? input.criteria(tip) : (input.criteria ?? DEFAULT_CRITERIA);
     const criteria = [VERIFY_CRITERION, ...policy.filter((c) => c.id !== VERIFY)];
-    if (input.manifest === undefined || input.manifest === null)
-      throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
-    const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
-    const chosen = input.agents?.length ? validateAgents(input.agents, criteria) : [];
+    const chosen = input.agents?.length ? this.access(head, input.agents, validateAgents(input.agents, criteria)) : [];
     const now = new Date().toISOString();
-    const existing = this.ofBranch(head, base) ?? this.adoptPull(head, base);
+    const existing = this.ofBranch(head, base);
     const id = existing?.id ?? this.newId();
     // A new evaluation is written whole, then claimed: one an interrupted lr prepare leaves is never claimed, and stays hidden.
     // A local branch's new evaluation is claimed under the branch's mark, given now when it has none.
@@ -431,16 +454,18 @@ export class Evals {
     const claim = existing ? null : this.claimFile(head, base);
     const dir = this.evalDir(id);
     mkdirSync(join(dir, "agents"), { recursive: true });
-    if (!existing)
-      writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined, pull: input.pull } satisfies StoredBranch);
+    if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined } satisfies StoredBranch);
     this.diffOf({ id, baseSha, headSha });
-    const intent = input.intent?.trim() || requestText(manifest.manifest.intent);
+    const intent = input.intent?.trim() || (manifest ? requestText(manifest.manifest.intent) : "");
     // The same intent, criteria, manifest and files make the same analysis: the latest stays, and what its passes said still counts.
-    const given = fingerprint(intent, criteria, manifest.manifest, manifest.sources);
+    const given = fingerprint(intent, criteria, manifest?.manifest ?? null, manifest?.sources ?? new Map());
     const last = numbered(this.analysesDir(id)).at(-1);
     const changed = last === undefined || this.analysisOf(id, last)?.given !== given;
     const n = changed
-      ? addNumbered(this.analysesDir(id), () => ({ intent, updatedAt: now, criteria, manifest: this.storeManifest(id, manifest.manifest, manifest.sources), given }) satisfies StoredAnalysis)
+      ? addNumbered(
+          this.analysesDir(id),
+          () => ({ intent, updatedAt: now, criteria, manifest: manifest ? this.storeManifest(id, manifest.manifest, manifest.sources) : null, given }) satisfies StoredAnalysis,
+        )
       : last!;
     writeJson(join(dir, "commits.json"), { baseSha, headSha } satisfies StoredCommits);
     if (!existing && chosen.length) {
@@ -450,36 +475,12 @@ export class Evals {
     if (claim && !this.claim(claim, id)) {
       // Another lr prepare made the branch's evaluation first: this one is dropped, and that one updated.
       rmSync(dir, { recursive: true, force: true });
-      return this.prepare(input);
+      // Without a manifest, that one stays as it is: its analysis is not replaced by none.
+      const theirs = manifest ? null : this.ofBranch(head, base);
+      return theirs ? { evaluation: theirs, created: false, changed: false } : this.write(input, manifest);
     }
-    mkdirSync(this.branchesDir(), { recursive: true });
-    writeJson(this.lastPreparedFile(head), { id });
+    this.noteLast(head, id);
     return { evaluation: this.get(id), created: !existing, changed };
-  }
-
-  /**
-   * The evaluation of a pull request lr fetched, moved to its branch, checked out since without one
-   * of its own: the branch keeps the analysis, the passes, the remarks and the responses, under its
-   * mark, and lr's ref of the pull request goes. Its branch is the one the pull request comes from
-   * (its name) that has the commits it was fetched at; null when there is none.
-   */
-  private adoptPull(branch: string, base: string): Evaluation | null {
-    const branchRef = `refs/heads/${branch}`;
-    if (!g.revParse(this.root, branchRef)) return null;
-    for (const e of this.list()) {
-      const spec = readJson<StoredBranch>(join(this.evalDir(e.id), "spec.json"));
-      if (spec?.pull?.branch !== branch || !isPullHead(e.head) || this.ofBranch(e.head, e.base)?.id !== e.id) continue;
-      if (g.targetName(this.root, e.base) !== g.targetName(this.root, base) || !g.isAncestor(this.root, e.head, branchRef)) continue;
-      g.markBranch(this.root, branch);
-      const claim = this.claimFile(branch, base)!;
-      const fetchedClaim = this.claimFile(e.head, e.base)!;
-      if (!this.claim(claim, e.id)) return null;
-      writeJson(join(this.evalDir(e.id), "spec.json"), { ...spec, head: branch, claim: basename(claim) } satisfies StoredBranch);
-      rmSync(fetchedClaim, { force: true });
-      g.deleteRef(this.root, e.head);
-      return this.get(e.id);
-    }
-    return null;
   }
 
   /** The next free number: mkdir without recursive fails when another process took it, so the next one is taken. */
@@ -503,7 +504,7 @@ export class Evals {
    */
   private advance(id: number): Evaluation {
     const e = this.get(id);
-    if (!this.lasting(e.head)) return e;
+    if (!g.revParse(this.root, `refs/heads/${e.head}`)) return e;
     let now: { baseSha: string; headSha: string };
     try {
       now = this.commits(e.base, e.head);
@@ -591,7 +592,7 @@ lr help manifest gives the format, with an example.`);
    */
   setAgents(id: number, agents: NewAgent[], replace = false): { added: string[]; dropped: { id: string; criteria: CriterionId[] }[] } {
     const before = this.publishStored(this.advance(id));
-    const chosen = validateAgents(agents, before.criteria, before.agents.length);
+    const chosen = this.access(before.head, agents, validateAgents(agents, before.criteria, before.agents.length));
     const busy = before.agents.filter((a) => a.status === "waiting" && a.criteria.some((c) => chosen.some((x) => x.criteria.includes(c))));
     if (busy.length && !replace)
       throw new LrError(
@@ -872,7 +873,7 @@ lr help manifest gives the format, with an example.`);
 
   /**
    * Removes the reviewers' checkouts of evaluations that are gone or whose head is no local branch
-   * nor fetched pull request any more, but the one lr runs in (a reviewer runs lr submit from its checkout: a later owner
+   * any more, but the one lr runs in (a reviewer runs lr submit from its checkout: a later owner
    * command removes it), and one whose reviewer is still at work. Each slot's checkout lasts as long
    * as its branch.
    */
@@ -884,7 +885,7 @@ lr help manifest gives the format, with an example.`);
       const m = /^(\d+)-([a-z0-9+-]+)$/.exec(name);
       if (!m) continue;
       const e = this.find(Number(m[1]));
-      if (e && this.lasting(e.head)) continue;
+      if (e && g.revParse(this.root, `refs/heads/${e.head}`)) continue;
       if (this.atWork(dir)) continue;
       g.removeWorktree(this.root, dir);
     }
@@ -917,8 +918,6 @@ interface StoredBranch {
   createdBy: string;
   /** The claim file of a local branch's evaluation: it counts only while that claim names it. */
   claim?: string;
-  /** The pull request a fetched head stands for. */
-  pull?: PullOrigin;
 }
 
 /** The commits the evaluation is at: the latest lr prepare or a new pass saw. */
@@ -931,7 +930,7 @@ export type StoredAnalysis = Pick<EvaluationSpec, "intent" | "updatedAt" | "crit
 };
 
 /** What an analysis is made from: the intent, the criteria, the manifest as written and the content of its files. */
-function fingerprint(intent: string, criteria: Criterion[], m: Manifest, sources: Map<string, Attachment>): string {
+function fingerprint(intent: string, criteria: Criterion[], m: Manifest | null, sources: Map<string, Attachment>): string {
   const h = createHash("sha256").update(JSON.stringify([intent, criteria, m]));
   for (const [p, file] of [...sources].sort(([a], [b]) => a.localeCompare(b))) h.update(`\0${p}\0`).update(readAttachment(file));
   return h.digest("hex");

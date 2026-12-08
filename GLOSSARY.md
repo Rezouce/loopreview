@@ -9,8 +9,9 @@ with the code it is about.
 The living record of a branch compared to its base: one per branch and target branch, with a
 number (`#3`) local to the repository. It holds the owner's latest analysis (the manifest), every
 pass of the reviewers and every remark with its history, for as long as the branch lives (a
-branch made again under its name gets a new one). `lr analyze` or `lr prepare` creates it, and on
-the branch's next commits replaces its analysis when the manifest changed and keeps the rest. Until a reviewer runs, it
+branch made again under its name gets a new one). `lr analyze` (or `lr prepare`) creates it with an
+analysis, or `lr review` without one, and on the branch's next commits `lr analyze` replaces its
+analysis when the manifest changed and keeps the rest. Until a reviewer runs, it
 is **waiting for its agents**.
 _Avoid_: review, round
 
@@ -125,7 +126,8 @@ _Avoid_: round
 What `lr analyze` (or `lr prepare`) stores of the owner's manifest, checked, with the criteria the reviewers may
 score: an evaluation keeps each one, and a pass is judged against the one it was given. The page
 shows the latest on its **Analysis** tab: what was asked and how to see it is done, with verify's
-verdicts.
+verdicts. An evaluation `lr review` made has none until `lr prepare` writes one: its reviewers
+judge the changes against the base alone, and verify has nothing to judge.
 
 **Read-only check**:
 What the user asks for instead of a review when the owner must not touch the branch (one they

@@ -199,11 +199,6 @@ describe("the Analysis tab", () => {
     ],
   };
 
-  it("names a fetched pull request in the page's header by its number and remote, a branch by its name", () => {
-    expect(analysisHTML(page(null), new Map())).toContain('<h1><span class="br">f</span>');
-    expect(analysisHTML(page(null, { head: "refs/loopreview/pull/origin/12" }), new Map())).toContain('<h1><span class="br">pull request 12 of origin</span>');
-  });
-
   it("shows the intent, the acceptance criteria, the invariants, the decisions and the evidence in this order, not run before verify", () => {
     const html = analysisHTML(page(null), new Map());
     expect(html).toContain('<a href="#analysis" class="on" aria-current="page">Analysis</a>');
