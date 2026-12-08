@@ -3,6 +3,7 @@
 // commits, else a ref lr fetches it into.
 
 import { spawnSync } from "node:child_process";
+import type { Evals } from "./evals.ts";
 import * as g from "./git.ts";
 import { LrError, PULL_REFS } from "./model.ts";
 
@@ -62,7 +63,7 @@ export const ghLookUp =
 export const ghPull: LookUpPull = ghLookUp();
 
 /** gh's answer, checked: lr fetches and names refs from it. */
-export function readPull(text: string, ref: string): PullRequest {
+function readPull(text: string, ref: string): PullRequest {
   let pr: Partial<PullRequest>;
   try {
     pr = JSON.parse(text) as Partial<PullRequest>;
@@ -100,43 +101,34 @@ function remoteOf(root: string, url: string): string {
   return found;
 }
 
-/** Whether a is b or one of its ancestors; false when either is unknown here. */
-function isAncestor(root: string, a: string, b: string): boolean {
-  try {
-    g.git(root, ["merge-base", "--is-ancestor", a, b]);
-    return true;
-  } catch (e) {
-    if (e instanceof g.GitError) return false;
-    throw e;
-  }
-}
-
 /**
- * The head and base lr evaluates a pull request at, and the ref lr fetches it into when it has to.
- * The head is the local branch the pull request comes from, when that branch has its commits: the
- * branch's evaluation is the pull request's. A branch of this repository that lacks some of them
- * is refused: analyzed elsewhere, the pull request would get a second evaluation. Otherwise the
- * pull request is fetched from its remote into fetchedInto, with its base branch.
+ * The head and base lr evaluates a pull request at. The head is the local branch the pull request
+ * comes from, when that branch has its commits: the branch's evaluation is the pull request's.
+ * That branch is refused while it lacks some of them, when it is of this repository or already has
+ * an evaluation: analyzed elsewhere, the pull request would get a second one. Otherwise the pull
+ * request is fetched from its remote into a ref of lr, with its base branch, and no branch is made.
  */
-export function bringPull(root: string, pr: PullRequest): { head: string; base: string; fetchedInto: string } {
+export function bringPull(evals: Evals, pr: PullRequest): { head: string; base: string } {
+  const root = evals.root;
   const remote = remoteOf(root, pr.url);
-  const fetchedInto = `${PULL_REFS}${remote}/${pr.number}`;
+  const base = () => baseName(root, remote, pr);
   const branch = `refs/heads/${pr.headRefName}`;
   if (g.revParse(root, branch)) {
-    if (isAncestor(root, pr.headRefOid, branch)) return { head: pr.headRefName, base: baseName(root, remote, pr), fetchedInto };
-    // A fork's branch of the same name is likely another branch: the pull request is fetched.
-    if (!pr.isCrossRepository)
+    if (g.isAncestor(root, pr.headRefOid, branch)) return { head: pr.headRefName, base: base() };
+    // A fork's branch of the same name without an evaluation is likely another branch: the pull request is fetched.
+    if (!pr.isCrossRepository || evals.ofBranch(pr.headRefName, base()))
       throw new LrError(
         `Branch ${pr.headRefName} lacks commits of pull request ${pr.url} (its head is ${pr.headRefOid.slice(0, 10)}): bring it up to date (git pull) and run lr analyze again. lr does not move your branches.`,
       );
   }
+  const head = `${PULL_REFS}${remote}/${pr.number}`;
   try {
-    g.git(root, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, `+refs/pull/${pr.number}/head:${fetchedInto}`, `+refs/heads/${pr.baseRefName}:refs/remotes/${remote}/${pr.baseRefName}`]);
+    g.git(root, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", remote, `+refs/pull/${pr.number}/head:${head}`, `+refs/heads/${pr.baseRefName}:refs/remotes/${remote}/${pr.baseRefName}`]);
   } catch (e) {
     if (e instanceof g.GitError) throw new LrError(`Could not fetch pull request ${pr.url} from ${remote}: ${e.stderr || e.message}`);
     throw e;
   }
-  return { head: fetchedInto, base: baseName(root, remote, pr), fetchedInto };
+  return { head, base: base() };
 }
 
 /** The base branch: the local one when there is one (lr compares it with its upstream), else the remote's. */

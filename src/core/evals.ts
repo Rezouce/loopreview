@@ -63,6 +63,14 @@ export interface NewEvaluation {
   manifest?: unknown;
   /** The folder the manifest's relative paths start from. */
   manifestDir?: string;
+  /** The pull request the head was fetched for (lr analyze --pr): the branch it comes from takes its evaluation once checked out. */
+  pull?: PullOrigin;
+}
+
+/** A pull request lr fetched: its address, and the name of the branch it comes from. */
+export interface PullOrigin {
+  url: string;
+  branch: string;
 }
 
 /** A file attached to a manifest is refused above this size. */
@@ -415,7 +423,7 @@ export class Evals {
     const manifest = this.checkManifest(input.manifest, input.manifestDir ?? this.root);
     const chosen = input.agents?.length ? validateAgents(input.agents, criteria) : [];
     const now = new Date().toISOString();
-    const existing = this.ofBranch(head, base);
+    const existing = this.ofBranch(head, base) ?? this.adoptPull(head, base);
     const id = existing?.id ?? this.newId();
     // A new evaluation is written whole, then claimed: one an interrupted lr prepare leaves is never claimed, and stays hidden.
     // A local branch's new evaluation is claimed under the branch's mark, given now when it has none.
@@ -423,7 +431,8 @@ export class Evals {
     const claim = existing ? null : this.claimFile(head, base);
     const dir = this.evalDir(id);
     mkdirSync(join(dir, "agents"), { recursive: true });
-    if (!existing) writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined } satisfies StoredBranch);
+    if (!existing)
+      writeJson(join(dir, "spec.json"), { format: FORMAT, id, base, head, createdAt: now, createdBy: input.createdBy, claim: claim ? basename(claim) : undefined, pull: input.pull } satisfies StoredBranch);
     this.diffOf({ id, baseSha, headSha });
     const intent = input.intent?.trim() || requestText(manifest.manifest.intent);
     // The same intent, criteria, manifest and files make the same analysis: the latest stays, and what its passes said still counts.
@@ -449,20 +458,28 @@ export class Evals {
   }
 
   /**
-   * Moves a pull request's evaluation from the ref lr fetched it into to its local branch, checked
-   * out since: the branch keeps the analysis, the passes and the remarks. False when the pull
-   * request has no evaluation against this target, or the branch already has its own.
+   * The evaluation of a pull request lr fetched, moved to its branch, checked out since without one
+   * of its own: the branch keeps the analysis, the passes, the remarks and the responses, under its
+   * mark, and lr's ref of the pull request goes. Its branch is the one the pull request comes from
+   * (its name) that has the commits it was fetched at; null when there is none.
    */
-  adopt(fetched: string, branch: string, base: string): boolean {
-    const e = this.ofBranch(fetched, base);
-    if (!e || this.ofBranch(branch, base) || !g.revParse(this.root, `refs/heads/${branch}`)) return false;
-    g.markBranch(this.root, branch);
-    const claim = this.claimFile(branch, base)!;
-    if (!this.claim(claim, e.id)) return false;
-    const file = join(this.evalDir(e.id), "spec.json");
-    writeJson(file, { ...readJson<StoredBranch>(file)!, head: branch, claim: basename(claim) } satisfies StoredBranch);
-    rmSync(this.claimFile(fetched, base)!, { force: true });
-    return true;
+  private adoptPull(branch: string, base: string): Evaluation | null {
+    const branchRef = `refs/heads/${branch}`;
+    if (!g.revParse(this.root, branchRef)) return null;
+    for (const e of this.list()) {
+      const spec = readJson<StoredBranch>(join(this.evalDir(e.id), "spec.json"));
+      if (spec?.pull?.branch !== branch || !isPullHead(e.head) || this.ofBranch(e.head, e.base)?.id !== e.id) continue;
+      if (g.targetName(this.root, e.base) !== g.targetName(this.root, base) || !g.isAncestor(this.root, e.head, branchRef)) continue;
+      g.markBranch(this.root, branch);
+      const claim = this.claimFile(branch, base)!;
+      const fetchedClaim = this.claimFile(e.head, e.base)!;
+      if (!this.claim(claim, e.id)) return null;
+      writeJson(join(this.evalDir(e.id), "spec.json"), { ...spec, head: branch, claim: basename(claim) } satisfies StoredBranch);
+      rmSync(fetchedClaim, { force: true });
+      g.deleteRef(this.root, e.head);
+      return this.get(e.id);
+    }
+    return null;
   }
 
   /** The next free number: mkdir without recursive fails when another process took it, so the next one is taken. */
@@ -500,7 +517,7 @@ export class Evals {
     return this.get(id);
   }
 
-  private checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
+  checkManifest(raw: unknown, dir: string): { manifest: Manifest; sources: Map<string, Attachment> } {
     const { manifest, issues } = validateManifest(raw);
     if (!manifest) throw new LrError(`The manifest is not valid:
 ${formatIssues(issues)}
@@ -900,6 +917,8 @@ interface StoredBranch {
   createdBy: string;
   /** The claim file of a local branch's evaluation: it counts only while that claim names it. */
   claim?: string;
+  /** The pull request a fetched head stands for. */
+  pull?: PullOrigin;
 }
 
 /** The commits the evaluation is at: the latest lr prepare or a new pass saw. */

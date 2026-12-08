@@ -131,8 +131,10 @@ describe("lr analyze", () => {
     expect(branchNames()).toEqual(["feature", "main"]);
     const evals = new Evals(repo.dir);
     expect(evals.get(1).headSha).toBe(sha);
-    // The page names the pull request, not lr's ref.
+    // The page, lr show and lr list name the pull request, not lr's ref.
     expect(readFileSync(pagePath(r.out), "utf8")).toContain("<title>#1 pull request 7 of origin · ");
+    expect((await lr("show", "1", "--other-branch")).out).toContain("Evaluation #1: pull request 7 of origin → main at");
+    expect((await lr("list")).out).toContain("#1  pull request 7 of origin → main");
 
     // The pull request moves on: the next analysis fetches it again, in the same evaluation.
     const moved = pushCommit(sha, "src/c.ts", "export const c = 4;\n", "refs/pull/7/head");
@@ -162,6 +164,8 @@ describe("lr analyze", () => {
   it("takes the base from the remote when it has no local branch", async () => {
     setUp();
     repo.git("push", "-q", "origin", "main:release");
+    // Pushing made a tracking ref of the new branch: without it, as for a branch someone else made.
+    repo.git("update-ref", "-d", "refs/remotes/origin/release");
     const sha = pushCommit("main", "src/d.ts", "export const d = 1;\n", "refs/pull/11/head");
     forge.set(11, { number: 11, url: `${URL}/pull/11`, baseRefName: "release", headRefName: "d", headRefOid: sha, isCrossRepository: true });
     const r = JSON.parse((await lr("analyze", "--manifest", "manifest.json", "--pr", "11", "--json")).out);
@@ -200,6 +204,17 @@ describe("lr analyze", () => {
     expect(repo.git("rev-parse", "feature").trim()).toBe(local);
   });
 
+  it("refuses a fork contributor's branch that lacks commits of its pull request once it has an evaluation", async () => {
+    setUp();
+    await lr("analyze", "--manifest", "manifest.json");
+    const ahead = pushCommit("feature", "src/e.ts", "export const e = 1;\n", "refs/pull/8/head");
+    forge.set(8, { number: 8, url: `${URL}/pull/8`, baseRefName: "main", headRefName: "feature", headRefOid: ahead, isCrossRepository: true });
+    const r = await lr("analyze", "--manifest", "manifest.json", "--pr", "8");
+    expect(r.err).toContain("Branch feature lacks commits of pull request");
+    expect(new Evals(repo.dir).list().map((e) => e.id)).toEqual([1]);
+    expect(repo.git("for-each-ref", "refs/loopreview").trim()).toBe("");
+  });
+
   it("moves a fetched pull request's evaluation to its branch once it is checked out, with its remarks and responses", async () => {
     const sha = setUp();
     forge.set(7, { ...forge.get(7)!, isCrossRepository: false });
@@ -216,9 +231,43 @@ describe("lr analyze", () => {
     expect(evals.list().map((e) => e.id)).toEqual([1]);
     expect(evals.remarks(evals.get(1))).toEqual(before);
     expect(repo.git("for-each-ref", "refs/loopreview/pull").trim()).toBe("");
+    // The branch gets its mark: one deleted and made again under its name gets a new evaluation.
+    expect(repo.git("config", "--get", "branch.contrib.loopreview").trim()).toMatch(/^[0-9a-f-]{36}$/);
     // The branch's commands without an id now take it.
     repo.git("checkout", "-q", "contrib");
     expect((await lr("show")).out).toContain("Evaluation #1: contrib → main at");
+  });
+
+  it("moves a fetched pull request's evaluation to its branch whatever command analyzes the branch first", async () => {
+    const sha = setUp();
+    await lr("analyze", "--manifest", "manifest.json", "--pr", "7");
+    const evals = new Evals(repo.dir);
+    evals.setAgents(1, [{ runner: "claude", model: null, effort: null, criteria: ["bugs"] }]);
+    review(evals, 1);
+    const before = evals.remarks(evals.get(1));
+    // Checked out, then a commit of the owner's: the branch has the pull request's commits.
+    repo.git("checkout", "-q", "-b", "contrib", sha);
+    repo.write("src/c.ts", "export const c = 5;\n");
+    repo.git("commit", "-q", "-am", "Five");
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    const r = await lr("prepare", "--manifest", "manifest.json");
+    expect(r.out).toContain("Evaluation #1 updated");
+    expect(evals.get(1).head).toBe("contrib");
+    expect(evals.remarks(evals.get(1)).map((x) => x.number)).toEqual(before.map((x) => x.number));
+    expect(repo.git("for-each-ref", "refs/loopreview/pull").trim()).toBe("");
+  });
+
+  it("leaves a fetched pull request's evaluation to its branch alone: another name, or without its commits, takes nothing", async () => {
+    const other = setUp();
+    await lr("analyze", "--manifest", "manifest.json", "--pr", "7");
+    repo.git("checkout", "-q", "-b", "elsewhere", other);
+    expect((await lr("analyze", "--manifest", "manifest.json")).out).toContain("Analysis of elsewhere recorded: evaluation #2,");
+    repo.git("checkout", "-q", "-b", "contrib", "main");
+    repo.write("src/z.ts", "export const z = 1;\n");
+    repo.git("add", "src/z.ts");
+    repo.git("commit", "-q", "-m", "Z");
+    expect((await lr("analyze", "--manifest", "manifest.json")).out).toContain("Analysis of contrib recorded: evaluation #3,");
+    expect(new Evals(repo.dir).get(1).head).toBe("refs/loopreview/pull/origin/7");
   });
 
   it("refuses a pull request it cannot place", async () => {
@@ -228,6 +277,8 @@ describe("lr analyze", () => {
     expect((await lr("analyze", "--manifest", "manifest.json", "--pr", "7", "--base", "main")).err).toContain("leave out --head and --base");
     // The manifest is read before the forge is asked.
     expect((await lr("analyze", "--manifest", "nope.json", "--pr", "7")).err).toContain("Cannot read the manifest");
+    repo.write("bad.json", JSON.stringify({ ...MANIFEST, acceptance_criteria: [] }));
+    expect((await lr("analyze", "--manifest", "bad.json", "--pr", "7")).err).toContain("The manifest is not valid");
     expect(looked).toEqual([]);
     forge.set(9, { number: 9, url: "https://github.com/other/app/pull/9", baseRefName: "main", headRefName: "x", headRefOid: "0".repeat(40), isCrossRepository: true });
     expect((await lr("analyze", "--manifest", "manifest.json", "--pr", "9")).err).toContain("is of github.com/other/app, which no remote of this repository points at");
@@ -241,6 +292,8 @@ describe("lr analyze", () => {
 
   it("finds the pull request's remote in any spelling git takes, whatever its case", async () => {
     setUp("git@GitHub.com:Acme/App.git");
+    // gh gives the address in the repository's own case.
+    forge.set(7, { ...forge.get(7)!, url: "https://github.com/ACME/App/pull/7" });
     const r = await lr("analyze", "--manifest", "manifest.json", "--pr", "7", "--json");
     expect(JSON.parse(r.out)).toMatchObject({ head: "refs/loopreview/pull/origin/7" });
     const at = { host: "github.com", path: "acme/app" };
@@ -261,8 +314,12 @@ describe("lr analyze", () => {
     expect(() => missing("/repo", "7")).toThrow("with the GitHub CLI (gh), which could not run: spawn gh ENOENT. Install it and log in (gh auth login).");
     const refused = ghLookUp(() => ({ status: 1, stdout: "", stderr: "no pull requests found for branch \"x\"\n" }));
     expect(() => refused("/repo", "7")).toThrow('gh could not find pull request 7: no pull requests found for branch "x"');
-    const partial = ghLookUp(() => ({ status: 0, stdout: JSON.stringify({ ...answer, headRefOid: "" }), stderr: "" }));
-    expect(() => partial("/repo", "7")).toThrow("gh gave an incomplete pull request for 7");
+    // Each field lr fetches and names refs from is checked.
+    const wrong = { number: "7", url: "", baseRefName: "", headRefName: "", headRefOid: "", isCrossRepository: "no" };
+    for (const [field, bad] of Object.entries(wrong)) {
+      const partial = ghLookUp(() => ({ status: 0, stdout: JSON.stringify({ ...answer, [field]: bad }), stderr: "" }));
+      expect(() => partial("/repo", "7"), field).toThrow("gh gave an incomplete pull request for 7");
+    }
     const garbage = ghLookUp(() => ({ status: 0, stdout: "not json", stderr: "" }));
     expect(() => garbage("/repo", "7")).toThrow("gh gave no pull request for 7: not json");
   });

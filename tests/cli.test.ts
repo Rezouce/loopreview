@@ -31,6 +31,7 @@ const setUp = () => {
 };
 
 describe("lr", () => {
+  // The whole flow, end to end: about 10 s alone, over 30 s while every test file runs at once.
   it("prepares an evaluation, runs verify, then briefs the reviewers the user chose, takes their results and shows them", async () => {
     setUp();
     expect((await lr("prepare")).err).toContain("Pass --manifest");
@@ -151,7 +152,7 @@ describe("lr", () => {
     const md = (await lr("show", "1", "--pr")).out;
     expect(md).toBe("> Double f.\n\nCallers need twice the value.\n\n### Acceptance criteria\n\n- ✅ f of 2 gives 4\n");
     expect((await lr("show", "9")).code).toBe(1);
-  });
+  }, 60_000);
 
   it("shows the decisions, invariants and evidence runs of verify in lr show and in the pull request description", async () => {
     setUp();

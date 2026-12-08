@@ -96,6 +96,11 @@ export function revParse(cwd: string, ref: string): string | null {
   return out ? out.trim() : null;
 }
 
+/** Whether commit a is b or one of its ancestors; false when either is unknown here. */
+export function isAncestor(cwd: string, a: string, b: string): boolean {
+  return tryGit(cwd, ["merge-base", "--is-ancestor", a, b]) !== null;
+}
+
 export function mergeBase(cwd: string, a: string, b: string): string | null {
   return tryGit(cwd, ["merge-base", a, b])?.trim() || null;
 }

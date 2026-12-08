@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "../core/criteria.ts";
-import { Evals, type NewAgent } from "../core/evals.ts";
+import { Evals, type NewAgent, type PullOrigin } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
@@ -47,9 +47,8 @@ export const ANALYZE_USAGE = `  lr analyze --manifest FILE [--pr NUMBER|URL | --
                    current branch (GitHub, through gh). Its local branch when that branch has the
                    pull request's commits, refused while that branch lacks some of them (bring it
                    up to date first); without one, its head fetched into refs/loopreview/pull/,
-                   with no branch made. A pull request analyzed that way and checked out later keeps its
-                   evaluation on its branch. Other commands take it by its id, with --other-branch
-                   from another branch's checkout.
+                   with no branch made. Its branch, checked out later, takes its evaluation. Other
+                   commands take it by its id, with --other-branch from another branch's checkout.
         --base, --head, --intent, --worktree-criteria: as for lr prepare
         --json     the evaluation's id, head, base, head commit, pull request and page
 `;
@@ -219,13 +218,13 @@ interface ChangeValues {
 }
 
 /** The analysis of a branch, from a manifest read beforehand (readManifest). */
-function prepare(io: Io, evals: Evals, values: ChangeValues, manifest: ReturnType<typeof readManifest>): ReturnType<Evals["prepare"]> {
+function prepare(io: Io, evals: Evals, values: ChangeValues, manifest: ReturnType<typeof readManifest>, pull?: PullOrigin): ReturnType<Evals["prepare"]> {
   const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
   // The policy comes from the base commit the diff starts from, unless the user asks for the working tree's.
   const criteria = values["worktree-criteria"] ? loadCriteria(evals.root, home(io)).criteria : (tip: string) => loadCriteria(evals.root, home(io), tip, base).criteria;
-  return evals.prepare({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), ...manifest });
+  return evals.prepare({ base, head, intent: values.intent ?? "", criteria, createdBy: g.userName(evals.root), ...manifest, pull });
 }
 
 /** Writes the evaluation's page, and warns of the screenshots too large to embed in it. */
@@ -242,14 +241,13 @@ function analyze(io: Io, evals: Evals, values: ChangeValues & { pr?: string }): 
   if (values.pr !== undefined && (values.head !== undefined || values.base !== undefined)) throw new LrError("--pr takes the pull request's head and base: leave out --head and --base.");
   const ref = values.pr === undefined ? null : pullArg(values.pr);
   if (values.pr !== undefined && !ref) throw new LrError(`--pr takes a pull request's number or address (https://github.com/OWNER/REPO/pull/NUMBER), not "${values.pr}".`);
-  // A manifest that cannot be read stops lr before it looks up or fetches a pull request.
   const manifest = readManifest(io, values.manifest);
   if (!ref) return { result: prepare(io, evals, values, manifest), pull: null };
+  // A manifest that is not valid stops lr before it looks up or fetches a pull request.
+  evals.checkManifest(manifest.manifest, manifest.manifestDir);
   const pr = (io.pull ?? ghPull)(evals.root, ref);
-  const { head, base, fetchedInto } = bringPull(evals.root, pr);
-  // Fetched before its branch was checked out here: its evaluation moves to the branch, with its remarks.
-  if (head !== fetchedInto && evals.adopt(fetchedInto, head, base)) g.deleteRef(evals.root, fetchedInto);
-  return { result: prepare(io, evals, { ...values, head, base }, manifest), pull: pr.url };
+  const { head, base } = bringPull(evals, pr);
+  return { result: prepare(io, evals, { ...values, head, base }, manifest, { url: pr.url, branch: pr.headRefName }), pull: pr.url };
 }
 
 const page = (io: Io, evals: Evals, id: number) => writePage(evals, id, io.assets === undefined ? undefined : io.assets);
