@@ -504,6 +504,10 @@ function nextSteps(e: Evaluation, again: string): string {
   );
 }
 
+/** The options that name a pull request and a target again, for a command lr suggests: those given. */
+const targetOptions = (pr: string | number | null | undefined, base: string | undefined) =>
+  [pr !== undefined && pr !== null && `--pr ${pr}`, base !== undefined && `--base ${base}`].filter((x): x is string => !!x).join(" ");
+
 /**
  * How to run verify, as lr analyze, lr prepare and lr show print it: lr verify, on the current
  * branch or the pull request given (with the target given, if any); lr brief for another branch,
@@ -511,7 +515,8 @@ function nextSteps(e: Evaluation, again: string): string {
  */
 function verifyLines(again: string, given: { pull?: number | null; base?: string } = {}): string {
   if (given.pull || !again) {
-    const target = [given.pull && `--pr ${given.pull}`, given.pull && given.base !== undefined && `--base ${given.base}`].filter((x): x is string => !!x).join(" ");
+    // On the current branch, lr verify takes the target the branch was last evaluated against: this one.
+    const target = targetOptions(given.pull, given.pull ? given.base : undefined);
     return `  ${lrLine("verify", target)}   (one pass of verify, with the user's default agent; --agent RUNNER[:MODEL][@EFFORT] for the one they name)\n`;
   }
   return `  ${lrLine("brief", again, "--verify")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}   (the agent the user names)\n`;
@@ -870,8 +875,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
             throw new LrError("No default agent for verify. Ask the user which agent runs it, then lr verify --agent RUNNER[:MODEL][@EFFORT]; to keep it as their default: lr config verify RUNNER[:MODEL][@EFFORT].");
           return { ...parseAgent(`${spec}=${VERIFY}`), run: values.run };
         };
-        const target = [values.pr !== undefined && `--pr ${values.pr}`, values.base !== undefined && `--base ${values.base}`].filter((x): x is string => !!x).join(" ");
-        const passes = evals.forVerify({ head, base, agent, analyze: lrLine("analyze --manifest FILE", target) }, values.replace);
+        const passes = evals.forVerify({ head, base, agent, analyze: lrLine("analyze --manifest FILE", targetOptions(values.pr, values.base)) }, values.replace);
         const e = passes.evaluation;
         const added = e.agents.find((a) => passes.added.includes(a.id));
         const asked = evals.remarks(e).filter((r) => added?.asked.includes(r.number));

@@ -253,4 +253,19 @@ describe("lr verify", () => {
     expect(r.out).toContain("lr brief 1 --other-branch --verify");
     expect(r.out).not.toContain("lr verify");
   });
+
+  it("has lr show suggest lr verify while verify has not run on the current branch, and lr brief for another branch", async () => {
+    setUp();
+    await analyze();
+    const shown = await lr("show");
+    expect(shown.out).toContain("Verify: not run yet:\n  lr verify   (one pass of verify");
+    expect(shown.out).not.toContain("lr brief --verify");
+
+    // Another branch's evaluation, which lr verify does not reach from here: lr brief names it.
+    repo.git("branch", "other", "feature");
+    await lr("analyze", "--manifest", join(scratch, "manifest.json"), "--head", "other");
+    const other = await lr("show", "2", "--other-branch");
+    expect(other.out).toContain("lr brief 2 --other-branch --verify");
+    expect(other.out).not.toContain("lr verify");
+  });
 });
