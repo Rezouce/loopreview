@@ -165,7 +165,7 @@ Name no evaluation id in the commands that follow: `lr brief`, `lr respond`, `lr
 evaluations at the same time, so the next number is not yours to guess. A pull request that is not
 the user's is analysed on its own branch (`lr/pr-N`) while the user stays on theirs: there, use
 the commands `lr analyze --pr` prints, which give that evaluation's id with `--other-branch`
-(`lr brief <id> --other-branch --agent …`, `lr show <id> --other-branch --markdown`).
+(for evaluation #12: `lr brief 12 --other-branch --agent …`, `lr show 12 --other-branch --markdown`).
 
 Run again, `lr analyze` keeps the evaluation, its passes and its remarks, and takes your new
 manifest. Run it again after each commit you make in a loop, with the same target branch, when
