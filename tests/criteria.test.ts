@@ -99,7 +99,8 @@ describe("the criteria", () => {
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     expect((await lr("analyze", "--manifest", "manifest.json")).code).toBe(0);
     expect(await storedCriteria()).toEqual(["Documented"]);
-    expect((await lr("analyze", "--manifest", "manifest.json", "--worktree-criteria")).code).toBe(0);
+    // lr analyze prints the evaluation's criteria, not those lr criteria reads from the base.
+    expect((await lr("analyze", "--manifest", "manifest.json", "--worktree-criteria")).out).toContain("among this evaluation's:)\n      docs         Changed on the branch: Is the change documented where users look?\n");
     expect(await storedCriteria()).toEqual(["Changed on the branch"]);
     expect((await lr("criteria")).out).toContain("From main:.loopreview/criteria:");
   });

@@ -763,7 +763,8 @@ async function run(argv: string[], terminal: Io): Promise<number> {
             `Analysis of ${pull ? `pull request #${pull}` : e.head} ${done}: evaluation #${e.id}, ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)}.\nPage: ${path}\n      ${fileLink(path)}\n` +
               SEND_LINK +
               `\nVerify and the reviewers are separate calls, made only when the request asks for them:\n${verifyLines(again, { pull, base: values.base })}` +
-              `  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}   (a reviewer, on the criteria the user picks: lr criteria)\n`,
+              `  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}   (a reviewer, on the criteria the user picks among this evaluation's:)\n` +
+              e.criteria.filter((c) => c.id !== VERIFY).map((c) => `      ${c.id.padEnd(12)} ${c.name}: ${c.question}\n`).join(""),
           );
         return 0;
       }
