@@ -75,7 +75,9 @@ On a pull request that is not the user's, or a branch they say is not theirs:
   without it, the agents read the code and run none of it.
 
 On the user's own pull request, check out its branch (`gh pr checkout <n>`) and run the tools on
-it without `--pr`, so that fixes land on that branch. Push only when the user asks.
+it without `--pr`, so that fixes land on that branch, with `--base` set to the branch the pull
+request goes into (`gh pr view <n> --json baseRefName`): a stacked pull request is then judged
+against its parent, not the default branch. Push only when the user asks.
 
 ## 2. Analyze
 
