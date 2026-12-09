@@ -144,9 +144,15 @@ remark too, listed apart on the Review tab and not counted among the remarks to 
    They may change it later the same way (`lr config verify --unset` removes it).
 
 ```sh
-lr brief --verify                                # the user's default
-lr brief --agent RUNNER[:MODEL][@EFFORT]=verify  # the agent the user named
+lr verify                                        # the user's default
+lr verify --agent RUNNER[:MODEL][@EFFORT]        # the agent the user named
+lr verify --pr NUMBER|URL                        # on a pull request, once lr analyze --pr analysed it
 ```
+
+Each call is one pass: lr has no loop, you run as many as the request asks. It refuses a
+branch with no analysis: run `lr analyze` first. Its brief holds verify's earlier remarks
+with your answers to judge, and it does not run again the evidence that passed on the same
+commit with the same steps.
 
 Verify runs the evidence: launch it in a harness where it can install, build, start the
 app and drive a browser.
@@ -399,8 +405,8 @@ reason. Stop at the first of these:
 - a refused dispute waits for the user to settle it.
 
 **The end of a series of passes**: once a series stops, whether the user asked for one pass or to
-iterate, run verify once, after its reviewers, with its agent (step 3): `lr brief
---verify`, or `--agent …=verify`. It runs the evidence again after the fixes. Then show
+iterate, run verify once, after its reviewers, with its agent (step 3): `lr verify`, or
+`lr verify --agent …`. It runs the evidence again after the fixes. Then show
 the result (this step), its score in the verify column, and ask the user what to do next.
 Below 10, its own loop (step 3) takes over first, with verify alone, until the loop stops;
 then show the result. When the user then asks for another pass of the detailed review, run the

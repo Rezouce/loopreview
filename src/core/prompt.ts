@@ -87,8 +87,11 @@ function evidenceFiles(x: ManifestEvidence, at: (name: string) => string): strin
   return `\n  Its files (where How names the path on the left, use the copy on the right):\n${x.files.map((f, i) => `  - ${x.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
 }
 
+/** A file stored with the evaluation, by its name: the path an agent opens. */
+const storedFile = (filesDir: string, name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
+
 export function renderManifest(m: Manifest, filesDir: string): string {
-  const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
+  const at = (name: string) => storedFile(filesDir, name);
   const out: string[] = [];
   const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
   const sectionOrNone = (title: string, lines: string[], none: string) => out.push(`### ${title}\n\n${lines.length ? lines.join("\n") : none}`);
@@ -194,8 +197,12 @@ const section = (title: string, body: string) => (body ? `## ${title}\n\n${body}
 
 const DIFF_FLAGS = SAFE_DIFF_OPTIONS.join(" ");
 
-function introSection(spec: EvaluationSpec, agent: AgentSpec, checkout: string, opts: { runs?: boolean; reusedFrom?: string } = {}): string {
-  const { runs = false, reusedFrom } = opts;
+/**
+ * The opening of a prompt. `runs`: the agent is verify, which runs the owner's evidence; `nothingToRun`:
+ * verify with every evidence item carried from an earlier pass, which has nothing to install or build.
+ */
+function introSection(spec: EvaluationSpec, agent: AgentSpec, checkout: string, opts: { runs?: boolean; nothingToRun?: boolean; reusedFrom?: string } = {}): string {
+  const { runs = false, nothingToRun = false, reusedFrom } = opts;
   const base = agent.baseSha.slice(0, 10);
   return `You evaluate a code change for a code review.
 
@@ -212,7 +219,10 @@ ${
       ? `Do not run the branch's code: no install, no build, no test, no app${runs ? ", no evidence" : ""}. It comes from a pull request
 that may not be the user's, and its scripts could do anything on this machine. Read the code
 with git and the files only, and say so in your summary when a claim needs a run to be sure.`
-      : runs
+      : nothingToRun
+        ? `Every evidence item already passed in an earlier pass on this commit: run none of it, and
+install and build nothing. Judge from those runs and from the code.`
+        : runs
         ? `Running the owner's evidence is your job: install the dependencies, build, start the app
 and drive it as they say, in your checkout.`
         : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
@@ -220,7 +230,7 @@ when your criteria need it.`
   } Use no credentials or services you do not need,
 change nothing outside your checkout, and do not commit or push.
 ${
-    reusedFrom
+    reusedFrom && !nothingToRun
       ? `
 An earlier reviewer of this branch used your checkout, at ${reusedFrom.slice(0, 10)}: it is now at this
 commit, with what git ignores still there (installed dependencies, builds). Build again before you
@@ -410,19 +420,30 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
   const m = spec.manifest ?? null;
   const verify = spec.criteria.find((c) => c.id === VERIFY) ?? VERIFY_CRITERION;
   const items = m ? contextItems(m, { criteria: [VERIFY], defs: spec.criteria }).map((x) => x.item) : [];
-  const ids = m?.evidence.map((x) => x.id) ?? [];
+  const carried = agent.carried ?? [];
+  const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
   const mine = askedRemarks(remarks, agent);
   return [
-    introSection(spec, agent, checkout, { runs: true, reusedFrom: opts.reusedFrom }),
+    introSection(spec, agent, checkout, { runs: true, nothingToRun: carried.length > 0 && !ids.length, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
     openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you score below 10 that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}`),
     acceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted")),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
-    agent.readOnly
+    carried.length
+      ? section(
+          "The evidence that already passed",
+          `An earlier verify pass ran these on this same commit, with the same steps, and they passed. Do not run them again: lr adds their run to your result. Judge the items they prove with these runs.\n\n${carried
+            .map((c) => `- ${c.evidence}: ${c.output || "(no output)"}${c.media.length ? ` (screenshots: ${c.media.map((n) => storedFile(filesDir, n)).join(", ")})` : ""}`)
+            .join("\n")}`,
+        )
+      : "",
+    carried.length && !ids.length
+      ? ""
+      : agent.readOnly
       ? section(
           "The evidence",
-          "Run none of it: this pass reads a pull request's code only. Record each evidence item as `not_run`, its output saying the pull request's code is not run, and judge the rest from the code.",
+          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run, and judge the rest from the code.`,
         )
       : section(
       "How to run the evidence",
@@ -437,7 +458,7 @@ Follow the steps as written. When they leave something out, do what a reader wou
       `- \`summary\`: one entry, criterion ${VERIFY}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
 - \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${VERIFY} → ${item}`))}
 - \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
-- \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
+- \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.${carried.length ? " None for the evidence that already passed." : ""}
 - \`verdicts\`: ${verdictsAsk(mine)}
 Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
     ),

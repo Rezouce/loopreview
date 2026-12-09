@@ -13,7 +13,7 @@ describe("lr review", () => {
     setUp();
     expect((await lr("review")).err).toContain("Usage: lr review --criterion");
     expect((await lr("review", "--criterion", "bugs")).err).toContain("Name the reviewer's agent");
-    expect((await lr("review", "--criterion", "verify", "--agent", "claude")).err).toContain("lr brief --verify");
+    expect((await lr("review", "--criterion", "verify", "--agent", "claude")).err).toContain("verify judges the analysis: lr verify.");
     expect((await lr("review", "--criterion", "bugs", "--agent", "claude=bugs")).err).toContain("the criteria go in --criterion");
 
     const r = await lr("review", "--criterion", "bugs,regressions", "--agent", "claude:opus@high");
