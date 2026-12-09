@@ -1,6 +1,6 @@
 ---
 name: loopreview
-description: Get a branch evaluated by LoopReview. Write the manifest (the intent, the acceptance criteria, the invariants, the decisions and the evidence), prepare the branch's evaluation with lr prepare and send the user its page's link, run verify (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. Another pass only when the user asks: answer the open remarks with lr respond, run the reviewers again. For one named reviewer on a branch or pull request ("review les performances sur la PR 12"), run lr review alone. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Get a branch evaluated by LoopReview. Write the manifest (the intent, the acceptance criteria, the invariants, the decisions and the evidence), record the branch's analysis with lr analyze and send the user its page's link, run verify (on your own until it scores 10 in a review, once in an analysis), then ask which agents run the detailed review, launch them as subagents with the prompts lr brief writes, and show the result. Another pass only when the user asks: answer the open remarks with lr respond, run the reviewers again. For one named reviewer on a branch or pull request ("review les performances sur la PR 12"), run lr review alone. For the pull request, split a large branch (lr split). Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get the branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: get your branch evaluated
@@ -10,7 +10,7 @@ criteria cover the request, runs your evidence to see each criterion and invaria
 judges your decisions. Then, once the
 user says it is fine, agents report the problems they find on the criteria the user picks, each
 scored from 0 to 9, each with the code it is about, and the page lists them, each on its own
-page with that code: HTML files opened from the disk, with no server. You are the owner of the evaluation: you prepare it, the user chooses the agents,
+page with that code: HTML files opened from the disk, with no server. You are the owner of the evaluation: you analyse it, the user chooses the agents,
 you launch them and show the result.
 
 A branch has one evaluation per target branch, kept as long as the branch lives: your latest manifest, every pass
@@ -83,11 +83,11 @@ has not seen the code and reads the page in a minute:
 - `files`: a document that helps to judge (a spec, a log). A measure goes in evidence, with how it
   was measured; a constraint is an invariant; a trade-off is a decision; the rest is context.
 
-How to write a sentence the user understands (`lr prepare` refuses what breaks the first three):
+How to write a sentence the user understands (`lr analyze` refuses what breaks the first three):
 
 - One statement with a verb, not a heading and a list after a colon.
   Not "Short text: limits in the manifest, rules for reviewers",
-  but "`lr prepare` refuses a manifest title over 80 characters".
+  but "`lr analyze` refuses a manifest title over 80 characters".
 - Nothing the user cannot open: no file names, no finding ids, no evaluation numbers.
   The steps of an evidence item (`how`) may name files and commands.
 - Short: the `what` of a criterion, an invariant or a decision 100 characters, the intent's
@@ -102,22 +102,22 @@ Write only what is true: the agents check every item against the code, and a fal
 low. Paths in the manifest are relative to the manifest file, and may only point inside the
 repository or the manifest's folder.
 
-## 2. Prepare the evaluation and send its page's link
+## 2. Record the analysis and send its page's link
 
 ```sh
-lr prepare --manifest <file> [--base B] [--head H]
+lr analyze --manifest <file> [--base B] [--head H]
 ```
 
 Name no evaluation id in the commands that follow: `lr brief`, `lr respond`, `lr settle`,
-`lr show` and `lr page` take the evaluation of the current branch. Other sessions may prepare
+`lr show` and `lr page` take the evaluation of the current branch. Other sessions may start
 evaluations at the same time, so the next number is not yours to guess.
 
 The evaluation covers the branch's full diff from its merge base with the target branch through
-its current head. On the branch's next commits, run `lr prepare` again with the same target
+its current head. On the branch's next commits, run `lr analyze` again with the same target
 branch: it keeps the evaluation, its passes and its remarks, and takes your new manifest. Use the
 repository's default branch when the user has not specified a target.
 
-`lr prepare` checks the manifest and writes the evaluation page. The output gives the page's
+`lr analyze` checks the manifest and writes the evaluation page. The output gives the page's
 path and its `file:///` link. Before you ask anything, send the user that link, clickable, in
 its own message, with a short summary of the step. Do not display the page in your harness (an
 HTML preview): its navigation does not work there. `lr page --open` opens it in their
@@ -161,7 +161,7 @@ Launch it as step 5 says. **Verify iterates on its own until it scores 10**, wit
 for the user: while it scores below 10, run another pass (step 7) with verify alone and the
 same agent. Answer each of its open remarks: fix it in the code or in the manifest (a missing
 criterion or evidence, an undeclared departure), or dispute it with the evidence; commit,
-`lr respond`, `lr prepare`, and run verify again. After each pass, write the user one line,
+`lr respond`, `lr analyze`, and run verify again. After each pass, write the user one line,
 not a question: `#13 verify: 8/10, fixing: no evidence proves that an empty comment is
 refused`.
 
@@ -235,9 +235,9 @@ answer.
 Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendation.
 ```
 
-- The criteria are those `lr prepare` printed under "A reviewer evaluates the code", every one of them,
-  numbered from 1 in the `code` column only: they come from the user's criteria files
-  (`lr criteria` lists them again), so they may not be LoopReview's own. Write a `|` in any
+- The criteria are those `lr criteria` lists, every one of them,
+  numbered from 1 in the `code` column only: they come from the user's criteria files,
+  so they may not be LoopReview's own. Write a `|` in any
   cell, a name or a reason, as `\|`, so that it does not split the row. When two criteria have the same
   name, add each one's id in brackets (`Compatibility (compat-api)`).
 - `code` is your recommendation for the row, written as the user would answer it: the
@@ -263,7 +263,7 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   accessibility when the change touches nothing people see, Performance when no code runs on a
   hot path or large data. The size of the change shapes your recommendation, never whether a
   criterion is evaluated: a small change still has code to judge. When you are not sure, recommend an agent.
-- When `lr prepare` printed No new bugs (`bugs`) or No regressions (`regressions`), always
+- When `lr criteria` lists No new bugs (`bugs`) or No regressions (`regressions`), always
   recommend for them a dedicated agent at a high reasoning level, never `none`: every change, a
   skill's or a prompt's text included, can misbehave or break something, and finding it takes
   tracing what the change sets off. The user may still answer `none`.
@@ -448,7 +448,7 @@ of step 6 between passes: only the one-line progress, until the loop stops.
    dispute). It refuses the whole file when one answer names a remark that does not exist or is
    closed, disputes a refused dispute, or gives a fix no location, and says what to change. Add
    to the manifest the criteria, invariants, decisions and evidence the fixes call for.
-5. **Prepare the pass**: `lr prepare --manifest <file>`, same target branch. It keeps the
+5. **Update the analysis**: `lr analyze --manifest <file>`, same target branch. It keeps the
    evaluation, its passes and remarks, and takes your manifest: a changed one makes a new
    analysis, the same one keeps the analysis.
 6. Send the page's link, run the reviewers (steps 2 and 5), and show the result (step 6), or go

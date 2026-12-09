@@ -16,7 +16,7 @@ const agents = [
   { runner: "codex" as const, model: " o3 ", criteria: ["security" as const, "quality" as const] },
 ];
 
-const prepare = (evals: Evals, over: Partial<NewEvaluation> = {}) => evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST, ...over }).evaluation;
+const analyze = (evals: Evals, over: Partial<NewEvaluation> = {}) => evals.analyze({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST, ...over }).evaluation;
 
 /** Runs lr in the test repository, and gives its exit code and what it printed. */
 async function lr(...args: string[]): Promise<{ code: number; out: string }> {
@@ -39,14 +39,14 @@ describe("a branch's evaluation", () => {
   it("is one per branch: a new analysis or a new commit adds to it instead of starting another", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals, { intent: " Double f " });
+    const e = analyze(evals, { intent: " Double f " });
     expect(e).toMatchObject({ id: 1, intent: "Double f", baseSha: repo.git("rev-parse", "main").trim(), agents: [] });
     pass(evals, e.id, ["bugs"]);
     expect(stateOf(evals, e.id)).toEqual([[1, "new"]]);
 
     repo.write("src/c.ts", "export const c = 3;\n");
     const second = repo.commit("More");
-    const again = prepare(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, request: "Double f, again." } } });
+    const again = analyze(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, request: "Double f, again." } } });
     expect(again.id).toBe(e.id);
     expect(again.headSha).toBe(second);
     expect(again.manifest!.intent.request).toBe("Double f, again.");
@@ -60,20 +60,20 @@ describe("a branch's evaluation", () => {
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("src/o.ts", "export const o = 1;\n");
     repo.commit("Other");
-    expect(prepare(evals, { head: "other" }).id).toBe(2);
+    expect(analyze(evals, { head: "other" }).id).toBe(2);
     // A head that is no branch starts its own each time.
-    expect(prepare(evals, { head: second }).id).toBe(3);
-    expect(prepare(evals, { head: second }).id).toBe(4);
+    expect(analyze(evals, { head: second }).id).toBe(3);
+    expect(analyze(evals, { head: second }).id).toBe(4);
   });
 
   it("refuses unknown branches, empty changes, a missing manifest and bad agents", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const create = (over: object) => () => prepare(evals, over);
+    const create = (over: object) => () => analyze(evals, over);
     expect(create({ head: "nope" })).toThrow(/Unknown branch/);
     expect(create({ head: "main" })).toThrow(/no change/);
     expect(create({ manifest: undefined })).toThrow(/A manifest is required/);
-    const e = prepare(evals);
+    const e = analyze(evals);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", effort: "huge", criteria: ["bugs"] }])).toThrow(/Unknown reasoning level for claude: huge/);
     expect(() => evals.setAgents(e.id, [{ runner: "gpt" as "claude", criteria: ["bugs"] }])).toThrow(/runner/);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: [] }])).toThrow(/no criterion/);
@@ -87,7 +87,7 @@ describe("the passes", () => {
   it("run any criterion in any order, each on the branch's head, a criterion waiting only for its own pass at work", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     expect(() => evals.brief(e.id, () => "lr submit")).toThrow(/no agent yet/);
     // A reviewer of the code without verify first: lr sets no order.
     evals.setAgents(e.id, agents);
@@ -116,7 +116,7 @@ describe("the passes", () => {
   it("are accepted while remarks have no response, and re-check them", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     // No response to remark 1: the next pass of bugs is still taken, and says whether it holds.
     const prompt = pass(evals, e.id, ["bugs"], () => "holds");
@@ -134,7 +134,7 @@ describe("the passes", () => {
   it("change their own criteria's remarks only: another reviewer is not asked about them", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [fix(1)]);
     const prompt = pass(evals, e.id, ["security"], () => "not_fixed");
@@ -153,7 +153,7 @@ describe("the passes", () => {
   it("must give a verdict on each remark they were asked about, one its state allows", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [fix(1)]);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
@@ -175,7 +175,7 @@ describe("the owner's answers", () => {
   it("move each remark through the seven states, its history kept", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     // Five remarks of bugs, one per pass.
     for (let i = 0; i < 5; i++) pass(evals, e.id, ["bugs"], () => "holds");
     expect(stateOf(evals, e.id).map(([, s]) => s)).toEqual(["new", "new", "new", "new", "new"]);
@@ -197,7 +197,7 @@ describe("the owner's answers", () => {
   it("are refused for a remark that does not exist or is closed, and for a fix of the code with no location", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     expect(() => evals.respond(e.id, [fix(1)])).toThrow(/remark 1 does not exist: evaluation #1 has no remark/);
     pass(evals, e.id, ["bugs"]);
     expect(() => evals.respond(e.id, [fix(7)])).toThrow(/remark 7 does not exist: evaluation #1 has remarks 1 to 1/);
@@ -215,7 +215,7 @@ describe("the owner's answers", () => {
   it("read their locations at the branch's head, moving the evaluation there", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     repo.write("src/a.ts", "export const a = 3;\n\nexport function f(x: number) {\n  return x * 3;\n}\n");
     const head = repo.commit("Triple f");
@@ -229,7 +229,7 @@ describe("the user's ruling", () => {
   it("settles and answers the remarks of a branch already merged into its target", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [dispute(1)]);
     pass(evals, e.id, ["bugs"], () => "disagree", false);
@@ -244,7 +244,7 @@ describe("the user's ruling", () => {
   it("settles a dispute the reviewer refused, and only such a dispute", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     pass(evals, e.id, ["bugs"], () => "holds");
     expect(() => evals.settle(e.id, 1, true, "")).toThrow(/Remark 1 has no refused dispute to settle: it is new/);
@@ -277,31 +277,31 @@ describe("the user's ruling", () => {
 });
 
 describe("passes and commands at the same time", () => {
-  it("keep every pass when lr prepare writes a new analysis, and the next brief still adds passes", () => {
+  it("keep every pass when lr analyze writes a new analysis, and the next brief still adds passes", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
-    prepare(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Callers need it." } } });
+    analyze(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Callers need it." } } });
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
     expect(evals.get(e.id).agents.map((a) => [a.id, a.criteria, a.analysis])).toEqual([
       ["a1", ["bugs"], 1],
       ["a2", ["tests"], 2],
     ]);
-    // Each brief is a file of its own, created once: lr prepare and lr respond never rewrite one.
+    // Each brief is a file of its own, created once: lr analyze and lr respond never rewrite one.
     expect(readdirSync(join(evals.dir, String(e.id), "agents")).filter((f) => f.startsWith("brief-")).sort()).toEqual(["brief-0.json", "brief-1.json"]);
   });
 
   it("check a result against the analysis its pass was briefed with, and show verify's verdict on that analysis only", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
     const [r] = evals.brief(e.id, () => "lr submit");
     const prompt = readFileSync(r!.prompt, "utf8");
     // A new criterion arrives while verify is at work: its result answers the prompt it was given.
     const changed = { ...MANIFEST, acceptance_criteria: [...MANIFEST.acceptance_criteria, { id: "negative", what: "f of -1 gives -2" }], evidence: [{ ...MANIFEST.evidence[0]!, proves: ["doubles", "negative"] }] };
-    prepare(evals, { manifest: changed });
+    analyze(evals, { manifest: changed });
     evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(prompt, ["verify"])));
     const after = evals.get(e.id);
     expect(after.agents[0]).toMatchObject({ status: "done", analysis: 1 });
@@ -316,7 +316,7 @@ describe("passes and commands at the same time", () => {
   it("judge a remark as it stood when the pass was briefed: an answer given meanwhile waits for the next pass", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
     const [r] = evals.brief(e.id, () => "lr submit");
@@ -336,7 +336,7 @@ describe("passes and commands at the same time", () => {
   it("let the owner replace a pass that stopped without handing in, by a pass on the head", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
     const [stuck] = evals.brief(e.id, () => "lr submit");
     const prompt = readFileSync(stuck!.prompt, "utf8");
@@ -356,7 +356,7 @@ describe("passes and commands at the same time", () => {
   it("brief only the new passes when some are added while others are at work", async () => {
     repo = featureRepo();
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     expect((await lr("brief", "--agent", "claude=bugs")).out).toContain("a1  claude");
     const second = (await lr("brief", "--agent", "claude=tests")).out;
     expect(second).toContain("a2  claude");
@@ -368,7 +368,7 @@ describe("passes and commands at the same time", () => {
   it("record no answer of a batch when one of them points at lines that do not exist", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     pass(evals, e.id, ["bugs"], () => "holds");
     const missing = { ...FIX_AT, line_start: 900, line_end: 901 };
@@ -385,25 +385,25 @@ describe("the evaluation of a branch", () => {
   it("is found whatever the spelling of its target", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals, { base: "main" });
-    expect(prepare(evals, { base: "refs/heads/main" }).id).toBe(e.id);
+    const e = analyze(evals, { base: "main" });
+    expect(analyze(evals, { base: "refs/heads/main" }).id).toBe(e.id);
     repo.git("remote", "add", "origin", repo.dir);
     repo.git("update-ref", "refs/remotes/origin/main", repo.git("rev-parse", "main").trim());
-    expect(prepare(evals, { base: "origin/main" }).id).toBe(e.id);
+    expect(analyze(evals, { base: "origin/main" }).id).toBe(e.id);
     // A local branch named like a remote one is a target of its own.
     repo.git("branch", "origin/main", "main");
-    expect(prepare(evals, { base: "refs/heads/origin/main" }).id).not.toBe(e.id);
+    expect(analyze(evals, { base: "refs/heads/origin/main" }).id).not.toBe(e.id);
   });
 
   it("starts anew when the branch's stored one is of an older lr", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const spec = join(evals.dir, String(e.id), "spec.json");
     const { format: _, ...old } = JSON.parse(readFileSync(spec, "utf8"));
     writeFileSync(spec, JSON.stringify(old));
     expect(evals.find(e.id)).toBeNull();
-    expect(prepare(evals).id).toBe(e.id + 1);
+    expect(analyze(evals).id).toBe(e.id + 1);
   });
 });
 
@@ -413,7 +413,7 @@ describe("through lr", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     pass(evals, 1, ["bugs"]);
     pass(evals, 1, ["bugs"], () => "holds");
     evals.respond(1, [dispute(1), dispute(2)]);
@@ -458,13 +458,13 @@ describe("through lr", () => {
   it("reads a pass's locations at the commit it was briefed on, though the branch moved meanwhile", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
     const [r] = evals.brief(e.id, () => "lr submit");
     repo.write("src/a.ts", "// moved\n// down\nexport const a = 3;\n\nexport function f(x: number) {\n  return x * 3;\n}\n");
     const moved = repo.commit("Moved");
     // The evaluation moves to the new commit before the pass hands in: its code is still read at the pass's.
-    expect(prepare(evals).headSha).toBe(moved);
+    expect(analyze(evals).headSha).toBe(moved);
     evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
     const [remark] = evals.remarks(evals.get(e.id));
     expect(remark!.locations[0]).toMatchObject({ commit: e.headSha, lines: [{ n: 4, text: "  return x * 2;" }] });
@@ -473,7 +473,7 @@ describe("through lr", () => {
   it("moves a reviewer's checkout to the commit of its next pass, with that commit's files", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     const first = evals.reviewer(e.id, "a1").checkout;
     repo.write("src/a.ts", "export const a = 3;\n");
@@ -507,7 +507,7 @@ describe("the example of the issue, through lr", () => {
   it("ends with 5 remarks: 2 fixed and verified, 1 fix refused, 2 new, on the commits they were raised on", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const commitA = e.headSha;
     // Monday: the tests reviewer adds 3 remarks on commit A.
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
@@ -553,7 +553,7 @@ describe("rounds", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    const outs = [(await lr("help")).out, (await lr("help", "respond")).out, (await lr("prepare", "--manifest", "m.json")).out];
+    const outs = [(await lr("help")).out, (await lr("help", "respond")).out, (await lr("analyze", "--manifest", "m.json")).out];
     pass(evals, 1, ["bugs"]);
     evals.respond(1, [fix(1)]);
     pass(evals, 1, ["bugs"], () => "not_fixed");
@@ -571,7 +571,7 @@ describe("the reviewers", () => {
   it("each get a checkout of their head and a prompt, and their results are stored", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, agents);
     const { prompts, checkouts } = review(evals, e.id);
     expect(prompts).toHaveLength(2);
@@ -596,7 +596,7 @@ describe("the reviewers", () => {
   it("keep their checkout while the branch lives, and the one a reviewer submits from until the next lr command", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [agents[0]!]);
     const [r] = evals.brief(e.id, () => "lr submit");
     new Evals(r!.checkout).submit(e.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
@@ -614,7 +614,7 @@ describe("the reviewers", () => {
   it("refuse a result that is not JSON, or for an agent that does not exist", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [agents[0]!]);
     expect(() => evals.submit(e.id, "a1", "I found nothing.")).toThrow(/not valid: .*no JSON/);
     expect(() => evals.submit(e.id, "a9", "{}")).toThrow(/no agent a9/);
@@ -629,7 +629,7 @@ describe("the reviewers", () => {
       const fromLinked = new Evals(linked);
       expect(fromLinked.dir).toBe(new Evals(repo.dir).dir);
       expect(fromLinked.dir).toContain(join(".git", "loopreview", "evals"));
-      const e = prepare(fromLinked);
+      const e = analyze(fromLinked);
       expect(new Evals(repo.dir).get(e.id).head).toBe("feature");
     } finally {
       repo.git("worktree", "remove", "--force", linked);
@@ -641,7 +641,7 @@ describe("Verify", () => {
   it("shows its latest pass, its screenshots kept, and raises its items below 10 as remarks", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const run = (score: number) => {
       evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
       const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
@@ -670,7 +670,7 @@ describe("Evals.view", () => {
   it("keeps the files of the commit the evaluation is at, until a command moves it", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const before = evals.view(e.id).files;
     repo.write("src/c.ts", "export const c = 3;\n");
     repo.commit("More");
@@ -684,7 +684,7 @@ describe("commands that cross each other", () => {
   it("counts a stored result only once its remarks are published, and publishes it once when lr submit runs again", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     // lr stopped after storing the result, before publishing it.
     const dir = join(evals.dir, String(e.id));
@@ -711,7 +711,7 @@ describe("commands that cross each other", () => {
   it("stores an answer right after the events it was checked against, and replays none that a later event made wrong", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [fix(1)]);
     pass(evals, e.id, ["bugs"], () => "fixed", false);
@@ -725,82 +725,82 @@ describe("commands that cross each other", () => {
     expect(() => evals.respond(e.id, [fix(1)])).toThrow(/remark 1 is closed \(fixed and verified\)/);
   });
 
-  it("gives a branch one evaluation even when two lr prepare start it together", () => {
+  it("gives a branch one evaluation even when two lr analyze start it together", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const rival = new Evals(repo.dir);
-    // The rival lr prepare writes and claims its evaluation while this one is writing its own.
+    // The rival lr analyze writes and claims its evaluation while this one is writing its own.
     const claim = (evals as any).claim.bind(evals);
     (evals as any).claim = (file: string, id: number) => {
-      prepare(rival);
+      analyze(rival);
       return claim(file, id);
     };
-    const e = prepare(evals);
+    const e = analyze(evals);
     expect(evals.list().map((x) => x.id)).toEqual([e.id]);
     expect(rival.list().map((x) => x.id)).toEqual([e.id]);
   });
 
-  it("prepares a detached commit first in a repository, where no branch was prepared yet", () => {
+  it("analyses a detached commit first in a repository, where no branch was analysed yet", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     const sha = repo.git("rev-parse", "feature").trim();
-    expect(prepare(evals, { head: sha }).head).toBe(sha);
+    expect(analyze(evals, { head: sha }).head).toBe(sha);
     expect(evals.list()).toHaveLength(1);
   });
 
-  it("leaves no evaluation and no lock behind an lr prepare interrupted before its claim", () => {
+  it("leaves no evaluation and no lock behind an lr analyze interrupted before its claim", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     (evals as any).claim = () => {
       throw new Error("Interrupted");
     };
-    expect(() => prepare(evals)).toThrow(/Interrupted/);
+    expect(() => analyze(evals)).toThrow(/Interrupted/);
     const next = new Evals(repo.dir);
     expect(next.list()).toEqual([]);
     expect(next.forBranch("feature")).toBeNull();
-    const e = prepare(next);
+    const e = analyze(next);
     expect(next.list().map((x) => x.id)).toEqual([e.id]);
   });
 
   it("gives a branch made again under its name a new evaluation, which commands take, and keeps it through reflog expiry", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const first = prepare(evals);
+    const first = analyze(evals);
     pass(evals, first.id, ["bugs"]);
     // Git forgetting the branch's history keeps its evaluation.
     repo.git("reflog", "expire", "--expire=now", "--all");
-    expect(prepare(evals).id).toBe(first.id);
+    expect(analyze(evals).id).toBe(first.id);
     repo.git("checkout", "-q", "main");
     repo.git("branch", "-q", "-D", "feature");
     repo.git("checkout", "-q", "-b", "feature");
     repo.write("src/n.ts", "export const n = 1;\n");
     repo.commit("New work");
-    // Until it is prepared, the branch made again has no evaluation of its own.
+    // Until it is analysed, the branch made again has no evaluation of its own.
     expect(evals.forBranch("feature")).toBeNull();
-    const second = prepare(evals);
+    const second = analyze(evals);
     expect(second.id).not.toBe(first.id);
     expect(second.agents).toEqual([]);
     expect(evals.remarks(second)).toEqual([]);
     expect(evals.forBranch("feature")).toMatchObject({ evaluation: { id: second.id }, others: [] });
   });
 
-  it("keeps the analysis when lr prepare gets the same manifest, criteria and files, and verify's verdict with it", () => {
+  it("keeps the analysis when lr analyze gets the same manifest, criteria and files, and verify's verdict with it", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["verify"]);
-    expect(evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST }).changed).toBe(false);
+    expect(evals.analyze({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST }).changed).toBe(false);
     const same = evals.get(e.id);
     expect(same.analysis).toBe(1);
     expect(verifyRuns(latest(same)).size).toBe(1);
     expect(readdirSync(join(evals.dir, String(e.id), "analyses"))).toEqual(["1.json"]);
-    expect(evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Other." } } }).changed).toBe(true);
+    expect(evals.analyze({ base: "main", head: "feature", createdBy: "me", manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Other." } } }).changed).toBe(true);
   });
 
   it("counts verify only on the commits it ran on: a new commit shows it as not run, code scores stay", async () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["verify"]);
     pass(evals, e.id, ["bugs"]);
     repo.write("src/c.ts", "export const c = 3;\n");
@@ -818,9 +818,9 @@ describe("commands that cross each other", () => {
   it("keeps code scores when the analysis changes", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
-    prepare(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Other." } } });
+    analyze(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, why: "Other." } } });
     expect(overall(latest(evals.get(e.id))).bugs).toBe(2);
   });
 
@@ -831,8 +831,8 @@ describe("commands that cross each other", () => {
       writeFileSync(join(repo.dir, "out.txt"), content);
       return { ...MANIFEST, evidence: [{ ...MANIFEST.evidence[0]!, files: ["out.txt"] }] };
     };
-    const e = prepare(evals, { manifest: attach("first") });
-    prepare(evals, { manifest: attach("second") });
+    const e = analyze(evals, { manifest: attach("first") });
+    analyze(evals, { manifest: attach("second") });
     const files = join(evals.dir, String(e.id), "files");
     expect(readdirSync(files).sort()).toEqual(["out-2.txt", "out.txt"]);
     expect(readFileSync(join(files, "out.txt"), "utf8")).toBe("first");
@@ -842,7 +842,7 @@ describe("commands that cross each other", () => {
   it("refuses a verdict that keeps a code remark open without saying where it still is", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
     const [r] = evals.brief(e.id, () => "lr submit");
@@ -855,7 +855,7 @@ describe("commands that cross each other", () => {
   it("refuses answers with a bad number among good ones, or no kind, and records none of them", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     expect(() => evals.respond(e.id, [{ ...fix(1), remark: [1, 0] }])).toThrow(/must be a remark's number/);
     expect(() => evals.respond(e.id, [{ ...fix(1), status: null }])).toThrow(/status: is required/);
@@ -868,7 +868,7 @@ describe("commands that cross each other", () => {
     repo.write(".gitignore", "node_modules/\n");
     repo.commit("Ignore");
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     const checkout = evals.reviewer(e.id, "a1").checkout;
     writeFileSync(join(checkout, "left.txt"), "from the previous reviewer");
@@ -883,7 +883,7 @@ describe("commands that cross each other", () => {
   it("keeps a remark's page that a newer refresh wrote: a remark never goes away", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     writePage(evals, e.id, { js: "", css: "" });
     const newer = join(evals.dir, String(e.id), "findings", "2.html");
@@ -898,7 +898,7 @@ describe("lr settle and lr brief --replace", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     pass(evals, 1, ["bugs"]);
     evals.respond(1, [dispute(1)]);
     pass(evals, 1, ["bugs"], () => "disagree", false);
@@ -912,7 +912,7 @@ describe("lr settle and lr brief --replace", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     await lr("brief", "--agent", "claude=bugs,security");
     expect((await lr("brief", "--agent", "claude=bugs")).code).toBe(1);
     const out = (await lr("brief", "--agent", "claude=bugs", "--replace")).out;
@@ -929,7 +929,7 @@ describe("what a command reads while others write", () => {
   it("leaves a fix given while a pass works to the next pass, though the pass verifies the one before", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [fix(1)]);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
@@ -946,7 +946,7 @@ describe("what a command reads while others write", () => {
   it("numbers the remarks of a pass that handed in after the evaluation was read", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
     const before = evals.get(e.id);
@@ -961,15 +961,15 @@ describe("what a command reads while others write", () => {
     ]);
   });
 
-  it("takes, without a number, the evaluation lr prepare last wrote for the branch, and names the others", async () => {
+  it("takes, without a number, the evaluation lr analyze last wrote for the branch, and names the others", async () => {
     repo = featureRepo();
     repo.git("branch", "develop", "main");
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json", "--base", "develop");
-    await lr("prepare", "--manifest", "m.json", "--base", "main");
-    await lr("prepare", "--manifest", "m.json", "--base", "develop");
+    await lr("analyze", "--manifest", "m.json", "--base", "develop");
+    await lr("analyze", "--manifest", "m.json", "--base", "main");
+    await lr("analyze", "--manifest", "m.json", "--base", "develop");
     const shown = (await lr("show")).out;
-    expect(shown).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against develop. The branch has others: #2 (against main); give a number to use one.");
+    expect(shown).toContain("Evaluation #1: the one branch feature was last analysed or reviewed for, against develop. The branch has others: #2 (against main); give a number to use one.");
     expect(shown).toContain("Evaluation #1: feature → develop");
   });
 
@@ -977,7 +977,7 @@ describe("what a command reads while others write", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     evals.setAgents(1, [{ runner: "claude", criteria: ["verify"] }]);
     repo.write("src/c.ts", "export const c = 3;\n");
     repo.commit("More");

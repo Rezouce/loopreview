@@ -294,7 +294,7 @@ describe("an evaluation with a manifest", () => {
     repo.write("spec.txt", "The spec.");
     repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
-    const e = evals.prepare({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }, { runner: "claude", criteria: ["approach"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
     expect(e.intent).toBe("Double f, and keep negative numbers negative. (https://tracker.example/ABC-1)");
     expect(e.manifest!.media[0]!.after).toBe("shot.png");
     expect(e.manifest!.files[0]!.path).toBe("spec.txt");
@@ -349,7 +349,7 @@ describe("an evaluation with a manifest", () => {
       ...ONE,
       evidence: [{ proves: ["c1"], how: "node checks/check-prepare.mjs && node other/check-prepare.mjs", expect: "Both print ok", files: ["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"] }],
     };
-    const e = evals.prepare({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest, manifestDir: repo.dir }).evaluation;
     const v = e.manifest!.evidence[0]!;
     expect(v.files).toEqual(["check-prepare.mjs", "check-prepare-2.mjs", "Check-Prepare-3.mjs"]);
     expect(v.givenPaths).toEqual(["checks/check-prepare.mjs", "other/check-prepare.mjs", "more/Check-Prepare.mjs"]);
@@ -363,7 +363,7 @@ describe("an evaluation with a manifest", () => {
   it("takes the screenshots verify took in its checkout, and only those", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = evals.prepare({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir }).evaluation;
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
     const run = (media: string[], extra: object = {}) => JSON.stringify({ ...result, runs: [{ evidence: "e1", result: "pass", output: "", media, ...extra }] });
@@ -396,7 +396,7 @@ describe("an evaluation with a manifest", () => {
   ])("takes a run whose output holds a Windows path with its backslashes not escaped: %s", (written, read) => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = evals.prepare({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir }).evaluation;
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
     const text = JSON.stringify({ ...result, runs: [{ evidence: "e1", result: "pass", output: "@OUTPUT@", media: [] }] }, null, 2);
@@ -407,7 +407,7 @@ describe("an evaluation with a manifest", () => {
   it("says on which line the result's JSON breaks", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = evals.prepare({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: ONE, manifestDir: repo.dir }).evaluation;
     evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     expect(() => evals.submit(e.id, "a1", '{\n  "summary": [],\n  "parts": [1 2]\n}')).toThrow(/not valid: The JSON breaks at line 3, column 15: expected ',' or '\]'/);
   });
@@ -418,7 +418,7 @@ describe("an evaluation with a manifest", () => {
     repo.write("spec.txt", "The spec.");
     repo.write("run.sh", "echo run");
     const evals = new Evals(repo.dir);
-    const e = evals.prepare({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: full, manifestDir: repo.dir }).evaluation;
     const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
     const result = fakeResult(readFileSync(r!.prompt, "utf8"), ["verify"]);
     const twice = [...result.context, { ...result.context[0]!, score: 2 }];
@@ -437,7 +437,7 @@ describe("an evaluation with a manifest", () => {
   it("refuses a manifest that is not valid or points at a missing file, and creates nothing, pointing at the help", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const create = (manifest: unknown) => () => evals.prepare({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], createdBy: "me", manifest, manifestDir: repo.dir }).evaluation;
+    const create = (manifest: unknown) => () => evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["bugs"] }], createdBy: "me", manifest, manifestDir: repo.dir }).evaluation;
     expect(create({ ...ONE, decisions: [{}] })).toThrow(/decisions\[0\]\.what: is required.*\nlr help manifest gives the format, with an example\./s);
     expect(create({ ...ONE, invariants: [{ id: "i1", what: "It still starts" }] })).toThrow(/invariants\[0\]: "i1" is proved by no evidence/);
     expect(create({ ...ONE, files: [{ path: "nope.pdf" }] })).toThrow(/does not exist: nope.pdf/);

@@ -99,7 +99,7 @@ describe("lr review", () => {
   it("gives the reviewer the analysis when the branch has one, and keeps the evaluation", async () => {
     setUp();
     writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
+    expect((await lr("analyze", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
     const r = await lr("review", "--criterion", "bugs", "--agent", "codex@high");
     expect(r.err).toBe("");
     expect(r.out).toContain("Evaluation #1, feature → main: kept, with its passes and remarks, with its analysis: the reviewer reads the intent and the decisions.");
@@ -251,7 +251,7 @@ describe("lr review, what it reviews and how", () => {
     setUp();
     withRemote();
     writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
+    expect((await lr("analyze", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
     const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
     expect(r.err).toBe("");
     expect(r.out).toContain("Evaluation #1 of pull request #7 (branch feature), feature → main: kept, with its passes and remarks, with its analysis");
@@ -264,7 +264,7 @@ describe("lr review, what it reviews and how", () => {
     withRemote();
     repo.git("branch", "develop", "main");
     writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"), "--base", "develop")).code).toBe(0);
+    expect((await lr("analyze", "--manifest", join(scratch, "manifest.json"), "--base", "develop")).code).toBe(0);
     const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
     expect(r.out).toContain("Evaluation #2 of pull request #7 (branch lr/pr-7), lr/pr-7 → origin/main: new, without an analysis");
   });
@@ -313,7 +313,7 @@ describe("lr review, what it reviews and how", () => {
     repo.git("branch", "develop", "main");
     // A branch analysed against develop: a review without --base keeps that target and its analysis.
     writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"), "--base", "develop")).code).toBe(0);
+    expect((await lr("analyze", "--manifest", join(scratch, "manifest.json"), "--base", "develop")).code).toBe(0);
     const kept = await lr("review", "--criterion", "bugs", "--agent", "claude");
     expect(kept.out).toContain("Evaluation #1, feature → develop: kept, with its passes and remarks, with its analysis");
     // --base names another target: a new evaluation, against it.
@@ -337,13 +337,13 @@ describe("lr review, what it reviews and how", () => {
     expect(readPageData(html).view.evaluation.manifest).toBeNull();
   });
 
-  it("keeps the analysis of an lr prepare that claims the branch while it starts the evaluation, and adds its pass there", () => {
+  it("keeps the analysis of an lr analyze that claims the branch while it starts the evaluation, and adds its pass there", () => {
     setUp();
     const evals = new Evals(repo.dir);
     const rival = new Evals(repo.dir);
     const claim = (evals as any).claim.bind(evals);
     (evals as any).claim = (file: string, id: number) => {
-      rival.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
+      rival.analyze({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
       return claim(file, id);
     };
     const { evaluation: e, created } = evals.forReview({ base: "main", head: "feature", createdBy: "me", agents: [{ runner: "claude", criteria: ["bugs"] }] });

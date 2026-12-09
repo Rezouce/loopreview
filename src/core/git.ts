@@ -172,13 +172,13 @@ export const targetName = (cwd: string, base: string): string => localBranchOf(c
 /** The git config key of a local branch's mark: git removes it with the branch, and moves it when the branch is renamed. */
 const markKey = (branch: string) => `branch.${branch}.loopreview`;
 
-/** The mark lr gave a local branch the first time it prepared it; null for a branch it has not marked. */
+/** The mark lr gave a local branch the first time it evaluated it; null for a branch it has not marked. */
 export function branchMark(cwd: string, branch: string): string | null {
   return (tryGit(cwd, ["config", "--get-all", markKey(branch)]) ?? "").split(/\r?\n/).find(Boolean) ?? null;
 }
 
 /**
- * The branch's mark, given now when it has none. Of two lr prepare marking it at once, both add
+ * The branch's mark, given now when it has none. Of two lr commands marking it at once, both add
  * theirs and both take the first: one mark.
  */
 export function markBranch(cwd: string, branch: string): string {
