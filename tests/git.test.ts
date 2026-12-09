@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { diffBase, pickBase, resolveBase } from "../src/core/git.ts";
+import { branchMark, diffBase, git, gitBytes, keepingReads, markBranch, pickBase, resolveBase, revParse } from "../src/core/git.ts";
 import { makeRepo, type Repo } from "./helpers.ts";
 
 let repo: Repo;
@@ -59,5 +59,72 @@ describe("the base of the diff", () => {
     expect(resolveBase(repo.dir, "refs/tags/main")).toBe("refs/tags/main");
     expect(resolveBase(repo.dir, old)).toBe(old);
     expect(pickBase(repo.dir, resolveBase(repo.dir, "main"), head)).toEqual({ tip, sha: tip });
+  });
+});
+
+describe("the reads a command keeps", () => {
+  /** A repository whose main is at `one`; `two` is a commit main can be moved to behind lr's back. */
+  function twoCommits() {
+    repo = makeRepo();
+    repo.write("a.txt", "1\n");
+    const one = repo.commit("One");
+    repo.write("a.txt", "2\n");
+    const two = repo.commit("Two");
+    repo.git("reset", "-q", "--hard", one);
+    return { one, two };
+  }
+
+  it("answers a read asked again from what git answered, the moves of others unseen, and reads again outside", () => {
+    const { one, two } = twoCommits();
+    keepingReads(() => {
+      expect(revParse(repo.dir, "refs/heads/main")).toBe(one);
+      repo.git("update-ref", "refs/heads/main", two);
+      expect(revParse(repo.dir, "refs/heads/main")).toBe(one);
+    });
+    expect(revParse(repo.dir, "refs/heads/main")).toBe(two);
+  });
+
+  it("keeps a failed read as failed: a ref missing when first read stays missing", () => {
+    const { two } = twoCommits();
+    keepingReads(() => {
+      expect(revParse(repo.dir, "refs/heads/later")).toBe(null);
+      repo.git("update-ref", "refs/heads/later", two);
+      expect(revParse(repo.dir, "refs/heads/later")).toBe(null);
+    });
+    expect(revParse(repo.dir, "refs/heads/later")).toBe(two);
+  });
+
+  it("forgets every read once it runs a command that may write: lr sees its own writes", () => {
+    const { one, two } = twoCommits();
+    keepingReads(() => {
+      expect(revParse(repo.dir, "refs/heads/main")).toBe(one);
+      repo.git("update-ref", "refs/heads/main", two);
+      git(repo.dir, ["update-ref", "refs/heads/other", one]);
+      expect(revParse(repo.dir, "refs/heads/main")).toBe(two);
+      // A config read, then lr's own write of that key.
+      expect(branchMark(repo.dir, "main")).toBe(null);
+      const mark = markBranch(repo.dir, "main");
+      expect(branchMark(repo.dir, "main")).toBe(mark);
+    });
+  });
+
+  it("keeps no read made with an input or another environment, and forgets the others then", () => {
+    const { one, two } = twoCommits();
+    keepingReads(() => {
+      expect(revParse(repo.dir, "refs/heads/main")).toBe(one);
+      repo.git("update-ref", "refs/heads/main", two);
+      expect(gitBytes(repo.dir, ["rev-parse", "refs/heads/main"], { env: { GIT_TEST: "1" } }).toString().trim()).toBe(two);
+      expect(revParse(repo.dir, "refs/heads/main")).toBe(two);
+    });
+  });
+
+  it("is shared by a run inside another, and lasts through what the command awaits", async () => {
+    const { one, two } = twoCommits();
+    await keepingReads(async () => {
+      expect(revParse(repo.dir, "refs/heads/main")).toBe(one);
+      repo.git("update-ref", "refs/heads/main", two);
+      await new Promise((r) => setTimeout(r, 1));
+      expect(keepingReads(() => revParse(repo.dir, "refs/heads/main"))).toBe(one);
+    });
   });
 });

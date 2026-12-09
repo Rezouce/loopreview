@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -22,8 +23,78 @@ export interface GitOptions {
   env?: Record<string, string>;
 }
 
+/**
+ * The git commands that only read, whose answer a command can keep: a git process costs 20 to 30 ms
+ * on Windows, and one lr command reads the same refs and config dozens of times. Any other command
+ * may write (a ref, the config, a worktree), so it empties what was kept.
+ */
+function onlyReads(args: string[]): boolean {
+  const [cmd, ...rest] = args;
+  switch (cmd) {
+    case "rev-parse":
+    case "merge-base":
+    case "rev-list":
+    case "for-each-ref":
+    case "ls-tree":
+    case "cat-file":
+    case "log":
+    case "diff":
+    case "check-ref-format":
+      return true;
+    case "config":
+      return rest[0] === "--get" || rest[0] === "--get-all";
+    case "symbolic-ref":
+      // With a second name, symbolic-ref sets the ref.
+      return rest.filter((a) => !a.startsWith("-")).length === 1;
+    case "remote":
+      return rest.length === 0;
+    case "worktree":
+      return rest[0] === "list";
+    default:
+      return false;
+  }
+}
+
+/** What git answered to the reads of the current command, by folder and arguments: its output, or the error it ended with. */
+const kept = new AsyncLocalStorage<Map<string, Buffer | GitError>>();
+
+/**
+ * Runs `fn` keeping what git answers to its reads, so that a read asked again is not run again; a
+ * command that may write empties what was kept. `fn` sees the refs and the config as they were when
+ * it first read them, unless it writes: changes made meanwhile by others (the user, an agent,
+ * another lr) are not seen, so `fn` must be one short command, never one that waits for a change.
+ * Inside another such run, `fn` shares what it keeps.
+ */
+export function keepingReads<T>(fn: () => T): T {
+  return kept.getStore() ? fn() : kept.run(new Map(), fn);
+}
+
 /** Git's output as bytes, for a diff that must be written back exactly, whatever its files' encoding. */
 export function gitBytes(cwd: string, args: string[], options: GitOptions = {}): Buffer {
+  const reads = kept.getStore();
+  if (!reads) return runGit(cwd, args, options);
+  // A read under another index or with an input is not the repository's.
+  if (options.input !== undefined || options.env || !onlyReads(args)) {
+    reads.clear();
+    return runGit(cwd, args, options);
+  }
+  const key = `${cwd}\0${args.join("\0")}`;
+  let answer = reads.get(key);
+  if (!answer) {
+    try {
+      answer = runGit(cwd, args, options);
+    } catch (e) {
+      // Git could not start: nothing to keep.
+      if (!(e instanceof GitError) || e.status === null) throw e;
+      answer = e;
+    }
+    reads.set(key, answer);
+  }
+  if (answer instanceof GitError) throw answer;
+  return answer;
+}
+
+function runGit(cwd: string, args: string[], options: GitOptions): Buffer {
   const r = spawnSync("git", ["-c", "core.quotepath=off", ...args], {
     cwd,
     input: options.input,
@@ -228,7 +299,7 @@ export function defaultBase(cwd: string): string | null {
 }
 
 export function userName(cwd: string): string {
-  return tryGit(cwd, ["config", "user.name"])?.trim() || userInfo().username;
+  return tryGit(cwd, ["config", "--get", "user.name"])?.trim() || userInfo().username;
 }
 
 /**

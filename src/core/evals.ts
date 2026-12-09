@@ -954,6 +954,19 @@ lr help manifest gives the format, with an example.`);
   }
 }
 
+// Each command on evaluations keeps what git answers to its reads (g.keepingReads): it reads the
+// same refs and config many times over. A method that waits for a change must not be listed here.
+for (const name of ["view", "diffOf", "forBranch", "ofBranch", "analyze", "forReview", "forVerify", "openBranch", "setAgents", "brief", "submit", "respond", "settle", "sweep"] as const satisfies readonly (keyof Evals)[]) {
+  const method = Evals.prototype[name] as (...args: unknown[]) => unknown;
+  Object.defineProperty(Evals.prototype, name, {
+    writable: true,
+    configurable: true,
+    value(this: Evals, ...args: unknown[]) {
+      return g.keepingReads(() => method.apply(this, args));
+    },
+  });
+}
+
 const replaced = (agent: string) => `Agent ${agent} was replaced by a later pass: its result is no longer taken.`;
 const handedIn = (agent: string) => `Agent ${agent} already handed in its result.`;
 const noAnalysis = (head: string, analyze: string) =>

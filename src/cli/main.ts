@@ -726,7 +726,12 @@ function pullRequestTarget(io: Io, evals: Evals, pr: string, base: string | unde
   return own ? { head: own.head, base: own.base, number: ref.number } : { head, base: target, number: ref.number };
 }
 
-export async function main(argv: string[], terminal: Io): Promise<number> {
+/** Runs one lr command: it keeps what git answers to its reads (g.keepingReads), and sees the repository as it was when it first read it. */
+export function main(argv: string[], terminal: Io): Promise<number> {
+  return g.keepingReads(() => run(argv, terminal));
+}
+
+async function run(argv: string[], terminal: Io): Promise<number> {
   const io: Io = { ...terminal, out: (s) => terminal.out(printable(s)), err: (s) => terminal.err(printable(s)) };
   const [cmd = "help", ...rest] = argv;
   try {
