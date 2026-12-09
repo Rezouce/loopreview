@@ -28,7 +28,8 @@ export function makeRepo(): Repo {
   };
   const commit = (msg: string) => {
     git("add", "-A");
-    git("commit", "-q", "-m", msg);
+    // No background maintenance after each commit: one git process less each time.
+    git("-c", "maintenance.auto=false", "commit", "-q", "-m", msg);
     return git("rev-parse", "HEAD").trim();
   };
   return { dir, git, write, commit, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) };

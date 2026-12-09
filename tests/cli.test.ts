@@ -1,34 +1,12 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { criterionSummary, main, parseAgent, printable } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
-import { fakeResult, featureRepo, MANIFEST, review, type Repo } from "./helpers.ts";
-
-/** A stand-in for the built UI, inlined in the pages the tests write. */
-const ASSETS = { js: "/*app*/", css: "" };
-
-let repo: Repo;
-let home: string;
-afterEach(() => {
-  repo?.cleanup();
-  rmSync(home, { recursive: true, force: true });
-});
-
-async function lr(...argv: string[]) {
-  let out = "";
-  let err = "";
-  const opened: string[] = [];
-  const code = await main(argv, { cwd: repo.dir, env: {}, home, out: (s) => (out += s), err: (s) => (err += s), assets: ASSETS, open: (p) => opened.push(p) });
-  return { code, out, err, opened };
-}
-
-const setUp = () => {
-  repo = featureRepo();
-  home = mkdtempSync(join(tmpdir(), "lr-home-"));
-};
+import { fakeResult, MANIFEST, review } from "./helpers.ts";
+import { ASSETS, repo, home, lr, setUp } from "./cli-shared.ts";
 
 describe("lr", () => {
   // The whole flow, end to end: about 10 s alone, far more while every test file runs at once.
@@ -262,104 +240,5 @@ describe("the summary of a criterion", () => {
     const e = { agents: [agent("a1", "done", 7), agent("a2", "done", 3), agent("a3", "waiting", 1), agent("a4", "done", 0, ["security"])] } as never;
     expect(criterionSummary(e, "bugs")).toBe("a2 says 3.");
     expect(criterionSummary(e, "tests")).toBeUndefined();
-  });
-});
-
-describe("lr page", () => {
-  it("writes the page again, and opens it when asked", async () => {
-    setUp();
-    repo.write("manifest.json", JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "manifest.json");
-    const r = await lr("page", "1", "--open");
-    expect(r.code).toBe(0);
-    expect(r.out).toMatch(/index\.html\nfile:\/\/\//);
-    expect(r.opened).toHaveLength(1);
-    expect((await lr("page", "7")).err).toContain("not found");
-  });
-});
-
-describe("the evaluation a command acts on", () => {
-  /** #1 of feature, then #2 of another branch prepared from the same checkout, as another session would. */
-  async function twoBranches() {
-    setUp();
-    repo.write("manifest.json", JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", "manifest.json")).code).toBe(0);
-    repo.git("branch", "other", "main");
-    repo.git("checkout", "-q", "other");
-    repo.write("src/a.ts", "export const a = 3;\n");
-    repo.commit("Other change");
-    repo.git("checkout", "-q", "feature");
-    repo.write("manifest.json", JSON.stringify(MANIFEST));
-    const other = await lr("prepare", "--manifest", "manifest.json", "--head", "other");
-    expect(other.out).toContain("  lr brief 2 --other-branch --verify ");
-    return new Evals(repo.dir);
-  }
-
-  it("is the latest evaluation of the current branch when no id is given", async () => {
-    const evals = await twoBranches();
-    const brief = await lr("brief", "--agent", "claude=verify");
-    expect(brief.code).toBe(0);
-    expect(brief.out).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against main.\n");
-    expect(evals.get(1).agents).toHaveLength(1);
-    expect(evals.get(2).agents).toEqual([]);
-    const json = await lr("show", "--json");
-    expect(JSON.parse(json.out).id).toBe(1);
-    expect(json.err).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against main.");
-    expect((await lr("page")).out).toMatch(/evals[\\/]1[\\/]index\.html/);
-  });
-
-  it("refuses the id of another branch's evaluation, and changes nothing in it", async () => {
-    const evals = await twoBranches();
-    const refused = await lr("brief", "2", "--agent", "claude=verify");
-    expect(refused.code).toBe(1);
-    expect(refused.err).toContain("Evaluation #2 is of branch other, and this checkout is on feature, whose evaluation is #1");
-    expect(refused.err).toContain("--other-branch");
-    expect(evals.get(2).agents).toEqual([]);
-    expect(readdirSync(join(evals.dir, "2", "agents"))).toEqual([]);
-    expect(existsSync(join(evals.common, "loopreview", "worktrees"))).toBe(false);
-    for (const cmd of ["show", "page"]) expect((await lr(cmd, "2")).err).toContain("Evaluation #2 is of branch other");
-
-    repo.git("checkout", "-q", "main");
-    expect((await lr("show", "1")).err).toContain("this checkout is on main, which has no evaluation.");
-    expect((await lr("show")).err).toContain("No evaluation of branch main: run lr prepare");
-  });
-
-  it("takes another branch's evaluation with --other-branch, and any id from a detached checkout", async () => {
-    const evals = await twoBranches();
-    const brief = await lr("brief", "2", "--other-branch", "--agent", "claude=verify");
-    expect(brief.code).toBe(0);
-    const [a1] = evals.get(2).agents;
-    expect(a1).toMatchObject({ criteria: ["verify"] });
-    const r = evals.reviewer(2, a1!.id);
-    const prompt = readFileSync(r.prompt, "utf8");
-    expect(readFileSync(join(r.checkout, "src", "a.ts"), "utf8")).toContain("a = 3");
-    expect((await lr("show", "2", "--other-branch")).out).toContain("Evaluation #2: other → main");
-
-    // The reviewer hands in from its detached checkout, with the id its prompt names.
-    writeFileSync(r.result, JSON.stringify(fakeResult(prompt, ["verify"])));
-    let out = "";
-    const io = { env: {}, home, out: (s: string) => (out += s), err: (s: string) => (out += s), assets: ASSETS };
-    expect(await main(["submit", "2", a1!.id], { ...io, cwd: r.checkout })).toBe(0);
-    expect(out).toContain("Result of a1 handed in.\n");
-    expect(await main(["show"], { ...io, cwd: r.checkout })).toBe(1);
-    expect(out).toContain("No current branch (detached HEAD): name the evaluation.");
-  });
-
-  it("hands in with no id on the current branch, and with --repo from a checkout on any branch", async () => {
-    const evals = await twoBranches();
-    expect((await lr("brief", "--agent", "claude=verify")).code).toBe(0);
-    expect((await lr("brief", "2", "--other-branch", "--agent", "claude=verify")).code).toBe(0);
-    for (const id of [1, 2]) {
-      const r = evals.reviewer(id, "a1");
-      writeFileSync(r.result, JSON.stringify(fakeResult(readFileSync(r.prompt, "utf8"), ["verify"])));
-    }
-
-    const own = await lr("submit", "a1");
-    expect(own.out).toContain("Evaluation #1: the one branch feature was last prepared or reviewed for, against main.\n");
-    expect(own.out).toContain("Result of a1 handed in.\n");
-
-    const elsewhere = await lr("submit", "2", "a1", "--repo", repo.dir);
-    expect(elsewhere.code).toBe(0);
-    expect(elsewhere.out).toContain("Result of a1 handed in.\n");
   });
 });
