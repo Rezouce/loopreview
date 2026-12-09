@@ -1,71 +1,12 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { main } from "../src/cli/main.ts";
+import { describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { parsePullRequest } from "../src/core/chunks.ts";
 import { pullRequestRemote } from "../src/core/git.ts";
 import { readPageData } from "../src/core/page.ts";
-import { fakeResult, featureRepo, FIX_AT, MANIFEST, stateIn, verdictsAsked, type Repo } from "./helpers.ts";
-
-const ASSETS = { js: "/*app*/", css: "" };
-
-let repo: Repo;
-let home: string;
-let scratch: string;
-afterEach(() => {
-  repo?.cleanup();
-  for (const dir of [home, scratch]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-});
-
-const setUp = () => {
-  repo = featureRepo();
-  home = mkdtempSync(join(tmpdir(), "lr-home-"));
-  scratch = mkdtempSync(join(tmpdir(), "lr-scratch-"));
-};
-
-/** The pull requests lr review asked gh about: gh is not called in tests, all are in acme/api and go into main. */
-let basesAsked: string[] = [];
-
-async function lr(...argv: string[]) {
-  let out = "";
-  let err = "";
-  const pullRequest = (_root: string, pr: string) => {
-    basesAsked.push(pr);
-    return { base: "main", url: `https://github.com/acme/api/pull/${/\d+$/.exec(pr)![0]}` };
-  };
-  const code = await main(argv, { cwd: repo.dir, env: {}, home, out: (s) => (out += s), err: (s) => (err += s), assets: ASSETS, pullRequest });
-  return { code, out, err };
-}
-
-const promptOf = (out: string) => readFileSync(/Read (.+?) and do what it says\./.exec(out)![1]!, "utf8");
-
-/** Hands in a result with lr submit, as the reviewer does from its checkout. */
-async function submit(id: number, agent: string, result: unknown) {
-  const file = join(scratch, `${agent}.json`);
-  writeFileSync(file, JSON.stringify(result));
-  const r = await lr("submit", String(id), agent, file, "--other-branch");
-  expect(r.err).toBe("");
-  return r;
-}
-
-/** A security reviewer that finds the `eval` of the input. */
-const securityResult = (prompt: string) => ({
-  ...fakeResult(prompt, ["security"]),
-  summary: [{ criterion: "security", score: 3, summary: "Any input runs as code." }],
-  findings: [
-    {
-      criterion: "security",
-      score: 3,
-      title: "The input runs as code",
-      detail: "Whatever the user passes is evaluated.",
-      fix: "Parse the number instead.",
-      locations: [{ path: "src/b.ts", line_start: 1, line_end: 1, side: "head", role: "problem", note: "The evaluation of the input." }],
-    },
-  ],
-});
+import { fakeResult, FIX_AT, MANIFEST, stateIn, verdictsAsked } from "./helpers.ts";
+import { repo, scratch, setUp, basesAsked, lr, promptOf, submit, securityResult, withRemote, setBasesAsked } from "./review-shared.ts";
 
 describe("lr review", () => {
   it("briefs one reviewer without an analysis: the changes against the base alone", async () => {
@@ -159,7 +100,7 @@ describe("lr review", () => {
     setUp();
     withRemote();
     repo.git("checkout", "-q", "main");
-    basesAsked = [];
+    setBasesAsked([]);
 
     expect((await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "seven")).err).toContain("--pr takes a GitHub pull request: its number or its link");
     expect((await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "https://gitlab.com/acme/api/-/merge_requests/7")).err).toContain("GitLab merge requests are not supported yet.");
@@ -185,173 +126,13 @@ describe("lr review", () => {
     expect(stateIn(promptOf(byUrl.out), 1)).toBe("new");
 
     // With --base, a link needs no gh; a bare number still asks it for its repository.
-    basesAsked = [];
+    setBasesAsked([]);
     expect((await lr("review", "--criterion", "security", "--agent", "claude", "--pr", "https://github.com/acme/api/pull/7", "--base", "main")).code).toBe(0);
     expect(basesAsked).toEqual([]);
     expect((await lr("review", "--criterion", "regressions", "--agent", "claude", "--pr", "7", "--base", "main")).code).toBe(0);
     expect(basesAsked).toEqual(["7"]);
     // A URL of another repository names no remote.
     expect((await lr("review", "--criterion", "tests", "--agent", "claude", "--pr", "https://github.com/other/repo/pull/7")).err).toContain("No remote of this repository is other/repo");
-  });
-});
-
-/** A bare remote at …/acme/api.git with main, and the feature branch as pull request 7. */
-function withRemote(): void {
-  const remote = join(scratch, "acme", "api.git");
-  mkdirSync(remote, { recursive: true });
-  execFileSync("git", ["init", "-q", "--bare", remote]);
-  repo.git("remote", "add", "origin", remote);
-  repo.git("push", "-q", "origin", "main", "feature:refs/pull/7/head");
-}
-
-describe("lr review, what it reviews and how", () => {
-  it("lets the reviewer of a fetched pull request read its code only, unless --run", async () => {
-    setUp();
-    withRemote();
-    repo.git("checkout", "-q", "main");
-    const fetched = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
-    expect(fetched.out).toContain("The reviewer reads the pull request's code and runs none of it (--run lets it).");
-    expect(promptOf(fetched.out)).toContain("Do not run the branch's code: no install, no build, no test, no app.");
-    expect(new Evals(repo.dir).get(1).agents[0]!.readOnly).toBe(true);
-    const run = await lr("review", "--criterion", "tests", "--agent", "claude", "--pr", "7", "--run");
-    expect(run.out).not.toContain("runs none of it");
-    expect(promptOf(run.out)).toContain("You may run the branch's code in your checkout");
-    // The pull request again, unchanged: its branch is no branch of the user's, and stays read-only.
-    await submit(1, "a1", fakeResult(promptOf(fetched.out), ["bugs"]));
-    expect(promptOf((await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7")).out)).toContain("Do not run the branch's code");
-    // So does a pass lr brief adds on its evaluation.
-    const briefed = await lr("brief", "1", "--other-branch", "--agent", "claude=security");
-    expect(promptOf(briefed.out)).toContain("Do not run the branch's code");
-    // On the user's own branch, the reviewer may run the code.
-    repo.git("checkout", "-q", "feature");
-    expect(promptOf((await lr("review", "--criterion", "bugs", "--agent", "claude")).out)).toContain("You may run the branch's code in your checkout");
-  });
-
-  it("fetches another pull request at the same commit into its own branch, read-only", async () => {
-    setUp();
-    withRemote();
-    repo.git("push", "-q", "origin", "feature:refs/pull/8/head");
-    repo.git("checkout", "-q", "main");
-    expect((await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7")).code).toBe(0);
-    const eight = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "8");
-    expect(eight.out).toContain("Evaluation #2 of pull request #8 (branch lr/pr-8), lr/pr-8 → origin/main: new");
-    expect(promptOf(eight.out)).toContain("Do not run the branch's code");
-  });
-
-  it("refuses to fetch a pull request into its branch while a checkout has it, and says what to do", async () => {
-    setUp();
-    withRemote();
-    repo.git("checkout", "-q", "main");
-    expect((await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7")).code).toBe(0);
-    repo.git("checkout", "-q", "lr/pr-7");
-    expect((await lr("review", "--criterion", "tests", "--agent", "claude", "--pr", "7")).err).toContain("lr/pr-7 is checked out: switch that checkout to another branch");
-  });
-
-  it("reviews the user's own branch with its analysis when it is at the pull request's commit", async () => {
-    setUp();
-    withRemote();
-    writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
-    const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
-    expect(r.err).toBe("");
-    expect(r.out).toContain("Evaluation #1 of pull request #7 (branch feature), feature → main: kept, with its passes and remarks, with its analysis");
-    expect(r.out).not.toContain("runs none of it");
-    expect(new Evals(repo.dir).list()).toHaveLength(1);
-  });
-
-  it("fetches the pull request when the user's branch at its commit is evaluated against another target", async () => {
-    setUp();
-    withRemote();
-    repo.git("branch", "develop", "main");
-    writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"), "--base", "develop")).code).toBe(0);
-    const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
-    expect(r.out).toContain("Evaluation #2 of pull request #7 (branch lr/pr-7), lr/pr-7 → origin/main: new, without an analysis");
-  });
-
-  it("fetches the target --base names for a pull request, when it exists only on the remote", async () => {
-    setUp();
-    withRemote();
-    repo.git("push", "-q", "origin", "main:develop");
-    repo.git("checkout", "-q", "main");
-    expect(repo.git("branch", "--list", "develop").trim()).toBe("");
-    basesAsked = [];
-    const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7", "--base", "develop");
-    expect(r.err).toBe("");
-    expect(r.out).toContain("lr/pr-7 → origin/develop");
-    expect(basesAsked).toEqual(["7"]);
-    // Without --base and without gh, lr asks for it.
-    let err = "";
-    const noGh = await main(["review", "--criterion", "tests", "--agent", "claude", "--pr", "7"], { cwd: repo.dir, env: {}, home, out: () => {}, err: (s) => (err += s), assets: ASSETS });
-    expect(noGh).toBe(1);
-    expect(err).toContain("Pass --base: the branch pull request 7 goes into.");
-    // With --base, a gh that cannot answer leaves a bare number to origin.
-    const failing = () => {
-      throw new Error("gh could not tell.");
-    };
-    expect(await main(["review", "--criterion", "tests", "--agent", "claude", "--pr", "7", "--base", "main"], { cwd: repo.dir, env: {}, home, out: () => {}, err: () => {}, assets: ASSETS, pullRequest: failing })).toBe(0);
-  });
-
-  it("fetches a bare pull request number from the repository gh names, not origin, in a fork's clone", async () => {
-    setUp();
-    withRemote();
-    repo.git("remote", "rename", "origin", "upstream");
-    const fork = join(scratch, "me", "api.git");
-    mkdirSync(fork, { recursive: true });
-    execFileSync("git", ["init", "-q", "--bare", fork]);
-    repo.git("remote", "add", "origin", fork);
-    repo.git("push", "-q", "origin", "main");
-    repo.git("checkout", "-q", "main");
-    const r = await lr("review", "--criterion", "bugs", "--agent", "claude", "--pr", "7");
-    expect(r.err).toBe("");
-    expect(r.out).toContain("Evaluation #1 of pull request #7 (branch lr/pr-7), lr/pr-7 → upstream/main: new");
-    expect(new Evals(repo.dir).get(1).headSha).toBe(repo.git("rev-parse", "feature").trim());
-  });
-
-  it("reviews the current branch against --base, else the target it was last evaluated against", async () => {
-    setUp();
-    repo.git("branch", "develop", "main");
-    // A branch analysed against develop: a review without --base keeps that target and its analysis.
-    writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"), "--base", "develop")).code).toBe(0);
-    const kept = await lr("review", "--criterion", "bugs", "--agent", "claude");
-    expect(kept.out).toContain("Evaluation #1, feature → develop: kept, with its passes and remarks, with its analysis");
-    // --base names another target: a new evaluation, against it.
-    const other = await lr("review", "--criterion", "bugs", "--agent", "claude", "--base", "main");
-    expect(other.out).toContain("Evaluation #2, feature → main: new, without an analysis");
-    expect(new Evals(repo.dir).get(2).base).toBe("main");
-    // A review refused on #1 leaves the commands without a number on #2.
-    expect((await lr("review", "--criterion", "perf", "--agent", "claude", "--base", "develop")).err).toContain("Unknown criterion: perf.");
-    expect((await lr("show")).out).toContain("feature → main");
-  });
-
-  it("leaves no evaluation behind a criterion the branch does not have, and says verify has nothing to judge", async () => {
-    setUp();
-    expect((await lr("review", "--criterion", "perf", "--agent", "claude")).err).toContain("Unknown criterion: perf.");
-    expect(new Evals(repo.dir).list()).toEqual([]);
-    expect((await lr("review", "--criterion", "bugs", "--agent", "claude")).code).toBe(0);
-    const shown = (await lr("show")).out;
-    expect(shown).toContain("Verify: no analysis to verify: lr analyze writes one.");
-    expect(shown).not.toContain("lr verify");
-    const html = readFileSync(new Evals(repo.dir).pageFile(1), "utf8");
-    expect(readPageData(html).view.evaluation.manifest).toBeNull();
-  });
-
-  it("keeps the analysis of an lr prepare that claims the branch while it starts the evaluation, and adds its pass there", () => {
-    setUp();
-    const evals = new Evals(repo.dir);
-    const rival = new Evals(repo.dir);
-    const claim = (evals as any).claim.bind(evals);
-    (evals as any).claim = (file: string, id: number) => {
-      rival.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST });
-      return claim(file, id);
-    };
-    const { evaluation: e, created } = evals.forReview({ base: "main", head: "feature", createdBy: "me", agents: [{ runner: "claude", criteria: ["bugs"] }] });
-    expect(created).toBe(false);
-    expect(evals.list().map((x) => x.id)).toEqual([e.id]);
-    expect(evals.get(e.id).manifest?.intent.request).toBe("Double f.");
-    // Its pass goes to that evaluation, on its analysis.
-    expect(evals.get(e.id).agents.map((a) => [a.id, a.criteria, a.analysis])).toEqual([["a1", ["bugs"], 1]]);
   });
 });
 
