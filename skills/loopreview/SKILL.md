@@ -267,8 +267,6 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   recommend for them a dedicated agent at a high reasoning level, never `none`: every change, a
   skill's or a prompt's text included, can misbehave or break something, and finding it takes
   tracing what the change sets off. The user may still answer `none`.
-- Never recommend Tested (`tests`) on the agent of `regressions`: it runs the project's build
-  and whole suite, and the tests reviewer runs only the few tests it picks.
 - Recommend, for the criteria you evaluate, from what each criterion's question asks and what
   the change is. With LoopReview's criteria: a small bug fix needs `bugs`, `regressions` and
   `tests`; a feature or a refactor adds `quality`, `architecture`, `approach` and `docs`;
