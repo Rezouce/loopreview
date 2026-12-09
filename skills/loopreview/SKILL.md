@@ -44,7 +44,9 @@ Before any call, settle four things from the request.
 | "fais une review", "relis ma branche", "évalue ma branche" | analyze, then verify and the reviewers the user picks (step 3), once each |
 | "découpe ma branche en PR" | split (step 8) |
 
-The criteria are the evaluation's: `lr criteria` lists them with their ids. Map the user's words
+The criteria are the evaluation's, from the target branch's criteria files: `lr analyze` prints
+them with their ids, and `lr show --json` gives them in `criteria`. Before the branch has an
+evaluation, `lr criteria --base <target>` lists them. Map the user's words
 to the ids ("les tests" is `tests`, "les performances" is `performance`, "les bugs" is `bugs`).
 When a word matches no criterion, or two, ask.
 
@@ -74,7 +76,9 @@ On a pull request that is not the user's, or a branch they say is not theirs:
 - add `--run` (verify, review) only when the user says they trust the pull request's code;
   without it, the agents read the code and run none of it.
 
-On the user's own pull request, check out its branch (`gh pr checkout <n>`) and run the tools on
+On the user's own pull request, work on its branch: in the worktree that has it checked out when
+`git worktree list` shows one (`gh pr checkout` refuses a branch checked out elsewhere), else after
+`gh pr checkout <n>`. Run the tools on
 it without `--pr`, so that fixes land on that branch, with `--base` set to the branch the pull
 request goes into (`gh pr view <n> --json baseRefName`): a stacked pull request is then judged
 against its parent, not the default branch. Push only when the user asks.
@@ -158,7 +162,10 @@ question dialog may hide the rest of the conversation.
 
 Name no evaluation id in the commands that follow: `lr brief`, `lr respond`, `lr settle`,
 `lr show` and `lr page` take the evaluation of the current branch. Other sessions may start
-evaluations at the same time, so the next number is not yours to guess.
+evaluations at the same time, so the next number is not yours to guess. A pull request that is not
+the user's is analysed on its own branch (`lr/pr-N`) while the user stays on theirs: there, use
+the commands `lr analyze --pr` prints, which give that evaluation's id with `--other-branch`
+(`lr brief <id> --other-branch --agent …`, `lr show <id> --other-branch --markdown`).
 
 Run again, `lr analyze` keeps the evaluation, its passes and its remarks, and takes your new
 manifest. Run it again after each commit you make in a loop, with the same target branch, when
@@ -209,7 +216,8 @@ every criterion at once in a few characters.
 Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendation.
 ```
 
-- The criteria are the evaluation's, every one of them but verify (`lr criteria`). Number them
+- The criteria are the evaluation's, every one of them but verify (`lr show --json` gives them in
+  `criteria`; before any evaluation, `lr criteria --base <target>`). Number them
   from 1 in the `code` column only: they come from the user's criteria files of the target
   branch, so they may not be LoopReview's own. Write a `|` in any cell, a name or a reason, as
   `\|`, so that it does not split the row. When two criteria have the same name, add each one's
