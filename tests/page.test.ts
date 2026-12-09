@@ -59,7 +59,7 @@ describe("the page of an evaluation", () => {
     repo = featureRepo();
     repo.write("shot.png", "png");
     const evals = new Evals(repo.dir);
-    const e = evals.prepare({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, media: [{ id: "s", title: "Shot", after: "shot.png" }] } }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, media: [{ id: "s", title: "Shot", after: "shot.png" }] } }).evaluation;
     const file = writePage(evals, e.id, { js: "", css: "" });
     expect(file).toBe(evals.pageFile(e.id));
     expect(existsSync(join(evals.filesDir(e.id), "shot.png"))).toBe(true);
@@ -99,7 +99,7 @@ describe("the page of an evaluation", () => {
       intent: { request: "Double f.", why: "Callers need it.", media: "s" },
       media: [{ id: "s", title: "Shot", before: "before.png", after: "after.png" }],
     };
-    const e = evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", createdBy: "me", manifest }).evaluation;
     const html = readFileSync(writePage(evals, e.id, { js: "", css: "" }), "utf8");
     expect(Buffer.byteLength(html)).toBeLessThan(512 * 1024);
     expect(Object.keys(readPageData(html).images ?? {})).toEqual(["before.png", "after.png"]);
@@ -108,7 +108,7 @@ describe("the page of an evaluation", () => {
   it("republishes when a newer result arrived after it read the evaluation", () => {
     repo = featureRepo();
     const evals = new Evals(repo.dir);
-    const e = evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST, agents: [{ runner: "codex", criteria: ["bugs"] }] }).evaluation;
+    const e = evals.analyze({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST, agents: [{ runner: "codex", criteria: ["bugs"] }] }).evaluation;
     const [reviewer] = evals.brief(e.id, () => "");
     const view = evals.view.bind(evals);
     vi.spyOn(evals, "view").mockImplementationOnce((id) => {
@@ -134,7 +134,7 @@ describe("what an evaluation reads from the disk", () => {
     writeFileSync(join(outside, "secret.txt"), "secret");
     const evals = new Evals(repo.dir);
     const create = (path: string) => () =>
-      evals.prepare({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, files: [{ path }] } }).evaluation;
+      evals.analyze({ base: "main", head: "feature", createdBy: "me", manifestDir: repo.dir, manifest: { ...MANIFEST, files: [{ path }] } }).evaluation;
     expect(create(join(outside, "secret.txt"))).toThrow(/only attach files of the repository or of its own folder/);
     expect(create("../secret.txt")).toThrow(/only attach files/);
     symlinkSync(outside, join(repo.dir, "linked"), process.platform === "win32" ? "junction" : "dir");

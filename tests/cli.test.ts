@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -10,18 +10,16 @@ import { ASSETS, repo, home, lr, setUp } from "./cli-shared.ts";
 
 describe("lr", () => {
   // The whole flow, end to end: about 10 s alone, far more while every test file runs at once.
-  it("prepares an evaluation, runs verify, then briefs the reviewers the user chose, takes their results and shows them", async () => {
+  it("analyses a branch, runs verify, then briefs the reviewers the user chose, takes their results and shows them", async () => {
     setUp();
-    expect((await lr("prepare")).err).toContain("Pass --manifest");
+    expect((await lr("analyze")).err).toContain("Pass --manifest");
     // An editor may write a byte order mark first.
     repo.write("manifest.json", String.fromCharCode(0xfeff) + JSON.stringify(MANIFEST));
-    const prepared = await lr("prepare", "--manifest", "manifest.json");
-    expect(prepared.code).toBe(0);
-    expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
-    expect(prepared.out).toContain("  lr verify   (one pass of verify");
-    expect(prepared.out).toContain("  quality      Code quality: Is the changed code easy to read");
-    expect(prepared.out).not.toMatch(/^ {2}job /m);
-    const html = readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");
+    const analysed = await lr("analyze", "--manifest", "manifest.json");
+    expect(analysed.code).toBe(0);
+    expect(analysed.out).toContain("Analysis of feature recorded: evaluation #1, feature → main at ");
+    expect(analysed.out).toContain("  lr verify   (one pass of verify");
+    const html = readFileSync(analysed.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");
     expect(html).toContain("/*app*/");
     expect(readPageData(html).view.evaluation.agents).toEqual([]);
     expect((await lr("list")).out).toMatch(/#1 {2}feature → main {2}draft/);
@@ -147,7 +145,7 @@ describe("lr", () => {
         evidence: [...MANIFEST.evidence, { id: "cold", proves: ["doubles"], how: "node -e f(2) --cold", expect: "It prints 4 cold" }, { id: "three", proves: ["three"], how: "node -e f(3)", expect: "It prints 6" }],
       }),
     );
-    expect((await lr("prepare", "--manifest", "manifest.json")).code).toBe(0);
+    expect((await lr("analyze", "--manifest", "manifest.json")).code).toBe(0);
     // Before verify has run anything, each item waits.
     expect((await lr("show", "1", "--pr")).out).toContain("### Acceptance criteria\n\n- ⏳ f of 2 gives 4\n\n### Invariants\n\n- ⏳ f of 3 still gives 6\n");
     const prompt = readFileSync(/Read (.+?) and do what it says\./.exec((await lr("brief", "1", "--agent", "claude=verify")).out)![1]!, "utf8");
@@ -175,7 +173,7 @@ describe("lr", () => {
   it("warns the user of a reviewer on a small model or a low reasoning level", async () => {
     setUp();
     repo.write("manifest.json", JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "manifest.json");
+    await lr("analyze", "--manifest", "manifest.json");
     const brief = await lr("brief", "1", "--agent", "claude:haiku@low=verify");
     expect(brief.code).toBe(0);
     expect(brief.out).toContain("Warning, tell the user: a1 (claude, haiku, reasoning low) runs on a small model or a low reasoning level.");
@@ -193,7 +191,7 @@ describe("lr", () => {
     setUp();
     repo.write("review/manifest.json", JSON.stringify({ ...MANIFEST, intent: { ...MANIFEST.intent, context: "No slower." }, evidence: [{ proves: ["doubles"], how: "node f.js 2", expect: "It prints 4" }], files: [{ path: "log.txt" }] }));
     repo.write("review/log.txt", "log");
-    expect((await lr("prepare", "--manifest", "review/manifest.json")).code).toBe(0);
+    expect((await lr("analyze", "--manifest", "review/manifest.json")).code).toBe(0);
     await lr("brief", "1", "--agent", "claude=verify");
     const evals = new Evals(repo.dir);
     review(evals, 1);
@@ -209,7 +207,27 @@ describe("lr", () => {
     expect(prompts[0]).toContain("Context that cannot be checked in the branch:\n  No slower.");
     const r = await lr("show", "1");
     expect(r.out).toContain("  6/10  Evidence expects: It prints 4 (passed) [remark 3, new]");
-    expect((await lr("prepare", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
+    expect((await lr("analyze", "--manifest", "nope.json")).err).toContain("Cannot read the manifest");
+  });
+
+  it("offers one-pass tools only: no lr prepare, no loop option, and the help lists analyze, verify, review, split and submit", async () => {
+    setUp();
+    const help = (await lr("help")).out;
+    for (const cmd of ["analyze", "verify", "review", "split", "submit"]) expect(help).toMatch(new RegExp(`^ {2}lr ${cmd} `, "m"));
+    expect(help).not.toMatch(/lr prepare|--acceptance-loop|round/i);
+    expect(help).toContain("Each command runs one pass and stops");
+    const prepare = await lr("prepare", "--manifest", "manifest.json");
+    expect(prepare.code).toBe(2);
+    expect(prepare.err).toContain("lr prepare was removed: lr analyze --manifest FILE records the analysis.");
+    expect(prepare.err).toContain("lr install-skills");
+    repo.write("manifest.json", JSON.stringify(MANIFEST));
+    expect((await lr("analyze", "--manifest", "manifest.json", "--acceptance-loop")).err).toContain("Unknown option '--acceptance-loop'");
+  });
+
+  it("sends no one to lr prepare: no message, help, page or doc names it", () => {
+    const shipped = ["README.md", "GLOSSARY.md", "skills/loopreview/SKILL.md", ...["src/cli", "src/core", "web"].flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".ts")).map((f) => `${d}/${f}`))];
+    // main.ts names it once, in the message for the removed command.
+    for (const file of shipped) expect(readFileSync(file, "utf8").replace("lr prepare was removed", ""), file).not.toMatch(/\blr prepare\b/);
   });
 
   it("reads --agent specs and refuses bad ones", () => {

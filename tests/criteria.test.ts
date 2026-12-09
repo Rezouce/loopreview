@@ -22,6 +22,9 @@ async function lr(...argv: string[]) {
   return { code, out, err };
 }
 
+/** The names of the criteria the branch's evaluation keeps, verify left out. */
+const storedCriteria = async () => (JSON.parse((await lr("show", "--json")).out).criteria as { id: string; name: string }[]).filter((c) => c.id !== "verify").map((c) => c.name);
+
 const DOCS = `---
 name: Documented
 question: Is the change documented where users look?
@@ -66,8 +69,8 @@ describe("the criteria", () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "docs.md"), DOCS);
     repo.write("manifest.json", JSON.stringify(MANIFEST));
-    const prepared = await lr("prepare", "--manifest", "manifest.json");
-    expect(prepared.out).toContain("A reviewer evaluates the code on the criteria the user picks, each pass on the branch's head:\n  docs         Documented: Is the change documented where users look?\n");
+    expect((await lr("analyze", "--manifest", "manifest.json")).code).toBe(0);
+    expect(await storedCriteria()).toEqual(["Documented"]);
     expect((await lr("brief", "1", "--agent", "claude=bugs")).err).toContain("Unknown criterion: bugs. This evaluation's criteria: verify, docs.");
     // Verify first, then the policy's criteria.
     const job = await lr("brief", "1", "--agent", "claude=verify");
@@ -80,7 +83,7 @@ describe("the criteria", () => {
     // Its reviewer reads the request it judges the change against.
     expect(prompt).toContain("### Intent: why the change exists\n\nThe request, as it was made:\n  Double f.");
 
-    // A later change of the files leaves the evaluation as it was prepared.
+    // A later change of the files leaves the evaluation as it was analysed.
     writeFileSync(join(dir, "docs.md"), DOCS.replace("Documented", "Docs"));
     expect(JSON.parse((await lr("show", "1", "--json")).out).criteria[1].name).toBe("Documented");
   });
@@ -94,12 +97,15 @@ describe("the criteria", () => {
     repo.git("checkout", "feature");
     repo.write(".loopreview/criteria/docs.md", DOCS.replace("Documented", "Changed on the branch"));
     repo.write("manifest.json", JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", "manifest.json")).out).toContain("Documented: Is the change documented");
-    expect((await lr("prepare", "--manifest", "manifest.json", "--worktree-criteria")).out).toContain("Changed on the branch: Is the change documented");
+    expect((await lr("analyze", "--manifest", "manifest.json")).code).toBe(0);
+    expect(await storedCriteria()).toEqual(["Documented"]);
+    // lr analyze prints the evaluation's criteria, not those lr criteria reads from the base.
+    expect((await lr("analyze", "--manifest", "manifest.json", "--worktree-criteria")).out).toContain("among this evaluation's:)\n      docs         Changed on the branch: Is the change documented where users look?\n");
+    expect(await storedCriteria()).toEqual(["Changed on the branch"]);
     expect((await lr("criteria")).out).toContain("From main:.loopreview/criteria:");
   });
 
-  it("come from the upstream base when the branch starts from it, in lr criteria as in lr prepare", async () => {
+  it("come from the upstream base when the branch starts from it, in lr criteria as in lr analyze", async () => {
     repo = featureRepo();
     home = mkdtempSync(join(tmpdir(), "lr-home-"));
     repo.git("checkout", "-q", "main");
@@ -114,7 +120,8 @@ describe("the criteria", () => {
     repo.write("c.ts", "export const c = 1;\n");
     repo.commit("Next");
     repo.write("manifest.json", JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", "manifest.json")).out).toContain("Upstream docs: Is the change documented");
+    expect((await lr("analyze", "--manifest", "manifest.json")).code).toBe(0);
+    expect(await storedCriteria()).toEqual(["Upstream docs"]);
     expect((await lr("criteria")).out).toContain("Upstream docs: Is the change documented");
   });
 

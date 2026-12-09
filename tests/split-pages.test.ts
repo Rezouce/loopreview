@@ -65,7 +65,7 @@ describe("lr split", () => {
     const again = JSON.parse((await lr("split", "--base", "main", "--plan", plan, "--force", "--json")).out) as { page: string };
     expect(again.page).toBe(pageFile);
     writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).out).toContain("Evaluation #1 updated");
+    expect((await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"))).out).toContain("Analysis of feature recorded: evaluation #1,");
     const analysed = readPageData(readFileSync(pageFile, "utf8"));
     expect(analysed.split).not.toBeNull();
     expect(defaultTab(analysed)).toBe("analysis");
@@ -74,7 +74,7 @@ describe("lr split", () => {
   it("moves the branch's page to a new commit before it shows the split", async () => {
     setUp();
     writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    expect((await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
     const pageFile = (await lr("page", "1")).out.split("\n")[0]!;
     repo.write("later.txt", "after the analysis\n");
     repo.commit("Later work");
@@ -104,7 +104,7 @@ describe("lr split", () => {
   it("finds the analysis whichever way --head names the branch, and prints no empty decisions", async () => {
     setUp();
     writeFileSync(join(home, "manifest.json"), JSON.stringify({ ...MANIFEST, decisions: [] }));
-    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    expect((await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
     const text = (await lr("split", "--base", "main", "--head", "refs/heads/feature")).out;
     expect(text).toContain("The branch's analysis, to group the changes by subject:\nIntent: Parse dates, then show them.\n");
     expect(text).not.toContain("Decisions:");
@@ -163,7 +163,7 @@ describe("lr split", () => {
   it("gives the intent and the decisions of the branch's analysis, to group the changes by subject", async () => {
     setUp();
     writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    expect((await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
     const text = (await lr("split", "--base", "main")).out;
     expect(text).toContain("The branch's analysis, to group the changes by subject:\nIntent: Parse dates, then show them.\nDecisions:\n  d1: The parser comes first, the UI after it.\n");
     expect(JSON.parse((await lr("split", "--base", "main", "--json")).out).analysis).toEqual({

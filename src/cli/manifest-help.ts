@@ -2,7 +2,7 @@ import { CONTEXT_MAX, HOW_MAX, LINE_MAX, LIST_MAX, REQUEST_MAX, SENTENCE_MAX, SH
 
 export const MANIFEST_HELP = `The manifest: what the owner of a branch provides besides the code.
 
-Pass it with lr analyze --manifest manifest.json (or lr prepare). The agents read it and score
+Pass it with lr analyze --manifest manifest.json. The agents read it and score
 its items, and the evaluation page shows it with their scores. It is a claim the agents check
 against the code, so write what is true.
 

@@ -6,31 +6,31 @@ import { readPageData, writePage } from "../src/core/page.ts";
 import { latest, overall, verifyRuns } from "../src/core/scores.ts";
 import { reviewHTML } from "../web/review.ts";
 import { AT_FACTOR, fakeResult, featureRepo, MANIFEST, review } from "./helpers.ts";
-import { repo, agents, prepare, lr, pass, fix, dispute, setRepo } from "./evals-shared.ts";
+import { repo, agents, analyze, lr, pass, fix, dispute, setRepo } from "./evals-shared.ts";
 
 describe("the evaluation of a branch", () => {
   it("is found whatever the spelling of its target", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals, { base: "main" });
-    expect(prepare(evals, { base: "refs/heads/main" }).id).toBe(e.id);
+    const e = analyze(evals, { base: "main" });
+    expect(analyze(evals, { base: "refs/heads/main" }).id).toBe(e.id);
     repo.git("remote", "add", "origin", repo.dir);
     repo.git("update-ref", "refs/remotes/origin/main", repo.git("rev-parse", "main").trim());
-    expect(prepare(evals, { base: "origin/main" }).id).toBe(e.id);
+    expect(analyze(evals, { base: "origin/main" }).id).toBe(e.id);
     // A local branch named like a remote one is a target of its own.
     repo.git("branch", "origin/main", "main");
-    expect(prepare(evals, { base: "refs/heads/origin/main" }).id).not.toBe(e.id);
+    expect(analyze(evals, { base: "refs/heads/origin/main" }).id).not.toBe(e.id);
   });
 
   it("starts anew when the branch's stored one is of an older lr", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const spec = join(evals.dir, String(e.id), "spec.json");
     const { format: _, ...old } = JSON.parse(readFileSync(spec, "utf8"));
     writeFileSync(spec, JSON.stringify(old));
     expect(evals.find(e.id)).toBeNull();
-    expect(prepare(evals).id).toBe(e.id + 1);
+    expect(analyze(evals).id).toBe(e.id + 1);
   });
 });
 
@@ -40,7 +40,7 @@ describe("through lr", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     pass(evals, 1, ["bugs"]);
     pass(evals, 1, ["bugs"], () => "holds");
     evals.respond(1, [dispute(1), dispute(2)]);
@@ -85,13 +85,13 @@ describe("through lr", () => {
   it("reads a pass's locations at the commit it was briefed on, though the branch moved meanwhile", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
     const [r] = evals.brief(e.id, () => "lr submit");
     repo.write("src/a.ts", "// moved\n// down\nexport const a = 3;\n\nexport function f(x: number) {\n  return x * 3;\n}\n");
     const moved = repo.commit("Moved");
     // The evaluation moves to the new commit before the pass hands in: its code is still read at the pass's.
-    expect(prepare(evals).headSha).toBe(moved);
+    expect(analyze(evals).headSha).toBe(moved);
     evals.submit(e.id, r!.agent, JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
     const [remark] = evals.remarks(evals.get(e.id));
     expect(remark!.locations[0]).toMatchObject({ commit: e.headSha, lines: [{ n: 4, text: "  return x * 2;" }] });
@@ -100,7 +100,7 @@ describe("through lr", () => {
   it("moves a reviewer's checkout to the commit of its next pass, with that commit's files", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     const first = evals.reviewer(e.id, "a1").checkout;
     repo.write("src/a.ts", "export const a = 3;\n");
@@ -134,7 +134,7 @@ describe("the example of the issue, through lr", () => {
   it("ends with 5 remarks: 2 fixed and verified, 1 fix refused, 2 new, on the commits they were raised on", async () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const commitA = e.headSha;
     // Monday: the tests reviewer adds 3 remarks on commit A.
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["tests"] }]);
@@ -180,7 +180,7 @@ describe("rounds", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    const outs = [(await lr("help")).out, (await lr("help", "respond")).out, (await lr("prepare", "--manifest", "m.json")).out];
+    const outs = [(await lr("help")).out, (await lr("help", "respond")).out, (await lr("analyze", "--manifest", "m.json")).out];
     pass(evals, 1, ["bugs"]);
     evals.respond(1, [fix(1)]);
     pass(evals, 1, ["bugs"], () => "not_fixed");
@@ -199,7 +199,7 @@ describe("lr settle and lr brief --replace", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     pass(evals, 1, ["bugs"]);
     evals.respond(1, [dispute(1)]);
     pass(evals, 1, ["bugs"], () => "disagree", false);
@@ -213,7 +213,7 @@ describe("lr settle and lr brief --replace", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
     writeFileSync(join(repo.dir, "m.json"), JSON.stringify(MANIFEST));
-    await lr("prepare", "--manifest", "m.json");
+    await lr("analyze", "--manifest", "m.json");
     await lr("brief", "--agent", "claude=bugs,security");
     expect((await lr("brief", "--agent", "claude=bugs")).code).toBe(1);
     const out = (await lr("brief", "--agent", "claude=bugs", "--replace")).out;
@@ -230,7 +230,7 @@ describe("the reviewers", () => {
   it("each get a checkout of their head and a prompt, and their results are stored", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, agents);
     const { prompts, checkouts } = review(evals, e.id);
     expect(prompts).toHaveLength(2);
@@ -255,7 +255,7 @@ describe("the reviewers", () => {
   it("keep their checkout while the branch lives, and the one a reviewer submits from until the next lr command", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [agents[0]!]);
     const [r] = evals.brief(e.id, () => "lr submit");
     new Evals(r!.checkout).submit(e.id, "a1", JSON.stringify(fakeResult(readFileSync(r!.prompt, "utf8"), ["bugs"])));
@@ -273,7 +273,7 @@ describe("the reviewers", () => {
   it("refuse a result that is not JSON, or for an agent that does not exist", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     evals.setAgents(e.id, [agents[0]!]);
     expect(() => evals.submit(e.id, "a1", "I found nothing.")).toThrow(/not valid: .*no JSON/);
     expect(() => evals.submit(e.id, "a9", "{}")).toThrow(/no agent a9/);
@@ -288,7 +288,7 @@ describe("the reviewers", () => {
       const fromLinked = new Evals(linked);
       expect(fromLinked.dir).toBe(new Evals(repo.dir).dir);
       expect(fromLinked.dir).toContain(join(".git", "loopreview", "evals"));
-      const e = prepare(fromLinked);
+      const e = analyze(fromLinked);
       expect(new Evals(repo.dir).get(e.id).head).toBe("feature");
     } finally {
       repo.git("worktree", "remove", "--force", linked);
@@ -300,7 +300,7 @@ describe("Verify", () => {
   it("shows its latest pass, its screenshots kept, and raises its items below 10 as remarks", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const run = (score: number) => {
       evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
       const [r] = evals.brief(e.id, (a) => `lr submit ${e.id} ${a}`);
@@ -329,7 +329,7 @@ describe("Evals.view", () => {
   it("keeps the files of the commit the evaluation is at, until a command moves it", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     const before = evals.view(e.id).files;
     repo.write("src/c.ts", "export const c = 3;\n");
     repo.commit("More");

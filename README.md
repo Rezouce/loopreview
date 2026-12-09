@@ -2,29 +2,63 @@
 
 # LoopReview
 
-Evaluate a branch with AI agents before you review it. The agent that wrote the branch prepares
-the evaluation, shows you what it did, asks you which agents to run, and runs them. Each agent
-reports the problems it finds, scored from 0 to 9, each with the code it is about, inside the
-diff or outside it (the caller the change breaks, a file that must change too). The page lists
-them, each on its own page with its code. It is a single HTML file: no server runs.
+Evaluate a branch with AI agents before you review it. Each agent reports the problems it finds,
+scored from 0 to 9, each with the code it is about, inside the diff or outside it (the caller the
+change breaks, a file that must change too). The page lists them, each on its own page with its
+code. It is a single HTML file: no server runs.
 
-The owner runs **Verify** first, as the skill does (`lr` itself lets any criterion run in any
-order, verify included): an agent checks that the owner's acceptance criteria cover the
-intent, runs the owner's evidence to see each criterion and invariant hold, keeping its output and
-screenshots for the page, and judges whether the owner's decisions hold for the user. It scores no code and reports nothing
-on the Review tab but its items below 10: its verdict is on the Analysis tab. The detailed review
-waits until you say it is fine.
+## Four tools, one pass each
 
-A branch has one evaluation per target branch, which lives as long as the branch: preparing it
-against another target starts a separate evaluation, with remarks of its own, and so does a
-branch deleted and made again under the same name (lr marks a branch in its git config, which git
-removes with the branch), or renamed: the evaluation stays with the name it was prepared under. An evaluation holds its latest analysis, every
-pass of the reviewers, and every **remark** they raised, each with its number and
-its state (new, fixed to verify, fixed and verified, fix refused, disputed to judge, dispute
-accepted, dispute refused) and the history of how it got there. A remark's number is given in the
-order the passes handed in, and never changes.
+LoopReview is four tools an agent chains from a request in plain words. Each call runs one pass
+and stops: how many passes run, and when to stop, is the request's call, not lr's.
 
-Then, what the detailed review can evaluate, by default:
+| Tool         | What one call does                                                                                         |
+| ------------ | ---------------------------------------------------------------------------------------------------------- |
+| `lr analyze` | Records what was asked and how to see it is done: the owner's manifest. Runs no agent.                      |
+| `lr verify`  | One agent checks the change does what was asked: it runs the evidence and judges the decisions, not the code. |
+| `lr review`  | One reviewer judges the code on the criteria the user picks, with the analysis or the diff alone.           |
+| `lr split`   | Groups the branch's changes into pull requests, each reviewable and mergeable on its own.                   |
+
+None of them needs another first, except verify, which judges an analysis. A reviewer hands in its
+result with `lr submit`, which checks it: a score below 10 says what keeps it from 10, a sentence
+has at most 25 words, and no file name, id or number.
+
+## The living manifest
+
+A branch has one evaluation per target branch, which lives as long as the branch, and every tool
+adds to it: its page gets the result of each call. It holds the analysis (when `lr analyze` ran),
+every pass of verify and of the reviewers, every **remark** they raised, and the owner's answers.
+There are no rounds: each remark carries its own state (new, fixed to verify, fixed and verified,
+fix refused, disputed to judge, dispute accepted, dispute refused) and the history of how it got
+there. A remark's number is given in the order the passes handed in, and never changes.
+
+A pass of verify or of a reviewer judges its own open remarks, answered or not, then looks for new
+ones. lr never refuses a pass because remarks wait for an answer: the owner decides when to run
+the next one. Analysing the branch against another target starts a separate evaluation, and so
+does a branch deleted and made again under the same name (lr marks a branch in its git config,
+which git removes with the branch), or renamed: the evaluation stays with the name it was analysed
+under.
+
+## Chained requests
+
+The agent with the `loopreview` skill reads the request and chains the tools; the request says how
+many passes and when to stop:
+
+| The request                                      | What the agent runs                                                                                   |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| "review my branch"                               | `lr analyze`, `lr verify` until it scores 10 (it stops after 3 passes without progress), then, once the user says it is fine, one pass of the reviewers the user picks. |
+| "analyse then verify PR 12"                      | `lr analyze --pr 12`, then `lr verify --pr 12` once. It fixes nothing on a pull request it does not own. |
+| "loop verify until 10"                           | `lr verify`, answers its remarks (`lr respond`), `lr verify` again, until it scores 10.                |
+| "review the tests until no fix is left"          | `lr review --criterion tests`, fixes and answers, again, until no remark of tests is open.             |
+| "review the performance of PR 12"                | `lr review --criterion performance --pr 12`, once, with no analysis.                                   |
+| "split it for the pull requests"                 | `lr split`, a plan the user approves, `lr split --plan`.                                               |
+
+A remark the owner disputes goes back to its reviewer, then to the user (`lr settle`), so a wrong
+remark cannot make "until 10" endless.
+
+## Criteria
+
+What a reviewer can evaluate, by default:
 
 | Criterion            | The question the agent answers                                                          |
 | -------------------- | --------------------------------------------------------------------------------------- |
@@ -56,7 +90,7 @@ are 5 criteria. LoopReview takes the first folder that exists:
 `lr criteria init` writes the ten into `~/.loopreview/criteria/` (`--local`: into the
 repository) to start from: edit them, remove those you do not want (no `tests.md` if you never
 write tests), add your own. `lr criteria` lists the criteria in use and where they come from.
-Use `lr prepare --worktree-criteria` when you want to try policy changes from a trusted local checkout.
+Use `lr analyze --worktree-criteria` or `lr review --worktree-criteria` when you want to try policy changes from a trusted local checkout.
 The file's name is the criterion's id (`docs.md` is `docs`):
 
 ```markdown
@@ -79,78 +113,41 @@ change: at the minimum or above, a finding is a nitpick the owner may leave. Loo
 minimums are 10 for security (every finding blocks), 8 for no new bugs, no regressions and UX,
 and 7 for the others; each guide says what goes below its minimum. `order` sorts the criteria
 (by name otherwise). Each evaluation keeps the criteria it
-was prepared with. Verify is not one of them: `verify.md` is refused.
+was analysed or reviewed with. Verify is not one of them: `verify.md` is refused.
 
 Every score below 10 says what keeps it from 10, precisely enough for the owner to reach 10:
 `lr submit` refuses a result that does not. On the page, a score shows the reason on hover. What a reviewer writes is read at first reading: short sentences in plain words, no file
 name, id or evaluation number, and a note below 10 that says only what keeps it from 10 and what
 to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id or a number.
 
-## The workflow
+## Answering remarks
 
-1. The owner of the branch (an agent with the `loopreview` skill, or you) commits, writes the
-   manifest and runs `lr prepare --manifest <file>`. It writes the evaluation's page and prints its
-   path and `file:///` link.
-2. The owner sends you the page's link, with a short summary, before any question: the page
-   holds the intent, the acceptance criteria, the invariants, the decisions and the evidence.
-3. Verify runs, with the agent you name, else your default (`lr config verify`), else the one
-   you choose when the owner asks (and may keep as your default). The owner iterates on it alone,
-   fixing or disputing what it reports, until it scores 10. It stops sooner, sends you the
-   verdict and asks you what to do, when 3 passes in a row bring no progress (the last two do
-   not beat the best score reached before them), when a remark needs your decision because of
-   what fixing it would cause, or when verify disagrees with one of its disputes and you
-   must settle it. Ask for a read-only check rather than a review ("analyse",
-   for a branch you only read): verify then runs once, and the owner fixes nothing.
-4. Once you say verify is fine, the owner sends you a table of every criterion with its
-   recommendation: a code (`2F!`), the agent (a model and a reasoning level, or `none` for a
-   criterion with nothing to judge, such as Tested in a project without tests) and a short
-   reason, then the grid of the models' codes. You answer only what you change, in codes:
-   `2-3H! 1-4A` puts 2 and 3 on Opus xhigh, each on its own agent (`!`), and 1 and 4 together on
-   one Sol medium agent, joined by any criterion recommended on `A` without `!`; the other
-   criteria keep the recommendation. You may also answer in
-   words.
-5. `lr brief --agent …` writes one prompt per reviewer. The owner launches each reviewer as a
-   new subagent of its harness, on the model and level you chose, and gives it only its prompt.
-   Each reviewer hands in its result with `lr submit`, which checks it and rewrites the page. The
-   owner then sends you the finished page's link with a summary, and stops: it fixes nothing
-   in the detailed review until you ask for another pass.
-
-When you ask for another pass:
-
-1. The owner fixes the remarks that hold, commits and verifies each fix: `lr respond` reads the
-   code of an answer at the branch's last commit.
-2. The owner answers the open remarks with `lr respond --file answers.json` (`lr help respond`):
-   each one fixed (where the fix is, at the new head) or disputed (why the remark is wrong). A fix
-   refused by a reviewer is answered again; a dispute you refused must be fixed. lr refuses an
-   answer to a remark that does not exist or is closed. Nothing forces an answer to every remark:
-   a pass may run while some wait.
-3. You may settle a refused dispute by its number, with `lr settle <n> --accept|--refuse --note
+1. The owner fixes the remarks that hold, commits, and answers the open remarks with
+   `lr respond --file answers.json` (`lr help respond`): each one fixed (where the fix is, at the
+   new head) or disputed (why the remark is wrong). A fix refused by a reviewer is answered again;
+   a dispute you refused must be fixed. lr refuses an answer to a remark that does not exist or is
+   closed. Nothing forces an answer to every remark.
+2. You may settle a refused dispute by its number, with `lr settle <n> --accept|--refuse --note
    "…"`: accepted, the remark is closed; refused, the owner fixes it.
-4. The owner runs `lr prepare` again (the evaluation of the branch keeps its passes and remarks;
-   a changed manifest makes a new analysis, the same one keeps it), and launches the same
-   reviewers, without verify; to change one, say it in words ("bugs on Opus xhigh this time"),
-   or drop or add a criterion.
-5. Each reviewer judges the open remarks of its criteria that wait for it: a fix holds or not, a
+3. On the branch's next commits, `lr analyze` again keeps the evaluation, its passes and its
+   remarks: a changed manifest makes a new analysis, the same one keeps it.
+4. The next pass of each reviewer judges the open remarks of its criteria: a fix holds or not, a
    dispute is right or not, an unanswered remark holds or is gone. Then it hunts again over the
    whole change. Each remark's page shows its history: the code raised, the owner's answers with
-   their code, the verdicts. Each verify pass runs the evidence again, but for an item that
-   passed in an earlier pass on the same commit with the same steps: that run is kept. What it
-   saw counts for the commit and the analysis it ran on. After a new commit or a changed manifest,
-   the page and `lr show` give verify as not run until it runs again, at the end of the series.
+   their code, the verdicts. A verify pass runs the evidence again, but for an item that passed in
+   an earlier pass on the same commit with the same steps: that run is kept. What it saw counts
+   for the commit and the analysis it ran on: after a new commit or a changed manifest, the page
+   and `lr show` give verify as not run until it runs again.
 
 A pass judges the remarks as they stood when it was briefed, against the analysis it was given:
 an answer the owner records while it is at work waits for the next pass of its criterion. A
 reviewer that stopped without handing in keeps its criterion busy: `lr brief` gets it ready
-again, or `lr brief --agent … --replace` drops it for a pass on the branch's head.
+again, and `--replace` (on `lr review`, `lr verify` or `lr brief --agent`) drops it for a pass on
+the branch's head.
 
-After the detailed review, you may also ask the owner to iterate: it runs the next passes on its
-own, with the same reviewers, and stops when nothing blocks the change (no open remark below its
-criterion's minimum), when every criterion reaches the score you gave ("iterate until 9"), after 3
-passes, or when a dispute waits for you to settle it.
-
-When a series of passes ends, the owner runs verify once more, after its reviewers, so that
-the evidence runs again after the fixes. Below 10, the owner brings it back to 10 on its own
-before showing you the result.
+Several reviewers at once: `lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"`
+writes one prompt each. The owner launches each one as a new subagent of its harness, on its model
+and reasoning level, and gives it only its prompt.
 
 ## Split: one branch, several pull requests
 
@@ -225,11 +222,11 @@ owner: a JSON file with what is not code. The manifest answers five questions:
   it and the page shows what it saw.
 
 The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Screenshots, diagrams and any document (a spec, a log, a PDF) are optional.
-Every sentence is written for a user who has not seen the code: `lr prepare` refuses file names,
+Every sentence is written for a user who has not seen the code: `lr analyze` refuses file names,
 ids and lists after a colon in them.
 
 ```sh
-lr prepare --manifest review/manifest.json   # paths in it are relative to the file
+lr analyze --manifest review/manifest.json   # paths in it are relative to the file
 lr help manifest                             # the format, with an example
 ```
 
@@ -260,7 +257,7 @@ From source: `npm install`, `npm run build`, then `npm link`.
 `.git/loopreview/evals/<id>/index.html`, one per evaluation, opens in any browser. It holds the
 evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
-- **Request**: the manifest in five sections, in this order. The intent: the request with its
+- **Analysis**: the manifest in five sections, in this order. The intent: the request with its
   link, why and the context, verify's verdict and whether the acceptance criteria cover it.
   The acceptance criteria and the invariants, each with the evidence that proves it and whether
   it passed. The decisions, each with why and whether it holds, those that depart from the
@@ -310,7 +307,6 @@ It replaces older copies and removes the skills of earlier versions, `loopreview
 ## In the terminal
 
 ```sh
-lr prepare --manifest m.json              # prepare, write the page, print its path and link
 lr analyze --manifest m.json              # record the analysis only (no agent, no review), print the link
 lr analyze --manifest m.json --pr 12     # the same for a pull request, by number or address (gh)
 lr config verify claude:opus@medium   # your default agent for verify
@@ -339,13 +335,13 @@ lr split --link split/a=URL --markdown --chunk split/a
 ```
 
 Without an id, `lr brief`, `submit`, `respond`, `settle`, `page` and `show` take the evaluation of
-the current branch, and say which: the one `lr analyze`, `lr prepare` or `lr review` last used, when the branch has
+the current branch, and say which: the one `lr analyze`, `lr verify` or `lr review` last used, when the branch has
 several, and they name the others (each target has its own evaluation, with its own remarks; a
 branch deleted and made again under the same name gets new ones, and the earlier branch's are left
 out; `main`, `origin/main` and `refs/heads/main` are one target, a local branch named
 `origin/main` another). To act on an earlier one, give its number. Evaluations are shared by every worktree of the repository, so from a branch
 they refuse the id of another branch's evaluation; `--other-branch` allows it, for a branch
-prepared from this checkout with `lr prepare --head`, or a pull request fetched into `lr/pr-N` by
+analysed from this checkout with `lr analyze --head`, or a pull request fetched into `lr/pr-N` by
 `lr analyze --pr` or `lr review --pr`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
@@ -397,7 +393,7 @@ takes any id.
   and the extracts of its locations), the changed files, the events (`events/`, one file each: a
   pass handed in, the owner's answers, your rulings), the page and the remarks' pages. The
   remarks and their states are replayed from the passes and these events. A branch's claim on
-  its evaluation, and the one it was last prepared or reviewed for, are in `.git/loopreview/branches/`.
+  its evaluation, and the one it was last analysed or reviewed for, are in `.git/loopreview/branches/`.
 
 ## Development
 
@@ -410,7 +406,7 @@ npm run mutate -- --mutate "src/core/scores.ts:90-110"   # mutation testing of t
 - `src/core`: git, diff parsing, extracts, remarks and their states, prompts, evaluations, scores, the page and the remarks' pages, the split into pull requests.
 - `src/cli`: the `lr` command.
 - `web`: the page's UI (TypeScript, no framework), built to `dist/web` and inlined into each page:
-  `request.ts` (Request), `review.ts` (Review), `split.ts` (Split), `shell.ts` (what the tabs
+  `analysis.ts` (Analysis), `review.ts` (Review), `split.ts` (Split), `shell.ts` (what the tabs
   share), `manifest.ts`, `diagram.ts`.
 
 The project vocabulary is in [GLOSSARY.md](GLOSSARY.md).

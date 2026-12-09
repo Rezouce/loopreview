@@ -86,7 +86,7 @@ function readAttachment(a: Attachment): Buffer {
   const fd = openSync(a.source, "r");
   try {
     const st = fstatSync(fd, { bigint: true });
-    if (!st.isFile() || st.dev !== a.dev || st.ino !== a.ino) throw new LrError(`${a.path} changed while it was being attached: run lr prepare again.`);
+    if (!st.isFile() || st.dev !== a.dev || st.ino !== a.ino) throw new LrError(`${a.path} changed while it was being attached: run lr analyze again.`);
     if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${a.path} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
     return readFileSync(fd);
   } finally {
@@ -186,7 +186,7 @@ export class Evals {
     const dir = this.evalDir(id);
     const branch = readJson<StoredBranch>(join(dir, "spec.json"));
     if (branch?.format !== FORMAT) return null;
-    // A new evaluation an interrupted or beaten lr prepare left unclaimed is not one.
+    // A new evaluation an interrupted or beaten lr analyze left unclaimed is not one.
     if (branch.claim && readJson<{ id: number }>(join(this.branchesDir(), branch.claim))?.id !== id) return null;
     const commits = readJson<StoredCommits>(join(dir, "commits.json"));
     const n = numbered(this.analysesDir(id)).at(-1);
@@ -196,7 +196,7 @@ export class Evals {
     return { ...rest, ...commits, ...analysis, analysis: n!, agents: this.passes(id) };
   }
 
-  /** One analysis of an evaluation, as lr prepare wrote it. */
+  /** One analysis of an evaluation, as lr analyze wrote it. */
   analysisOf(id: number, n: number): StoredAnalysis | null {
     return readJson<StoredAnalysis>(join(this.analysesDir(id), `${n}.json`));
   }
@@ -328,10 +328,10 @@ export class Evals {
 
   /**
    * Where a branch's evaluation against a target is claimed: one file, created once, per branch,
-   * target and mark. lr marks a local branch in its git config the first time it prepares it; git
+   * target and mark. lr marks a local branch in its git config the first time it evaluates it; git
    * removes the mark with the branch, so a branch deleted and made again under the same name is
    * another branch, with its own evaluation; a branch renamed or copied is another too.
-   * None for a head that is no local branch (a commit, a detached HEAD): each lr prepare of one
+   * None for a head that is no local branch (a commit, a detached HEAD): each lr analyze of one
    * starts its own evaluation.
    */
   private claimFile(head: string, base: string): string | null {
@@ -341,23 +341,23 @@ export class Evals {
     return join(this.branchesDir(), `${createHash("sha256").update(key).digest("hex").slice(0, 32)}.json`);
   }
 
-  /** Where the claims of branches, and the evaluation each branch was last prepared for, are kept. */
+  /** Where the claims of branches, and the evaluation each branch was last evaluated for, are kept. */
   private branchesDir = () => join(this.common, "loopreview", "branches");
 
   /** The claim file an evaluation was made under, as its spec names it; undefined for one of a head that is no local branch. */
   private storedClaim = (id: number) => readJson<StoredBranch>(join(this.evalDir(id), "spec.json"))?.claim;
 
-  /** Where lr prepare notes the evaluation it last wrote for a branch: the one commands without a number take. */
-  private lastPreparedFile = (head: string) => join(this.branchesDir(), `last-${createHash("sha256").update(head).digest("hex").slice(0, 32)}.json`);
+  /** Where lr notes the evaluation it last used for a branch: the one commands without a number take. */
+  private lastUsedFile = (head: string) => join(this.branchesDir(), `last-${createHash("sha256").update(head).digest("hex").slice(0, 32)}.json`);
 
   /**
-   * The evaluation a command without a number takes on a branch: the one lr prepare last wrote for
+   * The evaluation a command without a number takes on a branch: the one lr last used for
    * it (the branch may have one per target), else its latest; with the branch's others. Only the
    * branch as it is now counts: the evaluations of a branch deleted and made again under its name are left out.
    */
   forBranch(head: string): { evaluation: Evaluation; others: Evaluation[] } | null {
     const all = this.list().filter((e) => e.head === head && this.storedClaim(e.id) === this.currentClaim(head, e.base));
-    const noted = readJson<{ id: number }>(this.lastPreparedFile(head))?.id;
+    const noted = readJson<{ id: number }>(this.lastUsedFile(head))?.id;
     const evaluation = all.find((e) => e.id === noted) ?? all[0];
     return evaluation ? { evaluation, others: all.filter((e) => e !== evaluation) } : null;
   }
@@ -378,7 +378,7 @@ export class Evals {
 
   /**
    * Claims the branch for a new evaluation, once it is written whole, in one exclusive write: a
-   * claim always names a complete evaluation. False when another lr prepare claimed it first.
+   * claim always names a complete evaluation. False when another lr analyze claimed it first.
    */
   private claim(file: string, id: number): boolean {
     mkdirSync(dirname(file), { recursive: true });
@@ -401,7 +401,7 @@ export class Evals {
    * The branch's evaluation keeps its passes and remarks and moves to the branch's head; a branch
    * without one gets a new one.
    */
-  prepare(input: NewEvaluation): { evaluation: Evaluation; created: boolean; changed: boolean } {
+  analyze(input: NewEvaluation): { evaluation: Evaluation; created: boolean; changed: boolean } {
     if (input.manifest === undefined || input.manifest === null)
       throw new LrError("A manifest is required: the intent, the acceptance criteria, the invariants, the decisions and the evidence (see lr help manifest).");
     return this.write(input, this.checkManifest(input.manifest, input.manifestDir ?? this.root));
@@ -465,10 +465,10 @@ export class Evals {
     return chosen.map((a, i) => (fetched && !agents[i]!.run ? { ...a, readOnly: true as const } : a));
   }
 
-  /** Notes the evaluation a branch was last prepared or reviewed for: commands without a number take it. */
+  /** Notes the evaluation a branch was last analysed or reviewed for: commands without a number take it. */
   private noteLast(head: string, id: number): void {
     mkdirSync(this.branchesDir(), { recursive: true });
-    writeJson(this.lastPreparedFile(head), { id });
+    writeJson(this.lastUsedFile(head), { id });
   }
 
   /** Writes the branch's analysis, with the manifest checked or none (lr review on a branch never analysed). */
@@ -483,7 +483,7 @@ export class Evals {
     const now = new Date().toISOString();
     const existing = this.ofBranch(head, base);
     const id = existing?.id ?? this.newId();
-    // A new evaluation is written whole, then claimed: one an interrupted lr prepare leaves is never claimed, and stays hidden.
+    // A new evaluation is written whole, then claimed: one an interrupted lr analyze leaves is never claimed, and stays hidden.
     // A local branch's new evaluation is claimed under the branch's mark, given now when it has none.
     if (!existing && g.revParse(this.root, `refs/heads/${head}`)) g.markBranch(this.root, head);
     const claim = existing ? null : this.claimFile(head, base);
@@ -508,7 +508,7 @@ export class Evals {
       writeJson(join(dir, "agents", briefFile(0)), passes, true);
     }
     if (claim && !this.claim(claim, id)) {
-      // Another lr prepare made the branch's evaluation first: this one is dropped, and that one updated.
+      // Another lr analyze made the branch's evaluation first: this one is dropped, and that one updated.
       rmSync(dir, { recursive: true, force: true });
       // Without a manifest, that one stays as it is: its analysis is not replaced by none.
       const theirs = manifest ? null : this.ofBranch(head, base);
@@ -604,7 +604,7 @@ lr help manifest gives the format, with an example.`);
     for (const [p, file] of sources) {
       const data = readAttachment(file);
       const wanted = basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
-      // Each name is claimed as its file is created: an lr prepare at the same time takes another one.
+      // Each name is claimed as its file is created: an lr analyze at the same time takes another one.
       for (;;) {
         const name = freeNameIgnoringCase(wanted, taken);
         try {
@@ -956,7 +956,7 @@ lr help manifest gives the format, with an example.`);
 
 // Each command on evaluations keeps what git answers to its reads (g.keepingReads): it reads the
 // same refs and config many times over. A method that waits for a change must not be listed here.
-for (const name of ["view", "diffOf", "forBranch", "ofBranch", "prepare", "forReview", "forVerify", "openBranch", "setAgents", "brief", "submit", "respond", "settle", "sweep"] as const satisfies readonly (keyof Evals)[]) {
+for (const name of ["view", "diffOf", "forBranch", "ofBranch", "analyze", "forReview", "forVerify", "openBranch", "setAgents", "brief", "submit", "respond", "settle", "sweep"] as const satisfies readonly (keyof Evals)[]) {
   const method = Evals.prototype[name] as (...args: unknown[]) => unknown;
   Object.defineProperty(Evals.prototype, name, {
     writable: true,
@@ -978,7 +978,7 @@ type Unsequenced = OmitEach<EvalEvent, "seq">;
 /** Omit, taken on each member of a union: the result stays a union of its members. */
 type OmitEach<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
-/** The passes each lr prepare or lr brief adds: one file per brief, numbered by how many passes came before. */
+/** The passes each lr brief, lr verify or lr review adds: one file per brief, numbered by how many passes came before. */
 const BRIEF = "brief-";
 const briefFile = (n: number) => `${BRIEF}${n}.json`;
 
@@ -997,12 +997,12 @@ interface StoredBranch {
   claim?: string;
 }
 
-/** The commits the evaluation is at: the latest lr prepare or a new pass saw. */
+/** The commits the evaluation is at: the latest lr analyze or a new pass saw. */
 type StoredCommits = Pick<EvaluationSpec, "baseSha" | "headSha">;
 
-/** One analysis, as lr prepare wrote it: never changed, so that a pass at work keeps what its prompt showed. */
+/** One analysis, as lr analyze wrote it: never changed, so that a pass at work keeps what its prompt showed. */
 export type StoredAnalysis = Pick<EvaluationSpec, "intent" | "updatedAt" | "criteria" | "manifest"> & {
-  /** What it was made from (see fingerprint): an lr prepare given the same keeps it. */
+  /** What it was made from (see fingerprint): an lr analyze given the same keeps it. */
   given: string;
 };
 

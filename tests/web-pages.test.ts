@@ -337,7 +337,7 @@ describe("a diagram", () => {
           kind: "flow",
           nodes: [
             { id: "ask", label: "User <asks>", type: "human", status: "unchanged" },
-            { id: "gate", label: "Answered?", type: "decision", status: "added", note: "lr prepare" },
+            { id: "gate", label: "Answered?", type: "decision", status: "added", note: "lr analyze" },
             { id: "end", label: "End", status: "removed" },
           ],
           edges: [

@@ -12,7 +12,7 @@ export const agents = [
   { runner: "codex" as const, model: " o3 ", criteria: ["security" as const, "quality" as const] },
 ];
 
-export const prepare = (evals: Evals, over: Partial<NewEvaluation> = {}) => evals.prepare({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST, ...over }).evaluation;
+export const analyze = (evals: Evals, over: Partial<NewEvaluation> = {}) => evals.analyze({ base: "main", head: "feature", createdBy: "me", manifest: MANIFEST, ...over }).evaluation;
 
 /** Runs lr in the test repository, and gives its exit code and what it printed. */
 export async function lr(...args: string[]): Promise<{ code: number; out: string }> {

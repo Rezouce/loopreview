@@ -344,9 +344,9 @@ export interface EvaluationSpec {
   intent: string;
   createdAt: string;
   createdBy: string;
-  /** The number of its latest analysis, from 1: an lr prepare given another manifest or other criteria writes a new one. */
+  /** The number of its latest analysis, from 1: an lr analyze given another manifest or other criteria writes a new one. */
   analysis: number;
-  /** When lr prepare last wrote its analysis. */
+  /** When lr analyze last wrote its analysis. */
   updatedAt: string;
   /** Every pass, in the order they were briefed. */
   agents: AgentSpec[];

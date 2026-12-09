@@ -3,20 +3,20 @@ import { describe, expect, it } from "vitest";
 import { Evals } from "../src/core/evals.ts";
 import { latest, overall } from "../src/core/scores.ts";
 import { AT_FACTOR, fakeResult, featureRepo, review, type FakeVerdict, MANIFEST } from "./helpers.ts";
-import { repo, agents, prepare, pass, fix, dispute, stateOf, setRepo } from "./evals-shared.ts";
+import { repo, agents, analyze, pass, fix, dispute, stateOf, setRepo } from "./evals-shared.ts";
 
 describe("a branch's evaluation", () => {
   it("is one per branch: a new analysis or a new commit adds to it instead of starting another", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals, { intent: " Double f " });
+    const e = analyze(evals, { intent: " Double f " });
     expect(e).toMatchObject({ id: 1, intent: "Double f", baseSha: repo.git("rev-parse", "main").trim(), agents: [] });
     pass(evals, e.id, ["bugs"]);
     expect(stateOf(evals, e.id)).toEqual([[1, "new"]]);
 
     repo.write("src/c.ts", "export const c = 3;\n");
     const second = repo.commit("More");
-    const again = prepare(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, request: "Double f, again." } } });
+    const again = analyze(evals, { manifest: { ...MANIFEST, intent: { ...MANIFEST.intent, request: "Double f, again." } } });
     expect(again.id).toBe(e.id);
     expect(again.headSha).toBe(second);
     expect(again.manifest!.intent.request).toBe("Double f, again.");
@@ -30,20 +30,20 @@ describe("a branch's evaluation", () => {
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("src/o.ts", "export const o = 1;\n");
     repo.commit("Other");
-    expect(prepare(evals, { head: "other" }).id).toBe(2);
+    expect(analyze(evals, { head: "other" }).id).toBe(2);
     // A head that is no branch starts its own each time.
-    expect(prepare(evals, { head: second }).id).toBe(3);
-    expect(prepare(evals, { head: second }).id).toBe(4);
+    expect(analyze(evals, { head: second }).id).toBe(3);
+    expect(analyze(evals, { head: second }).id).toBe(4);
   });
 
   it("refuses unknown branches, empty changes, a missing manifest and bad agents", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const create = (over: object) => () => prepare(evals, over);
+    const create = (over: object) => () => analyze(evals, over);
     expect(create({ head: "nope" })).toThrow(/Unknown branch/);
     expect(create({ head: "main" })).toThrow(/no change/);
     expect(create({ manifest: undefined })).toThrow(/A manifest is required/);
-    const e = prepare(evals);
+    const e = analyze(evals);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", effort: "huge", criteria: ["bugs"] }])).toThrow(/Unknown reasoning level for claude: huge/);
     expect(() => evals.setAgents(e.id, [{ runner: "gpt" as "claude", criteria: ["bugs"] }])).toThrow(/runner/);
     expect(() => evals.setAgents(e.id, [{ runner: "claude", criteria: [] }])).toThrow(/no criterion/);
@@ -57,7 +57,7 @@ describe("the passes", () => {
   it("run any criterion in any order, each on the branch's head, a criterion waiting only for its own pass at work", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     expect(() => evals.brief(e.id, () => "lr submit")).toThrow(/no agent yet/);
     // A reviewer of the code without verify first: lr sets no order.
     evals.setAgents(e.id, agents);
@@ -86,7 +86,7 @@ describe("the passes", () => {
   it("are accepted while remarks have no response, and re-check them", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     // No response to remark 1: the next pass of bugs is still taken, and says whether it holds.
     const prompt = pass(evals, e.id, ["bugs"], () => "holds");
@@ -104,7 +104,7 @@ describe("the passes", () => {
   it("change their own criteria's remarks only: another reviewer is not asked about them", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [fix(1)]);
     const prompt = pass(evals, e.id, ["security"], () => "not_fixed");
@@ -123,7 +123,7 @@ describe("the passes", () => {
   it("must give a verdict on each remark they were asked about, one its state allows", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [fix(1)]);
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["bugs"] }]);
@@ -145,7 +145,7 @@ describe("the owner's answers", () => {
   it("move each remark through the seven states, its history kept", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     // Five remarks of bugs, one per pass.
     for (let i = 0; i < 5; i++) pass(evals, e.id, ["bugs"], () => "holds");
     expect(stateOf(evals, e.id).map(([, s]) => s)).toEqual(["new", "new", "new", "new", "new"]);
@@ -167,7 +167,7 @@ describe("the owner's answers", () => {
   it("are refused for a remark that does not exist or is closed, and for a fix of the code with no location", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     expect(() => evals.respond(e.id, [fix(1)])).toThrow(/remark 1 does not exist: evaluation #1 has no remark/);
     pass(evals, e.id, ["bugs"]);
     expect(() => evals.respond(e.id, [fix(7)])).toThrow(/remark 7 does not exist: evaluation #1 has remarks 1 to 1/);
@@ -185,7 +185,7 @@ describe("the owner's answers", () => {
   it("read their locations at the branch's head, moving the evaluation there", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     repo.write("src/a.ts", "export const a = 3;\n\nexport function f(x: number) {\n  return x * 3;\n}\n");
     const head = repo.commit("Triple f");
@@ -199,7 +199,7 @@ describe("the user's ruling", () => {
   it("settles and answers the remarks of a branch already merged into its target", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     evals.respond(e.id, [dispute(1)]);
     pass(evals, e.id, ["bugs"], () => "disagree", false);
@@ -214,7 +214,7 @@ describe("the user's ruling", () => {
   it("settles a dispute the reviewer refused, and only such a dispute", () => {
     setRepo(featureRepo());
     const evals = new Evals(repo.dir);
-    const e = prepare(evals);
+    const e = analyze(evals);
     pass(evals, e.id, ["bugs"]);
     pass(evals, e.id, ["bugs"], () => "holds");
     expect(() => evals.settle(e.id, 1, true, "")).toThrow(/Remark 1 has no refused dispute to settle: it is new/);

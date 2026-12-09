@@ -40,7 +40,7 @@ describe("lr review", () => {
   it("gives the reviewer the analysis when the branch has one, and keeps the evaluation", async () => {
     setUp();
     writeFileSync(join(scratch, "manifest.json"), JSON.stringify(MANIFEST));
-    expect((await lr("prepare", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
+    expect((await lr("analyze", "--manifest", join(scratch, "manifest.json"))).code).toBe(0);
     const r = await lr("review", "--criterion", "bugs", "--agent", "codex@high");
     expect(r.err).toBe("");
     expect(r.out).toContain("Evaluation #1, feature → main: kept, with its passes and remarks, with its analysis: the reviewer reads the intent and the decisions.");

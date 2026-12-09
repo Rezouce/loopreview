@@ -86,7 +86,7 @@ describe("buildPrompt", () => {
     expect(buildPrompt(spec, agent(["verify"]), files)).toContain("How to run the evidence");
   });
 
-  it("gives every reviewer the whole manifest, the intent given to lr prepare, and the disputes accepted on its own criteria only", () => {
+  it("gives every reviewer the whole manifest, the intent given to lr analyze, and the disputes accepted on its own criteria only", () => {
     const manifest = stored({
       intent: { request: "Add a button.", link: null, media: "mock", why: "Users cannot find the setting.", context: "Only on the settings page." },
       invariants: [{ id: "i1", what: "The other settings keep their place", why: null }],

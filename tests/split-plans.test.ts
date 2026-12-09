@@ -9,7 +9,7 @@ describe("lr split", () => {
   it("keeps the split for the evaluation's page and for the pull requests' descriptions, from a chunk's branch too", async () => {
     setUp();
     writeFileSync(join(home, "manifest.json"), JSON.stringify({ intent: { request: "Parser and UI.", why: "Users need both." }, acceptance_criteria: [{ id: "parses", what: "The parser parses" }], invariants: [], decisions: [], evidence: [{ id: "t", proves: ["parses"], how: "npm test", expect: "It passes" }] }));
-    expect((await lr("prepare", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    expect((await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
     const pageFile = (await lr("page", "1")).out.split("\n")[0]!;
     expect(readPageData(readFileSync(pageFile, "utf8")).split).toBeNull();
     expect((await lr("split", "--markdown")).err).toContain("was not split at its current commit");

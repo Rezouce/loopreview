@@ -467,7 +467,7 @@ Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
   ].join("").trimEnd() + "\n";
 }
 
-/** What the change is for, as given to lr prepare: shown unless the manifest's request says the same. */
+/** What the change is for, as given to lr analyze: shown unless the manifest's request says the same. */
 function intentSection(spec: EvaluationSpec): string {
   const intent = spec.intent.trim();
   if (spec.manifest && (!intent || intent === requestText(spec.manifest.intent))) return "";

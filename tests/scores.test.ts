@@ -124,7 +124,7 @@ describe("the remarks to fix", () => {
     expect(deriveRemarks(e, passEvents(e)).map((p) => p.minimum)).toEqual([10, 7, 7]);
   });
 
-  it("read the minimum the evaluation was prepared with", () => {
+  it("read the minimum the evaluation was analysed with", () => {
     const strict = { ...e, criteria: DEFAULT_CRITERIA.map((c) => (c.id === "quality" ? { ...c, minimum: 8 } : c)) };
     expect(titles(strict, (p) => blocks(strict, p))).toEqual(["security 9", "quality 6", "quality 7"]);
   });

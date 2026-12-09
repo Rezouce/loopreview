@@ -142,7 +142,7 @@ describe("lr split", () => {
     repo.git("checkout", "-q", "-b", "other", "main");
     repo.write("other.txt", "other\n");
     repo.commit("Other work");
-    expect((await lr("prepare", "--base", "main", "--manifest", manifest)).code).toBe(0);
+    expect((await lr("analyze", "--base", "main", "--manifest", manifest)).code).toBe(0);
     const otherPage = (await lr("page", "1")).out.split("\n")[0]!;
     const before = readFileSync(otherPage, "utf8");
 

@@ -29,7 +29,7 @@ describe("lr install-skills", () => {
   it("ships a skill that uses the commands lr has", () => {
     home = mkdtempSync(join(tmpdir(), "lr-skills-"));
     const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
-    expect(skill).toContain("lr prepare --manifest");
+    expect(skill).toContain("lr analyze --manifest");
     expect(skill).toContain("lr brief --agent");
     expect(skill).not.toMatch(/lr (brief|show|page) <id>/);
     // Every command the skill names is one lr has.
