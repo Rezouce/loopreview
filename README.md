@@ -46,15 +46,18 @@ many passes and when to stop:
 
 | The request                                      | What the agent runs                                                                                   |
 | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| "review my branch"                               | `lr analyze`, `lr verify` until it scores 10 (it stops after 3 passes without progress), then, once the user says it is fine, one pass of the reviewers the user picks. |
+| "review my branch"                               | `lr analyze`, then one pass of `lr verify` and of the reviewers the user picks.                        |
+| "analyse PR 12"                                  | `lr analyze --pr 12`, once.                                                                           |
 | "analyse then verify PR 12"                      | `lr analyze --pr 12`, then `lr verify --pr 12` once. It fixes nothing on a pull request it does not own. |
 | "loop verify until 10"                           | `lr verify`, answers its remarks (`lr respond`), `lr verify` again, until it scores 10.                |
 | "review the tests until no fix is left"          | `lr review --criterion tests`, fixes and answers, again, until no remark of tests is open.             |
 | "review the performance of PR 12"                | `lr review --criterion performance --pr 12`, once, with no analysis.                                   |
 | "split it for the pull requests"                 | `lr split`, a plan the user approves, `lr split --plan`.                                               |
 
-A remark the owner disputes goes back to its reviewer, then to the user (`lr settle`), so a wrong
-remark cannot make "until 10" endless.
+A tool loops only when the request gives a condition, and each reviewer of a request loops on its
+own. On a pull request the user does not own, each tool runs once and the agent changes no code. A
+remark the owner disputes goes back to its reviewer; a refused dispute stops the loop until the
+user settles it (`lr settle`), so a wrong remark cannot make "until 10" endless.
 
 ## Criteria
 
