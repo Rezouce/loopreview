@@ -228,6 +228,11 @@ export interface AgentSpec {
   seen: number;
   /** A pass on a pull request fetched by lr review: its reviewer reads the code and runs none of it. */
   readOnly?: boolean;
+  /**
+   * Verify: the evidence that passed in an earlier verify pass on the same commits, with the same
+   * steps. The pass does not run it again; lr submit adds these runs to its result.
+   */
+  carried?: EvidenceRun[];
 }
 
 /** A reviewer waits until it hands in its result with lr submit, unless the owner replaces it first. */

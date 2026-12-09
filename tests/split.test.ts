@@ -767,7 +767,7 @@ describe("lr split", () => {
     expect(shown.out).not.toContain("--verify");
     const briefed = await lr("brief", "--agent", "claude=verify");
     expect(briefed.code).toBe(1);
-    expect(briefed.err).toContain("Verify checks the branch's analysis, and this branch has none yet");
+    expect(briefed.err).toContain("Verify checks the branch's analysis, and feature has none yet");
     // A reviewer of the code needs no analysis.
     expect((await lr("brief", "--agent", "claude=bugs")).code).toBe(0);
   });

@@ -134,7 +134,8 @@ describe("lr analyze", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain(`Analysis of pull request #7 recorded: evaluation #1, lr/pr-7 → origin/main at ${sha.slice(0, 10)}.`);
     // From the feature branch, the pull request's evaluation is another branch's: commands name it.
-    expect(r.out).toContain("lr brief 1 --other-branch --verify");
+    expect(r.out).toContain("lr brief 1 --other-branch --agent");
+    expect(r.out).toContain("lr verify --pr 7   (one pass of verify");
     expect(repo.git("rev-parse", "lr/pr-7").trim()).toBe(sha);
     const evals = new Evals(repo.dir);
     expect(evals.get(1).headSha).toBe(sha);

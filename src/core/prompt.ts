@@ -410,7 +410,8 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
   const m = spec.manifest ?? null;
   const verify = spec.criteria.find((c) => c.id === VERIFY) ?? VERIFY_CRITERION;
   const items = m ? contextItems(m, { criteria: [VERIFY], defs: spec.criteria }).map((x) => x.item) : [];
-  const ids = m?.evidence.map((x) => x.id) ?? [];
+  const carried = (agent.carried ?? []).filter((c) => m?.evidence.some((x) => x.id === c.evidence));
+  const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
   const mine = askedRemarks(remarks, agent);
   return [
     introSection(spec, agent, checkout, { runs: true, reusedFrom: opts.reusedFrom }),
@@ -419,10 +420,20 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you score below 10 that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}`),
     acceptedSection(remarks.filter((r) => r.criterion === VERIFY && r.state === "dispute_accepted")),
     section(`Your check: ${verify.name}`, `${verify.question}\n\n${verify.guide}`),
-    agent.readOnly
+    carried.length
+      ? section(
+          "The evidence that already passed",
+          `An earlier verify pass ran these on this same commit, with the same steps, and they passed. Do not run them again: lr adds their run to your result. Judge the items they prove with these runs.\n\n${carried
+            .map((c) => `- ${c.evidence}: ${c.output || "(no output)"}${c.media.length ? ` (screenshots: ${c.media.join(", ")})` : ""}`)
+            .join("\n")}`,
+        )
+      : "",
+    carried.length && !ids.length
+      ? ""
+      : agent.readOnly
       ? section(
           "The evidence",
-          "Run none of it: this pass reads a pull request's code only. Record each evidence item as `not_run`, its output saying the pull request's code is not run, and judge the rest from the code.",
+          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run, and judge the rest from the code.`,
         )
       : section(
       "How to run the evidence",
@@ -437,7 +448,7 @@ Follow the steps as written. When they leave something out, do what a reader wou
       `- \`summary\`: one entry, criterion ${VERIFY}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
 - \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${VERIFY} → ${item}`))}
 - \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
-- \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.
+- \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.${carried.length ? " None for the evidence that already passed." : ""}
 - \`verdicts\`: ${verdictsAsk(mine)}
 Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
     ),

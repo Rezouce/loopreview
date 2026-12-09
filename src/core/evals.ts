@@ -425,6 +425,39 @@ export class Evals {
     return { evaluation: this.get(e.id), created: false, ...passes };
   }
 
+  /**
+   * Adds lr verify's pass to the branch's evaluation against a target. Verify judges the analysis:
+   * a branch without one is refused, and gets no evaluation. `replace` is setAgents's.
+   */
+  forVerify(input: { head: string; base: string; agent: NewAgent }, replace = false): { evaluation: Evaluation } & ReturnType<Evals["setAgents"]> {
+    const e = this.ofBranch(input.head.trim(), input.base.trim());
+    if (!e || !hasAnalysis(e)) throw new LrError(noAnalysis(input.head.trim()));
+    const passes = this.setAgents(e.id, [{ ...input.agent, criteria: [VERIFY] }], replace);
+    this.noteLast(e.head, e.id);
+    return { evaluation: this.get(e.id), ...passes };
+  }
+
+  /**
+   * The evidence a new verify pass need not run again: its latest run, by verify passes on the same
+   * commits, passed, and its steps in that pass's analysis are the ones of the latest analysis.
+   */
+  private carriedRuns(e: Evaluation): EvidenceRun[] {
+    const m = e.manifest;
+    if (!m) return [];
+    const latest = new Map<string, EvidenceRun>();
+    for (const a of e.agents) {
+      if (a.status !== "done" || !a.criteria.includes(VERIFY) || a.headSha !== e.headSha || a.baseSha !== e.baseSha) continue;
+      const then = this.asBriefed(e, a).manifest;
+      for (const run of a.result?.runs ?? []) {
+        const now = m.evidence.find((x) => x.id === run.evidence);
+        const before = then?.evidence.find((x) => x.id === run.evidence);
+        if (now && before && JSON.stringify(now) === JSON.stringify(before)) latest.set(run.evidence, run);
+        else latest.delete(run.evidence);
+      }
+    }
+    return [...latest.values()].filter((r) => r.result === "pass");
+  }
+
   /** Whether each pass's reviewer must leave the code alone: on a fetched pull request, unless the user lets it run it. */
   private access<T extends object>(head: string, agents: NewAgent[], chosen: T[]): (T & { readOnly?: true })[] {
     const fetched = g.isPullRequestBranch(this.root, head);
@@ -606,8 +639,7 @@ lr help manifest gives the format, with an example.`);
   setAgents(id: number, agents: NewAgent[], replace = false): { added: string[]; dropped: { id: string; criteria: CriterionId[] }[] } {
     const before = this.publishStored(this.advance(id));
     const chosen = this.access(before.head, agents, validateAgents(agents, before.criteria, before.agents.length));
-    if (!hasAnalysis(before) && chosen.some((a) => a.criteria.includes(VERIFY)))
-      throw new LrError("Verify checks the branch's analysis, and this branch has none yet: write a manifest (lr help manifest) and record it with lr prepare --manifest first.");
+    if (!hasAnalysis(before) && chosen.some((a) => a.criteria.includes(VERIFY))) throw new LrError(noAnalysis(before.head));
     const busy = before.agents.filter((a) => a.status === "waiting" && a.criteria.some((c) => chosen.some((x) => x.criteria.includes(c))));
     if (busy.length && !replace)
       throw new LrError(
@@ -628,7 +660,16 @@ lr help manifest gives the format, with an example.`);
     const e = this.get(id);
     const remarks = deriveRemarks(e, events);
     const seen = events.at(-1)?.seq ?? 0;
-    const passes: AgentSpec[] = chosen.map((a) => ({ ...a, baseSha: e.baseSha, headSha: e.headSha, asked: remarksToJudge(remarks, a.criteria).map((r) => r.number), analysis: e.analysis, seen }));
+    const carried = chosen.some((a) => a.criteria.includes(VERIFY)) ? this.carriedRuns(e) : [];
+    const passes: AgentSpec[] = chosen.map((a) => ({
+      ...a,
+      baseSha: e.baseSha,
+      headSha: e.headSha,
+      asked: remarksToJudge(remarks, a.criteria).map((r) => r.number),
+      analysis: e.analysis,
+      seen,
+      ...(a.criteria.includes(VERIFY) && carried.length ? { carried } : {}),
+    }));
     try {
       // Named by the same count as the passes' ids: of two lr brief at once, the second finds the file taken.
       writeJson(join(this.evalDir(id), "agents", briefFile(before.agents.length)), passes, true);
@@ -754,9 +795,12 @@ lr help manifest gives the format, with an example.`);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    const issues = resultIssues(result, a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
+    // The evidence that passed earlier on these commits keeps its run, unless the pass ran it again.
+    const own = result.runs ?? [];
+    const carried = (a.carried ?? []).filter((c) => !own.some((r) => r.evidence === c.evidence));
+    const issues = resultIssues(carried.length ? { ...result, runs: [...own, ...carried] } : result, a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
-    if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs) };
+    if (own.length || carried.length) result = { ...result, runs: [...(own.length ? this.storeRunMedia(id, agent, own) : []), ...carried] };
     // Verify's remarks keep the title and the words their item had in the analysis it judged.
     const titles = new Map((briefed.manifest ? contextItems(briefed.manifest) : []).map((x) => [x.item, x.title] as const));
     const m = briefed.manifest;
@@ -909,6 +953,8 @@ lr help manifest gives the format, with an example.`);
 
 const replaced = (agent: string) => `Agent ${agent} was replaced by a later pass: its result is no longer taken.`;
 const handedIn = (agent: string) => `Agent ${agent} already handed in its result.`;
+export const noAnalysis = (head: string) =>
+  `Verify checks the branch's analysis, and ${head} has none yet: write a manifest (lr help manifest) and run lr analyze --manifest FILE first.`;
 
 /** An event before it gets its number. */
 type Unsequenced = OmitEach<EvalEvent, "seq">;

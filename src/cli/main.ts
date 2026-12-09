@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "../core/criteria.ts";
-import { Evals, type NewAgent } from "../core/evals.ts";
+import { Evals, noAnalysis, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
@@ -56,6 +56,18 @@ export const ANALYZE_USAGE = `  lr analyze --manifest FILE [--pr NUMBER|URL | --
         --json     the evaluation's id, head, base, head commit, pull request number and page
 `;
 
+/** The usage of lr verify, in lr help and alone in lr help verify. */
+export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B] [--replace] [--json]
+      One pass of verify on the branch's analysis: does the change do what was asked? It runs the
+      evidence, checks that the acceptance criteria cover the request and judges the decisions; it
+      does not judge the code. It writes verify's brief: the analysis, verify's earlier remarks
+      with their states, and the owner's answers (lr respond), each to judge. Evidence that passed
+      in an earlier pass on the same commit, with the same steps, is not run again. Refused on a
+      branch with no analysis: run lr analyze first. lr runs one pass: the request says how many.
+        --agent    verify's agent; by default the user's (lr config verify)
+        --pr, --run, --base, --replace: as for lr review
+`;
+
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
 
 A branch has one evaluation per target branch, which lives as long as the branch: its analysis
@@ -64,6 +76,7 @@ its history. A new commit adds to it. Commands without an id take the one lr ana
 prepare or lr review last used.
 
 ${ANALYZE_USAGE}
+${VERIFY_USAGE}
   lr prepare --manifest FILE [--base B] [--head H] [--intent TEXT] [--worktree-criteria] [--json]
       Writes the analysis of H (the current branch) against B (the default branch) and its page,
       an HTML file to open in a browser: the intent, the acceptance criteria, the invariants, the
@@ -661,10 +674,10 @@ function printBriefed(io: Io, evals: Evals, id: number, again: string, added: Re
   );
 }
 
-/** What lr review evaluates on the current branch: --base, else the target it was last evaluated against, else the default branch. */
-function branchTarget(io: Io, evals: Evals, base: string | undefined): { head: string; base: string } {
+/** What lr review or lr verify evaluates on the current branch: --base, else the target it was last evaluated against, else the default branch. */
+function branchTarget(io: Io, evals: Evals, base: string | undefined, cmd: "review" | "verify" = "review"): { head: string; base: string } {
   const head = g.currentBranch(io.cwd);
-  if (!head) throw new LrError("No current branch (detached HEAD): run lr review from the branch to review, or give --pr.");
+  if (!head) throw new LrError(`No current branch (detached HEAD): run lr ${cmd} from the branch to ${cmd}, or give --pr.`);
   const target = base ?? evals.forBranch(head)?.evaluation.base ?? g.defaultBase(evals.root);
   if (!target) throw new LrError("No default branch found: pass --base.");
   return { head, base: target };
@@ -715,7 +728,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
       case "help":
       case "--help":
       case "-h":
-        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "analyze" ? `${ANALYZE_USAGE}\n${MANIFEST_HELP}` : rest[0] === "split" ? SPLIT_HELP : rest[0] === "respond" ? RESPOND_HELP : USAGE);
+        io.out(rest[0] === "manifest" ? MANIFEST_HELP : rest[0] === "analyze" ? `${ANALYZE_USAGE}\n${MANIFEST_HELP}` : rest[0] === "verify" ? VERIFY_USAGE : rest[0] === "split" ? SPLIT_HELP : rest[0] === "respond" ? RESPOND_HELP : USAGE);
         return 0;
       case "version":
       case "--version":
@@ -753,7 +766,11 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           io.out(
             `Analysis of ${pull ? `pull request #${pull}` : e.head} ${done}: evaluation #${e.id}, ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)}.\nPage: ${path}\n      ${fileLink(path)}\n` +
               SEND_LINK +
-              `\nVerify and the reviewers are separate calls, made only when the request asks for them:\n${verifyLines(again)}` +
+              `\nVerify and the reviewers are separate calls, made only when the request asks for them:\n${
+                pull || e.head === g.currentBranch(io.cwd)
+                  ? `  ${lrLine("verify", pull ? `--pr ${pull}` : "")}   (one pass of verify, with the user's default agent; --agent RUNNER[:MODEL][@EFFORT] for the one they name)\n`
+                  : verifyLines(again)
+              }` +
               `  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}   (a reviewer, on the criteria the user picks: lr criteria)\n`,
           );
         return 0;
@@ -801,7 +818,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         if (positionals.length || !values.criterion) throw new LrError(`Usage: ${usage}`);
         const criteria = parseCriteria(values.criterion);
         if (!criteria.length) throw new LrError(`Usage: ${usage}`);
-        if (criteria.includes(VERIFY)) throw new LrError(`lr review runs a reviewer of the code; verify judges the analysis: ${lrLine("brief", "--verify")}.`);
+        if (criteria.includes(VERIFY)) throw new LrError("lr review runs a reviewer of the code; verify judges the analysis: lr verify.");
         const spec = values.agent ?? readConfig(home(io)).verify;
         if (!spec) throw new LrError("Name the reviewer's agent: --agent RUNNER[:MODEL][@EFFORT] (e.g. claude:opus@high), the one the user asks for.");
         if (spec.includes("=")) throw new LrError(`--agent takes RUNNER[:MODEL][@EFFORT] alone: the criteria go in --criterion.`);
@@ -818,6 +835,39 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           `Evaluation #${e.id}${pr ? ` of pull request #${pr.number} (branch ${head})` : ""}, ${head} → ${e.base}: ${passes.created ? "new" : "kept, with its passes and remarks"}, ${
             e.manifest ? "with its analysis: the reviewer reads the intent and the decisions" : "without an analysis: the reviewer judges the changes against the base alone"
           }.${readOnly ? " The reviewer reads the pull request's code and runs none of it (--run lets it)." : ""}\n`,
+        );
+        printBriefed(io, evals, e.id, naming(evals, e, g.currentBranch(io.cwd)), passes, values.json);
+        return 0;
+      }
+      case "verify": {
+        const { values, positionals } = parseArgs({
+          args: rest,
+          options: { agent: { type: "string" }, pr: { type: "string" }, run: { type: "boolean" }, base: CHANGE_OPTIONS.base, replace: { type: "boolean" }, json: { type: "boolean" } },
+          allowPositionals: true,
+        });
+        if (positionals.length) throw new LrError("Usage: lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr NUMBER|URL] [--run] [--base B] [--replace] [--json]");
+        if (values.agent?.includes("=")) throw new LrError("--agent takes RUNNER[:MODEL][@EFFORT] alone: verify has no criteria to name.");
+        const evals = new Evals(io.cwd);
+        evals.sweep();
+        const pr = values.pr === undefined ? null : pullRequestTarget(io, evals, values.pr, values.base);
+        const { head, base } = pr ?? branchTarget(io, evals, values.base, "verify");
+        // The analysis first: without one, which agent would run verify does not matter.
+        if (!evals.ofBranch(head, base)?.manifest) throw new LrError(noAnalysis(head));
+        const spec = values.agent ?? readConfig(home(io)).verify;
+        if (!spec)
+          throw new LrError("No default agent for verify. Ask the user which agent runs it, then lr verify --agent RUNNER[:MODEL][@EFFORT]; to keep it as their default: lr config verify RUNNER[:MODEL][@EFFORT].");
+        const passes = evals.forVerify({ head, base, agent: { ...parseAgent(`${spec}=${VERIFY}`), run: values.run } }, values.replace);
+        const e = passes.evaluation;
+        const added = e.agents.find((a) => passes.added.includes(a.id));
+        const asked = evals.remarks(e).filter((r) => added?.asked.includes(r.number));
+        const answered = asked.filter((r) => waitingFor(r) !== "owner").length;
+        const carried = added?.carried?.length ?? 0;
+        (values.json ? io.err : io.out)(
+          `Verify of ${pr ? `pull request #${pr.number} (branch ${head})` : head} → ${e.base}, evaluation #${e.id} at ${e.headSha.slice(0, 10)}: ${
+            asked.length ? `it judges its ${asked.length} open ${asked.length === 1 ? "remark" : "remarks"}, ${answered} answered by the owner` : "no open remark of verify's to judge"
+          }${carried ? `; ${carried} evidence ${carried === 1 ? "item" : "items"} passed on this commit already and ${carried === 1 ? "is" : "are"} not run again` : ""}.${
+            added?.readOnly ? " Verify reads the pull request's code and runs none of it (--run lets it)." : ""
+          }\n`,
         );
         printBriefed(io, evals, e.id, naming(evals, e, g.currentBranch(io.cwd)), passes, values.json);
         return 0;
