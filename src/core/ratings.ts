@@ -240,7 +240,6 @@ export const withRatings = (split: Split, ratings: Map<string, ChunkRating>): Sp
   chunks: split.chunks.map((c) => ({ ...c, rating: ratings.get(c.branch) ?? c.rating })),
 });
 
-
 /** Writes the rating agent's prompt next to the split's other work files, and returns its path. */
 export function writeRatingPrompt(common: string, split: Split, opts: { root: string; intent: string | null; self: string }): string {
   const dir = splitWorkDir(common);

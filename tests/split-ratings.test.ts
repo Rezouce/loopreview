@@ -109,6 +109,13 @@ describe("lr split --ratings", () => {
     // The pull request's own ratings come with why, for the person merging it who sees no page.
     expect(md).toContain("**This pull request's ratings:**\n\n- Blast radius, high: The shared module is read by every screen.\n- Behavioral complexity, medium:");
     expect(md).not.toContain("Nothing calls the parser yet.");
+
+    // A justification is text in the description: no link nor mention of its own.
+    const linking = goodRatings(head);
+    linking.chunks[1]!.blast_radius.why = "Ask @someone, see [the doc](https://x.example).";
+    expect((await lr("split", "--ratings", writeRatings(linking))).code).toBe(0);
+    const escaped = (await lr("split", "--markdown", "--chunk", "split/rest")).out;
+    expect(escaped).toContain("- Blast radius, high: Ask \\@\u2060someone, see \\[the doc\\]\\(https\\://x.example\\).");
   });
 
   it("refuses ratings that miss a pull request, an axis, a level, why or the code, and records none of them", async () => {
@@ -187,6 +194,8 @@ describe("lr split --ratings", () => {
       { branch: "split/rest", title: "The rest", changes: all.map((c) => c.id).filter((id) => !parser.includes(id)) },
     ]);
     expect((await lr("split", "--base", "main", "--force", "--plan", plan)).code).toBe(0);
+    const shortCommit = await lr("split", "--ratings", writeRatings({ ...earlier, chunks: [{ ...earlier.chunks[0]!, commit: commitOf("split/parser").slice(0, 6) }, earlier.chunks[1]!] }));
+    expect(shortCommit.err).toContain(`split/parser: its commit "${commitOf("split/parser").slice(0, 6)}" is not the chunk's`);
     const refused = await lr("split", "--ratings", writeRatings(earlier));
     expect(refused.err).toContain(`split/rest: its commit "${earlier.chunks[1]!.commit}" is not the chunk's, ${commitOf("split/rest")}: the split was made again since`);
     expect((await splitOnPage()).chunks.map((c) => c.rating)).toEqual([null, null]);

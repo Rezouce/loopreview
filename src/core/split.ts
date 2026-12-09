@@ -472,8 +472,8 @@ export function splitMarkdown(split: Split, currentBranch?: string): string {
     const rated = c.rating ? `, ${ratingLine(c.rating)}` : "";
     return `${"  ".repeat(depth)}- ${name} (${codeSpan(c.branch)} → ${codeSpan(c.pullRequestBase)}, +${c.added} −${c.removed}${shared}${rated})${mark}`;
   });
-  const current = split.chunks.find((c) => c.branch === currentBranch);
-  const why = current?.rating ? `\n**This pull request's ratings:**\n\n${AXES.map((a) => `- ${AXIS_NAMES[a]}, ${current.rating![a].level}: ${escapeMarkdown(current.rating![a].why)}`).join("\n")}\n` : "";
+  const rating = split.chunks.find((c) => c.branch === currentBranch)?.rating;
+  const why = rating ? `\n**This pull request's ratings:**\n\n${AXES.map((a) => `- ${AXIS_NAMES[a]}, ${rating[a].level}: ${escapeMarkdown(rating[a].why)}`).join("\n")}\n` : "";
   return (
     `### Split\n\n` +
     `${codeSpan(split.sourceBranch)} is split into ${split.chunks.length} pull requests, each reviewable on its own.` +
