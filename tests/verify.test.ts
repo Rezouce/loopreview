@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,9 +14,11 @@ const ASSETS = { js: "/*app*/", css: "" };
 let repo: Repo;
 let home: string;
 let scratch: string;
+let remote: string | undefined;
 afterEach(() => {
   repo?.cleanup();
-  for (const dir of [home, scratch]) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  for (const dir of [home, scratch, remote]) if (dir) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  remote = undefined;
 });
 
 const setUp = () => {
@@ -28,8 +31,28 @@ const setUp = () => {
 async function lr(...argv: string[]) {
   let out = "";
   let err = "";
-  const code = await main(argv, { cwd: repo.dir, env: {}, home, out: (s) => (out += s), err: (s) => (err += s), assets: ASSETS });
+  // gh is not called in tests: every pull request is in acme/app and goes into main.
+  const pullRequest = (_root: string, pr: string) => ({ base: "main", url: `https://github.com/acme/app/pull/${/\d+$/.exec(pr)![0]}` });
+  const code = await main(argv, { cwd: repo.dir, env: {}, home, out: (s) => (out += s), err: (s) => (err += s), assets: ASSETS, pullRequest });
   return { code, out, err };
+}
+
+/**
+ * setUp, with a remote at …/acme/app.git holding main and the head of pull request 7: a commit
+ * no local branch has, as GitHub keeps it under refs/pull/7/head.
+ */
+function setUpPullRequest(): void {
+  setUp();
+  remote = join(mkdtempSync(join(tmpdir(), "lr-remote-")), "acme", "app.git");
+  execFileSync("git", ["init", "-q", "--bare", remote]);
+  repo.git("remote", "add", "origin", remote);
+  repo.git("push", "-q", "origin", "main");
+  repo.git("checkout", "-q", "-b", "pr", "main");
+  repo.write("src/c.ts", "export const c = 3;\n");
+  const sha = repo.commit("Add c");
+  repo.git("checkout", "-q", "feature");
+  repo.git("branch", "-D", "pr");
+  repo.git("push", "-q", "origin", `${sha}:refs/pull/7/head`);
 }
 
 const analyze = () => lr("analyze", "--manifest", join(scratch, "manifest.json"));
@@ -154,7 +177,8 @@ describe("lr verify", () => {
     expect(second.out).toContain("1 evidence item passed on this commit already and is not run again.");
     const prompt = promptOf(second.out);
     expect(prompt).toContain("## The evidence that already passed");
-    expect(prompt).toContain("- doubles: Ran doubles. (screenshots: a1-run-1-shot.png)");
+    // Verify opens the screenshot where the evaluation keeps it, not in its checkout.
+    expect(prompt).toContain(`- doubles: Ran doubles. (screenshots: ${join(new Evals(repo.dir).filesDir(1), "a1-run-1-shot.png")})`);
     expect(runsAsked(prompt)).toEqual([]);
     expect(prompt).not.toContain("## How to run the evidence");
     // Its result gives no run: lr keeps the earlier one, and the criterion it proves may score 10.
@@ -165,6 +189,11 @@ describe("lr verify", () => {
     // The page shows the screenshot of the pass that ran the evidence.
     const data = readPageData(readFileSync(new Evals(repo.dir).pageFile(1), "utf8"));
     expect(verifyRuns(latest(data.view.evaluation)).get("doubles")?.media).toEqual(["a1-run-1-shot.png"]);
+
+    // A pass that runs a carried evidence again anyway: its own run wins over the carried one.
+    const again = await lr("verify", "--agent", "claude");
+    await submit(agentOf(again.out), { ...scored(promptOf(again.out), 10), runs: [{ evidence: "doubles", result: "pass", output: "Ran it again.", media: [] }] });
+    expect(verifyRuns(latest(new Evals(repo.dir).get(1))).get("doubles")).toMatchObject({ output: "Ran it again.", media: [] });
 
     // Other steps for the evidence: it runs again.
     writeFileSync(join(scratch, "manifest.json"), JSON.stringify({ ...MANIFEST, evidence: [{ ...MANIFEST.evidence[0], how: "node -e 'console.log(f(2))'" }] }));
@@ -184,5 +213,44 @@ describe("lr verify", () => {
     const moved = await lr("verify", "--agent", "claude");
     expect(moved.out).not.toContain("not run again");
     expect(runsAsked(promptOf(moved.out))).toEqual(["doubles"]);
+  });
+
+  it("verifies a pull request lr analyze --pr analysed: read only unless --run, and refusals name --pr", async () => {
+    setUpPullRequest();
+    // No analysis of the pull request: the refusal gives the command that analyses it.
+    const none = await lr("verify", "--pr", "7", "--agent", "claude");
+    expect(none.err).toContain("lr/pr-7 has none yet: write a manifest (lr help manifest) and run lr analyze --manifest FILE --pr 7 first.");
+    const based = await lr("verify", "--pr", "7", "--base", "main", "--agent", "claude");
+    expect(based.err).toContain("run lr analyze --manifest FILE --pr 7 --base main first.");
+
+    // lr analyze suggests lr verify on the same pull request, with the target it was given.
+    const analysed = await lr("analyze", "--manifest", join(scratch, "manifest.json"), "--pr", "7", "--base", "main");
+    expect(analysed.out).toContain("lr verify --pr 7 --base main   (one pass of verify");
+
+    // Its code is read, not run: the evidence is recorded as not run.
+    const read = await lr("verify", "--pr", "7", "--agent", "claude");
+    expect(read.err).toBe("");
+    expect(read.out).toContain("Verify of pull request #7 (branch lr/pr-7) → origin/main, evaluation #1");
+    expect(read.out).toContain("Verify reads the pull request's code and runs none of it (--run lets it).");
+    expect(promptOf(read.out)).toContain("Run none of it: this pass reads a pull request's code only.");
+    expect(new Evals(repo.dir).get(1).agents.at(-1)).toMatchObject({ criteria: ["verify"], readOnly: true });
+
+    // With --run, the user trusts it: verify runs its evidence.
+    const run = await lr("verify", "--pr", "7", "--agent", "claude", "--run", "--replace");
+    expect(run.err).toBe("");
+    expect(run.out).not.toContain("runs none of it");
+    expect(promptOf(run.out)).toContain("## How to run the evidence");
+    const agents = new Evals(repo.dir).get(1).agents;
+    expect(agents.at(-1)!.readOnly).toBeUndefined();
+    expect(agents.map((a) => a.status)).toEqual(["dropped", "waiting"]);
+  });
+
+  it("suggests lr brief after lr analyze --head names another branch, which lr verify does not reach", async () => {
+    setUp();
+    repo.git("branch", "other", "feature");
+    const r = await lr("analyze", "--manifest", join(scratch, "manifest.json"), "--head", "other");
+    expect(r.err).toBe("");
+    expect(r.out).toContain("lr brief 1 --other-branch --verify");
+    expect(r.out).not.toContain("lr verify");
   });
 });

@@ -87,8 +87,11 @@ function evidenceFiles(x: ManifestEvidence, at: (name: string) => string): strin
   return `\n  Its files (where How names the path on the left, use the copy on the right):\n${x.files.map((f, i) => `  - ${x.givenPaths![i] ?? f} → ${at(f)}`).join("\n")}`;
 }
 
+/** A file stored with the evaluation, by its name: the path an agent opens. */
+const storedFile = (filesDir: string, name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
+
 export function renderManifest(m: Manifest, filesDir: string): string {
-  const at = (name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
+  const at = (name: string) => storedFile(filesDir, name);
   const out: string[] = [];
   const section = (title: string, lines: string[]) => lines.length && out.push(`### ${title}\n\n${lines.join("\n")}`);
   const sectionOrNone = (title: string, lines: string[], none: string) => out.push(`### ${title}\n\n${lines.length ? lines.join("\n") : none}`);
@@ -410,7 +413,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
   const m = spec.manifest ?? null;
   const verify = spec.criteria.find((c) => c.id === VERIFY) ?? VERIFY_CRITERION;
   const items = m ? contextItems(m, { criteria: [VERIFY], defs: spec.criteria }).map((x) => x.item) : [];
-  const carried = (agent.carried ?? []).filter((c) => m?.evidence.some((x) => x.id === c.evidence));
+  const carried = agent.carried ?? [];
   const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
   const mine = askedRemarks(remarks, agent);
   return [
@@ -424,7 +427,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
       ? section(
           "The evidence that already passed",
           `An earlier verify pass ran these on this same commit, with the same steps, and they passed. Do not run them again: lr adds their run to your result. Judge the items they prove with these runs.\n\n${carried
-            .map((c) => `- ${c.evidence}: ${c.output || "(no output)"}${c.media.length ? ` (screenshots: ${c.media.join(", ")})` : ""}`)
+            .map((c) => `- ${c.evidence}: ${c.output || "(no output)"}${c.media.length ? ` (screenshots: ${c.media.map((n) => storedFile(filesDir, n)).join(", ")})` : ""}`)
             .join("\n")}`,
         )
       : "",

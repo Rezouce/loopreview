@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "../core/criteria.ts";
-import { Evals, noAnalysis, type NewAgent } from "../core/evals.ts";
+import { Evals, type NewAgent } from "../core/evals.ts";
 import * as g from "../core/git.ts";
 import { readConfig, writeConfig } from "../core/config.ts";
 import { GROUP_ORDER, lastObjection, remarkWhere, sortRemarks, waitingFor, type RemarkGroup } from "../core/remarks.ts";
@@ -65,7 +65,15 @@ export const VERIFY_USAGE = `  lr verify [--agent RUNNER[:MODEL][@EFFORT]] [--pr
       in an earlier pass on the same commit, with the same steps, is not run again. Refused on a
       branch with no analysis: run lr analyze first. lr runs one pass: the request says how many.
         --agent    verify's agent; by default the user's (lr config verify)
-        --pr, --run, --base, --replace: as for lr review
+        --pr       a GitHub pull request, by its number or link, that lr analyze --pr analysed: its
+                   head is fetched into the branch lr/pr-N, unless one of your branches evaluated
+                   against the same target is at its commit (then that branch is verified)
+        --run      lets verify run a fetched pull request's code, and so its evidence: only for one
+                   you trust. Without it, verify reads that code and records the evidence as not run
+        --base     the target; by default the one the branch was last evaluated against, else the
+                   default branch; for a pull request, the branch it goes into (gh reads it)
+        --replace  drops a verify pass still at work (one that stopped without handing in)
+        --json     the pass as lr brief --json gives it, instead of how to launch it
 `;
 
 export const USAGE = `lr: evaluate a branch with agents that report the problems in its code.
@@ -385,7 +393,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   const hasVerify = e.criteria.some((c) => c.id === VERIFY);
   if (hasVerify) {
     if (verify === "none" || verify === "outdated")
-      out(`\nVerify: ${verifyWaiting(e)}: ${e.manifest ? `${lrLine("brief", again, "--verify")} (or --agent RUNNER[:MODEL][@EFFORT]=verify)` : "lr prepare writes one"}.\n`);
+      out(`\nVerify: ${verifyWaiting(e)}${e.manifest ? `:\n${verifyLines(again)}` : ": lr analyze writes one.\n"}`);
     else if (verify === "running") out("\nVerify: at work.\n");
     else {
       const s = scores[VERIFY];
@@ -496,9 +504,18 @@ function nextSteps(e: Evaluation, again: string): string {
   );
 }
 
-/** The two ways to brief verify, as lr prepare prints them. */
-const verifyLines = (again: string) =>
-  `  ${lrLine("brief", again, "--verify")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}   (the agent the user names)\n`;
+/**
+ * How to run verify, as lr analyze, lr prepare and lr show print it: lr verify, on the current
+ * branch or the pull request given (with the target given, if any); lr brief for another branch,
+ * which lr verify does not name.
+ */
+function verifyLines(again: string, given: { pull?: number | null; base?: string } = {}): string {
+  if (given.pull || !again) {
+    const target = [given.pull && `--pr ${given.pull}`, given.pull && given.base !== undefined && `--base ${given.base}`].filter((x): x is string => !!x).join(" ");
+    return `  ${lrLine("verify", target)}   (one pass of verify, with the user's default agent; --agent RUNNER[:MODEL][@EFFORT] for the one they name)\n`;
+  }
+  return `  ${lrLine("brief", again, "--verify")}                                (the user's default agent: lr config)\n  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=verify")}   (the agent the user names)\n`;
+}
 
 interface Target {
   id: number;
@@ -766,11 +783,7 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
           io.out(
             `Analysis of ${pull ? `pull request #${pull}` : e.head} ${done}: evaluation #${e.id}, ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)}.\nPage: ${path}\n      ${fileLink(path)}\n` +
               SEND_LINK +
-              `\nVerify and the reviewers are separate calls, made only when the request asks for them:\n${
-                pull || e.head === g.currentBranch(io.cwd)
-                  ? `  ${lrLine("verify", pull ? `--pr ${pull}` : "")}   (one pass of verify, with the user's default agent; --agent RUNNER[:MODEL][@EFFORT] for the one they name)\n`
-                  : verifyLines(again)
-              }` +
+              `\nVerify and the reviewers are separate calls, made only when the request asks for them:\n${verifyLines(again, { pull, base: values.base })}` +
               `  ${lrLine("brief", again, "--agent RUNNER[:MODEL][@EFFORT]=CRITERIA …")}   (a reviewer, on the criteria the user picks: lr criteria)\n`,
           );
         return 0;
@@ -851,12 +864,14 @@ export async function main(argv: string[], terminal: Io): Promise<number> {
         evals.sweep();
         const pr = values.pr === undefined ? null : pullRequestTarget(io, evals, values.pr, values.base);
         const { head, base } = pr ?? branchTarget(io, evals, values.base, "verify");
-        // The analysis first: without one, which agent would run verify does not matter.
-        if (!evals.ofBranch(head, base)?.manifest) throw new LrError(noAnalysis(head));
-        const spec = values.agent ?? readConfig(home(io)).verify;
-        if (!spec)
-          throw new LrError("No default agent for verify. Ask the user which agent runs it, then lr verify --agent RUNNER[:MODEL][@EFFORT]; to keep it as their default: lr config verify RUNNER[:MODEL][@EFFORT].");
-        const passes = evals.forVerify({ head, base, agent: { ...parseAgent(`${spec}=${VERIFY}`), run: values.run } }, values.replace);
+        const agent = () => {
+          const spec = values.agent ?? readConfig(home(io)).verify;
+          if (!spec)
+            throw new LrError("No default agent for verify. Ask the user which agent runs it, then lr verify --agent RUNNER[:MODEL][@EFFORT]; to keep it as their default: lr config verify RUNNER[:MODEL][@EFFORT].");
+          return { ...parseAgent(`${spec}=${VERIFY}`), run: values.run };
+        };
+        const target = [values.pr !== undefined && `--pr ${values.pr}`, values.base !== undefined && `--base ${values.base}`].filter((x): x is string => !!x).join(" ");
+        const passes = evals.forVerify({ head, base, agent, analyze: lrLine("analyze --manifest FILE", target) }, values.replace);
         const e = passes.evaluation;
         const added = e.agents.find((a) => passes.added.includes(a.id));
         const asked = evals.remarks(e).filter((r) => added?.asked.includes(r.number));

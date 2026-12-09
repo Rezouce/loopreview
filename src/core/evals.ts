@@ -427,12 +427,13 @@ export class Evals {
 
   /**
    * Adds lr verify's pass to the branch's evaluation against a target. Verify judges the analysis:
-   * a branch without one is refused, and gets no evaluation. `replace` is setAgents's.
+   * a branch without one is refused, and gets no evaluation, before `agent` picks verify's agent.
+   * `analyze` is the command that would analyse it. `replace` is setAgents's.
    */
-  forVerify(input: { head: string; base: string; agent: NewAgent }, replace = false): { evaluation: Evaluation } & ReturnType<Evals["setAgents"]> {
+  forVerify(input: { head: string; base: string; agent: () => Omit<NewAgent, "criteria">; analyze: string }, replace = false): { evaluation: Evaluation } & ReturnType<Evals["setAgents"]> {
     const e = this.ofBranch(input.head.trim(), input.base.trim());
-    if (!e || !hasAnalysis(e)) throw new LrError(noAnalysis(input.head.trim()));
-    const passes = this.setAgents(e.id, [{ ...input.agent, criteria: [VERIFY] }], replace);
+    if (!e || !hasAnalysis(e)) throw new LrError(noAnalysis(input.head.trim(), input.analyze));
+    const passes = this.setAgents(e.id, [{ ...input.agent(), criteria: [VERIFY] }], replace);
     this.noteLast(e.head, e.id);
     return { evaluation: this.get(e.id), ...passes };
   }
@@ -639,7 +640,7 @@ lr help manifest gives the format, with an example.`);
   setAgents(id: number, agents: NewAgent[], replace = false): { added: string[]; dropped: { id: string; criteria: CriterionId[] }[] } {
     const before = this.publishStored(this.advance(id));
     const chosen = this.access(before.head, agents, validateAgents(agents, before.criteria, before.agents.length));
-    if (!hasAnalysis(before) && chosen.some((a) => a.criteria.includes(VERIFY))) throw new LrError(noAnalysis(before.head));
+    if (!hasAnalysis(before) && chosen.some((a) => a.criteria.includes(VERIFY))) throw new LrError(noAnalysis(before.head, "lr analyze --manifest FILE"));
     const busy = before.agents.filter((a) => a.status === "waiting" && a.criteria.some((c) => chosen.some((x) => x.criteria.includes(c))));
     if (busy.length && !replace)
       throw new LrError(
@@ -795,12 +796,13 @@ lr help manifest gives the format, with an example.`);
     } catch (err) {
       throw new LrError(`The result is not valid: ${(err as Error).message}`);
     }
-    // The evidence that passed earlier on these commits keeps its run, unless the pass ran it again.
+    // A run the pass made wins over the one carried for the same evidence: it is the latest.
     const own = result.runs ?? [];
     const carried = (a.carried ?? []).filter((c) => !own.some((r) => r.evidence === c.evidence));
-    const issues = resultIssues(carried.length ? { ...result, runs: [...own, ...carried] } : result, a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
+    if (carried.length) result = { ...result, runs: [...own, ...carried] };
+    const issues = resultIssues(result, a.criteria, briefed.manifest ?? null, briefed.criteria, asked);
     if (issues.length) throw new LrError(`The result is not complete:\n${issues.map((m) => `- ${m}`).join("\n")}`);
-    if (own.length || carried.length) result = { ...result, runs: [...(own.length ? this.storeRunMedia(id, agent, own) : []), ...carried] };
+    if (result.runs?.length) result = { ...result, runs: this.storeRunMedia(id, agent, result.runs, carried) };
     // Verify's remarks keep the title and the words their item had in the analysis it judged.
     const titles = new Map((briefed.manifest ? contextItems(briefed.manifest) : []).map((x) => [x.item, x.title] as const));
     const m = briefed.manifest;
@@ -897,11 +899,12 @@ lr help manifest gives the format, with an example.`);
    * as it does the manifest's files: the page shows them, and the next reviewer of the slot gets the checkout cleaned.
    * Only files of that checkout are taken.
    */
-  private storeRunMedia(id: number, agent: string, runs: EvidenceRun[]): EvidenceRun[] {
+  private storeRunMedia(id: number, agent: string, runs: EvidenceRun[], stored: EvidenceRun[] = []): EvidenceRun[] {
     const checkout = this.reviewer(id, agent).checkout;
     const root = existsSync(checkout) ? realpathSync(checkout) : null;
     let n = 0;
-    return runs.map((run) => ({
+    // A run carried from an earlier pass has its media in the evaluation already.
+    return runs.map((run) => stored.includes(run) ? run : ({
       ...run,
       media: run.media.map((p) => {
         if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.evidence} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
@@ -953,8 +956,8 @@ lr help manifest gives the format, with an example.`);
 
 const replaced = (agent: string) => `Agent ${agent} was replaced by a later pass: its result is no longer taken.`;
 const handedIn = (agent: string) => `Agent ${agent} already handed in its result.`;
-export const noAnalysis = (head: string) =>
-  `Verify checks the branch's analysis, and ${head} has none yet: write a manifest (lr help manifest) and run lr analyze --manifest FILE first.`;
+const noAnalysis = (head: string, analyze: string) =>
+  `Verify checks the branch's analysis, and ${head} has none yet: write a manifest (lr help manifest) and run ${analyze} first.`;
 
 /** An event before it gets its number. */
 type Unsequenced = OmitEach<EvalEvent, "seq">;

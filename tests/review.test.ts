@@ -331,8 +331,8 @@ describe("lr review, what it reviews and how", () => {
     expect(new Evals(repo.dir).list()).toEqual([]);
     expect((await lr("review", "--criterion", "bugs", "--agent", "claude")).code).toBe(0);
     const shown = (await lr("show")).out;
-    expect(shown).toContain("Verify: no analysis to verify: lr prepare writes one.");
-    expect(shown).not.toContain("lr brief --verify");
+    expect(shown).toContain("Verify: no analysis to verify: lr analyze writes one.");
+    expect(shown).not.toContain("lr verify");
     const html = readFileSync(new Evals(repo.dir).pageFile(1), "utf8");
     expect(readPageData(html).view.evaluation.manifest).toBeNull();
   });
