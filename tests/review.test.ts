@@ -72,7 +72,7 @@ describe("lr review", () => {
     setUp();
     expect((await lr("review")).err).toContain("Usage: lr review --criterion");
     expect((await lr("review", "--criterion", "bugs")).err).toContain("Name the reviewer's agent");
-    expect((await lr("review", "--criterion", "verify", "--agent", "claude")).err).toContain("lr brief --verify");
+    expect((await lr("review", "--criterion", "verify", "--agent", "claude")).err).toContain("verify judges the analysis: lr verify.");
     expect((await lr("review", "--criterion", "bugs", "--agent", "claude=bugs")).err).toContain("the criteria go in --criterion");
 
     const r = await lr("review", "--criterion", "bugs,regressions", "--agent", "claude:opus@high");
@@ -331,8 +331,8 @@ describe("lr review, what it reviews and how", () => {
     expect(new Evals(repo.dir).list()).toEqual([]);
     expect((await lr("review", "--criterion", "bugs", "--agent", "claude")).code).toBe(0);
     const shown = (await lr("show")).out;
-    expect(shown).toContain("Verify: no analysis to verify: lr prepare writes one.");
-    expect(shown).not.toContain("lr brief --verify");
+    expect(shown).toContain("Verify: no analysis to verify: lr analyze writes one.");
+    expect(shown).not.toContain("lr verify");
     const html = readFileSync(new Evals(repo.dir).pageFile(1), "utf8");
     expect(readPageData(html).view.evaluation.manifest).toBeNull();
   });

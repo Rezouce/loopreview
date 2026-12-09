@@ -40,7 +40,7 @@ describe("lr", () => {
     const prepared = await lr("prepare", "--manifest", "manifest.json");
     expect(prepared.code).toBe(0);
     expect(prepared.out).toContain("Evaluation #1 prepared.\nPage: ");
-    expect(prepared.out).toContain("  lr brief --verify ");
+    expect(prepared.out).toContain("  lr verify   (one pass of verify");
     expect(prepared.out).toContain("  quality      Code quality: Is the changed code easy to read");
     expect(prepared.out).not.toMatch(/^ {2}job /m);
     const html = readFileSync(prepared.out.split("\n")[1]!.replace("Page: ", "").trim(), "utf8");

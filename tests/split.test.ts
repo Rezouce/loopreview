@@ -763,11 +763,11 @@ describe("lr split", () => {
     const { changes: all, headSha } = await changes();
     await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
     const shown = await lr("show");
-    expect(shown.out).toContain("Verify: no analysis to verify: lr prepare writes one.");
+    expect(shown.out).toContain("Verify: no analysis to verify: lr analyze writes one.");
     expect(shown.out).not.toContain("--verify");
     const briefed = await lr("brief", "--agent", "claude=verify");
     expect(briefed.code).toBe(1);
-    expect(briefed.err).toContain("Verify checks the branch's analysis, and this branch has none yet");
+    expect(briefed.err).toContain("Verify checks the branch's analysis, and feature has none yet");
     // A reviewer of the code needs no analysis.
     expect((await lr("brief", "--agent", "claude=bugs")).code).toBe(0);
   });

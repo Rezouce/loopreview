@@ -660,7 +660,8 @@ describe("Verify", () => {
     run(10);
     const shown = latest(evals.get(e.id));
     expect(overall(shown).verify).toBe(10);
-    expect([...verifyRuns(shown).values()][0]!.media).toEqual(["a2-run-1-shot.png"]);
+    // The evidence passed in the first pass on the same commit: the second keeps that run and its screenshot.
+    expect([...verifyRuns(shown).values()][0]!.media).toEqual(["a1-run-1-shot.png"]);
     expect(evals.remarks(evals.get(e.id)).every((r) => r.state === "verified")).toBe(true);
   });
 });

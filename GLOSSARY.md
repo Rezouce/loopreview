@@ -34,7 +34,9 @@ LoopReview's own check, a pass like the reviewers': whether the owner's acceptan
 the intent, whether each acceptance criterion and invariant is proved by evidence that passes when
 it runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
 screenshots) as the proof that the change works. It does not judge the code. Each of its items
-below 10 that no open remark is about becomes a remark.
+below 10 that no open remark is about becomes a remark. `lr verify` runs one pass, on a branch
+with an analysis only: it judges the owner's answers to its remarks, and does not run again the
+evidence that passed on the same commit with the same steps.
 _Avoid_: intent criterion
 _Avoid_: axis, dimension, check
 

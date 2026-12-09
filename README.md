@@ -133,8 +133,9 @@ When you ask for another pass:
 5. Each reviewer judges the open remarks of its criteria that wait for it: a fix holds or not, a
    dispute is right or not, an unanswered remark holds or is gone. Then it hunts again over the
    whole change. Each remark's page shows its history: the code raised, the owner's answers with
-   their code, the verdicts. Each verify pass runs every evidence item again: what it saw
-   counts for the commit and the analysis it ran on. After a new commit or a changed manifest,
+   their code, the verdicts. Each verify pass runs the evidence again, but for an item that
+   passed in an earlier pass on the same commit with the same steps: that run is kept. What it
+   saw counts for the commit and the analysis it ran on. After a new commit or a changed manifest,
    the page and `lr show` give verify as not run until it runs again, at the end of the series.
 
 A pass judges the remarks as they stood when it was briefed, against the analysis it was given:
@@ -313,7 +314,8 @@ lr prepare --manifest m.json              # prepare, write the page, print its p
 lr analyze --manifest m.json              # record the analysis only (no agent, no review), print the link
 lr analyze --manifest m.json --pr 12     # the same for a pull request, by number or address (gh)
 lr config verify claude:opus@medium   # your default agent for verify
-lr brief --verify                     # run verify with it (or --agent SPEC=verify)
+lr verify                             # one pass of verify on the analysis, with it (or --agent SPEC, --pr 12)
+lr brief --verify                     # the same through lr brief (or --agent SPEC=verify)
 lr brief --agent claude:opus@high=tests --agent "codex@high=bugs,security"
                                           # then add the reviewers, write their prompts
 lr brief                                  # get the reviewers still waiting ready again
