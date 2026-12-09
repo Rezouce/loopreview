@@ -187,7 +187,7 @@ owner looks for the best compromise between their number, their size and how eas
    it changes) and **potential damage** (how bad a fault is where it lands: criticality,
    consequence, recovery). The agent, a new subagent of its own, hands in a level for each axis
    with why and the code it is based on, with `lr split --ratings <file>`, which refuses a
-   chunk or an axis left out and code that is not there. A split made again drops its ratings:
+   chunk or an axis left out, code that is not there, and ratings of an earlier split. A split made again drops its ratings:
    rate the final one.
 7. The owner pushes the branches and opens one pull request per chunk.
 8. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
@@ -201,9 +201,9 @@ owner looks for the best compromise between their number, their size and how eas
    or the child's pull request shows the parent's changes again.
 
 The branch's page gets a **Split** tab, and `lr split --plan` makes that page when the branch
-has none yet: each chunk with its pull request, the branch it targets, its three ratings, its
-changes (file names as plain text) and, once reviewers passed, the number of open remarks on its code, each linked to
-its page, each chunk under the one it comes after.
+has none yet: each chunk with its pull request, the branch it targets, its changes (file names
+as plain text), its three ratings once an agent rated it, and, once reviewers passed, the number
+of open remarks on its code, each linked to its page, each chunk under the one it comes after.
 
 `lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
 after it, or makes chunks depend on each other in a circle, and makes no branch then. It never

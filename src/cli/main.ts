@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { CRITERION_ID, criteriaDirs, loadCriteria, writeDefaultCriteria } from "../core/criteria.ts";
 import { Evals, type NewAgent } from "../core/evals.ts";
@@ -12,12 +12,12 @@ import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
-import { parsePullRequest, pullRequestNumber } from "../core/chunks.ts";
+import { parsePullRequest, pullRequestNumber, ratingLine } from "../core/chunks.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, loadSplit, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
-import { chunkParentSha, ratingLine, ratingPrompt, readRatings, withRatings } from "../core/ratings.ts";
+import { chunkParentSha, readRatings, withRatings, writeRatingPrompt } from "../core/ratings.ts";
 import { isObj } from "../core/reader.ts";
 import { extractJson } from "../core/prompt.ts";
 import { RESPOND_HELP } from "./respond-help.ts";
@@ -588,7 +588,8 @@ function printSplit(split: Split, out: (s: string) => void): void {
         .map(({ chunk: c, depth }) => `${"  ".repeat(depth + 1)}${c.branch}  +${c.added} -${c.removed}  → pull request into ${c.pullRequestBase}\n${"  ".repeat(depth + 1)}    ${c.title}\n`)
         .join("") +
       (shared.length ? `\nIn several chunks: ${shared.join(", ")}. Merged together, git takes the same change once.\n` : "") +
-      `\nCheck that each one builds and passes its tests on its own, then push them and open one pull request each, into the branch shown.` +
+      `\nCheck that each one builds and passes its tests on its own, then get an agent to rate each one with lr split --rate.` +
+      `\nPush them and open one pull request each, into the branch shown.` +
       `\nRecord them with lr split --link BRANCH=URL [--link BRANCH=URL …], then put lr split --markdown --chunk BRANCH in each description.\n`,
   );
 }
@@ -653,14 +654,9 @@ function splitOfHead(evals: Evals, head: string): Split {
 /** Writes the prompt of the agent that rates the split's pull requests, and prints how to launch it. */
 function briefRating(io: Io, evals: Evals, head: string): void {
   const split = splitOfHead(evals, head);
-  const dir = join(evals.common, "loopreview", "split");
-  mkdirSync(dir, { recursive: true });
-  const name = `rate-${split.headSha.slice(0, 12)}`;
-  const resultFile = join(dir, `${name}.json`);
   const branch = g.localBranchNamed(evals.root, split.sourceBranch);
   const m = branch ? evals.ofBranch(branch, split.base)?.manifest : null;
-  const prompt = join(dir, `${name}.md`);
-  writeFileSync(prompt, ratingPrompt(split, { root: evals.root, intent: m ? oneLine(m.intent.request) : null, resultFile, submit: `${io.self ?? "lr"} split --ratings "${resultFile}"` }));
+  const prompt = writeRatingPrompt(evals.common, split, { root: evals.root, intent: m ? oneLine(m.intent.request) : null, self: io.self ?? "lr" });
   io.out(
     `The ${split.chunks.length} pull requests of the split are to rate. Launch one new subagent (not a fork of you: it must not see your context), and give it only this line:\n\n` +
       `  Read ${prompt} and do what it says.\n\n` +

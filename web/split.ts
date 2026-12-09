@@ -1,9 +1,10 @@
-import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type ChunkRating, type Level, type RatedCode, type Split, type SplitChunk } from "../src/core/chunks.ts";
+import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type ChunkRating, type Level, type Split, type SplitChunk } from "../src/core/chunks.ts";
 import { isOpen, VERIFY, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
 import { esc } from "../src/core/html.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
+import { locationText } from "../src/core/extracts.ts";
 import { reviewers } from "../src/core/scores.ts";
 import { plural } from "./util.ts";
 
@@ -45,8 +46,6 @@ function pullRequestAddressHTML(url: string | null): string {
 
 const LEVEL_TAG: Record<Level, string> = { low: "good", medium: "warn", high: "bad" };
 
-const ratedCodeText = (c: RatedCode) => `${c.path}:${c.lineStart}${c.lineEnd !== c.lineStart ? `–${c.lineEnd}` : ""}${c.side === "base" ? " before the change" : ""}`;
-
 /**
  * A chunk's three levels at a glance, then why each one holds and the code it is based on; a note
  * when no agent rated it yet.
@@ -57,7 +56,7 @@ function ratingHTML(r: ChunkRating | null): string {
   const reasons = AXES.map(
     (a) =>
       `<div class="rating-axis"><b>${esc(AXIS_NAMES[a])}: ${esc(r[a].level)}.</b> ${esc(r[a].why)}${r[a].code
-        .map((c) => `<div class="mut"><span class="mono">${esc(ratedCodeText(c))}</span> ${esc(c.note)}</div>`)
+        .map((c) => `<div class="mut"><span class="mono">${esc(locationText(c))}</span> ${esc(c.note)}</div>`)
         .join("")}</div>`,
   ).join("");
   return `<details class="chunk-rating"><summary>${tags}</summary>${reasons}</details>`;

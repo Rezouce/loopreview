@@ -419,7 +419,7 @@ describe("the Split tab", () => {
     const card = cardOf(html, "Title of split/one");
     expect(card).toContain('<span class="tag bad" title="Every screen reads it.">Blast radius · high</span> <span class="tag warn" title="Two cases.">Behavioral complexity · medium</span> <span class="tag good" title="Undone by a revert.">Potential damage · low</span>');
     expect(card).toContain("<b>Blast radius: high.</b> Every screen reads it.");
-    expect(card).toContain('<span class="mono">a.ts:1–2</span> Where &lt;it&gt; runs.');
+    expect(card).toContain('<span class="mono">a.ts:1-2</span> Where &lt;it&gt; runs.');
     expect(card).toContain('<span class="mono">a.ts:1 before the change</span>');
     expect(cardOf(html, "Title of split/two")).toContain("Not rated yet: lr split --rate gets an agent to rate it.");
   });

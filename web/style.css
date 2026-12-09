@@ -335,5 +335,8 @@ img.broken + .mmissing { display: block; }
 
 .chunk-remarks { margin: .5rem 0; display: grid; gap: .2rem; }
 .chunk-rating { margin: .5rem 0; }
-.chunk-rating > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.chunk-rating > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; list-style: none; }
+.chunk-rating > summary::-webkit-details-marker { display: none; }
+.chunk-rating > summary::after { content: "▸ why"; color: var(--muted); }
+.chunk-rating[open] > summary::after { content: "▾ why"; }
 .rating-axis { margin: .4rem 0 0 .2rem; }

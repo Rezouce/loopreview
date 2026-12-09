@@ -55,7 +55,10 @@ export interface AxisRating {
   code: RatedCode[];
 }
 
-export type ChunkRating = Record<Axis, AxisRating> & { ratedAt: string };
+export type ChunkRating = Record<Axis, AxisRating>;
+
+/** A chunk's three levels in a few words, as the terminal and a pull request's description show them. */
+export const ratingLine = (r: ChunkRating) => AXES.map((a) => `${AXIS_NAMES[a].toLowerCase()} ${r[a].level}`).join(", ");
 
 /** Kept by the head commit it was made from. */
 export interface Split {

@@ -60,8 +60,10 @@ on (one to five ranges of lines, at the chunk's commit or before it), with:
 
   lr split --ratings FILE
 
-It refuses ratings that leave a chunk or an axis out, a level other than low, medium or high,
-and code that is not there, and records none of them then. A split made again drops the ratings.
+Each chunk's entry names its commit, as the prompt lists it. lr refuses ratings that leave a
+chunk or an axis out, give a level other than low, medium or high, cite code that is not there,
+or name a chunk's commit the split no longer has (it was made again since), and records none of
+them then. A split made again drops the ratings.
 
 Once the pull requests are open:
 

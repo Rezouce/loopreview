@@ -3,11 +3,14 @@
 // code it is based on, so that the person merging it knows how much care it needs.
 
 import { AXES, AXIS_NAMES, LEVELS, chunksDepthFirst, type Axis, type AxisRating, type Level, type ChunkRating, type RatedCode, type Split, type SplitChunk } from "./chunks.ts";
-import { citedPath, extract, type CodeSource } from "./extracts.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { parseLocation, readAt, type CodeSource } from "./extracts.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { LrError } from "./model.ts";
-import { SENTENCE_WORDS } from "./prompt.ts";
-import { isObj, unclearIn } from "./reader.ts";
+import { SENTENCE_WORDS, unplain } from "./prompt.ts";
+import { isObj } from "./reader.ts";
+import { splitWorkDir } from "./split.ts";
 
 /** The longest justification of a level: a sentence or two, read at a glance on the page. */
 export const WHY_MAX = 300;
@@ -19,7 +22,7 @@ const DIFF_FLAGS = SAFE_DIFF_OPTIONS.join(" ");
 /** The commit a chunk's pull request starts from: the merge base, or the chunk it comes after. */
 export const chunkParentSha = (split: Split, c: SplitChunk) => (c.after ? split.chunks.find((x) => x.branch === c.after)!.sha : split.mergeBaseSha);
 
-/** What each axis asks, and what each of its levels means: the prompt gives it to the agent, the skill and the glossary to people. */
+/** What each axis asks, and what each of its levels means, as the rating agent's prompt gives it. The skill, the glossary and lr help split say it to people in their own words: keep them in step. */
 export const AXIS_GUIDE: Record<Axis, { question: string; levels: Record<Level, string> }> = {
   blast_radius: {
     question: "How far can a fault in this pull request reach?",
@@ -56,9 +59,10 @@ const ratingSchema = {
       type: "array",
       items: {
         type: "object",
-        required: ["branch", ...AXES],
+        required: ["branch", "commit", ...AXES],
         properties: {
           branch: { type: "string" },
+          commit: { type: "string" },
           ...Object.fromEntries(
             AXES.map((a) => [
               a,
@@ -93,6 +97,7 @@ function chunkSection(split: Split, c: SplitChunk, root: string): string {
   const to = c.sha.slice(0, 12);
   return `### ${c.branch}
 
+- Commit: ${to}
 - Title: ${c.title}
 - Pull request into ${c.pullRequestBase}${c.after ? `, after the chunk ${c.after}` : ""}; +${c.added} −${c.removed} lines in ${new Set(c.changes.map((x) => x.file)).size} files.
 - Its diff: \`git -C "${root}" diff ${DIFF_FLAGS} ${from} ${to} --\`
@@ -139,7 +144,7 @@ It may name code outside the diff: a caller a fault would reach, the data it wri
 
 ## How to hand in
 
-Write one JSON object to ${opts.resultFile}, with \`head\` set to "${split.headSha.slice(0, 12)}" and one entry per pull request in \`chunks\`, following this JSON schema:
+Write one JSON object to ${opts.resultFile}, with \`head\` set to "${split.headSha.slice(0, 12)}" and one entry per pull request in \`chunks\`, its \`commit\` as listed above, following this JSON schema:
 
 \`\`\`json
 ${JSON.stringify(ratingSchema)}
@@ -151,31 +156,7 @@ From ${opts.root}, run \`${opts.submit}\`. It checks the ratings: when it says w
 `;
 }
 
-/** One place of code a rating names, read at the chunk's commit (head) or the one it starts from (base); or why it cannot be read. */
-function readPlace(x: unknown, src: CodeSource): RatedCode | string {
-  if (!isObj(x)) return "is no object";
-  const own: string[] = [];
-  const line = (k: string) => {
-    const v = x[k];
-    if (typeof v === "number" && Number.isInteger(v) && v > 0) return v;
-    own.push(`its ${k} is not a whole number from 1`);
-    return 0;
-  };
-  const first = line("line_start");
-  const last = line("line_end");
-  const side = x.side === "head" || x.side === "base" ? x.side : null;
-  if (!side) own.push("its side is neither head nor base");
-  const note = typeof x.note === "string" ? x.note.trim() : "";
-  if (!note) own.push("it has no note: say in one sentence why this place is shown");
-  const path = typeof x.path === "string" && x.path.trim() ? x.path : null;
-  if (!path) own.push("it has no path");
-  if (own.length || !side || !path) return own.join("; ");
-  const read = extract({ path: citedPath(path, side, src), lineStart: Math.min(first, last), lineEnd: Math.max(first, last), side, role: "context", note }, src);
-  if (typeof read === "string") return read;
-  return { path: read.path, lineStart: read.lineStart, lineEnd: read.lineEnd, side, commit: read.commit, note };
-}
-
-/** The code a rating is based on, each place read; or why it cannot be. */
+/** The code a rating is based on, each place read as a reviewer's location is, at the chunk's commit (head) or the one it starts from (base); or why it cannot be. */
 function readCode(raw: unknown, src: CodeSource, at: string, problems: string[]): RatedCode[] {
   if (!Array.isArray(raw) || !raw.length) {
     problems.push(`${at}.code: name the code the level is based on, one range of lines at least`);
@@ -184,19 +165,15 @@ function readCode(raw: unknown, src: CodeSource, at: string, problems: string[])
   if (raw.length > CODE_MAX) problems.push(`${at}.code: ${raw.length} places, ${CODE_MAX} at most: keep the ones the reader needs`);
   const code: RatedCode[] = [];
   raw.slice(0, CODE_MAX).forEach((x, i) => {
-    const place = readPlace(x, src);
-    if (typeof place === "string") problems.push(`${at}.code[${i}] ${place}`);
-    else code.push(place);
+    const where = `${at}.code[${i}]`;
+    if (!isObj(x)) return void problems.push(`${where} is no object`);
+    const parsed = parseLocation(x, { role: "context" });
+    if (parsed.issues) return void problems.push(`${where}: ${parsed.issues.join("; ")}`);
+    const read = readAt(parsed.location, src);
+    if (typeof read === "string") return void problems.push(`${where}: ${read}`);
+    code.push({ path: read.path, lineStart: read.lineStart, lineEnd: read.lineEnd, side: read.side, commit: read.commit, note: read.note });
   });
   return code;
-}
-
-/** Why a justification would lose its reader, or "". */
-function unclearWhy(text: string): string {
-  if (text.length > WHY_MAX) return `is longer than ${WHY_MAX} characters`;
-  const long = text.split(/(?<=[.!?])\s+/).find((s) => s.split(/\s+/).filter(Boolean).length > SENTENCE_WORDS);
-  if (long) return `has a sentence of more than ${SENTENCE_WORDS} words ("${long.split(/\s+/).slice(0, 6).join(" ")} …"): split it`;
-  return unclearIn(text, false);
 }
 
 function readAxis(raw: unknown, src: CodeSource, at: string, problems: string[]): AxisRating | null {
@@ -209,7 +186,7 @@ function readAxis(raw: unknown, src: CodeSource, at: string, problems: string[])
   const why = typeof raw.why === "string" ? raw.why.trim() : "";
   if (!why) problems.push(`${at}.why is missing: say in a sentence or two why the level holds`);
   else {
-    const unclear = unclearWhy(why);
+    const unclear = unplain(why, WHY_MAX);
     if (unclear) problems.push(`${at}.why ${unclear}`);
   }
   const code = readCode(raw.code, src, at, problems);
@@ -220,7 +197,7 @@ function readAxis(raw: unknown, src: CodeSource, at: string, problems: string[])
  * The ratings an agent wrote for a split, every chunk rated on every axis, each place of code read
  * at the chunk's commits; or all that is wrong with them, at once.
  */
-export function readRatings(raw: unknown, split: Split, codeOf: (chunk: SplitChunk) => CodeSource, now = new Date()): Map<string, ChunkRating> {
+export function readRatings(raw: unknown, split: Split, codeOf: (chunk: SplitChunk) => CodeSource): Map<string, ChunkRating> {
   if (!isObj(raw) || !Array.isArray(raw.chunks)) throw new LrError('The ratings need "head" and a "chunks" list, one entry per pull request of the split.');
   if (typeof raw.head !== "string" || raw.head.length < 7 || !split.headSha.startsWith(raw.head))
     throw new LrError(`The ratings are for head ${String(raw.head)}, but the split is of ${split.headSha.slice(0, 12)}: rate the split's pull requests again.`);
@@ -239,13 +216,17 @@ export function readRatings(raw: unknown, split: Split, codeOf: (chunk: SplitChu
       return;
     }
     seen.add(chunk.branch);
+    if (typeof entry.commit !== "string" || entry.commit.length < 7 || !chunk.sha.startsWith(entry.commit)) {
+      problems.push(`${chunk.branch}: its commit ${JSON.stringify(entry.commit ?? null)} is not the chunk's, ${chunk.sha.slice(0, 12)}: the split was made again since, rate its pull requests again`);
+      return;
+    }
     const src = codeOf(chunk);
     const axes: Partial<Record<Axis, AxisRating>> = {};
     for (const a of AXES) {
       const r = readAxis(entry[a], src, `${chunk.branch}.${a}`, problems);
       if (r) axes[a] = r;
     }
-    if (AXES.every((a) => axes[a])) rated.set(chunk.branch, { ...(axes as Record<Axis, AxisRating>), ratedAt: now.toISOString() });
+    if (AXES.every((a) => axes[a])) rated.set(chunk.branch, axes as ChunkRating);
   });
   const missing = split.chunks.filter((c) => !seen.has(c.branch)).map((c) => c.branch);
   if (missing.length) problems.push(`Not rated: ${missing.join(", ")}`);
@@ -259,5 +240,14 @@ export const withRatings = (split: Split, ratings: Map<string, ChunkRating>): Sp
   chunks: split.chunks.map((c) => ({ ...c, rating: ratings.get(c.branch) ?? c.rating })),
 });
 
-/** A chunk's three levels in a few words, as the terminal and a pull request's description show them. */
-export const ratingLine = (r: ChunkRating) => AXES.map((a) => `${AXIS_NAMES[a].toLowerCase()} ${r[a].level}`).join(", ");
+
+/** Writes the rating agent's prompt next to the split's other work files, and returns its path. */
+export function writeRatingPrompt(common: string, split: Split, opts: { root: string; intent: string | null; self: string }): string {
+  const dir = splitWorkDir(common);
+  mkdirSync(dir, { recursive: true });
+  const name = `rate-${split.headSha.slice(0, 12)}`;
+  const resultFile = join(dir, `${name}.json`);
+  const prompt = join(dir, `${name}.md`);
+  writeFileSync(prompt, ratingPrompt(split, { root: opts.root, intent: opts.intent, resultFile, submit: `${opts.self} split --ratings "${resultFile}"` }));
+  return prompt;
+}

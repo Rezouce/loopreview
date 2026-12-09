@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "./chunks.ts";
+import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, ratingLine, type Change, type Split, type SplitChunk } from "./chunks.ts";
 import { hunkCoordinates, pathsFromHeader, stripPrefix, unquote } from "./diff.ts";
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
 import { LrError } from "./model.ts";
-import { ratingLine } from "./ratings.ts";
 
 export { chunksDepthFirst, isWebUrl, type Change, type Split, type SplitChunk };
 
@@ -378,7 +377,7 @@ export function publishBranches(root: string, chunks: { branch: string; sha: str
 
 export function createChunks(root: string, common: string, all: Changes, plan: unknown, opts: { force?: boolean; sourceBranch: string; kept: Protected }): Split {
   const order = checkPlan(root, all, plan, opts.force ?? false, opts.kept);
-  const dir = join(common, "loopreview", "split");
+  const dir = splitWorkDir(common);
   mkdirSync(dir, { recursive: true });
   const index = new ScratchIndex(root, join(dir, `index-${randomUUID()}`));
   let chunks: SplitChunk[];
@@ -396,6 +395,9 @@ export function createChunks(root: string, common: string, all: Changes, plan: u
 }
 
 const splitsDir = (common: string) => join(common, "loopreview", "splits");
+
+/** Where a split's work files go: its scratch index, the rating agent's prompt and result. */
+export const splitWorkDir = (common: string) => join(common, "loopreview", "split");
 
 export function saveSplit(common: string, split: Split): void {
   mkdirSync(splitsDir(common), { recursive: true });
@@ -470,10 +472,12 @@ export function splitMarkdown(split: Split, currentBranch?: string): string {
     const rated = c.rating ? `, ${ratingLine(c.rating)}` : "";
     return `${"  ".repeat(depth)}- ${name} (${codeSpan(c.branch)} → ${codeSpan(c.pullRequestBase)}, +${c.added} −${c.removed}${shared}${rated})${mark}`;
   });
+  const current = split.chunks.find((c) => c.branch === currentBranch);
+  const why = current?.rating ? `\n**This pull request's ratings:**\n\n${AXES.map((a) => `- ${AXIS_NAMES[a]}, ${current.rating![a].level}: ${escapeMarkdown(current.rating![a].why)}`).join("\n")}\n` : "";
   return (
     `### Split\n\n` +
     `${codeSpan(split.sourceBranch)} is split into ${split.chunks.length} pull requests, each reviewable on its own.` +
     (chained ? " One under another comes after it: it targets that branch, and is merged after it." : " Each one can be merged on its own, in any order.") +
-    `\n\n${rows.join("\n")}\n`
+    `\n\n${rows.join("\n")}\n${why}`
   );
 }
