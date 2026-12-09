@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -142,21 +142,29 @@ describe("lr verify", () => {
     setUp();
     await analyze();
     const first = await lr("verify", "--agent", "claude");
-    await submit(agentOf(first.out), scored(promptOf(first.out), 6));
+    // The first pass takes a screenshot of the evidence in its checkout.
+    const checkout = new Evals(repo.dir).reviewer(1, agentOf(first.out)).checkout;
+    mkdirSync(join(checkout, ".lr-runs"), { recursive: true });
+    writeFileSync(join(checkout, ".lr-runs", "shot.png"), "png");
+    const firstResult = scored(promptOf(first.out), 6);
+    await submit(agentOf(first.out), { ...firstResult, runs: firstResult.runs.map((x) => ({ ...x, media: [".lr-runs/shot.png"] })) });
 
     // Same commit, same analysis: the evidence passed, so the next pass does not run it.
     const second = await lr("verify", "--agent", "claude");
     expect(second.out).toContain("1 evidence item passed on this commit already and is not run again.");
     const prompt = promptOf(second.out);
     expect(prompt).toContain("## The evidence that already passed");
-    expect(prompt).toContain("- doubles: Ran doubles.");
+    expect(prompt).toContain("- doubles: Ran doubles. (screenshots: a1-run-1-shot.png)");
     expect(runsAsked(prompt)).toEqual([]);
     expect(prompt).not.toContain("## How to run the evidence");
     // Its result gives no run: lr keeps the earlier one, and the criterion it proves may score 10.
     await submit(agentOf(second.out), scored(prompt, 10, () => "gone"));
     const shown = latest(new Evals(repo.dir).get(1));
     expect(overall(shown).verify).toBe(10);
-    expect(verifyRuns(shown).get("doubles")).toMatchObject({ result: "pass", output: "Ran doubles." });
+    expect(verifyRuns(shown).get("doubles")).toMatchObject({ result: "pass", output: "Ran doubles.", media: ["a1-run-1-shot.png"] });
+    // The page shows the screenshot of the pass that ran the evidence.
+    const data = readPageData(readFileSync(new Evals(repo.dir).pageFile(1), "utf8"));
+    expect(verifyRuns(latest(data.view.evaluation)).get("doubles")?.media).toEqual(["a1-run-1-shot.png"]);
 
     // Other steps for the evidence: it runs again.
     writeFileSync(join(scratch, "manifest.json"), JSON.stringify({ ...MANIFEST, evidence: [{ ...MANIFEST.evidence[0], how: "node -e 'console.log(f(2))'" }] }));
