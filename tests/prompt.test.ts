@@ -496,3 +496,18 @@ describe("resultIssues", () => {
     expect([{ model: "haiku" }, { model: "gpt-5-mini" }, { model: "opus", effort: "low" }, { model: "opus", effort: "medium" }, { model: null }].map(weakAgent)).toEqual([true, true, true, false, false]);
   });
 });
+
+describe("the tests reviewer's prompt", () => {
+  it("keeps its runs to the tests it picks: no whole suite, no mutation tool, at most 5 mutants run together with a run of no mutant", () => {
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Fix the crash.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [agent(["tests"])] };
+    const p = buildPrompt(spec, agent(["tests"]), files);
+    expect(p).toContain("never the whole suite or a whole test file, and never the project's mutation tool");
+    expect(p).toContain("on the code the change adds or modifies only: at most 5 mutations, the riskiest first");
+    expect(p).toContain("each behind its own switch");
+    expect(p).toContain("in one command and all at the same time");
+    expect(p).toContain("each picked by its own title, never by the name of the group it is in");
+    expect(p).toContain("a run where no test ran proves nothing either");
+    expect(p).toContain("and each set of those tests once with no mutant, on its own: they must pass, or a failure proves nothing");
+    expect(p).not.toContain("the whole suite runs once");
+  });
+});

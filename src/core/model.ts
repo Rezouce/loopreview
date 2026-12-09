@@ -130,12 +130,12 @@ export const DEFAULT_CRITERIA: Criterion[] = [
     judges: ["file"],
     minimum: 7,
     question: "Would a test fail if someone broke this change?",
-    guide: `Judge the tests, not the code: would they catch this change breaking?
-- Find the tests that exercise each change: search by name, run the suite with coverage when the project supports it.
-- Prove it by mutation. On each change with logic, break one thing at a time, riskiest first: invert a condition, move a boundary, remove a call, return early. Use the project's mutation tool when it has one, whatever it is (Stryker, Infection, mutmut, cargo-mutants…), limited to the changed files and lines. By hand, run after each mutation only the test files that cover the line you mutated, never the whole suite: the whole suite runs once, before the first mutation. Undo every mutation before you finish.
-- A mutation no test catches is a finding: say what you changed and the test that would catch it.
+    guide: `Judge the tests, not the code: would they catch this change breaking? Run only the tests you pick by name: never the whole suite or a whole test file, and never the project's mutation tool (it runs every test before the first mutant).
+- Find the tests of each change by reading: search the test files for the functions, commands and messages the change touches.
+- Prove it by mutation, on the code the change adds or modifies only: at most 5 mutations, the riskiest first (invert a condition, move a boundary, remove a call, return early). Write them all at once, each behind its own switch (\`process.env.MUTANT === "3" ? mutated : original\`, or the same in the project's language). Then, in one command and all at the same time, run for each mutant the tests you found for its line, each picked by its own title, never by the name of the group it is in (\`vitest run -t\`, \`pytest -k\`, \`go test -run\`, \`phpunit --filter\`…), and each set of those tests once with no mutant, on its own: they must pass, or a failure proves nothing, and a run where no test ran proves nothing either. Undo every mutation before you finish.
+- A mutation the tests you ran do not catch is a finding: say what you changed, the tests you ran on it, and the test that would catch it. When the owner disputes it by naming a test that catches it, run that test on the mutation.
 - Each behaviour is tested at the right level: logic in unit tests, the wiring between modules in integration tests, a user flow end to end when the project has such tests. A flow tested only through mocks of the project's own modules counts as untested.
-- New behaviour needs its main path, its edge cases and its error paths. A bug fix needs a test that fails without the fix: revert the fix in your checkout and run it.
+- New behaviour needs its main path, its edge cases and its error paths. A bug fix needs a test that fails without the fix: revert the fix in your checkout and run that test alone.
 - Below 7 only when a surviving mutation in logic that decides what users see or keep (a score, a placement, a refusal) breaks its main path or its error path. A missing edge case, a display detail, a message: 7 to 9. A missing test points at the code it should cover.`,
   },
   {
