@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -218,9 +218,16 @@ describe("lr", () => {
     expect(help).toContain("Each command runs one pass and stops");
     const prepare = await lr("prepare", "--manifest", "manifest.json");
     expect(prepare.code).toBe(2);
-    expect(prepare.err).toContain("Unknown command: prepare");
+    expect(prepare.err).toContain("lr prepare was removed: lr analyze --manifest FILE records the analysis.");
+    expect(prepare.err).toContain("lr install-skills");
     repo.write("manifest.json", JSON.stringify(MANIFEST));
     expect((await lr("analyze", "--manifest", "manifest.json", "--acceptance-loop")).err).toContain("Unknown option '--acceptance-loop'");
+  });
+
+  it("sends no one to lr prepare: no message, help, page or doc names it", () => {
+    const shipped = ["README.md", "GLOSSARY.md", "skills/loopreview/SKILL.md", ...["src/cli", "src/core", "web"].flatMap((d) => readdirSync(d).filter((f) => f.endsWith(".ts")).map((f) => `${d}/${f}`))];
+    // main.ts names it once, in the message for the removed command.
+    for (const file of shipped) expect(readFileSync(file, "utf8").replace("lr prepare was removed", ""), file).not.toMatch(/\blr prepare\b/);
   });
 
   it("reads --agent specs and refuses bad ones", () => {

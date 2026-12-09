@@ -235,9 +235,9 @@ answer.
 Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendation.
 ```
 
-- The criteria are those `lr criteria` lists, every one of them,
-  numbered from 1 in the `code` column only: they come from the user's criteria files,
-  so they may not be LoopReview's own. Write a `|` in any
+- The criteria are the evaluation's, every one of them but verify: `lr show --json` gives them
+  in `criteria`. Number them from 1 in the `code` column only: they come from the user's criteria
+  files of the evaluation's target, so they may not be LoopReview's own. Write a `|` in any
   cell, a name or a reason, as `\|`, so that it does not split the row. When two criteria have the same
   name, add each one's id in brackets (`Compatibility (compat-api)`).
 - `code` is your recommendation for the row, written as the user would answer it: the
@@ -263,7 +263,7 @@ Answer only what you change, e.g. `2-3H! 1-4A`: the others keep the recommendati
   accessibility when the change touches nothing people see, Performance when no code runs on a
   hot path or large data. The size of the change shapes your recommendation, never whether a
   criterion is evaluated: a small change still has code to judge. When you are not sure, recommend an agent.
-- When `lr criteria` lists No new bugs (`bugs`) or No regressions (`regressions`), always
+- When the evaluation has No new bugs (`bugs`) or No regressions (`regressions`), always
   recommend for them a dedicated agent at a high reasoning level, never `none`: every change, a
   skill's or a prompt's text included, can misbehave or break something, and finding it takes
   tracing what the change sets off. The user may still answer `none`.

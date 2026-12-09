@@ -262,8 +262,8 @@ interface ChangeValues {
 }
 
 /** The analysis of a branch, from a manifest read beforehand (readManifest). */
-function recordAnalysis(io: Io, evals: Evals, values: ChangeValues, manifest: ReturnType<typeof readManifest>): ReturnType<Evals["analyze"]> {
-  const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
+function recordAnalysis(io: Io, evals: Evals, values: ChangeValues & { head: string }, manifest: ReturnType<typeof readManifest>): ReturnType<Evals["analyze"]> {
+  const { head } = values;
   const base = values.base ?? g.defaultBase(evals.root);
   if (!base) throw new LrError("No default branch found: pass --base.");
   return evals.analyze({ base, head, intent: values.intent ?? "", criteria: policyOf(io, evals.root, base, values["worktree-criteria"]), createdBy: g.userName(evals.root), ...manifest });
@@ -1053,6 +1053,9 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         }
         return 0;
       }
+      case "prepare":
+        io.err("lr prepare was removed: lr analyze --manifest FILE records the analysis. If a skill told you to run it, install the skills of this lr again: lr install-skills.\n");
+        return 2;
       default:
         io.err(`Unknown command: ${cmd}\n\n${USAGE}`);
         return 2;
