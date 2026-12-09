@@ -76,7 +76,8 @@ On a pull request that is not the user's, or a branch they say is not theirs:
 - add `--run` (verify, review) only when the user says they trust the pull request's code;
   without it, the agents read the code and run none of it.
 - the first call (`lr analyze --pr` or `lr review --pr`) evaluates it on its own branch,
-  `lr/pr-N`, and prints its id: every later command takes that id with `--other-branch` (step 2).
+  `lr/pr-N`, and prints its id: `lr verify` and `lr review` keep `--pr N`, and the commands
+  without `--pr` take that id with `--other-branch` (step 2).
 
 On the user's own pull request, work on its branch: in the worktree that has it checked out when
 `git worktree list` shows one (`gh pr checkout` refuses a branch checked out elsewhere), else after
@@ -165,10 +166,11 @@ question dialog may hide the rest of the conversation.
 Name no evaluation id in the commands that follow: `lr brief`, `lr respond`, `lr settle`,
 `lr show` and `lr page` take the evaluation of the current branch. Other sessions may start
 evaluations at the same time, so the next number is not yours to guess. A pull request that is not
-the user's is evaluated on its own branch (`lr/pr-N`) while the user stays on theirs: there, every
-command after the first takes that evaluation's id, which `lr analyze --pr` and `lr review --pr`
-print ("Evaluation #12"), with `--other-branch` (for evaluation #12: `lr brief 12 --other-branch
---agent …`, `lr show 12 --other-branch --markdown`).
+the user's is evaluated on its own branch (`lr/pr-N`) while the user stays on theirs: there,
+`lr verify` and `lr review` keep `--pr N`, and `lr brief`, `lr show` and `lr page` take the
+evaluation's id that `lr analyze --pr` and `lr review --pr` print ("Evaluation #12"), with
+`--other-branch` (for evaluation #12: `lr brief 12 --other-branch --agent …`,
+`lr show 12 --other-branch --markdown`).
 
 Run again, `lr analyze` keeps the evaluation, its passes and its remarks, and takes your new
 manifest. Run it again after each commit you make in a loop, with the same target branch, when
