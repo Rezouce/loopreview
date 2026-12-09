@@ -505,8 +505,11 @@ describe("the tests reviewer's prompt", () => {
     expect(p).toContain("on the code the change adds or modifies only: at most 5 mutations, the riskiest first");
     expect(p).toContain("each behind its own switch");
     expect(p).toContain("in one command and all at the same time");
-    expect(p).toContain("each picked by its own title, never by the name of the group it is in");
+    expect(p).toContain("each test by its own title, never by the name of the group it is in");
     expect(p).toContain("a run where no test ran proves nothing either");
+    expect(p).toContain("their files, and each test by its own title");
+    expect(p).toContain("A mutant is caught only by a test that fails on what it checks, not on its setup.");
+    expect(p).toContain("When the tests share something (a database, a fixed port, a file), run the mutants one after another instead.");
     expect(p).toContain("and each set of those tests once with no mutant, on its own: they must pass, or a failure proves nothing");
     expect(p).not.toContain("the whole suite runs once");
   });
