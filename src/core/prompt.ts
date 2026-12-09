@@ -197,8 +197,12 @@ const section = (title: string, body: string) => (body ? `## ${title}\n\n${body}
 
 const DIFF_FLAGS = SAFE_DIFF_OPTIONS.join(" ");
 
-function introSection(spec: EvaluationSpec, agent: AgentSpec, checkout: string, opts: { runs?: boolean; reusedFrom?: string } = {}): string {
-  const { runs = false, reusedFrom } = opts;
+/**
+ * The opening of a prompt. `runs`: the agent is verify, which runs the owner's evidence; `nothingToRun`:
+ * verify with every evidence item carried from an earlier pass, which has nothing to install or build.
+ */
+function introSection(spec: EvaluationSpec, agent: AgentSpec, checkout: string, opts: { runs?: boolean; nothingToRun?: boolean; reusedFrom?: string } = {}): string {
+  const { runs = false, nothingToRun = false, reusedFrom } = opts;
   const base = agent.baseSha.slice(0, 10);
   return `You evaluate a code change for a code review.
 
@@ -215,7 +219,10 @@ ${
       ? `Do not run the branch's code: no install, no build, no test, no app${runs ? ", no evidence" : ""}. It comes from a pull request
 that may not be the user's, and its scripts could do anything on this machine. Read the code
 with git and the files only, and say so in your summary when a claim needs a run to be sure.`
-      : runs
+      : nothingToRun
+        ? `Every evidence item already passed in an earlier pass on this commit: run none of it, and
+install and build nothing. Judge from those runs and from the code.`
+        : runs
         ? `Running the owner's evidence is your job: install the dependencies, build, start the app
 and drive it as they say, in your checkout.`
         : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
@@ -223,7 +230,7 @@ when your criteria need it.`
   } Use no credentials or services you do not need,
 change nothing outside your checkout, and do not commit or push.
 ${
-    reusedFrom
+    reusedFrom && !nothingToRun
       ? `
 An earlier reviewer of this branch used your checkout, at ${reusedFrom.slice(0, 10)}: it is now at this
 commit, with what git ignores still there (installed dependencies, builds). Build again before you
@@ -417,7 +424,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
   const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
   const mine = askedRemarks(remarks, agent);
   return [
-    introSection(spec, agent, checkout, { runs: true, reusedFrom: opts.reusedFrom }),
+    introSection(spec, agent, checkout, { runs: true, nothingToRun: carried.length > 0 && !ids.length, reusedFrom: opts.reusedFrom }),
     intentSection(spec),
     manifestSection(m, filesDir),
     openRemarksSection(mine, `\n\nJudge each, one verdict each in \`verdicts\`. An item you score below 10 that an open remark is already about needs no new remark: its verdict covers it.\n${verdictGuide(false)}`),

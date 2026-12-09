@@ -181,6 +181,10 @@ describe("lr verify", () => {
     expect(prompt).toContain(`- doubles: Ran doubles. (screenshots: ${join(new Evals(repo.dir).filesDir(1), "a1-run-1-shot.png")})`);
     expect(runsAsked(prompt)).toEqual([]);
     expect(prompt).not.toContain("## How to run the evidence");
+    // Nothing left to run: the brief does not send verify installing and building.
+    expect(prompt).toContain("Every evidence item already passed in an earlier pass on this commit: run none of it, and\ninstall and build nothing.");
+    expect(prompt).not.toContain("install the dependencies");
+    expect(prompt).not.toContain("Build again before you");
     // Its result gives no run: lr keeps the earlier one, and the criterion it proves may score 10.
     await submit(agentOf(second.out), scored(prompt, 10, () => "gone"));
     const shown = latest(new Evals(repo.dir).get(1));
