@@ -26,7 +26,36 @@ export interface SplitChunk {
   added: number;
   removed: number;
   pullRequestUrl: string | null;
+  /** How much care its pull request needs, as an agent rated it after the split; null until one did. */
+  rating: ChunkRating | null;
 }
+
+/** The three axes a chunk is rated on: how far a fault reaches, how hard it is to get right, how bad it is where it lands. */
+export const AXES = ["blast_radius", "complexity", "damage"] as const;
+export type Axis = (typeof AXES)[number];
+export const AXIS_NAMES: Record<Axis, string> = { blast_radius: "Blast radius", complexity: "Behavioral complexity", damage: "Potential damage" };
+export const LEVELS = ["low", "medium", "high"] as const;
+export type Level = (typeof LEVELS)[number];
+
+/** Lines of a file at the chunk's commit (head) or at the one it starts from (base), that a rating is based on. */
+export interface RatedCode {
+  path: string;
+  lineStart: number;
+  lineEnd: number;
+  side: "head" | "base";
+  commit: string;
+  note: string;
+}
+
+export interface AxisRating {
+  level: Level;
+  /** Why this level, in a sentence or two. */
+  why: string;
+  /** The code it is based on: one place at least. */
+  code: RatedCode[];
+}
+
+export type ChunkRating = Record<Axis, AxisRating> & { ratedAt: string };
 
 /** Kept by the head commit it was made from. */
 export interface Split {

@@ -6,6 +6,7 @@ import { hunkCoordinates, pathsFromHeader, stripPrefix, unquote } from "./diff.t
 import { writeJson } from "./evals.ts";
 import * as g from "./git.ts";
 import { LrError } from "./model.ts";
+import { ratingLine } from "./ratings.ts";
 
 export { chunksDepthFirst, isWebUrl, type Change, type Split, type SplitChunk };
 
@@ -355,6 +356,7 @@ function commitChunks(index: ScratchIndex, all: Changes, order: CheckedChunk[]):
       added: changes.reduce((s, c) => s + c.added, 0),
       removed: changes.reduce((s, c) => s + c.removed, 0),
       pullRequestUrl: null,
+      rating: null,
     };
   });
 }
@@ -465,7 +467,8 @@ export function splitMarkdown(split: Split, currentBranch?: string): string {
     const name = url ? `[${num ? `#${num}` : "pull request"}](${linkTarget(url)}) ${title}` : title;
     const shared = c.sharedChangeIds.length ? `, shares ${c.sharedChangeIds.length === 1 ? "a change" : `${c.sharedChangeIds.length} changes`} with another pull request` : "";
     const mark = c.branch === currentBranch ? " **← this pull request**" : "";
-    return `${"  ".repeat(depth)}- ${name} (${codeSpan(c.branch)} → ${codeSpan(c.pullRequestBase)}, +${c.added} −${c.removed}${shared})${mark}`;
+    const rated = c.rating ? `, ${ratingLine(c.rating)}` : "";
+    return `${"  ".repeat(depth)}- ${name} (${codeSpan(c.branch)} → ${codeSpan(c.pullRequestBase)}, +${c.added} −${c.removed}${shared}${rated})${mark}`;
   });
   return (
     `### Split\n\n` +

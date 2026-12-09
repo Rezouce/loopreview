@@ -1,4 +1,4 @@
-import { chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type Split, type SplitChunk } from "../src/core/chunks.ts";
+import { AXES, AXIS_NAMES, chunksDepthFirst, isWebUrl, pullRequestNumber, type Change, type ChunkRating, type Level, type RatedCode, type Split, type SplitChunk } from "../src/core/chunks.ts";
 import { isOpen, VERIFY, type Evaluation, type Extract, type Remark } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { pageHead } from "./shell.ts";
@@ -41,6 +41,26 @@ function pullRequestAddressHTML(url: string | null): string {
   if (!isWebUrl(url)) return `<span class="tag warn" title="Not an http or https address, or one with a user name or password: record the pull request again with lr split --link.">invalid address</span>`;
   const num = pullRequestNumber(url);
   return `<a href="${esc(url)}" target="_blank" rel="noopener">${num ? `#${esc(num)}` : "pull request"}</a>`;
+}
+
+const LEVEL_TAG: Record<Level, string> = { low: "good", medium: "warn", high: "bad" };
+
+const ratedCodeText = (c: RatedCode) => `${c.path}:${c.lineStart}${c.lineEnd !== c.lineStart ? `–${c.lineEnd}` : ""}${c.side === "base" ? " before the change" : ""}`;
+
+/**
+ * A chunk's three levels at a glance, then why each one holds and the code it is based on; a note
+ * when no agent rated it yet.
+ */
+function ratingHTML(r: ChunkRating | null): string {
+  if (!r) return `<div class="chunk-rating mut">Not rated yet: lr split --rate gets an agent to rate it.</div>`;
+  const tags = AXES.map((a) => `<span class="tag ${LEVEL_TAG[r[a].level]}" title="${esc(r[a].why)}">${esc(AXIS_NAMES[a])} · ${esc(r[a].level)}</span>`).join(" ");
+  const reasons = AXES.map(
+    (a) =>
+      `<div class="rating-axis"><b>${esc(AXIS_NAMES[a])}: ${esc(r[a].level)}.</b> ${esc(r[a].why)}${r[a].code
+        .map((c) => `<div class="mut"><span class="mono">${esc(ratedCodeText(c))}</span> ${esc(c.note)}</div>`)
+        .join("")}</div>`,
+  ).join("");
+  return `<details class="chunk-rating"><summary>${tags}</summary>${reasons}</details>`;
 }
 
 interface ChunkView {
@@ -87,7 +107,7 @@ function chunkCard(view: ChunkView): string {
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
     <div class="hrow wrap"><b>${esc(c.title)}</b>${chunkRemarks(view)}<span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
-    ${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
+    ${ratingHTML(c.rating)}${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
 
 export function splitHTML(data: PageData): string {

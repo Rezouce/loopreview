@@ -334,3 +334,6 @@ img.broken + .mmissing { display: block; }
 .proof[id] { scroll-margin-top: 4.5rem; }
 
 .chunk-remarks { margin: .5rem 0; display: grid; gap: .2rem; }
+.chunk-rating { margin: .5rem 0; }
+.chunk-rating > summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: .3rem; align-items: center; }
+.rating-axis { margin: .4rem 0 0 .2rem; }

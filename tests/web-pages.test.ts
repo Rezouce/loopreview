@@ -367,7 +367,7 @@ describe("the Split tab", () => {
     id, file, headLines: { start, end }, baseLines, added: 1, removed: 0, wholeFileReason: null, firstChangedLine: "",
   });
   const chunk = (branch: string, after: string | null, changes: Change[], pullRequestUrl: string | null = null, sharedChangeIds: string[] = []): SplitChunk => ({
-    branch, title: `Title of ${branch}`, after, pullRequestBase: after ?? "main", sha: "s", changes, sharedChangeIds, added: changes.length, removed: 0, pullRequestUrl,
+    branch, title: `Title of ${branch}`, after, pullRequestBase: after ?? "main", sha: "s", changes, sharedChangeIds, added: changes.length, removed: 0, pullRequestUrl, rating: null,
   });
   /** A remark on lines of a.ts, open or closed, numbered by its score. */
   const pointOn = (score: number, start: number, end: number, open = true): Remark => remark({ number: score, score, state: open ? "new" : "verified", locations: [at("a.ts", start, end)] });
@@ -409,6 +409,19 @@ describe("the Split tab", () => {
   it("shows only once the head is split", () => {
     expect(analysisHTML(page(null), new Map())).not.toContain("#split");
     expect(analysisHTML(page(split), new Map())).toContain('<a href="#split">Split <span class="cnt">3</span></a>');
+  });
+
+  it("shows each chunk's three ratings at a glance, then why each holds and its code; a chunk not rated says so", () => {
+    const axis = (level: "low" | "medium" | "high", why: string) => ({ level, why, code: [{ path: "a.ts", lineStart: 1, lineEnd: 2, side: "head" as const, commit: "c", note: "Where <it> runs." }] });
+    const rating = { blast_radius: axis("high", "Every screen reads it."), complexity: axis("medium", "Two cases."), damage: axis("low", "Undone by a revert."), ratedAt: "" };
+    const rated: Split = { ...split, chunks: [{ ...split.chunks[0]!, rating: { ...rating, damage: { ...rating.damage, code: [{ ...rating.damage.code[0]!, side: "base", lineEnd: 1 }] } } }, ...split.chunks.slice(1)] };
+    const html = splitHTML(page(rated));
+    const card = cardOf(html, "Title of split/one");
+    expect(card).toContain('<span class="tag bad" title="Every screen reads it.">Blast radius · high</span> <span class="tag warn" title="Two cases.">Behavioral complexity · medium</span> <span class="tag good" title="Undone by a revert.">Potential damage · low</span>');
+    expect(card).toContain("<b>Blast radius: high.</b> Every screen reads it.");
+    expect(card).toContain('<span class="mono">a.ts:1–2</span> Where &lt;it&gt; runs.');
+    expect(card).toContain('<span class="mono">a.ts:1 before the change</span>');
+    expect(cardOf(html, "Title of split/two")).toContain("Not rated yet: lr split --rate gets an agent to rate it.");
   });
 
   it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {
