@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { remarksTable } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData, writePage } from "../src/core/page.ts";
 import { latest, overall, verifyRuns } from "../src/core/scores.ts";
@@ -325,7 +326,10 @@ describe("Verify", () => {
     expect(overall(shown).verify).toBe(10);
     // The evidence passed in the first pass on the same commit: the second keeps that run and its screenshot.
     expect([...verifyRuns(shown).values()][0]!.media).toEqual(["a1-run-1-shot.png"]);
-    expect(evals.remarks(evals.get(e.id)).every((r) => r.state === "verified")).toBe(true);
+    const remarks = evals.remarks(evals.get(e.id));
+    expect(remarks.every((r) => r.state === "verified")).toBe(true);
+    // Every remark fixed and verified: the table sent to the user is one sentence, with no header.
+    expect(remarksTable(evals.get(e.id), remarks, String)).toBe("No remarks left: every one is fixed and verified.\n");
   });
 });
 
