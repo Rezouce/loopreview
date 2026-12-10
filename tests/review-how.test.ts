@@ -28,7 +28,10 @@ describe("lr review, what it reviews and how", () => {
     expect(promptOf(briefed.out)).toContain("Do not run the branch's code");
     // On the user's own branch, the reviewer may run the code.
     repo.git("checkout", "-q", "feature");
-    expect(promptOf((await lr("review", "--criterion", "bugs", "--agent", "claude")).out)).toContain("You may run the branch's code in your checkout");
+    const bugs = promptOf((await lr("review", "--criterion", "bugs", "--agent", "claude")).out);
+    expect(bugs).toContain("You may run the branch's code in your checkout");
+    // Only a criterion whose guide asks for it runs the whole suite: the others run the tests they pick.
+    expect(bugs).toContain("Run the whole test suite only when your criteria's guide asks for it");
   });
 
   it("fetches another pull request at the same commit into its own branch, read-only", async () => {
