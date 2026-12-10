@@ -42,7 +42,7 @@ describe("lr split", () => {
     try {
       const made = (headSha: string, createdAt: string): Split => ({
         sourceBranch: headSha, base: "main", mergeBaseSha: "b", headSha, createdAt,
-        chunks: [{ branch: "x", title: headSha, after: null, pullRequestBase: "main", sha: `${headSha}-x`, changes: [], sharedChangeIds: [], added: 0, removed: 0, pullRequestUrl: null }],
+        chunks: [{ branch: "x", title: headSha, after: null, pullRequestBase: "main", sha: `${headSha}-x`, changes: [], sharedChangeIds: [], added: 0, removed: 0, pullRequestUrl: null, rating: null }],
       });
       saveSplit(common, made("newer", "2026-02-01T00:00:00.000Z"));
       saveSplit(common, made("older", "2026-01-01T00:00:00.000Z"));
@@ -155,7 +155,7 @@ describe("lr split", () => {
 
   it("writes an address that is not http or https as text in the description, never as a link", () => {
     const chunk = (branch: string, pullRequestUrl: string) => ({
-      branch, title: branch.toUpperCase(), after: null, pullRequestBase: "main", sha: "s", changes: [], sharedChangeIds: [], added: 1, removed: 0, pullRequestUrl,
+      branch, title: branch.toUpperCase(), after: null, pullRequestBase: "main", sha: "s", changes: [], sharedChangeIds: [], added: 1, removed: 0, pullRequestUrl, rating: null,
     });
     const split: Split = { sourceBranch: "f", base: "main", mergeBaseSha: "b", headSha: "h", createdAt: "", chunks: [chunk("x", "javascript:alert(1)"), chunk("y", "https://github.com/o/r/pull/2")] };
     const md = splitMarkdown(split);

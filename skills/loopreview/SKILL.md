@@ -487,17 +487,28 @@ the branch does one small thing.
    plan), and update the plan to the new changes. Either way, run `lr split --plan <file>
    --force` again, check the chunks it changed (step 4), review them again, and tell the user
    what you changed, and why.
-6. **Open the pull requests**, once every chunk passes its checks and the review: push each
-   branch and open one pull request per chunk into the branch `lr split` printed, the
+6. **Rate each chunk**, once every chunk passes its checks and the review, so that the person
+   merging each pull request knows how much care it needs. `lr split --rate` writes the prompt
+   of an agent that rates each chunk on three axes, each low, medium or high, with why and the
+   code it is based on: **blast radius** (how far a fault can reach), **behavioral
+   complexity** (how hard the change is to get right, not how many lines it changes) and
+   **potential damage** (how bad a fault is where it lands: criticality, consequence,
+   recovery). Launch it as "Launch the agents" says: one new subagent, never a fork of you, on
+   the user's default agent ("Choose the agents"), given only its line; it hands in with
+   `lr split --ratings`. Rate the final split: `lr split --plan --force` drops the ratings.
+   When you give the merge order, name each axis rated high, so that the user knows where to
+   look first.
+7. **Open the pull requests**, once every chunk passes its checks, the review and the rating:
+   push each branch and open one pull request per chunk into the branch `lr split` printed, the
    independent ones and the first of each chain first. Each description says what the chunk
    does, the departures from the request that concern it, and how it was proved (the criteria
    and invariants that concern it with their evidence's runs, from `lr show --pr`), with no
    section about the evaluation.
-7. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link
+8. **Link them together.** Record every pull request with `lr split --link BRANCH=URL [--link
    BRANCH=URL …]`, then add `lr split --markdown --chunk <branch>` at the end of each
    description: the whole split, each pull request under the one it comes after, with this one
-   marked. The page shows the links too.
-8. **Give the user the merge order.** Independent pull requests merge in any order. In a chain,
+   marked, and its ratings. The page shows the links too.
+9. **Give the user the merge order.** Independent pull requests merge in any order. In a chain,
    a child targets its parent's branch, and GitHub retargets it to the target branch only once
    that branch is deleted: a child merged before that lands in its parent's branch, not in the
    target branch. So for each chain, from its first pull request:

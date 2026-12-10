@@ -181,11 +181,19 @@ owner looks for the best compromise between their number, their size and how eas
    no sense alone is fixed by a commit on the branch, after which `lr split` lists the changes
    again for an updated plan. Then `lr split --plan <file> --force` runs again, and the changed
    chunks are checked and reviewed again.
-6. The owner pushes the branches and opens one pull request per chunk.
-7. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
+6. `lr split --rate` gets an agent to rate each chunk, so that the person merging it knows how
+   much care it needs, on three axes, each low, medium or high: **blast radius** (how far a fault
+   can reach), **behavioral complexity** (how hard the change is to get right, not how many lines
+   it changes) and **potential damage** (how bad a fault is where it lands: criticality,
+   consequence, recovery). The agent, a new subagent of its own, hands in a level for each axis
+   with why and the code it is based on, with `lr split --ratings <file>`, which refuses a
+   chunk or an axis left out, code that is not there, and ratings of an earlier split. A split made again drops its ratings:
+   rate the final one.
+7. The owner pushes the branches and opens one pull request per chunk.
+8. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
    BRANCH` prints the split for each description: every pull request, each under the one it
-   comes after, this one marked.
-8. The owner gives the merge order. A chained pull request targets its parent's branch, and
+   comes after, this one marked, with its three ratings.
+9. The owner gives the merge order. A chained pull request targets its parent's branch, and
    GitHub retargets it to the base only once that branch is deleted: merged before, it lands in
    the parent's branch. So merge the parent, delete its branch, check the child now targets the
    base, then merge the child. When the parent was squashed or rebased on merge, the rest of the
@@ -193,9 +201,9 @@ owner looks for the best compromise between their number, their size and how eas
    or the child's pull request shows the parent's changes again.
 
 The branch's page gets a **Split** tab, and `lr split --plan` makes that page when the branch
-has none yet: each chunk with its pull request, the branch it targets, its changes (file names as
-plain text) and, once reviewers passed, the number of open remarks on its code, each linked to
-its page, each chunk under the one it comes after.
+has none yet: each chunk with its pull request, the branch it targets, its changes (file names
+as plain text), its three ratings once an agent rated it, and, once reviewers passed, the number
+of open remarks on its code, each linked to its page, each chunk under the one it comes after.
 
 `lr split --plan` refuses a plan that leaves a change out, repeats one in a chunk that comes
 after it, or makes chunks depend on each other in a circle, and makes no branch then. It never
@@ -283,8 +291,9 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   remarks and back to the review by relative paths with no anchor, so that it opens from a
   `file:///` link. lr writes again the pages whose content changed, and never removes one: a
   remark never goes away.
-- **Split**, once the head is split: each chunk with its pull request, its target, its
-  changes (file names as plain text) and, once the branch has remarks or a reviewer handed in,
+- **Split**, once the head is split: each chunk with its pull request, its target, its three
+  ratings (blast radius, behavioral complexity, potential damage), which open on why each holds
+  and the code it is based on, or "not rated yet", its changes (file names as plain text) and, once the branch has remarks or a reviewer handed in,
   the number of open remarks that show its code, each linked to its page. A chunk with none
   reads "no open remark on its code" once a reviewer handed in on the current head and none is
   at work, else "not reviewed on this head"; each chunk under the one it comes after. While
@@ -339,6 +348,8 @@ lr show --pr                              # a pull request description, without 
 lr show 3                                 # evaluation #3, of this branch
 lr split                                  # the branch's changes, numbered, to group into chunks
 lr split --plan plan.json                 # one branch per chunk of the plan (lr help split)
+lr split --rate                           # the prompt of an agent that rates each chunk
+lr split --ratings ratings.json           # the agent hands in its ratings
 lr split --link split/a=URL --markdown --chunk split/a
                                           # record a pull request; the split for its description
 ```

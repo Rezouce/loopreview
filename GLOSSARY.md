@@ -176,11 +176,26 @@ chunk's branch instead of the base. Two independent chunks may share a change. A
 hunks or whole files.
 _Avoid_: slice, sub-PR
 
+**Rating**:
+How much care a chunk's pull request needs, as an agent rates it after the split (`lr split
+--rate`) on three axes that do not depend on each other, each low, medium or high, with why and
+the code it is based on:
+- **Blast radius**: how far a fault can reach, from the code the chunk adds to code everyone
+  depends on.
+- **Behavioral complexity**: how hard the change is to get right, from its cases, states and
+  ordering, not from the number of lines it changes.
+- **Potential damage**: how bad a fault is where it lands: its criticality, its consequence and
+  how one recovers from it.
+The Split tab and each pull request's description show them. A split made again has none until
+an agent rates it.
+_Avoid_: score (a reviewer's 0 to 10), risk
+
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
 **Analysis** (what was asked, where the change departs from it, and whether it works),
 **Review** (every remark of the branch, grouped by state, each row linking to the remark's page),
-plus **Split** once the head is split. Next to it, one static page per remark
+plus **Split** once the head is split (each chunk with its ratings and its open remarks). Next
+to it, one static page per remark
 (`findings/<n>.html`): its number, score, criterion, title and state, the problem, the fix, its
 extracts, and its history (the owner's answers with their code, the reviewers' verdicts, the
 user's ruling); Previous and Next links, and a link back,
