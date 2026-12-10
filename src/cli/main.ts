@@ -17,7 +17,7 @@ import { chunksDepthFirst, createChunks, escapeMarkdown, findSplit, isWebUrl, li
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
-import { readImpact, withRatings, writeImpactPrompt, type ImpactTarget } from "../core/impact.ts";
+import { briefedCommits, readImpact, withRatings, writeImpactPrompt, type ImpactTarget } from "../core/impact.ts";
 import { IMPACT_HELP } from "./impact-help.ts";
 import { isObj } from "../core/reader.ts";
 import { extractJson } from "../core/prompt.ts";
@@ -738,9 +738,13 @@ function recordImpact(io: Io, evals: Evals, file: string): void {
   if (isObj(raw) && raw.evaluation !== undefined) {
     if (typeof raw.evaluation !== "number" || !Number.isInteger(raw.evaluation)) throw new LrError(`"evaluation" is the number lr impact wrote in the prompt, not ${JSON.stringify(raw.evaluation)}.`);
     const e = evals.get(raw.evaluation);
-    if (evals.branchTip(e) !== e.headSha)
-      throw new LrError(`The branch ${e.head} moved since lr impact wrote the prompt: these ratings are of older code. Change nothing in them; run lr impact again for a new prompt.`);
-    const t: ImpactTarget = { kind: "branch", evaluation: e.id, branch: e.head, base: e.base, baseSha: e.baseSha, headSha: e.headSha };
+    // The commits the prompt gave: ratings rewritten for a head no prompt gave rate code the agent did not read.
+    const given = briefedCommits(evals.common, e.id, raw.head);
+    if (!given)
+      throw new LrError(`No prompt of lr impact gave the head ${String(raw.head)} for evaluation #${e.id}: write "head" as your prompt gives it, and change nothing else.`);
+    if (given.headSha !== e.headSha || given.baseSha !== e.baseSha || evals.branchTip(e) !== given.headSha)
+      throw new LrError(`The branch ${e.head} moved since lr impact wrote the prompt: these ratings are of older code. Change nothing in them, and end saying the branch moved: the owner runs lr impact again.`);
+    const t: ImpactTarget = { kind: "branch", evaluation: e.id, branch: e.head, base: e.base, baseSha: given.baseSha, headSha: given.headSha };
     const rating = readImpact(raw, t, (u) => evals.code({ baseSha: u.parentSha, headSha: u.sha })).get(e.head)!;
     evals.recordImpact(e.id, { baseSha: e.baseSha, headSha: e.headSha, ratedAt: new Date().toISOString(), rating });
     const path = page(io, evals, e.id);

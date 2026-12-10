@@ -3,7 +3,7 @@
 // with why and the code it is based on, so that the person who merges it knows how much care it needs.
 
 import { AXES, AXIS_NAMES, LEVELS, chunksDepthFirst, type Axis, type AxisRating, type Level, type Rating, type RatedCode, type Split, type SplitChunk } from "./chunks.ts";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseLocation, readAt, type CodeSource } from "./extracts.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
@@ -268,6 +268,29 @@ export const withRatings = (split: Split, ratings: Map<string, Rating>): Split =
   chunks: split.chunks.map((c) => ({ ...c, rating: ratings.get(c.branch) ?? c.rating })),
 });
 
+/** The commits a prompt of lr impact gave its agent to rate a branch: kept next to the prompt, so that ratings rewritten for another head are refused. */
+interface BriefedCommits {
+  baseSha: string;
+  headSha: string;
+}
+
+const BRIEFED = ".commits.json";
+
+/**
+ * The commits a prompt of lr impact gave its agent for an evaluation's branch, at the head the
+ * ratings name (whole or shortened); null when no prompt gave that head: the agent rewrote it.
+ */
+export function briefedCommits(common: string, evaluation: number, head: unknown): BriefedCommits | null {
+  const dir = impactWorkDir(common);
+  if (typeof head !== "string" || head.length < 7 || !existsSync(dir)) return null;
+  const prefix = `branch-${evaluation}-`;
+  for (const f of readdirSync(dir).filter((n) => n.startsWith(prefix) && n.endsWith(BRIEFED))) {
+    const given = JSON.parse(readFileSync(join(dir, f), "utf8")) as BriefedCommits;
+    if (given.headSha.startsWith(head)) return given;
+  }
+  return null;
+}
+
 /** Where lr impact writes its agents' prompts and where they write their ratings. */
 const impactWorkDir = (common: string) => join(common, "loopreview", "impact");
 
@@ -278,6 +301,7 @@ export function writeImpactPrompt(common: string, t: ImpactTarget, opts: { root:
   const name = t.kind === "branch" ? `branch-${t.evaluation}-${short(t.headSha)}` : `split-${short(t.split.headSha)}`;
   const resultFile = join(dir, `${name}.json`);
   const prompt = join(dir, `${name}.md`);
+  if (t.kind === "branch") writeFileSync(join(dir, `${name}${BRIEFED}`), JSON.stringify({ baseSha: t.baseSha, headSha: t.headSha } satisfies BriefedCommits));
   writeFileSync(prompt, impactPrompt(t, { ...opts, resultFile, submit: `${opts.self} impact --submit "${resultFile}"` }));
   return prompt;
 }

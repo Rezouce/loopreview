@@ -292,7 +292,12 @@ describe("lr impact on a branch", () => {
     repo.commit("Later");
     expect((await lr("impact", "--submit", writeRatings(ratings))).err).toContain("The branch feature moved since lr impact wrote the prompt");
     // Rewritten for the new head, they still rate code the agent did not read.
-    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation)))).err).toContain("The branch feature moved since lr impact wrote the prompt");
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation)))).err).toContain(`No prompt of lr impact gave the head ${repo.git("rev-parse", "feature").trim().slice(0, 12)}`);
+    // So too once an analysis moved the evaluation to the new head.
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    expect((await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
+    expect((await lr("impact", "--submit", writeRatings(ratings))).err).toContain("The branch feature moved since lr impact wrote the prompt");
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation)))).err).toContain("No prompt of lr impact gave the head");
     expect((await pageOf()).view.evaluation.impact).toBeNull();
   });
 
@@ -312,7 +317,7 @@ describe("lr impact on a branch", () => {
     setUp();
     const { evaluation } = await briefBranch();
     const main = repo.git("rev-parse", "main").trim().slice(0, 12);
-    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { head: main })))).err).toContain(`The ratings are for head ${main}, but the branch is at`);
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { head: main })))).err).toContain(`No prompt of lr impact gave the head ${main} for evaluation #${evaluation}`);
     expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { base: main.slice(0, 7) + "x" })))).err).toContain("The ratings are against");
     expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation + 5)))).err).toContain(`Evaluation #${evaluation + 5} not found.`);
     expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { rated: [] })))).err).toContain("Not rated: feature");

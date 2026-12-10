@@ -192,7 +192,9 @@ needs, and prints its line. Launch that agent as "Launch the agents" says (step 
 subagent, never a fork of you, on the user's default agent (`lr config verify`), given only its
 line. Do not wait for it: go on with the chain. It hands in with `lr impact --submit`, and the
 Analysis tab shows the rating. A rating stays with the commit it read: once the branch moves, the
-page says it was rated on an older head, until `lr impact` rates it again.
+page says it was rated on an older head, until `lr impact` rates it again. `lr impact --submit`
+refuses a rating handed in after a commit of the branch, and the agent says so: run `lr impact`
+again after your last commit, and launch a new agent on its line.
 
 ## 3. Choose the agents
 
