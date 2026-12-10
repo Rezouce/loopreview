@@ -176,23 +176,24 @@ chunk's branch instead of the base. Two independent chunks may share a change. A
 hunks or whole files.
 _Avoid_: slice, sub-PR
 
-**Rating**:
-How much care a chunk's pull request needs, as an agent rates it after the split (`lr split
---rate`) on three axes that do not depend on each other, each low, medium or high, with why and
-the code it is based on:
-- **Blast radius**: how far a fault can reach, from the code the chunk adds to code everyone
+**Rating** (the **impact**):
+How much care a change needs, as an agent rates it with `lr impact`: the branch as a whole,
+after each analysis, or each chunk's pull request, after a split into more than one. Three axes
+that do not depend on each other, each low, medium or high, with why and the code it is based on:
+- **Blast radius**: how far a fault can reach, from the code the change adds to code everyone
   depends on.
 - **Behavioral complexity**: how hard the change is to get right, from its cases, states and
   ordering, not from the number of lines it changes.
 - **Potential damage**: how bad a fault is where it lands: its criticality, its consequence and
   how one recovers from it.
-The Split tab and each pull request's description show them. A split made again has none until
-an agent rates it.
+The Analysis tab and `lr show --pr` show the branch's rating, said to be of an older head once
+the branch moved; the Split tab and each chunk's pull request description show the chunks'. A
+split made again has none until an agent rates it.
 _Avoid_: score (a reviewer's 0 to 10), risk
 
 **Page**:
 The HTML file of an evaluation, opened from the disk, with no server. Its tabs:
-**Analysis** (what was asked, where the change departs from it, and whether it works),
+**Analysis** (what was asked, the branch's impact, where the change departs from it, and whether it works),
 **Review** (every remark of the branch, grouped by state, each row linking to the remark's page),
 plus **Split** once the head is split (each chunk with its ratings and its open remarks). Next
 to it, one static page per remark

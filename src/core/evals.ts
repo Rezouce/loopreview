@@ -7,6 +7,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import type { BranchImpact } from "./chunks.ts";
 import { parseDiff } from "./diff.ts";
 import { isGenerated } from "./generated.ts";
 import * as g from "./git.ts";
@@ -150,6 +151,7 @@ export class Evals {
   private agentFile = (id: number, agent: string) => join(this.evalDir(id), "agents", `${agent}.json`);
   private eventsDir = (id: number) => join(this.evalDir(id), "events");
   private analysesDir = (id: number) => join(this.evalDir(id), "analyses");
+  private impactsDir = (id: number) => join(this.evalDir(id), "impacts");
   /** The evaluation's page, next to its data (its links to files/ and agents/ are relative). */
   pageFile = (id: number) => join(this.evalDir(id), "index.html");
   /** The reviewers' checkouts of the head: they may install, build and write there. */
@@ -193,7 +195,15 @@ export class Evals {
     const analysis = n === undefined ? null : this.analysisOf(id, n);
     if (!commits || !analysis) return null;
     const { format: _, claim: __, ...rest } = branch;
-    return { ...rest, ...commits, ...analysis, analysis: n!, agents: this.passes(id) };
+    const impact = numbered(this.impactsDir(id)).at(-1);
+    return {
+      ...rest,
+      ...commits,
+      ...analysis,
+      analysis: n!,
+      agents: this.passes(id),
+      impact: impact === undefined ? null : readJson<BranchImpact>(join(this.impactsDir(id), `${impact}.json`)),
+    };
   }
 
   /** One analysis of an evaluation, as lr analyze wrote it. */
@@ -253,7 +263,14 @@ export class Evals {
     // Every file but the commits is created once: its name says enough.
     const agents = join(dir, "agents");
     const runs = existsSync(agents) ? readdirSync(agents).filter((n) => /^a\d+\.json$/.test(n)).sort() : [];
-    return JSON.stringify([stamp(join(dir, "commits.json")), numbered(this.analysesDir(id)).at(-1), numbered(agents, BRIEF).at(-1), runs, numbered(this.eventsDir(id)).at(-1)]);
+    return JSON.stringify([
+      stamp(join(dir, "commits.json")),
+      numbered(this.analysesDir(id)).at(-1),
+      numbered(agents, BRIEF).at(-1),
+      runs,
+      numbered(this.eventsDir(id)).at(-1),
+      numbered(this.impactsDir(id)).at(-1),
+    ]);
   }
 
   /** The passes' results, the owner's answers and the user's rulings, in the order they were stored. */
@@ -423,6 +440,23 @@ export class Evals {
     // Only once its pass is in: a refused review leaves the commands without a number on the evaluation they had.
     this.noteLast(e.head, e.id);
     return { evaluation: this.get(e.id), created: false, ...passes };
+  }
+
+  /**
+   * The branch's evaluation against a target that lr impact rates, moved to the branch's head: the
+   * one it has, with or without an analysis, else a new one without.
+   */
+  forImpact(input: Pick<NewEvaluation, "base" | "head" | "createdBy" | "criteria">): Evaluation {
+    const existing = this.ofBranch(input.head.trim(), input.base.trim());
+    const e = existing ? this.advance(existing.id) : this.write(input, null).evaluation;
+    this.noteLast(e.head, e.id);
+    return e;
+  }
+
+  /** Records how much care the branch's change needs, as lr impact's agent rated it: the latest rating is the one shown. */
+  recordImpact(id: number, impact: BranchImpact): Evaluation {
+    addNumbered(this.impactsDir(id), () => impact);
+    return this.get(id);
   }
 
   /**

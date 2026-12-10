@@ -396,7 +396,7 @@ export function createChunks(root: string, common: string, all: Changes, plan: u
 
 const splitsDir = (common: string) => join(common, "loopreview", "splits");
 
-/** Where a split's work files go: its scratch index, the rating agent's prompt and result. */
+/** Where a split's work files go: its scratch index. */
 export const splitWorkDir = (common: string) => join(common, "loopreview", "split");
 
 export function saveSplit(common: string, split: Split): void {

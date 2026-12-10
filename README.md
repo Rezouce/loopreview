@@ -7,9 +7,9 @@ scored from 0 to 9, each with the code it is about, inside the diff or outside i
 change breaks, a file that must change too). The page lists them, each on its own page with its
 code. It is a single HTML file: no server runs.
 
-## Four tools, one pass each
+## Five tools, one pass each
 
-LoopReview is four tools an agent chains from a request in plain words. Each call runs one pass
+LoopReview is five tools an agent chains from a request in plain words. Each call runs one pass
 and stops: how many passes run, and when to stop, is the request's call, not lr's.
 
 | Tool         | What one call does                                                                                         |
@@ -17,11 +17,29 @@ and stops: how many passes run, and when to stop, is the request's call, not lr'
 | `lr analyze` | Records what was asked and how to see it is done: the owner's manifest. Runs no agent.                      |
 | `lr verify`  | One agent checks the change does what was asked: it runs the evidence and judges the decisions, not the code. |
 | `lr review`  | One reviewer judges the code on the criteria the user picks, with the analysis or the diff alone.           |
+| `lr impact`  | One agent rates how much care the change needs: blast radius, behavioral complexity, potential damage.      |
 | `lr split`   | Groups the branch's changes into pull requests, each reviewable and mergeable on its own.                   |
 
 None of them needs another first, except verify, which judges an analysis. A reviewer hands in its
 result with `lr submit`, which checks it: a score below 10 says what keeps it from 10, a sentence
 has at most 25 words, and no file name, id or number.
+
+## Impact
+
+`lr impact` gets an agent, a new subagent of its own, to rate how much care a change needs, so
+that the person who reviews and merges it knows where to look hard. Three axes, each low, medium
+or high, on its own: **blast radius** (how far a fault can reach), **behavioral complexity** (how
+hard the change is to get right, not how many lines it changes) and **potential damage** (how bad
+a fault is where it lands: criticality, consequence, recovery). The agent hands in a level for
+each axis with why and the code it is based on, with `lr impact --submit <file>`, which refuses a
+change or an axis left out, code that is not there, and ratings of another head.
+
+It runs whenever you want, and the `loopreview` skill runs it after each `lr analyze` and after
+each split into more than one pull request. On a branch, it rates the change as a whole: the
+Analysis tab and `lr show --pr` show it, and once the branch moves, the page says it was rated on
+an older head until `lr impact` rates it again. When the branch's head was split into more than
+one pull request, it rates each one: the Split tab and `lr split --markdown` show them.
+`--branch` rates the branch as a whole even then.
 
 ## The living manifest
 
@@ -52,7 +70,8 @@ many passes and when to stop:
 | "loop verify until 10"                           | `lr verify`, answers its remarks (`lr respond`), `lr verify` again, until it scores 10.                |
 | "review the tests until no fix is left"          | `lr review --criterion tests`, fixes and answers, again, until no remark of tests is open.             |
 | "review the performance of PR 12"                | `lr review --criterion performance --pr 12`, once, with no analysis.                                   |
-| "split it for the pull requests"                 | `lr split`, a plan the user approves, `lr split --plan`.                                               |
+| "rate the impact of my branch"                   | `lr impact`, once. The agent runs it after each `lr analyze` too.                                      |
+| "split it for the pull requests"                 | `lr split`, a plan the user approves, `lr split --plan`, then `lr impact` on more than one.            |
 
 A tool loops only when the request gives a condition, and each reviewer of a request loops on its
 own. On a pull request the user does not own, each tool runs once and the agent changes no code. A
@@ -181,14 +200,8 @@ owner looks for the best compromise between their number, their size and how eas
    no sense alone is fixed by a commit on the branch, after which `lr split` lists the changes
    again for an updated plan. Then `lr split --plan <file> --force` runs again, and the changed
    chunks are checked and reviewed again.
-6. `lr split --rate` gets an agent to rate each chunk, so that the person merging it knows how
-   much care it needs, on three axes, each low, medium or high: **blast radius** (how far a fault
-   can reach), **behavioral complexity** (how hard the change is to get right, not how many lines
-   it changes) and **potential damage** (how bad a fault is where it lands: criticality,
-   consequence, recovery). The agent, a new subagent of its own, hands in a level for each axis
-   with why and the code it is based on, with `lr split --ratings <file>`, which refuses a
-   chunk or an axis left out, code that is not there, and ratings of an earlier split. A split made again drops its ratings:
-   rate the final one.
+6. `lr impact` gets an agent to rate each chunk (see "Impact" below), when the split has more
+   than one. A split made again drops its ratings: rate the final one.
 7. The owner pushes the branches and opens one pull request per chunk.
 8. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk
    BRANCH` prints the split for each description: every pull request, each under the one it
@@ -270,7 +283,8 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
 
 - **Analysis**: the manifest in five sections, in this order. The intent: the request with its
   link, why and the context, verify's verdict and whether the acceptance criteria cover it.
-  The acceptance criteria and the invariants, each with the evidence that proves it and whether
+  Under it, the branch's impact: its three ratings, which open on why each holds and the code it
+  is based on, marked when they are of an older head, or "not rated yet". The acceptance criteria and the invariants, each with the evidence that proves it and whether
   it passed. The decisions, each with why and whether it holds, those that depart from the
   request marked. The evidence, each item with what it proves, its steps, and what verify saw
   running it (passed, failed or not run, its output and screenshots). Then the owner's
@@ -342,8 +356,8 @@ lr show --pr                              # a pull request description, without 
 lr show 3                                 # evaluation #3, of this branch
 lr split                                  # the branch's changes, numbered, to group into chunks
 lr split --plan plan.json                 # one branch per chunk of the plan (lr help split)
-lr split --rate                           # the prompt of an agent that rates each chunk
-lr split --ratings ratings.json           # the agent hands in its ratings
+lr impact                                 # the prompt of an agent that rates the branch, or each chunk of its split
+lr impact --submit ratings.json           # the agent hands in its ratings (lr help impact)
 lr split --link split/a=URL --markdown --chunk split/a
                                           # record a pull request; the split for its description
 ```
@@ -359,7 +373,7 @@ analysed from this checkout with `lr analyze --head`, or a pull request fetched 
 `lr analyze --pr` or `lr review --pr`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, and the screenshots to upload; nothing about the evaluation (no score, remark or evaluation number).
+`lr show` prints the branch's impact, verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
 
 ## How it works
 

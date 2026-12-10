@@ -25,16 +25,16 @@ const at = (path: string, line_start: number, line_end: number, side = "head") =
 const commitOf = (branch: string) => repo.git("rev-parse", branch).trim().slice(0, 12);
 const goodRatings = (head: string) => ({
   head: head.slice(0, 12),
-  chunks: [
+  rated: [
     {
-      branch: "split/parser",
+      name: "split/parser",
       commit: commitOf("split/parser"),
       blast_radius: axis("low", "Nothing calls the parser yet.", [at("src/parser.ts", 1, 1)]),
       complexity: axis("low", "One constant, with no case to get wrong.", [at("src/parser.ts", 1, 1)]),
       damage: axis("medium", "A wrong value breaks every date the page shows.", [at("src/parser.ts", 1, 1)]),
     },
     {
-      branch: "split/rest",
+      name: "split/rest",
       commit: commitOf("split/rest"),
       blast_radius: axis("high", "The shared module is read by every screen.", [at("src/shared.ts", 30, 38)]),
       complexity: axis("medium", "Two edits in one file must stay in step.", [at("src/shared.ts", 1, 5)]),
@@ -52,16 +52,16 @@ const writeRatings = (ratings: unknown) => {
 /** The split as the page file shows it, read as lr last wrote it: lr page would write it again. */
 const splitOnPage = async () => readPageData(readFileSync(pageFile, "utf8")).split!;
 
-describe("lr split --rate", () => {
+describe("lr impact on a split", () => {
   it("writes a prompt that rates every pull request of the split on the three axes", async () => {
     setUp();
     const head = await splitInTwo();
-    const briefed = await lr("split", "--rate");
+    const briefed = await lr("impact");
     expect(briefed.code).toBe(0);
     const prompt = /Read (.+\.md) and do what it says\./.exec(briefed.out)![1]!;
     expect(briefed.out).toContain("Launch one new subagent (not a fork of you");
     const text = readFileSync(prompt, "utf8");
-    for (const words of [`- Commit: ${commitOf("split/rest")}`, "**Blast radius** (`blast_radius`)", "**Behavioral complexity** (`complexity`)", "**Potential damage** (`damage`)", "### split/parser", "### split/rest", `"${head.slice(0, 12)}"`, "split --ratings"])
+    for (const words of [`- Commit: ${commitOf("split/rest")}`, "**Blast radius** (`blast_radius`)", "**Behavioral complexity** (`complexity`)", "**Potential damage** (`damage`)", "### split/parser", "### split/rest", `"${head.slice(0, 12)}"`, "impact --submit"])
       expect(text).toContain(words);
     // The rest is read against the parser it comes after, not against the base.
     const parserSha = repo.git("rev-parse", "split/parser").trim();
@@ -74,24 +74,25 @@ describe("lr split --rate", () => {
     writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
     expect((await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"))).code).toBe(0);
     await splitInTwo();
-    const prompt = /Read (.+\.md) and do what it says\./.exec((await lr("split", "--rate")).out)![1]!;
+    const prompt = /Read (.+\.md) and do what it says\./.exec((await lr("impact")).out)![1]!;
     expect(readFileSync(prompt, "utf8")).toContain("What the branch was asked to do: Parse dates, then show them.");
   });
 
-  it("refuses a branch that was not split", async () => {
+  it("rates the branch as a whole when asked, even once its head is split", async () => {
     setUp();
-    const refused = await lr("split", "--rate");
-    expect(refused.code).toBe(1);
-    expect(refused.err).toContain("was not split at its current commit");
+    await splitInTwo();
+    const briefed = await lr("impact", "--branch");
+    expect(briefed.out).toContain("The change of feature → main is to rate.");
+    expect(readFileSync(/Read (.+\.md) and do what it says\./.exec(briefed.out)![1]!, "utf8")).toContain("You rate the change of the branch feature, against main");
   });
 });
 
-describe("lr split --ratings", () => {
+describe("lr impact --submit on a split", () => {
   it("records the three levels of each pull request, with why and the code, and shows them on the page and in the description", async () => {
     setUp();
     const head = await splitInTwo();
     expect((await splitOnPage()).chunks.map((c) => c.rating)).toEqual([null, null]);
-    const taken = await lr("split", "--ratings", writeRatings(goodRatings(head)));
+    const taken = await lr("impact", "--submit", writeRatings(goodRatings(head)));
     expect(taken.err).toBe("");
     expect(taken.out).toContain("split/rest: blast radius high, behavioral complexity medium, potential damage high");
 
@@ -112,8 +113,8 @@ describe("lr split --ratings", () => {
 
     // A justification is text in the description: no link nor mention of its own.
     const linking = goodRatings(head);
-    linking.chunks[1]!.blast_radius.why = "Ask @someone, see [the doc](https://x.example).";
-    expect((await lr("split", "--ratings", writeRatings(linking))).code).toBe(0);
+    linking.rated[1]!.blast_radius.why = "Ask @someone, see [the doc](https://x.example).";
+    expect((await lr("impact", "--submit", writeRatings(linking))).code).toBe(0);
     const escaped = (await lr("split", "--markdown", "--chunk", "split/rest")).out;
     expect(escaped).toContain("- Blast radius, high: Ask \\@\u2060someone, see \\[the doc\\]\\(https\\://x.example\\).");
   });
@@ -122,23 +123,23 @@ describe("lr split --ratings", () => {
     setUp();
     const head = await splitInTwo();
     const ratings = goodRatings(head);
-    const [parser, rest] = ratings.chunks as Record<string, unknown>[];
+    const [parser, rest] = ratings.rated as Record<string, unknown>[];
     const bad = {
       head: ratings.head,
-      chunks: [
+      rated: [
         { ...parser, complexity: undefined, damage: axis("severe", "", []) },
-        { ...rest, branch: "split/unknown" },
+        { ...rest, name: "split/unknown" },
         { ...parser },
       ],
     };
-    const refused = await lr("split", "--ratings", writeRatings(bad));
+    const refused = await lr("impact", "--submit", writeRatings(bad));
     expect(refused.code).toBe(1);
     for (const problem of [
       "split/parser.complexity is missing",
       'split/parser.damage.level "severe" is none of low, medium, high',
       "split/parser.damage.why is missing",
       "split/parser.damage.code: name the code the level is based on",
-      '"split/unknown" is no pull request of the split',
+      '"split/unknown" is not a pull request of the split',
       "split/parser is rated twice",
       "Not rated: split/rest",
     ])
@@ -150,11 +151,11 @@ describe("lr split --ratings", () => {
     setUp();
     const head = await splitInTwo();
     const ratings = goodRatings(head);
-    const parser = ratings.chunks[0]!;
+    const parser = ratings.rated[0]!;
     parser.blast_radius = axis("low", "Only src/parser.ts changes.", [at("src/parser.ts", 1, 9)]);
     parser.complexity = axis("low", `${"word ".repeat(30)}end.`, [at("src/missing.ts", 1, 1), { path: "src/parser.ts" }]);
     parser.damage = axis("low", `${"Short one. ".repeat(30)}`, [...Array.from({ length: 6 }, () => at("src/parser.ts", 1, 1)).map((x, i) => (i ? x : { ...x, note: "n".repeat(241) }))]);
-    const refused = await lr("split", "--ratings", writeRatings(ratings));
+    const refused = await lr("impact", "--submit", writeRatings(ratings));
     expect(refused.err).toContain("split/parser.blast_radius.why names a file");
     expect(refused.err).toContain("split/parser.blast_radius.code[0]: lines 1-9 of \"src/parser.ts\" fall outside the file");
     expect(refused.err).toContain("split/parser.complexity.why has a sentence of more than 25 words");
@@ -168,17 +169,17 @@ describe("lr split --ratings", () => {
   it("refuses ratings of another head, and a split made again drops the ratings of the earlier one", async () => {
     setUp();
     const head = await splitInTwo();
-    const other = await lr("split", "--ratings", writeRatings({ ...goodRatings(head), head: repo.git("rev-parse", "main").trim() }));
+    const other = await lr("impact", "--submit", writeRatings({ ...goodRatings(head), head: repo.git("rev-parse", "main").trim() }));
     expect(other.err).toContain("No split of the head");
-    const short = await lr("split", "--ratings", writeRatings({ ...goodRatings(head), head: head.slice(0, 6) }));
+    const short = await lr("impact", "--submit", writeRatings({ ...goodRatings(head), head: head.slice(0, 6) }));
     expect(short.err).toContain(`The ratings are for head ${head.slice(0, 6)}, but the split is of ${head.slice(0, 12)}`);
-    expect((await lr("split", "--ratings", writeRatings(goodRatings(head)))).code).toBe(0);
+    expect((await lr("impact", "--submit", writeRatings(goodRatings(head)))).code).toBe(0);
 
     const { changes: all } = await changes();
     const resplit = await lr("split", "--base", "main", "--force", "--plan", writePlan(head, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]));
-    expect(resplit.out).toContain("then get an agent to rate each one with lr split --rate.");
-    const again = await lr("split", "--ratings", writeRatings(goodRatings(head)));
-    expect(again.err).toContain('"split/parser" is no pull request of the split (split/all)');
+    expect(resplit.out).toContain("its one pull request holds the whole branch");
+    const again = await lr("impact", "--submit", writeRatings(goodRatings(head)));
+    expect(again.err).toContain('"split/parser" is not a pull request of the split (split/all)');
     expect((await lr("split", "--markdown")).out).not.toContain("blast radius");
   });
 
@@ -194,10 +195,96 @@ describe("lr split --ratings", () => {
       { branch: "split/rest", title: "The rest", changes: all.map((c) => c.id).filter((id) => !parser.includes(id)) },
     ]);
     expect((await lr("split", "--base", "main", "--force", "--plan", plan)).code).toBe(0);
-    const shortCommit = await lr("split", "--ratings", writeRatings({ ...earlier, chunks: [{ ...earlier.chunks[0]!, commit: commitOf("split/parser").slice(0, 6) }, earlier.chunks[1]!] }));
+    const shortCommit = await lr("impact", "--submit", writeRatings({ ...earlier, rated: [{ ...earlier.rated[0]!, commit: commitOf("split/parser").slice(0, 6) }, earlier.rated[1]!] }));
     expect(shortCommit.err).toContain(`split/parser: its commit "${commitOf("split/parser").slice(0, 6)}" is not the chunk's`);
-    const refused = await lr("split", "--ratings", writeRatings(earlier));
-    expect(refused.err).toContain(`split/rest: its commit "${earlier.chunks[1]!.commit}" is not the chunk's, ${commitOf("split/rest")}: the split was made again since`);
+    const refused = await lr("impact", "--submit", writeRatings(earlier));
+    expect(refused.err).toContain(`split/rest: its commit "${earlier.rated[1]!.commit}" is not the chunk's, ${commitOf("split/rest")}: the split was made again since`);
     expect((await splitOnPage()).chunks.map((c) => c.rating)).toEqual([null, null]);
+  });
+});
+
+/** The prompt lr impact wrote for the branch, and the evaluation it names. */
+async function briefBranch(...args: string[]): Promise<{ prompt: string; evaluation: number }> {
+  const briefed = await lr("impact", ...args);
+  expect(briefed.err).toBe("");
+  const prompt = readFileSync(/Read (.+\.md) and do what it says\./.exec(briefed.out)![1]!, "utf8");
+  return { prompt, evaluation: Number(/`evaluation` set to (\d+)/.exec(prompt)![1]) };
+}
+
+const branchRatings = (evaluation: number, over: Record<string, unknown> = {}) => {
+  const head = repo.git("rev-parse", "feature").trim();
+  const base = repo.git("merge-base", "main", "feature").trim();
+  return {
+    evaluation,
+    base: base.slice(0, 12),
+    head: head.slice(0, 12),
+    rated: [
+      {
+        name: "feature",
+        commit: head.slice(0, 12),
+        blast_radius: axis("high", "The shared module is read by every screen.", [at("src/shared.ts", 30, 38)]),
+        complexity: axis("low", "One constant, with no case to get wrong.", [at("src/parser.ts", 1, 1)]),
+        damage: axis("medium", "Removing the old file loses what it held.", [at("old.txt", 1, 1, "base")]),
+      },
+    ],
+    ...over,
+  };
+};
+
+const pageOf = async () => readPageData(readFileSync((await lr("page")).out.split("\n")[0]!, "utf8"));
+
+describe("lr impact on a branch", () => {
+  it("writes a prompt that rates the branch as a whole, in its evaluation, made when it has none", async () => {
+    setUp();
+    const { prompt, evaluation } = await briefBranch();
+    const head = repo.git("rev-parse", "feature").trim();
+    const base = repo.git("merge-base", "main", "feature").trim();
+    for (const words of ["You rate the change of the branch feature, against main", `- Commit: ${head.slice(0, 12)}, read against ${base.slice(0, 12)}`, "**Potential damage** (`damage`)", `\`head\` set to "${head.slice(0, 12)}"`, "impact --submit"])
+      expect(prompt).toContain(words);
+    expect(prompt).not.toContain("What the branch was asked to do");
+    expect((await pageOf()).view.evaluation).toMatchObject({ id: evaluation, impact: null });
+  });
+
+  it("gives the agent what the branch was asked to do, and lr analyze says to rate the impact", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    const analyzed = await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"));
+    expect(analyzed.out).toContain("Rate the change's impact, after each analysis, with one new subagent: lr impact --base main");
+    expect((await briefBranch()).prompt).toContain("What the branch was asked to do: Parse dates, then show them.");
+  });
+
+  it("records the rating on the evaluation, and shows it on the Analysis tab, in lr show and in the pull request's description", async () => {
+    setUp();
+    writeFileSync(join(home, "manifest.json"), JSON.stringify(MANIFEST));
+    await lr("analyze", "--base", "main", "--manifest", join(home, "manifest.json"));
+    const { evaluation } = await briefBranch();
+    const taken = await lr("impact", "--submit", writeRatings(branchRatings(evaluation)));
+    expect(taken.err).toBe("");
+    expect(taken.out).toContain("Impact of feature recorded: blast radius high, behavioral complexity low, potential damage medium.");
+
+    const e = (await pageOf()).view.evaluation;
+    expect(e.impact).toMatchObject({ headSha: e.headSha, baseSha: e.baseSha, rating: { blast_radius: { level: "high" }, damage: { code: [{ path: "old.txt", side: "base", commit: e.baseSha }] } } });
+    expect((await lr("show")).out).toContain("Impact: blast radius high, behavioral complexity low, potential damage medium\n");
+    expect((await lr("show", "--pr")).out).toContain("### Impact\n\n- Blast radius, high: The shared module is read by every screen.\n- Behavioral complexity, low:");
+
+    // A new commit leaves the rating of the older head, said as such, and out of the description.
+    repo.write("src/parser.ts", "export const parse = 2;\n");
+    repo.commit("Later");
+    await lr("impact");
+    expect((await lr("show")).out).toContain(`rated at ${e.headSha.slice(0, 10)}: the branch moved since, lr impact rates it again`);
+    expect((await lr("show", "--pr")).out).not.toContain("### Impact");
+  });
+
+  it("refuses ratings of another head, base or evaluation, and records none of them", async () => {
+    setUp();
+    const { evaluation } = await briefBranch();
+    const main = repo.git("rev-parse", "main").trim().slice(0, 12);
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { head: main })))).err).toContain(`The ratings are for head ${main}, but the branch is at`);
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { base: main.slice(0, 7) + "x" })))).err).toContain("The ratings are against");
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation + 5)))).err).toContain(`Evaluation #${evaluation + 5} not found.`);
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { rated: [] })))).err).toContain("Not rated: feature");
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { evaluation: "1" })))).err).toContain('"evaluation" is the number lr impact wrote in the prompt');
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation)), "--branch")).err).toContain("takes the file alone");
+    expect((await pageOf()).view.evaluation.impact).toBeNull();
   });
 });
