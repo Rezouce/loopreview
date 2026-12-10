@@ -26,7 +26,7 @@ describe("lr install-skills", () => {
     expect(out).toContain("Retired skills removed");
     const agent = readFileSync(join(home, ".claude", "agents", "lr-reviewer.md"), "utf8").replace(/\r\n/g, "\n");
     expect(agent).toContain("name: lr-reviewer\n");
-    expect(agent).toMatch(/^tools: Bash, Read, Grep, Glob, Write, Edit, Skill$/m);
+    expect(agent).toMatch(/^tools: Bash, PowerShell, Read, Grep, Glob, Write, Edit, Skill$/m);
   });
 
   it("installs the skill and the agent in the project with --local", async () => {
@@ -46,6 +46,12 @@ describe("lr install-skills", () => {
     expect(code).toBe(0);
     expect(existsSync(join(home, "d", "loopreview", "SKILL.md"))).toBe(true);
     expect(existsSync(join(home, ".claude", "agents"))).toBe(false);
+  });
+
+  it("publishes the skills and the agents it installs", () => {
+    home = mkdtempSync(join(tmpdir(), "lr-skills-"));
+    const files: string[] = JSON.parse(readFileSync("package.json", "utf8")).files;
+    expect(files).toEqual(expect.arrayContaining(["skills", "agents"]));
   });
 
   it("ships a skill that uses the commands lr has", () => {

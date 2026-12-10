@@ -304,10 +304,11 @@ lr install-skills --local   # in this project only
 lr install-skills --dir d   # only in d
 ```
 
-It also installs `lr-reviewer` in `~/.claude/agents` (or in the project with `--local`): the
-Claude Code agent the skill launches the reviewers as, with only the tools a reviewer needs
-(Bash, Read, Grep, Glob, Write, Edit, Skill), so that its context holds no other tool. It has no
-MCP tool: a pass that drives a browser from an MCP server runs as `general-purpose`.
+It also installs `lr-reviewer` in `~/.claude/agents` (or in the project with `--local`; `--dir`
+installs the skill alone): the Claude Code agent the skill launches the reviewers as, with only
+the tools a reviewer needs (Bash, PowerShell, Read, Grep, Glob, Write, Edit, Skill), so that its
+context holds no other tool. It has no MCP tool: a pass that drives a browser from an MCP server
+runs as `general-purpose`.
 
 It replaces older copies and removes the skills of earlier versions, `loopreview-owner` (now
 `loopreview`) and `loopreview-reviewer` (the reviewers now read the prompt `lr brief` writes).
