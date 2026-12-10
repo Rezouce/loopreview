@@ -25,6 +25,8 @@ export interface PageData {
   view: EvaluationView;
   writtenAt: string;
   split?: Split | null;
+  /** The commit the branch is at now, which a commit since may have moved past the evaluation's head: a rating of another one is of an older head. */
+  tip?: string;
   /** Screenshots of the manifest as data URLs, by stored name: a harness preview cannot load files/. */
   images?: Record<string, string>;
 }
@@ -142,7 +144,7 @@ export function writePage(evals: Evals, id: number, assets: PageAssets | null = 
   const project = describeProject(evals.root).name;
   for (let revision = evals.revision(id); ; ) {
     const view = evals.view(id);
-    const data: PageData = { project, view, writtenAt: new Date().toISOString(), split: loadSplit(evals.common, view.evaluation.headSha) };
+    const data: PageData = { project, view, writtenAt: new Date().toISOString(), split: loadSplit(evals.common, view.evaluation.headSha), tip: evals.branchTip(view.evaluation) };
     const withoutImages = pageHTML(data, assets);
     const budget = Math.max(0, PREVIEW_BUDGET - Buffer.byteLength(withoutImages));
     const runs = [...verifyRuns(latest(view.evaluation)).values()].flatMap((r) => r.media);

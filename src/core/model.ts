@@ -1,5 +1,7 @@
 // The data of an evaluation, shared by the CLI, the server and the web UI (no Node imports here).
 
+import type { BranchImpact } from "./chunks.ts";
+
 /** An error lr explains to the user: printed as it is, with no stack. */
 export class LrError extends Error {}
 
@@ -354,6 +356,8 @@ export interface EvaluationSpec {
   criteria: Criterion[];
   /** What the owner provided besides the code, its files stored with the evaluation. */
   manifest?: Manifest | null;
+  /** How much care the branch's change needs, as lr impact's agent last rated it, at the commits it read: maybe an older head. */
+  impact?: BranchImpact | null;
 }
 
 export type Agent = AgentSpec & AgentRun;

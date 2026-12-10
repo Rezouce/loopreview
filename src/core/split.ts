@@ -396,7 +396,7 @@ export function createChunks(root: string, common: string, all: Changes, plan: u
 
 const splitsDir = (common: string) => join(common, "loopreview", "splits");
 
-/** Where a split's work files go: its scratch index, the rating agent's prompt and result. */
+/** Where a split's work files go: its scratch index. */
 export const splitWorkDir = (common: string) => join(common, "loopreview", "split");
 
 export function saveSplit(common: string, split: Split): void {
@@ -445,7 +445,7 @@ const WORD_JOINER = "\u2060";
  * of its own. GitHub links `@name`, `#12` and emails despite a backslash: a word joiner after `@` and
  * `#` stops it. `\:` and `www\.` stop bare addresses from becoming links.
  */
-const escapeMarkdown = (text: string) =>
+export const escapeMarkdown = (text: string) =>
   oneLine(text)
     .replace(/[\\`*_{}[\]()<>#|~!@:]/g, "\\$&")
     .replace(/(?<=[@#])/g, WORD_JOINER)

@@ -1,11 +1,11 @@
 ---
 name: loopreview
-description: Turn a plain request into LoopReview calls on a branch or a pull request. Four tools, one pass each - analyze (the manifest - intent, acceptance criteria, invariants, decisions, evidence), verify (does the change do what was asked), review (one reviewer on chosen criteria), split (cut a branch into pull requests). Chain them as asked ("analyse la PR 12", "analyse puis vérifie", "loop verify jusqu'à 10", "review les tests jusqu'à plus de fix", "review les performances sur la PR 12"). Loop only on a condition the request gives, answering each open remark between passes; stop and ask on a refused dispute. On a pull request not the user's, one pass each and no code change. For split, wait for approval of the plan. Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get a branch checked by agents before the PR. Not for ordinary coding tasks.
+description: Turn a plain request into LoopReview calls on a branch or a pull request. Five tools, one pass each - analyze (the manifest - intent, acceptance criteria, invariants, decisions, evidence), verify (does the change do what was asked), review (one reviewer on chosen criteria), impact (how much care the change needs), split (cut a branch into pull requests). Chain them as asked ("analyse la PR 12", "analyse puis vérifie", "loop verify jusqu'à 10", "review les tests jusqu'à plus de fix"). Loop only on a condition the request gives, answering each open remark between passes; stop and ask on a refused dispute. On a pull request not the user's, one pass each and no code change. For split, wait for approval of the plan. Use it when the user asks for a review or an analysis in plain words ("review", "fais une review", "relis ma branche", "évalue ma branche", "analyse ma branche"), for a LoopReview (or lr) evaluation, or to get a branch checked by agents before the PR. Not for ordinary coding tasks.
 ---
 
 # LoopReview: turn a request into calls
 
-LoopReview has four tools. Each call runs **one pass** and stops; `lr` never loops and never
+LoopReview has five tools. Each call runs **one pass** and stops; `lr` never loops and never
 decides when to stop. You read the user's request, turn it into a chain of calls, and run the
 loops it asks for, with its stop condition.
 
@@ -18,6 +18,13 @@ loops it asks for, with its stop condition.
 - **review** (`lr review`, or `lr brief` for several reviewers at once): an agent reports the
   problems it finds on the criteria it is given (tests, performance, bugs…), each scored from 0
   to 9 with the code it is about. It needs no analysis; with one, the reviewer reads it.
+- **impact** (`lr impact`): an agent rates how much care the change needs, on three axes, each
+  low, medium or high, with why and the code it is based on: **blast radius** (how far a fault
+  can reach), **behavioral complexity** (how hard the change is to get right, not how many lines
+  it changes) and **potential damage** (how bad a fault is where it lands: criticality,
+  consequence, recovery). It rates the branch as a whole, or each pull request of its split. Run
+  it after each analyze and after each split into more than one pull request, and whenever the
+  user asks.
 - **split** (`lr split`): cuts a branch into pull requests, each mergeable on its own.
 
 A branch has one evaluation per target branch, kept as long as the branch lives: its analysis,
@@ -42,6 +49,7 @@ Before any call, settle four things from the request.
 | "review les performances sur la PR 12" | review on Performance, once |
 | "review les tests et les bugs jusqu'à 9" | two reviewers, each in its own loop until each of its criteria scores 9 or more |
 | "fais une review", "relis ma branche", "évalue ma branche" | analyze, then verify and the reviewers the user picks (step 3), once each |
+| "évalue l'impact de ma branche", "rate l'impact de la PR 12" | impact, once |
 | "découpe ma branche en PR" | split (step 8) |
 
 The criteria are the evaluation's, from the target branch's criteria files: `lr analyze` prints
@@ -175,6 +183,18 @@ evaluation's id that `lr analyze --pr` and `lr review --pr` print ("Evaluation #
 Run again, `lr analyze` keeps the evaluation, its passes and its remarks, and takes your new
 manifest. Run it again after each commit you make in a loop, with the same target branch, when
 the fixes changed what the manifest says.
+
+### Rate the impact
+
+After each `lr analyze`, run `lr impact` with the same `--pr`, `--head` and `--base` (`lr analyze`
+prints the line). It writes the prompt of an agent that rates how much care the branch's change
+needs, and prints its line. Launch that agent as "Launch the agents" says (step 4): one new
+subagent, never a fork of you, on the user's default agent (`lr config verify`), given only its
+line. Do not wait for it: go on with the chain. It hands in with `lr impact --submit`, and the
+Analysis tab shows the rating. A rating stays with the commit it read: once the branch moves, the
+page says it was rated on an older head, until `lr impact` rates it again. `lr impact --submit`
+refuses a rating handed in after a commit of the branch, and the agent says so: run `lr impact`
+again after your last commit, and launch a new agent on its line.
 
 ## 3. Choose the agents
 
@@ -411,6 +431,7 @@ Dispute 7 waits for your ruling: accept it or refuse it.
 - The first line: the evaluation, verify's score when it ran, how many remarks to fix and minor,
   the weakest criterion, and why each loop stopped (its condition met, a dispute to settle, a
   decision to take). For an analysis alone, the line sums up the analysis and there is no table.
+  Once the impact is rated, name each axis rated high.
 - The table holds every remark but the fixed and verified ones (the page keeps them), the open
   ones first, minor ones included, then the closed ones; each number links to the remark's page. Copy it as is: do not shorten it, translate it or
   reorder it. Verify's items below 10 are in `lr show`: name the ones that keep it from 10.
@@ -423,7 +444,8 @@ pass until the user asks. When they ask for one, run it as step 5 does, once.
 
 For a single pull request, its description starts from `lr show --pr`: the request with its link
 and why, the decisions that depart from it and why, each acceptance criterion and invariant with
-its evidence's result, and the screenshots to upload. Add what changed. Add no section about the
+its evidence's result, the screenshots to upload, and the branch's impact once `lr impact` rated
+its head. Add what changed. Add no section about the
 evaluation (scores, remarks, fixes over the passes, evaluation numbers, reviewers): it helped
 decide to open the pull request, and tells its reader nothing.
 
@@ -487,14 +509,11 @@ the branch does one small thing.
    --force` again, check the chunks it changed (step 4), review them again, and tell the user
    what you changed, and why.
 6. **Rate each chunk**, once every chunk passes its checks and the review, so that the person
-   merging each pull request knows how much care it needs. `lr split --rate` writes the prompt
-   of an agent that rates each chunk on three axes, each low, medium or high, with why and the
-   code it is based on: **blast radius** (how far a fault can reach), **behavioral
-   complexity** (how hard the change is to get right, not how many lines it changes) and
-   **potential damage** (how bad a fault is where it lands: criticality, consequence,
-   recovery). Launch it as "Launch the agents" says: one new subagent, never a fork of you, on
-   the user's default agent ("Choose the agents"), given only its line; it hands in with
-   `lr split --ratings`. Rate the final split: `lr split --plan --force` drops the ratings.
+   merging each pull request knows how much care it needs. On a split into more than one pull
+   request, `lr impact` (from the split branch) writes the prompt of an agent that rates each
+   chunk on the three axes; launch it as "Rate the impact" says (step 2). A split into one pull
+   request keeps the branch's own rating. Rate the final split: `lr split --plan --force` drops
+   the ratings.
    When you give the merge order, name each axis rated high, so that the user knows where to
    look first.
 7. **Open the pull requests**, once every chunk passes its checks, the review and the rating:

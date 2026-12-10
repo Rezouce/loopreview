@@ -1,5 +1,5 @@
 // The Analysis tab: the owner's manifest with verify's verdicts and what it saw running the
-// evidence. It is the first tab until the detailed review has run.
+// evidence, and the branch's impact. It is the first tab until the detailed review has run.
 
 import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
@@ -12,6 +12,7 @@ import { lastResponse, waitingFor } from "../src/core/remarks.ts";
 import { item, mediaFile, mediaPair, ownerExtrasHTML, scoreBadge, tag, type ManifestView } from "./manifest.ts";
 import { fileUrl, pageHead } from "./shell.ts";
 import { critName, flash } from "./util.ts";
+import { impactCard } from "./impact.ts";
 
 /** Verify's verdict on the latest analysis and commits: not run, at work, or its latest pass's score with its reason on hover. */
 function verdict(all: Evaluation): string {
@@ -147,6 +148,7 @@ export function analysisHTML(data: PageData, open: Map<string, boolean>): string
   const s: RunState = { runs: verifyRuns(shown), waiting: status === "done" ? "not run" : VERIFY_WAITING[status] };
   return `${pageHead(data, "analysis")}<main class="page">
     ${intentCard(data, v)}
+    ${impactCard(e, data.tip)}
     ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(m, v, shown) + evidenceCard(m, v, s) : ""}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}

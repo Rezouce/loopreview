@@ -199,6 +199,21 @@ describe("the Analysis tab", () => {
     ],
   };
 
+  it("shows the branch's impact under the intent, said when it was rated on an older head, and that it is not rated yet", () => {
+    const axis = (level: "low" | "medium" | "high", why: string) => ({ level, why, code: [{ path: "a.ts", lineStart: 1, lineEnd: 2, side: "head" as const, commit: "c", note: "Where it runs." }] });
+    const rating = { blast_radius: axis("high", "Every screen reads it."), complexity: axis("medium", "Two cases."), damage: axis("low", "Undone by a revert.") };
+    const impact = { baseSha: "b".repeat(40), headSha: "h".repeat(40), ratedAt: "", rating };
+    const now = analysisHTML(page(null, { headSha: "h".repeat(40), impact }), new Map());
+    expect(now).toMatch(/<div class="sect">Intent<\/div>.*<div class="sect">Impact<\/div>.*<div class="sect">Acceptance criteria<\/div>/s);
+    expect(now).toContain('<span class="tag bad" title="Every screen reads it.">Blast radius · high</span>');
+    expect(now).toContain("<b>Potential damage: low.</b> Undone by a revert.");
+    expect(now).not.toContain("an older head");
+    expect(analysisHTML(page(null, { headSha: "n".repeat(40), impact }), new Map())).toContain(`rated at ${"h".repeat(10)}, an older head</span>`);
+    // The branch moved past the evaluation's head: the page knows where it is now.
+    expect(analysisHTML({ ...page(null, { headSha: "h".repeat(40), impact }), tip: "t".repeat(40) }, new Map())).toContain("an older head</span>");
+    expect(analysisHTML(page(null), new Map())).toContain("Not rated yet: lr impact gets an agent to rate how much care the change needs.");
+  });
+
   it("shows the intent, the acceptance criteria, the invariants, the decisions and the evidence in this order, not run before verify", () => {
     const html = analysisHTML(page(null), new Map());
     expect(html).toContain('<a href="#analysis" class="on" aria-current="page">Analysis</a>');
@@ -421,7 +436,9 @@ describe("the Split tab", () => {
     expect(card).toContain("<b>Blast radius: high.</b> Every screen reads it.");
     expect(card).toContain('<span class="mono">a.ts:1-2</span> Where &lt;it&gt; runs.');
     expect(card).toContain('<span class="mono">a.ts:1 before the change</span>');
-    expect(cardOf(html, "Title of split/two")).toContain("Not rated yet: lr split --rate gets an agent to rate it.");
+    expect(cardOf(html, "Title of split/two")).toContain("Not rated yet: lr impact gets an agent to rate it.");
+    const alone: Split = { ...split, chunks: [split.chunks[0]!] };
+    expect(splitHTML(page(alone))).toContain("Its one pull request holds the whole branch: the Analysis tab shows its impact.");
   });
 
   it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {
