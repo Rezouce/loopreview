@@ -12,11 +12,14 @@ import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
-import { parsePullRequest, pullRequestNumber } from "../core/chunks.ts";
-import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
+import { parsePullRequest, pullRequestNumber, ratingLine } from "../core/chunks.ts";
+import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, loadSplit, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
+import { chunkParentSha, readRatings, withRatings, writeRatingPrompt } from "../core/ratings.ts";
+import { isObj } from "../core/reader.ts";
+import { extractJson } from "../core/prompt.ts";
 import { RESPOND_HELP } from "./respond-help.ts";
 
 export interface Io {
@@ -172,6 +175,13 @@ ${VERIFY_USAGE}
       The branch's page shows the split in its Split tab, with the open remarks on each chunk's
       code: lr split --plan makes the page when a local branch has none. lr help split gives the
       plan's format.
+  lr split --rate [--head H]
+      Writes the prompt of an agent that rates each pull request of the split on blast radius,
+      behavioral complexity and potential damage, each low, medium or high, with why and the code
+      it is based on. It prints the line to give that agent, a new subagent of its own.
+  lr split --ratings FILE
+      Records the ratings the agent wrote: every pull request rated on the three axes, each place
+      of code read at its commit. The Split tab shows them, and so does lr split --markdown.
   lr split --link BRANCH=URL [--link BRANCH=URL …]
       Records the pull request of each chunk (http or https).
   lr split --markdown [--chunk BRANCH]
@@ -578,7 +588,8 @@ function printSplit(split: Split, out: (s: string) => void): void {
         .map(({ chunk: c, depth }) => `${"  ".repeat(depth + 1)}${c.branch}  +${c.added} -${c.removed}  → pull request into ${c.pullRequestBase}\n${"  ".repeat(depth + 1)}    ${c.title}\n`)
         .join("") +
       (shared.length ? `\nIn several chunks: ${shared.join(", ")}. Merged together, git takes the same change once.\n` : "") +
-      `\nCheck that each one builds and passes its tests on its own, then push them and open one pull request each, into the branch shown.` +
+      `\nCheck that each one builds and passes its tests on its own, then get an agent to rate each one with lr split --rate.` +
+      `\nPush them and open one pull request each, into the branch shown.` +
       `\nRecord them with lr split --link BRANCH=URL [--link BRANCH=URL …], then put lr split --markdown --chunk BRANCH in each description.\n`,
   );
 }
@@ -620,11 +631,7 @@ function readPlan(io: Io, path: string): unknown {
 }
 
 function recordLinksAndPrintMarkdown(io: Io, evals: Evals, head: string, values: { link?: string[]; markdown?: boolean; chunk?: string }): void {
-  const headSha = g.revParse(evals.root, head);
-  if (!headSha) throw new LrError(`Unknown head: ${head}.`);
-  const branch = g.revParse(evals.root, `refs/heads/${head}`) ? head : g.currentBranch(evals.root);
-  let split = findSplit(evals.common, headSha, branch);
-  if (!split) throw new LrError(`${head} was not split at its current commit, and is no chunk of a split: run lr split --plan FILE on the branch to split.`);
+  let split = splitOfHead(evals, head);
   if (values.link?.length) {
     split = linkPullRequests(split, values.link);
     saveSplit(evals.common, split);
@@ -632,6 +639,46 @@ function recordLinksAndPrintMarkdown(io: Io, evals: Evals, head: string, values:
     if (!values.markdown) io.out(`Pull requests recorded:\n${split.chunks.map((c) => `  ${c.branch}  ${!c.pullRequestUrl ? "none yet" : isWebUrl(c.pullRequestUrl) ? c.pullRequestUrl : "invalid address"}\n`).join("")}`);
   }
   if (values.markdown) io.out(splitMarkdown(split, values.chunk));
+}
+
+/** The split of the head, or of the branch the head is a chunk of. */
+function splitOfHead(evals: Evals, head: string): Split {
+  const headSha = g.revParse(evals.root, head);
+  if (!headSha) throw new LrError(`Unknown head: ${head}.`);
+  const branch = g.revParse(evals.root, `refs/heads/${head}`) ? head : g.currentBranch(evals.root);
+  const split = findSplit(evals.common, headSha, branch);
+  if (!split) throw new LrError(`${head} was not split at its current commit, and is no chunk of a split: run lr split --plan FILE on the branch to split.`);
+  return split;
+}
+
+/** Writes the prompt of the agent that rates the split's pull requests, and prints how to launch it. */
+function briefRating(io: Io, evals: Evals, head: string): void {
+  const split = splitOfHead(evals, head);
+  const branch = g.localBranchNamed(evals.root, split.sourceBranch);
+  const m = branch ? evals.ofBranch(branch, split.base)?.manifest : null;
+  const prompt = writeRatingPrompt(evals.common, split, { root: evals.root, intent: m ? oneLine(m.intent.request) : null, self: io.self ?? "lr" });
+  io.out(
+    `The ${split.chunks.length} pull requests of the split are to rate. Launch one new subagent (not a fork of you: it must not see your context), and give it only this line:\n\n` +
+      `  Read ${prompt} and do what it says.\n\n` +
+      `It hands in its ratings with lr split --ratings, and the Split tab shows them.\n`,
+  );
+}
+
+/** Records the ratings an agent wrote, once lr took them, and prints them. */
+function recordRatings(io: Io, evals: Evals, file: string): void {
+  let raw: unknown;
+  try {
+    raw = extractJson(readText(resolve(io.cwd, file), "the ratings"));
+  } catch (e) {
+    throw new LrError(`The ratings are not valid JSON: ${(e as Error).message}`);
+  }
+  const head = isObj(raw) && typeof raw.head === "string" ? g.revParse(evals.root, `${raw.head}^{commit}`) : null;
+  const split = head ? loadSplit(evals.common, head) : null;
+  if (!split) throw new LrError(`No split of the head ${isObj(raw) ? String(raw.head) : "the ratings name"}: give "head" as lr split --rate wrote it in the prompt.`);
+  const rated = withRatings(split, readRatings(raw, split, (c) => evals.code({ baseSha: chunkParentSha(split, c), headSha: c.sha })));
+  saveSplit(evals.common, rated);
+  rewritePagesOfHead(io, evals, rated.headSha);
+  io.out(`Ratings recorded:\n${chunksDepthFirst(rated).map(({ chunk: c, depth }) => `${"  ".repeat(depth + 1)}${c.branch}: ${ratingLine(c.rating!)}\n`).join("")}`);
 }
 
 function protectedBranches(root: string, base: string, head: string): Protected {
@@ -1019,11 +1066,21 @@ async function run(argv: string[], terminal: Io): Promise<number> {
             link: { type: "string", multiple: true },
             markdown: { type: "boolean" },
             chunk: { type: "string" },
+            rate: { type: "boolean" },
+            ratings: { type: "string" },
             json: { type: "boolean" },
           },
         });
         const evals = new Evals(io.cwd);
         const head = values.head ?? g.currentBranch(evals.root) ?? "HEAD";
+        if (values.rate) {
+          briefRating(io, evals, head);
+          return 0;
+        }
+        if (values.ratings) {
+          recordRatings(io, evals, values.ratings);
+          return 0;
+        }
         if (values.link?.length || values.markdown) {
           recordLinksAndPrintMarkdown(io, evals, head, values);
           return 0;
