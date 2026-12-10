@@ -404,7 +404,6 @@ page's link again (step 2). Then write, in the user's language, a first line, th
 |---|---|---|---|---|
 | [3](file:///…/findings/3.html) | 5 | Security | Submit does not check which reviewer hands in | new |
 | [7](file:///…/findings/7.html) | 7 | Best approach | Extracts are stored instead of read from git | dispute refused |
-| [11](file:///…/findings/11.html) | 6 | Code quality | Location check accepts paths outside the repo | fixed and verified |
 
 Dispute 7 waits for your ruling: accept it or refuse it.
 ```
@@ -412,8 +411,8 @@ Dispute 7 waits for your ruling: accept it or refuse it.
 - The first line: the evaluation, verify's score when it ran, how many remarks to fix and minor,
   the weakest criterion, and why each loop stopped (its condition met, a dispute to settle, a
   decision to take). For an analysis alone, the line sums up the analysis and there is no table.
-- The table holds every remark, the open ones first, minor ones included, then the closed ones;
-  each number links to the remark's page. Copy it as is: do not shorten it, translate it or
+- The table holds every remark but the fixed and verified ones (the page keeps them), the open
+  ones first, minor ones included, then the closed ones; each number links to the remark's page. Copy it as is: do not shorten it, translate it or
   reorder it. Verify's items below 10 are in `lr show`: name the ones that keep it from 10.
 - The last line says what waits for the user: a dispute to settle by its number, a decision.
 
