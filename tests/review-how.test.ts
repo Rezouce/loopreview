@@ -31,7 +31,11 @@ describe("lr review, what it reviews and how", () => {
     const bugs = promptOf((await lr("review", "--criterion", "bugs", "--agent", "claude")).out);
     expect(bugs).toContain("You may run the branch's code in your checkout");
     // Only a criterion whose guide asks for it runs the whole suite: the others run the tests they pick.
-    expect(bugs).toContain("Run the whole test suite only when your criteria's guide asks for it");
+    expect(bugs).toContain("Run the whole test suite only when the guide of one of your criteria");
+    expect(bugs).toContain("Build only when");
+    // No regressions' guide asks for it: its reviewer still runs the whole suite and the build.
+    const regressions = promptOf((await lr("review", "--criterion", "regressions", "--agent", "claude")).out);
+    expect(regressions).toContain("Run the whole test suite and the build.");
   });
 
   it("fetches another pull request at the same commit into its own branch, read-only", async () => {

@@ -226,9 +226,9 @@ install and build nothing. Judge from those runs and from the code.`
         ? `Running the owner's evidence is your job: install the dependencies, build, start the app
 and drive it as they say, in your checkout.`
         : `You may run the branch's code in your checkout (install, build, run tests, start the app)
-when your criteria need it. Run the whole test suite only when your criteria's guide asks for it:
-otherwise run only the tests you pick, those of the code you look at. Build only when the guide
-asks for it or what you run needs a build.`
+when your criteria need it. Run the whole test suite only when the guide of one of your criteria
+asks for it: otherwise run only the tests you pick, those of the code you look at. Build only when
+such a guide asks for it or what you run needs a build.`
   } Use no credentials or services you do not need,
 change nothing outside your checkout, and do not commit or push.
 ${

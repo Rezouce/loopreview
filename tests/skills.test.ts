@@ -29,6 +29,17 @@ describe("lr install-skills", () => {
     expect(agent).toMatch(/^tools: Bash, Read, Grep, Glob, Write, Edit, Skill$/m);
   });
 
+  it("installs the skill and the agent in the project with --local", async () => {
+    home = mkdtempSync(join(tmpdir(), "lr-skills-"));
+    const project = join(home, "project");
+    mkdirSync(project);
+    const code = await main(["install-skills", "--local"], { cwd: project, env: { LR_HOME: join(home, ".lr") }, home, out: () => {}, err: () => {} });
+    expect(code).toBe(0);
+    expect(existsSync(join(project, ".claude", "agents", "lr-reviewer.md"))).toBe(true);
+    expect(existsSync(join(project, ".claude", "skills", "loopreview", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(home, ".claude"))).toBe(false);
+  });
+
   it("installs only the skill with --dir", async () => {
     home = mkdtempSync(join(tmpdir(), "lr-skills-"));
     const code = await main(["install-skills", "--dir", "d"], { cwd: home, env: { LR_HOME: join(home, ".lr") }, home, out: () => {}, err: () => {} });

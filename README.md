@@ -306,7 +306,8 @@ lr install-skills --dir d   # only in d
 
 It also installs `lr-reviewer` in `~/.claude/agents` (or in the project with `--local`): the
 Claude Code agent the skill launches the reviewers as, with only the tools a reviewer needs
-(Bash, Read, Grep, Glob, Write, Edit, Skill), so that its context holds no other tool.
+(Bash, Read, Grep, Glob, Write, Edit, Skill), so that its context holds no other tool. It has no
+MCP tool: a pass that drives a browser from an MCP server runs as `general-purpose`.
 
 It replaces older copies and removes the skills of earlier versions, `loopreview-owner` (now
 `loopreview`) and `loopreview-reviewer` (the reviewers now read the prompt `lr brief` writes).
@@ -371,7 +372,8 @@ takes any id.
   back to it. Checkouts share
   Git and evaluation data. lr no longer removes the checkouts named `<id>-a<n>` by its earlier
   versions: delete them by hand from `.git/loopreview/worktrees/` (`git worktree remove --force`). A reviewer may run the branch's code in its checkout when its criteria
-  need it, with no credentials or services it does not need. The owner can collect the review JSON and submit it
+  need it, with no credentials or services it does not need, and the whole test suite only when
+  one of its criteria's guides asks for it (No regressions does): the others run the tests they pick. The owner can collect the review JSON and submit it
   with `lr submit <id> <agent> FILE` when the harness cannot write the result directly.
 - A reviewer's prompt is short. It holds the owner's whole manifest (without verify's verdict and runs), its
   criteria with what to do for each, and the list of changed files: no diff (it reads it with git
