@@ -11,7 +11,7 @@ import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
-import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
+import { agentHome, defaultHome, installAgents, installSkills, skillHomes } from "../core/skills.ts";
 import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
 import { chunksDepthFirst, createChunks, escapeMarkdown, findSplit, isWebUrl, linkPullRequests, listChanges, loadSplit, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
@@ -182,7 +182,7 @@ ${IMPACT_USAGE}
                               to fix, worst first, each with its number, state and fix, the minor
                               ones, those waiting for a reviewer's verdict, and the closed ones.
                               --markdown: the remarks as a table to send the user as is, each
-                              number linking to the remark's page.
+                              number linking to the remark's page, the fixed and verified ones left out.
                               --pr: a pull request's description, without the evaluation: the
                               intent, the departing decisions, the criteria and invariants with
                               their evidence's runs, and the screenshots' paths.
@@ -205,8 +205,9 @@ ${IMPACT_USAGE}
 
   lr install-skills [--local | --dir D]
       Installs the agent skill (loopreview) for every harness: ~/.claude/skills (Claude
-      Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…). --local installs in this
-      project, --dir in one folder.
+      Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…), and the Claude Code agent
+      the reviewers run as: ~/.claude/agents/lr-reviewer.md. --local installs in this project,
+      --dir only the skill, in one folder.
   lr version
   lr help manifest            The format of the manifest (lr analyze takes it).
   lr help respond             The format of the owner's answers.\n`;
@@ -354,11 +355,14 @@ const cell = (s: string) => s.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
 
 /**
  * The remarks as a Markdown table, to send the user as is: the open ones first, minor ones
- * included, then the closed ones, each number linking to the remark's page.
+ * included, then the closed ones, each number linking to the remark's page. A remark fixed and
+ * verified is left out: nothing is left to do or decide about it, and the page keeps it.
  */
 export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number) => string): string {
   if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || verifyStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
-  const groups = sortRemarks(e, remarks);
+  const shown = remarks.filter((r) => r.state !== "verified");
+  if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
+  const groups = sortRemarks(e, shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
     (r) => `| [${r.number}](${link(r.number)}) | ${r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
@@ -1097,9 +1101,11 @@ async function run(argv: string[], terminal: Io): Promise<number> {
       case "install-skills": {
         const { values } = parseArgs({ args: rest, options: { local: { type: "boolean" }, dir: { type: "string" } } });
         if (values.local && values.dir) throw new LrError("--local and --dir are mutually exclusive.");
-        const targets = values.dir ? [resolve(io.cwd, values.dir)] : skillHomes(values.local ? io.cwd : (io.home ?? defaultHome()));
+        const root = values.local ? io.cwd : (io.home ?? defaultHome());
+        const targets = values.dir ? [resolve(io.cwd, values.dir)] : skillHomes(root);
         const done = installSkills(targets);
         io.out(`Skills installed:\n${done.written.map((w) => `  ${w}\n`).join("")}`);
+        if (!values.dir) io.out(`Agents installed:\n${installAgents(agentHome(root)).map((w) => `  ${w}\n`).join("")}`);
         if (done.removed.length) io.out(`Retired skills removed:\n${done.removed.map((d) => `  ${d}\n`).join("")}`);
         return 0;
       }
