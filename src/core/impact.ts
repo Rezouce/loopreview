@@ -59,7 +59,7 @@ export interface RatedUnit {
   parentSha: string;
 }
 
-export function unitsOf(t: ImpactTarget): RatedUnit[] {
+function unitsOf(t: ImpactTarget): RatedUnit[] {
   if (t.kind === "branch") return [{ name: t.branch, sha: t.headSha, parentSha: t.baseSha }];
   return chunksDepthFirst(t.split).map(({ chunk: c }) => ({ name: c.branch, sha: c.sha, parentSha: chunkParentSha(t.split, c) }));
 }
@@ -214,7 +214,7 @@ function readAxis(raw: unknown, src: CodeSource, at: string, problems: string[])
 }
 
 /** Whether a commit an agent wrote, whole or shortened to 7 characters at least, is this one. */
-const names = (written: unknown, sha: string) => typeof written === "string" && written.length >= 7 && sha.startsWith(written);
+const isCommit = (written: unknown, sha: string) => typeof written === "string" && written.length >= 7 && sha.startsWith(written);
 
 /**
  * The ratings an agent wrote for a branch or a split, every change rated on every axis, each
@@ -225,8 +225,8 @@ export function readImpact(raw: unknown, t: ImpactTarget, codeOf: (unit: RatedUn
   const kind = t.kind === "branch" ? "the change" : "pull request of the split";
   if (!isObj(raw) || !Array.isArray(raw.rated)) throw new LrError(`The ratings need "head" and a "rated" list, ${t.kind === "branch" ? "with the change's one entry" : "one entry per pull request of the split"}.`);
   const head = headOf(t);
-  if (!names(raw.head, head)) throw new LrError(`The ratings are for head ${String(raw.head)}, but ${t.kind === "branch" ? "the branch is at" : "the split is of"} ${short(head)}: run lr impact again.`);
-  if (t.kind === "branch" && !names(raw.base, t.baseSha)) throw new LrError(`The ratings are against ${String(raw.base)}, but the branch is evaluated against ${short(t.baseSha)}: run lr impact again.`);
+  if (!isCommit(raw.head, head)) throw new LrError(`The ratings are for head ${String(raw.head)}, but ${t.kind === "branch" ? "the branch is at" : "the split is of"} ${short(head)}: run lr impact again.`);
+  if (t.kind === "branch" && !isCommit(raw.base, t.baseSha)) throw new LrError(`The ratings are against ${String(raw.base)}, but the branch is evaluated against ${short(t.baseSha)}: run lr impact again.`);
   const problems: string[] = [];
   const seen = new Set<string>();
   const ratings = new Map<string, Rating>();
@@ -242,7 +242,7 @@ export function readImpact(raw: unknown, t: ImpactTarget, codeOf: (unit: RatedUn
       return;
     }
     seen.add(unit.name);
-    if (!names(entry.commit, unit.sha)) {
+    if (!isCommit(entry.commit, unit.sha)) {
       problems.push(
         `${unit.name}: its commit ${JSON.stringify(entry.commit ?? null)} is not ${t.kind === "branch" ? "the branch's" : "the chunk's"}, ${short(unit.sha)}${t.kind === "split" ? ": the split was made again since, rate its pull requests again" : ""}`,
       );
@@ -269,7 +269,7 @@ export const withRatings = (split: Split, ratings: Map<string, Rating>): Split =
 });
 
 /** Where lr impact writes its agents' prompts and where they write their ratings. */
-export const impactWorkDir = (common: string) => join(common, "loopreview", "impact");
+const impactWorkDir = (common: string) => join(common, "loopreview", "impact");
 
 /** Writes the rating agent's prompt, and returns its path. */
 export function writeImpactPrompt(common: string, t: ImpactTarget, opts: { root: string; intent: string | null; self: string }): string {

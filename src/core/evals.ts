@@ -453,6 +453,11 @@ export class Evals {
     return e;
   }
 
+  /** The commit the evaluation's branch is at now: its head, which a commit since may have moved past the evaluation's; the evaluation's head for a branch that is gone. */
+  branchTip(e: Pick<EvaluationSpec, "head" | "headSha">): string {
+    return g.revParse(this.root, `refs/heads/${e.head}`) ?? e.headSha;
+  }
+
   /** Records how much care the branch's change needs, as lr impact's agent rated it: the latest rating is the one shown. */
   recordImpact(id: number, impact: BranchImpact): Evaluation {
     addNumbered(this.impactsDir(id), () => impact);

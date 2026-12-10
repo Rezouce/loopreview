@@ -209,6 +209,8 @@ describe("the Analysis tab", () => {
     expect(now).toContain("<b>Potential damage: low.</b> Undone by a revert.");
     expect(now).not.toContain("an older head");
     expect(analysisHTML(page(null, { headSha: "n".repeat(40), impact }), new Map())).toContain(`rated at ${"h".repeat(10)}, an older head</span>`);
+    // The branch moved past the evaluation's head: the page knows where it is now.
+    expect(analysisHTML({ ...page(null, { headSha: "h".repeat(40), impact }), tip: "t".repeat(40) }, new Map())).toContain("an older head</span>");
     expect(analysisHTML(page(null), new Map())).toContain("Not rated yet: lr impact gets an agent to rate how much care the change needs.");
   });
 
@@ -435,6 +437,8 @@ describe("the Split tab", () => {
     expect(card).toContain('<span class="mono">a.ts:1-2</span> Where &lt;it&gt; runs.');
     expect(card).toContain('<span class="mono">a.ts:1 before the change</span>');
     expect(cardOf(html, "Title of split/two")).toContain("Not rated yet: lr impact gets an agent to rate it.");
+    const alone: Split = { ...split, chunks: [split.chunks[0]!] };
+    expect(splitHTML(page(alone))).toContain("Its one pull request holds the whole branch: the Analysis tab shows its impact.");
   });
 
   it("lists each chunk under the one it comes after, with its pull request, its target and its changes", () => {

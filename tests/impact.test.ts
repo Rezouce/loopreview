@@ -267,12 +267,45 @@ describe("lr impact on a branch", () => {
     expect((await lr("show")).out).toContain("Impact: blast radius high, behavioral complexity low, potential damage medium\n");
     expect((await lr("show", "--pr")).out).toContain("### Impact\n\n- Blast radius, high: The shared module is read by every screen.\n- Behavioral complexity, low:");
 
-    // A new commit leaves the rating of the older head, said as such, and out of the description.
+    // A new commit leaves the rating of the older head, said as such and out of the description, before any command moves the evaluation.
     repo.write("src/parser.ts", "export const parse = 2;\n");
     repo.commit("Later");
-    await lr("impact");
-    expect((await lr("show")).out).toContain(`rated at ${e.headSha.slice(0, 10)}: the branch moved since, lr impact rates it again`);
+    expect((await lr("show")).out).toContain(`rated at ${e.headSha.slice(0, 10)}: the branch moved since, run lr impact to rate it again`);
     expect((await lr("show", "--pr")).out).not.toContain("### Impact");
+    expect((await pageOf()).tip).toBe(repo.git("rev-parse", "feature").trim());
+  });
+
+  it("shows the impact of a branch with no analysis in the description, each why as text with no link or mention", async () => {
+    setUp();
+    const { evaluation } = await briefBranch();
+    const ratings = branchRatings(evaluation);
+    ratings.rated[0]!.blast_radius.why = "Ask @someone, see [the doc](https://x.example).";
+    expect((await lr("impact", "--submit", writeRatings(ratings))).err).toBe("");
+    expect((await lr("show", "--pr")).out).toBe("### Impact\n\n- Blast radius, high: Ask \\@\u2060someone, see \\[the doc\\]\\(https\\://x.example\\).\n- Behavioral complexity, low: One constant, with no case to get wrong.\n- Potential damage, medium: Removing the old file loses what it held.\n");
+  });
+
+  it("refuses ratings handed in after a new commit of the branch, even rewritten for the new head", async () => {
+    setUp();
+    const { evaluation } = await briefBranch();
+    const ratings = branchRatings(evaluation);
+    repo.write("src/parser.ts", "export const parse = 2;\n");
+    repo.commit("Later");
+    expect((await lr("impact", "--submit", writeRatings(ratings))).err).toContain("The branch feature moved since lr impact wrote the prompt");
+    // Rewritten for the new head, they still rate code the agent did not read.
+    expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation)))).err).toContain("The branch feature moved since lr impact wrote the prompt");
+    expect((await pageOf()).view.evaluation.impact).toBeNull();
+  });
+
+  it("rates the branch whose head is split into one pull request, and a split's head from a detached checkout", async () => {
+    setUp();
+    const { changes: all, headSha } = await changes();
+    expect((await lr("split", "--base", "main", "--plan", writePlan(headSha, [{ branch: "split/all", title: "All", changes: all.map((c) => c.id) }]))).code).toBe(0);
+    expect((await lr("impact")).out).toContain("The change of feature → main is to rate.");
+    await splitInTwo();
+    repo.git("checkout", "-q", "--detach", "feature");
+    expect((await lr("impact")).out).toContain("The 2 pull requests of the split are to rate.");
+    repo.git("checkout", "-q", "--detach", "main");
+    expect((await lr("impact")).err).toContain("No current branch (detached HEAD): run lr impact from the branch to rate, or give --head or --pr.");
   });
 
   it("refuses ratings of another head, base or evaluation, and records none of them", async () => {
@@ -285,6 +318,7 @@ describe("lr impact on a branch", () => {
     expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { rated: [] })))).err).toContain("Not rated: feature");
     expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation, { evaluation: "1" })))).err).toContain('"evaluation" is the number lr impact wrote in the prompt');
     expect((await lr("impact", "--submit", writeRatings(branchRatings(evaluation)), "--branch")).err).toContain("takes the file alone");
+    expect((await lr("impact", "--submit", writeRatings({ rated: [] }))).err).toContain('The ratings name what they rate: "evaluation" for a branch, or "head" alone for a split');
     expect((await pageOf()).view.evaluation.impact).toBeNull();
   });
 });

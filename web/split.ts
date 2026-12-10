@@ -54,6 +54,8 @@ interface ChunkView {
   /** Whether a reviewer is still at work: more remarks may come. */
   atWork: boolean;
   after: SplitChunk | undefined;
+  /** Whether it is the split's one pull request: the branch's own rating is its. */
+  alone: boolean;
 }
 
 /** A chunk with the open remarks that show its code, once the branch has remarks or a reviewer handed in. */
@@ -64,7 +66,7 @@ function chunkView(split: Split, chunk: SplitChunk, depth: number, remarks: Rema
   const open = reviewed ? codeRemarks.filter((p) => isOpen(p) && chunk.changes.some((c) => touches(e, p, c, headName))).sort((a, b) => a.number - b.number) : null;
   const atWork = reviewers(e).some((a) => a.status === "waiting");
   const reviewedHere = !atWork && reviewers(e).some((a) => a.status === "done" && a.headSha === e.headSha);
-  return { chunk, depth, open, reviewedHere, atWork, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined };
+  return { chunk, depth, open, reviewedHere, atWork, after: chunk.after ? split.chunks.find((x) => x.branch === chunk.after) : undefined, alone: split.chunks.length === 1 };
 }
 
 /**
@@ -88,7 +90,7 @@ function chunkCard(view: ChunkView): string {
   return `<section class="card chunk" style="margin-left:${depth * 1.5}rem">
     <div class="hrow wrap"><b>${esc(c.title)}</b>${chunkRemarks(view)}<span class="sp"></span>${pullRequestAddressHTML(c.pullRequestUrl)}</div>
     <div class="mut"><span class="mono">${esc(c.branch)}</span> → <span class="mono">${esc(c.pullRequestBase)}</span> · <span class="plus">+${c.added}</span> <span class="minus">−${c.removed}</span>${after ? ` · comes after “${esc(after.title)}”` : ""}</div>
-    ${ratingHTML(c.rating, "Not rated yet: lr impact gets an agent to rate it.")}${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
+    ${ratingHTML(c.rating, view.alone ? "Its one pull request holds the whole branch: the Analysis tab shows its impact." : "Not rated yet: lr impact gets an agent to rate it.")}${remarkRows(view)}<div class="chunk-changes">${c.changes.map((change) => changeRow(change, c.sharedChangeIds.includes(change.id))).join("")}</div></section>`;
 }
 
 export function splitHTML(data: PageData): string {

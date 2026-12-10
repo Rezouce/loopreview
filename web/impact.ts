@@ -1,7 +1,7 @@
 // How much care a change needs, as lr impact's agent rated it: on the Analysis tab for the branch,
 // on the Split tab for each pull request.
 
-import { AXES, AXIS_NAMES, type BranchImpact, type Level, type Rating } from "../src/core/chunks.ts";
+import { AXES, AXIS_NAMES, ratesTip, type Level, type Rating } from "../src/core/chunks.ts";
 import type { Evaluation } from "../src/core/model.ts";
 import { esc } from "../src/core/html.ts";
 import { locationText } from "../src/core/extracts.ts";
@@ -21,9 +21,9 @@ export function ratingHTML(r: Rating | null, none: string, note = ""): string {
   return `<details class="chunk-rating"><summary>${tags}${note}</summary>${reasons}</details>`;
 }
 
-/** The branch's impact on the Analysis tab: its rating, and a note when it was rated on an older head. */
-export function impactCard(e: Pick<Evaluation, "headSha" | "impact">): string {
-  const impact: BranchImpact | null = e.impact ?? null;
-  const older = impact && impact.headSha !== e.headSha ? ` <span class="tag warn" title="The branch moved since it was rated: lr impact rates it again.">rated at ${esc(impact.headSha.slice(0, 10))}, an older head</span>` : "";
+/** The branch's impact on the Analysis tab: its rating, and a note when it was rated on an older head than `tip`, where the branch is now. */
+export function impactCard(e: Pick<Evaluation, "headSha" | "impact">, tip = e.headSha): string {
+  const impact = e.impact ?? null;
+  const older = impact && !ratesTip(impact, tip) ? ` <span class="tag warn" title="The branch moved since it was rated: run lr impact to rate it again.">rated at ${esc(impact.headSha.slice(0, 10))}, an older head</span>` : "";
   return `<section class="card"><div class="sect">Impact</div>${ratingHTML(impact?.rating ?? null, "Not rated yet: lr impact gets an agent to rate how much care the change needs.", older)}</section>`;
 }

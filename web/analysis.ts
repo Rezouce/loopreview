@@ -148,7 +148,7 @@ export function analysisHTML(data: PageData, open: Map<string, boolean>): string
   const s: RunState = { runs: verifyRuns(shown), waiting: status === "done" ? "not run" : VERIFY_WAITING[status] };
   return `${pageHead(data, "analysis")}<main class="page">
     ${intentCard(data, v)}
-    ${impactCard(e)}
+    ${impactCard(e, data.tip)}
     ${m ? criteriaCard(m, v, s) + invariantsCard(m, v, s) + decisionsCard(m, v, shown) + evidenceCard(m, v, s) : ""}
     ${contestedCard(data)}
     ${m ? ownerExtrasHTML(m, v) : ""}

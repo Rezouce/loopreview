@@ -12,8 +12,8 @@ import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
 import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
-import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratingLine } from "../core/chunks.ts";
-import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, loadSplit, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
+import { AXES, AXIS_NAMES, parsePullRequest, pullRequestNumber, ratesTip, ratingLine } from "../core/chunks.ts";
+import { chunksDepthFirst, createChunks, escapeMarkdown, findSplit, isWebUrl, linkPullRequests, listChanges, loadSplit, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
 import { MANIFEST_HELP } from "./manifest-help.ts";
 import { SPLIT_HELP } from "./split-help.ts";
@@ -370,9 +370,9 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
  * the criteria and invariants with their evidence's runs, and the screenshots to upload. Nothing
  * about the evaluation itself.
  */
-export function markdownSummary(e: Evaluation, fileOf: (name: string) => string): string {
+export function markdownSummary(e: Evaluation, fileOf: (name: string) => string, tip = e.headSha): string {
   const m = e.manifest;
-  const impact = impactSection(e);
+  const impact = impactSection(e, tip);
   if (!m) return impact ? `${impact}\n` : "";
   const out = [m.intent.request.split("\n").map((l) => `> ${l}`).join("\n") + (m.intent.link ? `\n>\n> ${m.intent.link}` : ""), m.intent.why];
   const departs = m.decisions.filter((d) => d.departs);
@@ -393,28 +393,32 @@ export function markdownSummary(e: Evaluation, fileOf: (name: string) => string)
   return out.join("\n\n") + "\n";
 }
 
-/** The branch's impact for the reader of its pull request: each level with why, when lr impact rated the head the evaluation is at. */
-function impactSection(e: Evaluation): string {
-  const r = e.impact?.headSha === e.headSha ? e.impact.rating : null;
-  return r ? `### Impact\n\n${AXES.map((a) => `- ${AXIS_NAMES[a]}, ${r[a].level}: ${oneLine(r[a].why)}`).join("\n")}` : "";
+/**
+ * The branch's impact for the reader of its pull request: each level with why, when lr impact rated
+ * the commit the branch is at (`tip`). Each why is text, with no link or mention of its own.
+ */
+function impactSection(e: Evaluation, tip: string): string {
+  if (!e.impact || !ratesTip(e.impact, tip)) return "";
+  const r = e.impact.rating;
+  return `### Impact\n\n${AXES.map((a) => `- ${AXIS_NAMES[a]}, ${r[a].level}: ${escapeMarkdown(r[a].why)}`).join("\n")}`;
 }
 
-/** The branch's impact in one line, as lr show prints it: its levels, or why there are none for this head. */
-export function impactLine(e: Evaluation): string {
+/** The branch's impact in one line, as lr show prints it: its levels, or why there are none for the commit the branch is at (`tip`). */
+export function impactLine(e: Evaluation, tip = e.headSha): string {
   if (!e.impact) return "not rated yet (lr impact)";
   const line = ratingLine(e.impact.rating);
-  return e.impact.headSha === e.headSha ? line : `${line}, rated at ${e.impact.headSha.slice(0, 10)}: the branch moved since, lr impact rates it again`;
+  return ratesTip(e.impact, tip) ? line : `${line}, rated at ${e.impact.headSha.slice(0, 10)}: the branch moved since, run lr impact to rate it again`;
 }
 
 /** How lr show names each kind of verify item. */
 const ITEM_KIND: Partial<Record<ContextKind, string>> = { decision: "Decision", acceptance_criterion: "Criterion", invariant: "Invariant", evidence: "Evidence expects" };
 
-function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: string, out: (s: string) => void) {
+function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: string, tip: string, out: (s: string) => void) {
   const shown = latest(e);
   const scores = overall(shown);
   const name = (c: CriterionId) => criterionName(e, c);
   out(`Evaluation #${e.id}: ${e.head} → ${e.base} at ${e.headSha.slice(0, 10)} (${evalStatus(e)})${e.agents.length ? ` · ${agentsLine(e)}` : ""}\n`);
-  out(`Impact: ${impactLine(e)}\n`);
+  out(`Impact: ${impactLine(e, tip)}\n`);
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
     out(`${bar(r.score)}/10  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
@@ -691,11 +695,15 @@ function splitOfHead(evals: Evals, head: string): Split {
 function impactTarget(io: Io, evals: Evals, values: { pr?: string; head?: string; base?: string; branch?: boolean }): { target: ImpactTarget; intent: string | null; page: number | null } {
   if (values.pr !== undefined && values.head !== undefined) throw new LrError("--pr takes the pull request's head: leave out --head.");
   const pr = values.pr === undefined ? null : pullRequestTarget(io, evals, values.pr, values.base);
-  const { head, base } = pr ?? (values.head !== undefined ? { head: values.head, base: values.base ?? evals.forBranch(values.head)?.evaluation.base ?? g.defaultBase(evals.root) } : branchTarget(io, evals, values.base, "impact"));
+  // On a detached HEAD, the split of its commit, which lr split made there.
+  const named = values.head ?? (pr || g.currentBranch(io.cwd) ? undefined : "HEAD");
+  const { head, base } = pr ?? (named !== undefined ? { head: named, base: values.base ?? evals.forBranch(named)?.evaluation.base ?? g.defaultBase(evals.root) } : branchTarget(io, evals, values.base, "impact"));
   if (!base) throw new LrError("No default branch found: pass --base.");
   const headSha = g.revParse(evals.root, head);
   if (!headSha) throw new LrError(`Unknown branch or commit: ${head}.`);
   const split = values.branch ? null : loadSplit(evals.common, headSha);
+  if (named === "HEAD" && values.head === undefined && !(split && split.chunks.length > 1))
+    throw new LrError("No current branch (detached HEAD): run lr impact from the branch to rate, or give --head or --pr.");
   const intentOf = (m: Manifest | null | undefined) => (m ? oneLine(m.intent.request) : null);
   if (split && split.chunks.length > 1) {
     const branch = g.localBranchNamed(evals.root, split.sourceBranch);
@@ -730,6 +738,8 @@ function recordImpact(io: Io, evals: Evals, file: string): void {
   if (isObj(raw) && raw.evaluation !== undefined) {
     if (typeof raw.evaluation !== "number" || !Number.isInteger(raw.evaluation)) throw new LrError(`"evaluation" is the number lr impact wrote in the prompt, not ${JSON.stringify(raw.evaluation)}.`);
     const e = evals.get(raw.evaluation);
+    if (evals.branchTip(e) !== e.headSha)
+      throw new LrError(`The branch ${e.head} moved since lr impact wrote the prompt: these ratings are of older code. Change nothing in them; run lr impact again for a new prompt.`);
     const t: ImpactTarget = { kind: "branch", evaluation: e.id, branch: e.head, base: e.base, baseSha: e.baseSha, headSha: e.headSha };
     const rating = readImpact(raw, t, (u) => evals.code({ baseSha: u.parentSha, headSha: u.sha })).get(e.head)!;
     evals.recordImpact(e.id, { baseSha: e.baseSha, headSha: e.headSha, ratedAt: new Date().toISOString(), rating });
@@ -739,7 +749,9 @@ function recordImpact(io: Io, evals: Evals, file: string): void {
   }
   const head = isObj(raw) && typeof raw.head === "string" ? g.revParse(evals.root, `${raw.head}^{commit}`) : null;
   const split = head ? loadSplit(evals.common, head) : null;
-  if (!split) throw new LrError(`No split of the head ${isObj(raw) ? String(raw.head) : "the ratings name"}: give "head" as lr impact wrote it in the prompt.`);
+  if (!isObj(raw) || typeof raw.head !== "string")
+    throw new LrError('The ratings name what they rate: "evaluation" for a branch, or "head" alone for a split, as the prompt lr impact wrote gives them.');
+  if (!split) throw new LrError(`No split of the head ${raw.head}: give "head" as lr impact wrote it in the prompt.`);
   const rated = withRatings(split, readImpact(raw, { kind: "split", split }, (u) => evals.code({ baseSha: u.parentSha, headSha: u.sha })));
   saveSplit(evals.common, rated);
   rewritePagesOfHead(io, evals, rated.headSha);
@@ -1117,8 +1129,8 @@ async function run(argv: string[], terminal: Io): Promise<number> {
         // The remarks with their numbers, which lr respond and lr settle name.
         if (values.json) io.out(JSON.stringify({ ...e, page: path, scores: overall(latest(e)), remarks }, null, 1) + "\n");
         else if (values.markdown) io.out(remarksTable(e, remarks, (n) => fileLink(remarkFile(path, n))));
-        else if (values.pr) io.out(markdownSummary(e, (name) => evals.file(id, name)));
-        else printEval(e, remarks, again, path, io.out);
+        else if (values.pr) io.out(markdownSummary(e, (name) => evals.file(id, name), evals.branchTip(e)));
+        else printEval(e, remarks, again, path, evals.branchTip(e), io.out);
         return 0;
       }
       case "split": {

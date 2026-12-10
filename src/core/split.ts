@@ -445,7 +445,7 @@ const WORD_JOINER = "\u2060";
  * of its own. GitHub links `@name`, `#12` and emails despite a backslash: a word joiner after `@` and
  * `#` stops it. `\:` and `www\.` stop bare addresses from becoming links.
  */
-const escapeMarkdown = (text: string) =>
+export const escapeMarkdown = (text: string) =>
   oneLine(text)
     .replace(/[\\`*_{}[\]()<>#|~!@:]/g, "\\$&")
     .replace(/(?<=[@#])/g, WORD_JOINER)

@@ -200,7 +200,7 @@ owner looks for the best compromise between their number, their size and how eas
    no sense alone is fixed by a commit on the branch, after which `lr split` lists the changes
    again for an updated plan. Then `lr split --plan <file> --force` runs again, and the changed
    chunks are checked and reviewed again.
-6. `lr impact` gets an agent to rate each chunk (see "Impact" below), when the split has more
+6. `lr impact` gets an agent to rate each chunk (see "Impact" above), when the split has more
    than one. A split made again drops its ratings: rate the final one.
 7. The owner pushes the branches and opens one pull request per chunk.
 8. `lr split --link BRANCH=URL [--link BRANCH=URL …]` records the pull requests, and `lr split --markdown --chunk

@@ -66,6 +66,9 @@ export interface BranchImpact {
   rating: Rating;
 }
 
+/** Whether the branch's rating is of the commit its branch is at now: one of an older head is shown as such, and kept out of a pull request's description. */
+export const ratesTip = (impact: BranchImpact | null | undefined, tip: string): boolean => impact?.headSha === tip;
+
 /** A change's three levels in a few words, as the terminal and a pull request's description show them. */
 export const ratingLine = (r: Rating) => AXES.map((a) => `${AXIS_NAMES[a].toLowerCase()} ${r[a].level}`).join(", ");
 
