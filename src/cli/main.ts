@@ -160,7 +160,7 @@ ${VERIFY_USAGE}
                               to fix, worst first, each with its number, state and fix, the minor
                               ones, those waiting for a reviewer's verdict, and the closed ones.
                               --markdown: the remarks as a table to send the user as is, each
-                              number linking to the remark's page.
+                              number linking to the remark's page, the fixed and verified ones left out.
                               --pr: a pull request's description, without the evaluation: the
                               intent, the departing decisions, the criteria and invariants with
                               their evidence's runs, and the screenshots' paths.
@@ -339,11 +339,14 @@ const cell = (s: string) => s.replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
 
 /**
  * The remarks as a Markdown table, to send the user as is: the open ones first, minor ones
- * included, then the closed ones, each number linking to the remark's page.
+ * included, then the closed ones, each number linking to the remark's page. A remark fixed and
+ * verified is left out: nothing is left to do or decide about it, and the page keeps it.
  */
 export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number) => string): string {
   if (!remarks.length) return reviewers(e).some((a) => a.status === "done") || verifyStatus(e) === "done" ? "No remarks: the reviewers found nothing.\n" : "No remarks yet: no reviewer has handed in.\n";
-  const groups = sortRemarks(e, remarks);
+  const shown = remarks.filter((r) => r.state !== "verified");
+  if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
+  const groups = sortRemarks(e, shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
     (r) => `| [${r.number}](${link(r.number)}) | ${r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );

@@ -172,6 +172,10 @@ describe("the example of the issue, through lr", () => {
     expect(shown).toContain("Remarks: 3 to fix · 0 minor · 2 closed");
     expect(shown).toMatch(/3\. +\[Tested\] Untested three \(src\/a\.ts:4\) · fix refused/);
     expect(shown).toContain("Closed:");
+    // The table sent to the user leaves out the remarks fixed and verified.
+    const table = (await lr("show", "--markdown")).out;
+    expect(table.match(/^\| \[\d+\]/gm)).toEqual(["| [3]", "| [5]", "| [4]"]);
+    expect(table).not.toContain("fixed and verified");
   });
 });
 
