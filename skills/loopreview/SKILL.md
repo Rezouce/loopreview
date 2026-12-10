@@ -323,7 +323,10 @@ Launch every agent of the chain's step at the same time, each as a **new** subag
 fork of you: it must not see your context), on its model and reasoning level, and give it only
 its line. Run them in the background, so that you hear of each one as soon as it hands in. Never
 write or change a brief yourself: an agent judges your work, so what it reads comes from
-LoopReview. With Claude Code, use the Agent tool with the model and effort; in T3 Code,
+LoopReview. With Claude Code, use the Agent tool with the model and effort, and the agent type
+`lr-reviewer` (`lr install-skills` installs it; it has only the tools a reviewer needs, so its
+context stays small). When your harness does not know that type (it loads agents when the
+session starts), use `general-purpose`. In T3 Code,
 `delegate_task` for an agent on another provider (Codex). When your harness cannot run an agent
 on the runner or model chosen, say so and ask what to do instead. In a loop, when your harness
 can send a new message to the agent of the previous pass (Claude Code: `SendMessage` to its id),

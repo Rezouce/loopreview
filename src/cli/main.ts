@@ -11,7 +11,7 @@ import { fileLink, remarkFile, readPageData, writePage, type PageAssets } from "
 import { IMAGE_EXT, extOf, itemKind } from "../core/manifest.ts";
 import { MAX_SCORE, minimumOf, verifyRuns, proofOf, contextNotes, unconfirmed, evalStatus, verifyStatus, verifyWaiting, overall, reviewers, latest, summarize } from "../core/scores.ts";
 import { verifyItems } from "../core/manifest.ts";
-import { defaultHome, installSkills, skillHomes } from "../core/skills.ts";
+import { agentHome, defaultHome, installAgents, installSkills, skillHomes } from "../core/skills.ts";
 import { parsePullRequest, pullRequestNumber } from "../core/chunks.ts";
 import { chunksDepthFirst, createChunks, findSplit, isWebUrl, linkPullRequests, listChanges, oneLine, saveSplit, splitMarkdown, type Changes, type Protected, type Split } from "../core/split.ts";
 import { VERSION } from "../core/version.ts";
@@ -180,8 +180,9 @@ ${VERIFY_USAGE}
 
   lr install-skills [--local | --dir D]
       Installs the agent skill (loopreview) for every harness: ~/.claude/skills (Claude
-      Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…). --local installs in this
-      project, --dir in one folder.
+      Code) and ~/.agents/skills (Codex, Gemini CLI, OpenCode, Cursor…), and the Claude Code agent
+      the reviewers run as: ~/.claude/agents/lr-reviewer.md. --local installs in this project,
+      --dir only the skill, in one folder.
   lr version
   lr help manifest            The format of the manifest (lr analyze takes it).
   lr help respond             The format of the owner's answers.\n`;
@@ -968,9 +969,11 @@ async function run(argv: string[], terminal: Io): Promise<number> {
       case "install-skills": {
         const { values } = parseArgs({ args: rest, options: { local: { type: "boolean" }, dir: { type: "string" } } });
         if (values.local && values.dir) throw new LrError("--local and --dir are mutually exclusive.");
-        const targets = values.dir ? [resolve(io.cwd, values.dir)] : skillHomes(values.local ? io.cwd : (io.home ?? defaultHome()));
+        const root = values.local ? io.cwd : (io.home ?? defaultHome());
+        const targets = values.dir ? [resolve(io.cwd, values.dir)] : skillHomes(root);
         const done = installSkills(targets);
         io.out(`Skills installed:\n${done.written.map((w) => `  ${w}\n`).join("")}`);
+        if (!values.dir) io.out(`Agents installed:\n${installAgents(agentHome(root)).map((w) => `  ${w}\n`).join("")}`);
         if (done.removed.length) io.out(`Retired skills removed:\n${done.removed.map((d) => `  ${d}\n`).join("")}`);
         return 0;
       }
