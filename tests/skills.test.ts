@@ -24,6 +24,34 @@ describe("lr install-skills", () => {
     expect(existsSync(old)).toBe(false);
     expect(existsSync(owner)).toBe(false);
     expect(out).toContain("Retired skills removed");
+    const agent = readFileSync(join(home, ".claude", "agents", "lr-reviewer.md"), "utf8").replace(/\r\n/g, "\n");
+    expect(agent).toContain("name: lr-reviewer\n");
+    expect(agent).toMatch(/^tools: Bash, PowerShell, Read, Grep, Glob, Write, Edit, Skill$/m);
+  });
+
+  it("installs the skill and the agent in the project with --local", async () => {
+    home = mkdtempSync(join(tmpdir(), "lr-skills-"));
+    const project = join(home, "project");
+    mkdirSync(project);
+    const code = await main(["install-skills", "--local"], { cwd: project, env: { LR_HOME: join(home, ".lr") }, home, out: () => {}, err: () => {} });
+    expect(code).toBe(0);
+    expect(existsSync(join(project, ".claude", "agents", "lr-reviewer.md"))).toBe(true);
+    expect(existsSync(join(project, ".claude", "skills", "loopreview", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(home, ".claude"))).toBe(false);
+  });
+
+  it("installs only the skill with --dir", async () => {
+    home = mkdtempSync(join(tmpdir(), "lr-skills-"));
+    const code = await main(["install-skills", "--dir", "d"], { cwd: home, env: { LR_HOME: join(home, ".lr") }, home, out: () => {}, err: () => {} });
+    expect(code).toBe(0);
+    expect(existsSync(join(home, "d", "loopreview", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(home, ".claude", "agents"))).toBe(false);
+  });
+
+  it("publishes the skills and the agents it installs", () => {
+    home = mkdtempSync(join(tmpdir(), "lr-skills-"));
+    const files: string[] = JSON.parse(readFileSync("package.json", "utf8")).files;
+    expect(files).toEqual(expect.arrayContaining(["skills", "agents"]));
   });
 
   it("ships a skill that uses the commands lr has", () => {
@@ -31,6 +59,7 @@ describe("lr install-skills", () => {
     const skill = readFileSync("skills/loopreview/SKILL.md", "utf8");
     expect(skill).toContain("lr analyze --manifest");
     expect(skill).toContain("lr brief --agent");
+    expect(skill).toContain("`lr-reviewer`");
     expect(skill).not.toMatch(/lr (brief|show|page) <id>/);
     // Every command the skill names is one lr has.
     const named = new Set([...skill.matchAll(/lr ([a-z-]+)/g)].map((m) => m[1]!));

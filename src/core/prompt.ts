@@ -225,8 +225,10 @@ install and build nothing. Judge from those runs and from the code.`
         : runs
         ? `Running the owner's evidence is your job: install the dependencies, build, start the app
 and drive it as they say, in your checkout.`
-        : `You may run the branch's code in your checkout (install, build, run its tests, start the app)
-when your criteria need it.`
+        : `You may run the branch's code in your checkout (install, build, run tests, start the app)
+when your criteria need it. Run the whole test suite only when the guide of one of your criteria
+asks for it: otherwise run only the tests you pick, those of the code you look at. Build only when
+such a guide asks for it or what you run needs a build.`
   } Use no credentials or services you do not need,
 change nothing outside your checkout, and do not commit or push.
 ${
@@ -234,7 +236,7 @@ ${
       ? `
 An earlier reviewer of this branch used your checkout, at ${reusedFrom.slice(0, 10)}: it is now at this
 commit, with what git ignores still there (installed dependencies, builds). Build again before you
-run anything. Install again only when \`git diff ${DIFF_FLAGS} --stat ${reusedFrom.slice(0, 10)} HEAD\` shows a
+run anything that needs a build. Install again only when \`git diff ${DIFF_FLAGS} --stat ${reusedFrom.slice(0, 10)} HEAD\` shows a
 lockfile or a list of dependencies changed, or when a run fails on a missing dependency.
 `
       : ""
