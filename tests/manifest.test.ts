@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { Evals } from "../src/core/evals.ts";
+import { Evals, STORED_NAME } from "../src/core/evals.ts";
 import { contextItems, validateManifest } from "../src/core/manifest.ts";
 import { validateResponses } from "../src/core/responses.ts";
 import { buildPrompt, parseResult, renderManifest } from "../src/core/prompt.ts";
@@ -413,14 +413,17 @@ describe("an evaluation with a manifest", () => {
     const done = evals.submit(e.id, first.r.agent, JSON.stringify({ ...result, context, runs: [failed] }));
     const stored = done.agents[0]!.result!.runs![0]!.script;
     // The script keeps its place beside its test data.
-    expect(stored).toEqual(["a1-e1-script/lr-runs/list.spec.ts", "a1-e1-script/lr-runs/data/list.json"]);
+    expect(stored).toEqual(["a1-e1-script/.lr-runs/list.spec.ts", "a1-e1-script/.lr-runs/data/list.json"]);
     expect(readFileSync(evals.file(e.id, stored[0]!), "utf8")).toBe("test('list')");
     expect(readFileSync(evals.file(e.id, stored[1]!), "utf8")).toBe("[]");
+    // A stored name keeps a folder's leading dot, never a folder that leads out.
+    for (const name of ["a1-e1-script/.lr-runs/list.spec.ts", "a1-run-1-list.png"]) expect(STORED_NAME.test(name)).toBe(true);
+    for (const name of ["a1/../x", "a1/./x", "a1/..", ".lr-runs/x", "a1//x"]) expect(STORED_NAME.test(name)).toBe(false);
 
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
     const second = pass();
     expect(second.prompt).toContain(`## The scripts of an earlier pass`);
-    expect(second.prompt).toContain(`- e1: ${join(evals.filesDir(e.id), "a1-e1-script", "lr-runs", "list.spec.ts")}, ${join(evals.filesDir(e.id), "a1-e1-script", "lr-runs", "data", "list.json")}`);
+    expect(second.prompt).toContain(`- e1: ${join(evals.filesDir(e.id), "a1-e1-script", ".lr-runs", "list.spec.ts")}, ${join(evals.filesDir(e.id), "a1-e1-script", ".lr-runs", "data", "list.json")}`);
 
     // A new shows: the old script no longer makes the proof it asks for.
     evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: { ...ONE, evidence: [{ ...ONE.evidence[0], shows: "A video of the list" }] }, manifestDir: repo.dir });

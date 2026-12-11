@@ -251,7 +251,6 @@ export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.ev
 /** The evidence that makes an acceptance criterion's human proof: what proves it and says what it shows. */
 export const showingFor = (m: Manifest, id: string): ManifestEvidence[] => evidenceFor(m, id).filter((x) => x.shows);
 
-
 /**
  * What verify scores: each decision, whether the criteria cover the intent, each criterion,
  * invariant and evidence item, and each criterion's human proof (a check: 10 or 0).

@@ -71,8 +71,8 @@ export interface NewEvaluation {
 /** A file attached to a manifest is refused above this size. */
 export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 
-/** A stored file's name, safe in a URL and a path: a script keeps its folders, each part a plain name (never `..`). */
-export const STORED_NAME = /^[\w][\w.-]*(\/[\w][\w.-]*)*$/;
+/** A stored file's name, safe in a URL and a path: a script keeps its folders, each part a plain name (never . or ..). */
+export const STORED_NAME = /^\w[\w.-]*(\/(?!\.+(\/|$))[\w.-]+)*$/;
 
 /** A file the manifest attaches, as it was checked: inside the allowed folders, and not too large. */
 interface Attachment {
@@ -956,9 +956,18 @@ lr help manifest gives the format, with an example.`);
     const checkout = this.reviewer(id, agent).checkout;
     const root = existsSync(checkout) ? realpathSync(checkout) : null;
     let n = 0;
-    // A run carried from an earlier pass has its media in the evaluation already.
-    // A script keeps its place among the files it saved with it (its test data), under a folder of its run.
-    const copy = (run: EvidenceRun, p: string, script = false) => {
+    const clean = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+    // A screenshot gets a name of its own; a script keeps its place beside its test data, in a folder of its run.
+    const asMedia = (_run: EvidenceRun, source: string) => {
+      const base = clean(basename(source));
+      let name = `${agent}-run-${++n}-${base}`;
+      while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
+      return name;
+    };
+    // Its path keeps its leading dots (.lr-runs): never . or .., which relative() does not give inside the checkout.
+    const keepDot = (part: string) => (/^\.+$/.test(part) ? "file" : part.replace(/[^\w.-]+/g, "-").replace(/^-+/, "") || "file");
+    const asScript = (run: EvidenceRun, _source: string, rel: string) => [`${agent}-${clean(run.evidence)}-script`, ...rel.split(/[\\/]/).map(keepDot)].join("/");
+    const copy = (run: EvidenceRun, p: string, named: (run: EvidenceRun, source: string, rel: string) => string) => {
         if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
         const file = isAbsolute(p) ? resolve(p) : resolve(root, p);
         if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The run of ${run.evidence} gives a file that does not exist: ${p} (looked for ${file}).`);
@@ -967,26 +976,19 @@ lr help manifest gives the format, with an example.`);
         if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new LrError(`The run of ${run.evidence} gives a file outside your checkout: ${p}. Save screenshots under .lr-runs/ in it.`);
         const st = statSync(source, { bigint: true });
         if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
-        const clean = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
-        let name: string;
-        if (script) {
-          name = [`${agent}-${clean(run.evidence)}-script`, ...rel.split(/[\\/]/).map(clean)].join("/");
-        } else {
-          const base = clean(basename(source));
-          name = `${agent}-run-${++n}-${base}`;
-          while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
-        }
+        const name = named(run, source, rel);
         mkdirSync(dirname(join(this.filesDir(id), name)), { recursive: true });
         writeFileSync(join(this.filesDir(id), name), readAttachment({ path: p, source, dev: st.dev, ino: st.ino }));
         return name;
     };
+    // A run carried from an earlier pass has its media in the evaluation already.
     return runs.map((run) => stored.includes(run) ? run : ({
       ...run,
       media: run.media.map((p) => {
         if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.evidence} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
-        return copy(run, p);
+        return copy(run, p, asMedia);
       }),
-      script: run.script.map((p) => copy(run, p, true)),
+      script: run.script.map((p) => copy(run, p, asScript)),
     }));
   }
 

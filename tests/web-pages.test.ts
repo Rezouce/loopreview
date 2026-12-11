@@ -282,7 +282,7 @@ describe("the Analysis tab", () => {
         { item: "proof:post", criterion: "verify", score: 10, note: "" },
         { item: "proof:empty", criterion: "verify", score: 0, note: "Record a video of sending an empty comment." },
       ],
-      runs: judged.runs!.map((r) => (r.evidence === "page" ? { ...r, script: ["a1-page-script/lr-runs/page.spec.ts"] } : r)),
+      runs: judged.runs!.map((r) => (r.evidence === "page" ? { ...r, script: ["a1-page-script/.lr-runs/page.spec.ts"] } : r)),
     };
     const html = analysisHTML(page(proofs), new Map());
     expect(html).toMatch(/data-item="acceptance_criterion:post".*?<span class="tag good">✓ shown<\/span><span class="mut">Shown on the page<\/span>/s);
@@ -290,7 +290,7 @@ describe("the Analysis tab", () => {
     expect(html).toMatch(/<b>An empty comment is refused<\/b><span class="tag bad">✗ missing<\/span><\/summary>/);
     expect(html).toContain('<span class="tag bad">✗ missing</span><span class="mut">No human proof</span></div><div class="vnote">Record a video of sending an empty comment.</div>');
     expect(html).toContain('<span class="lk">Shows</span><span>A screenshot of the comment</span>');
-    expect(html).toContain('<span class="lk">Script</span><span><a href="files/a1-page-script/lr-runs/page.spec.ts" download>page.spec.ts</a></span>');
+    expect(html).toContain('<span class="lk">Script</span><span><a href="files/a1-page-script/.lr-runs/page.spec.ts" download>page.spec.ts</a></span>');
     // Before verify checked it, nothing is said of it.
     expect(analysisHTML(page(null), new Map())).not.toContain("No human proof");
     // Its remark shows a cross, not a score: a check has none.

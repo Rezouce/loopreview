@@ -455,7 +455,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     scripts.length && !agent.readOnly
       ? section(
           "The scripts of an earlier pass",
-          `An earlier verify pass saved these scripts to make the human proof of an evidence item. They keep the layout they had in that checkout, so a script finds its test data. Run each again first, rather than finding your way in the app anew. When one fails because the app changed, fix it and save the fixed one.\n\n${scripts
+          `An earlier verify pass saved these scripts to make the human proof of an evidence item. Each is stored under a folder of its own at the path it had in that checkout: copy that folder's content to the root of your checkout, so that a script finds its test data, and save it there again. Run each again first, rather than finding your way in the app anew. When one fails because the app changed, fix it and save the fixed one.\n\n${scripts
             .map((x) => `- ${x.evidence}: ${x.files.map((n) => storedFile(filesDir, n)).join(", ")}`)
             .join("\n")}`,
         )
