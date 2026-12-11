@@ -71,8 +71,7 @@ export interface NewEvaluation {
 /** A file attached to a manifest is refused above this size. */
 export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 
-/** A stored file's name: kept to what is safe in a URL and a path. */
-/** A stored file's name: a script keeps its folders, each part a plain name (never `..`). */
+/** A stored file's name, safe in a URL and a path: a script keeps its folders, each part a plain name (never `..`). */
 export const STORED_NAME = /^[\w][\w.-]*(\/[\w][\w.-]*)*$/;
 
 /** A file the manifest attaches, as it was checked: inside the allowed folders, and not too large. */
