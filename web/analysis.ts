@@ -62,10 +62,10 @@ interface RunState {
 
 const runTag = (run: EvidenceRun | undefined, s: RunState) => (run ? `<span class="tag ${RUN[run.result][0]}">${RUN[run.result][1]}</span>` : `<span class="st claimed">${s.waiting}</span>`);
 
-/** What verify saw running an evidence item: its screenshots and output, and the script that makes them again. */
 /** A saved script's name as its reader knows it: where it sat under .lr-runs, without the folder lr stores it in. */
 const scriptName = (stored: string) => stored.split("/").slice(1).join("/").replace(/^lr-runs\//, "") || stored;
 
+/** What verify saw running an evidence item: its screenshots and output, and the script that makes them again. */
 const runHTML = (v: ManifestView, run: EvidenceRun | undefined, alt: string) =>
   run
     ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, alt)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}${
