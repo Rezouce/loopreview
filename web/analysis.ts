@@ -80,9 +80,8 @@ function provedBy(m: Manifest, id: string, s: RunState): string {
 }
 
 /** Whether verify saw a criterion's human proof: ✓ shown, ✗ missing with what to make, or nothing before it checked. */
-function proofCheck(v: ManifestView, id: string): string {
+function proofCheck(v: ManifestView, id: string, score: number | null): string {
   const notes = v.notes.get(`proof:${id}`) ?? [];
-  const score = lowestScore(notes);
   if (score === null) return "";
   const shown = score >= MAX_SCORE;
   const why = shown ? "" : notes.filter((n) => n.note).map((n) => rich(n.note)).join("<br>");
@@ -91,9 +90,11 @@ function proofCheck(v: ManifestView, id: string): string {
 
 /** The acceptance criteria: how we know the change is done, each with its human proof and the evidence that proves it. */
 function criteriaCard(m: Manifest, v: ManifestView, s: RunState): string {
-  const missing = (id: string) => lowestScore(v.notes.get(`proof:${id}`) ?? []) === 0;
   const body = m.acceptance_criteria
-    .map((c) => item(v, `acceptance_criterion:${c.id}`, c.what, missing(c.id) ? checkTag(false) : "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${proofCheck(v, c.id)}${provedBy(m, c.id, s)}`))
+    .map((c) => {
+      const proof = lowestScore(v.notes.get(`proof:${c.id}`) ?? []);
+      return item(v, `acceptance_criterion:${c.id}`, c.what, proof === 0 ? checkTag(false) : "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${proofCheck(v, c.id, proof)}${provedBy(m, c.id, s)}`);
+    })
     .join("");
   return `<section class="card"><div class="sect">Acceptance criteria</div>${body}</section>`;
 }

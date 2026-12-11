@@ -72,7 +72,8 @@ export interface NewEvaluation {
 export const ATTACHMENT_MAX_BYTES = 50 * 1024 * 1024;
 
 /** A stored file's name: kept to what is safe in a URL and a path. */
-export const STORED_NAME = /^[\w][\w.-]*$/;
+/** A stored file's name: a script keeps its folders, each part a plain name (never `..`). */
+export const STORED_NAME = /^[\w][\w.-]*(\/[\w][\w.-]*)*$/;
 
 /** A file the manifest attaches, as it was checked: inside the allowed folders, and not too large. */
 interface Attachment {
@@ -482,20 +483,31 @@ export class Evals {
    * commits, passed, and its steps in that pass's analysis are the ones of the latest analysis.
    */
   private carriedRuns(e: Evaluation): EvidenceRun[] {
-    const m = e.manifest;
-    if (!m) return [];
     const latest = new Map<string, EvidenceRun>();
-    for (const a of e.agents) {
-      if (a.status !== "done" || !a.criteria.includes(VERIFY) || a.headSha !== e.headSha || a.baseSha !== e.baseSha) continue;
-      const then = this.asBriefed(e, a).manifest;
-      for (const run of a.result?.runs ?? []) {
-        const now = m.evidence.find((x) => x.id === run.evidence);
-        const before = then?.evidence.find((x) => x.id === run.evidence);
-        if (now && before && JSON.stringify(now) === JSON.stringify(before)) latest.set(run.evidence, run);
-        else latest.delete(run.evidence);
-      }
+    for (const { run, now, before } of this.pastVerifyRuns(e, (a) => a.headSha === e.headSha && a.baseSha === e.baseSha)) {
+      if (now && before && JSON.stringify(now) === JSON.stringify(before)) latest.set(run.evidence, run);
+      else latest.delete(run.evidence);
     }
     return [...latest.values()].filter((r) => r.result === "pass");
+  }
+
+  /**
+   * The runs of the done verify passes `which` keeps, oldest first, each with its evidence item in
+   * the latest analysis (now) and in the analysis that pass was briefed on (before).
+   */
+  private pastVerifyRuns(e: Evaluation, which: (a: Evaluation["agents"][number]) => boolean = () => true) {
+    const m = e.manifest;
+    if (!m) return [];
+    return e.agents
+      .filter((a) => a.status === "done" && a.criteria.includes(VERIFY) && which(a))
+      .flatMap((a) => {
+        const then = this.asBriefed(e, a).manifest;
+        return (a.result?.runs ?? []).map((run) => ({
+          run,
+          now: m.evidence.find((x) => x.id === run.evidence),
+          before: then?.evidence.find((x) => x.id === run.evidence),
+        }));
+      });
   }
 
   /** Whether each pass's reviewer must leave the code alone: on a fetched pull request, unless the user lets it run it. */
@@ -946,7 +958,8 @@ lr help manifest gives the format, with an example.`);
     const root = existsSync(checkout) ? realpathSync(checkout) : null;
     let n = 0;
     // A run carried from an earlier pass has its media in the evaluation already.
-    const copy = (run: EvidenceRun, p: string) => {
+    // A script keeps its place among the files it saved with it (its test data), under a folder of its run.
+    const copy = (run: EvidenceRun, p: string, script = false) => {
         if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
         const file = isAbsolute(p) ? resolve(p) : resolve(root, p);
         if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The run of ${run.evidence} gives a file that does not exist: ${p} (looked for ${file}).`);
@@ -955,10 +968,16 @@ lr help manifest gives the format, with an example.`);
         if (!rel || rel.startsWith("..") || isAbsolute(rel)) throw new LrError(`The run of ${run.evidence} gives a file outside your checkout: ${p}. Save screenshots under .lr-runs/ in it.`);
         const st = statSync(source, { bigint: true });
         if (st.size > ATTACHMENT_MAX_BYTES) throw new LrError(`${p} is larger than ${ATTACHMENT_MAX_BYTES / 1024 / 1024} MB.`);
-        const base = basename(source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "media";
-        let name = `${agent}-run-${++n}-${base}`;
-        while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
-        mkdirSync(this.filesDir(id), { recursive: true });
+        const clean = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+        let name: string;
+        if (script) {
+          name = [`${agent}-${clean(run.evidence)}-script`, ...rel.split(/[\\/]/).map(clean)].join("/");
+        } else {
+          const base = clean(basename(source));
+          name = `${agent}-run-${++n}-${base}`;
+          while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
+        }
+        mkdirSync(dirname(join(this.filesDir(id), name)), { recursive: true });
         writeFileSync(join(this.filesDir(id), name), readAttachment({ path: p, source, dev: st.dev, ino: st.ino }));
         return name;
     };
@@ -968,7 +987,7 @@ lr help manifest gives the format, with an example.`);
         if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.evidence} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
         return copy(run, p);
       }),
-      script: run.script.map((p) => copy(run, p)),
+      script: run.script.map((p) => copy(run, p, true)),
     }));
   }
 
@@ -977,18 +996,9 @@ lr help manifest gives the format, with an example.`);
    * saved one, on any commit: the next pass runs them again. Evidence whose steps changed since starts anew.
    */
   private savedScripts(e: Evaluation): { evidence: string; files: string[] }[] {
-    const m = e.manifest;
-    if (!m) return [];
     const latest = new Map<string, string[]>();
-    for (const a of e.agents) {
-      if (a.status !== "done" || !a.criteria.includes(VERIFY)) continue;
-      const then = this.asBriefed(e, a).manifest;
-      for (const run of a.result?.runs ?? []) {
-        const now = m.evidence.find((x) => x.id === run.evidence);
-        const before = then?.evidence.find((x) => x.id === run.evidence);
-        if (!now || !before || now.how !== before.how || now.shows !== before.shows) continue;
-        if (run.script?.length) latest.set(run.evidence, run.script);
-      }
+    for (const { run, now, before } of this.pastVerifyRuns(e)) {
+      if (now && before && now.how === before.how && now.shows === before.shows && run.script?.length) latest.set(run.evidence, run.script);
     }
     return [...latest].map(([evidence, files]) => ({ evidence, files }));
   }

@@ -23,6 +23,7 @@ import {
   type Extract,
   LOCATION_ROLES,
   SIDES,
+  isProofItem,
 } from "./model.ts";
 import { SAFE_DIFF_OPTIONS } from "./git.ts";
 import { extractText, readLocations, type CodeSource } from "./extracts.ts";
@@ -94,7 +95,10 @@ function evidenceFiles(x: ManifestEvidence, at: (name: string) => string): strin
 }
 
 /** A file stored with the evaluation, by its name: the path an agent opens. */
-const storedFile = (filesDir: string, name: string) => `${filesDir}${filesDir.includes("\\") ? "\\" : "/"}${name}`;
+const storedFile = (filesDir: string, name: string) => {
+  const sep = filesDir.includes("\\") ? "\\" : "/";
+  return `${filesDir}${sep}${name.split("/").join(sep)}`;
+};
 
 export function renderManifest(m: Manifest, filesDir: string): string {
   const at = (name: string) => storedFile(filesDir, name);
@@ -451,7 +455,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
     scripts.length && !agent.readOnly
       ? section(
           "The scripts of an earlier pass",
-          `An earlier verify pass saved these scripts to make the human proof of an evidence item. Run each again first, rather than finding your way in the app anew. When one fails because the app changed, fix it and save the fixed one.\n\n${scripts
+          `An earlier verify pass saved these scripts to make the human proof of an evidence item. They keep the layout they had in that checkout, so a script finds its test data. Run each again first, rather than finding your way in the app anew. When one fails because the app changed, fix it and save the fixed one.\n\n${scripts
             .map((x) => `- ${x.evidence}: ${x.files.map((n) => storedFile(filesDir, n)).join(", ")}`)
             .join("\n")}`,
         )
@@ -461,7 +465,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
       : agent.readOnly
       ? section(
           "The evidence",
-          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run, and judge the rest from the code.`,
+          `Run none of it: this pass reads a pull request's code only. Record each evidence item${carried.length ? " left" : ""} as \`not_run\`, its output saying the pull request's code is not run, and judge the rest from the code. Check each human proof 0, its note saying the proof was not made because the pull request's code is not run, not that the owner left it out.`,
         )
       : section(
       "How to run the evidence",
@@ -785,14 +789,14 @@ export function resultIssues(
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: score ${unearned.length === 1 ? "it" : "them"} below 10`);
       if (unproven.length && tens.has("coverage:intent"))
         out.push(`coverage:intent scores 10 while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
-      // A human proof is a check, shown or missing: it is shown only by a run that passed and saved something to see.
-      const proofs = (r.context ?? []).filter((x) => x.criterion === VERIFY && x.item.startsWith("proof:"));
+      const proofs = (r.context ?? []).filter((x) => x.criterion === VERIFY && isProofItem(x.item));
       const between = proofs.filter((x) => x.score !== 0 && x.score < MAX_SCORE).map((x) => x.item);
       if (between.length) out.push(`${list(between)} ${between.length === 1 ? "is a check" : "are checks"}, not a score: 10 when shown, 0 when missing`);
       const runs = new Map((r.runs ?? []).map((x) => [x.evidence, x] as const));
+      const leftSomethingToSee = (run: EvidenceRun | undefined) => run?.result === "pass" && (run.media.length > 0 || !!run.output);
       const unseen = proofs
         .filter((x) => x.score >= MAX_SCORE)
-        .filter((x) => !showingFor(manifest, x.item.slice("proof:".length)).some((e) => runs.get(e.id)?.result === "pass" && (runs.get(e.id)!.media.length || runs.get(e.id)!.output)))
+        .filter((x) => !showingFor(manifest, x.item.slice("proof:".length)).some((e) => leftSomethingToSee(runs.get(e.id))))
         .map((x) => x.item);
       if (unseen.length) out.push(`${list(unseen)} ${unseen.length === 1 ? "is" : "are"} checked as shown while no run that passed of the evidence that shows ${unseen.length === 1 ? "it" : "them"} saved anything to see: score 0`);
     }

@@ -482,16 +482,22 @@ describe("resultIssues", () => {
   it("asks verify to make each human proof as shows says, to save its script, and to run again the scripts of an earlier pass", () => {
     const m = stored({ evidence: [{ id: "s", proves: ["sorted"], how: "npm run dev, open /", expect: "The worst first", shows: "Screenshots of the list, desktop and mobile", files: [] }] });
     const spec = { id: 1, base: "main", head: "feature", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: [VERIFY_CRITERION], agents: [], manifest: m };
-    const agent: AgentSpec = { id: "a1", runner: "claude", model: null, criteria: ["verify"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [], analysis: 1, seen: 0, scripts: [{ evidence: "s", files: ["a1-run-1-list.spec.ts"] }] };
+    const agent: AgentSpec = { id: "a1", runner: "claude", model: null, criteria: ["verify"], baseSha: spec.baseSha, headSha: spec.headSha, asked: [], analysis: 1, seen: 0, scripts: [{ evidence: "s", files: ["a1-s-script/lr-runs/list.spec.ts", "a1-s-script/lr-runs/data/list.json"] }] };
     const prompt = buildPrompt(spec, agent, [], [], { filesDir: "/f" });
     expect(prompt).toContain("Shows (its human proof): Screenshots of the list, desktop and mobile");
     expect(prompt).toContain("  - verify → proof:sorted");
     expect(prompt).toContain("give it in the run's `script`");
     expect(prompt).toContain("## The scripts of an earlier pass");
-    expect(prompt).toContain("- s: /f/a1-run-1-list.spec.ts");
+    expect(prompt).toContain("- s: /f/a1-s-script/lr-runs/list.spec.ts, /f/a1-s-script/lr-runs/data/list.json");
+    expect(prompt).toContain("They keep the layout they had in that checkout");
     expect(prompt).toContain("A passing test is no human proof");
-    // A pass that runs nothing of the code gets no script to run.
-    expect(buildPrompt(spec, { ...agent, readOnly: true }, [], [], { filesDir: "/f" })).not.toContain("## The scripts of an earlier pass");
+    // A pass that runs nothing of the code gets no script to run, and says why each proof is missing.
+    const readOnly = buildPrompt(spec, { ...agent, readOnly: true }, [], [], { filesDir: "/f" });
+    expect(readOnly).not.toContain("## The scripts of an earlier pass");
+    expect(readOnly).toContain("Check each human proof 0, its note saying the proof was not made because the pull request's code is not run");
+    // Nor does evidence that already passed on this commit: it is not run again.
+    const carried = { evidence: "s", result: "pass" as const, output: "The worst first.", media: ["a1-run-1-list.png"], script: [] };
+    expect(buildPrompt(spec, { ...agent, carried: [carried] }, [], [], { filesDir: "/f" })).not.toContain("## The scripts of an earlier pass");
   });
 
   it("reads verify's runs by the evidence's id, its own only", () => {

@@ -404,19 +404,28 @@ describe("an evaluation with a manifest", () => {
     expect(first.prompt).not.toContain("## The scripts of an earlier pass");
     mkdirSync(join(first.r.checkout, ".lr-runs"), { recursive: true });
     writeFileSync(join(first.r.checkout, ".lr-runs", "list.spec.ts"), "test('list')");
+    mkdirSync(join(first.r.checkout, ".lr-runs", "data"));
+    writeFileSync(join(first.r.checkout, ".lr-runs", "data", "list.json"), "[]");
     const result = fakeResult(first.prompt, ["verify"]);
     // The run fails: the next pass runs the evidence again, with its script.
-    const failed = { evidence: "e1", result: "fail", output: "The list is empty.", media: [], script: [".lr-runs/list.spec.ts"] };
+    const failed = { evidence: "e1", result: "fail", output: "The list is empty.", media: [], script: [".lr-runs/list.spec.ts", ".lr-runs/data/list.json"] };
     const context = result.context.map((c) => (c.item === "proof:c1" ? { ...c, score: 0, note: "The list is empty: nothing to see." } : c));
     const done = evals.submit(e.id, first.r.agent, JSON.stringify({ ...result, context, runs: [failed] }));
     const stored = done.agents[0]!.result!.runs![0]!.script;
-    expect(stored).toEqual(["a1-run-1-list.spec.ts"]);
+    // The script keeps its place beside its test data.
+    expect(stored).toEqual(["a1-e1-script/lr-runs/list.spec.ts", "a1-e1-script/lr-runs/data/list.json"]);
     expect(readFileSync(evals.file(e.id, stored[0]!), "utf8")).toBe("test('list')");
+    expect(readFileSync(evals.file(e.id, stored[1]!), "utf8")).toBe("[]");
 
     evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
     const second = pass();
     expect(second.prompt).toContain(`## The scripts of an earlier pass`);
-    expect(second.prompt).toContain(`- e1: ${join(evals.filesDir(e.id), "a1-run-1-list.spec.ts")}`);
+    expect(second.prompt).toContain(`- e1: ${join(evals.filesDir(e.id), "a1-e1-script", "lr-runs", "list.spec.ts")}, ${join(evals.filesDir(e.id), "a1-e1-script", "lr-runs", "data", "list.json")}`);
+
+    // A new shows: the old script no longer makes the proof it asks for.
+    evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: { ...ONE, evidence: [{ ...ONE.evidence[0], shows: "A video of the list" }] }, manifestDir: repo.dir });
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }], true);
+    expect(pass().prompt).not.toContain("## The scripts of an earlier pass");
 
     // New steps: the old script no longer makes the proof they ask for.
     evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: { ...ONE, evidence: [{ ...ONE.evidence[0], how: "npm test -- --all" }] }, manifestDir: repo.dir });

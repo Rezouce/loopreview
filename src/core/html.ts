@@ -1,7 +1,7 @@
 // The HTML helpers the evaluation page and the remarks' pages share: escaping, the owner's and
 // reviewers' text, and a score in its colour.
 
-import { STATE_LABEL, isClosed, type Remark } from "./model.ts";
+import { STATE_LABEL, isClosed, isProofItem, type Remark } from "./model.ts";
 import { scoreHue } from "./scores.ts";
 
 export const esc = (s: unknown) =>
@@ -21,7 +21,7 @@ export const checkTag = (shown: boolean, tip?: string) =>
 
 /** A remark's score in its colour, or ✗ for a missing human proof: a check has no score. */
 export const remarkBadge = (r: Pick<Remark, "score" | "minimum" | "item">, extra = "") =>
-  r.item?.startsWith("proof:") ? `<span class="sc ${extra}" style="${scoreVar(0)}" title="A human proof is missing">✗</span>` : badge(r.score, extra, undefined, r.minimum);
+  isProofItem(r.item) ? `<span class="sc ${extra}" style="${scoreVar(0)}" title="A human proof is missing">✗</span>` : badge(r.score, extra, undefined, r.minimum);
 
 /** A score in its colour; `tip`, shown on hover, says why. Without one, hovering shows nothing: the score is already in sight. */
 export const badge = (score: number | null, extra = "", tip?: string, good?: number) =>

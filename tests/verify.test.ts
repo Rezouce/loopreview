@@ -123,6 +123,13 @@ describe("lr verify", () => {
     expect(overall(latest(data.view.evaluation)).verify).toBe(6);
     expect(verifyRuns(latest(data.view.evaluation)).get("doubles")?.result).toBe("pass");
     expect(data.view.remarks.map((x) => x.state)).toEqual(remarks.map(() => "new"));
+
+    // A missing human proof is a ✗, not a score, in lr show's verdict, its remarks and its table.
+    const proof = remarks.find((x) => x.item === "proof:doubles")!;
+    const shown = (await lr("show")).out;
+    expect(shown).toContain(`\n     ✗  Human proof: f of 2 gives 4 [remark ${proof.number}, new]\n        No screenshot shows it.\n`);
+    expect(shown).toContain(`\n     ✗  ${`${proof.number}.`.padEnd(4)} [Verify] Human proof: f of 2 gives 4`);
+    expect((await lr("show", "--markdown")).out).toMatch(new RegExp(`\\| \\[${proof.number}\\]\\([^)]+\\) \\| ✗ \\|`));
   });
 
   it("judges each answer of the owner in the next pass: a fix holds or not, a dispute is agreed or not", async () => {

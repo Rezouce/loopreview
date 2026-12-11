@@ -156,7 +156,7 @@ function readEvidence(r: Reader, raw: Obj, criteria: ManifestCriterion[], invari
   criteria.forEach((c, i) => {
     if (!proven.has(c.id)) r.fail(`acceptance_criteria[${i}]`, `"${c.id}" is proved by no evidence: add evidence whose proves names it`);
     else if (!shown.has(c.id))
-      r.fail(`acceptance_criteria[${i}]`, `"${c.id}" has no human proof: give the evidence that proves it a shows, what a reader will see on the page (screenshots, a video, a command's output…)`);
+      r.fail(`acceptance_criteria[${i}]`, `"${c.id}" has no human proof: add a \`shows\` to the evidence that proves it, saying what a reader will see on the page (screenshots, a video, a command's output…)`);
   });
   invariants.forEach((x, i) => {
     if (!proven.has(x.id)) r.fail(`invariants[${i}]`, `"${x.id}" is proved by no evidence: add evidence whose proves names it, an existing test will do`);
@@ -251,8 +251,6 @@ export const evidenceFor = (m: Manifest, id: string): ManifestEvidence[] => m.ev
 /** The evidence that makes an acceptance criterion's human proof: what proves it and says what it shows. */
 export const showingFor = (m: Manifest, id: string): ManifestEvidence[] => evidenceFor(m, id).filter((x) => x.shows);
 
-/** The kind of a manifest item that is a check, not a score: shown or missing. */
-export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
 
 /**
  * What verify scores: each decision, whether the criteria cover the intent, each criterion,

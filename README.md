@@ -15,7 +15,7 @@ and stops: how many passes run, and when to stop, is the request's call, not lr'
 | Tool         | What one call does                                                                                         |
 | ------------ | ---------------------------------------------------------------------------------------------------------- |
 | `lr analyze` | Records what was asked and how to see it is done: the owner's manifest. Runs no agent.                      |
-| `lr verify`  | One agent checks the change does what was asked: it runs the evidence and judges the decisions, not the code. |
+| `lr verify`  | One agent checks the change does what was asked: it runs the evidence, makes and checks each criterion's human proof (✓/✗), and judges the decisions, not the code. |
 | `lr review`  | One reviewer judges the code on the criteria the user picks, with the analysis or the diff alone.           |
 | `lr impact`  | One agent rates how much care the change needs: blast radius, behavioral complexity, potential damage.      |
 | `lr split`   | Groups the branch's changes into pull requests, each reviewable and mergeable on its own.                   |
@@ -383,7 +383,7 @@ analysed from this checkout with `lr analyze --head`, or a pull request fetched 
 `lr analyze --pr` or `lr review --pr`. A detached HEAD (a reviewer's checkout)
 takes any id.
 
-`lr show` prints the branch's impact, verify's verdict on each decision, the coverage, each acceptance criterion, invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
+`lr show` prints the branch's impact, verify's verdict on each decision, the coverage, each acceptance criterion, its human proof (✓ or ✗), each invariant and evidence item with its run, then the remarks by state: those you may settle by number, those to fix with their fix, verify's, the minor ones, those waiting for a reviewer's verdict, and the closed ones, then the page. `lr show --markdown` prints the table the owner sends you after each pass: every remark but the fixed and verified ones, open ones first (minor ones included), with its number (a `file:///` link to its page), score, criterion, title and state. `lr show --pr` prints what a pull request's reader needs: the request with its link and why, the decisions that depart from it and why, each acceptance criterion and invariant with its evidence's result, the screenshots to upload, and the branch's impact when `lr impact` rated its head; nothing about the evaluation (no score, remark or evaluation number).
 
 ## How it works
 
@@ -426,7 +426,7 @@ takes any id.
   `lr submit` copies them next to the page, which shows them once, under their evidence item; each
   criterion it proves shows only whether it passed, with a link to it. The next verify pass gets
   the scripts and runs them again, rather than finding its way in the app anew, while the
-  evidence's steps stay the same.
+  evidence's steps and what it shows stay the same.
 - A human proof is a check, not a score: verify gives it 10 (✓ shown) or 0 (✗ missing), and only
   10 when a run that passed saved something to see. A missing one is a remark that blocks, shown
   with a ✗ instead of a score.

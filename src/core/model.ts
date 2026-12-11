@@ -33,6 +33,9 @@ export const VERIFY = "verify";
 /** The kinds of manifest item verify scores. */
 export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "invariant", "evidence", "proof"] as const;
 
+/** Whether a verify item is a criterion's human proof: a check, shown or missing, not a score. */
+export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
+
 /**
  * Verify checks the result only: whether the owner's acceptance criteria cover the intent,
  * whether each criterion and invariant is proved by evidence that passes when it runs it, and
@@ -55,7 +58,7 @@ Check only what the branch can show in your checkout: what it does when run. The
 - Each invariant (invariant:<id>): behaviour that must still hold after the change. Do not check it by reading the code: score it from the runs of the evidence that proves it, as for a criterion. Evidence that does not exercise the invariant proves nothing: score it low and say what to run.
 - Each acceptance criterion's human proof (proof:<id>): what a reader sees on the page, without running anything, that shows the criterion working. You make it while you run the evidence that proves the criterion, as its \`shows\` says, in the form that makes it plain: screenshots for how a screen looks, a video for an interaction or a sequence of steps, the command's output for a command, a measure for a speed or a size, the file itself for a generated document. A passing test is no human proof: it tells that a machine checked, not what one would see. Not a score but a check: 10 when what you saved shows the criterion working to a reader who never ran it, 0 when it does not. At 0, say what proof to make, and in what form, even one \`shows\` did not plan.
 - Each evidence item (evidence:<id>): run it as written, in your checkout, and record the run in \`runs\`, unless your brief lists it among the evidence that already passed. It scores 10 when it passes and shows what it proves. It scores low when it fails, when it shows less than it proves, or when it cannot be run as written (steps missing, a tool it does not name). It also scores low when it shows only what other evidence already shows: say to remove it.
-- The summary says whether the request is met: 9 or 10 when the decisions hold, the criteria cover the intent, and the evidence of every criterion and invariant passes; lower as soon as one does not.`,
+- The summary says whether the request is met: 9 or 10 when the decisions hold, the criteria cover the intent, the evidence of every criterion and invariant passes, and every criterion's human proof is shown; lower as soon as one does not.`,
 };
 
 /** LoopReview's criteria, where no criteria folder exists (lr criteria init writes them out). */
