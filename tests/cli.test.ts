@@ -49,6 +49,7 @@ describe("lr", () => {
     expect(judged).toContain("  6/10  The acceptance criteria cover the intent [remark 1, new]\n        Checked coverage intent.\n");
     expect(judged).toContain("  6/10  Criterion: f of 2 gives 4 [remark 2, new]\n        Checked acceptance_criterion doubles.\n");
     expect(judged).toContain("  6/10  Evidence expects: It prints 4 (passed) [remark 3, new]\n        Checked evidence doubles.\n");
+    expect(judged).toContain("\n     ✓  Human proof: f of 2 gives 4\n");
     expect(judged).toContain("No detailed review yet: no reviewer of the code has run on this branch.");
     expect((await lr("config", "verify", "--unset")).out).toContain("no default agent any more");
 

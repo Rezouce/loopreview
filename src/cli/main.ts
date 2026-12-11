@@ -461,13 +461,14 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
           continue;
         }
         const ran = run ? ` (${RUN[run.result]})` : "";
+        const mark = kind !== "proof" ? `${bar(low)}/10` : low === undefined ? "     –" : low >= MAX_SCORE ? "     ✓" : "     ✗";
         if (low === undefined || low >= MAX_SCORE) {
-          out(`${bar(low)}/10  ${named}${ran}\n`);
+          out(`${mark}  ${named}${ran}\n`);
           continue;
         }
         const remark = byItem.get(t.item);
         const ref = remark ? ` [remark ${remark.number}, ${STATE_LABEL[remark.state]}]` : "";
-        out(`${bar(low)}/10  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
+        out(`${mark}  ${named}${ran}${ref}\n        ${v.map((n) => n.note).filter(Boolean).join(" ")}\n`);
       }
     }
   }
