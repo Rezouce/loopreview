@@ -1,6 +1,6 @@
 // What an agent is asked, and how its answer is read back.
 
-import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, unclearIn } from "./manifest.ts";
+import { contextItems, judgingCriteria, MEDIA_EXT, OUTPUT_MAX, extOf, provables, requestText, showingFor, unclearIn } from "./manifest.ts";
 import {
   type AgentResult,
   type AgentSpec,
@@ -73,7 +73,13 @@ export function resultSchema(criteria: CriterionId[]) {
     },
     runs: {
       type: "array",
-      items: obj({ evidence: { type: "string" }, result: { type: "string", enum: RUN_RESULTS }, output: { type: "string" }, media: { type: "array", items: { type: "string" } } }),
+      items: obj({
+        evidence: { type: "string" },
+        result: { type: "string", enum: RUN_RESULTS },
+        output: { type: "string" },
+        media: { type: "array", items: { type: "string" } },
+        script: { type: "array", items: { type: "string" } },
+      }),
     },
     unconfirmed: { type: "array", items: { type: "string" } },
   });
@@ -112,7 +118,7 @@ export function renderManifest(m: Manifest, filesDir: string): string {
   );
   section(
     "Evidence: what proves that it works",
-    m.evidence.map((x) => `- evidence:${x.id}, proves ${x.proves.join(", ")}\n  How:${block(x.how)}\n  Expect: ${x.expect}${evidenceFiles(x, at)}`),
+    m.evidence.map((x) => `- evidence:${x.id}, proves ${x.proves.join(", ")}\n  How:${block(x.how)}\n  Expect: ${x.expect}${x.shows ? `\n  Shows (its human proof): ${x.shows}` : ""}${evidenceFiles(x, at)}`),
   );
   section(
     "Screenshots and videos (open the images to look at them)",
@@ -374,6 +380,7 @@ function contextAsk(m: Manifest | null, items: string[], assignments: string[]):
     has("acceptance_criterion") && "did evidence that proves the criterion pass and show it working",
     has("invariant") && "did evidence that proves the invariant pass and show it still holds",
     has("evidence") && "does the evidence pass when you run it, and show what it proves",
+    has("proof") && "does what you saved show the criterion working to a reader who never ran it (10 when it does, 0 when it does not: nothing between)",
     has("diagram") && "is the diagram true to the code",
     has("file") && "is the document right",
   ].filter(Boolean);
@@ -424,6 +431,7 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
   const items = m ? contextItems(m, { criteria: [VERIFY], defs: spec.criteria }).map((x) => x.item) : [];
   const carried = agent.carried ?? [];
   const ids = (m?.evidence.map((x) => x.id) ?? []).filter((id) => !carried.some((c) => c.evidence === id));
+  const scripts = (agent.scripts ?? []).filter((x) => ids.includes(x.evidence));
   const mine = askedRemarks(remarks, agent);
   return [
     introSection(spec, agent, checkout, { runs: true, nothingToRun: carried.length > 0 && !ids.length, reusedFrom: opts.reusedFrom }),
@@ -440,6 +448,14 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
             .join("\n")}`,
         )
       : "",
+    scripts.length && !agent.readOnly
+      ? section(
+          "The scripts of an earlier pass",
+          `An earlier verify pass saved these scripts to make the human proof of an evidence item. Run each again first, rather than finding your way in the app anew. When one fails because the app changed, fix it and save the fixed one.\n\n${scripts
+            .map((x) => `- ${x.evidence}: ${x.files.map((n) => storedFile(filesDir, n)).join(", ")}`)
+            .join("\n")}`,
+        )
+      : "",
     carried.length && !ids.length
       ? ""
       : agent.readOnly
@@ -451,6 +467,8 @@ function buildVerifyPrompt(spec: EvaluationSpec, agent: AgentSpec, files: EvalFi
       "How to run the evidence",
       `Run each evidence item in your checkout, as its steps say: a command, a test, the app driven with a browser tool such as Playwright. Run the ones that do not depend on each other at the same time, in one command. For a browser step, use the browser skill or tools you have; install no browser when you have one, and ignore a Playwright version an evidence item names. Save each screenshot you take in your checkout, under \`.lr-runs/\`. lr submit copies it into the evaluation: the user sees it on the page as the proof that the evidence passed or failed.
 
+An evidence item with \`shows\` makes the human proof of the criteria it proves: make what it says, in the form that makes the criterion plain to a reader who never runs it. Screenshots for how a screen looks, desktop and mobile; a video for an interaction or steps that follow each other; the command's output for a command. Crop a screenshot to what it proves. Save what makes the proof again (a Playwright script, its test data) under \`.lr-runs/\` too, and give it in the run's \`script\`: the next pass runs it instead of finding its way anew.
+
 Follow the steps as written. When they leave something out, do what a reader would guess, then lower the evidence's score and say what is missing. When you cannot run an evidence item at all (a tool you do not have, a service you cannot reach), record it as \`not_run\` and say why in its output.`,
     ),
     itemScoring(),
@@ -460,7 +478,7 @@ Follow the steps as written. When they leave something out, do what a reader wou
       `- \`summary\`: one entry, criterion ${VERIFY}: whether the request is met, and one or two sentences on why: below 10, what keeps it from 10 (a decision that does not hold, a criterion missing, evidence failing). Not what you read or ran.
 - \`context\`: ${contextAsk(m, items, items.map((item) => `  - ${VERIFY} → ${item}`))}
 - \`unconfirmed\`: the ids of the decisions that depart from the intent and whose reason rests on the requester's agreement with no evidence of it; leave their score out of \`context\`. An empty list when there is none.
-- \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout. A pass or a fail needs an output or a screenshot.${carried.length ? " None for the evidence that already passed." : ""}
+- \`runs\`: one entry per evidence item (${ids.join(", ") || "none"}): \`result\` pass, fail or not_run; \`output\`: what it printed or what you saw, cut to what matters (${OUTPUT_MAX} characters at most; for not_run, why); \`media\`: the paths of the screenshots or videos you took, relative to your checkout; \`script\`: the paths of what makes its human proof again (an empty list for evidence without \`shows\`). A pass or a fail needs an output or a screenshot.${carried.length ? " None for the evidence that already passed." : ""}
 - \`verdicts\`: ${verdictsAsk(mine)}
 Write everything in ${spec.manifest?.language ?? "English"}, plainly.`,
     ),
@@ -767,6 +785,16 @@ export function resultIssues(
       if (unearned.length) out.push(`the evidence that proves ${list(unearned)} did not pass: score ${unearned.length === 1 ? "it" : "them"} below 10`);
       if (unproven.length && tens.has("coverage:intent"))
         out.push(`coverage:intent scores 10 while the evidence that proves ${list(unproven.map(({ item }) => item))} did not pass`);
+      // A human proof is a check, shown or missing: it is shown only by a run that passed and saved something to see.
+      const proofs = (r.context ?? []).filter((x) => x.criterion === VERIFY && x.item.startsWith("proof:"));
+      const between = proofs.filter((x) => x.score !== 0 && x.score < MAX_SCORE).map((x) => x.item);
+      if (between.length) out.push(`${list(between)} ${between.length === 1 ? "is a check" : "are checks"}, not a score: 10 when shown, 0 when missing`);
+      const runs = new Map((r.runs ?? []).map((x) => [x.evidence, x] as const));
+      const unseen = proofs
+        .filter((x) => x.score >= MAX_SCORE)
+        .filter((x) => !showingFor(manifest, x.item.slice("proof:".length)).some((e) => runs.get(e.id)?.result === "pass" && (runs.get(e.id)!.media.length || runs.get(e.id)!.output)))
+        .map((x) => x.item);
+      if (unseen.length) out.push(`${list(unseen)} ${unseen.length === 1 ? "is" : "are"} checked as shown while no run that passed of the evidence that shows ${unseen.length === 1 ? "it" : "them"} saved anything to see: score 0`);
     }
     const mine = asked.filter((x) => x.criterion === c);
     const unanswered = mine.filter((x) => !verdicts.has(String(x.number)));
@@ -851,8 +879,8 @@ export function parseResult(
     const evidence = str(x.evidence).replace(/^evidence:/, "");
     const result = RUN_RESULTS.find((v) => v === str(x.result));
     if (!knownEvidence.has(evidence) || !result) return [];
-    const media = Array.isArray(x.media) ? x.media.filter((p): p is string => typeof p === "string" && !!p.trim()).map((p) => p.trim()) : [];
-    return [{ evidence, result, output: str(x.output), media }];
+    const paths = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string" && !!p.trim()).map((p) => p.trim()) : []);
+    return [{ evidence, result, output: str(x.output), media: paths(x.media), script: paths(x.script) }];
   });
   // The departing decisions verify leaves to the user: those of the manifest only, by their id.
   const departing = new Set(criteria.includes(VERIFY) ? (manifest?.decisions.filter((d) => d.departs).map((d) => d.id) ?? []) : []);

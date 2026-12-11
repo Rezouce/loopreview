@@ -4,7 +4,7 @@
 import type { Evaluation, EvidenceRun, Manifest, ManifestEvidence } from "../src/core/model.ts";
 import type { PageData } from "../src/core/page.ts";
 import { hasAnalysis, VERIFY } from "../src/core/model.ts";
-import { badge, esc, lines, rich } from "../src/core/html.ts";
+import { badge, checkTag, esc, lines, rich } from "../src/core/html.ts";
 import { evidenceFor, provedTexts } from "../src/core/manifest.ts";
 import { remarkHref } from "../src/core/remark-page.ts";
 import { verifyWaiting, VERIFY_WAITING, verifyRuns, verifyStatus, unconfirmed, contextNotes, lowestScore, MAX_SCORE, overall, latest } from "../src/core/scores.ts";
@@ -62,9 +62,13 @@ interface RunState {
 
 const runTag = (run: EvidenceRun | undefined, s: RunState) => (run ? `<span class="tag ${RUN[run.result][0]}">${RUN[run.result][1]}</span>` : `<span class="st claimed">${s.waiting}</span>`);
 
-/** What verify saw running an evidence item: its screenshots and output. */
+/** What verify saw running an evidence item: its screenshots and output, and the script that makes them again. */
 const runHTML = (v: ManifestView, run: EvidenceRun | undefined, alt: string) =>
-  run ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, alt)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}` : "";
+  run
+    ? `${run.media.length ? `<div class="mmedia">${run.media.map((name) => mediaFile(v, name, alt)).join("")}</div>` : ""}${run.output ? `<pre class="out">${esc(run.output)}</pre>` : ""}${
+        run.script?.length ? `<div class="look"><span class="lk">Script</span><span>${run.script.map((f) => `<a href="${esc(v.fileUrl(f))}" download>${esc(f)}</a>`).join(" ")}</span></div>` : ""
+      }`
+    : "";
 
 const evidenceAnchor = (id: string) => `evidence-${id}`;
 
@@ -75,9 +79,22 @@ function provedBy(m: Manifest, id: string, s: RunState): string {
     .join("")}</div>`;
 }
 
-/** The acceptance criteria: how we know the change is done, each with the evidence that proves it. */
+/** Whether verify saw a criterion's human proof: ✓ shown, ✗ missing with what to make, or nothing before it checked. */
+function proofCheck(v: ManifestView, id: string): string {
+  const notes = v.notes.get(`proof:${id}`) ?? [];
+  const score = lowestScore(notes);
+  if (score === null) return "";
+  const shown = score >= MAX_SCORE;
+  const why = shown ? "" : notes.filter((n) => n.note).map((n) => rich(n.note)).join("<br>");
+  return `<div class="proof"><div class="proof-h">${checkTag(shown)}<span class="mut">${shown ? "Shown on the page" : "No human proof"}</span></div>${why ? `<div class="vnote">${why}</div>` : ""}</div>`;
+}
+
+/** The acceptance criteria: how we know the change is done, each with its human proof and the evidence that proves it. */
 function criteriaCard(m: Manifest, v: ManifestView, s: RunState): string {
-  const body = m.acceptance_criteria.map((c) => item(v, `acceptance_criterion:${c.id}`, c.what, "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${provedBy(m, c.id, s)}`)).join("");
+  const missing = (id: string) => lowestScore(v.notes.get(`proof:${id}`) ?? []) === 0;
+  const body = m.acceptance_criteria
+    .map((c) => item(v, `acceptance_criterion:${c.id}`, c.what, missing(c.id) ? checkTag(false) : "", `${lowNote(v, `acceptance_criterion:${c.id}`)}${proofCheck(v, c.id)}${provedBy(m, c.id, s)}`))
+    .join("");
   return `<section class="card"><div class="sect">Acceptance criteria</div>${body}</section>`;
 }
 
@@ -113,6 +130,7 @@ function evidenceHTML(m: Manifest, x: ManifestEvidence, v: ManifestView, s: RunS
     ${lowNote(v, `evidence:${x.id}`)}
     <div class="look"><span class="lk">Proves</span><span>${proves.map(rich).join("<br>")}</span></div>
     <div class="look"><span class="lk">How</span><pre class="how">${esc(x.how)}</pre></div>
+    ${x.shows ? `<div class="look"><span class="lk">Shows</span><span>${rich(x.shows)}</span></div>` : ""}
     ${x.files.length ? `<div class="look"><span class="lk">Files</span><span>${x.files.map((f) => `<a href="${esc(v.fileUrl(f))}" download>${esc(f)}</a>`).join(" ")}</span></div>` : ""}
     ${runHTML(v, run, x.expect)}</div>`;
 }

@@ -364,7 +364,7 @@ export function remarksTable(e: Evaluation, remarks: Remark[], link: (n: number)
   if (!shown.length) return "No remarks left: every one is fixed and verified.\n";
   const groups = sortRemarks(e, shown);
   const rows = GROUP_ORDER.flatMap((g) => groups[g]).map(
-    (r) => `| [${r.number}](${link(r.number)}) | ${r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
+    (r) => `| [${r.number}](${link(r.number)}) | ${r.item?.startsWith("proof:") ? "✗" : r.score} | ${cell(criterionName(e, r.criterion))} | ${cell(r.title)} | ${STATE_LABEL[r.state]} |`,
   );
   return ["| Id | Score | Criterion | Title | State |", "|---|---|---|---|---|", ...rows].join("\n") + "\n";
 }
@@ -425,7 +425,7 @@ function printEval(e: Evaluation, remarks: Remark[], again: string, pagePath: st
   out(`Impact: ${impactLine(e, tip)}\n`);
   const byItem = new Map(remarks.filter((r) => isOpen(r) && r.item).map((r) => [r.item!, r] as const));
   const remarkLine = (r: Remark) =>
-    out(`${bar(r.score)}/10  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
+    out(`${r.item?.startsWith("proof:") ? "     ✗" : `${bar(r.score)}/10`}  ${`${r.number}.`.padEnd(4)} [${name(r.criterion)}] ${r.title} (${remarkWhere(r)}) · ${STATE_LABEL[r.state]}\n`);
   /** What the owner does next: answer what the reviewer said last, else apply the fix. */
   const nextStepLine = (r: Remark) => {
     const said = lastObjection(r)?.text;

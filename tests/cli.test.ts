@@ -142,7 +142,7 @@ describe("lr", () => {
           { id: "agreed", what: "f takes no string", why: "The requester agreed.", departs: true, agreed: "Fine, on the ticket" },
           { id: "inside", what: "f stays one line", why: "It is short." },
         ],
-        evidence: [...MANIFEST.evidence, { id: "cold", proves: ["doubles"], how: "node -e f(2) --cold", expect: "It prints 4 cold" }, { id: "three", proves: ["three"], how: "node -e f(3)", expect: "It prints 6" }],
+        evidence: [...MANIFEST.evidence, { id: "cold", proves: ["doubles"], how: "node -e f(2) --cold", expect: "It prints 4 cold" }, { id: "three", proves: ["three"], how: "node -e f(3)", expect: "It prints 6", shows: "What it prints" }],
       }),
     );
     expect((await lr("analyze", "--manifest", "manifest.json")).code).toBe(0);
@@ -189,7 +189,7 @@ describe("lr", () => {
 
   it("reads a manifest from a file, its paths relative to it", async () => {
     setUp();
-    repo.write("review/manifest.json", JSON.stringify({ ...MANIFEST, intent: { ...MANIFEST.intent, context: "No slower." }, evidence: [{ proves: ["doubles"], how: "node f.js 2", expect: "It prints 4" }], files: [{ path: "log.txt" }] }));
+    repo.write("review/manifest.json", JSON.stringify({ ...MANIFEST, intent: { ...MANIFEST.intent, context: "No slower." }, evidence: [{ proves: ["doubles"], how: "node f.js 2", expect: "It prints 4", shows: "What it prints" }], files: [{ path: "log.txt" }] }));
     repo.write("review/log.txt", "log");
     expect((await lr("analyze", "--manifest", "review/manifest.json")).code).toBe(0);
     await lr("brief", "1", "--agent", "claude=verify");

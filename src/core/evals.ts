@@ -700,7 +700,9 @@ lr help manifest gives the format, with an example.`);
     const e = this.get(id);
     const remarks = deriveRemarks(e, events);
     const seen = events.at(-1)?.seq ?? 0;
-    const carried = chosen.some((a) => a.criteria.includes(VERIFY)) ? this.carriedRuns(e) : [];
+    const verifying = chosen.some((a) => a.criteria.includes(VERIFY));
+    const carried = verifying ? this.carriedRuns(e) : [];
+    const scripts = verifying ? this.savedScripts(e) : [];
     const passes: AgentSpec[] = chosen.map((a) => ({
       ...a,
       baseSha: e.baseSha,
@@ -709,6 +711,7 @@ lr help manifest gives the format, with an example.`);
       analysis: e.analysis,
       seen,
       ...(a.criteria.includes(VERIFY) && carried.length ? { carried } : {}),
+      ...(a.criteria.includes(VERIFY) && scripts.length ? { scripts } : {}),
     }));
     try {
       // Named by the same count as the passes' ids: of two lr brief at once, the second finds the file taken.
@@ -943,10 +946,7 @@ lr help manifest gives the format, with an example.`);
     const root = existsSync(checkout) ? realpathSync(checkout) : null;
     let n = 0;
     // A run carried from an earlier pass has its media in the evaluation already.
-    return runs.map((run) => stored.includes(run) ? run : ({
-      ...run,
-      media: run.media.map((p) => {
-        if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.evidence} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
+    const copy = (run: EvidenceRun, p: string) => {
         if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
         const file = isAbsolute(p) ? resolve(p) : resolve(root, p);
         if (!existsSync(file) || !statSync(file).isFile()) throw new LrError(`The run of ${run.evidence} gives a file that does not exist: ${p} (looked for ${file}).`);
@@ -961,8 +961,36 @@ lr help manifest gives the format, with an example.`);
         mkdirSync(this.filesDir(id), { recursive: true });
         writeFileSync(join(this.filesDir(id), name), readAttachment({ path: p, source, dev: st.dev, ino: st.ino }));
         return name;
+    };
+    return runs.map((run) => stored.includes(run) ? run : ({
+      ...run,
+      media: run.media.map((p) => {
+        if (!MEDIA_EXT.includes(extOf(p))) throw new LrError(`The run of ${run.evidence} gives ${p}, which is no image or video (${MEDIA_EXT.join(", ")}).`);
+        return copy(run, p);
       }),
+      script: run.script.map((p) => copy(run, p)),
     }));
+  }
+
+  /**
+   * The scripts verify saved to make each evidence item's human proof, from its latest run that
+   * saved one, on any commit: the next pass runs them again. Evidence whose steps changed since starts anew.
+   */
+  private savedScripts(e: Evaluation): { evidence: string; files: string[] }[] {
+    const m = e.manifest;
+    if (!m) return [];
+    const latest = new Map<string, string[]>();
+    for (const a of e.agents) {
+      if (a.status !== "done" || !a.criteria.includes(VERIFY)) continue;
+      const then = this.asBriefed(e, a).manifest;
+      for (const run of a.result?.runs ?? []) {
+        const now = m.evidence.find((x) => x.id === run.evidence);
+        const before = then?.evidence.find((x) => x.id === run.evidence);
+        if (!now || !before || now.how !== before.how || now.shows !== before.shows) continue;
+        if (run.script?.length) latest.set(run.evidence, run.script);
+      }
+    }
+    return [...latest].map(([evidence, files]) => ({ evidence, files }));
   }
 
   /** Whether a checkout's reviewer has not handed in yet. */

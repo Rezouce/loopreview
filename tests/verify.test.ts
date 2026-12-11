@@ -7,7 +7,7 @@ import { main } from "../src/cli/main.ts";
 import { Evals } from "../src/core/evals.ts";
 import { readPageData } from "../src/core/page.ts";
 import { latest, overall, verifyRuns } from "../src/core/scores.ts";
-import { fakeResult, featureRepo, MANIFEST, runsAsked, stateIn, verdictsAsked, type Repo } from "./helpers.ts";
+import { atScore, fakeResult, featureRepo, MANIFEST, runsAsked, stateIn, verdictsAsked, type Repo } from "./helpers.ts";
 
 const ASSETS = { js: "/*app*/", css: "" };
 
@@ -70,7 +70,7 @@ async function submit(agent: string, result: Record<string, unknown>) {
 
 const scored = (prompt: string, score: number, verdict?: Parameters<typeof fakeResult>[2]) => {
   const result = fakeResult(prompt, ["verify"], verdict);
-  return { ...result, context: result.context.map((c) => ({ ...c, score })), summary: [{ criterion: "verify", score, summary: score < 10 ? "Not met yet." : "" }] };
+  return { ...result, context: result.context.map((c) => atScore(c, score)), summary: [{ criterion: "verify", score, summary: score < 10 ? "Not met yet." : "" }] };
 };
 
 describe("lr verify", () => {

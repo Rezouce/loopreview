@@ -89,12 +89,15 @@ export function fakeResult(prompt: string, criteria: string[], verdict: FakeVerd
   return {
     summary: criteria.map((c) => ({ criterion: c, score: low(c) ? 2 : 10, summary: low(c) ? `Summary of ${c}.` : "" })),
     findings: bugs ? [{ criterion: "bugs", score: 2, title: "Wrong factor", detail: "Doubles.", fix: "Multiply by 3.", locations: [AT_FACTOR] }] : [],
-    context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) => ({ item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` })),
+    // A human proof is a check, shown or missing: shown here, as every run passes and prints what it did.
+    context: [...prompt.matchAll(/^  - ([a-z0-9-]+) → (.+)$/gm)].map(([, criterion, item]) =>
+      item!.startsWith("proof:") ? { item: item!, criterion: criterion!, score: 10, note: "" } : { item: item!, criterion: criterion!, score: 6, note: `Checked ${item.replace(":", " ")}.` },
+    ),
     verdicts: verdicts.map(({ remark, criterion, verdict: v }) => {
       const stillAt = (v === "not_fixed" || v === "holds") && criterion !== "verify" ? { locations: [AT_FACTOR] } : {};
       return { remark, criterion, verdict: v, note: `Judged the remark.`, ...stillAt };
     }),
-    runs: runsAsked(prompt).map((evidence) => ({ evidence, result: "pass", output: `Ran ${evidence}.`, media: [] })),
+    runs: runsAsked(prompt).map((evidence) => ({ evidence, result: "pass", output: `Ran ${evidence}.`, media: [], script: [] })),
     unconfirmed: [],
   } satisfies Record<keyof AgentResult, unknown>;
 }
@@ -108,13 +111,17 @@ export function review(evals: Evals, id: number, verdict?: FakeVerdict, found = 
   return { prompts, checkouts: ready.map((r) => r.checkout) };
 }
 
+/** A verify item at `score`: a human proof, a check, is missing below 10 and shown at 10. */
+export const atScore = <T extends { item: string; note: string }>(c: T, score: number) =>
+  c.item.startsWith("proof:") ? { ...c, score: score < 10 ? 0 : 10, note: score < 10 ? "No screenshot shows it." : "" } : { ...c, score };
+
 /** The smallest valid manifest: the intent, one acceptance criterion, no invariant nor decision, and the evidence that proves the criterion. */
 export const MANIFEST = {
   intent: { request: "Double f.", why: "Callers need twice the value." },
   acceptance_criteria: [{ id: "doubles", what: "f of 2 gives 4" }],
   invariants: [],
   decisions: [],
-  evidence: [{ id: "doubles", proves: ["doubles"], how: "node -e f(2)", expect: "It prints 4" }],
+  evidence: [{ id: "doubles", proves: ["doubles"], how: "node -e f(2)", expect: "It prints 4", shows: "The command and what it prints" }],
 };
 
 /** A change with no file: no location reads from it. */

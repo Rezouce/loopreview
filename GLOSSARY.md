@@ -32,8 +32,9 @@ remark is below its minimum: the request sets when passes stop, not lr.
 **Verify**:
 LoopReview's own check, a pass like the reviewers': whether the owner's acceptance criteria cover
 the intent, whether each acceptance criterion and invariant is proved by evidence that passes when
-it runs it, and whether the owner's decisions hold for the user. It keeps what it saw (outputs,
-screenshots) as the proof that the change works. It does not judge the code. Each of its items
+it runs it, whether each acceptance criterion has its human proof, and whether the owner's
+decisions hold for the user. It keeps what it saw (outputs, screenshots, videos) as the proof
+that the change works, and the scripts that make them, which its next pass runs again. It does not judge the code. Each of its items
 below 10 that no open remark is about becomes a remark. `lr verify` runs one pass, on a branch
 with an analysis only: it judges the owner's answers to its remarks, and does not run again the
 evidence that passed on the same commit with the same steps.
@@ -66,8 +67,17 @@ _Avoid_: task
 **Acceptance criterion**:
 One checkable thing the user sees or can do once the change is done, written by the owner
 (`acceptance_criteria` in the manifest). Together they cover the intent; verify names a
-missing one. Each needs evidence that proves it.
+missing one. Each needs evidence that proves it, and a human proof.
 _Avoid_: criterion alone (a review criterion), requirement
+
+**Human proof**:
+What a reader sees on the page, without running anything, that shows an acceptance criterion
+working: screenshots of a screen, a video of an interaction, a command's output, a measure, the
+generated file. Its form follows what the criterion says. The owner says what it is in the
+evidence's `shows`; verify makes it while running that evidence, then checks it: shown (✓) or
+missing (✗), never a score. A missing one is a remark that blocks. A passing test is no human
+proof: it tells that a machine checked, not what one would see.
+_Avoid_: screenshot (one form among others), visual proof
 
 **Invariant**:
 Behaviour that must still hold after the change, written by the owner. Each needs evidence, which
@@ -84,8 +94,9 @@ _Avoid_: deviation, note
 
 **Evidence**:
 What proves that acceptance criteria or invariants hold, written by the owner: which ones it
-proves, how to run it, what one should see. Verify runs it; its run (passed, failed or not
-run, the output and screenshots) is the proof.
+proves, how to run it, what one should see, and for a criterion what its human proof shows.
+Verify runs it; its run (passed, failed or not run, the output, screenshots and videos, and the
+script that makes them) is the proof.
 _Avoid_: verification, proof (the run is the proof), check
 
 **Agent** (or reviewer):

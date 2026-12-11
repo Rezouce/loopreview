@@ -241,9 +241,12 @@ owner: a JSON file with what is not code. The manifest answers five questions:
   the intent says so (`departs`), with where the requester agreed when that is its reason; an
   empty list when the change does what was asked, as asked;
 - the **evidence**: what proves it works. Each item names the criteria and invariants it proves,
-  how to run it (a command, a test, steps in the app with a screenshot to take), and what one
-  should see. Every criterion and invariant needs one. The owner gives no output: verify runs
-  it and the page shows what it saw.
+  how to run it (a command, a test, steps in the app), and what one should see. Every criterion
+  and invariant needs one. Every criterion also needs a **human proof**: evidence whose `shows`
+  says what a reader will see on the page without running anything, in the form that makes the
+  criterion plain (screenshots of a screen, a video of an interaction, a command's output, a
+  measure, the generated file). A passing test is no human proof. The owner gives no output:
+  verify runs the evidence, makes each human proof, and the page shows what it saw.
 
 The `language` the user writes in (English by default) is the one the manifest and the reviewers write in. Screenshots, diagrams and any document (a spec, a log, a PDF) are optional.
 Every sentence is written for a user who has not seen the code: `lr analyze` refuses file names,
@@ -285,9 +288,10 @@ evaluation and the UI; the manifest's files and the agents' logs sit next to it.
   link, why and the context, verify's verdict and whether the acceptance criteria cover it.
   Under it, the branch's impact: its three ratings, which open on why each holds and the code it
   is based on, marked when they are of an older head, or "not rated yet". The acceptance criteria and the invariants, each with the evidence that proves it and whether
-  it passed. The decisions, each with why and whether it holds, those that depart from the
+  it passed; each criterion also with its human proof, ✓ shown or ✗ missing with what to make. The decisions, each with why and whether it holds, those that depart from the
   request marked. The evidence, each item with what it proves, its steps, and what verify saw
-  running it (passed, failed or not run, its output and screenshots). Then the owner's
+  running it (passed, failed or not run, its output, screenshots and videos, and the script
+  that makes them). Then the owner's
   open disputes of verify's remarks, and the rest of the manifest (screenshots, diagrams,
   files), folded. The page opens on this tab until a review has run.
 - **Review**: every remark of the branch, each with its number (given when it was raised, kept for
@@ -418,9 +422,14 @@ takes any id.
   finding or a remark it keeps open (a fix it does not accept, a dispute it disagrees with, a
   remark that still holds), and
   says what is wrong.
-- Verify's runs: it saves its screenshots in its checkout; `lr submit` copies them next to the
-  page, which shows them once, under their evidence item; each criterion it proves shows only
-  whether it passed, with a link to it.
+- Verify's runs: it saves its screenshots, videos and the scripts that make them in its checkout;
+  `lr submit` copies them next to the page, which shows them once, under their evidence item; each
+  criterion it proves shows only whether it passed, with a link to it. The next verify pass gets
+  the scripts and runs them again, rather than finding its way in the app anew, while the
+  evidence's steps stay the same.
+- A human proof is a check, not a score: verify gives it 10 (✓ shown) or 0 (✗ missing), and only
+  10 when a run that passed saved something to see. A missing one is a remark that blocks, shown
+  with a ✗ instead of a score.
 - When several agents score the same criterion, the lowest score counts.
 - Everything is stored in `.git/loopreview/evals/<id>/` (shared by every worktree, never
   versioned): the branch and target (`spec.json`), the commits it is at, each analysis with the
