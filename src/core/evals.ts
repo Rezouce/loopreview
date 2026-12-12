@@ -37,6 +37,8 @@ import {
   type Extract,
   type Side,
   hasAnalysis,
+  RUNS_DIR,
+  safeFileName,
   storedScriptName,
 } from "./model.ts";
 import { contextItems, formatIssues, itemDefinition, manifestPaths, mapPaths, MEDIA_EXT, extOf, requestText, validateManifest } from "./manifest.ts";
@@ -654,7 +656,7 @@ lr help manifest gives the format, with an example.`);
     mkdirSync(dir, { recursive: true });
     for (const [p, file] of sources) {
       const data = readAttachment(file);
-      const wanted = basename(file.source).replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+      const wanted = safeFileName(basename(file.source));
       // Each name is claimed as its file is created: an lr analyze at the same time takes another one.
       for (;;) {
         const name = freeNameIgnoringCase(wanted, taken);
@@ -957,15 +959,18 @@ lr help manifest gives the format, with an example.`);
     const checkout = this.reviewer(id, agent).checkout;
     const root = existsSync(checkout) ? realpathSync(checkout) : null;
     let n = 0;
-    const clean = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
     // A screenshot gets a name of its own; a script keeps its place beside its test data, in a folder of its run.
     const asMedia = (_run: EvidenceRun, source: string) => {
-      const base = clean(basename(source));
+      const base = safeFileName(basename(source));
       let name = `${agent}-run-${++n}-${base}`;
       while (existsSync(join(this.filesDir(id), name))) name = `${agent}-run-${++n}-${base}`;
       return name;
     };
-    const asScript = (run: EvidenceRun, _source: string, rel: string) => storedScriptName(agent, run.evidence, rel);
+    // A script stays under .lr-runs/: the next pass copies it into its checkout, where a file of the branch would be overwritten.
+    const asScript = (run: EvidenceRun, _source: string, rel: string) => {
+      if (rel.split(/[\\/]/)[0] !== RUNS_DIR) throw new LrError(`The run of ${run.evidence} gives a script outside ${RUNS_DIR}/: ${rel}. Save a script and its test data under ${RUNS_DIR}/ in your checkout: the next pass copies them into its own.`);
+      return storedScriptName(agent, run.evidence, rel);
+    };
     const copy = (run: EvidenceRun, p: string, named: (run: EvidenceRun, source: string, rel: string) => string) => {
         if (!root) throw new LrError(`The reviewer's checkout ${checkout} is gone: its screenshots cannot be taken. Run lr brief ${id} again.`);
         const file = isAbsolute(p) ? resolve(p) : resolve(root, p);

@@ -36,19 +36,22 @@ export const VERIFY_KINDS = ["decision", "coverage", "acceptance_criterion", "in
 /** Whether a verify item is a criterion's human proof: a check, shown or missing, not a score. */
 export const isProofItem = (item: string | null | undefined) => !!item?.startsWith("proof:");
 
-const SCRIPT_RUNS = ".lr-runs/";
-const cleanPart = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
+/** Where verify saves what it makes in its checkout: screenshots, and the scripts the next pass runs again. */
+export const RUNS_DIR = ".lr-runs";
+
+/** A file name lr stores: only letters, digits, dots and dashes, starting with a letter or digit. */
+export const safeFileName = (part: string) => part.replace(/[^\w.-]+/g, "-").replace(/^[^\w]+/, "") || "file";
 // A path part keeps its leading dots (.lr-runs): never . or .., which a path inside the checkout does not have.
 const keepDots = (part: string) => (/^\.+$/.test(part) ? "file" : part.replace(/[^\w.-]+/g, "-").replace(/^-+/, "") || "file");
 
 /** Where a script verify saved is stored in the evaluation: a folder of its run, then its path in the reviewer's checkout. */
 export const storedScriptName = (agent: string, evidence: string, rel: string) =>
-  [`${agent}-${cleanPart(evidence)}-script`, ...rel.split(/[\\/]/).map(keepDots)].join("/");
+  [`${agent}-${safeFileName(evidence)}-script`, ...rel.split(/[\\/]/).map(keepDots)].join("/");
 
 /** A stored script's name as its reader knows it: its path in the checkout, without the run folder nor .lr-runs/. */
 export const scriptShownName = (stored: string) => {
   const rel = stored.split("/").slice(1).join("/");
-  return (rel.startsWith(SCRIPT_RUNS) ? rel.slice(SCRIPT_RUNS.length) : rel) || stored;
+  return (rel.startsWith(`${RUNS_DIR}/`) ? rel.slice(RUNS_DIR.length + 1) : rel) || stored;
 };
 
 /**

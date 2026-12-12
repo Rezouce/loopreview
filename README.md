@@ -422,7 +422,7 @@ takes any id.
   finding or a remark it keeps open (a fix it does not accept, a dispute it disagrees with, a
   remark that still holds), and
   says what is wrong.
-- Verify's runs: it saves its screenshots, videos and the scripts that make them in its checkout;
+- Verify's runs: it saves its screenshots, videos and the scripts that make them under `.lr-runs/` in its checkout;
   `lr submit` copies them next to the page, which shows them once, under their evidence item; each
   criterion it proves shows only whether it passed, with a link to it. The next verify pass gets
   the scripts and runs them again, rather than finding its way in the app anew, while the

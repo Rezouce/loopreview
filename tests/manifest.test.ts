@@ -406,11 +406,15 @@ describe("an evaluation with a manifest", () => {
     writeFileSync(join(first.r.checkout, ".lr-runs", "list.spec.ts"), "test('list')");
     mkdirSync(join(first.r.checkout, ".lr-runs", "data"));
     writeFileSync(join(first.r.checkout, ".lr-runs", "data", "list.json"), "[]");
-    const result = fakeResult(first.prompt, ["verify"]);
-    // The run fails: the next pass runs the evidence again, with its script.
-    const failed = { evidence: "e1", result: "fail", output: "The list is empty.", media: [], script: [".lr-runs/list.spec.ts", ".lr-runs/data/list.json"] };
-    const context = result.context.map((c) => (c.item === "proof:c1" ? { ...c, score: 0, note: "The list is empty: nothing to see." } : c));
-    const done = evals.submit(e.id, first.r.agent, JSON.stringify({ ...result, context, runs: [failed] }));
+    // Each run fails: the next pass runs the evidence again, with its script.
+    const submitFailed = (p: { r: { agent: string }; prompt: string }, script: string[]) => {
+      const result = fakeResult(p.prompt, ["verify"]);
+      const failed = { evidence: "e1", result: "fail", output: "The list is empty.", media: [], script };
+      const context = result.context.map((c) => (c.item === "proof:c1" ? { ...c, score: 0, note: "The list is empty: nothing to see." } : c));
+      return evals.submit(e.id, p.r.agent, JSON.stringify({ ...result, context, runs: [failed] }));
+    };
+    const scriptsOf = (prompt: string) => prompt.split("## The scripts of an earlier pass")[1]?.split("\n## ")[0] ?? "";
+    const done = submitFailed(first, [".lr-runs/list.spec.ts", ".lr-runs/data/list.json"]);
     const stored = done.agents[0]!.result!.runs![0]!.script;
     // The script keeps its place beside its test data.
     expect(stored).toEqual(["a1-e1-script/.lr-runs/list.spec.ts", "a1-e1-script/.lr-runs/data/list.json"]);
@@ -420,7 +424,7 @@ describe("an evaluation with a manifest", () => {
     for (const name of ["a1-e1-script/.lr-runs/list.spec.ts", "a1-run-1-list.png"]) expect(STORED_NAME.test(name)).toBe(true);
     for (const name of ["a1/../x", "a1/./x", "a1/..", ".lr-runs/x", "a1//x"]) expect(STORED_NAME.test(name)).toBe(false);
     // The page shows a stored script by the path it had in the checkout, whatever the storage rule.
-    for (const [rel, shown] of [[".lr-runs/data/list.spec.ts", "data/list.spec.ts"], ["e2e/page.spec.ts", "e2e/page.spec.ts"]]) {
+    for (const [rel, shown] of [[".lr-runs/data/list.spec.ts", "data/list.spec.ts"], [".lr-runs/page.spec.ts", "page.spec.ts"]]) {
       const stored = storedScriptName("a1", "e 1", rel!);
       expect(STORED_NAME.test(stored)).toBe(true);
       expect(scriptShownName(stored)).toBe(shown);
@@ -430,6 +434,23 @@ describe("an evaluation with a manifest", () => {
     const second = pass();
     expect(second.prompt).toContain(`## The scripts of an earlier pass`);
     expect(second.prompt).toContain(`- e1: ${join(evals.filesDir(e.id), "a1-e1-script", ".lr-runs", "list.spec.ts")}, ${join(evals.filesDir(e.id), "a1-e1-script", ".lr-runs", "data", "list.json")}`);
+
+    // A script outside .lr-runs/ is refused: the next pass would copy it over the branch's own file.
+    writeFileSync(join(second.r.checkout, "list.spec.ts"), "test('tracked')");
+    expect(() => submitFailed(second, ["list.spec.ts"])).toThrow(/gives a script outside \.lr-runs\/: list\.spec\.ts/);
+    // The latest script saved for an evidence item is the one the next pass gets.
+    mkdirSync(join(second.r.checkout, ".lr-runs"), { recursive: true });
+    writeFileSync(join(second.r.checkout, ".lr-runs", "list-fixed.spec.ts"), "test('fixed')");
+    const fixed = submitFailed(second, [".lr-runs/list-fixed.spec.ts"]).agents.find((a) => a.id === second.r.agent)!;
+    expect(fixed.result!.runs![0]!.script).toEqual([`${second.r.agent}-e1-script/.lr-runs/list-fixed.spec.ts`]);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
+    const third = pass();
+    expect(scriptsOf(third.prompt)).toContain("list-fixed.spec.ts");
+    expect(scriptsOf(third.prompt)).not.toContain("list.json");
+    // A pass that saves no script leaves the latest one to the next.
+    submitFailed(third, []);
+    evals.setAgents(e.id, [{ runner: "claude", criteria: ["verify"] }]);
+    expect(scriptsOf(pass().prompt)).toContain("list-fixed.spec.ts");
 
     // A new shows: the old script no longer makes the proof it asks for.
     evals.analyze({ base: "main", head: "feature", agents: [{ runner: "claude", criteria: ["verify"] }], createdBy: "me", manifest: { ...ONE, evidence: [{ ...ONE.evidence[0], shows: "A video of the list" }] }, manifestDir: repo.dir });
