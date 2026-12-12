@@ -135,8 +135,8 @@ scores; `blocks` and `reach` say which findings on it block the change. A review
 score to a finding: it says what the problem does to who meets it (its harm: `breaks`,
 `misleads`, `slows` or `polish`) and who meets it (its reach: `normal` users, the
 `maintainer` only, or a `rare` case). A finding blocks when its harm is in `blocks` and its reach
-in `reach` (`all` lists every one; `blocks: none`, no finding blocks); the others are nitpicks the
-owner may leave. Without them, what breaks or misleads normal users blocks. lr derives each
+in `reach` (`all` lists every one; `blocks: none`, no finding blocks); the others are minor: the
+owner fixes them now or keeps the code as is. Without them, what breaks or misleads normal users blocks. lr derives each
 finding's score from its two facts, from 3 (breaks for normal users) to 9 (polish), and each
 criterion's score from its worst open finding. LoopReview's own rules: every security finding
 blocks; on code quality, architecture, docs and best approach, what breaks or misleads users or
@@ -154,7 +154,8 @@ to do. `lr submit` refuses a sentence of more than 25 words, a file name, an id 
 
 1. The owner fixes the remarks that hold, commits, and answers the open remarks with
    `lr respond --file answers.json` (`lr help respond`): each one fixed (where the fix is, at the
-   new head) or disputed (why the remark is wrong). A fix refused by a reviewer is answered again;
+   new head) or disputed (why the remark is wrong, or, for a minor remark, why the code is
+   acceptable as is). There is no later: a remark is fixed in this change or left as it is. A fix refused by a reviewer is answered again;
    a dispute you refused must be fixed. lr refuses an answer to a remark that does not exist or is
    closed. Nothing forces an answer to every remark.
 2. You may settle a refused dispute by its number, with `lr settle <n> --accept|--refuse --note

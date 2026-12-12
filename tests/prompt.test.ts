@@ -117,6 +117,16 @@ describe("buildPrompt", () => {
     expect(text).toBe("- [bugs] Wrong (src/a.ts:3)");
   });
 
+  it("leaves nothing for later: a remark is fixed now, or a minor one kept as is, and a promise of a later fix is no dispute", () => {
+    const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
+    const remarks = [remark({ number: 1 }), remark({ number: 2, title: "Nit", harm: "polish", reach: "normal", blocking: false }, "disputed", "Acceptable as is.")];
+    const p = buildPrompt(spec, agent(["bugs"], [1, 2]), files, remarks);
+    expect(p).toContain("- 1 [bugs 4/10] Wrong total (src/a.ts:3)\n  It blocks the change: the owner must fix it now.");
+    expect(p).toContain("- 2 [bugs 4/10] Nit (src/a.ts:3)\n  It is minor: the owner fixes it now or leaves the code as is.");
+    expect(p).toContain("A blocking remark that is right holds, whatever the reason. A promise to fix it later (a TODO, an issue, another change) is no reason: there is no later.");
+    expect(p).toContain("There is no later: each finding is a problem to fix in this change");
+  });
+
   it("gives a reviewer the open remarks it was asked about, each with where it stands and the owner's answer", () => {
     const spec = { id: 1, base: "main", head: "feat", baseSha: "a".repeat(40), headSha: "b".repeat(40), intent: "Sort.", createdAt: "", createdBy: "", updatedAt: "", analysis: 1, criteria: DEFAULT_CRITERIA, agents: [] };
     const remarks = [remark({ number: 1 }, "fixed", "Fixed in the head."), remark({ number: 2, title: "Unsorted" }, "disputed", "It is sorted."), remark({ number: 3, title: "Not asked" })];
@@ -125,7 +135,7 @@ describe("buildPrompt", () => {
     expect(p).toContain("- 1 [bugs 4/10] Wrong total (src/a.ts:3)");
     expect(p).toContain("Where it stands: fixed, to verify: the owner says it is fixed: judge the fix.");
     expect(p).toContain("The owner says it is fixed:\n  Fixed in the head.");
-    expect(p).toContain("Where it stands: disputed, to judge: the owner says the remark is wrong: judge the dispute.");
+    expect(p).toContain("Where it stands: disputed, to judge: the owner says the remark is wrong, or that the code is acceptable as is: judge the dispute.");
     expect(p).not.toContain("Not asked");
     expect(p).toContain("- `verdicts`: one entry per open remark listed above (1 → bugs, 2 → bugs): `remark` its number, `verdict` one of fixed/not_fixed, agree/disagree as its state allows.");
     expect(buildPrompt(spec, agent(["bugs"]), files, remarks)).not.toContain("## Your open remarks");

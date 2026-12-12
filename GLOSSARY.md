@@ -153,7 +153,8 @@ _Avoid_: analysis (that is what lr analyze stores)
 A problem an evaluation keeps: a finding, or a verify item below 10. It has a plain
 **number** in its evaluation, given when it is raised and kept for good; the user names remarks by
 number. When its criterion's block rule blocks it, it is to fix and blocks the change; otherwise
-it is minor (a nitpick the owner may leave). It has one of seven **states**, and keeps the
+it is minor (the owner fixes it now or keeps the code as is). There is no later: no remark
+waits for a follow-up change. It has one of seven **states**, and keeps the
 history of every change of state (who, on which commit, with what text and locations):
 - `new`: raised by a pass, waiting for the owner.
 - `fixed, to verify`: the owner says it is fixed; a reviewer of its criterion judges it.
@@ -166,7 +167,7 @@ _Avoid_: point, issue, comment
 
 **Response**:
 The owner's answer to an open remark, recorded with `lr respond`: `fixed` (how and where, with
-locations at the head: required for a remark in the code) or `disputed` (why the remark is wrong,
+locations at the head: required for a remark in the code) or `disputed` (why the remark is wrong, or, for a minor remark, why the code is acceptable as is,
 with the code that backs it). lr refuses an answer to a remark that does not exist or is closed.
 A later pass of the remark's criterion gives it a verdict: fixed or not_fixed, agree or disagree;
 on a remark nobody answered, holds or gone.

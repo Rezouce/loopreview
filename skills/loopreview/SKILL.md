@@ -390,7 +390,9 @@ Each tool loops on its own: verify, and each reviewer. As soon as one hands in:
    refused (answer its reason), the disputes the user refused (fix those: they cannot be
    disputed again). For each, decide whether it holds. If it does, fix it (as proposed, or
    another way when the proposed fix is wrong, saying why), commit, and check the fix. If it
-   does not, change nothing and dispute it with the evidence. Fix only what the remark is about.
+   does not, change nothing and dispute it with the evidence. A minor remark that holds is fixed
+   too, or disputed when the code is acceptable as is, saying why. There is no later: never leave
+   a remark for a TODO, an issue or a follow-up change. Fix only what the remark is about.
    A verify remark may call for a change of the manifest instead (a missing criterion or
    evidence, an undeclared departure).
 4. **Record the answers**: write them to a JSON file outside the repository and run `lr respond

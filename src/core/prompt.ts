@@ -155,7 +155,7 @@ const WHERE_IT_STANDS: Partial<Record<RemarkState, string>> = {
   new: "the owner has not answered it yet: say whether it still holds",
   fixed: "the owner says it is fixed: judge the fix",
   fix_refused: "a reviewer refused the owner's fix, and the owner has not answered again yet: say whether it still holds",
-  disputed: "the owner says the remark is wrong: judge the dispute",
+  disputed: "the owner says the remark is wrong, or that the code is acceptable as is: judge the dispute",
   dispute_refused: "a reviewer refused the owner's dispute, and the user refused it too: the owner must fix it, and has not answered yet. Say whether it still holds",
 };
 
@@ -172,6 +172,7 @@ export function renderRemarks(remarks: Remark[]): string {
       const objection = lastObjection(r);
       return [
         `- ${remarkLine(r)}`,
+        `  ${r.blocking ? "It blocks the change: the owner must fix it now." : "It is minor: the owner fixes it now or leaves the code as is."}`,
         ...(r.detail ? [`  The remark: ${cut(r.detail, DETAIL_MAX)}`] : []),
         ...extracts("Its code, as stored when it was raised", r.locations),
         `  Where it stands: ${STATE_LABEL[r.state]}: ${WHERE_IT_STANDS[r.state] ?? ""}.`,
@@ -278,7 +279,7 @@ ${renderChangedFiles(files) || "(none)"}`,
 const verdictGuide = (inCode: boolean) => `- a fix the owner recorded: \`fixed\` when the problem is gone, whatever the way, \`not_fixed\` otherwise (the note says what still fails${
   inCode ? ", and \`locations\` say where it still is in this head, as for a finding" : ""
 }). When the owner fixed it another way than proposed, weigh their reason against the proposed fix.
-- a dispute of the remark: \`agree\` when the owner's reason holds, \`disagree\` otherwise. The note answers the owner's reason: refused, the user settles it. Agree when the owner is right, even against the earlier remark.
+- a dispute of the remark: \`agree\` when the owner's reason holds: the remark is wrong, or it is minor and the owner says why the code is acceptable as is. A blocking remark that is right holds, whatever the reason. A promise to fix it later (a TODO, an issue, another change) is no reason: there is no later. \`disagree\` otherwise. The note answers the owner's reason: refused, the user settles it. Agree when the owner is right, even against the earlier remark.
 - a remark the owner has not answered: \`holds\` when the problem is still there (the note says what still fails${inCode ? ", and \`locations\` where" : ""}), \`gone\` when the change no longer has it.
 Check fixes in the code and with the tests, not on the owner's word.`;
 
@@ -334,6 +335,7 @@ const findingScoring = () =>
   section(
     "How to rate a finding",
     `You report only the problems you find, and you give no score: you rate each finding with two facts, and lr derives from them its score and whether it blocks the change. Say what happens, not how much you want it fixed.
+There is no later: each finding is a problem to fix in this change, and the owner fixes it now or, when lr rates it minor, may judge the code acceptable as is. Never propose a follow-up, a TODO or another change instead of the fix.
 - \`harm\`, what the problem does to who meets it: \`breaks\` (a wrong result, lost or corrupted data, a crash, someone stuck, a leak), \`misleads\` (someone is told something false or led to a wrong step: a message, a doc, a name, a second copy of a rule that will drift), \`slows\` (it works, but costs time or effort: an extra step, a slower path, code harder to change), \`polish\` (wording, style, a comment, looks).
 - \`reach\`, who meets it: \`normal\` (users, in a normal use of what the change touches), \`maintainer\` (no user, but the next developer who reads, changes or tests the code), \`rare\` (only an input outside what the code accepts, such as a malformed file or an agent output that breaks its format; a setup the project does not support; one user running two commands at the same instant; or a problem you suspect but could not show). These are not rare, however seldom they happen: an option or a flow the project documents, the error path of a call that can fail (network, forge, git, disk), and several users acting at once in an app made for several. When unsure, the reach is normal.
 Your guide says how these read for your criteria. Pick the facts as they are: a problem rated lower than it is gets left, one rated higher than it is costs the owner a fix for nothing.
