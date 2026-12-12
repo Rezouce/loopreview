@@ -427,10 +427,7 @@ takes any id.
   reach; lr derives its score, and the criterion's from the worst one. A fix it does not accept gives where the problem still is.
   `lr submit` refuses a result that misses a criterion, an item or a verdict, has a location it
   cannot read (a line number that is no whole number from 1, no side or role, a path the commit of
-  its side does not hold, a range past the end of the file), scores a criterion above its worst
-  finding or a remark it keeps open (a fix it does not accept, a dispute it disagrees with, a
-  remark that still holds), and
-  says what is wrong.
+  its side does not hold, a range past the end of the file), and says what is wrong.
 - Verify's runs: it saves its screenshots, videos and the scripts that make them under `.lr-runs/` in its checkout;
   `lr submit` copies them next to the page, which shows them once, under their evidence item; each
   criterion it proves shows only whether it passed, with a link to it. The next verify pass gets
