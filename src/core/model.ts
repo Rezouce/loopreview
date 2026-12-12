@@ -213,7 +213,7 @@ export const DEFAULT_CRITERIA: Criterion[] = [
 - Each statement there still holds: names, defaults, steps, outputs, examples. Run an example when you can.
 - A new behaviour that users or the next developer need to know is documented where they would look.
 - The docs the change writes say what the code does, no more: no promised feature, no stale option.
-- A doc that now says something false (including a doc comment detached onto the wrong symbol), or a behaviour its readers need documented nowhere, misleads them: normal users for the README, the help, the skill or the glossary; the maintainer for a code comment or a developer guide. A sentence to complete slows them. A doc outside the diff is reported with its file.`,
+- A doc that would lead its reader to a wrong step (a command, an option or a value that fails, a step that no longer exists, a doc comment detached onto the wrong symbol), or a behaviour its readers need documented nowhere, misleads them: normal users for the README, the help, the skill or the glossary; the maintainer for a code comment or a developer guide. A stale sentence its reader would not act on (an incomplete definition, an outdated attribution, a sentence to complete) slows them. A doc outside the diff is reported with its file.`,
   },
 ];
 
